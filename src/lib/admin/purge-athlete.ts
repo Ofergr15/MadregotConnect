@@ -30,7 +30,7 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   ['workout_feedback', 'athlete_id'], ['feedback', 'athlete_id'], ['store_orders', 'athlete_id'],
   // Their running
   ['activity_plan_matches', 'athlete_id'], ['race_matches', 'athlete_id'], ['race_results', 'athlete_id'],
-  ['athlete_pr_exclusions', 'athlete_id'], ['athlete_pr_overrides', 'athlete_id'], ['athlete_badges', 'athlete_id'],
+  ['athlete_pr_exclusions', 'athlete_id'], ['athlete_pr_overrides', 'athlete_id'], ['result_approvals', 'athlete_id'], ['athlete_badges', 'athlete_id'],
   ['athlete_wellness', 'athlete_id'], ['weekly_km_snapshots', 'athlete_id'], ['benchmark_results', 'athlete_id'],
   ['shoes', 'athlete_id'], ['athlete_activities', 'athlete_id'],
   // Plans and the academy

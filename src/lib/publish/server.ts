@@ -4,6 +4,8 @@ import { BUCKET_LABEL, clock, parseRecordUrl } from './model';
 import { sessionDayLabel, toSessionPhotos } from '@/lib/quality-session/photos';
 import { isMissingColumn } from './pin';
 import { packAudienceColumns } from '@/lib/feed/audience';
+import { publicView, readContext, tableRunIds } from '@/lib/result-approval/readers';
+import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 
 // The writes and reads behind "לפרסם" (lib/publish/model.ts for the rules).
 
@@ -41,6 +43,23 @@ export interface Suggestion {
   at: string;
 }
 
+/**
+ * May this run be cheered in front of the club? With `club_result_approval` on, not while its result waits for an admin or was turned
+ * down; a run that could not be read is not. `bucket` null: at any distance. Null = off, everything as it was.
+ */
+async function cheerable(db: Db, activityIds: string[], athleteIds: string[]): Promise<((athleteId: string, activityId: string | null, bucket: string | null) => boolean) | null> {
+  const ctx = await readContext(db);
+  if (!ctx) return null;
+  const { data } = activityIds.length ? await db.from('athlete_activities').select('id, activity_name, activity_type, start_time, distance, duration, laps').in('id', [...new Set([...activityIds, ...tableRunIds(ctx, athleteIds)])]) : { data: [] };
+  const runs = new Map(((data || []) as RunActivityRow[]).map((r) => [r.id, r]));
+  return (athleteId, activityId, bucket) => {
+    const run = activityId ? runs.get(activityId) : undefined;
+    if (!run) return false;
+    const { off } = publicView(ctx, athleteId, { runs: [run], rows: [...runs.values()], part: true });
+    return bucket ? !off.get(bucket)?.has(run.id!) : ![...off.values()].some((ids) => ids.has(run.id!));
+  };
+}
+
 /** Who deserves a cheer: personal records and races from the last three days. */
 export async function cheerSuggestions(db: Db, now: Date = new Date()): Promise<Suggestion[]> {
   const since = new Date(now.getTime() - 3 * 86400000).toISOString();
@@ -64,8 +83,10 @@ export async function cheerSuggestions(db: Db, now: Date = new Date()): Promise<
     const { data } = await db.from('events').select('id, name').in('id', eventIds);
     for (const e of (data || []) as Array<{ id: string; name: string }>) events.set(e.id, e.name);
   }
+  const open = await cheerable(db, activityIds, [...recRows.map((r) => r.athleteId), ...raceRows.map((r) => r.athlete_id)]);
   const out: Suggestion[] = [];
   for (const r of recRows) {
+    if (open && !open(r.athleteId, r.activityId, r.bucket)) continue;
     const a = r.activityId ? acts.get(r.activityId) : undefined;
     const label = BUCKET_LABEL[r.bucket] || r.bucket;
     out.push({ athleteId: r.athleteId, name: '', reason: 'record', detail: `${label}${a ? ` ב־${clock(a.duration)}` : ''}`, line: `שיא ב־${label}`, at: r.at });
@@ -73,6 +94,7 @@ export async function cheerSuggestions(db: Db, now: Date = new Date()): Promise<
   for (const r of raceRows) {
     const a = acts.get(r.activity_id);
     if (!a) continue; // older than three days
+    if (open && !open(r.athlete_id, r.activity_id, null)) continue;
     const ev = (r.event_id && events.get(r.event_id)) || 'המרוץ';
     out.push({ athleteId: r.athlete_id, name: '', reason: 'race', detail: `${ev} ב־${clock(a.duration)}`, line: `${ev} · ${(a.distance / 1000).toFixed(1)} ק״מ`, at: a.start_time });
   }

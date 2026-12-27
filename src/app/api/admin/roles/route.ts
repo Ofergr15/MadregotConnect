@@ -1,5 +1,6 @@
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
+import { clearMark } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
 import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
@@ -361,6 +362,7 @@ export async function PUT(request: Request) {
         error: 'academy_not_removed', ...(put.back ? {} : { notPutBack: true }), ...(roleRemoved ? { roleRemoved: true, notReleased: await namesOf(held) } : {}),
       }, { status: 500 });
     }
+    if (leaving) await clearMark(supabase, athlete.id);
     const trainees = stopsCoaching
       ? await releaseTrainees(supabase, { id: athlete.id, name: athlete.name ?? null }, held, caller.athleteId, 'coach_role_removed')
       : { released: 0, orphaned: 0, kept: [] };

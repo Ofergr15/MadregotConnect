@@ -35,6 +35,7 @@ import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noClubWeekFor } from '@/lib/plans/club-week';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { youthAthleteIds } from '@/lib/youth/world';
@@ -321,11 +322,11 @@ export async function computeRoster(
   const athletes = athleteRows.filter(isRosterMember).filter((a) => !opts.onlyAthleteId || a.id === opts.onlyAthleteId);
   const ids = athletes.map((a) => a.id);
   // The pace band per member while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
-  const [tolerancesFor, moves, youth] = await Promise.all([paceBandTolerancesFor(db, tolerances, ids), loadPackMoves(db, ids), youthAthleteIds(db)]);
+  const [tolerancesFor, moves, youth, outside] = await Promise.all([paceBandTolerancesFor(db, tolerances, ids), loadPackMoves(db, ids), youthAthleteIds(db), planOutsideFrom(db, ids)]);
   // Whose the club's week is goes by the pack of that week: with the moves unread there is no answer.
   if (moves.error) throw moves.error;
   // The club's week is not an academy-only trainee's or a youth's (lib/plans/club-week.ts): no own week, no plan.
-  const noClub = noClubWeekFor(athletes, moves.rows, youth);
+  const noClub = noClubWeekFor(athletes, moves.rows, youth, { outside });
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
 
   const sharedByWeek = new Map<string, PlanRow>();

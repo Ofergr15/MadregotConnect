@@ -1372,6 +1372,8 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
           }
         }
         else if (r.nothingSent) (state = 'skipped'), (code = 'nothing_to_send');
+        // Marked "monitoring only": closed, so the clock does not try again and taking the mark off sends nothing by itself.
+        else if (r.monitorOnly) (state = 'skipped'), (code = 'monitor_only'), (error = r.error ?? null);
         // Our own read failed and the watch was not touched: tried again by itself, a few times.
         else if (r.notReadOnly) (state = attempts < (opts.down?.has(a.id) ? PUSH_DOWN_MAX_ATTEMPTS : PUSH_READ_TRIES) ? 'backoff' : 'failed'), (code = 'not_read'), (error = r.error ?? null);
         else if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);

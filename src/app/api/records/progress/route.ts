@@ -5,9 +5,11 @@ import { PR_BUCKETS } from '@/lib/prs/pr-buckets';
 import { israelToday } from '@/lib/utils';
 import { bestByMonth, fasterThan, monthAxis, squadMedianSeries, isOnBoard } from '@/lib/records/board';
 import { readRoster, myPrivacy, benchmarkBests } from '@/lib/records/server';
+import { ownTestApproval } from '@/lib/records/test2000';
 import { recordsGate } from '@/lib/records/gate';
 import { bestOf, withOverride, type OwnOverride } from '@/lib/records/mine-overrides';
 import { internalErrorBody } from '@/lib/api-error';
+import { ownBreaks } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,13 +46,17 @@ export async function GET(request: Request) {
           .map((r) => [r.bucket_key, { bucketKey: r.bucket_key, seconds: r.seconds, achievedOn: r.achieved_on, hidden: !!r.hidden } as OwnOverride])),
         () => new Map<string, OwnOverride>()),
     ]);
+    // What the club table leaves out until it is approved is still the runner's own (`club_result_approval`, off = none).
+    // After the table: when it is computed again, this list is written with it.
+    const waiting = await ownBreaks(db, caller.athleteId);
     const me = roster.find((p) => p.id === caller.athleteId);
     const privacy = myPrivacy(me);
     const breaks = snapshot.breaks ?? {};
+    const mineAt = (key: string) => waiting[key] ?? breaks[key]?.[caller.athleteId!] ?? [];
     const months = monthAxis(today, MONTHS);
     const daysAgo = (d: string) => Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${d.slice(0, 10)}T12:00:00Z`)) / 86400000);
 
-    const mineBreaks = withOverride(breaks[distance]?.[caller.athleteId] ?? [], own.get(distance), today);
+    const mineBreaks = withOverride(mineAt(distance), own.get(distance), today);
     const series = bestByMonth(mineBreaks, months);
 
     let squad: { median: Array<number | null>; runners: number; fasterThan: { n: number; of: number } | null } | null = null;
@@ -61,20 +67,25 @@ export async function GET(request: Request) {
         const first = s.find((v) => v != null); const last = s[s.length - 1];
         return first != null && last != null ? first - last : 0;
       };
+      // Compared with others by what is public.
+      const compared = waiting[distance] ? bestByMonth(breaks[distance]?.[caller.athleteId] ?? [], months) : series;
       squad = {
         median: squadMedianSeries(mateSeries, months),
         runners: mateSeries.length,
-        fasterThan: mateSeries.length ? fasterThan(gain(series), mateSeries.map(gain)) : null,
+        fasterThan: mateSeries.length ? fasterThan(gain(compared), mateSeries.map(gain)) : null,
       };
     }
 
+    // `club_result_approval` (off): the runner's own 2000 m says whether it waits. No other answer carries this.
+    const testApproval = bench.some((x) => x.athleteId === caller.athleteId) ? await ownTestApproval(db, caller.athleteId, { readOnly: !!caller.viewingAsBy }) : undefined;
+
     const mine = PR_BUCKETS.map((b) => {
-      const list = withOverride(breaks[b.key]?.[caller.athleteId!] ?? [], own.get(b.key), today);
+      const list = withOverride(mineAt(b.key), own.get(b.key), today);
       const best = bestOf(list);
       return best ? { key: b.key, seconds: best.seconds, date: best.date.slice(0, 10), isNew: daysAgo(best.date) <= NEW_DAYS } : null;
     }).filter(Boolean);
     const b = bench.find((x) => x.athleteId === caller.athleteId);
-    if (b) mine.push({ key: 'b2000', seconds: b.seconds, date: b.date ?? '', isNew: !!b.date && daysAgo(b.date) <= NEW_DAYS });
+    if (b) mine.push({ key: 'b2000', seconds: b.seconds, date: b.date ?? '', isNew: !!b.date && daysAgo(b.date) <= NEW_DAYS, ...(testApproval !== undefined ? { approval: testApproval } : {}) });
 
     return NextResponse.json({
       enabled: true,

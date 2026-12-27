@@ -146,6 +146,7 @@ export async function POST(request: Request) {
       ok: true, stored, option, targetWeek,
       ...(priced.basis === 'band' ? { paceBasis: 'band' as const } : {}),
       status: result?.status ?? 'unchanged',
+      ...(result?.monitorOnly ? { monitorOnly: true } : {}),
       workouts: changed?.length ?? null,
       openThread: option === 'talk',
       // Days left as they are on the watch (lib/watch/old-stays).

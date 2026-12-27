@@ -22,7 +22,7 @@ import { loadStatus } from '@/lib/academy/pmc';
 import { DISPLAY_REFERENCE, forNoTest, planPaceBasis } from '@/lib/academy/plan-basis';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
+import { readAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { feedBroken } from '@/lib/academy/data-feed';
 import { loadNoDataIds, NEVER_CAME } from '@/lib/academy/no-data-server';
 import { loadTestState } from '@/lib/academy/test-state';
@@ -113,7 +113,9 @@ export async function GET(request: Request) {
         console.error('week-board monitoring gate failed (off):', err);
         return false;
       });
-    const [report, deliveries, me, thresholds, loads, feeds, test, planRows, ownNow] = await Promise.all([
+    // When data last arrived, for whoever coaches them and never for the trainee's own read. Any doubt is "off".
+    const lastSyncOnP = canPlan ? isFeatureEnabled('coach_trainee_last_sync', caller.athleteId).catch(() => false) : false;
+    const [report, deliveries, me, thresholds, loads, { feeds, unread: feedUnread, lastSync }, test, planRows, ownNow] = await Promise.all([
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
       supabase
         .from('workout_deliveries')
@@ -127,7 +129,7 @@ export async function GET(request: Request) {
           : res)),
       loadThresholds(supabase, [athleteId]),
       loadsP,
-      loadAthleteFeeds(supabase, athleteId),
+      readAthleteFeeds(supabase, athleteId),
       loadTestState(supabase, athleteId, today),
       // Which plan row the week is drawn from — "on the watch" counts only ITS deliveries.
       supabase
@@ -407,6 +409,7 @@ export async function GET(request: Request) {
       test,
       canWatch: feeds.canWatch,
       feedGap: feedBroken(feeds.run) && (feedLostOn == null || weekEnd >= feedLostOn) ? feeds.run : null,
+      ...((await lastSyncOnP) && !feedUnread ? { lastSync } : {}),
       joinedOn,
       // The coach plans from this screen; the trainee only reads it.
       canPlan,

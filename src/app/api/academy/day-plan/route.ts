@@ -261,6 +261,8 @@ interface SendResult {
   /** RACE_KEEPS_DAY, on a saved day: the watch was left alone, for a race (`kept`), or because the day has passed or was run. `detail` says why. */
   reason?: SkipReason | typeof RACE_KEEPS_DAY | 'push-failed' | 'save-failed' | 'not-yours' | 'too-many' | 'no-time-left';
   detail?: string | null;
+  /** With 'push-failed': saved, and kept off the watch on purpose (lib/watch/monitor-only.ts). */
+  monitorOnly?: true;
   /** With RACE_KEEPS_DAY: what keeps the day. */
   kept?: typeof KEPT_BY_RACE;
   /** 'band' when this trainee has no test yet and was priced from their band. */
@@ -569,6 +571,12 @@ export async function POST(request: Request) {
         await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
         results.push({ athleteId: decision.id, name: label, status: 'sent', ...stayedAnswer({ ranUnclear: push.ranUnclear, sentDates: push.sentDates }), ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}), ...replaced });
         told.push({ athleteId: decision.id, onWatch: true });
+      } else if (push.monitorOnly) {
+        // Marked "monitoring only": the day is saved and nothing went, on purpose. 'push-failed' as below, for the installed apps
+        // read any other word as "sent" or "nothing was saved"; no alert, and the plan is not marked as one that failed.
+        results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'push-failed', detail: push.error ?? null, monitorOnly: true, ...replaced });
+        told.push({ athleteId: decision.id, onWatch: false });
+        await tellSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
       } else if (push.busy) {
         // The day is saved; another send of it is still running, so this one wrote nothing to the
         // watch. The plan's status is that send's to write. The coach sends again. 'push-failed' is the

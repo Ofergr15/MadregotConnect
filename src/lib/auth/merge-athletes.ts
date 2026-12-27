@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { carryAcademy, readAcademyOf } from '@/lib/auth/merge-academy';
 import { mergeWithApple, planMerge, type MergeStop } from '@/lib/auth/merge-apple';
+import { moveApprovals } from '@/lib/result-approval/merge';
 
 /**
  * Fold a duplicate athlete row into the real one, at runtime.
@@ -62,8 +63,11 @@ export async function mergeAthleteRows(
     };
     if (plan === 'with-apple') {
       const done = await mergeWithApple(admin, args);
-      if (done === 'merged') await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
-      if (done === 'merged') return { merged: true };
+      if (done === 'merged') {
+        await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
+        await moveApprovals(admin, input.duplicateId, input.realId);
+        return { merged: true };
+      }
       if (done !== 'as-before') return { merged: false, error: done, stop: done };
     }
     const { data, error } = await admin.rpc('merge_athlete_rows', args);
@@ -85,6 +89,7 @@ export async function mergeAthleteRows(
     if (merged) {
       console.info('merge_athlete_rows:', data);
       await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
+      await moveApprovals(admin, input.duplicateId, input.realId);
     }
     return { merged };
   } catch (err: any) {

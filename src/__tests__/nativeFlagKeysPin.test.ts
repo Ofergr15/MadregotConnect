@@ -404,11 +404,13 @@ const NATIVE_KEYS = [
   'native_send_from_book',
   'native_pack_send_one_page',
   'native_draft_version',
+  'native_trainee_records',
   'native_join_flow',
   'native_trainee_take_back',
   'native_draft_returned',
   'native_plan_same_reading',
   'native_plan_file_week',
+  'native_easy_week',
 ] as const;
 
 /** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
@@ -489,6 +491,9 @@ const DEFAULT_ON: readonly string[] = [
   'native_plan_step_card',
   'native_plan_from_book',
   'native_draft_version',
+  'native_trainee_records',
+  // On, but the app offers it only while `injury_staff_only` is on.
+  'native_easy_week',
 ];
 
 describe('native_* feature keys', () => {

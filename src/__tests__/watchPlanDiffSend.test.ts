@@ -26,7 +26,9 @@ const world = () => {
   const real = w.client as unknown as { from: (t: string) => unknown };
   const from = real.from.bind(real);
   real.from = (t: string) => {
-    if (t === 'feature_enablements') return { select: () => ({ eq: async () => ({ data: mode === 'off' ? [] : [{ feature: diff.WATCH_DIFF_FEATURE, scope_type: 'club', scope_id: '*', enabled: true }], error: null }) }) };
+    // `in`: the mark "their plan is written outside" asks for its own switch (lib/watch/monitor-only.ts), which is off here.
+    const none: Record<string, unknown> = { eq: () => none, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
+    if (t === 'feature_enablements') return { select: () => ({ in: () => none, eq: async () => ({ data: mode === 'off' ? [] : [{ feature: diff.WATCH_DIFF_FEATURE, scope_type: 'club', scope_id: '*', enabled: true }], error: null }) }) };
     if (t === 'client_events') return { insert: async (rows: typeof written) => { written.push(...rows); return { error: null }; } };
     const q = from(t) as { select: (c?: string) => unknown };
     if (t !== 'weekly_plans' || (mode !== 'broken' && mode !== 'hangs')) return q;

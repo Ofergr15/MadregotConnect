@@ -198,6 +198,12 @@ export const ROUTED_KINDS: RoutedKind[] = [
     source: 'api/cron/tick',
   },
   {
+    kind: 'result_approval',
+    label: 'תוצאה ממתינה לאישור',
+    hint: 'כשתוצאה חדשה נכנסת לעשירייה הראשונה של המועדון. מגיעה למנהלים בלבד, גם אם סומנו תפקידים אחרים',
+    source: 'lib/result-approval/notify',
+  },
+  {
     kind: 'session_folder_failed',
     label: 'תיקיית תמונות לא נוצרה',
     hint: 'Drive מסרב ליצור את תיקיית האימון האיכותי (3 ניסיונות ברצף) — פעם ביום',
