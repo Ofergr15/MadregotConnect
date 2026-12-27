@@ -383,6 +383,7 @@ describe('the 2000 m test board', () => {
 describe('a result staff reject outside the rule is kept as rejected (#1416), with the switch off and on', () => {
   const statusOf = (id: string) => h.t.benchmark_results.find((r) => r.id === id)?.status;
   const onBoard = async () => { as('a1'); return (await read(reads.board())).json.results.map((r: Row) => r.id); };
+  const onBoardAs = async () => (await read(reads.board())).json.results.map((r: Row) => r.id);
   it('off (or 468 not run): reject keeps the row as rejected, off the board; restore sends it back to the queue', async () => {
     h.t.benchmark_results.push(test2k('open', 'a3', 390, { status: 'pending' }));
     for (const missing of [false, true]) {
@@ -426,12 +427,41 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     const r = await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'restore' })));
     expect([r.status, r.json.code]).toEqual([409, 'not_rejected']);
   });
-  it('on, a held result: a time that changed since the admin looked is 409 and nothing is decided', async () => {
+  it('on, a held result: a time that changed since the admin looked is 400 changed (as the apps read it) and nothing is decided', async () => {
     turn(true);
     as('a3');
     const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
     as('boss', 'admin');
-    expect((await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'approve', seenSeconds: 399 })))).status).toBe(409);
+    const r = await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'approve', seenSeconds: 399 })));
+    expect([r.status, r.json.code]).toEqual([400, 'changed']);
     expect(waiting()).toContain(`test:${result.id}`);
   });
+  it('a result the first day approved, rejected by staff: a corrected note or a restore waits for an admin, it does not come back on its own', async () => {
+    turn(true); await read(reads.board());   // the first day: t1 and t2 approved as they stand
+    expect(h.t.result_approvals.find((r) => r.result_key === 'test:t1')?.status).toBe('approved');
+    as('coach', 'coach');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'reject' })))).status).toBe(200);
+    expect(statusOf('t1')).toBe('rejected');
+    expect(h.t.result_approvals.find((r) => r.result_key === 'test:t1')?.status).toBe('withdrawn');
+    for (const undo of ['note', 'restore'] as const) {
+      if (undo === 'note') { as('a1'); await read(addTest(req('/x', 'POST', { id: 't1', testName: '2000m', athleteName: 'a1', timeSeconds: 400, notes: 'windy' }))); }
+      else {
+        h.t.benchmark_results.find((r) => r.id === 't1')!.status = 'rejected';
+        const d = h.t.result_approvals.find((r) => r.result_key === 'test:t1')!; d.status = 'withdrawn';
+        as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
+      }
+      expect(statusOf('t1'), undo).toBe('pending');
+      as('a2'); expect(await onBoardAs(), undo).not.toContain('t1');
+      expect(waiting(), undo).toContain('test:t1');
+    }
+  });
+  it('the staff list of rejected results leaves out what the rule turned down (that is reopened on the approvals screen)', async () => {
+    turn(true);
+    as('a3');
+    const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
+    as('boss', 'admin'); await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
+    h.t.benchmark_results.push(test2k('ours', 'a2', 500, { status: 'rejected' }));
+    expect((await read(board(req('/api/academy/benchmarks?status=rejected')))).json.results.map((r: Row) => r.id)).toEqual(['ours']);
+  });
 });
+

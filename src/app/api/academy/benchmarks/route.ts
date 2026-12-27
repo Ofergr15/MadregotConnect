@@ -19,6 +19,7 @@ const TOP_N = 3; // athlete self-submissions that would rank in the top-N need a
 
 // With `club_result_approval` (off) the 2000 m follows the club's rule instead (lib/records/test2000): whoever enters it, a
 // result that would be in the top 10 waits, and only an admin decides. Coaches see it neither on the board nor in the queue.
+const CHANGED_HE = 'התוצאה השתנתה או שכבר טופלה. אפשר לטעון מחדש ולבדוק.';
 const unavailable = () => NextResponse.json({ error: 'Results are not available right now', code: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
 
 // Try to link a result to a registered athlete by exact (trimmed) name match.
@@ -164,6 +165,9 @@ export async function GET(request: Request) {
     }
     const gate = await gateRead;
     if (gate.mode === 'unknown') return unavailable();
+    // Results the rule turned down: an admin reopens them on Ofer's approvals screen, so the staff list of
+    // rejected results (with its 'back to approval' button) leaves them out.
+    const ruleRejected = new Set<string>();
     if (gate.mode === 'on') {
       settleLater(gate);
       const isAdmin = isAdminCaller(verified.caller);
@@ -171,6 +175,7 @@ export async function GET(request: Request) {
       data = ((data || []) as BoardRow[]).flatMap((r) => {
         const now = r.test_name === TEST_2000 ? gate.statusOf(String(r.id)) : null;
         if (!now) return [r];
+        if (now === 'rejected') ruleRejected.add(String(r.id));
         return now === 'approved' || isAdmin || isOwn(r) ? [{ ...r, status: now }] : [];
       }) as unknown as typeof data;
     }
@@ -200,6 +205,7 @@ export async function GET(request: Request) {
     // Asked by name, a namesake's unvetted row would match too: a runner gets only their own.
     const ownId = verified.caller.athleteId;
     if (ownOnly) results = results.filter((r) => r.status === 'approved' || (!!ownId && (r.athlete_id === ownId || r.submitted_by === ownId)));
+    if (status === 'rejected' && !ownOnly) results = results.filter((r) => !ruleRejected.has(String(r.id)));
     if (athleteId) results = results.filter((r) => r.athlete_id === athleteId);
     else if (name) results = results.filter((r) => (r.athlete_name || '').trim().toLowerCase() === name.trim().toLowerCase());
 
@@ -434,17 +440,18 @@ export async function PATCH(request: Request) {
     // Everything else (the switch off, another test, a result the rule doesn't hold) goes on below.
     const held = gate.mode === 'on' ? gate.statusOf(String(id)) : null;
     if (held && held !== 'approved') {
-      if (action === 'restore') return NextResponse.json({ error: 'The result is not rejected', code: 'not_rejected' }, { status: 409 });
-      // The time staff were shown, checked before anything is decided.
-      if (seen !== null && gate.seconds.get(String(id)) !== seen) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
       if (!isAdminCaller(caller)) return NextResponse.json({ error: 'Admin access required', code: 'forbidden' }, { status: 403 });
       const { data: row, error } = await supabase.from('benchmark_results').select('athlete_id').eq('id', id).eq('coach_id', COACH_ID).maybeSingle();
       if (error) throw error;
       // Nobody decides about their own result here; the list of waiting results knows whether there is another admin.
       if (row?.athlete_id && row.athlete_id === caller.athleteId) return NextResponse.json({ error: 'Your own result', code: 'own_result' }, { status: 403 });
+      // Reopening a result the rule turned down is done on the approvals screen, not here.
+      if (action === 'restore') return NextResponse.json({ error: 'The result is not rejected', code: 'not_rejected' }, { status: 409 });
+      // The time staff were shown, checked before anything is decided: the same 400 'changed' as below.
+      if (seen !== null && gate.seconds.get(String(id)) !== seen) return NextResponse.json({ error: CHANGED_HE, code: 'changed' }, { status: 400 });
       // 400 and not 409: the installed apps show the sentence of a 400, and read every 409 here as a name that is taken.
       if (held === 'rejected' || !(await decideHeld(supabase, gate, testKey(String(id)), action, caller.athleteId))) {
-        return NextResponse.json({ error: 'התוצאה השתנתה או שכבר טופלה. אפשר לטעון מחדש ולבדוק.', code: 'changed' }, { status: 400 });
+        return NextResponse.json({ error: CHANGED_HE, code: 'changed' }, { status: 400 });
       }
       // Turned down is a decision and not a deletion: the time stays the runner's own.
       if (action === 'reject') return NextResponse.json({ success: true, rejected: true });
@@ -456,9 +463,25 @@ export async function PATCH(request: Request) {
       // back to the queue). DELETE still removes a result for good.
       let rej = supabase.from('benchmark_results').update({ status: 'rejected' }).eq('id', id).eq('coach_id', COACH_ID);
       if (seen !== null) rej = rej.eq('time_seconds', seen);
-      const { data, error } = await rej.select('id');
+      const { data, error } = await rej.select('id, test_name');
       if (error) throw error;
       if (seen !== null && !(data || []).length) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
+      // A 2000 m result may carry an earlier approval from Ofer's rule (the first day approves what stood there). Left as
+      // it was, a correction or a restore would find it still approved and put it back on the board with nobody asked.
+      // Withdrawn, the rule asks again. Done whatever the switch says; nothing to do before 468 is run.
+      if ((data || []).some((r: { test_name?: string }) => r.test_name === TEST_2000)) {
+        const found = await supabase.from('result_approvals').select('id, version, status, seconds')
+          .eq('table_key', 'test2000').eq('result_key', testKey(String(id)));
+        if (found.error && !isMissingTable(found.error)) throw found.error;
+        for (const d of ((found.error ? [] : found.data) || []) as Array<{ id: string; version: number; status: string; seconds: number }>) {
+          if (d.status === 'withdrawn') continue;
+          const w = await supabase.from('result_approvals').update({ status: 'withdrawn', version: d.version + 1, updated_at: new Date().toISOString() })
+            .eq('id', d.id).eq('version', d.version);
+          if (w.error) throw w.error;
+          await supabase.from('result_approval_events').insert({ approval_id: d.id, action: 'withdrawn', seconds: d.seconds, by_athlete: caller.athleteId })
+            .then(({ error: e }) => { if (e) console.error('[benchmarks] withdrawal not logged', e.code); });
+        }
+      }
       return NextResponse.json({ success: true, rejected: true });
     }
     if (action === 'restore') {
