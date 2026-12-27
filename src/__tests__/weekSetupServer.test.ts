@@ -11,13 +11,15 @@ const W = await import('@/lib/week-setup/server');
 const { COACH_ID } = await import('@/lib/constants');
 
 let db: ReturnType<typeof createMemoryDb>;
+let unread = false;
 const WEEK = '2026-11-22'; // Sunday
 beforeEach(() => {
-  pushes.length = 0;
+  pushes.length = 0; unread = false;
   db = createMemoryDb({
     schema: {
       app_settings: ['key', 'value', 'updated_at'],
-      weekly_plans: ['coach_id', 'athlete_id', 'week_start_date', 'status', 'created_at', 'parsed_workouts'],
+      workout_deliveries: ['id', 'plan_id', 'status'],
+      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'created_at', 'parsed_workouts'],
       day_sessions: ['session_date', 'title', 'start_time', 'quality', 'nutrition'],
       program_weeks: ['week_number', 'week_start_date', 'training_pdf_url', 'nutrition_pdf_url'],
       scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type', 'audience_id', 'schedule_type'],
@@ -25,6 +27,7 @@ beforeEach(() => {
       groups: ['id', 'name', 'coach_id', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled'],
     },
+    fail: (q) => (unread && q.table === 'workout_deliveries' ? { message: 'timeout' } : null),
   });
 });
 
@@ -82,7 +85,7 @@ describe('the week log', () => {
 describe('loadWeek', () => {
   it('an empty week: no plan, default team days, week number 1, nothing ready', async () => {
     const w = await W.loadWeek(db.client, WEEK);
-    expect(w.plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none' });
+    expect(w.plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none', delivered: false });
     expect(w.teamDays).toEqual([2, 5]);
     expect(w.days).toHaveLength(7);
     expect(w.days[2].team).toBe(true);
@@ -157,6 +160,21 @@ describe('loadWeek', () => {
     expect((await W.loadWeek(db.client, WEEK)).plan).toMatchObject({ status: 'pushed', newestStatus: 'draft' });
     db.tables.weekly_plans.push(row('pushed', '2026-11-22T00:00:00Z'));
     expect((await W.loadWeek(db.client, WEEK)).plan).toMatchObject({ status: 'pushed', newestStatus: 'pushed' });
+  });
+
+  it('published without "also to the watches": the watches step is still open, until something of this plan arrived', async () => {
+    db.tables.weekly_plans.push({ id: 'p1', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'pushed', created_at: '2026-11-20T00:00:00Z', parsed_workouts: {} });
+    const now = async () => { const w = await W.loadWeek(db.client, WEEK); return [w.plan.status, w.plan.delivered, w.readiness.missing.includes('watches')]; };
+    expect(await now()).toEqual(['pushed', false, true]);
+    // Another plan's delivery, one that failed, and a record of a send are not it.
+    db.tables.workout_deliveries.push({ id: 'd1', plan_id: 'other', status: 'success' }, { id: 'd2', plan_id: 'p1', status: 'failed' });
+    db.tables.app_settings.push({ key: 'week_watch_results', value: JSON.stringify({ [WEEK]: { at: '2026-11-21T00:00:00Z', by: 'A', runners: { r1: { name: 'R', ok: true } } } }) });
+    expect(await now()).toEqual(['pushed', false, true]);
+    db.tables.workout_deliveries.push({ id: 'd3', plan_id: 'p1', status: 'success' });
+    expect(await now()).toEqual(['pushed', true, false]);
+    // Not read: neither, and the rest of the week is still shown.
+    vi.spyOn(console, 'error').mockImplementation(() => {}); unread = true;
+    expect(await now()).toEqual(['pushed', null, true]);
   });
 
   it('scheduled ones: the type, the pack, and a repeating one at its next send', async () => {

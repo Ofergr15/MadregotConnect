@@ -41,7 +41,7 @@ beforeEach(() => {
     athletes: ['id', 'coach_id', 'name', 'status', 'approved', 'is_academy', 'group_id', 'pending_group_id', 'pending_group_from', 'garmin_auth'],
     groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
     weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status'],
-    workout_deliveries: ['athlete_id', 'workout_date', 'status'],
+    workout_deliveries: ['athlete_id', 'workout_date', 'status', 'workout_key'],
   } });
   db.tables.groups.push({ id: G1, coach_id: COACH_ID, name: 'SUB 2:30' }, { id: G2, coach_id: COACH_ID, name: 'SUB 2:35' });
   const person = (id: string, o: object = {}) => db.tables.athletes.push({ id, coach_id: COACH_ID, name: `p${id.slice(-1)}`, status: 'active', approved: true, is_academy: true, group_id: G1, pending_group_id: null, pending_group_from: null, garmin_auth: null, ...o });

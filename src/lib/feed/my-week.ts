@@ -6,6 +6,7 @@
 // caller's athlete row, never from the request.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import { packWorkouts } from '@/lib/groups/pack-lane';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { planDayKey } from '@/lib/plans/workout-parsing';
@@ -71,5 +72,6 @@ export async function nextEvents(db: SupabaseClient, today: string, isStaff: boo
     .or(`end_date.gte.${today},and(end_date.is.null,date.gte.${today})`)
     .order('date', { ascending: true }).limit(20);
   if (error && !isSchemaMissing(error)) return null;
-  return projectEvents((data || []) as EventRow[], isStaff, new Date()).slice(0, n).map(toEvent);
+  const off = await cancelledForShow(() => cancelledEvents(db as never));
+  return projectEvents((data || []) as EventRow[], isStaff, new Date()).filter((e) => !off.has(String(e.id))).slice(0, n).map(toEvent);
 }

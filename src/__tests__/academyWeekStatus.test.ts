@@ -90,7 +90,7 @@ describe('buildPlanWeekStatus', () => {
     const reason = Object.fromEntries(s.needs.map(n => [n.athleteId, n.reason]));
     expect(reason.n).toBe('חדש באקדמיה, עוד אין תוכנית');
     expect(reason.o).toBe('עוד אין תוכנית לשבוע הזה');
-    expect(reason.x).toBe('עוד אין דבוקה ועוד אין תוכנית');
+    expect(reason.x).toBe('עוד אין רמה ועוד אין תוכנית');
   });
 
   it('works with no report at all (the dispatch read failed)', () => {

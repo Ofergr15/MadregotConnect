@@ -28,13 +28,13 @@ export type PreviewItem = PreviewLine | PreviewRepeat;
 export type PreviewHint = { kind: 'restEndsRepeat'; seconds: number; repeat: number };
 
 const pad = (n: number) => n.toString().padStart(2, '0');
-function duration(s: WorkoutStep): string | null {
-  if (s.durationType === 'open') return null;
-  const v = s.durationValue || 0;
-  if (s.durationType === 'distance') return v >= 1000 ? `${+(v / 1000).toFixed(2)} ק״מ` : `${v} מ׳`;
+/** "2 ק״מ", "400 מ׳", "1:30": an amount as every preview says it. */
+export function stepAmount(kind: 'distance' | 'time', v: number): string {
+  if (kind === 'distance') return v >= 1000 ? `${+(v / 1000).toFixed(2)} ק״מ` : `${v} מ׳`;
   if (v >= 3600) return `${Math.floor(v / 3600)}:${pad(Math.floor((v % 3600) / 60))}:${pad(v % 60)}`;
   return `${Math.floor(v / 60)}:${pad(v % 60)}`;
 }
+const duration = (s: WorkoutStep): string | null => (s.durationType === 'open' ? null : stepAmount(s.durationType, s.durationValue || 0));
 
 const PROFILE = {} as Parameters<typeof watchStepText>[1];
 const line = (s: WorkoutStep): PreviewLine => ({ type: s.type, duration: duration(s), text: watchStepText(s, PROFILE) });

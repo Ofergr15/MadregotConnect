@@ -3,6 +3,7 @@ import { supabaseBase } from '@/lib/native/supabase-proxy';
 import { rateLimited } from '@/lib/onboarding/signup-status';
 import { createServerClient } from '@/lib/supabase/server';
 import { isClosedLogin } from '@/lib/auth/closed-row';
+import { endedLine } from '@/lib/auth/ended-line';
 import { withTimeout } from '@/lib/with-timeout';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,15 @@ const CLOSED_CHECK_MS = 2_000;
  */
 async function closed(email: string | undefined): Promise<boolean> {
   try { return await withTimeout(isClosedLogin(createServerClient(), email), CLOSED_CHECK_MS, 'closed-row check'); } catch { return false; }
+}
+
+/** A sign-in that was ended on purpose is not renewed (lib/auth/phone-step). Asked only while that step is in use. */
+async function ended(accessToken: unknown): Promise<boolean> {
+  if (process.env.STAFF_PHONE_STEP !== 'on') return false;
+  try {
+    const { signInEnded } = await import('@/lib/auth/phone-step');
+    return await withTimeout(signInEnded(createServerClient(), accessToken), CLOSED_CHECK_MS, 'ended check');
+  } catch { return false; }
 }
 
 /**
@@ -75,8 +85,10 @@ export async function POST(request: Request) {
   if (!data) return json({ error: 'bad-upstream-response' }, 502);
 
   const { access_token, refresh_token, expires_in, expires_at, token_type, user } = data;
-  if (await closed((user as { email?: string } | null | undefined)?.email)) {
-    return json({ error: 'account_inactive', error_description: 'Account is not active' }, 401);
+  const email = (user as { email?: string } | null | undefined)?.email;
+  if (await closed(email)) {
+    return json({ error: 'account_inactive', error_description: 'Account is not active', ...(await endedLine(createServerClient, { email })) }, 401);
   }
+  if (await ended(access_token)) return json({ error: 'session_ended', error_description: 'This sign-in was ended' }, 401);
   return json({ access_token, refresh_token, expires_in, expires_at, token_type, user }, 200);
 }

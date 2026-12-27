@@ -44,6 +44,8 @@ export interface QueueWorkout {
   /** The accuracy percentage the trainee sees on the run itself, or null. */
   score: number | null;
   reviewed: boolean;
+  /** A missed session, and somebody on the staff wrote to them after its day (`QueueOptions.staffWroteOn`): no longer asked for. */
+  messaged?: true;
 }
 
 export interface QueueRow {
@@ -106,7 +108,7 @@ function isOffTarget(w: QueueWorkout): boolean {
 function rank(row: Omit<QueueRow, 'urgency' | 'reason'>): { urgency: number; reason: QueueReason } {
   // Nothing left to do: everything planned was reviewed, or nothing was planned.
   if (row.pendingCount === 0 && row.missedCount === 0) {
-    return { urgency: row.reviewedCount > 0 ? -1 : -2, reason: 'reviewed' };
+    return { urgency: row.reviewedCount > 0 || row.workouts.some(w => w.messaged) ? -1 : -2, reason: 'reviewed' };
   }
   const worst = row.workouts
     .filter(w => !w.reviewed)
@@ -124,7 +126,7 @@ function rank(row: Omit<QueueRow, 'urgency' | 'reason'>): { urgency: number; rea
 
 /** The session the row's position is about, so the card can show its reason. */
 function pickHeadline(workouts: QueueWorkout[], reason: QueueReason): QueueWorkout | null {
-  const pending = workouts.filter(w => !w.reviewed);
+  const pending = workouts.filter(w => !w.reviewed && !w.messaged);
   if (reason === 'missed') {
     // The FIRST missed session, not the worst: consecutive misses are one story and
     // the mentor wants to know when it started.
@@ -176,6 +178,11 @@ export interface QueueOptions {
    * reporting pain is more urgent than one who skipped a run.
    */
   flagged?: FlaggedRun[];
+  /**
+   * The Israel day somebody on the staff last typed in each trainee's thread (R9-06). A session missed before that day is
+   * answered: a run that never happened has no review to write. Without it, only a review takes it off, as before.
+   */
+  staffWroteOn?: Map<string, string>;
 }
 
 /** A run with a report: which one, and the day it was run (not the day it was planned for). */
@@ -190,6 +197,7 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
     // (the Garmin or Strava copy it left out) stands for the runs of its day.
     const flaggedIds = new Set((opts.flagged ?? []).filter(f => f.athleteId === a.athleteId).flatMap(f =>
       (runs.some(r => r.id === f.activityId) ? [f.activityId] : runs.filter(r => r.date === f.date).map(r => r.id))));
+    const wroteOn = opts.staffWroteOn?.get(a.athleteId);
     const workouts: QueueWorkout[] = a.week.workouts.map(w => ({
       date: w.date,
       name: w.name,
@@ -201,6 +209,7 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       deviationSec: w.completed ? paceDeviationSec(w) : null,
       score: w.execution?.score ?? null,
       reviewed: isReviewed(a.athleteId, w, a.week.workouts, reviewedKeys),
+      ...(wroteOn && !w.completed && isPast(w.date) && wroteOn > w.date ? { messaged: true as const } : {}),
     }));
     // A run no session claimed is not the coach's to answer, unless it reports pain or asks for a word (with no plan, every run is one).
     for (const r of unmatched) {
@@ -216,7 +225,7 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       name: a.name,
       plannedCount: a.week.plannedCount,
       completedCount: a.week.completedCount,
-      missedCount: workouts.filter(w => !w.completed && !w.optional && !w.reviewed && isPast(w.date)).length,
+      missedCount: workouts.filter(w => !w.completed && !w.optional && !w.reviewed && !w.messaged && isPast(w.date)).length,
       reviewedCount: workouts.filter(w => w.reviewed).length,
       pendingCount: workouts.filter(w => w.completed && !w.reviewed).length,
       workouts,

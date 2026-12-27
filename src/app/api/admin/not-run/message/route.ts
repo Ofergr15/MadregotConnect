@@ -52,7 +52,8 @@ export async function POST(request: Request) {
     }
 
     const list = await loadNotRun(db, filter);
-    const people = list.groups.flatMap((g) => g.people);
+    // Nothing connected: nobody knows whether they ran, so "you haven't run" is not for them (the page lists them apart).
+    const people = list.groups.flatMap((g) => g.people).filter((p) => !p.notConnected);
     const ids = people.map((p) => p.id);
     const [prefs, subs, devices, sender] = ids.length
       ? await Promise.all([

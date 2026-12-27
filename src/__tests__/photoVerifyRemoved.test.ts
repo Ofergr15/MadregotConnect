@@ -5,7 +5,7 @@ import { NextRequest } from 'next/server';
 const h = vi.hoisted(() => ({ row: {} as Record<string, unknown> }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUser: async () => ({ data: { user: { email: 'm@x' } }, error: null }) } }) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => {
-  const q: any = { from: () => q, select: () => q, ilike: () => q, maybeSingle: async () => ({ data: h.row, error: null }) };
+  const q: any = { from: () => q, select: () => q, ilike: async () => ({ data: [{ email: 'm@x', ...h.row }], error: null }) };
   return q;
 } }));
 const { verifyRequest } = await import('@/lib/auth/verify');

@@ -7,6 +7,8 @@ import { loadAnnualStory } from '@/lib/birthday-year/server';
 import { defaultAccessDeps, storyAccess } from '@/lib/stories/access';
 import { annualPeriod } from '@/lib/stories/schedule';
 import { youthAthleteIds } from '@/lib/youth/world';
+import { readYearShareHidden } from '@/lib/share/mask-server';
+import { pictureMoment } from '@/lib/share/picture-route';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,5 +37,8 @@ export async function GET(request: Request) {
   if (!story || (!access.preview && story.stats.runs < min && access.instance?.enabled !== true)) {
     return NextResponse.json({ allowed: false, error: 'not found' }, { status: 404 });
   }
-  return NextResponse.json({ allowed: true, preview: access.preview, tester: access.tester, viewingAs: !!caller.viewingAsBy, period, story });
+  // Every slide of it can be shared: with the switch on, the line is a picture's. A copy, as the year's numbers are kept in memory.
+  const { moment } = story.stats;
+  if (moment?.route?.length) story.stats = { ...story.stats, moment: await pictureMoment(db, caller.athleteId, moment) };
+  return NextResponse.json({ allowed: true, preview: access.preview, tester: access.tester, viewingAs: !!caller.viewingAsBy, period, story: { ...story, shareHidden: await readYearShareHidden(db, caller.athleteId, story.stats) } });
 }

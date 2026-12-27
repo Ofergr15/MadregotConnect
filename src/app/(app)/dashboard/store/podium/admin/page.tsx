@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { ChevronRight, Download, RefreshCw, Link2, Eye, EyeOff, Plus, Search } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
@@ -21,7 +22,7 @@ import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 type Round = PodiumRound & { state: RoundState };
 /** athleteId null = a group order ("אקסטרות", migration 175), named by its label. */
-interface Order { id: string; athleteId: string | null; label?: string | null; budget?: number | null; items: Record<string, number>; submittedAt: string | null; approval: Approval; updatedAt: string; updatedBy?: string | null }
+interface Order { id: string; athleteId: string | null; label?: string | null; budget?: number | null; items: Record<string, number>; submittedAt: string | null; approval: Approval; updatedAt: string; updatedBy?: string | null; deliveredAt?: string | null }
 interface Resp { rounds: Round[]; round: Round | null; products: PodiumProduct[]; orders: Order[]; core: string[]; people: Record<string, { name: string; avatarUrl: string | null; isCore?: boolean; isStaff?: boolean }>; canCredit?: boolean; fillers?: string[]; error?: string; message?: string }
 
 const STATE: Record<RoundState, { label: string; tone: string }> = {
@@ -42,6 +43,7 @@ function PodiumAdmin() {
   const key = `/api/admin/podium${roundId ? `?round=${roundId}` : ''}`;
   const { data, mutate, isLoading } = useApi<Resp>(key);
   const { ask, confirmUi } = useConfirm();
+  const td = useTranslations('podiumAdmin');
   const [tab, setTab] = useState<'people' | 'products' | 'catalog' | 'receive' | 'split' | null>(() => (params?.get('tab') === 'catalog' ? 'catalog' : null));
   const [edit, setEdit] = useState<string | null>(params?.get('order') ?? null);
   const [roundForm, setRoundForm] = useState<Partial<Round> | null>(null);
@@ -67,6 +69,9 @@ function PodiumAdmin() {
   const name = (id: string) => data?.people[id]?.name ?? 'רץ';
   const orderName = (o: { athleteId: string | null; label?: string | null }) => (o.athleteId ? name(o.athleteId) : `👥 ${o.label || 'הזמנת קבוצה'}`);
   const groups = orders.filter((o) => !o.athleteId);
+  const orderQuestion = (o: Pick<Order, 'athleteId' | 'label' | 'deliveredAt'>) => (o.athleteId ? td(o.deliveredAt ? 'deleteDeliveredOrder' : 'deleteOrder', { name: name(o.athleteId) }) : td(o.deliveredAt ? 'deleteDeliveredGroupOrder' : 'deleteGroupOrder', { name: o.label || '' }));
+  // "Not sent" clears only that mark: what arrived and what was handed out may still be recorded.
+  const hasRecord = round?.state === 'sent' || !!round?.receivedAt || orders.some((o) => o.deliveredAt);
   // How many orders the round should end with (Ofer, 10-29: "17 — the core's and the group ones").
   const expected = round?.expectedCount ?? (data?.core.length ?? 0) + groups.length;
   // Once sent, the screen opens on receiving (or the split, when receiving is done).
@@ -249,7 +254,7 @@ function PodiumAdmin() {
         {edit && round && orders.find((o) => o.id === edit) && (
           <OrderEditor key={edit} order={orders.find((o) => o.id === edit)!} round={round} budget={budgetFor(orders.find((o) => o.id === edit)!)} products={products}
             onSave={(items) => act('save', () => post(`/api/admin/podium/orders/${edit}`, { items }, 'PATCH')).then(() => setEdit(null))}
-            onDelete={() => ask('למחוק את ההזמנה?', () => void act('del', () => post(`/api/admin/podium/orders/${edit}`, {}, 'DELETE')).then(() => setEdit(null)), 'כן, למחוק')}
+            onDelete={() => ask(orderQuestion(orders.find((o) => o.id === edit)!), () => void act('del', () => post(`/api/admin/podium/orders/${edit}`, {}, 'DELETE')).then(() => setEdit(null)), td('deleteYes'))}
             busy={!!busy} />
         )}
       </Sheet>
@@ -278,7 +283,7 @@ function PodiumAdmin() {
               </button>
               {groupForm.id && (
                 <button type="button" disabled={!!busy} className="rounded-2xl bg-page px-4 font-extrabold text-red-600"
-                  onClick={() => ask('למחוק את הזמנת הקבוצה?', () => void act('delg', () => post(`/api/admin/podium/orders/${groupForm.id}`, {}, 'DELETE')).then(() => setGroupForm(null)), 'כן, למחוק')}>מחיקה</button>
+                  onClick={() => ask(orderQuestion(groups.find((o) => o.id === groupForm.id) ?? { athleteId: null, label: groupForm.label }), () => void act('delg', () => post(`/api/admin/podium/orders/${groupForm.id}`, {}, 'DELETE')).then(() => setGroupForm(null)), td('deleteYes'))}>מחיקה</button>
               )}
             </div>
           </div>
@@ -288,7 +293,7 @@ function PodiumAdmin() {
       <Sheet open={!!roundForm} onOpenChange={(o) => { if (!o) setRoundForm(null); }} title={roundForm?.id ? 'עריכת הסבב' : 'סבב חדש'}>
         {roundForm && <RoundForm init={roundForm} busy={!!busy} people={data?.people ?? {}} onCancel={() => setRoundForm(null)}
           onSave={(r) => act('round', async () => { const j = await post('/api/admin/podium', { action: roundForm.id ? 'update' : 'create', id: roundForm.id, ...r }); if (j.id) setRoundId(j.id); }).then(() => setRoundForm(null))}
-          onDelete={roundForm.id ? () => ask('למחוק את הסבב וכל ההזמנות שבו?', () => void act('delr', () => post('/api/admin/podium', { action: 'delete', id: roundForm.id })).then(() => { setRoundForm(null); setRoundId(null); }), 'כן, למחוק') : undefined} />}
+          onDelete={roundForm.id ? () => ask(td(hasRecord ? 'deleteSentRound' : 'deleteRound', { count: orders.length }), () => void act('delr', () => post('/api/admin/podium', { action: 'delete', id: roundForm.id })).then(() => { setRoundForm(null); setRoundId(null); }), td('deleteYes')) : undefined} />}
       </Sheet>
     </div>
   );

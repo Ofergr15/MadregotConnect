@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -18,20 +19,21 @@ type Db = ReturnType<typeof createServerClient>;
 const noSeason = () => NextResponse.json({ error: 'No upcoming season', code: 'not_found' }, { status: 404 });
 
 /** Every active member with a pack, their pack's name and their answer (null = not answered). */
-async function runnersFor(db: Db, seasonId: string) {
+async function runnersFor(db: Db, seasonId: string, caller: Parameters<typeof hideWaiting>[1]) {
   const [athletes, groups, answers, tests] = await Promise.all([
-    fetchAllRows<{ id: string; name: string | null; group_id: string | null; status: string | null }>((from, to) => db.from('athletes')
-      .select('id, name, group_id, status').not('group_id', 'is', null).order('id').range(from, to)),
+    fetchAllRows<{ id: string; name: string | null; group_id: string | null; status: string | null; approved: boolean | null }>((from, to) => db.from('athletes')
+      .select('id, name, group_id, status, approved').not('group_id', 'is', null).order('id').range(from, to)),
     db.from('groups').select('id, name'),
     db.from(ANSWERS_TABLE).select('athlete_id, answer').eq('season_id', seasonId),
     testAccountIds(db),
   ]);
   const packName = new Map(((groups.data || []) as Array<{ id: string; name: string | null }>).map((g) => [g.id, g.name || '']));
   const answerOf = new Map(((answers.data || []) as Array<{ athlete_id: string; answer: SeasonAnswer }>).map((a) => [a.athlete_id, a.answer]));
-  return athletes
+  const runners = athletes
     .filter((a) => (a.status ?? 'active') === 'active' && !tests.has(a.id) && a.group_id && packName.has(a.group_id))
     .map((a) => ({ athleteId: a.id, name: a.name || '', pack: packName.get(a.group_id!) ?? null, answer: answerOf.get(a.id) ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  return athletes.some((a) => a.approved === false) ? hideWaiting(db, caller, runners, (r) => r.athleteId, 'by-name') : runners;
 }
 
 /** How many of the season's first two plan weeks have a published group plan, and whose. */
@@ -68,7 +70,7 @@ export async function GET(request: Request) {
     const { rows } = await loadSeasons(db);
     const next = pickNext(rows);
     if (!next) return noSeason();
-    const [checklist, runners] = await Promise.all([checklistFor(db, next), runnersFor(db, next.id)]);
+    const [checklist, runners] = await Promise.all([checklistFor(db, next), runnersFor(db, next.id, caller)]);
     return NextResponse.json({ season: toSeason(next), checklist, runners });
   } catch (err: unknown) {
     console.error('GET /api/admin/season/next error:', err);

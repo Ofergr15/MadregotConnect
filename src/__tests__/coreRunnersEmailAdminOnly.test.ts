@@ -19,6 +19,8 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => ({
       select: (cols: string) => ({
+        // The club's switches (waiting_names_guarded): none is on.
+        in: () => ({ eq: () => ({ eq: async () => ({ data: [], error: null }) }) }),
         order: async () => (cols.includes('is_core_runner') && !migrated
           ? { data: null, error: { code: '42703', message: 'column does not exist' } }
           : { data: ROWS.map(({ is_core_runner, ...r }) => (cols.includes('is_core_runner') ? { ...r, is_core_runner } : r)), error: null }),

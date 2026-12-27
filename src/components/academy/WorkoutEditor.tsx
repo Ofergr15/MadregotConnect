@@ -450,7 +450,7 @@ function StepCard({
               onValue={value => onChange({ ...step, value })}
               onMeasure={measure => onChange({ ...step, measure, value: measure === 'time' ? 180 : 1000 })}
             />
-            <ZoneSel value={step.zone} onChange={zone => onChange({ ...step, zone: zone ?? 'interval' })} />
+            <ZoneSel value={step.zone} allowNone={!step.zone || !!step.guess} onChange={zone => onChange({ ...step, zone })} />
             <Num label={t('restSec')} value={step.restSec} step={30}
                  onChange={v => onChange({ ...step, restSec: Math.max(0, Math.round(v)) })} />
           </>
@@ -487,7 +487,7 @@ function Example({ draft }: { draft: DraftStep[] }) {
   const t = useTranslations('academyWorkoutEditor');
   const vocab = useBookVocab();
   const rows = draft.flatMap<{ key: number; label: string; pace: string | null }>((step, index) => {
-    const zone: DraftZone | null = step.kind === 'easy' ? 'easy'
+    const zone: DraftZone | null = step.kind === 'easy' ? (step.guess ? null : 'easy')
       : step.kind === 'continuous' ? step.zone
       : step.kind === 'reps' ? step.zone
       : null;

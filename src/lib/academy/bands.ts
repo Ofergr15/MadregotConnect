@@ -19,6 +19,16 @@
 import { paceLevelFromOffset, type PaceLevel } from '@/lib/groups/pace-level';
 
 /**
+ * A band's name as people read it. The academy's word is "רמה"; "דבוקה" is a club pace pack.
+ * The table (`academy_bands.name`, "דבוקה 7") and the form's stored answers keep the old word,
+ * because code matches on them, so only what is shown goes through here. The app does the
+ * same (AcademyBandLabel.level). A name with no number is shown as written.
+ */
+export function levelName(name: string | null | undefined, locale: 'he' | 'en' = 'he'): string {
+  return (name ?? '').trim().replace(/^דבוקה\s*(\d{1,2})(?!\d)/, locale === 'en' ? 'Level $1' : 'רמה $1');
+}
+
+/**
  * A band's pace profile. Identical in shape to `groups.pace_profile`, so a band
  * and a club group can be read by one code path.
  *

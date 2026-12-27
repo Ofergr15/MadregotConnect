@@ -56,9 +56,9 @@ export function areTwins(a: TwinCandidate, b: TwinCandidate): boolean {
   return overlapShare(a, b) >= 0.8;
 }
 
-/** The ids of the copies to drop (each twin pair keeps its richer source). */
-export function twinIds(acts: TwinCandidate[]): Set<string> {
-  const out = new Set<string>();
+/** The copies to drop, each with the recording that is kept in its place (each twin pair keeps its richer source). */
+export function keptCopies(acts: TwinCandidate[]): Map<string, string> {
+  const out = new Map<string, string>();
   const sorted = [...acts].sort((a, b) => ms(a.start_time) - ms(b.start_time));
   for (let i = 0; i < sorted.length; i += 1) {
     const a = sorted[i];
@@ -68,11 +68,38 @@ export function twinIds(acts: TwinCandidate[]): Set<string> {
       if (ms(b.start_time) - ms(a.start_time) > TWIN_START_MS + 2 * 60 * 1000) break;
       if (out.has(b.id) || !areTwins(a, b)) continue;
       const drop = rank(a.source) <= rank(b.source) ? b : a;
-      out.add(drop.id);
+      out.set(drop.id, drop === a ? b.id : a.id);
       if (drop === a) break;
     }
   }
+  // The one kept may itself be dropped for a third: follow it to the one that stays.
+  for (const [id, to] of out) {
+    let kept = to;
+    while (out.has(kept)) kept = out.get(kept)!;
+    out.set(id, kept);
+  }
   return out;
+}
+
+/** The ids of the copies to drop. */
+export function twinIds(acts: TwinCandidate[]): Set<string> {
+  return new Set(keptCopies(acts).keys());
+}
+
+/**
+ * One runner's saved matches in one plan (workout key → activity ids) after the copies were dropped. The matcher sees both
+ * recordings of a run and may have matched the one that is dropped: its match is the kept one's, or the workout looks missed.
+ * A match of the kept recording itself stands: one run is not two workouts. In memory only; the saved rows stay as they are.
+ */
+export function matchesOfKept(byKey: Map<string, string[]>, copies: Map<string, string>): Map<string, string[]> {
+  const matched = new Set([...byKey.values()].flat());
+  if (![...matched].some((id) => copies.has(id))) return byKey;
+  return new Map([...byKey].map(([key, ids]) => [key, ids.map((id) => {
+    const kept = copies.get(id);
+    if (!kept || matched.has(kept)) return id;
+    matched.add(kept);
+    return kept;
+  })]));
 }
 
 /** `acts` without the dropped copies. */

@@ -166,11 +166,13 @@ describe('quality-session push: notifyAthletes sends what the loop sent', () => 
     expect(h.localeReads).toBe(1);
   });
 
-  it('the tick fans out once, and a failed send still fails the stage before the ledger', () => {
+  it('the tick fans out once, and a failed send still fails the stage', () => {
     const stage = tick.slice(tick.indexOf('const tag = `qualitySession:'), tick.indexOf("cron.fail('quality session push'"));
     expect(stage).toMatch(/await notifyAthletes\(ids\.map\(\(athleteId\) => \(\{/);
     expect(stage).not.toMatch(/for \(const athleteId of ids\)/);
     expect(stage.indexOf("if (failedSend) throw failedSend.reason")).toBeGreaterThan(-1);
-    expect(stage.indexOf('if (failedSend) throw')).toBeLessThan(stage.indexOf('await markFired(tag, ids.length)'));
+    // Inside the claim: a throw there gives it back when nobody was told.
+    expect(stage.indexOf('sendOnce(tag')).toBeLessThan(stage.indexOf('await notifyAthletes('));
+    expect(stage.indexOf('if (failedSend) throw')).toBeLessThan(stage.indexOf('return ids.length'));
   });
 });

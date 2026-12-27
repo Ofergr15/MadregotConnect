@@ -154,18 +154,24 @@ describe('one delivery implementation, two callers', () => {
   it('keeps the verification that makes "success" mean something', () => {
     const lib = read('lib/garmin/push-week.ts');
     // A read-back off the account, and the promotion to 'success' only after it.
-    const verifyAt = lib.indexOf('verifyWorkoutOnAccount(');
-    const promoteAt = lib.indexOf(".update({ status: 'success' })");
-    expect(verifyAt).toBeGreaterThan(-1);
-    expect(promoteAt).toBeGreaterThan(verifyAt);
+    expect(lib).toMatch(/const verify = async \(id: string\) => \{[^\n]*await ask\(garmin\.verifyWorkoutOnAccount\(id\)\)/);
+    expect(lib.split(".update({ status: 'success' })")).toHaveLength(2);
+    const promote = lib.slice(lib.indexOf('const promote = async'), lib.indexOf('const takeWaitingOff ='));
+    expect(promote).toContain(".update({ status: 'success' })");
+    // Called twice, each time right after the read-back: when a day is finished, and at the end of the send.
+    expect(lib.split('await promote();')).toHaveLength(3);
+    expect(lib).toMatch(/for \(const m of made\) await verify\(m\.id\);\n[^\n]*await verify\([^\n]*\n\s+await promote\(\);/);
+    const end = lib.search(/if \(deliveredWorkoutIds\.length > 0\) await verify\(deliveredWorkoutIds\[deliveredWorkoutIds\.length - 1\]\);\n\s+await promote\(\);/);
     // And the rows go in as 'pending' first, before Garmin has been asked.
-    expect(lib.indexOf("status: 'pending',")).toBeLessThan(verifyAt);
+    const pendingAt = lib.indexOf("status: 'pending',");
+    expect(pendingAt).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(pendingAt);
   });
 
   it('never creates a Garmin workout without an id Garmin issued', () => {
     // The hole this whole area was rebuilt around: createWorkout used to return
     // '' for a response with no id, and the empty push read as a success.
-    expect(read('lib/garmin/push-week.ts')).toMatch(/await garmin\.createWorkout\(/);
+    expect(read('lib/garmin/push-week.ts')).toMatch(/const workoutId = await ask\(garmin\.createWorkout\(/);
     expect(read('lib/garmin/delivery.ts')).toMatch(/returned no workout id/);
   });
 });

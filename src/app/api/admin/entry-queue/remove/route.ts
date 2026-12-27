@@ -7,6 +7,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
+import { neverLetIn } from '@/lib/admin/not-let-in';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
 
 export const dynamic = 'force-dynamic';
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
 
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('id, name, email, role, status, is_super_user')
+      .select('id, name, email, role, extra_roles, status, approved, is_super_user')
       .eq('id', athleteId)
       .maybeSingle();
     if (!athlete) return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -79,9 +80,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
     }
 
-    const { error } = await writeDated(
-      restoring ? { status: 'active', ...BACK_IN } : { status: REMOVED_STATUS, ...(await leavingDate(supabase, athleteId)) },
-      (values) => supabase.from('athletes').update(values).eq('id', athleteId),
+    // Never let in = back to waiting, where every such account starts: only an approval makes somebody `active`. (What they
+    // were before the removal is not kept.) Approved since the read: this matches nobody, and the approval stands.
+    const waits = restoring && neverLetIn(athlete);
+    const { data: written, error } = await writeDated(
+      waits ? { status: 'invited', ...BACK_IN } : restoring ? { status: 'active', ...BACK_IN } : { status: REMOVED_STATUS, ...(await leavingDate(supabase, athleteId)) },
+      (values) => {
+        const write = supabase.from('athletes').update(values).eq('id', athleteId);
+        return (waits ? write.eq('approved', false) : write).select('id');
+      },
     );
     if (error) throw error;
 
@@ -106,10 +113,12 @@ export async function POST(request: Request) {
     }
 
     console.log(
-      `[entry-queue] ${caller.email} ${restoring ? 'restored' : 'removed'} athlete ${athleteId} (${athlete.name})`,
+      // Ids only: this can be somebody who only asked to join.
+      `[entry-queue] ${caller.athleteId ?? 'staff with no row'} ${restoring ? 'restored' : 'removed'} athlete ${athleteId}`,
     );
 
-    return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed });
+    // `waiting`: brought back to wait for an approval, so they are not in the club yet.
+    return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed, waiting: waits && !!written?.length });
   } catch (err) {
     console.error('Failed to update club membership:', err);
     return NextResponse.json({ error: 'Failed to update club membership' }, { status: 500 });

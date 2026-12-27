@@ -33,7 +33,7 @@ describe('sign in with a code by email', () => {
     expect(r).toMatch(/\(count \?\? 0\) >= MAX_SENDS/);
     expect(r).toMatch(/row\.attempts >= MAX_ATTEMPTS/);
     expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\);/);
-    expect(r).toMatch(/mintMemberSession\(supabase, \{ \.\.\.member, email \}\)/);
+    expect(r).toMatch(/mintMemberSession\(supabase, \{ \.\.\.member, email \}, \{ way: 'email_code'/);
     const mint = read('lib/auth/member-session.ts');
     expect(mint).toMatch(/if \(member\.status === 'invited'\) await supabase\.from\('athletes'\)\.update\(\{ status: 'active' \}\)/);
     expect(mint).toMatch(/createSyntheticSession\(admin, member\.email,/);
@@ -67,7 +67,7 @@ describe('phase 4: nobody stuck quietly', () => {
     expect(isSynthetic('noa@gmail.com')).toBe(false);
     const src = read('lib/onboarding/join-reminder.ts');
     expect(src).toMatch(/\(a\.status !== 'invited' && a\.status !== 'active'\) \|\| a\.last_seen_at \|\| !a\.invite_token \|\| isSynthetic\(a\.email\)/);
-    expect(src).toMatch(/if \(await ledger\.already\(tag\)\) continue;/);
+    expect(src).toMatch(/if \(\(await ledger\.already\(tag\)\) !== false\) continue;/);
     expect(src).toMatch(/joinReminder2:/);
     expect(typeof runJoinReminders).toBe('function');
     expect(read('app/api/cron/tick/route.ts')).toMatch(/if \(hour === 10\) \{\s+try \{\s+const reminded = await runJoinReminders/);

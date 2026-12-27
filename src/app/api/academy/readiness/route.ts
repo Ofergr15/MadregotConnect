@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { callerMaySeePainAnswer, daysAgo } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { buildCoachTools } from '@/lib/academy/coach-tools-build';
@@ -99,7 +99,7 @@ async function detail(request: Request, athleteId: string) {
   if (!reads[athleteId]) return NextResponse.json({ error: 'not found' }, { status: 404 });
   // An academy manager may open a club runner here (mayCoach) but not their pain. It also gates the
   // pace-up and the projection, so it goes from the inputs, before anything is built from them.
-  const painHidden = !(await callerMaySeePain(supabase, caller, athleteId));
+  const painHidden = !(await callerMaySeePainAnswer(supabase, caller, athleteId, daysAgo(7)));
   const read = painHidden ? { ...reads[athleteId], inputs: inputsWithoutPain(reads[athleteId].inputs) } : reads[athleteId];
   const T = thresholdOn(today, tests[athleteId] || [])?.thresholdSec ?? null;
   const [planned, tools] = await Promise.all([

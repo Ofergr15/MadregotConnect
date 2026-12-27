@@ -1,4 +1,5 @@
 import { StreamChat } from 'stream-chat';
+import { rowsAtAddress } from '@/lib/db/exact-address';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 let _client: StreamChat | null = null;
@@ -119,11 +120,11 @@ export async function resolveCoachStreamUser(
     .maybeSingle();
   if (!coach?.email) return null;
 
-  const { data: coachAthlete } = await supabase
-    .from('athletes')
-    .select('id, name, email')
-    .ilike('email', coach.email)
-    .maybeSingle();
+  const { data: found, error } = await rowsAtAddress<{ id: string; name: string | null; email: string }>(
+    supabase.from('athletes').select('id, name, email'), 'email', coach.email);
+  // Not read is not "no such member": the chat would get a second user for the same coach.
+  if (error) throw new Error(`coach not read: ${error.message}`);
+  const coachAthlete = found.length === 1 ? found[0] : null;
 
   const streamId = coachAthlete?.id || coach.email.toLowerCase();
   const name = coachAthlete?.name || coach.name || coach.email;

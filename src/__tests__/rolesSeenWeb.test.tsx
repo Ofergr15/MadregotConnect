@@ -18,8 +18,10 @@ vi.mock('@/lib/api', async (orig) => ({
 vi.mock('next/navigation', async (orig) => ({ ...(await orig<object>()), useRouter: () => ({ push: () => {}, back: () => {} }) }));
 // The real one loads its drawer on demand; what is in it is what counts here.
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
+import AccessPage from '@/app/(app)/dashboard/access/page';
 import RolesPage from '@/app/(app)/dashboard/roles/page';
-import { PersonPage, type G } from '@/components/access/PeopleTab';
+import ClaimExistingAccount from '@/components/ClaimExistingAccount';
+import { PeopleTab, PersonPage, type G } from '@/components/access/PeopleTab';
 import { rolesChangedTo } from '@/lib/auth/roles';
 
 const noa: RolePerson = { id: 'n', name: 'Noa Synthetic', email: 'n@x.test', avatarUrl: null, roles: ['coach'] };
@@ -62,6 +64,67 @@ describe('the person page (permissions)', () => {
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
     expect(h.sent[0]).toEqual({ athleteId: 'n', roles: ['coach'], seenRoles: ['coach'], coreRunner: false, storyEditor: true });
   });
+});
+
+describe('a Strava that was on the account before the role', () => {
+  const page = () => show(<PersonPage p={noa} grants={{} as G} log={[]} busy={false} onBack={() => {}} onChanged={() => {}} onSetLevel={() => {}} />);
+  const give = () => tap((b) => b.textContent?.trim() === w.role_academy_manager);
+  it('is said on the page after the save, and only when the server says so', async () => {
+    h.answers = [{ status: 200, body: { success: true, stravaToCheck: true } }, { status: 200, body: { success: true } }];
+    await page(); await give();
+    await vi.waitFor(() => expect(text()).toContain(w.stravaToCheck));
+    await give();
+    await vi.waitFor(() => expect(text()).not.toContain(w.stravaToCheck));
+  });
+  it('is said when somebody is added to a group too', async () => {
+    h.answers = [{ status: 200, body: { success: true, stravaToCheck: true } }];
+    await show(<PeopleTab people={[noa]} grants={{} as G} onOpen={() => {}} onChanged={() => {}} />);
+    await tap((b) => b.textContent?.trim() === w.viewGroup);
+    await tap((b) => b.getAttribute('aria-label') === w.addTo.replace('{group}', w.group_academy_manager_title));
+    await tap((b) => !!b.textContent?.includes('Noa Synthetic') && b.className.includes('min-h-[48px]'));
+    await vi.waitFor(() => expect(text()).toContain(w.stravaToCheck));
+  });
+});
+
+describe('the same line for what is given beside a role', () => {
+  const checked = { status: 200, body: { grants: {}, stravaToCheck: true } };
+  const runner = { ...noa, roles: [] };
+  const line = () => vi.waitFor(() => expect(text()).toContain(w.stravaToCheck));
+  it('ordering for others, on the person page', async () => {
+    h.answers = [checked];
+    await show(<PersonPage p={runner} grants={{} as G} log={[]} busy={false} onBack={() => {}} onChanged={() => {}} onSetLevel={() => {}} />);
+    await tap((b) => b.getAttribute('aria-label') === w.sw_podium_label);
+    await line();
+  });
+  it('a content level: on the person page, gone with the next change', async () => {
+    h.people = [{ ...runner, coreRunner: true }]; h.answers = [checked, { status: 200, body: { grants: {} } }];
+    await show(<AccessPage />);
+    await tap((b) => !!b.textContent?.includes('Noa Synthetic'));
+    const publish = (b: HTMLButtonElement) => b.textContent?.trim() === w.level3;
+    await tap(publish);
+    await line();
+    await tap(publish);
+    await vi.waitFor(() => expect(text()).not.toContain(w.stravaToCheck));
+  });
+  it('a content level: from the content tab', async () => {
+    h.people = [runner]; h.answers = [checked];
+    await show(<AccessPage />);
+    await tap((b) => b.getAttribute('role') === 'tab' && b.textContent === 'תוכן');
+    await tap((b) => b.getAttribute('aria-label') === 'הוספה');
+    await tap((b) => !!b.textContent?.includes('Noa Synthetic'));
+    await line();
+  });
+});
+
+it('the claim screen says the code way to everybody, before and after it was sent', async () => {
+  await show(<ClaimExistingAccount />);
+  await tap((b) => !!b.textContent?.includes(he.claimAccount.prompt));
+  expect(text()).toContain('אפשר גם להיכנס עם קוד למייל.');
+  await act(async () => { fireEvent.change(document.querySelector('#claim-email')!, { target: { value: 'dana@example.test' } }); });
+  h.answers = [{ status: 200, body: { ok: true } }];
+  await act(async () => { fireEvent.submit(document.querySelector('form')!); });
+  await vi.waitFor(() => expect(text()).toContain(he.claimAccount.sentTitle));
+  expect(text()).toContain('אפשר גם להיכנס עם קוד למייל.');
 });
 
 describe('the roles screen', () => {

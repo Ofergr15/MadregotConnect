@@ -100,11 +100,13 @@ describe('the route', () => {
     db.tables.academy_characterizations.push({ candidate_id: 'c1', goal_type: 'full', target_race: 'Race A', target_race_date: OLD });
     expect((await post({ raceDate: OLD })).status).toBe(200);
   });
-  it.each([[{}], [{ raceDate: null }]])('no date (the app): stored on whatever race is there, with one query', async (over) => {
+  it.each([[{}], [{ raceDate: null }]])('no date (the app): stored on whatever race is there, with one query beside the switch\'s two', async (over) => {
+    db.tables.athletes = [{ id: 'a1', role: 'academy_user', extra_roles: [], is_academy: true, group_id: null }];
     Object.assign(goal(), { target_race: 'Race B', target_race_date: NEXT });
     expect(await post(over)).toEqual({ status: 200, body: { athleteId: 'a1', resultSec: 12_000, activityId: null } });
     expect(goal().result_sec).toBe(12_000);
-    expect(db.log.map((q) => q.op)).toEqual(['update']);
+    // `member_change_messages` is asked (its rows, and whom it is for) and is off: nothing else is read.
+    expect(db.log.map((q) => `${q.op} ${q.table}`)).toEqual(['select feature_enablements', 'select athletes', 'update academy_goals']);
   });
   it('a date that is not one: 400; no goal at all: 404', async () => {
     expect((await post({ raceDate: 'soon' })).status).toBe(400);

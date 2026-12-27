@@ -7,10 +7,13 @@ import { parsePainInput } from '@/lib/feedback/pain';
 import { PAIN_SELECT, callerMaySeePain, runnersCallerSeesAsStaff, sendPainAlert, shapePain, type PainRow } from '@/lib/feedback/pain-server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { internalErrorBody } from '@/lib/api-error';
+import { logCode } from '@/lib/log-code';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
+import { neutralAvailabilityCopy } from '@/lib/notifications/neutral-push';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { INJURY_WORDS } from '@/lib/athletes/away';
+import { injuryAccess } from '@/lib/athletes/injury-right';
 import { injuryStaffOnly } from '@/lib/athletes/away-server';
 
 export const dynamic = 'force-dynamic';
@@ -60,7 +63,7 @@ export async function GET(request: Request) {
       const { data, error } = await q.order('created_at', { ascending: false }).order('id').limit(STAFF_LIST_LIMIT);
       if (error) {
         if (isMissingTable(error)) return NextResponse.json({ items: [], migrationPending: true });
-        console.error('[pain-reports] staff list failed', error);
+        console.error('[pain-reports] staff list failed:', logCode(error));
         return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
       }
       // A report filed after the id read, by a runner not checked above, stays out (fail closed).
@@ -81,11 +84,11 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false }).limit(100);
     if (error) {
       if (isMissingTable(error)) return NextResponse.json({ enabled: true, items: [], migrationPending: true });
-      return NextResponse.json({ error: 'Failed to load', details: error.message }, { status: 500 });
+      return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
     }
     return NextResponse.json({ enabled: true, items: ((data || []) as PainRow[]).map(shapePain) });
   } catch (error: unknown) {
-    console.error('[pain-reports] GET failed', error);
+    console.error('[pain-reports] GET failed:', logCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
@@ -112,7 +115,7 @@ export async function POST(request: Request) {
     }).select(PAIN_SELECT).single();
     if (error) {
       if (isMissingTable(error)) return NextResponse.json({ error: 'migration_pending', details: 'migration 191 not applied' }, { status: 503 });
-      return NextResponse.json({ error: 'Failed to save', details: error.message }, { status: 500 });
+      return NextResponse.json(internalErrorBody('Failed to save'), { status: 500 });
     }
     const row = data as PainRow;
     const recipients = await sendPainAlert(db, row);
@@ -122,7 +125,9 @@ export async function POST(request: Request) {
     // an older app ticked; the answer says that the mark was left out. Not known whether the switch is on: the same.
     const staff = caller.isStaff || caller.isSuperUser;
     const staffOnly = v.markInjured ? await injuryStaffOnly(db, caller.athleteId) : false;
-    if (v.markInjured && staffOnly !== false && !staff) {
+    // A trainee who is on staff, and an under-21, do not mark their own (lib/athletes/injury-right).
+    const mayMark = staff && (staffOnly === false || (staffOnly === true && (await injuryAccess(db, caller, caller.athleteId))?.right === 'may'));
+    if (v.markInjured && staffOnly !== false && !mayMark) {
       return NextResponse.json({ report: shapePain(row), recipients, availability, markInjuredIgnored: true, message: INJURY_WORDS.notMarked });
     }
     if (v.markInjured) {
@@ -135,12 +140,13 @@ export async function POST(request: Request) {
           kind: 'availability_change', url: teammateHref(caller.athleteId) ?? '/dashboard', tag: `availability-${caller.athleteId}`,
           category: 'management', actorAthleteId: caller.athleteId, icon: a.avatar_url?.trim() || undefined,
           copy: (locale) => availabilityChangeCopy(locale, { athleteName: a.name || '', availability: 'injured' }),
+          pushCopy: (locale) => neutralAvailabilityCopy(locale, { name: a.name || '' }),
         });
       }
     }
     return NextResponse.json({ report: shapePain(row), recipients, availability });
   } catch (error: any) {
-    console.error('[pain-reports] POST failed', error);
+    console.error('[pain-reports] POST failed:', logCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

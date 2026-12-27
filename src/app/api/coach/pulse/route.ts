@@ -6,7 +6,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveGroup } from '@/lib/utils';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { fetchAllRows, fetchAllRowsParallel } from '@/lib/supabase/paginate';
-import { painEyes } from '@/lib/feedback/pain-server';
+import { daysAgo, painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { pulseFor, pulsePriority } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -186,8 +186,9 @@ export async function GET(request: Request) {
 
     // Pain by the caller's scope (staffMaySeePain), after the shared cache.
     const pulse = await cachedPulse(days);
-    const sees = await painEyes(createServerClient(), caller, pulse.attention.map((a) => a.athleteId));
-    return NextResponse.json(pulseFor(pulse, sees));
+    const sees = await painAnswerEyes(createServerClient(), caller, pulse.attention.map((a) => a.athleteId));
+    // A day more than the window: the cached answer is a little older.
+    return NextResponse.json(pulseFor(pulse, (id) => sees(id, daysAgo(days + 1))));
   } catch (err: any) {
     console.error('pulse error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

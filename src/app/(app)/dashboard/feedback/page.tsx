@@ -12,6 +12,7 @@ import { FeedbackThread } from '@/components/FeedbackThread';
 import { ExecutionQuality } from '@/components/activity/ExecutionQuality';
 import { useExecutionVerdict } from '@/components/activity/execution-context';
 import { apiHeaders } from '@/lib/api';
+import { UUID_RE } from '@/lib/workout-shares/model';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 
 const FEEL_FACES = ['😣', '😕', '😐', '🙂', '😄'];
@@ -43,7 +44,10 @@ function FeedbackForm() {
   const readOnly = useViewAsReadOnly();
   const params = useSearchParams();
   const router = useRouter();
-  const activityId = params.get('activity') || '';
+  // `run` is our own id of the run and stays; `activity` is a number that changes when Garmin completes a run
+  // that came from Strava. Links sent before `run` have only the number, which the route still finds.
+  const run = params.get('run') || '';
+  const activityId = UUID_RE.test(run) ? run : params.get('activity') || '';
 
   const [athleteId, setAthleteId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -54,8 +58,7 @@ function FeedbackForm() {
   // Name and distance are kept apart so the unit is translated at render time, not baked into state.
   const [activityTitle, setActivityTitle] = useState<{ name: string; km: string }>({ name: '', km: '' });
   const activityName = [activityTitle.name, activityTitle.km && `${activityTitle.km} ${tCommon('km')}`].filter(Boolean).join(' · ');
-  // The URL carries the GARMIN id (that's what the push was built with); the
-  // grade is keyed by the internal uuid, which the GET below returns.
+  // The grade is keyed by the internal uuid, which an older link does not carry; the GET below returns it.
   const [activityUuid, setActivityUuid] = useState('');
   const [watchRpe, setWatchRpe] = useState<number | null>(null);
   const [watchFeel, setWatchFeel] = useState<number | null>(null);

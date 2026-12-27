@@ -17,6 +17,7 @@ import { useTraineeV2 } from '@/lib/trainee/v2';
 import { getViewMode, stopViewAs, useIsSuperUser, MAINTENANCE_MODE, STAFF_ROLES } from '@/lib/impersonation';
 import { activeNavRole } from '@/lib/role-views';
 import { hasRole } from '@/lib/auth/roles';
+import { useShoesShown, withoutShoeAlerts } from '@/lib/features/use-shoes-shown';
 import { isViewingPerson, openViewAsChooser } from '@/lib/view-as-person';
 import { RoleSwitcher, useRoleViews, ViewBadge, ViewMenuRow, ViewSwitchToast } from '@/components/RoleSwitcher';
 import { RoleWelcome } from '@/components/RoleWelcome';
@@ -108,7 +109,8 @@ export function Header() {
   // notifications; it is the OS's number, not this one.)
   const inboxKey = athleteId ? `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}` : null;
   const { data: inboxData, isLoading: inboxLoading } = useApi<{ items?: HistoryItem[] }>(inboxKey);
-  const rawInbox = inboxData?.items;
+  const shoesShown = useShoesShown();
+  const rawInbox = useMemo(() => inboxData?.items && withoutShoeAlerts(inboxData.items, shoesShown), [inboxData, shoesShown]);
   const unreadRows = useMemo(() => (rawInbox ? visibleUnread(rawInbox, readCleared(athleteId || '')) : []), [rawInbox, athleteId]);
   const unreadInbox = unreadRows.length;
   // Unread first, then the rest newest-first — the sheet shows WHICH ones are new on top.

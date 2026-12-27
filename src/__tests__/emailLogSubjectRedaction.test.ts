@@ -4,9 +4,9 @@ import { loggedSubject } from '@/lib/email/send';
 
 describe('loggedSubject', () => {
   it('masks the code in the login mail, keeps the words', () => {
-    const s = loggedSubject('login_code', '483920 הוא קוד הכניסה שלכם למדרגות');
+    const s = loggedSubject('login_code', 'הקוד שלך הוא 483920');
     expect(s).not.toMatch(/\d{4,}/);
-    expect(s).toContain('הוא קוד הכניסה');
+    expect(s).toBe('הקוד שלך הוא ••••••');
   });
   it('leaves every other template alone (staff read subjects to recognise mails)', () => {
     expect(loggedSubject('admin_pending_digest', '⏳ 3 מחכים לאישור, הוותיק 2 ימים')).toBe('⏳ 3 מחכים לאישור, הוותיק 2 ימים');

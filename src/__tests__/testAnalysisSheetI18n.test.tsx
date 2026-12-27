@@ -73,7 +73,7 @@ describe('TestAnalysisSheet copy', () => {
       'עריכה', 'סף אנאירובי (קצב)', 'דופק ממוצע בטסט', 'קצב אירובי קל', 'קצב אינטרוולים',
       '5 ק"מ', 'חצי מרתון', 'מרתון', '800 מ׳', 'מחושב', 'מהשעון', 'נגזר', 'תחזית',
       'דופק הסף הוא הממוצע של 20 הדקות האחרונות',
-      'המלצת שיבוץ: דבוקה 3', '— לפי הסף שנמדד.',
+      'המלצת שיבוץ: רמה 3', '— לפי הסף שנמדד.',
       'שיבוץ', 'סיכום למתאמן — טיוטה', 'שמירת טיוטה', 'אשר ושבץ',
       'המתאמן לא מקבל כלום עד שליחה.', 'שליחה למתאמן', 'נשלח 2026-12-03',
       'למתאמן יש גרסה מוקדמת יותר',
@@ -92,7 +92,7 @@ describe('TestAnalysisSheet copy', () => {
     expect(container.querySelector('b')?.textContent).toBe('אין המלצה אוטומטית.');
     cleanup();
     body = response({ recommendation: { bandId: null, bandNumber: null, reason: 'no_bands', gapSec: null } });
-    await show('he', 'אין דבוקות מוגדרות, אז אין מה להמליץ.');
+    await show('he', 'אין רמות מוגדרות, אז אין מה להמליץ.');
   });
 
   it('names migration 113 when the table is missing', async () => {
@@ -105,7 +105,7 @@ describe('TestAnalysisSheet copy', () => {
   it('speaks English with no Hebrew left on the screen', async () => {
     const container = await show('en', 'Thresholds derived from the test');
     const text = container.textContent ?? '';
-    expect(text).toContain('Recommended: band 3');
+    expect(text).toContain('Recommended: level 3');
     expect(text).toContain('Half marathon');
     expect(text.replace('Dana Levi', '')).not.toMatch(HEBREW);
     for (const el of container.querySelectorAll('[aria-label],[placeholder]')) {

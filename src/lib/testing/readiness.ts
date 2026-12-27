@@ -6,6 +6,7 @@
 import { onlyApprovers } from '@/lib/notifications/approvers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TEST_EMAIL_LIST } from './flows';
+import { levelName } from '@/lib/academy/bands';
 
 export type Level = 'PASS' | 'WARN' | 'FAIL';
 export interface Check { level: Level; label: string; detail: string }
@@ -72,8 +73,8 @@ export async function readiness(db: SupabaseClient, opts: { env?: Record<string,
 
   // Bands and their meanings.
   const { data: bands } = await db.from('academy_bands').select('name, pace_profile');
-  const noDesc = ((bands || []) as Array<{ name: string; pace_profile: { description?: string | null } | null }>).filter((b) => !b.pace_profile?.description).map((b) => b.name);
-  add(noDesc.length ? 'WARN' : 'PASS', 'משמעות לכל דבוקה באקדמיה', noDesc.length ? `חסר ל: ${noDesc.join(', ')}` : `${(bands || []).length} דבוקות`);
+  const noDesc = ((bands || []) as Array<{ name: string; pace_profile: { description?: string | null } | null }>).filter((b) => !b.pace_profile?.description).map((b) => levelName(b.name));
+  add(noDesc.length ? 'WARN' : 'PASS', 'משמעות לכל רמה באקדמיה', noDesc.length ? `חסר ל: ${noDesc.join(', ')}` : `${(bands || []).length} רמות`);
 
   // Migrations the flows read, proven by their columns.
   const probes: Array<[string, string, string]> = [['155 גובה ומשקל', 'athletes', 'height_cm'], ['158 פרטי הרשמה', 'signup_requests', 'intake'], ['159 ספר אימונים', 'academy_workout_library', 'kind_confirmed']];

@@ -5,6 +5,7 @@ import { normalizeSettings, type AcademySettings } from '@/lib/academy/settings'
 import { readAcademySettings } from '@/lib/academy/settings-server';
 import { isAcademyManager, requireAcademyManager } from '@/lib/academy/pairing-server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isFeatureEnabled } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,9 @@ function readFailed(error: unknown): NextResponse {
   console.error('Academy settings read error:', error);
   return NextResponse.json({ error: 'Failed to load settings', code: 'settings_read_failed' }, { status: 500 });
 }
+
+/** `missedStreak` may be changed only where `academy_missed_streak` is on for this manager; anybody else's save leaves it as it is. */
+const mayChangeMissedStreak = (athleteId: string | null) => isFeatureEnabled('academy_missed_streak', athleteId).catch(() => false);
 
 /**
  * GET /api/academy/settings → the coach's academy settings (defaults if unset).
@@ -34,17 +38,19 @@ export async function PUT(request: Request) {
   try {
     // The manager's: these settings grade every coach's trainees, and the tab
     // that edits them is the manager's alone.
-    const { denied } = await requireAcademyManager(request);
+    const { denied, caller } = await requireAcademyManager(request);
     if (denied) return denied;
 
     const body = await request.json();
     const sent = body?.settings ?? body ?? {};
     let stored: AcademySettings;
     try { stored = await readAcademySettings(); } catch (error) { return readFailed(error); }
+    const mayStreak = await mayChangeMissedStreak(caller.athleteId);
     const settings = normalizeSettings({
       ...stored, ...sent,
       tolerances: { ...stored.tolerances, ...sent.tolerances },
       report: { ...stored.report, ...sent.report },
+      missedStreak: mayStreak ? { ...stored.missedStreak, ...sent.missedStreak } : stored.missedStreak,
     });
 
     const supabase = createServerClient();

@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto';
+import { rowsAtAddress } from '@/lib/db/exact-address';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyRegistrationApproved, notifyUserApproved } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
@@ -99,8 +100,13 @@ export async function syncApprovedJoiner(input: {
     const byId = await db.from('signup_requests').select('id').eq('athlete_id', athlete.id).eq('status', 'pending');
     open.push(...((byId.data ?? []) as Array<{ id: string }>));
     if (realEmail) {
-      const byMail = await db.from('signup_requests').select('id').eq('status', 'pending').is('athlete_id', null).ilike('email', email);
-      open.push(...((byMail.data ?? []) as Array<{ id: string }>));
+      const byMail = await rowsAtAddress<{ id: string }>(db.from('signup_requests').select('id, email').eq('status', 'pending').is('athlete_id', null), 'email', email);
+      // Not read is not "never asked": nothing is closed or mailed, and staff are told the mail did not go.
+      if (byMail.error) {
+        out.emailReason = 'failed';
+        throw new Error(`open requests not read: ${byMail.error.message}`);
+      }
+      open.push(...byMail.data);
     }
     const ids = [...new Set(open.map((r) => r.id))];
     const signedIn = !!athlete.first_seen_at || !!athlete.strava_auth;

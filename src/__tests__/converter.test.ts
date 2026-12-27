@@ -505,13 +505,13 @@ describe('convertToGarminWorkout — paceTarget:true per-step edges', () => {
 
   // The converter never parses a pace string: the target comes from the numeric
   // field, and notes are only screen text. So an out-of-range "4:75" typed into a
-  // note passes straight through as text (the /\d+:\d{2}/ "notes have a pace"
-  // check matches it) and does not affect the target. (parsePaceString refuses
+  // note is text after the step's own pace, which it does not hold, and does not
+  // affect the target. (parsePaceString refuses
   // "4:75" where a pace is typed: src/lib/garmin/__tests__/pace.test.ts.)
-  it('notes "4:75" are kept verbatim as screen text and do not change the numeric target', () => {
+  it('notes "4:75" come after the pace of the step and do not change the numeric target', () => {
     for (const opts of [undefined, { paceTarget: true }]) {
       const s = convertSingle({ targetPaceMinPerKm: 275, notes: '4:75' }, opts);
-      expect(s.description).toBe('4:75');
+      expect(s.description).toBe('4:35 4:75');
     }
     const on = convertSingle({ targetPaceMinPerKm: 275, notes: '4:75' }, { paceTarget: true });
     expect(on.targetValueOne).toBeCloseTo(paceToMetersPerSecond(271));

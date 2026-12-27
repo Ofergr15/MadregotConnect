@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase/server', () => {
           Promise.resolve(answer).then(resolve, reject);
       }
       return (...args: unknown[]) => {
-        if (prop === 'eq') read.filters.push([args[0] as string, args[1]]);
+        if (prop === 'eq' || prop === 'in') read.filters.push([args[0] as string, args[1]]);
         return chainFor(read);
       };
     },
@@ -190,18 +190,21 @@ describe('GET /api/club/summary: names by role', () => {
 });
 
 /**
- * The route shipped with NO server flag: any flag on the Club v2 screen is the
- * client's. So "flag off" means the answer does not change. If a server flag is ever
- * added, this is the test to replace with its off-state (the house rule is a 404).
+ * Any flag on the Club v2 screen is the client's, and the route never asks for one. What it
+ * does ask is how the numbers are counted: the club's switches named here, each off by
+ * default. Off, said or not, the answer does not change. A new one is added here on purpose.
  */
 describe('GET /api/club/summary: flag off', () => {
-  it('answers the same with every club flag switched off, and consults none', async () => {
+  const COUNTING = ['pack_count_one_rule'];
+  it('answers the same with every club flag switched off, and asks only how to count', async () => {
     const before = await (await get()).json();
-    tables[ENABLEMENTS_TABLE] =['native_club_updates', 'native_club_today', 'native_club_leaderboards']
+    tables[ENABLEMENTS_TABLE] =['native_club_updates', 'native_club_today', 'native_club_leaderboards', ...COUNTING]
       .map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: false }));
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(before);
-    expect(reads.map((r) => r.table)).not.toContain(ENABLEMENTS_TABLE);
+    const asked = reads.filter((r) => r.table === ENABLEMENTS_TABLE)
+      .flatMap((r) => r.filters.filter(([column]) => column === 'feature').flatMap(([, v]) => v as string[]));
+    expect([...new Set(asked)].sort()).toEqual(COUNTING);
   });
 });

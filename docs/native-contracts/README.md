@@ -25,6 +25,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
+| choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |
 | pack leader: who is new, and the welcome (Q11, 25.12) | this PR | `packs-newcomers.md` | `pack_leader_welcome` |
 | pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
 | pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
@@ -48,6 +49,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | parent sign-off in the queue + enforced on approve (Y7, 14.12) | #600 | `youth-coach-queue.md` § guardian | `youth_u21` (club scope) |
 | youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
 | youth photos: no location, closed world (Y3, 14.12) | this PR | `youth-media.md` | — (data-based, `athletes.is_youth`) |
+| own track: `auth/me?setup=1` `academyTrack` `online` / `frontal`; an academy member nobody marked is `frontal`; absent = not read, null = under 21, no label (item 152, 25.12) | this PR | — (this row) | — (own row only) |
 | Apple link: `auth/me` `appleLinked` + link 409 `already-linked-self` / `apple-taken` (M-1, 15.12) | this PR | `apple-link.md` | `apple_signin` (link only; `appleLinked` always sent) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined })
 const { WeekSetup } = await import('@/components/week-setup/WeekSetup');
 const { WeekSetupGlance } = await import('@/components/week-setup/WeekSetupGlance');
 
-const week = (weekStart: string, status: string, more: object = {}) => ({ data: { weekStart, me: { id: 'c1', admin: true }, plan: { status, newestStatus: status }, readiness: { done: 7, total: 7, missing: [], next: null }, log: [], ...more } });
+const week = (weekStart: string, status: string, more: object = {}) => ({ data: { weekStart, me: { id: 'c1', admin: true }, plan: { status, newestStatus: status, delivered: status !== 'none' && status !== 'draft' }, readiness: { done: 7, total: 7, missing: [], next: null }, log: [], ...more } });
 const failedOne = { watches: { ok: 1, total: 2, failed: [{ id: 'r2', name: 'Runner Two' }] } };
 const plain = (s: string | null | undefined) => (s ?? '').replace(/[\u2066-\u2069]/g, '');
 const at = (iso: string) => vi.setSystemTime(new Date(`${iso}T10:00:00+02:00`));
@@ -82,6 +82,49 @@ it('the question before the send says the dates', async () => {
   await click('לשלוח את שבוע');
   expect(plain(ask.mock.calls[0][0])).toMatch(/^שבוע 27–2\.1\. עוד חסר: /);
   expect(h.gets).toEqual([]); expect(h.posts).toEqual([]);
+});
+
+describe('published, and the watches', () => {
+  const w = he.weekSetup;
+  const shown = async (delivered: boolean | null, more: object = {}) => {
+    h.byKey[key(NEXT)] = week(NEXT, 'pushed', { plan: { status: 'pushed', newestStatus: 'pushed', delivered }, readiness: { done: 6, total: 7, missing: ['watches'], next: 'watches' }, ...more });
+    await show();
+    return plain(document.body.textContent);
+  };
+  it('to the app alone: not "on the watches", and the send is a first one', async () => {
+    const text = await shown(false);
+    expect(text).toContain(w.plan_published);
+    expect(button('לשלוח את שבוע 27–2.1 לשעונים')).toBeTruthy();
+    expect(button('לשלוח שוב')).toBeFalsy();
+  });
+  it('a record of people who have it, with no delivery of this plan: not counted', async () => {
+    const text = await shown(false, failedOne);
+    expect(text).toContain(w.plan_published);
+    expect(text).not.toContain('1/2');
+    expect(button('לשלוח שוב')).toBeFalsy();
+  });
+  it('a sent week edited since is a draft: who has it and who does not is still said', async () => {
+    h.byKey[key(NEXT)] = week(NEXT, 'draft', { watches: { ok: 14, total: 16, failed: [{ id: 'r2', name: 'Runner Two' }, { id: 'r3', name: 'Other Three' }] } });
+    await show();
+    const text = plain(document.body.textContent);
+    expect(text).toContain(w.watchesHave.replace('{ok}', '14').replace('{total}', '16'));
+    expect(text).not.toContain(w.plan_draft);
+    for (const name of ['Runner', 'Other']) expect(text).toContain(name);
+  });
+  it('not read: "not known", and nothing to send with, with a record of a send or without', async () => {
+    for (const more of [{}, failedOne]) {
+      const text = await shown(null, more);
+      expect(text).toContain(w.plan_unknown);
+      expect(text).toContain(w.miss_watches_unknown);
+      expect(text).not.toContain(w.miss_watches);
+      expect(text).not.toContain('Runner');
+      expect(button('לשלוח')).toBeFalsy();
+      expect(button(w.watchesReadAgain)).toBeTruthy();
+      cleanup();
+    }
+    await show(<WeekSetupGlance />);
+    expect(document.body.textContent).toContain(w.miss_watches_unknown);
+  });
 });
 
 describe('somebody is missing', () => {

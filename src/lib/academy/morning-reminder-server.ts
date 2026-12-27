@@ -26,6 +26,7 @@ import {
   decideMorningReminder, isDue, isolateLtr, isolateNumbers, readReminderPref, reminderCopy, reminderLedgerUrl, targetDateFor,
   type ReminderBody, type ReminderForm, type ReminderLines, type SkipReason,
 } from './morning-reminder';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 type Db = SupabaseClient<any, any, any>;
 
@@ -67,6 +68,11 @@ export function renderReminder(lines: ReminderLines, locale: NotificationLocale)
     m: (c: string) => isolateLtr(c),
   } as any));
 }
+
+/** The advice names this morning's pulse or last night's sleep (morning-reminder.ts adviceLine). */
+export const saysBody = (lines: ReminderLines) => /\.advice\.(rhr|sleep)/.test(lines.advice?.key ?? '');
+/** The same reminder for a locked phone, behind push_neutral_text: that there is a note, not what it is. */
+export const withoutBody = (lines: ReminderLines): ReminderLines => ({ ...lines, advice: { key: 'trainee.reminder.advice.inNotifications', params: {} } });
 
 /** A coach's plan push this recent is "today's": the reminder folds into it. */
 export const PLAN_PUSH_MERGE_MS = 24 * 3600 * 1000;
@@ -143,7 +149,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         .eq('coach_id', COACH_ID).in('athlete_id', ids).in('week_start_date', weekStarts),
       // Not clear or not read: a club day is still announced, without a pace.
       loadShownPacks(db as never),
-      db.from('workout_deliveries').select('athlete_id, workout_date, status, plan_id').in('athlete_id', ids).in('workout_date', targets),
+      db.from('workout_deliveries').select('athlete_id, workout_date, status, plan_id, workout_key').in('athlete_id', ids).in('workout_date', targets),
       db.from('scheduled_notifications').select('url').eq('kind', LEDGER_KIND).in('url', urls),
       // The coach's own "sent to your watch" push (push-week.ts, kind plan_pushed) of the
       // last day: the reminder then takes its tag, so the phone shows ONE notification.
@@ -187,7 +193,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
       : () => false;
     const sentAlready = new Set((ledgerRes.data || []).map((r: any) => String(r.url)));
     // A workout of a week that was taken back says nothing about the one announced now.
-    const deliveries = ((deliveriesRes.data || []) as any[]).filter(d => !d.plan_id || !droppedIds.has(String(d.plan_id)));
+    const deliveries = ((deliveriesRes.data || []) as any[]).filter(d => notPackSend(d) && (!d.plan_id || !droppedIds.has(String(d.plan_id))));
     const planPushedTo = new Set(((planPushRes.error ? [] : planPushRes.data) || []).map((r: any) => String(r.audience_id)));
     const acts = (actsRes.error ? [] : actsRes.data || []) as any[];
     const nights = (nightsRes.error ? [] : nightsRes.data || []) as any[];
@@ -289,6 +295,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           }),
           url: academyBoardUrl({ open: decision.workoutDate }),
           copy: locale => renderReminder(decision.lines, locale),
+          pushCopy: saysBody(decision.lines) ? locale => renderReminder(withoutBody(decision.lines), locale) : undefined,
           // The language from the row read above, not one more read per person (notifyAthlete's).
           locale: localeFromPrefs(person.prefs as Record<string, unknown> | null),
         });

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { PAIN_SELECT, callerMaySeePain, shapePain, type PainRow } from '@/lib/feedback/pain-server';
+import { daysAgo, painAnswerEyes, ROSTER_PAIN_DAYS } from '@/lib/feedback/pain-answer-readers';
 import { FEEDBACK_UNREAD_NOTICE, commentWithNotice, runnerWithoutPain } from '@/lib/feedback/pain-view';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { featureResolution } from '@/lib/features/server';
@@ -74,11 +75,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // Pain reports (migration 191) — only for staff inside this runner's pain scope
     // (lib/feedback/pain.ts staffMaySeePain): an academy manager gets nothing for a club
     // runner. Opening the card stamps seen_at, the "seen" the runner sees.
-    // Null = not read, with `painReportsUnread` beside it: never an empty list, which reads as "no open reports".
-    let painReports: ReturnType<typeof shapePain>[] | null = [];
-    // The same scope for the pain written in the post-run feedback below, and on the roster row.
-    const eyes = await callerMaySeePain(db, caller, id);
-    if (eyes === 'staff') {
+    // Null = not read, with `painReportsUnread` beside it: never an empty list, which reads as "no open reports". For the
+    // same reason a reader who may not see them gets no list, only `painReportsHidden`. App builds that do not know the
+    // mark take a missing list as they took the empty one.
+    let painReports: ReturnType<typeof shapePain>[] | null = null;
+    const reports = await callerMaySeePain(db, caller, id);
+    // The pain written in the post-run feedback below, and on the roster row: the same scope, and the trainee's own coach.
+    // That coach reads only what was given since it was opened for them, so each answer is asked about by its own time.
+    const eyes = reports ? null : await painAnswerEyes(db, caller, [id]);
+    const sees = (givenAt: string) => !eyes || eyes(id, givenAt);
+    if (reports === 'staff') {
       const pr = await twice('pain reports', () => db.from('pain_reports').select(PAIN_SELECT).eq('athlete_id', id)
         .order('created_at', { ascending: false }).limit(20));
       const rows = (pr.data || []) as PainRow[];
@@ -101,7 +107,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     const fb = (fbRes.error ? [] : fbRes.data || []) as any[];
     const latest = fb[0] ?? null;
-    const pains = fb.filter((f) => f.pain);
+    const seesLatest = sees(latest?.created_at ?? new Date().toISOString());
+    const pains = fb.filter((f) => f.pain && sees(f.created_at));
     const buckets = volume.byAthlete.get(id) || [];
     const prev = buckets.slice(0, -1);
     const curKm = Math.round((buckets[buckets.length - 1]?.meters ?? 0) / 100) / 10;
@@ -110,13 +117,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const band = pace.bands[PACE_AT_HR_BPM] ?? [];
 
     return NextResponse.json({
-      runner: eyes ? runner : runnerWithoutPain(runner),
+      runner: sees(daysAgo(ROSTER_PAIN_DAYS)) ? runner : runnerWithoutPain(runner),
       meta: roster.meta,
       squads: roster.squads,
       listNames: (lists?.lists || []).filter((l: any) => runner.lists.includes(l.id)).map((l: any) => ({ id: l.id, name: l.name })),
       staff: {
         // Always an answer, also with no feedback at all: an older app says "no pain" over null.
-        feedback: !eyes ? {
+        feedback: !seesLatest ? {
           date: latest ? String(latest.created_at).slice(0, 10) : today,
           pain: false,
           detail: commentWithNotice(latest),
@@ -139,8 +146,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         // Oldest first; the client draws newest on the left (RTL).
         paceAtHr: { bpm: PACE_AT_HR_BPM, points: band.map((p) => ({ date: p.date, pace: p.paceSecPerKm, km: p.km })) },
         lastRpe: fb.find((f) => f.difficulty != null)?.difficulty ?? null,
-        painReports,
-        ...(painReports ? {} : { painReportsUnread: true }),
+        ...(reports !== 'staff' ? { painReportsHidden: true } : { painReports, ...(painReports ? {} : { painReportsUnread: true }) }),
         feedbackRollout,
       },
     });

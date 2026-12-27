@@ -6,6 +6,7 @@ import { BellRing, ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
+import { pushKindName } from '@/lib/notifications/kind-names';
 import type { DeliveryState, PushGroup, Tally } from '@/lib/push-deliveries';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -25,11 +26,6 @@ interface Detail {
   recipients: Array<{ athleteId: string | null; name: string; avatarUrl: string | null; device: string; sentAt: string; shownAt: string | null; state: DeliveryState; error: string | null }>;
 }
 
-const KIND_LABEL: Record<string, string> = {
-  quality_session: '📸 שיתוף האימון', session_photos: '📸 תמונות מהאימון', session_folder: '📂 תיקיית תמונות',
-  signup_request: '⏳ בקשות הצטרפות', feedback_alert: '⚠️ משוב אימון', kudos_activity: '🏃 סיים ריצה',
-  activity_sync_editor: '✅ האימון סונכרן', news: '📣 הודעות', program: '📅 תוכנית', coach: '💬 מהמאמן', achievements: '🏅 הישגים',
-};
 const STATE: Record<DeliveryState, { t: string; c: string }> = {
   shown: { t: '✓ הוצגה', c: 'bg-[#DCFCE7] text-[#15803d]' },
   waiting: { t: '⏳ ממתין', c: 'bg-[#FEF3C7] text-[#b45309]' },
@@ -39,7 +35,7 @@ const STATE: Record<DeliveryState, { t: string; c: string }> = {
   muted: { t: 'כיבה', c: 'bg-[#f1f1f3] text-ink-500' },
 };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
-const label = (kind: string | null, title: string | null) => KIND_LABEL[kind ?? ''] ?? title ?? kind ?? 'אחר';
+const label = (kind: string | null, title: string | null) => pushKindName(kind, title) ?? 'אחר';
 const tone = (r: number | null) => (r == null ? 'text-ink-400' : r >= 90 ? 'text-[#15803d]' : r >= 70 ? 'text-[#b45309]' : 'text-[#b91c1c]');
 const barTone = (r: number | null) => (r == null ? '#d1d5db' : r >= 90 ? '#22c55e' : r >= 70 ? '#f59e0b' : '#ef4444');
 

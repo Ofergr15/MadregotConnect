@@ -10,6 +10,7 @@
  * Also the hourly prod synthetic (qa-gate §6.1.6, Q-006): the same workflow on a schedule.
  *
  * env: SMOKE_BASE_URL (default https://www.madregot.app), SUPABASE_URL, SUPABASE_ANON_KEY,
+ *      SMOKE_CHECK_KEY (the server's SITE_CHECK_KEY, src/lib/auth/site-check.ts: then nobody signs in and the next two are not used),
  *      SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_TRAINEE_ID (optional: an academy trainee's athlete id),
  *      SMOKE_REQUIRE_ACCOUNT=1 (hourly runs: no account configured is a FAILURE, not a skip —
  *      a synthetic that only checks anonymous gates must never read as green),
@@ -18,7 +19,7 @@
  */
 import { writeFileSync } from 'node:fs';
 const BASE = process.env.SMOKE_BASE_URL || 'https://www.madregot.app';
-const { SUPABASE_URL, SUPABASE_ANON_KEY, SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_TRAINEE_ID, SMOKE_REQUIRE_ACCOUNT, SMOKE_RESULT_PATH } = process.env;
+const { SUPABASE_URL, SUPABASE_ANON_KEY, SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_CHECK_KEY, SMOKE_TRAINEE_ID, SMOKE_REQUIRE_ACCOUNT, SMOKE_RESULT_PATH } = process.env;
 
 const results = [];
 const check = async (name, fn) => {
@@ -58,17 +59,20 @@ async function main() {
     expect(r.status === 401, `got ${r.status}`);
   });
 
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SMOKE_EMAIL || !SMOKE_PASSWORD) {
+  if (!SMOKE_CHECK_KEY && (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SMOKE_EMAIL || !SMOKE_PASSWORD)) {
     console.log('No smoke account configured (SMOKE_EMAIL / SMOKE_PASSWORD secrets): signed-in checks skipped.');
     if (SMOKE_REQUIRE_ACCOUNT === '1') results.push(['smoke account configured', 'FAIL: SMOKE_EMAIL / SMOKE_PASSWORD / SUPABASE_URL / SUPABASE_ANON_KEY secrets missing']);
   } else {
-    const auth = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ email: SMOKE_EMAIL, password: SMOKE_PASSWORD }),
-    });
-    const token = (await auth.json().catch(() => ({})))?.access_token;
-    await check('smoke account signs in', async () => expect(!!token, `auth status ${auth.status}`));
+    let token = SMOKE_CHECK_KEY ? `check_${SMOKE_CHECK_KEY}` : null;
+    if (!token) {
+      const auth = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_ANON_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: SMOKE_EMAIL, password: SMOKE_PASSWORD }),
+      });
+      token = (await auth.json().catch(() => ({})))?.access_token;
+      await check('smoke account signs in', async () => expect(!!token, `auth status ${auth.status}`));
+    }
     if (token) {
       await check('auth/me accepts the smoke account token', async () => {
         const r = await get('/api/auth/me', token);

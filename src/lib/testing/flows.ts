@@ -61,7 +61,7 @@ export const FLOWS: FlowDef[] = [
       {
         key: 'signed_in', title: 'נכנסים בפעם הראשונה', where: 'פרטי',
         do: ['ב־Gmail: לחיצה ארוכה על "להתחלה ←" ← העתקת קישור ← מדביקים בכרטיסייה הפרטית', '"ברוכים הבאים, Test 🎉" ← "הכול נכון, ממשיכים"', '"כניסה עם קוד במייל — בלי Strava"', '"שלחו לי קוד" ← מקלידים את 6 הספרות מהמייל ← "כניסה"'],
-        expect: 'מייל "XXXXXX הוא קוד הכניסה שלכם למדרגות"', look: `Gmail · ${SCREEN}`, shots: ['c07-join', 'c08-connect', 'c09-welcome', 'c10-code'],
+        expect: 'מייל "הקוד שלך הוא XXXXXX"', look: `Gmail · ${SCREEN}`, shots: ['c07-join', 'c08-connect', 'c09-welcome', 'c10-code'],
       },
       {
         key: 'setup_done', title: 'מסיימים את ההגדרה', where: 'פרטי',
@@ -85,7 +85,7 @@ export const FLOWS: FlowDef[] = [
         values: [{ label: 'שם פרטי', value: 'Test' }, { label: 'שם משפחה', value: 'Academy' }, { label: 'אימייל', value: TEST_EMAILS.academy }, { label: 'נייד', value: '0500000002' }, { label: 'משקל', value: '72' }, { label: 'גובה', value: '178' }, { label: 'מקום מגורים', value: 'Tel Aviv' }, { label: 'רקע', value: 'בדיקה — 3 ריצות בשבוע' }],
         expect: 'מסך "קיבלנו, Test 🙌"', look: 'בכרטיסייה הפרטית', shots: ['f2-03-form1', 'f2-04-form2', 'f2-05-form3', 'f2-06-form4', 'f2-07-sent'],
       },
-      { key: 'applicant_alert', title: 'התראה לצוות על מועמד', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'התראה "🎓 מועמד חדש לאקדמיה" · "Test Academy · …" — לאלדר ולך', look: `התראה בטלפון · ${SCREEN}` },
+      { key: 'applicant_alert', title: 'התראה לצוות על מועמד', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'התראה "🎓 מועמדות חדשה לאקדמיה" · "Test Academy · …" — לאלדר ולך', look: `התראה בטלפון · ${SCREEN}` },
       { key: 'accepted', title: 'מקבלים לאקדמיה', where: 'האפליקציה שלך', do: ['אקדמיה ← "אנשים" ← "מועמדים" ← Test Academy', '"לקבל לאקדמיה" ← מסמנים רק את Sahar Azar ← "קבלה ושליחה"'], look: SCREEN, shots: ['f2-20-card', 'f2-21-accept'] },
       { key: 'accepted_mail', title: 'מייל "התקבלת" נשלח', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'נושא: "🎉 התקבלת לאקדמיה של מדרגות — ככה נכנסים לאפליקציה"', look: `Gmail · ${SCREEN}`, shots: ['e-academy_accepted'] },
       { key: 'signed_in', title: 'נכנסים בפעם הראשונה', where: 'פרטי', do: ['הקישור מהמייל (לחיצה ארוכה ← העתקה ← כרטיסייה פרטית) ← "הכול נכון, ממשיכים" ← "כניסה עם קוד במייל — בלי Strava" ← "שלחו לי קוד"'], look: SCREEN },

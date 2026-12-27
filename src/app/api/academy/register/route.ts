@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
+import { hasStar, STAR_HE } from '@/lib/signup';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { notifyAdminNewAcademyRegistration, notifyAcademyFormReceived } from '@/lib/email';
@@ -12,6 +13,7 @@ import { academyManagerIds, notifyStaff } from '@/lib/notifications/staff';
 import { academyApplicantCopy } from '@/lib/notifications/copy';
 import { likelyClubMember } from '@/lib/academy/link-server';
 import { mayRegister } from '@/lib/academy/registration';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
@@ -184,6 +186,9 @@ export async function POST(request: Request) {
     // Same block as the join link's (api/athletes/connect): an address that carries staff powers is
     // never put on a row, or on a new one, from a public form. Its own holder's row is unaffected.
     if (isPrivilegedEmail(normEmail) && normEmail !== (existing?.email || '').toLowerCase().trim()) return privilegedEmailResponse();
+    if (hasStar(normEmail) && normEmail !== (existing?.email || '').toLowerCase().trim()) {
+      return NextResponse.json({ error: 'invalid-email', code: 'invalid-email', message: STAR_HE }, { status: 400 });
+    }
 
     // Somebody staff removed applies again: the form reaches staff like any new application, and
     // nothing here lets them in — not the import's auto-accept, not an accept from before. Their
@@ -282,6 +287,9 @@ export async function POST(request: Request) {
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}) });
     }
+
+    // A waiting row that gives staff rights keeps its address: a code to another one would open it.
+    if (existing && normEmail !== (existing.email || '').toLowerCase().trim() && await rowGivesMore(supabase as unknown as SupabaseClient, existing.id, null)) return privilegedEmailResponse();
 
     const token = existing?.invite_token || randomBytes(16).toString('hex');
 

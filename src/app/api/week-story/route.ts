@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { israelNow, israelToday } from '@/lib/utils';
-import { loadWeekStory, loadWeekSummary } from '@/lib/week-story/server';
+import { loadWeekStory, loadWeekSummary, weekPictureLine } from '@/lib/week-story/server';
 import { lastClosedWindow, summaryWindow } from '@/lib/week-story/summary';
 import { storyWindow } from '@/lib/week-story/model';
 import { storyGate } from '@/lib/stories/gate';
@@ -11,6 +11,7 @@ import { addDays } from '@/lib/notifications/approval';
 import { isTheme, withMemberChoice, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { readJsonObject } from '@/lib/api/parse-body';
+import { readShareHidden } from '@/lib/share/mask-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;
   const athleteId = (admin && q.get('athleteId')) || caller.athleteId;
   if (!athleteId) return NextResponse.json({ story: null });
+  if (q.get('mode') === 'share') return shareHidden(athleteId, q.get('from'), q.get('to'), q.get('run'));
   if (q.get('mode') === 'summary') return summary(athleteId, admin, q.get('at'), caller.athleteId === athleteId ? caller.athleteId : null);
   let at = admin ? q.get('at') : null;
   // Testers see it any time (Ofer 10-24: "we said we'd open it to him so he can look"): outside
@@ -43,12 +45,35 @@ export async function GET(request: Request) {
   // A preview reads the week as of that Saturday's end.
   const hour = at ? 23 : israelNow().hour;
   try {
-    const story = await loadWeekStory(createServerClient(), athleteId, today, hour, at ? new Date(`${today}T20:59:00Z`) : new Date());
-    return NextResponse.json({ story });
+    const db = createServerClient();
+    const story = await loadWeekStory(db, athleteId, today, hour, at ? new Date(`${today}T20:59:00Z`) : new Date());
+    if (!story) return NextResponse.json({ story });
+    // Last week's days too: the cards print this week against it. And the day after: the records are read into it.
+    const shareHidden = await readShareHidden(db, athleteId, { from: addDays(story.window.weekStart, -7), to: addDays(story.window.weekEnd, 1) });
+    return NextResponse.json({ story: { ...story, shareHidden } });
   } catch (err) {
     console.error('week-story read failed:', err);
     return NextResponse.json({ error: 'Failed to read the week' }, { status: 500 });
   }
+}
+
+/**
+ * GET /api/week-story?mode=share&from=YYYY-MM-DD&to=YYYY-MM-DD[&athleteId=][&run=]  → { hidden: string[] }
+ *
+ * What the caller's own shared picture of those days leaves out (lib/share/mask.ts). The admin may
+ * ask about anybody, as for the story itself, which carries the same list. With the switch `route_area_cut` on, also
+ * `routeCut: true` and `route`, the line of the long run `run` as a picture may draw it now; no `route` = none.
+ */
+async function shareHidden(athleteId: string, from: string | null, to: string | null, run: string | null) {
+  if (!from || !to || !isCalendarDate(from) || !isCalendarDate(to)) return NextResponse.json({ error: 'from and to must be YYYY-MM-DD' }, { status: 400 });
+  const db = createServerClient();
+  const [hidden, line] = await Promise.all([
+    // The day after too, as the story's own list.
+    readShareHidden(db, athleteId, { from, to: addDays(to, 1) }),
+    // Not read: no line, never the whole one.
+    weekPictureLine(db, athleteId, run).catch(() => ({ routeCut: true })),
+  ]);
+  return NextResponse.json({ hidden, ...line });
 }
 
 /**

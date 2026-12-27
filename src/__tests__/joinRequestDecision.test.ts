@@ -144,6 +144,26 @@ describe('POST /api/admin/join-requests/{id}/decision', () => {
     expect(inserted).toHaveLength(1);
     expect(inserted[0]).toMatchObject({ table: 'join_request_audit', row: { request_id: 'r1', action: 'reject', reason: 'not in the club area', group_id: null, actor_email: APPROVER.email, actor_athlete_id: 'a-coach', suggested_group_id: 'g2' } });
   });
+  it.each([
+    ['a code', { reasonCode: 'spam' }, 'spam'], ['a code next to words', { reasonCode: 'not_in_club', reason: 'lives far' }, 'not_in_club'],
+  ])('reject with %s', async (_n, body, code) => {
+    approveReply = { status: 200, body: { ok: true, status: 'rejected' } };
+    expect((await decide({ action: 'reject', ...body })).status).toBe(200);
+    expect(forwardedBodies).toEqual([{ id: 'r1', action: 'reject', reasonCode: code }]);
+    expect(inserted[0].row.reason).toBe((body as { reason?: string }).reason ?? code);
+  });
+  it('words that sound like a duplicate are not stored as a code that staff chose', async () => {
+    approveReply = { status: 200, body: { ok: true, status: 'rejected' } };
+    await decide({ action: 'reject', reason: 'בקשה כפולה' });
+    expect(forwardedBodies).toEqual([{ id: 'r1', action: 'reject' }]);
+    expect(inserted[0].row.reason).toBe('בקשה כפולה');
+  });
+  it('a code nobody knows is refused, with a code', async () => {
+    const res = await decide({ action: 'reject', reasonCode: 'ugly' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'bad-reason' });
+    expect(forwardedBodies).toEqual([]);
+  });
   it('acceptSuggestion approves into the suggested pack', async () => {
     const res = await decide({ action: 'approve', acceptSuggestion: true });
     expect(res.status).toBe(200);

@@ -94,7 +94,7 @@ export const STAGES: readonly StageSpec[] = [
   { key: 'characterization', waiting: 'ממתין לשיחת אפיון', done: 'שיחת אפיון', owner: 'coach', stuckAfterDays: 3 },
   { key: 'signup', waiting: 'ממתין להרשמה לפלטפורמה', done: 'נרשם לפלטפורמה', owner: 'trainee', stuckAfterDays: 4 },
   { key: 'test', waiting: 'ממתין לטסט 30 דקות', done: 'טסט 30 דקות', owner: 'trainee', stuckAfterDays: 7 },
-  { key: 'analysis', waiting: 'ממתין לניתוח הטסט', done: 'ניתוח הטסט ושיבוץ דבוקה', owner: 'coach', stuckAfterDays: 2 },
+  { key: 'analysis', waiting: 'ממתין לניתוח הטסט', done: 'ניתוח הטסט ושיבוץ רמה', owner: 'coach', stuckAfterDays: 2 },
   { key: 'first_plan', waiting: 'ממתין לתוכנית ראשונה', done: 'תוכנית אימונים ראשונה', owner: 'coach', stuckAfterDays: 3 },
   { key: 'whatsapp', waiting: 'ממתין לצירוף לקבוצות', done: 'צורף לקבוצות WhatsApp', owner: 'manager', stuckAfterDays: 2 },
   { key: 'standing_order', waiting: 'ממתין להוראת קבע', done: 'הוראת קבע', owner: 'trainee', stuckAfterDays: 5 },

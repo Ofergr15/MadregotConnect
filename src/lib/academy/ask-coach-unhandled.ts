@@ -53,6 +53,18 @@ export interface UnhandledAskCoach {
   lastText: string | null;
 }
 
+/**
+ * A question a coach closed without writing an answer (row 99): app_settings `askclosed:<trainee>`, the value is the time of
+ * the question that was closed, and nothing else (not who closed it, not the text). It hides that question alone: the
+ * trainee's next message has another time, so it is in the list again.
+ */
+export const closedKey = (athleteId: string) => `askclosed:${athleteId}`;
+/** Is this the question that was closed? Compared as times: the same moment can be written in two ways. */
+export function isClosed(u: Pick<UnhandledAskCoach, 'askedAt'>, closedAskedAt: string | null | undefined): boolean {
+  const at = Date.parse(closedAskedAt ?? '');
+  return Number.isFinite(at) && at === Date.parse(u.askedAt);
+}
+
 /** "לא טופל": the trainee wrote, and no staff message came after it. */
 export function isUnhandled(s: ThreadSnapshot): boolean {
   return awaitingReply(s);

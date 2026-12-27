@@ -10,6 +10,8 @@ const pushed: string[] = [];
 const notified: Array<{ athleteId: string; kind: string }> = [];
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: vi.fn(async (o: any) => { pushed.push(`${o.athlete.id}:${o.paceTarget}`); return { status: 'success' }; }) }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: vi.fn(async () => ({ paceAlerts: true })) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => { const notifyAthlete = vi.fn(async (o: any) => { notified.push({ athleteId: o.athleteId, kind: o.kind }); return {}; }); return { notifyAthlete, notifyAthletes: async (l: any[]) => Promise.allSettled(l.map((o) => (notifyAthlete as any)(o))) }; });
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: vi.fn(async () => ['staff1']) }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: vi.fn() }));

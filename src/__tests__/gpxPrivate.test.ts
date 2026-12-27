@@ -18,7 +18,7 @@ describe('where a GPX lives', () => {
   });
 });
 
-let caller: { athleteId: string; isSuperUser: boolean };
+let caller: { athleteId: string; isSuperUser: boolean; viewingAsBy?: string };
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller }) }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
@@ -40,5 +40,11 @@ describe('the download', () => {
   it('a teammate, or a coach, gets nothing', async () => {
     caller = { athleteId: 'teammate', isSuperUser: false };
     expect((await GET(req())).status).toBe(404);
+  });
+  it('an admin who views the app as the owner gets no link', async () => {
+    caller = { athleteId: 'owner', isSuperUser: false, viewingAsBy: 'admin@x.test' };
+    const res = await GET(req());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'view_as_read_only' });
   });
 });

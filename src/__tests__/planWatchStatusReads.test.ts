@@ -18,7 +18,7 @@ beforeEach(() => {
   broken = '';
   db = createMemoryDb({
     schema: {
-      weekly_plans: ['id', 'athlete_id', 'parsed_workouts'],
+      weekly_plans: ['id', 'athlete_id', 'parsed_workouts', 'status', 'week_start_date'],
       workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_key', 'workout_date', 'status', 'garmin_workout_id', 'provider', 'device_confirmed_at', 'superseded_at', 'error_message', 'created_at'],
       athletes: ['id', 'name', 'garmin_auth', 'group_id', 'coach_id', 'status', 'email', 'approved', 'role', 'extra_roles', 'is_super_user', 'is_academy'],
       groups: ['id', 'name', 'pace_profile', 'coach_id', 'created_at'],
@@ -29,7 +29,7 @@ beforeEach(() => {
     maxRows: 1000,
     fail: (q) => (q.op === 'select' && q.table === broken ? TIMEOUT : null),
   });
-  db.tables.weekly_plans.push({ id: 'p', athlete_id: null, parsed_workouts: {} });
+  db.tables.weekly_plans.push({ id: 'p', athlete_id: null, status: 'pushed', week_start_date: WEEK, parsed_workouts: {} });
   for (let i = 0; i < 300; i++) {
     const id = `r${String(i).padStart(3, '0')}`;
     db.tables.athletes.push({ id, name: id, garmin_auth: { t: 1 }, group_id: null, coach_id: COACH_ID, status: 'active', approved: true, role: 'athlete' });
@@ -44,6 +44,15 @@ describe('planWatchStatus', () => {
     expect(s.runners).toHaveLength(300);
     expect(s.runners.every((r) => r.state === 'ok' && r.ok === 5)).toBe(true);
     expect(s.noWatch.map((r) => r.athleteId)).toEqual(['w']);
+  });
+
+  it('delivered: a session that arrived, not one that failed or is on its way; given: a published week, and a draft not read is not known', async () => {
+    expect(await planWatchStatus('p', WEEK)).toMatchObject({ delivered: true, given: true });
+    db.tables.workout_deliveries.forEach((r, i) => { r.status = i % 2 ? 'failed' : 'pending'; });
+    expect(await planWatchStatus('p', WEEK)).toMatchObject({ delivered: false, given: true });
+    db.tables.weekly_plans[0].status = 'draft'; // no versions table here: not read
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await planWatchStatus('p', WEEK)).given).toBeNull();
   });
 
   it.each(['weekly_plans', 'workout_deliveries', 'athletes', 'athlete_devices'])('%s not read: an error, never "did not get it"', async (table) => {

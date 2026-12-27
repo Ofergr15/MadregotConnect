@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,6 +84,13 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         { error: `${count} athlete(s) already earned this badge — deactivate it instead of deleting.` },
         { status: 409 },
       );
+    }
+
+    // challenges.badge_id is ON DELETE CASCADE (migration 062): the badge of a challenge takes the challenge with it.
+    if (await sentDeleteRefused(supabase)) {
+      const { data: challenge, error: challengeError } = await supabase.from('challenges').select('id').eq('badge_id', id).maybeSingle();
+      if (challengeError) throw challengeError;
+      if (challenge) return NextResponse.json(DELETE_REFUSED.badge, { status: 409 });
     }
 
     const { error } = await supabase.from('badges').delete().eq('id', id);

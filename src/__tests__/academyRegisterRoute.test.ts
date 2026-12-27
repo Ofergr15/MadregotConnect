@@ -178,7 +178,7 @@ describe('the academy door during maintenance', () => {
     expect(o.url).toBe('/dashboard/academy?tab=funnel&candidate=cand-1');
     expect(o.extraRecipientIds).toEqual(['mgr-1']);
     const he = o.copy('he');
-    expect(he.title).toBe('🎓 מועמד חדש לאקדמיה');
+    expect(he.title).toBe('🎓 מועמדות חדשה לאקדמיה');
     expect(he.body).toMatch(/^Daniel Levi · גיל \d+ · רק און ליין$/);
   });
 });

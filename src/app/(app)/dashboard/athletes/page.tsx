@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   UserPlus, Copy, CheckCircle2, Wifi, WifiOff, Clock,
@@ -95,6 +95,8 @@ export default function AthletesPage() {
   const [turningOff, setTurningOff] = useState(false);
   // Where the last change was not saved: said beside the button that was pressed.
   const [failedAt, setFailedAt] = useState<'menu' | 'window' | 'invite' | 'link' | null>(null);
+  // The server's reason, when trying again can't help: they were never approved.
+  const [approveFirst, setApproveFirst] = useState(false);
 
   // Same predicate the API gate uses (maintenance-rule.ts), given the handles this
   // screen has. Never the JWT address — a Strava login's is synthetic, so it can
@@ -122,6 +124,7 @@ export default function AthletesPage() {
   const toggleMaintenanceFor = async (athlete: Athlete, release: boolean) => {
     setReleasing(athlete.id);
     setFailedAt(null);
+    setApproveFirst(false);
     try {
       const handles = handlesFor(athlete);
       const next = release
@@ -185,6 +188,7 @@ export default function AthletesPage() {
   /** The watch source, or Strava on and off. The menu closes only when it was saved. */
   const saveSource = async (body: { athleteId: string; dataSource?: 'garmin' | 'strava'; stravaEnabled?: boolean }) => {
     setFailedAt(null);
+    setApproveFirst(false);
     try {
       const res = await fetch('/api/admin/athlete-source', {
         method: 'PATCH',
@@ -200,7 +204,18 @@ export default function AthletesPage() {
     }
   };
 
+  // A link that was started here comes back here (api/strava/callback), and a refusal used to look like nothing happened.
+  const [stravaRefused, setStravaRefused] = useState<'stravaNotAllowed' | 'stravaNotConnected' | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has('strava')) return;
+    if (q.get('strava') === 'error') setStravaRefused(q.get('reason') === 'not_allowed' ? 'stravaNotAllowed' : 'stravaNotConnected');
+    // Said once: not again on a reload.
+    window.history.replaceState(null, '', window.location.pathname);
+  }, []);
+
   const connectStrava = async (athleteId: string) => {
+    setStravaRefused(null);
     try {
       // Authenticated: the link branch of /api/strava is self-or-staff gated,
       // because its `state` decides whose athlete row the returning Strava
@@ -211,21 +226,30 @@ export default function AthletesPage() {
       const data = await res.json();
       if (data.authUrl) {
         window.location.href = data.authUrl;
+      } else {
+        setStravaRefused(res.status === 403 ? 'stravaNotAllowed' : 'stravaNotConnected');
       }
     } catch (error) {
+      setStravaRefused('stravaNotConnected');
       console.error('Failed to connect Strava:', error);
     }
   };
 
   const updateAthleteStatus = async (athleteId: string, status: string) => {
     setFailedAt(null);
+    setApproveFirst(false);
     try {
       const res = await fetch('/api/athletes', {
         method: 'PUT',
         headers: await bearerHeaders(),
         body: JSON.stringify({ id: athleteId, status }),
       });
-      if (!res.ok) { setFailedAt('menu'); return; }
+      if (!res.ok) {
+        const answer = (await res.json().catch(() => ({}))) as { code?: string };
+        setApproveFirst(answer.code === 'approve_first');
+        setFailedAt('menu');
+        return;
+      }
       mutateAthletes();
       setActiveMenu(null);
     } catch (error) {
@@ -396,6 +420,8 @@ ${inviteLink}`;
           {t('inviteAthlete')}
         </Button>
       </div>
+
+      {stravaRefused && <p role="alert" className="text-sm font-semibold text-accent-red">{t(stravaRefused)}</p>}
 
       {/* Maintenance banner — the club is closed and this is the screen where you
           find out who that hurts, with the switch right here instead of buried in
@@ -685,7 +711,7 @@ ${inviteLink}`;
           dropdowns, the classic desktop-menu tell). */}
       <Sheet
         open={!!activeMenu}
-        onOpenChange={(o) => { if (!o) { setActiveMenu(null); setFailedAt(null); } }}
+        onOpenChange={(o) => { if (!o) { setActiveMenu(null); setFailedAt(null); setApproveFirst(false); } }}
         title={athletes.find((a) => a.id === activeMenu)?.name}
       >
         {(() => {
@@ -693,7 +719,7 @@ ${inviteLink}`;
           if (!athlete) return null;
           return (
             <>
-            {failedAt === 'menu' && <SaveFailed className="px-4 pb-2" />}
+            {failedAt === 'menu' && <SaveFailed className="px-4 pb-2" text={approveFirst ? t('approveFirst') : undefined} />}
             <InsetSection>
               {/* The roster row itself cannot be the link: it is a <button> that
                   opens this sheet, and an <a> inside a <button> is invalid markup

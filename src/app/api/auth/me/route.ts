@@ -5,6 +5,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
 import { isClosedRow } from '@/lib/auth/closed-row';
+import { endedLine } from '@/lib/auth/ended-line';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
 import { ownRequestStatus } from '@/lib/onboarding/own-request-status';
 import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, namedRowState, trustedSessionAthlete, verdictUnavailableResponse, wantsSessionGate } from '@/lib/auth/account-inactive';
@@ -42,6 +43,11 @@ async function handleGET(request: Request) {
           console.warn('[auth] session email no longer matches its athlete row', { athleteId: named });
         }
       }
+      // This phone waits for its approval (lib/auth/phone-step; nobody else is 'pending_approval' here). The app gets
+      // the 403 it knows; the web's shell needs an answer, and shows the same waiting page.
+      if (!gate && auth.status === 403 && auth.error === 'pending_approval') {
+        return NextResponse.json({ role: 'runner', roles: ['runner'], membership: 'pending', approved: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: null, appleLinked: false });
+      }
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
@@ -54,7 +60,9 @@ async function handleGET(request: Request) {
     if (gate && !auth.user.viewingAsBy && auth.user.athleteId
       && isAccountGone({ status: auth.user.athleteStatus, email: auth.user.email, athleteEmail: auth.user.athleteEmail })) {
       const named = trustedSessionAthlete(request);
-      if (!named || named === auth.user.athleteId.toLowerCase()) return accountInactiveResponse();
+      // Removed by staff, not an account its owner deleted: the one line of lib/auth/ended-line.
+      const line = isAccountGone({ email: auth.user.email, athleteEmail: auth.user.athleteEmail }) ? {} : await endedLine(createServerClient, { athleteId: auth.user.athleteId });
+      if (!named || named === auth.user.athleteId.toLowerCase()) return accountInactiveResponse(line);
       const state = await namedRowState(createServerClient(), named);
       if (state === 'failed') return verdictUnavailableResponse();
       if (state === 'gone') return accountInactiveResponse();
@@ -172,6 +180,19 @@ async function handleGET(request: Request) {
       const sub = (data as { apple_sub?: unknown } | null)?.apple_sub;
       return !error && typeof sub === 'string' && sub.length > 0;
     })().catch(() => false);
+    // `academyTrack` (item 152): the caller's own place in the academy, for the label on their own profile. Asked by the
+    // app only (`?setup=1`). Its own read, in parallel: without migration 411, or when it fails, the field is absent and
+    // nothing else changes. A row nobody marked is "frontal", as migration 411 defines an empty column. Under-21 gets null,
+    // "no label at all". Never while an admin views as somebody, and never anybody else's.
+    const trackRead = !wantsSetup || auth.user.viewingAsBy ? Promise.resolve(undefined) : (async () => {
+      if (roles.includes('u21')) return null;
+      const { data, error } = await supabase.from('athletes').select('academy_track, is_youth').eq('id', athleteId).maybeSingle();
+      const own = data as { academy_track?: unknown; is_youth?: unknown } | null;
+      if (error || !own) return undefined;
+      if (own.is_youth === true) return null;
+      if (own.academy_track === null || own.academy_track === 'frontal') return 'frontal';
+      return own.academy_track === 'online' ? 'online' : undefined;
+    })().catch(() => undefined);
     const full = await fullRead$;
     let row = full.data as Row | null;
     const fullRead = !full.error;
@@ -243,6 +264,7 @@ async function handleGET(request: Request) {
 
     const setupRow = await setupRead;
     const appleLinked = (await appleRead) === true;
+    const academyTrack = row?.is_academy ? await trackRead : undefined;
     const setup = setupRow
       ? deriveSetup({ garminConnected: !!setupRow.garmin_auth, stravaConnected: setupRow.strava_athlete_id != null, avatarUrl: setupRow.avatar_url, progress: setupRow.setup_progress })
       : null;
@@ -250,6 +272,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ role: auth.user.role || 'runner', roles, membership,
       // The raw flag, for clients that route on it (the native app): false = waiting.
       approved: row?.approved !== false, isAcademy: !!row?.is_academy,
+      ...(academyTrack !== undefined ? { academyTrack } : {}),
       // 'declined': their request was refused. `membership` stays 'pending', so nothing opens or closes by it.
       ...(requestStatus ? { requestStatus } : {}),
       // Native onboarding: who to greet, their pack, and where the checklist stands.

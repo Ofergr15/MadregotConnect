@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { openSignInRecord, type SignInMade } from '@/lib/auth/sign-in-record';
 
 type SyntheticSessionResult =
   | {
@@ -50,8 +51,11 @@ type SyntheticSessionResult =
 export async function createSyntheticSession(
   admin: SupabaseClient,
   email: string,
-  metadata: Record<string, unknown> = {},
+  metadata: Record<string, unknown>,
+  made: SignInMade,
 ): Promise<SyntheticSessionResult> {
+  const athleteId = typeof metadata.athlete_id === 'string' ? metadata.athlete_id : null;
+  const record = openSignInRecord(admin, email, { athleteId, ...made });
   const created = await admin.auth.admin.createUser({
     email,
     email_confirm: true,
@@ -102,6 +106,11 @@ export async function createSyntheticSession(
   if (!link.error && hashedToken) {
     const verified = await authClient.auth.verifyOtp({ type: 'email', token_hash: hashedToken });
     if (verified.data.session && verified.data.user) {
+      // `signin_ledger`: a sign-in that should be recorded and was not is no sign-in. Off = 'off', always.
+      if ((await record(verified.data.session.access_token, verified.data.user.id)) === 'failed') {
+        await admin.auth.admin.signOut(verified.data.session.access_token, 'local').catch(() => undefined);
+        return { error: 'sign_in_not_recorded' };
+      }
       return { session: pickSession(verified.data.session), user: verified.data.user };
     }
     console.warn('[auth] magic-link mint failed', verified.error?.message);
