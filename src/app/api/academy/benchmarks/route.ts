@@ -105,7 +105,11 @@ export async function GET(request: Request) {
     // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
     const vis = await callerVisibility(supabase, { athleteId: verified.caller.athleteId, isStaff: verified.caller.isStaff || verified.caller.isSuperUser });
     // A result with no account (a guest a coach entered) is on the club board, but not in a closed
-    // world: a test account or a U21 youth sees only the people their scope names.
+    // world: a test account or a U21 youth sees only the people their scope names. This rests on
+    // `vis.scope` being set exactly for a closed-world caller, the fail-closed "only me" answer of a
+    // failed roster or youth read included: a change that gives such a caller `scope: null` opens
+    // these rows again. A closed-world caller's own name-only (unlinked) row is left out too;
+    // linking such a row to its account brings it back.
     const rows = ((data || []) as any[]).filter((r) => (!r.athlete_id ? !vis.scope : r.athlete_id === verified.caller.athleteId || vis.sees(String(r.athlete_id))));
 
     // Rank within each test over APPROVED results only (pending don't take a slot yet).
