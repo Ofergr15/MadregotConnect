@@ -421,15 +421,29 @@ describe('a rejected result is kept, off the board, and can be undone (review of
     expect(row('short').status).toBe('approved');
   });
   it('a rejected result takes no top-3 place', async () => {
+    // Approved besides 'short': 350, 360 and 'loose' at 420, so 405 is 3rd and waits. Counted, the
+    // rejected 300 would push 405 out of the top 3 and it would stay approved.
     h.db.benchmark_results.push({ ...top('r1', 300), status: 'rejected' }, top('f1', 350), top('f2', 360));
     h.caller = runner('a2');
-    // Only two approved places taken (350, 360) and 'short' itself: 410 is 3rd of what counts.
     await edit('short', { timeSeconds: 405 });
     expect(row('short').status).toBe('pending');
-    h.db.benchmark_results.push(top('f3', 370));
-    row('short').status = 'approved';
-    await edit('short', { timeSeconds: 408 });
-    expect(row('short').status, 'with three approved ahead, the rejected 300 does not push it out').toBe('approved');
+  });
+  it('a rejected result sent back unchanged stays rejected', async () => {
+    Object.assign(row('mine'), { status: 'rejected', notes: null, recorded_on: null });
+    h.caller = runner('a1');
+    await edit('mine', { timeSeconds: 400 });
+    expect(row('mine').status).toBe('rejected');
+    await edit('mine', { timeSeconds: 400, recordedOn: '2026-12-20' });
+    expect(row('mine').status, 'a changed date is a correction').toBe('pending');
+  });
+  it('a runner reading their unvetted results by name gets only their own, not a namesake\'s', async () => {
+    h.db.benchmark_results.push({ id: 'twin-r', coach_id: 'club', test_name: '2000m', athlete_name: 'Dor Levi', athlete_id: null, time_seconds: 500, status: 'rejected', submitted_by: null });
+    row('mine').status = 'rejected';
+    h.caller = runner('a1');
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    const res = await GET(new Request('http://x/api/academy/benchmarks?status=rejected&name=Dor%20Levi'));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { results: Array<{ id: string }> }).results.map((r) => r.id)).toEqual(['mine']);
   });
   it('a runner correcting their rejected result sends it back to the queue; a new submission works too', async () => {
     row('mine').status = 'rejected';

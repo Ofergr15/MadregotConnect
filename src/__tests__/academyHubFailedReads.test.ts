@@ -88,6 +88,13 @@ describe('hub: failed reads', () => {
     expect(h.trainees).toHaveLength(1);
   });
 
+  it('a rejected result counts neither in the buckets nor in the trainee\'s own tests', async () => {
+    const before = (await hub('manager')).roundBuckets;
+    db.tables.benchmark_results.push({ athlete_id: T1, time_seconds: 300, test_name: '2000', recorded_on: '2026-12-02', status: 'rejected' });
+    expect((await hub('manager')).roundBuckets).toEqual(before);
+    expect((await hub('trainee')).me?.benchmarks).toEqual([{ date: '2026-12-01', seconds: 460 }]);
+  });
+
   it('trainee: an unread delivery is not "still on its way", unread tests are named', async () => {
     expect((await hub('trainee')).me).toMatchObject({ watch: 'pushed', benchmarks: [{ seconds: 460 }] });
     fails = (t) => t === 'workout_deliveries' || t === 'benchmark_results';

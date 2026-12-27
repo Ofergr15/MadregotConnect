@@ -77,6 +77,7 @@ interface ExistingResult {
   submitted_at: string | null;
   time_seconds?: number | null;
   notes?: string | null;
+  recorded_on?: string | null;
   test_name?: string | null;
 }
 
@@ -111,6 +112,7 @@ export async function GET(request: Request) {
     // The unvetted queue is scoped like every club-wide staff list (launch BL9 / N8d): an
     // academy coach sees their own trainees' results, a manager the academy's.
     let scope: Set<string> | null = null;
+    let ownOnly = false;   // a runner reading their own unvetted results: only rows that are theirs
     if (status !== 'approved') {
       const { caller } = verified;
       if (caller.isStaff && !caller.isSuperUser) scope = await staffAthleteScope(supabase, caller, { orThrow: true });
@@ -123,6 +125,7 @@ export async function GET(request: Request) {
           self = !!own && own === name.trim().toLowerCase();
         }
         if (!self) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+        ownOnly = true;
       }
     }
     let q = supabase
@@ -167,6 +170,9 @@ export async function GET(request: Request) {
     if (status !== 'all') results = results.filter((r) => r.status === status);
     // Approved rows are the public board; only what is not approved is narrowed.
     if (scope) results = results.filter((r) => r.status === 'approved' || (!!r.athlete_id && scope!.has(r.athlete_id)));
+    // Asked by name, a namesake's unvetted row would match too: a runner gets only their own.
+    const ownId = verified.caller.athleteId;
+    if (ownOnly) results = results.filter((r) => r.status === 'approved' || (!!ownId && (r.athlete_id === ownId || r.submitted_by === ownId)));
     if (athleteId) results = results.filter((r) => r.athlete_id === athleteId);
     else if (name) results = results.filter((r) => (r.athlete_name || '').trim().toLowerCase() === name.trim().toLowerCase());
 
@@ -230,7 +236,7 @@ export async function POST(request: Request) {
       // submitter it already belongs to, may overwrite it.
       const { data, error } = await supabase
         .from('benchmark_results')
-        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds, test_name, notes')
+        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds, test_name, notes, recorded_on')
         .eq('id', id)
         .eq('coach_id', COACH_ID)
         .maybeSingle();
@@ -298,13 +304,13 @@ export async function POST(request: Request) {
       // what staff approved. So does a changed note on a result that holds a top-3 place, since the
       // note shows on the members' board beside it. Staff, academy coaches included, correct without it.
       const noteChanged = (notes || null) !== (existing.notes || null);
-      if (plainRunner && status === 'approved') {
-        const timeChanged = seconds !== Number(existing.time_seconds);
-        if (timeChanged && (await wouldRankTop(supabase, caller, test, seconds, String(id)))) status = 'pending';
-        else if (noteChanged && (await wouldRankTop(supabase, caller, test, timeChanged ? seconds : Number(existing.time_seconds), String(id)))) status = 'pending';
-      }
-      // A rejected result a runner corrects goes back to the queue: staff look at it again.
-      if (asRunner && status === 'rejected') status = 'pending';
+      const timeChanged = seconds !== Number(existing.time_seconds);
+      if (plainRunner && status === 'approved' && (timeChanged || noteChanged)
+        && (await wouldRankTop(supabase, caller, test, seconds, String(id)))) status = 'pending';
+      // A rejected result a runner corrects goes back to the queue: staff look at it again. Sent back
+      // as it was, it stays rejected (a runner can't put it back in the queue unchanged).
+      const dateChanged = (recordedOn || null) !== (existing.recorded_on || null);
+      if (asRunner && status === 'rejected' && (timeChanged || noteChanged || dateChanged)) status = 'pending';
       // The submitter may correct their own result, so it must not follow the row to another runner.
       // A new name nobody has is another runner too, also when no account was linked before.
       const handedOver = !asRunner && linkedId !== existing.submitted_by
