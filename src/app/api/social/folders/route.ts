@@ -4,6 +4,7 @@ import { canEdit } from '@/lib/week-setup/model';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { createFolderNow, socialWeek, updateDayFolder } from '@/lib/quality-session/photos-server';
+import { FolderNotClosedError, openDayFolder, reasonOf } from '@/lib/quality-session/folder-close';
 import { levelsFor, readGrants } from '@/lib/access/grants';
 import { isCalendarDate } from '@/lib/calendar-date';
 
@@ -16,6 +17,7 @@ const tagsOf = (v: unknown) => (Array.isArray(v) ? v.filter((t): t is string => 
 // /api/social/folders — the Social screen (admin): the photo folders of the week.
 //   GET  -> { configured, upcoming: [...], made: [...] }
 //   POST { date, name, notifyEditors?, autoFeed?, kind?, tags?, createAt? } -> { folder }   (createAt later: scheduled)
+//   PATCH { date, open: true } -> { openUntil }   (a day whose uploads were closed takes them again, until 15:00 tomorrow)
 //   PATCH { date, name?, autoFeed?, skipped?, kind?, tags?, createAt? } -> { folder }   (מוצע השבוע: edit, on/off)
 // The super user and admins: the screen makes folders in the club's Drive.
 
@@ -82,6 +84,17 @@ export async function PATCH(request: Request) {
   const body = await request.json().catch(() => null);
   const date = typeof body?.date === 'string' ? body.date : '';
   if (!isCalendarDate(date)) return NextResponse.json({ error: 'date is required' }, { status: 400 });
+  if (body?.open === true) {
+    try {
+      const out = await openDayFolder(createServerClient(), date);
+      await logWeek(createServerClient(), weekOfDate(date), { athleteId: g.auth.user.athleteId, name: g.auth.user.name }, 'quality', 'folder_changed', 'נפתחה שוב להעלאה');
+      return NextResponse.json(out);
+    } catch (err) {
+      if (err instanceof FolderNotClosedError) return NextResponse.json({ error: 'not-closed' }, { status: 409 });
+      console.error(`[social/folders] opening again failed: ${reasonOf(err)}`);
+      return NextResponse.json({ error: 'Failed to open' }, { status: 500 });
+    }
+  }
   try {
     const folder = await updateDayFolder(createServerClient(), date, {
       name: typeof body?.name === 'string' ? body.name.slice(0, 120) : undefined,

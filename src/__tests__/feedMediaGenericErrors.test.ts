@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
 
 /**
  * POST /api/feed/media used to hand the client the storage layer's own words ("Upload failed:
@@ -18,9 +19,12 @@ vi.mock('@/lib/auth-session', async (orig) => ({
 
 const { POST } = await import('@/app/api/feed/media/route');
 
+// A real picture: a file the server cannot read is refused before it reaches the storage.
+const PHOTO = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#888' } }).jpeg().toBuffer();
+
 function request() {
   const form = new FormData();
-  form.set('file', new File([new Uint8Array([1, 2, 3])], 'p.jpg', { type: 'image/jpeg' }));
+  form.set('file', new File([new Uint8Array(PHOTO)], 'p.jpg', { type: 'image/jpeg' }));
   return new Request('http://x/api/feed/media', { method: 'POST', body: form });
 }
 
@@ -52,6 +56,7 @@ describe('POST /api/feed/media errors', () => {
     upload.mockResolvedValue({ error: null });
     const res = await POST(request());
     expect(res.status).toBe(200);
-    expect((await res.json()).media.url).toBe('https://x/p.jpg');
+    // A real picture also gets its smaller copies, which the address names.
+    expect((await res.json()).media.url).toBe('https://x/p.jpg?sz=640-1080');
   });
 });

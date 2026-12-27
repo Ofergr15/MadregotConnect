@@ -2,7 +2,7 @@ import { loadQualityWorkout } from '@/lib/quality-session/server';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { ParsedWorkout } from '@/lib/ai/types';
-import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { NOTHING_LEFT_TO_SEND, NOTHING_TO_SEND, packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
@@ -22,10 +22,13 @@ import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { WATCH_RESULTS_KEY, leftOutOfDay, statusAfterDays, statusOf, summarize, withResults, type PushOutcome, type WatchResultsStore, type WeekWatchResults } from '@/lib/week-setup/watch-results';
 import { NOT_SENT_YET, SEND_FOR_MS, contentOf, daysAtTheEnd, openDaysSend, openWeekSend, type DaysFor, type PlanWas, type WeekSend } from '@/lib/week-setup/watch-send';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
+import { hasSteps } from '@/lib/plans/workout-parsing';
+import { previewOn } from '@/lib/watch/send-preview-server';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
+import { isPackSend, packSendKeyOf, packSendRecordOn, packSendRefused, packSendAll } from '@/lib/garmin/pack-send';
 import { membershipFor } from '@/lib/auth/membership';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
@@ -77,7 +80,7 @@ export async function POST(req: NextRequest) {
     // below. The academy planner sends false for a trainee whose paces it could
     // not resolve, so an unresolved pace stays information instead of becoming a
     // pace-zone alarm on their watch.
-    const { planId, workouts, athleteIds, weekStartDate, paceAlerts: paceAlertsAllowed, batches, wholeWeek, notifyAthletes, notifyLines, byAthleteGroup, resend, packWorkout } = await req.json();
+    const { planId, workouts, athleteIds, weekStartDate, paceAlerts: paceAlertsAllowed, batches, wholeWeek, notifyAthletes, notifyLines, byAthleteGroup, resend } = await req.json();
 
     // THE WHOLE WEEK IN ONE REQUEST, for every staff sender (feedback
     // bb7fdd49). The planner sent one request per pace group from the phone, one
@@ -171,8 +174,17 @@ export async function POST(req: NextRequest) {
       personalFor = planRow?.athlete_id ? String(planRow.athlete_id) : null;
     }
     // A week goes to a watch only after it was saved (S74). A screen from before that rule sends one with no plan.
-    // `packWorkout`: one library workout for a pack on a date, which is no week's plan (coach/packs/overview).
-    if (!planStored && packWorkout !== true) return NextResponse.json(PLAN_NOT_SAVED, { status: 424 });
+    // One library workout for a pack on a date is no week's plan: known by the server's own mark, never by the body.
+    if (!planStored) {
+      if (!isPackSend(req)) return NextResponse.json(PLAN_NOT_SAVED, { status: 424 });
+      // One person this caller may not send to = nobody gets it. How many, never who.
+      let refused: number;
+      try { refused = await packSendRefused(supabase, auth.user, packSendAll(req) ?? athletes); } catch (e) {
+        console.error('[push-workouts] pack send: whose trainees was not read', e);
+        return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לבדוק למי מותר לשלוח. אפשר לנסות שוב.');
+      }
+      if (refused) return NextResponse.json({ error: 'לא נשלח לאף אחד: יש בדבוקה מי שרק המאמנים שלהם יכולים לשלוח אליהם.', code: 'club_plan_role', refused }, { status: 403 });
+    }
     // A send again never publishes a draft: a week saved after the published one is prepared for this send too
     // (lib/week-setup/watch-batches takes the newest row), and so is one that was taken back or saved again. What was a
     // draft all along can't be told from those here, and need not be: a send without `resend` goes on with one that was
@@ -266,6 +278,19 @@ export async function POST(req: NextRequest) {
         return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לקרוא את התוכנית. אפשר לנסות שוב.');
       }
     }
+    // A session of a day with nothing left on it is nobody's to be without: taken off their watch, and not kept as the
+    // coach's choice for them, or it would not reach them when it is put back. A day they are already without something of
+    // stays theirs to be without. Only with `watch_send_preview`: off = kept under its own key, as it was.
+    const cutsDays = resend === true && someDays && wholeRequest && clubWeek
+      && jobs.some((b) => Array.isArray(b.removedKeys) && b.removedKeys.length > 0) && await previewOn(auth.user.athleteId, supabase);
+    const weekNow = cutsDays ? packCopies(storedPlan) : null;
+    const lanes = cutsDays ? (await loadGroupSources()).filter((g) => !g.testOnly) : [];
+    const goneDay = (k: string, athleteId: string, groupId: string | null) => {
+      const day = cutsDays ? /^day-([0-6])-/.exec(k)?.[1] : undefined;
+      if (!day || leftOutOfDay(known, athleteId, day)) return undefined;
+      const mine = weekNow?.[paceGroupKeyFor(lanes, groupId)].workouts ?? []; // their own pack's week
+      return mine.some((w) => hasSteps(w) && String(w.dayOfWeek) === day) ? undefined : day;
+    };
     const dayStays = new Set<string>();
     const planned = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);
@@ -288,14 +313,15 @@ export async function POST(req: NextRequest) {
     const empty: PushResult[] = planned.filter((t) => !tasks.includes(t))
       .map((t) => ({ athleteId: t.athlete.id, athleteName: t.athlete.name, status: 'failed', error: dayStays.has(t.athlete.id) ? DAY_STAYS : NOTHING_TO_SEND.error }));
 
-    // Academy pace-zone alerts: off unless they were turned on in the academy's settings.
-    const { paceAlerts } = await loadAcademySettings();
-
     // Which watch each athlete's week goes to (lib/watch). An athlete with a Garmin
     // link is decided off their row alone and goes down the exact path below; only
     // athletes WITHOUT one are looked up for an Apple device — an empty set before
     // migration 138, so until then every athlete is routed as before.
     const appleIds = await appleCandidates(supabase, found);
+    // A pack's library workout is known by its own key. On an Apple Watch always, for there the rows are the workouts;
+    // on Garmin only with `pack_send_record`, for with it a second send takes the first copy off the watch.
+    const packKey = planStored ? undefined : packSendKeyOf(req);
+    const garminPackKey = packKey && (await packSendRecordOn(supabase)) ? packKey : undefined;
 
     // The coach can send a week quietly: the workouts still go to the watch, only
     // the athlete's "your workouts are ready" push is skipped. `!== false` so every
@@ -328,8 +354,8 @@ export async function POST(req: NextRequest) {
     let send: WeekSend | null = null;
     const deliver = async ({ athlete, plannedWorkouts, removedKeys }: (typeof tasks)[number]) => {
       // Three conditions, all required, and the request can only ever remove
-      // one: the athlete is in the academy, the coach hasn't turned alerts off
-      // academy-wide, and the caller didn't say the paces in this payload are
+      // one: the athlete is in the academy, their watch is to beep at all
+      // (lib/academy/pace-alerts.ts), and the caller didn't say the paces in this payload are
       // unresolved. `!== false` rather than a truthy test so every existing
       // caller — none of which sends the field — behaves exactly as before.
       //
@@ -337,7 +363,7 @@ export async function POST(req: NextRequest) {
       // pack's pace as a pace-zone TARGET on every step, so the watch showed "4:35"
       // as the step's number and the three-pack text "4:15 (4:25) ((4:35))" only as
       // a note (Ofer, 2026-10-11). Alarms belong to a trainee's own academy week.
-      const paceTarget = !clubWeek && !!(athlete as any).is_academy && paceAlerts && paceAlertsAllowed !== false;
+      const paceTarget = !clubWeek && paceAlertsAllowed !== false && await paceAlertsFor(athlete as { id: string; is_academy?: boolean | null }, supabase);
       // The delivery itself lives in lib/garmin/push-week.ts — the athlete's own
       // one-tap push (POST /api/my-watch) calls the same function, so there is one
       // set of rules about when a delivery may be called a success.
@@ -355,6 +381,8 @@ export async function POST(req: NextRequest) {
           paceTarget,
           notify,
           pushCopy,
+          deliveryKey: packKey,
+          from: 'push-workouts',
         })
         : await pushWeekToAthlete({
           supabase,
@@ -365,8 +393,11 @@ export async function POST(req: NextRequest) {
           paceTarget,
           notify,
           pushCopy,
+          from: 'push-workouts',
           cleanDayOnce: true,
           removedKeys,
+          // The first copy goes only once the new one is there.
+          ...(garminPackKey ? { deliveryKey: garminPackKey, keepUntilSent: true } : {}),
         });
       // A race keeps every day of it, or every day is behind: not a delivery to count, and not a failure to tell the staff about either.
       if (delivered.nothingSent) {
@@ -399,7 +430,7 @@ export async function POST(req: NextRequest) {
       const parts: Record<string, unknown[]> = {};
       for (const t of tasks.filter((x) => x.athlete.id === id)) {
         for (const w of t.plannedWorkouts) (parts[String(w.dayOfWeek)] ??= []).push(w);
-        for (const k of t.removedKeys) (parts[k] ??= []).push(null);
+        for (const k of t.removedKeys) (parts[goneDay(k, id, t.athlete.group_id) ?? k] ??= []).push(null);
       }
       return { id, name, days: Object.fromEntries(Object.entries(parts).map(([d, x]) => [d, contentOf([planId, x])])) };
     });

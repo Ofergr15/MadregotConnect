@@ -10,6 +10,8 @@ type Row = Record<string, unknown>;
 let caller: Record<string, unknown> | null = null;
 let flagOn = true;
 let missing = false;
+/** Inserts into this table fail. */
+let insertFails = '';
 let tables: Record<string, Row[]> = {};
 const inserted: Array<{ table: string; row: Row }> = [];
 let lastFilters: Array<[string, unknown]> = [];
@@ -26,9 +28,11 @@ function builder(table: string) {
   b.order = () => b;
   b.limit = () => b;
   b.insert = (row: Row) => { pending = { id: `${table}-${inserted.length + 1}`, created_at: 'now', ...row }; return b; };
+  b.delete = () => ({ eq: async (c: string, v: unknown) => { tables[table] = (tables[table] || []).filter((r) => r[c] !== v); return { error: null }; } });
   b.update = (patch: Row) => { pending = { ...(tables[table]?.[0] ?? {}), ...patch, __update: true }; return b; };
   b.single = () => {
     if (err()) return Promise.resolve({ data: null, error: err() });
+    if (insertFails === table) return Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } });
     if (pending && !pending.__update) { inserted.push({ table, row: pending }); (tables[table] ||= []).push(pending); }
     if (pending?.__update) { const row = (tables[table] || []).find((r) => filters.every(([c, v]) => r[c] === v)); if (row) Object.assign(row, pending); delete row?.__update; return Promise.resolve({ data: row, error: null }); }
     return Promise.resolve({ data: pending, error: null });
@@ -52,7 +56,7 @@ const manager = { isStaff: false, isSuperUser: false, role: 'academy_manager', r
 const runner = { isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'], athleteId: 'r' };
 
 beforeEach(() => {
-  caller = staff; flagOn = true; missing = false; inserted.length = 0;
+  caller = staff; flagOn = true; missing = false; insertFails = ''; inserted.length = 0;
   tables = { groups: [{ id: 'g1', coach_id: 'c1' }], content_items: [], events: [] };
 });
 const req = (method: string, body?: unknown, qs = '') => new Request(`http://x/api/content/items${qs}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -95,8 +99,28 @@ describe('/api/content/items', () => {
     const res = await (await route()).POST(req('POST', { kind: 'zoom', title: 'זום מקצועי', date: '2026-12-20', startTime: '20:30', link: 'https://zoom.us/j/1', audience: 'club' }));
     expect(res.status).toBe(201);
     const { item } = await res.json();
-    expect(item).toMatchObject({ kind: 'zoom', audience: 'club', startTime: '20:30', eventId: 'events-2', createdBy: 'dan' });
-    expect(inserted.map((i) => i.table)).toEqual(['content_items', 'events']);
+    expect(item).toMatchObject({ kind: 'zoom', audience: 'club', startTime: '20:30', eventId: 'events-1', createdBy: 'dan' });
+    expect(inserted.map((i) => i.table)).toEqual(['events', 'content_items']);
+    expect(tables.content_items[0].event_id).toBe('events-1');
+  });
+  it.each(['event', 'zoom'])('a club %s: the calendar or the item not saved is an error, and nothing is left of either', async (kind) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { POST } = await route();
+    const post = () => POST(req('POST', { kind, title: 'x', date: '2026-12-20', link: 'https://zoom.us/j/1', audience: 'club' }));
+    for (const table of ['events', 'content_items']) {
+      insertFails = table;
+      expect((await post()).status, table).toBe(500);
+      expect([tables.events, tables.content_items], table).toEqual([[], []]);
+    }
+    insertFails = ''; missing = true;
+    expect((await post()).status).toBe(503);
+    expect(tables.events).toEqual([]);
+  });
+  it('an academy event needs no calendar: saved when the calendar is down', async () => {
+    insertFails = 'events';
+    const res = await (await route()).POST(req('POST', { kind: 'event', title: 'x', date: '2026-12-20', audience: 'academy' }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).item.eventId).toBeNull();
   });
   it('manager: academy yes, club 403, and reads the academy only', async () => {
     caller = manager;

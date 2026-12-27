@@ -53,8 +53,8 @@ server-side session verification.
 
 The dev-only live demo mints separate runner and coach Stream tokens and mounts
 two independent clients against the same channel. Only the runner pane listens
-for AI mentions, preventing duplicate AI turns while still handling mentions
-sent from either pane.
+for AI mentions. A turn belongs to whoever wrote the question, so the demo gets
+an AI answer only when the signed-in developer is that runner.
 
 ## Prompt-edited plans
 
@@ -102,6 +102,12 @@ Tool definitions cover activity details, laps, plan-vs-execution analysis, GPX,
 recent/history search, comparison, and similar workouts. Tool labels belong in
 `src/lib/run-chat/tool-metadata.ts`. Historical searches must exclude the
 current activity when the user asks about previous runs.
+
+One turn reads only what the person asking wrote in the chat (tagged names taken
+out) and the AI answers given to them, marked with `asked_by` on the Stream
+message; an older answer without the mark is left out. The run tools are offered
+only when the person asking is the runner of the chat. Pinned by
+`src/__tests__/runChatAiOwnWords.test.ts`.
 
 The final answer and trace are separate messages for new turns. Legacy channels
 may contain both in one message, so rendering and backfill must support both.

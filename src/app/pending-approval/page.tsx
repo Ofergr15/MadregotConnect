@@ -151,7 +151,7 @@ function PendingApproval() {
         name={known.name}
         initialEmail={known.email}
         editing={editingEmail}
-        onSaved={(email) => { setContact({ ...known, email }); setEditingEmail(false); setJustSaved(true); window.scrollTo(0, 0); }}
+        onSaved={(email, mailed) => { setContact({ ...known, email }); setEditingEmail(false); setJustSaved(mailed); window.scrollTo(0, 0); }}
         onCancel={() => setEditingEmail(false)}
         footer={editingEmail ? null : footer}
       />

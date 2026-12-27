@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     if (match.kind === 'closed') return json({ error: 'account-closed' }, 403);
     if (match.kind === 'not-linked') return json({ error: 'not-linked' }, 403);
 
-    const minted = await mintMemberSession(supabase, match.member);
+    const minted = await mintMemberSession(supabase, match.member, { way: 'apple', headers: request.headers });
     if (!minted.ok) {
       console.error('[auth/apple] session mint failed:', minted.error);
       return json({ error: 'failed' }, 500);

@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 import { ImportantWorkouts, keepMark } from '@/app/(app)/dashboard/plan/new/ImportantWorkouts';
 import { isTogether, withPresetMarks } from '@/lib/plans/preset-marks';
+import { workoutVersion } from '@/lib/plan-builder/week-version';
+import { canonical, workoutContent } from '@/lib/plan-builder/workout-content';
 import { markedDaysOf } from '@/lib/quality-session/plan-days';
 import { applyUnifiedEditsToGroups, mergeGroupsToUnified, putWorkout, splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
@@ -49,9 +51,22 @@ describe('what is on from the start', () => {
     const again = [easy(0, 'ריצה קלה', 10), reps, easy(5, 'ריצה ארוכה', 18), { ...reps, dayOfWeek: 4, name: 'אינטרוולים קצרים' }];
     expect(withPresetMarks(again, [], before).map((w) => w.important)).toEqual([true, false, true, true]);
     expect(withPresetMarks(again, [], WEEK).map((w) => w.important)).toEqual([false, true, false, true]); // no marks before: as a new week
+    // A week from the database has its keys in another order: a workout that moved to another day is still the same one.
+    const turned = (v: unknown): unknown => (Array.isArray(v) ? v.map(turned) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v);
+    const stored = turned([{ ...easy(0), important: true }, { ...reps, important: false }]) as ParsedWorkout[];
+    expect(withPresetMarks([easy(1), { ...reps, dayOfWeek: 3 }], [], stored).map((w) => w.important)).toEqual([true, false]);
     // Another workout in the same place is a new one.
     expect(withPresetMarks([{ ...reps, dayOfWeek: 0 }], [], [{ ...easy(0), important: false }])[0].important).toBe(true);
   });
+});
+
+it('the page and the server mean the same by "the same workout"', () => {
+  const base = { ...easy(0), workoutName: 'a', description: 'b', distanceMinKm: 5, distanceMaxKm: 6 } as ParsedWorkout;
+  const page = (w: ParsedWorkout) => canonical(workoutContent(w));
+  const others: Array<Partial<ParsedWorkout>> = [{ dayOfWeek: 3 }, { workoutKey: 'k' }, { expectedDistanceM: 1 }, { name: 'x' }, { workoutName: 'x' }, { description: 'x' }, { steps: [step(9)] }, { distanceMinKm: 4 }, { distanceMaxKm: 7 }, { optional: true }, { optional: false }];
+  const differs = (of: (w: ParsedWorkout) => string) => others.map((o) => of({ ...base, ...o } as ParsedWorkout) !== of(base));
+  expect(differs(page)).toEqual(differs(workoutVersion));
+  expect(differs(page)).toEqual([false, false, false, true, true, true, true, true, true, true, false]);
 });
 
 it('one tap: the mark in every pack, and nothing else in the week', () => {

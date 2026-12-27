@@ -125,11 +125,13 @@ export async function featureResolution(feature: FeatureKey, athleteId: string, 
 /**
  * Many features for one athlete in one parallel batch (all enablement rows, in two reads when the list is long, + the athlete).
  * Same answers as calling featureResolution per key — resolveFeature only reads its own feature's rows.
+ * `onUnread`: the switches or the athlete were not read, so every "off" here is a fallback and not an answer.
  */
 export async function featureResolutions(
-  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(),
+  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(), onUnread?: () => void,
 ): Promise<Record<string, Resolution>> {
-  const [rows, facts] = await Promise.all([enablementRowsFor(features, db), athleteFacts(athleteId, db)]);
+  const [{ rows, failed }, facts] = await Promise.all([readEnablementRows(features, db), athleteFacts(athleteId, db)]);
+  if (failed || !facts) onUnread?.();
   const out: Record<string, Resolution> = {};
   for (const f of features) out[f] = rows && facts ? resolveFeature(f, rows, facts) : { enabled: false, source: null };
   return out;
@@ -137,10 +139,12 @@ export async function featureResolutions(
 
 /** isFeatureEnabled for a caller that must not take a failed read for "off": null = not known. With no row on for anybody, one read. */
 export async function featureKnown(feature: FeatureKey, athleteId: string, db: Db = createServerClient()): Promise<boolean | null> {
-  const on = await featureOnForAnyone(feature, db);
-  if (!on) return on;
-  const { enabled, source } = await featureResolution(feature, athleteId, db).catch(() => ({ enabled: false, source: null }));
-  return enabled || source ? enabled : (await athleteFacts(athleteId, db).catch(() => null)) ? false : null;
+  const { rows, failed } = await readEnablementRows([feature], db);
+  if (failed) return null;
+  if (!rows?.some((r) => r.enabled)) return false;
+  // By these rows: read again, a failure would look like "no rows".
+  const facts = await athleteFacts(athleteId, db).catch(() => null);
+  return facts ? resolveFeature(feature, rows, facts).enabled : null;
 }
 
 /** Is there a row that turns it on for anybody (for one that is off by default)? null = not known. For a job, before it reads anything else. */

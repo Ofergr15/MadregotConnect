@@ -39,7 +39,7 @@ export function ContinueOnPhone({ token, firstName, onContinueHere, journey = fi
   token: string; firstName?: string | null; onContinueHere: () => void; journey?: boolean;
 }) {
   const t = useTranslations('install.continueOnPhone');
-  const [mail, setMail] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [mail, setMail] = useState<'idle' | 'sending' | 'sent' | 'justAsked' | 'error'>('idle');
   const [to, setTo] = useState('');
   const link = typeof window === 'undefined' ? '' : joinLinkV2(window.location.origin, token, true);
 
@@ -49,6 +49,7 @@ export function ContinueOnPhone({ token, firstName, onContinueHere, journey = fi
       const res = await fetch('/api/join/phone-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || String(res.status));
+      if (d.throttled) { setMail('justAsked'); return; }
       setTo(d.to || '');
       setMail('sent');
     } catch {
@@ -84,6 +85,7 @@ export function ContinueOnPhone({ token, firstName, onContinueHere, journey = fi
                 <SecondaryButton onClick={onContinueHere}>{t('continueHere')}</SecondaryButton>
               </div>
               {mail === 'sent' && <p className="mt-2 text-[13px]" style={{ color: JOURNEY.soft }}>{to ? t.rich('sentTo', { to, bdi: (c) => <bdi dir="ltr">{c}</bdi> }) : t('sentPlain')}</p>}
+              {mail === 'justAsked' && <p role="status" className="mt-2 text-[13px]" style={{ color: JOURNEY.soft }}>{t('justAsked')}</p>}
               {mail === 'error' && <p className="mt-2 text-[13px] font-bold" style={{ color: JOURNEY.red }}>{t('error')}</p>}
             </div>
             <div className="flex w-full shrink-0 flex-col items-center rounded-[22px] p-6 text-center md:w-[260px]" style={{ background: JOURNEY.well }}>

@@ -42,6 +42,7 @@ vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
   upsertStreamUsersFromAthletes: async () => undefined,
   getStreamServerClient: () => ({
+    queryChannels: async (f: { id: string }) => (channels.has(f.id) ? [{ state: { messages: channels.get(f.id)!.messages } }] : []),
     channel: (_type: string, id: string, data?: { members: string[] }) => ({
       create: async () => {
         await Promise.resolve();
@@ -64,13 +65,17 @@ vi.mock('@/lib/stream/server', () => ({
 
 const pushed: string[] = [];
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (o: { athleteId: string }) => { pushed.push(o.athleteId); } }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => false }));
+let leftReadOnly = false;
+vi.mock('@/lib/features/server', () => ({
+  isFeatureEnabled: async () => false,
+  readClubEnablementRows: async ([feature]: string[]) => ({ rows: leftReadOnly ? [{ feature, scope_type: 'club', scope_id: '*', enabled: feature === 'academy_left_read_only' }] : [], failed: false }),
+}));
 let caller: Row = {};
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()), resolveVerifiedCaller: async () => ({ denied: null, caller }),
 }));
 
-const { POST } = await import('@/app/api/academy/threads/messages/route');
+const { GET, POST } = await import('@/app/api/academy/threads/messages/route');
 const { POST: OPEN } = await import('@/app/api/academy/threads/route');
 const { isMissingThread } = await import('@/lib/academy/thread-server');
 const { academyChannelId } = await import('@/lib/academy/thread');
@@ -83,7 +88,7 @@ const room = (id: string) => channels.get(academyChannelId(id));
 const members = (id: string) => [...(room(id)?.members ?? [])].sort();
 
 beforeEach(() => {
-  channels.clear(); created = 0; attempts = 0; failure = null; pushed.length = 0; youthReadFails = false; noYouthColumn = false; clearYouthCache();
+  leftReadOnly = false; channels.clear(); created = 0; attempts = 0; failure = null; pushed.length = 0; youthReadFails = false; noYouthColumn = false; clearYouthCache();
   const a = (o: Row): Row => ({ name: o.id, role: 'runner', extra_roles: null, is_super_user: false, is_academy: false, academy_coach_id: null, ...o });
   athletes = [
     a({ id: 'boss', role: 'admin' }), a({ id: 'head', extra_roles: ['academy_manager'] }),
@@ -224,5 +229,39 @@ describe('what does not change', () => {
     expect(isMissingThread(new Error("channel with cid messaging:a doesn't exist"))).toBe(true);
     expect(isMissingThread(new Error('socket hang up'))).toBe(false);
     expect(isMissingThread(null)).toBe(false);
+  });
+});
+
+describe('somebody who left the academy', () => {
+  const read = async () => { const r = await GET(new Request('http://x/api/academy/threads/messages?athleteId=club')); return { status: r.status, body: await r.json() }; };
+  beforeEach(() => { channels.set(academyChannelId('club'), { members: new Set(['club', 'head']), messages: [{ id: 'old', text: 'שלום', user: { id: 'dana' }, created_at: '2026-11-01T08:00:00Z' }] }); });
+
+  it('switch off: writes as before, and the answer has nothing new', async () => {
+    as('club');
+    expect((await send('club', 'היי')).status).toBe(200);
+    expect((await read()).body).not.toHaveProperty('canWrite');
+  });
+
+  it('switch on: reads all of it and cannot write; nobody is told', async () => {
+    leftReadOnly = true; as('club');
+    const res = await send('club', 'היי');
+    expect([res.status, (await res.json()).code, attempts, pushed.length]).toEqual([403, 'left_academy', 0, 0]);
+    const r = await read();
+    expect([r.status, r.body.canWrite, r.body.messages.length]).toEqual([200, false, 1]);
+  });
+
+  it.each([['an under-21', false], ['not known who is under 21', true]])('switch on, %s: writes in the open conversation, as before', async (_n, fails) => {
+    leftReadOnly = true; as('club'); youthReadFails = fails;
+    if (!fails) athletes.find((a) => a.id === 'club')!.is_youth = true;
+    expect((await send('club', 'היי')).status).toBe(200);
+    expect((await read()).body).not.toHaveProperty('canWrite');
+  });
+
+  it('switch on: whoever is in the academy writes, and a manager may still answer', async () => {
+    leftReadOnly = true; as('noa');
+    expect((await send('noa', 'היי')).status).toBe(200);
+    as('head'); Object.assign(caller, { roles: ['academy_manager'] });
+    expect((await send('club', 'תשובה')).status).toBe(200);
+    expect((await read()).body).not.toHaveProperty('canWrite');
   });
 });

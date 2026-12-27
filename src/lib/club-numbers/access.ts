@@ -3,6 +3,8 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { storedJson } from '@/lib/access/stored-json';
 import { israelToday } from '@/lib/utils';
+import { readClubEnablementRows } from '@/lib/features/server';
+import { resolveClubScope } from '@/lib/features/flags';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -48,6 +50,17 @@ export async function setClubManagers(supabase: Db, ids: string[]): Promise<void
 export async function mayViewNumbers(supabase: Db, c: { isSuperUser: boolean; role?: string | null; roles?: string[]; athleteId: string | null }): Promise<boolean> {
   if (isClubAdmin(c)) return true;
   return !!c.athleteId && (await clubManagers(supabase)).includes(c.athleteId);
+}
+
+/**
+ * `club_numbers_age_groups`, one answer for the whole club. 'unread' is answered with groups, so that the list of ages is
+ * never sent on a guess after the owner switched it off; nothing is counted or kept for it.
+ */
+export async function ageGroupsSwitch(supabase: Db): Promise<'on' | 'off' | 'unread'> {
+  try {
+    const { rows, failed } = await readClubEnablementRows(['club_numbers_age_groups'], supabase);
+    return failed ? 'unread' : resolveClubScope('club_numbers_age_groups', rows ?? []) ? 'on' : 'off';
+  } catch { return 'unread'; }
 }
 
 // ── the numbers, kept ready ─────────────────────────────────────────────────────────

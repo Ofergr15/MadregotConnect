@@ -81,25 +81,30 @@ export async function POST(request: Request) {
       const { data: pack } = await db.from('groups').select('id').eq('id', input.packId).eq('coach_id', COACH_ID).maybeSingle();
       if (!pack) return NextResponse.json({ error: 'Pack not found', code: 'not_found' }, { status: 404 });
     }
-    const { data, error } = await db.from(CONTENT_ITEMS_TABLE).insert(toRow(input, who.athleteId)).select('*').single();
+    // A club-wide event / zoom is on the calendar too, and its row comes first: an item of these with no event_id means that
+    // its event was deleted (lib/academy/online), so one is never saved without it.
+    const eventRow = eventRowFor(input);
+    let eventId: string | null = null;
+    if (eventRow) {
+      const ev = await db.from('events').insert(eventRow).select('id').single();
+      if (ev.error) throw ev.error;
+      eventId = String(ev.data.id);
+    }
+    const { data, error } = await db.from(CONTENT_ITEMS_TABLE).insert({ ...toRow(input, who.athleteId), ...(eventId ? { event_id: eventId } : {}) }).select('*').single();
     if (error) {
+      if (eventId) {
+        // Nothing half-saved: the calendar row made a moment ago goes too.
+        const undo = await db.from('events').delete().eq('id', eventId);
+        if (undo.error) {
+          console.error(`[content/items] event ${eventId} is on the calendar without its item:`, undo.error.message);
+          invalidateShared(SHARED_TAGS.events);
+        }
+      }
       if (isMissingTable(error)) return unavailable();
       throw error;
     }
-    let row = data as Record<string, unknown>;
-    // A club-wide event / zoom goes on the existing calendar too. Best effort: the item stands either way.
-    const eventRow = eventRowFor(input);
-    if (eventRow) {
-      const ev = await db.from('events').insert(eventRow).select('id').single();
-      if (!ev.error && ev.data?.id) {
-        const upd = await db.from(CONTENT_ITEMS_TABLE).update({ event_id: ev.data.id }).eq('id', row.id).select('*').single();
-        if (!upd.error && upd.data) row = upd.data as Record<string, unknown>;
-        invalidateShared(SHARED_TAGS.events);
-      } else if (ev.error) {
-        console.error('[content/items] calendar mirror failed:', ev.error.message);
-      }
-    }
-    return NextResponse.json({ item: fromRow(row) }, { status: 201 });
+    if (eventId) invalidateShared(SHARED_TAGS.events);
+    return NextResponse.json({ item: fromRow(data as Record<string, unknown>) }, { status: 201 });
   } catch (err) {
     console.error('[content/items] POST failed:', err);
     return NextResponse.json(internalErrorBody('Failed to save the content item'), { status: 500 });

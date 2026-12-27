@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasStar, STAR_HE } from '@/lib/signup';
 import { createServerClient } from '@/lib/supabase/server';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
@@ -6,8 +7,11 @@ import { recordPackChange } from '@/lib/groups/pack-history';
 import { israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
 
 /**
  * Public sign-up / invite redemption. Deliberately NOT session-gated as a
@@ -57,6 +61,12 @@ async function gateEstablishedMember(req: Request, athleteId: string): Promise<R
   return null;
 }
 
+/** Also for a row with staff rights nobody has entered yet: the way out is the same, write to the staff. */
+const emailLockedResponse = () => NextResponse.json(
+  { error: 'email-locked', message: 'אי אפשר להחליף מייל דרך קישור ההצטרפות. כתבו לצוות ונסדר.' },
+  { status: 409 },
+);
+
 export async function POST(req: NextRequest) {
   try {
     // No `garminAuth` any more (2026-11-21): the Garmin credential is written by
@@ -92,10 +102,7 @@ export async function POST(req: NextRequest) {
       // come back with it.
       if (await inviteTokenSpent(supabase, athlete.id)) {
         if (changesEmail) {
-          return NextResponse.json(
-            { error: 'email-locked', message: 'אי אפשר להחליף מייל דרך קישור ההצטרפות אחרי שכבר נכנסו לאפליקציה. כתבו לצוות ונסדר.' },
-            { status: 409 },
-          );
+          return emailLockedResponse();
         }
         return NextResponse.json({ success: true, alreadyJoined: true });
       }
@@ -103,6 +110,9 @@ export async function POST(req: NextRequest) {
       // and the Strava step of the join opens a session without proving the address. So nobody
       // may type one of those in.
       if (changesEmail && isPrivilegedEmail(wantedEmail)) return privilegedEmailResponse();
+      if (changesEmail && hasStar(wantedEmail)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email', message: STAR_HE }, { status: 400 });
+      // Nor move a row that gives staff rights to another address: a code to that address would open it.
+      if (changesEmail && await rowGivesMore(supabase, athlete.id, null)) return emailLockedResponse();
 
       // Connecting a watch does not grant access — only coach approval flips a
       // user to 'active' (/api/admin/approve). Academy join links are issued
@@ -118,7 +128,7 @@ export async function POST(req: NextRequest) {
       const updateData: Record<string, any> = {
         onboarding_status: athlete.garmin_auth ? 'garmin_authed' : 'google_authed',
       };
-      if (athlete.approved !== false) updateData.status = 'active';
+      if (athlete.approved !== false && !(await keepsPause(supabase, athlete.status))) updateData.status = 'active';
       if (name) updateData.name = name;
       if (wantedEmail) updateData.email = wantedEmail;
       if (groupId) updateData.group_id = groupId;
@@ -151,8 +161,9 @@ export async function POST(req: NextRequest) {
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // "New user" means new: a member who is already in walking the join screen again (a
-      // second invite link, a re-connect) is not news to the admin inbox.
-      if (athlete.status !== 'active') {
+      // second invite link, a re-connect) is not news to the admin inbox. Nor is an approved one
+      // on the way in: the mail says "waiting for approval", and nobody has to approve them.
+      if (athlete.status !== 'active' && athlete.approved === false) {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
           if (!(await isTestAccount(supabase, athlete.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updateData.onboarding_status, hasGarmin: !!athlete.garmin_auth });
@@ -182,11 +193,23 @@ export async function POST(req: NextRequest) {
     const ownEmail = (caller.email || '').toLowerCase().trim();
 
     // Check if athlete already exists by email
-    const { data: existing } = await supabase
+    const { data: exact, error: readError } = await supabase
       .from('athletes')
       .select('id, group_id, approved, status, garmin_auth')
       .eq('email', email.toLowerCase())
       .maybeSingle();
+    let existing = exact;
+    if (!existing && !readError) {
+      // The same address in other letters is that member (`signin_any_case`, lib/auth/email-row). Two of them: nobody,
+      // and no row is added beside them.
+      const other = await memberInOtherLetters(supabase, wantedEmail);
+      if (other === 'many') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      if (other) {
+        const { data, error } = await supabase.from('athletes').select('id, group_id, approved, status, garmin_auth').eq('id', other.id).maybeSingle();
+        if (error || !data) throw error ?? new Error('member not read');
+        existing = data;
+      }
+    }
 
     // The pace group is OPTIONAL at sign-up — a new athlete may register without
     // one, and the coach assigns/adjusts it later. (group_id is nullable.)
@@ -212,7 +235,7 @@ export async function POST(req: NextRequest) {
       };
       // Self-onboarding must not activate an unapproved user — coach approval
       // owns the active flip. Legacy rows (approved null) keep going active.
-      if (existing.approved !== false) updatePayload.status = 'active';
+      if (existing.approved !== false && !(await keepsPause(supabase, existing.status))) updatePayload.status = 'active';
 
       const { data: updated, error: updateError } = await supabase
         .from('athletes')
@@ -235,7 +258,7 @@ export async function POST(req: NextRequest) {
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // Same as the invite branch: an active member signing in again is not a new user.
-      if (existing.status !== 'active') {
+      if (existing.status !== 'active' && existing.approved === false) {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
           if (!(await isTestAccount(supabase, existing.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updatePayload.onboarding_status, hasGarmin: !!existing.garmin_auth });

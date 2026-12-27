@@ -103,6 +103,64 @@ describe('a trainee who also has a club pack', () => {
   });
 });
 
+describe('two workouts on one day, and only one arrived', () => {
+  const EVENING = 'day-4-part-2-evening';
+  const twoOnThursday = (who: string | null) => {
+    const id = w.plan(who, [4, 5], 'יום');
+    const blob = w.tables.weekly_plans.find((p) => p.id === id)!.parsed_workouts as { workouts: unknown[] };
+    blob.workouts.push({ ...w.workout(4, 'ערב'), workoutKey: EVENING });
+    w.runner('other');
+    for (const d of [4, 5]) w.delivery('other', id, d);
+    return id;
+  };
+
+  it('the day is missing when the other one failed, and is whole once both are there', async () => {
+    const club = twoOnThursday(null);
+    w.runner('m');
+    for (const d of [4, 5]) w.delivery('m', club, d);
+    expect((await missing('m')).missing).toEqual([]); // nothing says the evening one was ever due
+    const failed = w.delivery('m', club, 4, { ...FAILED, workout_key: EVENING });
+    expect(await missing('m')).toMatchObject({ missing: [dateOf(4)], reason: 'failed' });
+    Object.assign(w.tables.workout_deliveries.find((r) => r.id === failed)!, { status: 'success' });
+    expect((await missing('m')).missing).toEqual([]);
+  });
+
+  it('a watch that was off when the second one was sent: a reminder, and a reconnect sends the day', async () => {
+    const own = twoOnThursday(w.runner('t', { is_academy: true, garmin_auth: null }));
+    for (const d of [4, 5]) w.delivery('t', own, d);
+    await sendEveningWatchReminders(w.client as never, NOW);
+    expect(h.notified).toEqual(['t']);
+    w.tables.athletes.find((a) => a.id === 't')!.garmin_auth = { t: 1 };
+    expect(await sendWaitingAfterReconnect('t')).toBe(1);
+    expect(onAccount().filter((x) => x.startsWith(dateOf(4)) && !x.endsWith('קודם'))).toEqual([`${dateOf(4)} יום`, `${dateOf(4)} ערב`]);
+  });
+
+  it.each([['connected', { t: 1 }], ['not connected', null]])('one of the two was put on another day for the runner and is there: nothing is missing (%s)', async (_n, garmin_auth) => {
+    const club = twoOnThursday(null);
+    w.runner('m', { garmin_auth });
+    for (const d of [4, 5]) w.delivery('m', club, d);
+    w.delivery('m', club, 5, { workout_key: EVENING });
+    expect((await missing('m')).missing).toEqual([]);
+  });
+
+  it('a failed second try of the workout that is there is not a missing one', async () => {
+    const club = twoOnThursday(null);
+    w.runner('m');
+    for (const d of [4, 5]) w.delivery('m', club, d);
+    w.delivery('m', club, 4, FAILED);
+    expect((await missing('m')).missing).toEqual([]);
+  });
+
+  it('a workout that failed and is no longer in the plan holds nothing back', async () => {
+    const club = twoOnThursday(null);
+    w.runner('m');
+    for (const d of [4, 5]) w.delivery('m', club, d);
+    w.delivery('m', club, 4, { workout_key: EVENING });
+    w.delivery('m', club, 4, { ...FAILED, workout_key: 'day-4-part-3-gone' });
+    expect((await missing('m')).missing).toEqual([]);
+  });
+});
+
 describe("a club runner's week", () => {
   it("is the club's, once it went out; a week taken back is not expected", async () => {
     const club = clubSent();

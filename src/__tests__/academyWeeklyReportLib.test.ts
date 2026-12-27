@@ -190,9 +190,9 @@ describe('buildWeeklyReport', () => {
     await buildWeeklyReport(PLAN_WEEK, { onlyAthleteIds: null });
     await buildWeeklyReport(PLAN_WEEK, { onlyAthleteIds: ['b'] });
     expect(compute.mock.calls.map(([o]) => o)).toEqual([
-      { weekStart: PLAN_WEEK, onlyAthleteIds: null },
-      { weekStart: PLAN_WEEK, onlyAthleteIds: null },
-      { weekStart: PLAN_WEEK, onlyAthleteIds: ['b'] },
+      { weekStart: PLAN_WEEK, onlyAthleteIds: null, runFigures: true },
+      { weekStart: PLAN_WEEK, onlyAthleteIds: null, runFigures: true },
+      { weekStart: PLAN_WEEK, onlyAthleteIds: ['b'], runFigures: true },
     ]);
   });
 

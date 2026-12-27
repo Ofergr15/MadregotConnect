@@ -5,6 +5,7 @@ import { orderTotal } from '@/lib/podium/model';
 import { loadOrderById, loadProducts, loadRound, saveOrder } from '@/lib/podium/server';
 import { tellRunner, tellDelivered } from '@/lib/podium/notify';
 import { receiveView } from '@/lib/podium/receive-server';
+import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
  * answers an over-budget order (the runner is told either way). After receiving:
  * { allocation: {…} | null } sets this runner's share by hand (null = back to automatic),
  * { delivered: true | false } marks it handed over — and only then is the runner told what they got.
- * DELETE removes it.
+ * DELETE removes it, and with `delete_sent_refused` on, not after the round was sent or received, or the order handed over (409 `order-sent`).
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { denied, caller } = await requireStaffCaller(request);
@@ -68,7 +69,20 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const { denied } = await requireStaffCaller(request);
   if (denied) return denied;
   const { id } = await params;
-  const { error } = await createServerClient().from('podium_orders').delete().eq('id', id);
+  const db = createServerClient();
+  if (await sentDeleteRefused(db)) {
+    const notRead = () => NextResponse.json({ error: 'not read', message: 'ההזמנה לא נטענה, ולכן לא נמחק דבר. אפשר לנסות שוב.' }, { status: 503 });
+    const order = await db.from('podium_orders').select('round_id, delivered_at').eq('id', id).maybeSingle();
+    if (order.error) return notRead();
+    if (order.data) {
+      const o = order.data as { round_id: string; delivered_at?: string | null };
+      const round = await db.from('podium_rounds').select('sent_at, received_at').eq('id', o.round_id).maybeSingle();
+      if (round.error) return notRead();
+      const r = round.data as { sent_at?: string | null; received_at?: string | null } | null;
+      if (o.delivered_at || r?.sent_at || r?.received_at) return NextResponse.json(DELETE_REFUSED.order, { status: 409 });
+    }
+  }
+  const { error } = await db.from('podium_orders').delete().eq('id', id);
   if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

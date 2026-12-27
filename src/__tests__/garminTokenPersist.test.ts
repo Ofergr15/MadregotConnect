@@ -303,6 +303,7 @@ describe('guard: every GarminClient use writes a refreshed token back', () => {
     'src/lib/garmin/workout-id-backfill.ts': 1,
     'src/lib/wellness/sweep.ts': 2, // nightly sweep + fetchNight
     'src/lib/day-session/watch.ts': 2,
+    'src/lib/day-session/try-own.ts': 3, // failed, sent, taken off the watch
     'src/lib/plans/club-week-cleanup.ts': 1,
     'src/lib/plan-execution/resolve.ts': 1,
   };

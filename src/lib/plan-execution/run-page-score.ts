@@ -15,11 +15,12 @@ const SCORED_TYPES: ReadonlySet<string> = new Set(['intervals', 'tempo', 'fartle
 /** ScoreRingRule.distanceTolerance: shorter than this share of the plan, the page lowers the score. */
 const SHORT_BELOW = 1 - 0.15;
 
-/** Pure: the score of a graded run, or null when the page shows none or a lower one. `km` = what this recording ran. */
+/** Pure: the score of a graded run, or null when the page shows none or a lower one. `km` = what this recording ran;
+ * a workout recorded in pieces is read with the km of them all (`togetherKm`), as the page reads it. */
 export function scoreShown(v: FeedPlanVerdict, km: number): { score: number; direction: string } | null {
   if (v.status !== 'graded' || v.score == null || v.direction === 'unknown') return null;
   if (!v.plannedType || !SCORED_TYPES.has(v.plannedType)) return null;
-  return cutShort(v, km) ? null : { score: v.score, direction: v.direction };
+  return cutShort(v, v.togetherKm ?? km) ? null : { score: v.score, direction: v.direction };
 }
 
 /**

@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   ensureDayFolder: vi.fn(async (_d: unknown, date: string) => ({ id: `folder-${date}`, link: `https://drive.google.com/drive/folders/folder-${date}` })),
   qualityDays: new Set<string>(),
   photos: 0,
-  notify: vi.fn(async () => ({})),
+  notify: vi.fn(async () => ({ subscriptions: 1, delivered: 1 })),
   settings: {} as Record<string, string>,
   cards: [] as Array<{ id: string; payload: Record<string, unknown>; media: unknown[] | null }>,
 }));
@@ -47,7 +47,7 @@ function db() {
     let insert: Record<string, unknown> | null = null;
     let update: Record<string, unknown> | null = null;
     const api: Record<string, unknown> = {
-      select: () => api, is: () => api, limit: () => api, order: () => api,
+      select: () => api, is: () => api, limit: () => api, order: () => api, range: () => api,
       eq: (k: string, v: unknown) => { f[k] = v; return api; },
       upsert: async (row: { key: string; value: string }) => { h.settings[row.key] = row.value; return { error: null }; },
       insert: (row: Record<string, unknown>) => { insert = row; return api; },
@@ -67,7 +67,7 @@ function db() {
         if (update && table === 'feed_items') {
           const c = h.cards.find(x => x.id === f.id)!; Object.assign(c, update);
         }
-        return Promise.resolve({ data: table === 'athletes' ? [{ id: 'runner-1' }, { id: 'runner-2' }] : [], error: null }).then(res);
+        return Promise.resolve({ data: table === 'athletes' ? [{ id: 'runner-1' }, { id: 'runner-2' }] : table === 'workout_attendance' ? [{ athlete_id: 'runner-1' }, { athlete_id: 'runner-2' }] : [], error: null }).then(res);
       },
     };
     return api;

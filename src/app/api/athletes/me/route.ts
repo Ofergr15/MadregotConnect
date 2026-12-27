@@ -96,6 +96,20 @@ function kitSizesOf(row: Record<string, unknown>) {
   ) as Record<string, string | null>;
 }
 
+/**
+ * The caller's own request to change pack that staff have not answered yet (POST /api/onboarding/group-change; one at
+ * most, migration 189). null = nothing waits. undefined = not read (or before 189), and the answer leaves the field
+ * out: the app keeps what it knew. Never the note, and never who decided.
+ */
+async function readOwnPackRequest(supabase: ReturnType<typeof createServerClient>, id: string): Promise<{ toGroupId: string; createdAt: string } | null | undefined> {
+  try {
+    const { data, error } = await supabase
+      .from('group_change_requests').select('to_group_id, created_at').eq('athlete_id', id).eq('status', 'pending').maybeSingle();
+    if (error) return undefined;
+    return data ? { toGroupId: String(data.to_group_id), createdAt: String(data.created_at) } : null;
+  } catch { return undefined; }
+}
+
 // GET /api/athletes/me?id=…
 // Self-or-staff: this projection carries the athlete's email, phone and
 // onboarding/provider state, so it isn't the public one (see
@@ -111,6 +125,8 @@ async function handleGET(req: NextRequest) {
   if (denied) return denied;
 
   const supabase = createServerClient();
+  // Only the member's own answer: not staff reading a member, and not an admin viewing the app as one.
+  const packRequestRead = caller.athleteId === id && !caller.viewingAsBy ? readOwnPackRequest(supabase, id) : undefined;
   // The pending group change needs only the id: sent now (`.then` is what sends a
   // query builder), read below. A failed read is "nothing pending", as before.
   const pendingRead = supabase
@@ -198,6 +214,10 @@ async function handleGET(req: NextRequest) {
   const hrTrace = await hrTraceRead;
   const approvedAt = joiningApproval(data);
 
+  // Already in the pack they asked for (moved by hand meanwhile): nothing is left to wait for.
+  const asked = await packRequestRead;
+  const packRequest = asked && asked.toGroupId === data.group_id ? null : asked;
+
   // Out, or a break ahead: said to the runner themself, and to staff without the kind of break unless they may know it.
   // Active says nothing. The switch is read only when there is something to say.
   const row = data as unknown as AthleteMeExtras;
@@ -258,6 +278,7 @@ async function handleGET(req: NextRequest) {
       // each one deciding what an absent value means.
       weekStartDay: weekStartDayOf((data as unknown as AthleteMeExtras).week_start_day),
       pendingGroup,
+      ...(packRequest !== undefined ? { packRequest } : {}),
       hrTracePublic: hrTrace === 'unread' ? null : hrTrace,
       ...(hrTrace === 'unread' ? { hrTraceUnread: true as const } : {}),
       // Migration 193; null while unapplied (the Privacy screen then hides the switches).

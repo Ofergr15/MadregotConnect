@@ -25,6 +25,7 @@ function athletesQuery() {
   const o: Record<string, unknown> = {};
   o.select = () => o;
   o.eq = (col: string) => { by = col; return o; };
+  o.limit = async () => ({ data: [], error: null }); // the old coaches table: nobody
   o.maybeSingle = async () => (by === unread ? { data: null, error: { code: '57014' } } : by === 'id' ? { data: { id: COACH, role: 'academy_coach' } } : { data: null });
   return o;
 }

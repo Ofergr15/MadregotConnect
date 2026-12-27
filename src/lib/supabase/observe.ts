@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
+import { inOwnHook } from '@/lib/sentry/own-hook';
 
 /**
  * Watches every database call the server client makes, without changing what any call
@@ -77,6 +78,11 @@ export function hitRowCap(url: string, method: string, requestHeaders: Headers, 
 }
 
 function report(o: Observation, now = Date.now()): void {
+  // The alert hook's reports are dropped: counted here, one would silence the next route's for ten minutes.
+  if (inOwnHook()) {
+    console.warn(`[supabase] ${o.kind} ${o.method} ${o.table} (alert hook)`);
+    return;
+  }
   const key = `${o.kind}:${o.table}:${o.code ?? o.status ?? ''}`;
   const prev = lastSent.get(key);
   if (prev !== undefined && now - prev < REPEAT_MS) return;

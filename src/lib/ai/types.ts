@@ -1,5 +1,7 @@
 export interface ParsedWeeklyPlan {
   workouts: ParsedWorkout[];
+  /** Days (0–6) the coach wrote only "מנוחה" for: read, with nothing to run. Said by the typed plan's reader alone. */
+  restDays?: number[];
 }
 
 export interface ParsedWorkout {

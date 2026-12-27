@@ -37,6 +37,16 @@ describe('.github/workflows/ci.yml', () => {
     for (const j of others) expect(check).toContain(`test '\${{ needs.${j}.result }}' = success`);
   });
 
+  it('the CI build skips only Next\'s repeat type check, and typecheck covers the route types instead', () => {
+    const build = ci.slice(ci.indexOf('\n  build:'), ci.indexOf('\n  check:'));
+    expect(build).toContain("NEXT_BUILD_SKIP_TYPECHECK: '1'");
+    const typecheck = ci.slice(ci.indexOf('\n  typecheck:'), ci.indexOf('\n  test:'));
+    expect(typecheck.indexOf('run: npx next typegen')).toBeGreaterThan(-1);
+    expect(typecheck.indexOf('run: npx next typegen')).toBeLessThan(typecheck.indexOf('run: npm run typecheck'));
+    const nextConfig = fs.readFileSync('next.config.mjs', 'utf8');
+    expect(nextConfig).toContain("ignoreBuildErrors: process.env.NEXT_BUILD_SKIP_TYPECHECK === '1'");
+  });
+
   it('every job restores node_modules on the lockfile key and installs only on a miss', () => {
     const installs = ci.match(/run: npm ci/g)?.length ?? 0;
     const skips = ci.match(/if: steps\.nm\.outputs\.cache-hit != 'true'/g)?.length ?? 0;

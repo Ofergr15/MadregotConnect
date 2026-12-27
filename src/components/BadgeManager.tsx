@@ -52,6 +52,7 @@ function metricLabel(badge: Badge, t: (key: string, v?: Record<string, number>) 
  */
 export function BadgeManager() {
   const t = useTranslations('badgeManager');
+  const tc = useTranslations('common');
   const locale = useLocale();
   const [badges, setBadges] = useState<Badge[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,7 +190,7 @@ export function BadgeManager() {
     try {
       const res = await authedFetch(`/api/admin/badges/${target.id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || t('deleteError'));
+      if (!res.ok) throw new Error(data.code === 'badge-has-challenge' ? t('badgeHasChallenge') : data.message || data.error || t('deleteError'));
       fetchBadges();
     } catch (err: unknown) {
       setDeleteError((err as Error).message || t('deleteError'));
@@ -407,8 +408,9 @@ export function BadgeManager() {
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
         title={t('deleteBadge')}
-        description={t('deleteBadgeDesc')}
+        description={t(deleteTarget?.rule_type === 'challenge_completed' ? 'deleteChallengeBadgeDesc' : 'deleteBadgeDesc')}
         confirmLabel={t('delete')}
+        cancelLabel={tc('cancel')}
         onConfirm={handleDelete}
       />
     </div>

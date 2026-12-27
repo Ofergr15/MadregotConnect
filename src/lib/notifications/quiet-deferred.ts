@@ -1,10 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isFeatureEnabled } from '@/lib/features/server';
-import { painRecipientIds } from '@/lib/feedback/pain-server';
-import { readEnablementRows } from '@/lib/features/server';
+import { painAlertManagementRead } from '@/lib/feedback/pain-alert-management';
+import { painRecipientIds, staffWhoMaySeePain } from '@/lib/feedback/pain-server';
+import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
+import { featureKnown, readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { KIND_CATEGORY } from '@/lib/notifications/prefs';
-import { HELD_KINDS, MORNING_KINDS, QUIET_HOLD_FEATURE } from '@/lib/notifications/quiet-hours';
+import { PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { HELD_KINDS, MORNING_KINDS, QUIET_DEFERRED_KIND, QUIET_HOLD_FEATURE } from '@/lib/notifications/quiet-hours';
 import type { NotificationCategory } from '@/lib/push';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,6 +24,8 @@ type Db = SupabaseClient<any, any, any>;
  */
 export const DEFERRED_SOURCE_PREFIX = 'quiet:';
 const PAIN_KINDS = new Set(['pain_report', 'pain_no_checkin']);
+/** S21: the pain in the answer about a run (lib/feedback/feedback-alerts.ts). Only a pain of it is ever held. */
+const FEEDBACK_PAIN_KIND = 'feedback_alert';
 
 /** SC-2: is the club holding plan_ready / training_before over quiet hours? Club scope; a failed read is OFF. */
 export async function quietHoldOn(db?: Db): Promise<boolean> {
@@ -51,7 +55,21 @@ export function deferredCategory(n: DeferredRow): NotificationCategory {
 
 export interface DeferredRow { created_by?: string | null; actor_athlete_id?: string | null; audience_id?: string | null }
 
-export async function deferredStillEligible(db: Db, n: DeferredRow): Promise<{ ok: boolean; reason?: string }> {
+/** How long after the quiet hours ended a held row is tried again, when who gets it could not be read. */
+export const HELD_TRY_MS = 60 * 60_000;
+
+/**
+ * May the row be given back after PeopleNotRead? A held one, of any kind: for an hour from its own time, one try a minute at
+ * most, and then it is let go (its inbox row was written at night), so a training reminder does not come after the training.
+ * Every other row: as before.
+ */
+export function mayTryAgain(n: DeferredRow & { kind?: string | null; next_run_at?: string | null }, nowMs: number): boolean {
+  if (n.kind !== QUIET_DEFERRED_KIND) return true;
+  return nowMs < Date.parse(String(n.next_run_at)) + HELD_TRY_MS;
+}
+
+/** Throws PeopleNotRead for a pain alert when it could not be read whether they still get it: nothing was sent. */
+export async function deferredStillEligible(db: Db, n: DeferredRow): Promise<{ ok: boolean; reason?: string; /** Dropped only for who muted this category too. */ orCategory?: NotificationCategory }> {
   const kind = sourceKind(n);
   // SC-2: a member's own held reminder — to that member, while the hold is still on.
   if (kind && HELD_KINDS.includes(kind)) {
@@ -68,14 +86,42 @@ export async function deferredStillEligible(db: Db, n: DeferredRow): Promise<{ o
       return { ok: false, reason: 'check_failed' };
     }
   }
+  // To whom it would still go now: the runner's coaches and managers, or staff who may see this runner's pain.
+  if (kind === FEEDBACK_PAIN_KIND) {
+    if (!n.actor_athlete_id || !n.audience_id) return { ok: false, reason: 'no_source_context' };
+    let unread = false;
+    try {
+      const on = await painAlertManagementRead(db);
+      if (on === false) return { ok: false, reason: 'feature_off' };
+      if (on) {
+        // The runner's own coaches first: theirs counts as `coach` too, as when it was held.
+        const { ids, incomplete } = await feedbackRecipients(db, n.actor_athlete_id);
+        if (ids.includes(n.audience_id)) return { ok: true, orCategory: 'coach' };
+        if (incomplete) unread = true;
+        const staff = await staffWhoMaySeePain(db, [n.audience_id], n.actor_athlete_id, () => { unread = true; });
+        // The coaches not all read: this may be one of them, so theirs too.
+        if (staff.includes(n.audience_id)) return incomplete ? { ok: true, orCategory: 'coach' } : { ok: true };
+        if (!unread) return { ok: false, reason: 'not_a_recipient_now' };
+      }
+    } catch (err) {
+      throw new PeopleNotRead('who may hear of it', err);
+    }
+    throw new PeopleNotRead('who may hear of it');
+  }
   if (!kind || !PAIN_KINDS.has(kind)) return { ok: false, reason: 'no_source_context' };
   if (!n.actor_athlete_id || !n.audience_id) return { ok: false, reason: 'no_source_context' };
+  let unread = false;
+  let ids: string[];
   try {
-    if (!(await isFeatureEnabled('feedback_pain', n.actor_athlete_id, db))) return { ok: false, reason: 'feature_off' };
-    const { ids } = await painRecipientIds(db, n.actor_athlete_id);
-    if (!ids.includes(n.audience_id)) return { ok: false, reason: 'not_a_recipient_now' };
-    return { ok: true };
-  } catch {
-    return { ok: false, reason: 'check_failed' };
+    const on = await featureKnown('feedback_pain', n.actor_athlete_id, db);
+    if (on === false) return { ok: false, reason: 'feature_off' };
+    if (on === null) throw new Error('the switch was not read');
+    ({ ids } = await painRecipientIds(db, n.actor_athlete_id, { onUnread: () => { unread = true; } }));
+  } catch (err) {
+    throw new PeopleNotRead('who may hear of it', err);
   }
+  if (ids.includes(n.audience_id)) return { ok: true };
+  // Missing from a list that was not all read is not "no longer theirs".
+  if (unread) throw new PeopleNotRead('who may hear of it');
+  return { ok: false, reason: 'not_a_recipient_now' };
 }

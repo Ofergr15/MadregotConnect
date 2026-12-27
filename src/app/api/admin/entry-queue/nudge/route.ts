@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 // arrived, or arrived and stopped short of connecting a watch — and there was no
 // way at all to reach them from the app. That is the quietest way to lose a member.
 //
-// Push FIRST, then email for anybody with no subscription to push to.
+// Push FIRST, then email for anybody with no device to push to (a browser or the iPhone app).
 //
 // This was push-only until 2026-09-13, on the stated grounds that "half the club
 // signed in through Strava and has no real address, so mail would reach the wrong

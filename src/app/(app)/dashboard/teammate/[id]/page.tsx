@@ -14,6 +14,7 @@ import CoreRunnerBadge from '@/components/CoreRunnerBadge';
 import { ProfileHero, HeroChip } from '@/components/profile/ProfileHero';
 import { ProfileCounts } from '@/components/profile/ProfileCounts';
 import { AthleteProfileBody } from '@/components/profile/AthleteProfileBody';
+import { levelName } from '@/lib/academy/bands';
 
 // Peer-facing "teammate" profile — any club member can view any other member's
 // profile here. Deliberately a NEW route, distinct from the coach-only admin
@@ -210,7 +211,7 @@ export default function TeammateProfilePage() {
               {profilePackChip(profile.groupName, profile.isAcademy ? profile.academyBand?.name : null) && (
                 <HeroChip brand>{profilePackChip(profile.groupName, profile.isAcademy ? profile.academyBand?.name : null)}</HeroChip>
               )}
-              {profile.isAcademy && profile.academyBand?.name && <HeroChip>{profile.academyBand.name}</HeroChip>}
+              {profile.isAcademy && profile.academyBand?.name && <HeroChip>{levelName(profile.academyBand.name)}</HeroChip>}
               {profile.isAcademy && profile.coachName && <HeroChip>{tProfile('coachChip', { name: profile.coachName })}</HeroChip>}
               {profile.memberSince && (
                 <HeroChip>

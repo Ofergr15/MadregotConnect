@@ -7,7 +7,8 @@ import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
-import { deferredCategory, deferredStillEligible } from '@/lib/notifications/quiet-deferred';
+import { neutralHeldCopy, pushNeutralTextOn } from '@/lib/notifications/neutral-push';
+import { deferredCategory, deferredStillEligible, mayTryAgain } from '@/lib/notifications/quiet-deferred';
 import { pickBilingual, SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
@@ -17,9 +18,20 @@ import { nextRecurrence } from '@/lib/notifications/scheduling';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { notifySurveyNonResponders } from '@/lib/surveys';
 import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { TimeoutError, withTimeout } from '@/lib/with-timeout';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+/**
+ * A held row is claimed, then it is read whether it is still to be sent, and a read that failed gives the row back. All of it
+ * has to end inside maxDuration, or the row stays claimed with nobody told: claimed in the first HELD_START_MS only (a claim may
+ * take the database's 30 s), read for RIGHTS_MS at most and never past RIGHTS_END_MS, given back in GIVE_BACK_MS.
+ */
+const HELD_START_MS = 20_000;
+const RIGHTS_MS = 8_000;
+const RIGHTS_END_MS = 53_000;
+const GIVE_BACK_MS = 5_000;
 
 /**
  * Notification Center scanner. Vercel Cron runs it every minute (vercel.json), and it is
@@ -31,6 +43,7 @@ export const maxDuration = 60;
  * "Send now" delivers from the API route and never waits for this.
  */
 async function run(request: Request) {
+  const started = Date.now();
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const denied = cronAuthDenied(request);
   if (denied) return denied;
@@ -60,6 +73,8 @@ async function run(request: Request) {
   const unified = await unifiedSendersOn();
 
   for (const n of due || []) {
+    // Not claimed, so it stays scheduled: the next run starts with time to spare.
+    if (n.kind === QUIET_DEFERRED_KIND && Date.now() - started > HELD_START_MS) continue;
     let claimed: { status?: string; next_run_at?: string } | null = null;
     try {
       // Claim first. The update only matches while the row still has the next_run_at we
@@ -85,25 +100,34 @@ async function run(request: Request) {
       // A staff alert held over the recipient's quiet hours (lib/push.ts): to that one
       // person, as management, never as a club announcement.
       if (n.kind === QUIET_DEFERRED_KIND) {
-        // Re-checked at delivery, not trusted from enqueue (lib/notifications/quiet-deferred.ts).
-        const elig = await deferredStillEligible(supabase, n);
+        // Re-checked at delivery, not trusted from enqueue. Reads only: when it takes too long the run goes on, and nothing was sent.
+        const rights = async () => {
+          const elig = await deferredStillEligible(supabase, n);
+          const one = elig.ok && n.audience_id ? await subscriptionsForAthletes([n.audience_id], { orThrow: true }) : [];
+          return { elig, one, neutral: elig.ok && await pushNeutralTextOn(supabase) };
+        };
+        const left = Math.max(0, Math.min(RIGHTS_MS, started + RIGHTS_END_MS - Date.now()));
+        const { elig, one, neutral } = await withTimeout(rights(), left, 'who may hear of it')
+          .catch((err: unknown) => { throw err instanceof TimeoutError ? new PeopleNotRead('who may hear of it', err) : err; });
         if (!elig.ok) {
           console.info(`[cron/notifications] deferred ${n.id} not sent: ${elig.reason}`);
           await supabase.from('scheduled_notifications').update({ sent_count: 0 }).eq('id', n.id);
           results.push({ id: n.id, sent: 0 });
           continue;
         }
-        const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id], { orThrow: true }) : [];
         // A pain alert stays management; a held plan / training reminder keeps its own category (SC-2).
         const category = deferredCategory(n);
+        const text = { title: n.title_he, body: n.body_he };
+        const held = neutral ? neutralHeldCopy(n.created_by, text) : text;
+        const or = elig.orCategory ? { orCategory: elig.orCategory } : {};
         // The one sender exempt from quiet hours: it IS the delivery the window held back.
         const { sent } = unified
           ? await sendNotification(QUIET_DEFERRED_KIND, { devices: one }, {
-            push: () => ({ title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred' }),
+            push: () => ({ ...held, url: n.url ?? undefined, category, kind: 'quiet_deferred', ...or }),
             transport: 'single',
             quietHours: 'exempt',
           })
-          : await legacyPush.detailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true });
+          : await legacyPush.detailed(one, { ...held, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true, ...or });
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;
@@ -154,7 +178,7 @@ async function run(request: Request) {
       // send is not retried: a missed push is better than the same one twice.
       console.error('[cron/notifications] failed for', n.id, (e as Error).message);
       // Unless who to send to was not read: then nobody got it, and the claim is given back for the next run.
-      if (claimed && isPeopleNotRead(e)) await giveBack(supabase, n, claimed, nowIso);
+      if (claimed && isPeopleNotRead(e) && mayTryAgain(n, Date.now())) await giveBack(createServerClient({ timeoutMs: GIVE_BACK_MS }), n, claimed, nowIso);
     }
   }
 

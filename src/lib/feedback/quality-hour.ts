@@ -14,6 +14,7 @@ import { PUSH_AT } from '@/lib/quality-session/model';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { movedSessions } from '@/lib/watch/moved-sessions';
+import { feedbackKeysOf } from './keys';
 import { promptHistory } from './prompts-server';
 import { shouldAskFeedback } from './prompt-rules';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -29,11 +30,11 @@ import type { ParsedWorkout } from '@/lib/ai/types';
  *  - Online trainees are not asked (isOnlineTrainee, lib/academy/online.ts).
  *  - A session a coach moved for one runner counts on the day it was moved to.
  *  - A run is taken in `feedback_prompts` (unique per runner and run) BEFORE the push, so two runs of the job ask once.
- *  - A read that failed asks nobody: the run waits for the next five minutes of the same day.
+ *  - A read that failed asks nobody: the run waits for the next five minutes, and from 22:00 for the next morning.
  */
 
 type Db = ReturnType<typeof createServerClient>;
-interface Run { id: string; garmin_activity_id: number; distance: number; start_time: string; activity_type: string | null; duration: number | null }
+interface Run { id: string; garmin_activity_id: number; strava_activity_id?: number | null; distance: number; start_time: string; activity_type: string | null; duration: number | null }
 
 /** `held` of a run that waits for its question. */
 export const WAITS = 'quality_hour';
@@ -80,24 +81,42 @@ async function isOnline(db: Db, athleteId: string): Promise<boolean> {
   return isOnlineTrainee(data as { is_academy?: boolean | null; academy_track?: string | null } | null);
 }
 
-/** Writes the run's row, or takes the one that waits. False: somebody else has it, or it was already decided. */
-async function take(db: Db, athleteId: string, activityId: string, row: Record<string, unknown>): Promise<boolean> {
-  const { error } = await db.from('feedback_prompts').insert({ athlete_id: athleteId, activity_id: activityId, ...row });
-  if (!error) return true;
-  if (error.code !== '23505') throw error;
-  if (row.held === WAITS) return false;
-  const { data, error: updateError } = await db.from('feedback_prompts').update(row)
-    .eq('athlete_id', athleteId).eq('activity_id', activityId).eq('held', WAITS).is('answered_at', null).select('id');
-  if (updateError) throw updateError;
-  return !!data?.length;
+/** The run's own number and, once a Strava run became the watch's, the one it had before. A row or an answer can be under either. */
+const keysOf = (run: Run) => feedbackKeysOf(run).map(String);
+
+/**
+ * Writes the run's row, or takes the one that waits, which then goes by the number the run has now. False: somebody else
+ * has it, or it was already decided, under either number.
+ */
+async function take(db: Db, athleteId: string, run: Run, row: Record<string, unknown>): Promise<boolean> {
+  const activityId = String(run.garmin_activity_id);
+  for (let turn = 0; turn < 2; turn++) {
+    const { data, error } = await db.from('feedback_prompts').select('id, activity_id, held, answered_at').eq('athlete_id', athleteId).in('activity_id', keysOf(run));
+    if (error) throw error;
+    const had = (data || []) as Array<{ id: string; activity_id: string; held: string | null; answered_at: string | null }>;
+    if (had.some((r) => r.held !== WAITS || r.answered_at)) return false;
+    if (had.length && row.held === WAITS) return false;
+    const mine = had.find((r) => r.activity_id === activityId) ?? had[0];
+    if (mine) {
+      const { data: taken, error: updateError } = await db.from('feedback_prompts').update({ ...row, activity_id: activityId })
+        .eq('id', mine.id).eq('held', WAITS).is('answered_at', null).select('id');
+      if (updateError) throw updateError;
+      return !!taken?.length;
+    }
+    const { error: insertError } = await db.from('feedback_prompts').insert({ athlete_id: athleteId, activity_id: activityId, ...row });
+    if (!insertError) return true;
+    if (insertError.code !== '23505') throw insertError;
+  }
+  return false;
 }
 
-const wait = (db: Db, athleteId: string, run: Run) =>
-  take(db, athleteId, String(run.garmin_activity_id), { planned_kind: null, mode: 'none', pushed: false, pushed_on: null, held: WAITS });
+/** This run waits for the next time the job runs in the asking hours. */
+export const waitForQuestion = (db: Db, athleteId: string, run: Run) =>
+  take(db, athleteId, run, { planned_kind: null, mode: 'none', pushed: false, pushed_on: null, held: WAITS });
 
 /** Did they say how it was already, by themselves? An answer taken back is one too. */
 async function answered(db: Db, athleteId: string, run: Run): Promise<boolean> {
-  const { data, error } = await db.from('workout_feedback').select('id').eq('athlete_id', athleteId).eq('garmin_activity_id', run.garmin_activity_id).limit(1);
+  const { data, error } = await db.from('workout_feedback').select('id').eq('athlete_id', athleteId).in('garmin_activity_id', feedbackKeysOf(run)).limit(1);
   if (error) throw error;
   return !!data?.length;
 }
@@ -105,7 +124,7 @@ async function answered(db: Db, athleteId: string, run: Run): Promise<boolean> {
 /** What still waits of these runs, one day's, is not asked about. Another day's run waits on. */
 async function closeWaiting(db: Db, athleteId: string, runs: Run[]): Promise<void> {
   const { error } = await db.from('feedback_prompts').update({ held: 'not_marked' }).eq('athlete_id', athleteId).eq('held', WAITS)
-    .in('activity_id', runs.map((r) => String(r.garmin_activity_id)));
+    .in('activity_id', runs.flatMap(keysOf));
   if (error) throw error;
 }
 
@@ -124,7 +143,7 @@ export async function qualityRunToAsk<T extends Run>(
   const { hour, minute } = israelNow(now);
   try {
     if (await isOnline(db, o.athleteId)) { await closeWaiting(db, o.athleteId, o.runs); return null; }
-    if (hour * 60 + minute < PUSH_AT) { await wait(db, o.athleteId, runs[0]); return null; }
+    if (hour * 60 + minute < PUSH_AT) { await waitForQuestion(db, o.athleteId, runs[0]); return null; }
 
     const besides = await satelliteIds(db, runs.map((r) => ({ ...r, athlete_id: o.athleteId })));
     let run: T | null = null;
@@ -146,14 +165,14 @@ export async function qualityRunToAsk<T extends Run>(
       { activityId, distanceKm: (run.distance ?? 0) / 1000 }, { kind: ASKED_AS }, history,
       { now, israelHour: hour, israelDate: today, availability: over ? 'active' : stored },
     );
-    const mine = await take(db, o.athleteId, activityId, {
+    const mine = await take(db, o.athleteId, run, {
       planned_kind: ASKED_AS, mode: decision.mode, pushed: decision.push, pushed_on: decision.push ? today : null, held: decision.held ?? null,
     });
     await closeWaiting(db, o.athleteId, o.runs).catch((err) => noteSwallowed('feedback.quality-hour.rest', err));
     return mine && decision.push ? run : null;
   } catch (err) {
     noteSwallowed('feedback.quality-hour', err);
-    await wait(db, o.athleteId, runs[0]).catch((e) => noteSwallowed('feedback.quality-hour.wait', e));
+    await waitForQuestion(db, o.athleteId, runs[0]).catch((e) => noteSwallowed('feedback.quality-hour.wait', e));
     return null;
   }
 }

@@ -2,6 +2,7 @@
 // the screen works with. Pure, so the pack/duplicate rules are testable.
 
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
+import { sharePictureRoute } from '@/lib/share/mask';
 import { resolveGroup } from '@/lib/utils';
 import { sessionLabel, type Pack, type PackRun, type PackSession } from './model';
 
@@ -75,6 +76,8 @@ export function buildSession(
   attendance: AttendanceRow[],
   athletes: AthleteRow[],
   groups: GroupRow[],
+  /** The run's line for a picture: cut by the runner's areas when the switch is on (lib/share/picture-route.ts). */
+  line: (r: ActivityRow) => Array<{ lat: number; lng: number }> | null = (r) => sharePictureRoute(r.gps_points),
 ): PackSession {
   const ath = new Map(athletes.map(a => [a.id, a]));
   const packOf = packPlacer(attendance, athletes, groups);
@@ -96,7 +99,8 @@ export function buildSession(
       laps: normalizeStoredLaps(r.laps)
         .filter(l => l.distance > 0)
         .map(l => [Math.round(l.distance), Math.round(l.duration)] as [number, number]),
-      route: normaliseRoute(r.gps_points),
+      // Drawn on a picture that is sent, so without its start and finish (lib/share/mask.ts).
+      route: normaliseRoute(line(r)),
     });
   }
 

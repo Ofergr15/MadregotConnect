@@ -86,14 +86,14 @@ const weekSetup = () => {
     5: [{ name: 'ריצה ארוכה', km: 18, optional: false, type: 'long_run' }],
   };
   return {
-    weekStart, plan: { status: 'draft', createdAt: daysAgo(4).toISOString() }, pdf: { training: null, nutrition: null }, weekNumber: 12,
+    weekStart, plan: { status: 'draft', createdAt: daysAgo(4).toISOString(), delivered: false }, pdf: { training: null, nutrition: null }, weekNumber: 12,
     days: [0, 1, 2, 3, 4, 5, 6].map((d) => ({
       dayOfWeek: d, date: day(d), sessions: sessions[d] ?? [], daySession: null, team: d === 2 || d === 5, quality: d === 2, folderName: `${day(d)} אימון`,
     })),
     teamDays: [2, 5], workoutHour: 5, qualityDays: [2], qualityPicked: true, folders: {}, timeline: [], approvalMode: 'auto', polls: [],
     owners: normalizeOwners(null),
     staff: [{ id: ME_ID, name: NAMES[0], role: 'coach' }],
-    readiness: readiness({ planStatus: 'draft', nutrition: false, qualityPicked: true, toApprove: 0, polls: false, message: false }),
+    readiness: readiness({ planStatus: 'draft', delivered: false, nutrition: false, qualityPicked: true, toApprove: 0, polls: false, message: false }),
     log: [], watches: null, plannedPolls: [], groups: GROUPS.map((g) => ({ id: g.id, name: g.name })),
     me: { id: ME_ID, admin: false, coach: true, approver: true }, mine: ['workouts', 'quality', 'watches'],
   };
