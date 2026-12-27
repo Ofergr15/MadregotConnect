@@ -336,6 +336,7 @@ describe('Y6: per route, an adult gets no youth row', () => {
     expect(youth).not.toContain('Typed By Reviewer');
     const staff = await as(STAFF_U, () => GET(req('/api/academy/benchmarks?test=2000m')));
     for (const n of ['Typed By Youth', 'Typed By Reviewer', 'Typed By Roy']) expect(staff, `staff: ${n}`).toContain(n);
+    expect(await as(DANA_U, () => GET(req('/api/academy/benchmarks?test=2000m'))), 'the test account sees what it submitted').toContain('Typed By Reviewer');
   });
   it('GET /api/academy/benchmarks: a result a youth submitted under a member\'s name is not on the adult board, and no submitter id leaks', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');
@@ -355,6 +356,10 @@ describe('Y6: per route, an adult gets no youth row', () => {
     h.user = ROY_U;
     const own = await (await GET(req('/api/academy/benchmarks?test=2000m'))).json() as { results: Array<{ id: string; submitted_by: string | null }> };
     expect(own.results.find((r) => r.id === 'b-roy2')?.submitted_by, 'the submitter keeps their own').toBe(ROY);
+    expect(own.results.map((r) => r.id), 'nor on the board of the member it was linked to').toEqual(['b-roy2']);
+    // The other way: an adult links a result to a youth; the youth does not get an adult-written row.
+    h.tables.benchmark_results.push({ id: 'b-yael', test_name: '2000m', athlete_name: YAEL_NAME, athlete_id: YAEL, submitted_by: ROY, time_seconds: 420, notes: 'from roy', recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    expect(await as(YOUTH_U, () => GET(req('/api/academy/benchmarks?test=2000m')))).not.toContain('from roy');
   });
   it('GET /api/academy/benchmarks: a failed youth read with nothing cached hides a result with no account (fails closed)', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');

@@ -119,7 +119,8 @@ export async function GET(request: Request) {
     const isStaffCaller = verified.caller.isStaff || verified.caller.isSuperUser;
     const submitterSeen = (r: any) => !r.submitted_by || r.submitted_by === me || vis.sees(String(r.submitted_by));
     const visible = ((data || []) as any[]).filter((r) => {
-      if (r.athlete_id) return (r.athlete_id === me || vis.sees(String(r.athlete_id))) && (r.athlete_id === me || submitterSeen(r));
+      // Also on the caller's own row: a hidden person may have linked a result to them.
+      if (r.athlete_id) return (r.athlete_id === me || vis.sees(String(r.athlete_id))) && submitterSeen(r);
       if (r.submitted_by && r.submitted_by === me) return true;
       return !vis.scope && submitterSeen(r);
     });
