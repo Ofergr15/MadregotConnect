@@ -16,10 +16,13 @@ export const MAX_SENDS = 3;
 export const SEND_WINDOW_MS = 15 * 60_000;
 /**
  * Per address, over the last day and across every code: at most this many tries and this many
- * mails. The per-code limits above reset with each new code; these do not.
+ * mails. The per-code limits above reset with each new code; these do not. A try counts once on
+ * every live code of the address while the new sign-up flow is on, as lib/join-flow/codes counts
+ * them, and that flow allows 30 of those charges a quarter of an hour. So the day allows two such
+ * quarters: the quarter-hour limit and its answer always come first.
  */
-export const DAILY_MAX_ATTEMPTS = 15;
-export const DAILY_MAX_SENDS = 10;
+export const DAILY_MAX_ATTEMPTS = 60;
+export const DAILY_MAX_SENDS = 20;
 export const DAY_MS = 24 * 60 * 60_000;
 const LABEL = 'login-code-v1';
 

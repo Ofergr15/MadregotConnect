@@ -115,22 +115,14 @@ describe('an address over a day, across every code', () => {
     body: JSON.stringify({ action: 'send', email: EMAIL }),
   }));
   it(`takes at most ${DAILY_MAX_ATTEMPTS} tries, even with a fresh code and the right digits`, async () => {
-    rows = [
-      row('a', '111111', 5 * 3_600_000, { attempts: MAX_ATTEMPTS }),
-      row('b', '222222', 3 * 3_600_000, { attempts: MAX_ATTEMPTS }),
-      row('c', '333333', 3_600_000, { attempts: MAX_ATTEMPTS }),
-      row('new', '444444', 10_000),
-    ];
+    const used = Array.from({ length: DAILY_MAX_ATTEMPTS / MAX_ATTEMPTS }, (_, i) => row(`u${i}`, '111111', (i + 1) * 1_200_000, { attempts: MAX_ATTEMPTS }));
+    rows = [...used, row('new', '444444', 10_000)];
     expect((await verify('444444')).status).toBe(429);
     expect(minted).not.toHaveBeenCalled();
   });
   it('counts only the last day', async () => {
-    rows = [
-      row('a', '111111', 30 * 3_600_000, { attempts: MAX_ATTEMPTS }),
-      row('b', '222222', 29 * 3_600_000, { attempts: MAX_ATTEMPTS }),
-      row('c', '333333', 26 * 3_600_000, { attempts: MAX_ATTEMPTS }),
-      row('new', '444444', 10_000),
-    ];
+    const old = Array.from({ length: DAILY_MAX_ATTEMPTS / MAX_ATTEMPTS }, (_, i) => row(`o${i}`, '111111', 25 * 3_600_000 + i * 60_000, { attempts: MAX_ATTEMPTS }));
+    rows = [...old, row('new', '444444', 10_000)];
     expect((await verify('444444')).status).toBe(200);
   });
   it(`is mailed at most ${DAILY_MAX_SENDS} codes`, async () => {
