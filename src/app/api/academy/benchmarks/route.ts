@@ -180,8 +180,11 @@ export async function GET(request: Request) {
  * POST /api/academy/benchmarks
  * Body: { id?, testName, athleteName, timeSeconds, notes?, recordedOn?, athleteId?, submittedBy? }
  * - Coach entry (no submittedBy): status 'approved'.
- * - Athlete self-submit (submittedBy set): 'pending' if it would rank in the top-3
- *   of that test, else 'approved'.
+ * - A plain runner's self-submit (submittedBy set), or their changed time on an edit: 'pending'
+ *   if it would take a top-3 place on the board they see (a tie counts), else 'approved'. Staff
+ *   entering a runner's time (submittedBy set from a profile) are approved.
+ * - athleteName / testName short text, timeSeconds seconds > 0 and < 24 h, notes ≤ 500 characters,
+ *   recordedOn a YYYY-MM-DD date, athleteId / submittedBy text: 400 otherwise.
  * - An edit (id) corrects the result and nothing else (R26-03): its runner stays unless the
  *   name is new or staff send an athleteId, its status stays (approving is PATCH), and so
  *   does who submitted it, unless the edit hands the result to another runner. Staff edit the
@@ -203,6 +206,11 @@ export async function POST(request: Request) {
     }
     if (athleteName.length > 120 || (testName != null && (typeof testName !== 'string' || testName.length > 100))) {
       return NextResponse.json({ error: 'athleteName or testName is not a short text', code: 'bad_request' }, { status: 400 });
+    }
+    const badText = (v: unknown, max: number) => v != null && v !== '' && (typeof v !== 'string' || v.length > max);
+    if (badText(notes, 500) || badText(athleteId, 64) || badText(submittedBy, 64)
+      || (recordedOn != null && recordedOn !== '' && (typeof recordedOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(recordedOn)))) {
+      return NextResponse.json({ error: 'notes, recordedOn, athleteId or submittedBy is not valid', code: 'bad_request' }, { status: 400 });
     }
     const seconds = parseSeconds(timeSeconds);
     if (seconds === null) {
@@ -330,7 +338,11 @@ export async function POST(request: Request) {
   }
 }
 
-/** PATCH /api/academy/benchmarks — approve/reject a pending result. Body: { id, action }. */
+/**
+ * PATCH /api/academy/benchmarks — approve/reject a pending result. Body: { id, action, seenSeconds? }.
+ * seenSeconds is the time staff were shown; if the result's time changed since, 409 'changed' and
+ * nothing is done. A seenSeconds that isn't a time is 400.
+ */
 export async function PATCH(request: Request) {
   try {
     const { id, action, seenSeconds } = await request.json();
@@ -349,7 +361,10 @@ export async function PATCH(request: Request) {
     if (refused) return refused;
     // The time staff were shown (optional, the web sends it): a runner may still change a pending
     // result, and a decision is about the time that was seen. Changed since → 409, nothing done.
-    const seen = typeof seenSeconds === 'number' && Number.isFinite(seenSeconds) ? seenSeconds : null;
+    const seen = seenSeconds == null ? null : parseSeconds(seenSeconds);
+    if (seenSeconds != null && seen === null) {
+      return NextResponse.json({ error: 'seenSeconds must be a time in seconds', code: 'bad_request' }, { status: 400 });
+    }
     if (action === 'reject') {
       // Rejecting deletes the result, a runner's pending correction of an approved one included.
       let del = supabase.from('benchmark_results').delete().eq('id', id).eq('coach_id', COACH_ID);

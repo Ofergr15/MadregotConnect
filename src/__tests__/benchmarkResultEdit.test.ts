@@ -382,4 +382,17 @@ describe('review round 3', () => {
     await edit('short', { athleteName: 'Someone Else', timeSeconds: 410 });
     expect(row('short').athlete_name).toBe('Noa Gal');
   });
+  it('a seenSeconds that is not a time is 400; digits are a time', async () => {
+    expect((await patch({ id: 'mine', action: 'approve', seenSeconds: { a: 1 } })).status).toBe(400);
+    expect((await patch({ id: 'mine', action: 'approve', seenSeconds: 'soon' })).status).toBe(400);
+    expect(row('mine').status).toBe('pending');
+    expect((await patch({ id: 'mine', action: 'approve', seenSeconds: '400' })).status).toBe(200);
+  });
+  it('notes, date and ids must be what they say', async () => {
+    expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, notes: 'x'.repeat(501) })).toBe(400);
+    expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, recordedOn: 'yesterday' })).toBe(400);
+    expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, athleteId: { id: 'a2' } })).toBe(400);
+    expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, submittedBy: ['a2'] })).toBe(400);
+    expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, notes: 'windy', recordedOn: '2026-12-20' })).toBe(201);
+  });
 });
