@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft, Play, Search, X } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
-import { Sheet, Switch } from '@/components/ui';
+import { Sheet, Switch, SaveFailed } from '@/components/ui';
 import { Group, SectionHead } from '@/components/content/hub-ui';
 import type { StoryFeature, StoryState } from '@/lib/stories/gate';
 import { cn } from '@/lib/utils';
@@ -42,10 +42,11 @@ export function StateCard({ feature, home, onChanged }: { feature: StoryFeature;
   const t = useTranslations('storyAdmin');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const state = home?.settings.find((s) => s.feature === feature)?.state ?? 'off';
   const pick = async (s: StoryState) => {
-    setBusy(true);
-    try { await putStories({ feature, state: s }); onChanged(); setOpen(false); } finally { setBusy(false); }
+    setBusy(true); setFailed(false);
+    try { await putStories({ feature, state: s }); onChanged(); setOpen(false); } catch { setFailed(true); } finally { setBusy(false); }
   };
   return (
     <>
@@ -55,12 +56,13 @@ export function StateCard({ feature, home, onChanged }: { feature: StoryFeature;
           <b className="block text-[16px] text-ink-900">{t(`state_${state}`)}{home?.paused ? ` · ${t('allPaused')}` : ''}</b>
           <small className="block text-13 text-ink-400">{t(`state_${state}_sub`)}</small>
         </span>
-        <button type="button" onClick={() => setOpen(true)} className="min-h-[38px] rounded-full bg-ink-900 px-4 text-[14px] font-bold text-white">
+        <button type="button" onClick={() => { setFailed(false); setOpen(true); }} className="min-h-[38px] rounded-full bg-ink-900 px-4 text-[14px] font-bold text-white">
           {state === 'off' ? t('turnOn') : t('change')}
         </button>
       </div>
       <Sheet open={open} onOpenChange={setOpen} title={t('whoGets')}>
         <div className="space-y-2 px-4 pb-6" dir="rtl">
+          {failed && <SaveFailed />}
           {STATES.map((s) => (
             <button key={s} type="button" disabled={busy} onClick={() => void pick(s)}
               className={cn('flex min-h-[60px] w-full items-center gap-3 rounded-[16px] px-3.5 py-2.5 text-start', s === state ? 'bg-ink-900 text-white' : 'bg-page')}>
@@ -87,11 +89,12 @@ export function FeatureSettings({ feature, home, onChanged }: { feature: StoryFe
   const s = home?.settings.find((x) => x.feature === feature);
   const [time, setTime] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => { if (s) setTime(s.generate_at.slice(0, 5)); }, [s]);
   if (!s) return null;
   const save = async (p: Record<string, unknown>) => {
-    setBusy(true);
-    try { await putStories({ feature, ...p }); onChanged(); } finally { setBusy(false); }
+    setBusy(true); setFailed(false);
+    try { await putStories({ feature, ...p }); onChanged(); } catch { setFailed(true); } finally { setBusy(false); }
   };
   const line = 'border-t-[0.5px] border-black/[0.08]';
   // The week story's window is fixed (lib/week-story: Saturday 12:00 to Sunday 20:00, and
@@ -100,6 +103,7 @@ export function FeatureSettings({ feature, home, onChanged }: { feature: StoryFe
   return (
     <>
       <SectionHead gray>{t('forEveryone')}</SectionHead>
+      {failed && <SaveFailed className="mb-1.5 px-1" />}
       <div className="overflow-hidden rounded-[18px] bg-card">
         {weekly && (
           <div className="px-4 py-3">
@@ -153,19 +157,22 @@ export function TestersCard({ home, onChanged, onWatch }: { home: StoriesHome; o
   const { data: roster } = useApi<{ athletes: Athlete[] }>('/api/athletes');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const taken = useMemo(() => new Set(home.testers.map((x) => x.athleteId)), [home.testers]);
   const term = q.trim().toLowerCase();
   const matches = term ? (roster?.athletes || []).filter((a) => a.status === 'active' && !taken.has(a.id) && personMatches(a.name, term)).slice(0, 6) : [];
   const call = async (url: string, method: string, body?: unknown) => {
-    setBusy(true);
+    setBusy(true); setFailed(false);
     try {
-      await fetch(url, { method, headers: await apiHeaders(true), body: body ? JSON.stringify(body) : undefined });
+      const res = await fetch(url, { method, headers: await apiHeaders(true), body: body ? JSON.stringify(body) : undefined });
+      if (!res.ok) setFailed(true);
       onChanged();
-    } finally { setBusy(false); }
+    } catch { setFailed(true); } finally { setBusy(false); }
   };
   return (
     <>
       <SectionHead gray trailing={<span className="text-[#15803d]">{home.testers.length}</span>}>{t('testers_title')}</SectionHead>
+      {failed && <SaveFailed action className="mb-1.5 px-1" />}
       <div className="overflow-hidden rounded-[18px] bg-card">
         <label className="m-2.5 flex min-h-[44px] items-center gap-2 rounded-xl bg-page px-3 text-ink-400">
           <Search className="h-4 w-4" aria-hidden />

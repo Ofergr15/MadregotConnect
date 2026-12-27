@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { AlertTriangle, CheckCircle2, Clock, EyeOff, Watch } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
+import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
 import type { DispatchReport, DispatchRow, DispatchState } from '@/lib/academy/dispatch';
-import type { DispatchRosterEntry } from '@/lib/academy/week-status';
+import type { RosterWithUnsent } from '@/lib/academy/unsent-days';
 import { BuildButton, ResendButton } from './PlansWeekStatus';
 import { scoped } from '@/lib/academy/client-scope';
 
@@ -115,7 +116,7 @@ export function DispatchList({
   onBuild,
   onChanged,
 }: {
-  report: DispatchReport & { roster?: DispatchRosterEntry[] };
+  report: DispatchReport & { roster?: RosterWithUnsent[] };
   /** With it, every failure in the red box gets "לשלוח שוב". Absent in the audit harness. */
   weekStart?: string;
   /** With it, trainees with no plan this week are listed with "לבנות". */
@@ -124,6 +125,7 @@ export function DispatchList({
   onChanged?: () => void;
 }) {
   const t = useTranslations('watchDispatch');
+  const weekday = new Intl.DateTimeFormat(useLocale(), { weekday: 'long', timeZone: 'UTC' });
   const { rows, summary, needsAttention } = report;
   // Trainees in scope whose own plan for the week holds nothing and who were never
   // pushed anything — the dispatch rows cannot show them, there is no slot to show.
@@ -156,6 +158,44 @@ export function DispatchList({
       <p className="mt-0.5 text-xs text-ink-500" dir="auto">{noGarmin.map(r => r.name).join(', ')}</p>
     </div>
   ) : null;
+  // A saved week that never left: there is a watch to send it to and not one delivery row, so
+  // the report has nothing to say about it and the screen used to read "all sent" over it.
+  // `sendableWorkouts`, not `planWorkouts`: a week of rest rows only has nothing to send.
+  const savedNotSent = (report.roster ?? []).filter(
+    r => r.hasGarmin && (r.sendableWorkouts ?? 0) > 0 && !pushed.has(r.athleteId),
+  );
+  // null = the saved weeks could not be read. Unknown is not "all sent" either.
+  const savedUnknown = (report.roster ?? []).some(r => r.sendableWorkouts == null || (r.hasGarmin && pushed.has(r.athleteId) && r.unsentDays === null));
+  // Something was sent, and still days of their own week have no delivery at all: a send that broke in
+  // the middle, or only the club's workout went (lib/academy/unsent-days.ts).
+  const partNotSent = (report.roster ?? []).flatMap(r =>
+    r.hasGarmin && pushed.has(r.athleteId) && r.unsentDays?.length ? [{ ...r, days: r.unsentDays }] : []);
+  const partNotSentBox = partNotSent.length > 0 ? (
+    <div className="rounded-card bg-card px-3.5 py-2.5">
+      <p className="text-xs font-bold text-ink-700">{t('partNotSent')}</p>
+      {partNotSent.map(r => (
+        <p key={r.athleteId} className="mt-0.5 text-xs text-ink-500">
+          <bdi>{r.name}</bdi>{': '}
+          {r.days.map((day, i) => (
+            <span key={day}>{i > 0 && ', '}{weekday.format(new Date(`${day}T00:00:00Z`))} {shortDate(day)}</span>
+          ))}
+        </p>
+      ))}
+    </div>
+  ) : null;
+  // A passed day with no record may have been added after it passed. Not named, and not "all sent".
+  const daysUnchecked = (report.roster ?? []).some(r => r.hasGarmin && !!r.uncheckedDays?.length);
+  const savedNotSentBox = savedNotSent.length > 0 || savedUnknown ? (
+    <div className="rounded-card bg-card px-3.5 py-2.5">
+      {savedNotSent.length > 0 && (
+        <>
+          <p className="text-xs font-bold text-ink-700">{t('savedNotSent')}</p>
+          <p className="mt-0.5 text-xs text-ink-500" dir="auto">{savedNotSent.map(r => r.name).join(', ')}</p>
+        </>
+      )}
+      {savedUnknown && <p className="text-xs text-ink-700">{t('savedNotChecked')}</p>}
+    </div>
+  ) : null;
   // The two boxes below split `needsAttention` by whose problem it is: `broken` is
   // ours to fix by re-pushing, `blind` is the athlete's to fix by reconnecting.
   // Both come out of the same pre-ordered list, so the boxes and the table can
@@ -170,6 +210,7 @@ export function DispatchList({
     return (
       <div className="space-y-3" dir="rtl">
         <p className="py-6 text-center text-xs text-ink-400">{t('empty')}</p>
+        {savedNotSentBox}
         {missingBox}
         {noGarminBox}
       </div>
@@ -237,12 +278,14 @@ export function DispatchList({
             </div>
           )}
         </div>
-      ) : (
+      ) : !savedNotSentBox && !partNotSentBox && !daysUnchecked && (
         <div className="rounded-card bg-card px-3.5 py-3">
           <p className="text-sm font-semibold text-accent-900">{t('allSent')}</p>
         </div>
       )}
 
+      {savedNotSentBox}
+      {partNotSentBox}
       {missingBox}
       {noGarminBox}
 
@@ -321,6 +364,8 @@ function Row({ row }: { row: DispatchRow }) {
 function detailText(row: DispatchRow, t: Translator): React.ReactNode {
   switch (row.state) {
     case 'send_failed':
+      // Not Garmin's words and nobody's fault: they connected another account.
+      if (row.detail === EARLIER_ACCOUNT) return t('failEarlierAccount');
       // Garmin's own words are kept verbatim and untranslated — but they are no longer the
       // whole line, because on their own they are not readable as a decision. The comment
       // that used to sit here named the exact failure: a coach seeing "No Garmin auth token"
@@ -381,7 +426,7 @@ export function WatchDispatch({
   onBuild?: (athleteId: string) => void;
 }) {
   const t = useTranslations('watchDispatch');
-  const [report, setReport] = useState<(DispatchReport & { roster?: DispatchRosterEntry[] }) | null>(null);
+  const [report, setReport] = useState<(DispatchReport & { roster?: RosterWithUnsent[] }) | null>(null);
   // `text` is the server's own message; null falls back to ours, translated at render.
   const [error, setError] = useState<{ text: string | null } | null>(null);
   const [reload, setReload] = useState(0);

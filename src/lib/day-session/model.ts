@@ -10,8 +10,9 @@ import { hasRole } from '@/lib/auth/roles';
 import type { WorkoutStep } from '@/lib/ai/types';
 import { DAY_SESSION_FOR_ALL } from './flag';
 import {
-  isQuickShape, parseClubText, quickToWorkout, validateWorkoutSteps, workoutSummary, workoutTitle, workoutTotals, type PackPaces,
+  isQuickShape, parseClubText, quickToWorkout, validateWorkoutSteps, type ToAsk, workoutSummary, workoutTitle, workoutTotals, type PackPaces,
 } from './workout';
+import type { LineReader } from '@/lib/academy/line-reader';
 import type { QuickStep } from '@/lib/academy/quick-text';
 
 export type NutritionWhen = 'before' | 'during' | 'after';
@@ -58,6 +59,18 @@ export function lateForClient(s: { date: string; startTime: string | null; late:
   return { ...s.late, date: s.date, originalStartsAt: m ? `${m[1]}:${m[2]}` : null, startsAt };
 }
 
+/**
+ * R22 G7 (feedback 198): the start time a card shows for a merged day session: the late-adjusted
+ * `startsAt` the week answer carries, else (an older answer) the same sum done here, else the
+ * session's own `startTime`. One rule for every card, so none shows 05:00 after a "starts 05:30" push.
+ */
+export function shownStartTime(mark: { date?: string; startTime: string | null; startsAt?: string | null; late?: LateNotice | null } | null | undefined): string | null {
+  if (!mark) return null;
+  if (mark.startsAt) return mark.startsAt;
+  if (mark.late) return lateForClient({ date: mark.date ?? '', startTime: mark.startTime, late: mark.late })?.startsAt ?? mark.startTime;
+  return mark.startTime;
+}
+
 /** POST /api/day-session/late's body → the notice to store, or the 400 message. */
 export function readLateInput(body: unknown): { date: string; minutes: number; note: string | null } | string {
   if (!body || typeof body !== 'object') return 'body required';
@@ -80,7 +93,7 @@ export function latePushCopy(n: Pick<LateNotice, 'minutes' | 'note'>, s: { start
     return { title: `Coach is running ${n.minutes} min late`, body: n.note || `Today's session starts ${n.minutes} minutes later${at}.` };
   }
   const at = s.startTime ? ` (במקום ${s.startTime})` : '';
-  return { title: `המאמן מאחר ב־${n.minutes} דק׳`, body: n.note || `האימון היום מתחיל ${n.minutes} דקות מאוחר יותר${at}.` };
+  return { title: `איחור של ${n.minutes} דק׳ באימון היום`, body: n.note || `האימון היום מתחיל ${n.minutes} דקות מאוחר יותר${at}.` };
 }
 
 export interface DaySession {
@@ -169,6 +182,8 @@ export interface DaySessionInput {
   nutrition: NutritionLine[];
   publish: boolean;
   notify: boolean;
+  /** Which save of the date the form was opened on; null = it had none, left out = not said. */
+  seen?: string | null;
 }
 
 const pace = (v: unknown): number | null => {
@@ -203,6 +218,9 @@ export function readInput(body: unknown): DaySessionInput | string {
     })
     .filter((l): l is NutritionLine => !!l)
     .slice(0, MAX_NUTRITION_LINES);
+  // The `updatedAt` of the session the form was opened on, null when that date had none.
+  const seen = b.updatedAt === undefined ? undefined : b.updatedAt === null ? null : String(b.updatedAt);
+  if (seen && Number.isNaN(Date.parse(seen))) return 'updatedAt must be a time';
   return {
     date,
     startTime: time || null,
@@ -217,15 +235,16 @@ export function readInput(body: unknown): DaySessionInput | string {
     pushBody: typeof b.pushBody === 'string' && b.pushBody.trim() ? b.pushBody.trim().slice(0, MAX_PUSH_BODY) : null,
     publish: b.publish !== false,
     notify: b.notify !== false,
+    ...(seen === undefined ? {} : { seen }),
   };
 }
 
 // ── The workout ────────────────────────────────────────────────────────────────────────
 
 /** The text → what is stored: the parse in the planner's shape, and the title the card shows big. */
-export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: string; unknown: string[] } {
-  const parse = parseClubText(quickText);
-  return { steps: parse.steps, title: parse.steps.length ? workoutTitle(parse.steps) : '', unknown: parse.unknown };
+export function parseWorkout(quickText: string, reader?: LineReader): { steps: WorkoutStep[]; title: string } & ToAsk {
+  const parse = parseClubText(quickText, reader);
+  return { ...parse, title: parse.steps.length ? workoutTitle(parse.steps) : '' };
 }
 
 /**
@@ -233,10 +252,10 @@ export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: 
  * edit is the workout), else the parse of the sentence. The title is the coach's when he
  * wrote one, else the session's headline.
  */
-export function resolveWorkout(input: Pick<DaySessionInput, 'quickText' | 'steps' | 'title'>): { steps: WorkoutStep[]; title: string } {
-  if (input.steps) return { steps: input.steps, title: input.title || workoutTitle(input.steps) };
-  const parsed = parseWorkout(input.quickText);
-  return { steps: parsed.steps, title: parsed.steps.length ? input.title || parsed.title : '' };
+export function resolveWorkout(input: Pick<DaySessionInput, 'quickText' | 'steps' | 'title'>, reader?: LineReader): { steps: WorkoutStep[]; title: string } & ToAsk {
+  if (input.steps) return { steps: input.steps, title: input.title || workoutTitle(input.steps), unknown: [], noLength: [], looks: [], ask: false };
+  const parsed = parseWorkout(input.quickText, reader);
+  return { ...parsed, title: parsed.steps.length ? input.title || parsed.title : '' };
 }
 
 export function totalsOf(steps: WorkoutStep[]): { distanceM: number; durationSec: number } {

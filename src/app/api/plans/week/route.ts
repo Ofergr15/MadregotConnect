@@ -6,8 +6,9 @@ import { WEEKLY_PLANS_TAG } from '@/lib/plans/cache';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pickPlan, planRowsFilter, isAcademyOnly, rowsForReader } from '@/lib/plans/scope';
+import { pickedOneByHand } from '@/lib/plans/by-hand';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
-import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
+import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
@@ -56,6 +57,8 @@ export async function GET(req: NextRequest) {
     let asTrainee: string | null = null;
     if (forOther && req.nextUrl.searchParams.get('academy') === '1') {
       const access = await requireTraineeAccess(req, laneParam as string);
+      // Not read is not refused: the club's week would be shown to the coach as this trainee's.
+      if (access.denied && access.denied.status >= 500) return access.denied;
       if (!access.denied) asTrainee = laneParam;
     }
     // Y6: a U21 youth's lane is not there for an adult (nor another athlete's for a youth).
@@ -68,7 +71,7 @@ export async function GET(req: NextRequest) {
     // Everything this answer may need goes out at once (it was three waves in a row, on
     // every home and feed open): the row that says academy-only, the day sessions and the
     // reader's lane are read alongside the plan rows, and dropped when they turn out unused.
-    const [{ data: rowsRaw }, ownCounts, whoseRow, daySessionsAll, laneRead, whoseYouth] = await Promise.all([
+    const [{ data: rowsRaw, error: rowsError }, ownCounts, whoseRead, daySessionsAll, laneRead, whoseYouth] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('parsed_workouts, status, created_at, athlete_id')
@@ -77,28 +80,44 @@ export async function GET(req: NextRequest) {
         .eq('week_start_date', weekStart),
       // A trainee who left the academy reads the club's week again (scope-server.ts).
       ownPlanRowsCount(whose),
-      laneParam ? supabase.from('athletes').select('is_academy, group_id').eq('id', whose).maybeSingle().then((r) => r.data) : Promise.resolve(null),
-      daySessionWorkouts(weekStart),
-      laneOf ? groupNumberForAthlete(supabase, laneOf, weekStart) : Promise.resolve(null),
+      laneParam ? supabase.from('athletes').select('is_academy, group_id').eq('id', whose).maybeSingle() : Promise.resolve(null),
+      // Thrown below only for a reader whose week they are part of, as in /api/dashboard/weekly.
+      daySessionWorkouts(weekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
+      // Settled here and thrown only where the lane is used: a week of their own does not need it.
+      laneOf ? groupNumberForAthlete(supabase, laneOf, weekStart).then((v) => ({ ok: true as const, v: v as Lane }), (e: unknown) => ({ ok: false as const, e })) : Promise.resolve(null),
       // A youth's week is only their own rows, on the Program page too (Y2, scope-server.ts).
       youthPlanReader(whose),
     ]);
+    // Not `hasPlan: false`: that says the coach wrote nothing, and a phone keeps it as its saved copy.
+    if (rowsError) throw rowsError;
+    // Pack not read: an error, because every screen draws a missing lane as the middle pack.
+    const readLane = (): Lane | null => {
+      if (laneRead && !laneRead.ok) throw laneRead.e;
+      return laneRead?.v ?? null;
+    };
     // An academy-only trainee's "my week" (their own card, or their coach's `&academy=1` read)
     // is only the week their coach writes — never the club's rows or day sessions.
-    const academyOnly = (!forOther || !!asTrainee) && ((!!laneParam && isAcademyOnly(whoseRow)) || whoseYouth);
+    // Their row not read: whose week it is, is not known, and the club's would be shown to a trainee who has none.
+    const ownWeek = !forOther || !!asTrainee;
+    if (ownWeek && !whoseYouth && whoseRead?.error) throw whoseRead.error;
+    const academyOnly = ownWeek && (isAcademyOnly(whoseRead?.data) || !!whoseYouth);
+    // Not known whether they are a youth: an error, never the club's week and never "no plan".
+    if (ownWeek && whoseYouth === null && !academyOnly) throw new YouthNotRead();
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
 
     // The caller's own academy week first, never another trainee's (lib/plans/scope.ts).
-    const plan = pickPlan(withoutDraftsFor(rows, !!caller.isStaff || !!caller.isSuperUser), whose);
+    // Staff see drafts, and a week written by hand is one: its club days are the published ones (lib/plans/by-hand.ts).
+    const plan = await pickedOneByHand(supabase, pickPlan(withoutDraftsFor(rows, !!caller.isStaff || !!caller.isSuperUser), whose), weekStart);
 
     // One-day sessions on days the plan leaves empty are the week's too (lib/day-session/week-merge.ts).
-    const dayWorkouts = academyOnly ? [] : daySessionsAll;
+    if (!academyOnly && !daySessionsAll.ok) throw daySessionsAll.e;
+    const dayWorkouts = academyOnly || !daySessionsAll.ok ? [] : daySessionsAll.v;
     if (!plan) {
       if (dayWorkouts.length) {
         // One-day sessions carry every pack's pace, so the reader's lane is what picks
         // theirs (lib/home/today.ts packPaces). `lane: null` here made home and the
         // day-before card show pack 2's pace to packs 1 and 3 on a week with no plan.
-        const dayLane = laneOf ? (laneRead as Lane) : null;
+        const dayLane = readLane();
         return NextResponse.json({ hasPlan: true, hasClubPlan: false, weekStart, publishedAt: null, lane: dayLane, ownPlan: false, ...buildWeekBreakdown({ workouts: dayWorkouts }) });
       }
       return NextResponse.json({ hasPlan: false, hasClubPlan: false, weekStart, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0 });
@@ -107,8 +126,9 @@ export async function GET(req: NextRequest) {
     let parsed = plan.parsed_workouts;
     let lane: Lane | null = null;
     if (laneOf && !plan.athlete_id) {
-      lane = laneRead as Lane;
-      const workouts = laneWorkouts(plan.parsed_workouts, lane);
+      const mine = readLane() as Lane;
+      lane = mine;
+      const workouts = laneWorkouts(plan.parsed_workouts, mine);
       // An empty lane would read as "no plan"; lane 1's week is better than none.
       if (workouts.length) parsed = { workouts };
       else lane = null;

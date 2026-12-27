@@ -220,7 +220,9 @@ export default function FeedPage() {
   // "נעוץ בראש הפיד" (160): the club's pinned posts sit above the list and out of it.
   const { data: pinnedData } = useApi<{ items: Array<FeedItem & { pinnedUntil: string }> }>('/api/feed/pinned');
   const { data: meAcademy } = useApi<{ academyOnly?: boolean }>('/api/auth/me');
-  const pinned = useMemo(() => pinnedData?.items ?? [], [pinnedData]);
+  // Array-checked: this answer can be an older release's (lib/swr-persist restores every
+  // key across a deploy) or an error body, and `.map` on a non-array threw on first paint.
+  const pinned = useMemo(() => (Array.isArray(pinnedData?.items) ? pinnedData.items.filter((p) => p && typeof p.id === 'string') : []), [pinnedData]);
   const pinnedKey = pinned.map((p) => p.id).join(',');
   useEffect(() => {
     const id = photosTop?.id;
@@ -745,10 +747,14 @@ export default function FeedPage() {
       <CelebrationStories onComment={i => setCommentItem(i)} />
       {/* ═══ PINNED ═══ the club's posts pinned to the top until their time (PinnedPosts). */}
       {pinned.filter((p) => p.id !== focusItem?.id).map((p) => (
-        <PinnedFrame key={p.id} until={p.pinnedUntil}>
-          <FeedCard item={p} commentCount={p.commentCount} myAthleteId={myAthleteId} isStaff={isStaff}
-            onComment={i => setCommentItem(i)} onDelete={handleDelete} />
-        </PinnedFrame>
+        // A pinned post this release cannot read hides itself until the fresh answer
+        // lands, instead of taking the whole feed to the crash screen (Sentry MADREGOT-WEB-E).
+        <QuietBoundary key={p.id} resetKey={pinnedData}>
+          <PinnedFrame until={p.pinnedUntil}>
+            <FeedCard item={p} commentCount={p.commentCount} myAthleteId={myAthleteId} isStaff={isStaff}
+              onComment={i => setCommentItem(i)} onDelete={handleDelete} />
+          </PinnedFrame>
+        </QuietBoundary>
       ))}
       {/* "לרוץ ביחד" — the open runs, only when there are some (2026-10-19). */}
       <RunTogetherStrip />

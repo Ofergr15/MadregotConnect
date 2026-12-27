@@ -4,6 +4,7 @@ import {
   type Approval, type Audience, type PodiumOrder, type PodiumProduct, type PodiumRound, type Viewer,
 } from '@/lib/podium/model';
 import { isCoreRunner } from '@/lib/core-runner';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { findByBarcode, readItem, type SiteProduct } from '@/lib/podium/site';
 
@@ -75,14 +76,39 @@ export async function loadOrders(db: Db, roundId: string): Promise<OrderRow[]> {
   return (data ?? []).map(toOrder);
 }
 
+/** null = there is no order. A failed read throws: an empty cart is what the next tap would save over the real one. */
 export async function loadOrder(db: Db, roundId: string, athleteId: string): Promise<OrderRow | null> {
-  const { data } = await db.from('podium_orders').select('*, podium_order_items(product_id, quantity)').eq('round_id', roundId).eq('athlete_id', athleteId).maybeSingle();
+  const { data, error } = await db.from('podium_orders').select('*, podium_order_items(product_id, quantity)').eq('round_id', roundId).eq('athlete_id', athleteId).maybeSingle();
+  if (error) throw error;
   return data ? toOrder(data) : null;
 }
 
+/** The same, by its id. */
 export async function loadOrderById(db: Db, id: string): Promise<OrderRow | null> {
-  const { data } = await db.from('podium_orders').select('*, podium_order_items(product_id, quantity)').eq('id', id).maybeSingle();
+  const { data, error } = await db.from('podium_orders').select('*, podium_order_items(product_id, quantity)').eq('id', id).maybeSingle();
+  if (error) throw error;
   return data ? toOrder(data) : null;
+}
+
+/** An order that WAS written, read back; when that read fails, as it was written: it is saved, so not an error. */
+async function writtenOrder(db: Db, id: string, asWritten: () => OrderRow): Promise<OrderRow> {
+  try { return (await loadOrderById(db, id)) ?? asWritten(); } catch (err) { noteSwallowed('podium.order.readBack', err); return asWritten(); }
+}
+
+/** The order's items become these: written first, then what left is removed, so an order with items is never without. Returns the error. */
+async function writeItems(db: Db, orderId: string, items: Record<string, number>): Promise<{ message: string; code?: string } | null> {
+  const lines = Object.entries(items).map(([product_id, quantity]) => ({ order_id: orderId, product_id, quantity }));
+  if (lines.length) {
+    const { error } = await db.from('podium_order_items').upsert(lines, { onConflict: 'order_id,product_id' });
+    if (error) return error;
+  }
+  const removeLeft = () => {
+    const q = db.from('podium_order_items').delete().eq('order_id', orderId);
+    return lines.length ? q.not('product_id', 'in', `(${lines.map((l) => l.product_id).join(',')})`) : q;
+  };
+  // Twice: a removal that failed leaves more in the order than was asked for.
+  const first = await removeLeft();
+  return first.error ? (await removeLeft()).error : null;
 }
 
 /**
@@ -106,19 +132,25 @@ export async function saveOrder(db: Db, opts: {
     round_id: opts.round.id, athlete_id: prev ? prev.athleteId : opts.athleteId, approval, updated_at: now, updated_by: opts.by,
     submitted_at: opts.submit ? now : opts.unsubmit ? null : prev?.submittedAt ?? null,
   };
-  const { data, error } = prev
-    ? await db.from('podium_orders').update(row).eq('id', prev.id).select('id').single()
-    : await db.from('podium_orders').insert(row).select('id').single();
-  if (error) throw error;
-  const id = (data as { id: string }).id;
-  const { error: delErr } = await db.from('podium_order_items').delete().eq('order_id', id);
-  if (delErr) throw delErr;
-  const lines = Object.entries(items).map(([product_id, quantity]) => ({ order_id: id, product_id, quantity }));
-  if (lines.length) {
-    const { error: insErr } = await db.from('podium_order_items').insert(lines);
-    if (insErr) throw insErr;
+  let id = prev?.id;
+  if (!id) {
+    const { data, error } = await db.from('podium_orders').insert(row).select('id').single();
+    if (error) throw error;
+    id = (data as { id: string }).id;
   }
-  return (await loadOrderById(db, id))!;
+  const orderId = id;
+  const failed = await writeItems(db, orderId, items);
+  if (failed) {
+    // A first order that got no items does not stay behind empty (unless another save has taken it up since).
+    if (!prev) await db.from('podium_orders').delete().eq('id', orderId).eq('updated_at', now);
+    throw failed;
+  }
+  // Marked (sent, by whom) only once its items are the ones that were asked for.
+  if (prev) {
+    const { error } = await db.from('podium_orders').update(row).eq('id', orderId).select('id').single();
+    if (error) throw error;
+  }
+  return writtenOrder(db, orderId, () => ({ ...(prev ?? toOrder({ ...row, id: orderId })), submittedAt: row.submitted_at, approval, updatedAt: now, updatedBy: opts.by, items }));
 }
 
 /**
@@ -127,11 +159,11 @@ export async function saveOrder(db: Db, opts: {
  * others. Needs migration 175 (athlete_id nullable, label, budget).
  */
 export async function createGroupOrder(db: Db, round: PodiumRound, label: string, budget: number | null, by: string | null): Promise<OrderRow> {
-  const { data, error } = await db.from('podium_orders')
-    .insert({ round_id: round.id, athlete_id: null, label: label.trim().slice(0, 80), budget, approval: 'none', updated_by: by, updated_at: new Date().toISOString() })
-    .select('id').single();
+  const row = { round_id: round.id, athlete_id: null, label: label.trim().slice(0, 80), budget, approval: 'none', updated_by: by, updated_at: new Date().toISOString() };
+  const { data, error } = await db.from('podium_orders').insert(row).select('id').single();
   if (error) throw error;
-  return (await loadOrderById(db, (data as { id: string }).id))!;
+  const id = (data as { id: string }).id;
+  return writtenOrder(db, id, () => toOrder({ ...row, id }));
 }
 
 export interface Member { id: string; name: string; avatarUrl: string | null; isCore: boolean; isStaff: boolean }

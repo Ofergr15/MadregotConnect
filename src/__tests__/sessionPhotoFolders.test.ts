@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   ensureDayFolder: vi.fn(async (_d: unknown, date: string) => ({ id: `folder-${date}`, link: `https://drive.google.com/drive/folders/folder-${date}` })),
   qualityDays: new Set<string>(),
   photos: 0,
-  notify: vi.fn(async () => ({})),
+  notify: vi.fn(async () => ({ subscriptions: 1, delivered: 1 })),
   settings: {} as Record<string, string>,
   cards: [] as Array<{ id: string; payload: Record<string, unknown>; media: unknown[] | null }>,
 }));
@@ -30,8 +30,8 @@ vi.mock('@/lib/photos/drive-browse', () => ({
   signedImageUrl: (id: string) => `/img/${id}`,
 }));
 vi.mock('@/lib/quality-session/album-fetch', () => ({
-  pullDrivePhotos: async (_s: unknown, ids: string[], o: { max: number }) => (ids.length
-    ? { ok: true, found: ids.length, media: ids.slice(0, o.max).map((id) => ({ path: id, url: 'x', w: 1, h: 1 })) }
+  pullDrivePhotos: async (_s: unknown, ids: string[], o: { max: number; skip?: number }) => (ids.length > (o.skip ?? 0)
+    ? { ok: true, found: ids.length, media: ids.slice(o.skip ?? 0).slice(0, o.max).map((id) => ({ path: id, url: 'x', w: 1, h: 1 })) }
     : { ok: false, error: 'no-photos' }),
   albumPhotoUrls: async () => (h.photos ? { ok: true, urls: Array.from({ length: h.photos }, (_, i) => `u${i}`) } : { ok: false, error: 'no-photos' }),
   pullAlbumPhotos: async (_s: unknown, _l: string, o: { max: number; skip?: number }) => ({
@@ -47,7 +47,7 @@ function db() {
     let insert: Record<string, unknown> | null = null;
     let update: Record<string, unknown> | null = null;
     const api: Record<string, unknown> = {
-      select: () => api, is: () => api, limit: () => api, order: () => api,
+      select: () => api, is: () => api, limit: () => api, order: () => api, range: () => api,
       eq: (k: string, v: unknown) => { f[k] = v; return api; },
       upsert: async (row: { key: string; value: string }) => { h.settings[row.key] = row.value; return { error: null }; },
       insert: (row: Record<string, unknown>) => { insert = row; return api; },
@@ -67,7 +67,7 @@ function db() {
         if (update && table === 'feed_items') {
           const c = h.cards.find(x => x.id === f.id)!; Object.assign(c, update);
         }
-        return Promise.resolve({ data: table === 'athletes' ? [{ id: 'runner-1' }, { id: 'runner-2' }] : [], error: null }).then(res);
+        return Promise.resolve({ data: table === 'athletes' ? [{ id: 'runner-1' }, { id: 'runner-2' }] : table === 'workout_attendance' ? [{ athlete_id: 'runner-1' }, { athlete_id: 'runner-2' }] : [], error: null }).then(res);
       },
     };
     return api;
@@ -431,6 +431,10 @@ describe('two publishes of the same day at once (Q-178)', () => {
 
   it('without the lease (355 not applied) it fails open and still publishes', async () => {
     expect(await pub(db())).toMatchObject({ told: 2 });
+    // S21: both senders (publish and approve) name the photos switch.
+    for (const c of h.notify.mock.calls as unknown as Array<[{ kind: string; category?: string }]>) {
+      if (c[0].kind === 'session_photos') expect(c[0].category).toBe('photos');
+    }
     expect(h.cards).toHaveLength(1);
   });
 });

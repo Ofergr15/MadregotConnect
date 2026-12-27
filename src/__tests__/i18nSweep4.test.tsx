@@ -32,10 +32,11 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
   usePathname: () => '/dashboard',
 }));
+const reads = { again: 0 };
 let apiData: (url: string) => unknown = () => undefined;
 vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({}),
-  useApi: (url: string | null) => ({ data: url ? apiData(url) : undefined, error: undefined, isLoading: false, mutate: async () => {} }),
+  useApi: (url: string | null) => ({ data: url ? apiData(url) : undefined, error: undefined, isLoading: false, mutate: async () => { reads.again += 1; } }),
 }));
 vi.mock('@/components/academy/AcademyTrendChart', () => ({ AcademyTrendChart: () => null }));
 vi.mock('@/components/academy/BandPaces', () => ({ BandPaces: () => null }));
@@ -47,7 +48,9 @@ vi.mock('@/components/academy/AcademyThreadPanel', () => ({ AcademyThreadPanel: 
 vi.mock('@/components/academy/MyInvitation', () => ({ MyInvitation: none }));
 vi.mock('@/components/academy/MyTestsCard', () => ({ MyTestsCard: none }));
 vi.mock('@/components/GoalRaceBanner', () => ({ PersonalRaceBanner: none }));
-vi.mock('@/components/academy/RaceResultCard', () => ({ RaceResultCard: none }));
+vi.mock('@/components/academy/RaceResultCard', () => ({
+  RaceResultCard: (p: { onRaceChanged?: (changed: boolean) => void }) => <button data-testid="race-changed" onClick={() => p.onRaceChanged?.(true)} />,
+}));
 vi.mock('@/components/academy/QuickQuestionsCard', () => ({ QuickQuestionsCard: none }));
 vi.mock('@/components/academy/completion/TestEntryCard', () => ({ TestEntryCard: none }));
 vi.mock('@/components/academy/WorkoutPlanSheet', () => ({ WorkoutPlanSheet: none }));
@@ -144,7 +147,7 @@ describe('WorkoutBook list', () => {
     expect(t).toContain('ק״מ · ');
     expect(t).toContain('דק׳ · ');
     expect(t).toContain('אימון חדש');
-    expect(t).toContain('אימון בספר נשמר בלי קצבים מוחלטים — הוא נשמר כ״קצב סף״ או כ״92% מהסף״, והקצב האמיתי נגזר לכל מתאמן מהטסט שלו. לכן אותו אימון מתאים לדבוקה 4 ולדבוקה 9.');
+    expect(t).toContain('אימון בספר נשמר בלי קצבים מוחלטים — הוא נשמר כ״קצב סף״ או כ״92% מהסף״, והקצב האמיתי נגזר לכל מתאמן מהטסט שלו. לכן אותו אימון מתאים לרמה 4 ולרמה 9.');
     expect(t).toContain('מסודר לפי תכיפות שימוש');
     expect(document.querySelector('input[aria-label="חיפוש בספר האימונים"]')?.getAttribute('placeholder')).toBe('חיפוש לפי שם או הערה…');
     expect(document.querySelector('[aria-label="עריכת Classic 6x1000"]')).not.toBeNull();
@@ -205,7 +208,7 @@ describe('TestRegistry list', () => {
     for (const s of ['שיפרו', 'ללא שינוי', 'נסיגה', 'טרם נמדד', '2 מתאמנים בלי טסט עדכני',
       'בלי טסט אין עדכון ספים, והתוכניות שלהם רצות על נתונים ישנים:', 'שבץ סבב טסטים', '3 מתאמנים',
       ' · הטסט האחרון של כל אחד', 'אין טסט', 'טסט לא עדכני', 'לא נרשם טסט מעולם', 'לפני 5 חודשים',
-      'לפני 12 ימים', 'בסיס', 'ניתוח', 'לפי דבוקה', 'שיפור ממוצע', 'דבוקה 3', 'ללא דבוקה', 'טרם', 'שנ׳']) {
+      'לפני 12 ימים', 'בסיס', 'ניתוח', 'לפי רמה', 'שיפור ממוצע', 'רמה 3', 'ללא רמה', 'טרם', 'שנ׳']) {
       expect(t, s).toContain(s);
     }
     expect(document.querySelector('[aria-label="ניתוח הטסט של Dana Levi"]')).not.toBeNull();
@@ -225,7 +228,7 @@ describe('TestRegistry list', () => {
     expect(t).toContain('2 trainees without a recent test');
     expect(t).toContain('Schedule a test round');
     expect(t).toContain('5 months ago');
-    expect(t).toContain('Pack 3');
+    expect(t).toContain('Level 3');
     expect(t).not.toMatch(HEBREW);
     cleanup();
     expect(await registry('en', { ...REGISTRY, rows: [], byBand: [] })).not.toMatch(HEBREW);
@@ -268,7 +271,7 @@ describe('AcademyOverview', () => {
   it('says one new form in the singular, and "my trainees" to a coach', async () => {
     const t = await overview('he', { ...OVERVIEW, scope: 'coach', pending: { registrations: 0, results: 0 } });
     expect(t).toContain('המתאמנים שלי');
-    expect(t).toContain('בלי דבוקה');
+    expect(t).toContain('בלי רמה');
     expect(t).toContain('ק״מ');
     cleanup();
     expect(await overview('he', { ...OVERVIEW, pending: { registrations: 1, results: 0 } })).toContain('טופס הצטרפות חדש');
@@ -387,7 +390,7 @@ const aria = (label: string) => document.querySelector(`[aria-label="${label}"]`
 describe('AcademyMyView', () => {
   it('renders the Hebrew copy as before', async () => {
     const t = await myView('he');
-    for (const s of ['האקדמיה שלי', 'עם Guy · השבוע', 'ימים', 'דבוקה', 'קל', 'טמפו', 'סף', 'אינטרוול', 'מנוחה',
+    for (const s of ['האקדמיה שלי', 'עם Guy · השבוע', 'ימים', 'רמה', 'קל', 'טמפו', 'סף', 'אינטרוול', 'מנוחה',
       '8 ק״מ', '4.8 מתוך 8 ק״מ', '8 ק״מ · לא בוצע']) {
       expect(t, s).toContain(s);
     }
@@ -395,11 +398,30 @@ describe('AcademyMyView', () => {
       expect(aria(a), a).not.toBeNull();
     }
   });
+  it('a race result for a goal that changed: reads again, and says so after the card is gone (R126-05)', async () => {
+    await myView('he', home({ raceResult: { name: 'Race A', raceDate: '2026-12-18', distanceKm: null, goalTimeSec: null, run: null } }));
+    const said = (he as unknown as { raceResult: { raceChanged: string } }).raceResult.raceChanged;
+    expect(text()).not.toContain(said);
+    reads.again = 0;
+    apiData = (url) => (url.startsWith('/api/academy/me') ? home() : undefined);
+    await act(async () => { (document.querySelector('[data-testid="race-changed"]') as HTMLElement).click(); });
+    expect(reads.again).toBe(1);
+    expect(document.querySelector('[data-testid="race-changed"]')).toBeNull();
+    expect(text()).toContain(said);
+  });
   it('today says so, with the time when it has one', async () => {
     const n = Math.round((Date.parse(`${israelToday()}T12:00:00Z`) - Date.parse(`${weekStart()}T12:00:00Z`)) / 86_400_000);
     const t = await myView('he', home({ week: { plannedCount: 1, completedCount: 0, workouts: [workout(n, { plannedDurationSec: 2700 })] } }));
     expect(t).toContain('היום');
     expect(t).toContain('8 ק״מ · כ־45 דק׳');
+  });
+  it('a written range: both ends with the percent of the low one; without the new field, as before', async () => {
+    const week = (status: object) => home({ week: { plannedCount: 1, completedCount: 1, workouts: [workout(1, { plannedM: 10_500, plannedMinM: 8000, plannedMaxM: 13_000, actualM: 7000, status })] } });
+    expect(await myView('he', week({ kind: 'partial', pct: 67, rangePct: 88 }))).toContain('7 מתוך 8–13 ק״מ');
+    expect(aria('בוצע 88% מהמרחק')).not.toBeNull();
+    cleanup();
+    expect(await myView('he', week({ kind: 'partial', pct: 67 }))).toContain('7 מתוך 10.5 ק״מ');
+    expect(aria('בוצע 67% מהמרחק')).not.toBeNull();
   });
   it('the conversation reads without a coach', async () => {
     await myView('he', home({ coach: null, unread: 0 }));
@@ -413,7 +435,7 @@ describe('AcademyMyView', () => {
   });
   it('speaks English with no Hebrew left', async () => {
     const t = await myView('en');
-    for (const s of ['My academy', 'with Guy · This week', 'Pack', 'Threshold', 'Rest', '4.8 of 8 km', '8 km · not done']) {
+    for (const s of ['My academy', 'with Guy · This week', 'Level', 'Threshold', 'Rest', '4.8 of 8 km', '8 km · not done']) {
       expect(t, s).toContain(s);
     }
     expect(aria('New message from Guy · open the conversation')).not.toBeNull();

@@ -12,6 +12,7 @@ import { BookClassify, BookFill, unclassifiedOf } from './book/BookFill';
 import { Shape } from './book/ui';
 import { classifyShape } from '@/lib/academy/book-classify';
 import { fromLibrarySteps } from '@/lib/academy/book-steps';
+import { SaveFailed } from '@/components/ui';
 import {
   LIBRARY_KINDS,
   duplicateEntry,
@@ -387,6 +388,7 @@ export function WorkoutBook() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [resetFailed, setResetFailed] = useState(false);
   const [importing, setImporting] = useState(false);
   const [filling, setFilling] = useState(false);
   const [classifying, setClassifying] = useState(false);
@@ -554,9 +556,13 @@ export function WorkoutBook() {
               onClick={async () => {
                 if (!window.confirm(tb('resetConfirm'))) return;
                 setResetting(true);
+                setResetFailed(false);
                 try {
                   const res = await fetch('/api/academy/library/classify', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ action: 'reset' }) });
                   if (res.ok) { await reload(); setClassifying(true); }
+                  else setResetFailed(true);
+                } catch {
+                  setResetFailed(true);
                 } finally { setResetting(false); }
               }}
               className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-card bg-card text-sm font-bold text-ink-700 disabled:opacity-50"
@@ -564,6 +570,7 @@ export function WorkoutBook() {
               {resetting ? '…' : tb('reset')}
             </button>
           )}
+          {resetFailed && <SaveFailed text={t('classify.failed')} className="text-center" />}
           <button
             type="button"
             onClick={() => setImporting(true)}

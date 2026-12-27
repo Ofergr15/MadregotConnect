@@ -158,19 +158,21 @@ export function BarButton({ children, onClick, strong, disabled, label }: {
   );
 }
 
-export function PrimaryButton({ children, onClick, disabled, secondary, className, busy }: {
+export function PrimaryButton({ children, onClick, disabled, secondary, className, busy, autoFocus }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   secondary?: boolean;
   className?: string;
   busy?: boolean;
+  autoFocus?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled || busy}
+      autoFocus={autoFocus}
       className={cn(
         'flex h-14 items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold transition-transform active:scale-[0.99] disabled:opacity-50',
         secondary ? 'bg-white text-brand-600 shadow-[0_1px_2px_rgba(20,22,40,.04),0_8px_22px_rgba(20,22,40,.06)]' : 'bg-brand-600 text-white',

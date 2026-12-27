@@ -1,6 +1,7 @@
 import type { CellValue, Workbook } from '@/lib/xlsx/read';
 import { BASELINE_DISTANCES, validResult, type BaselineDistance } from './coach-baseline';
 import { nameMatchConfidence } from '@/lib/auth/athlete-identity';
+import { clockParts } from '@/lib/time-entry';
 
 /**
  * The academy's own spreadsheet → the app (Ofer, 2026-10-20; mockups/roles-1019/academy-import.html).
@@ -173,14 +174,24 @@ export function parseResultSeconds(v: CellValue | undefined, km: number): number
     const literal = Math.round(v * 86_400);
     candidates = literal % 60 !== 0 ? [literal] : [literal, Math.round(v * 1440)];
   } else if (typeof v === 'string') {
-    const parts = v.trim().split(':').map((p) => Number(p));
-    if (parts.length < 2 || parts.length > 3 || parts.some((p) => !Number.isFinite(p) || p < 0)) return null;
+    const parts = clockParts(v);
+    if (!parts || parts.length < 2) return null;
     candidates = parts.length === 3
       ? [parts[0] * 3600 + parts[1] * 60 + parts[2]]
       : [parts[0] * 3600 + parts[1] * 60, parts[0] * 60 + parts[1]];
   }
   const ok = candidates.filter((s) => validResult(km, s));
   return ok.length === 1 ? ok[0] : ok.length > 1 ? Math.min(...ok) : null;
+}
+
+/** A cell that was meant as a time, as text: a clock, or a number the file keeps. Null for anything else. */
+export function timeCellText(v: CellValue | undefined): string | null {
+  if (typeof v === 'string') return /\d\s*:\s*\d/.test(v) ? squash(v) : null;
+  if (typeof v !== 'number' || !(v > 0)) return null;
+  if (v >= 5) return String(v);
+  const sec = Math.round(v * 86_400), two = (n: number) => String(n).padStart(2, '0');
+  const clock = `${Math.floor(sec / 3600)}:${two(Math.floor((sec % 3600) / 60))}`;
+  return sec % 60 ? `${clock}:${two(sec % 60)}` : clock;
 }
 
 /** The header row is the first row that names its columns; anything above it is a title. */
@@ -209,7 +220,7 @@ export function parseFormRows(rows: CellValue[][]): ImportRow[] {
       key: `r${i + 1}`,
       submittedAt: excelDateToIso(at(r, 'submittedAt')),
       name,
-      email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
+      email: email && /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email) ? email : null,
       phone: phoneIL(at(r, 'phone')),
       coachNick: text(at(r, 'coachNick')),
       staffNote: callNotes,
@@ -235,7 +246,9 @@ export function parseFormRows(rows: CellValue[][]): ImportRow[] {
   return out;
 }
 
-export interface MetricsRow { name: string; results: SheetResults }
+/** A time in the file that gave no result: the preview says so, and it is not saved. */
+export interface UnreadTime { name: string; column: string; text: string }
+export interface MetricsRow { name: string; results: SheetResults; unread?: UnreadTime[] }
 
 const METRIC_COLUMNS: Array<[BaselineDistance, readonly string[]]> = [
   ['5k', ['5000', '5k', '5 ק']],
@@ -264,14 +277,17 @@ export function parseMetricsRows(rows: CellValue[][]): MetricsRow[] {
     const name = text(r[nameAt]);
     if (!name) continue;
     const results: SheetResults = {};
+    const unread: UnreadTime[] = [];
     for (const [k, c] of cols) {
       if (c < 0) continue;
       const s = parseResultSeconds(r[c], BASELINE_DISTANCES[k].km);
+      const kept = s == null ? timeCellText(r[c]) : null;
       if (s != null) results[k] = s;
+      else if (kept) unread.push({ name, column: squash(rows[h][c]), text: kept });
     }
     const hr = hrAt >= 0 ? num(r[hrAt]) : null;
     if (hr != null && hr >= 100 && hr <= 220) results.ltHr = Math.round(hr);
-    if (Object.keys(results).length) out.push({ name, results });
+    if (Object.keys(results).length || unread.length) out.push({ name, results, ...(unread.length ? { unread } : {}) });
   }
   return out;
 }
@@ -287,6 +303,7 @@ export function attachResults(rows: ImportRow[], metrics: MetricsRow[]): ImportR
   const exact = (a: string, b: string) => nameMatchConfidence(a, b) === 'exact';
   const letters = (s: string) => s.replace(/[^\p{L}]/gu, '').length;
   for (const m of metrics) {
+    if (!Object.keys(m.results).length) continue;
     const full = out.filter((r) => exact(r.name, m.name));
     let hit = full.length === 1 ? full[0] : null;
     if (!hit && !full.length && !/\s/.test(m.name.trim())) {
@@ -336,6 +353,8 @@ export interface ParsedImport {
   merged: Array<{ kept: string; dropped: string[]; name: string }>;
   /** Form rows with results from the metrics sheet. */
   withResults: number;
+  /** Times that were not understood. Shown in the preview, never saved. */
+  unread: UnreadTime[];
   problems: string[];
 }
 
@@ -349,7 +368,7 @@ export function parseAcademyWorkbook(wb: Workbook): ParsedImport {
   // Merged first: one person who filled the form twice is one name for the results to find.
   const { rows: once, merged } = mergeDuplicates(form);
   const rows = attachResults(once, metrics);
-  return { rows, merged, withResults: rows.filter((r) => r.sheetResults).length, problems };
+  return { rows, merged, withResults: rows.filter((r) => r.sheetResults).length, unread: metrics.flatMap((m) => m.unread ?? []), problems };
 }
 
 // ── Coaches ─────────────────────────────────────────────────────────────────────────────
@@ -496,7 +515,7 @@ export function cleanRows(raw: unknown): ImportRow[] {
     out.push({
       key, name,
       submittedAt: str(r.submittedAt, 40),
-      email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
+      email: email && /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email) ? email : null,
       phone: phoneIL(str(r.phone, 30)),
       coachNick: str(r.coachNick, 40),
       staffNote: str(r.staffNote, 600),

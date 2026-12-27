@@ -26,7 +26,7 @@ import { EVENT_KIND_LABELS } from '@/lib/events';
 describe('Hebrew output is byte-identical to the pre-refactor call sites', () => {
   it('follow (api/athletes/follow)', () => {
     expect(followCopy('he', { name: 'דנה' })).toEqual({
-      title: 'עוקב חדש: דנה 👋',
+      title: 'התחילו לעקוב אחריך: דנה 👋',
       body: 'היכנסו לפרופיל שלכם כדי לראות',
     });
   });
@@ -40,9 +40,9 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
 
   it('feed like and comment (lib/feed/notify)', () => {
     expect(feedInteractionCopy('he', { name: 'דנה', kind: 'like' }).title)
-      .toBe('דנה אהב את הפוסט שלך ❤️');
+      .toBe('לייק על הפוסט שלך מ־דנה ❤️');
     expect(feedInteractionCopy('he', { name: 'דנה', kind: 'comment' }).title)
-      .toBe('דנה הגיב לך 💬');
+      .toBe('תגובה חדשה מ־דנה 💬');
   });
 
   it('mention (lib/feed/notify)', () => {
@@ -63,11 +63,11 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
   });
 
   it('post-workout prompt (lib/post-workout)', () => {
-    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: 12.4 })).toEqual({
+    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: 12.4, asks: true })).toEqual({
       title: 'כל הכבוד על האימון! 🏃',
       body: 'ריצה של 12.4 ק״מ — איך היה? ספרו לנו במשוב קצר',
     });
-    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: null }).body)
+    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: null, asks: true }).body)
       .toBe('איך היה? ספרו לנו במשוב קצר');
   });
 
@@ -130,9 +130,9 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
       body: 'עדכנו אותנו אם אתם מגיעים לאימון יום שישי',
     });
     expect(trainingEveningBeforeCopy('he', { day: 5, goingCount: 1 }).body)
-      .toBe('חבר אחד כבר אישר הגעה לאימון יום שישי. ומה אתכם?');
+      .toBe('כבר יש אישור הגעה אחד לאימון יום שישי. ומה אתכם?');
     expect(trainingEveningBeforeCopy('he', { day: 5, goingCount: 7 }).body)
-      .toBe('7 חברים כבר אישרו הגעה לאימון יום שישי. ומה אתכם?');
+      .toBe('7 כבר אישרו הגעה לאימון יום שישי. ומה אתכם?');
   });
 
   it('RSVP action buttons (api/cron/tick)', () => {
@@ -251,7 +251,9 @@ describe('English output', () => {
         kudosCopy(locale, { name: 'Dana' }),
         feedInteractionCopy(locale, { name: 'Dana', kind: 'comment' }),
         feedPostCopy(locale, { name: 'Dana' }),
-        postWorkoutPromptCopy(locale, { activityType: 'running', km: 10 }),
+        postWorkoutPromptCopy(locale, { activityType: 'running', km: 10, asks: true }),
+        postWorkoutPromptCopy(locale, { activityType: 'running', km: 10, asks: false }),
+        postWorkoutPromptCopy(locale, { activityType: 'running', km: null, asks: false }),
         workoutDetectedCopy(locale, { activityType: 'running', timeStr: '07:00' }),
         activitySyncedCopy(locale),
         planPushedCopy(locale, { count: 3 }),

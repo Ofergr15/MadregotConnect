@@ -112,6 +112,7 @@ const WORKOUT_VIDEOS: WorkoutVideo[] = [
 export default function ProgramPage() {
   const t = useTranslations('program');
   const tw = useTranslations('weekTab');
+  const tErr = useTranslations('trainee.week');
   // The week on screen, held as its Sunday rather than an index into `weeks`:
   // the list arrives from the network and revalidates in the background, so an
   // index means "whatever is in slot 3 now". It also makes the current week
@@ -217,7 +218,7 @@ export default function ProgramPage() {
   const { data: wpData, isLoading: wpLoading, mutate: mutatePlanWeeks } = useApi<{ weekStarts?: string[] }>('/api/plans/weeks');
   // Selected week only — SWR caches per key, so stepping back to a week already
   // viewed is instant and re-picking today's costs nothing.
-  const { data: weekPlanData, isLoading: weekPlanLoading } = useApi<WeekPlanResponse>(
+  const { data: weekPlanData, error: weekPlanError, isLoading: weekPlanLoading } = useApi<WeekPlanResponse>(
     `/api/plans/week?weekStart=${selectedStart}`,
   );
   const weekPlan = weekPlanData ?? null;
@@ -769,6 +770,10 @@ export default function ProgramPage() {
           title={`${t('trainingProgram')} — ${currentWeek.date_range}`}
         />
         )
+      ) : activeView === 'training' && !weekPlan && weekPlanError ? (
+        <Card variant="muted">
+          <EmptyState icon={Dumbbell} title={tErr('error')} />
+        </Card>
       ) : currentWeek ? (
         <Card variant="muted">
           <EmptyState

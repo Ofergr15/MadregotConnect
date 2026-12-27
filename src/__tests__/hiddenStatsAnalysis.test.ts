@@ -40,6 +40,8 @@ vi.mock('@/lib/run-analysis/workout', () => ({
   heatCostSec: () => 6,
   recoveries: (tr: { hr?: number[] }) => (tr.hr ? [{ rep: 1, from: 170, to: 130 }] : []),
   technique: () => [{ rep: 1, cadence: 182, stride: 1.4 }],
+  // The teammate verdict strip (ROLE-AUDIT S1) is pinned in analysisTeammateVerdict.test.ts.
+  withoutVerdict: (w: unknown) => w,
 }));
 // The records come off the stored club records table (S5), not a recompute.
 vi.mock('@/lib/prs/club-records-store', () => ({

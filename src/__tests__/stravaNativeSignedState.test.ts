@@ -34,6 +34,12 @@ describe('native Strava connect uses a signed link state', () => {
     expect(src).not.toMatch(/NATIVE_STRAVA_STATE_PREFIX/);
   });
 
+  it('n3: the native route sends the web authorize page, never the mobile one (it hands off to the Strava app → Safari)', () => {
+    const src = readFileSync('src/app/api/me/data-sources/strava/route.ts', 'utf8');
+    expect(src).toContain('authUrl: `https://www.strava.com/oauth/authorize?${p.toString()}`');
+    expect(src).not.toMatch(/authUrl: `https:\/\/www\.strava\.com\/oauth\/mobile\/authorize/);
+  });
+
   it('the callback no longer trusts the app: prefix', () => {
     const src = readFileSync('src/app/api/strava/callback/route.ts', 'utf8');
     expect(src).not.toMatch(/nativeStravaAthleteId/);

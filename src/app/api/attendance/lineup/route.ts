@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { resolveGroup } from '@/lib/utils';
-import { buildLineup, type LineupRow } from '@/lib/attendance/lineup';
+import { addDaysToDateStr, israelToday, resolveGroup } from '@/lib/utils';
+import { buildLineup, comingWithoutPack, isClosedAccount, namesAllOpen, type LineupRow } from '@/lib/attendance/lineup';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { errorBody } from '@/lib/api-error';
@@ -16,6 +16,15 @@ export const dynamic = 'force-dynamic';
  * signed-in member: it names only who said YES, with the name and photo the feed
  * already shows them for every run, and the caller's own answer. The full roster
  * (who said no, who didn't answer) stays staff-only in /api/attendance?roster.
+ *
+ * `&names=all`: everybody who is coming, not the first five of each pack (the owner's decision,
+ * 24.12, item 137: the "who is coming" sheet names them all), and `withoutPack`: those who are in no
+ * pack, whom the short answer only counts in `total`. The same people, the same counts and
+ * the same fields as without it: who is hidden from this caller stays hidden (test accounts, runners
+ * waiting for approval, U21 runners from a non-staff member), and an account waiting for approval
+ * reaches neither form (lib/auth/approval-gate). For a regular member only for practices from today to
+ * the end of next week; any other date gets the short answer. Staff read the whole roster of any date
+ * already. A removed member whose "yes" is still stored is neither named nor counted here.
  */
 export async function GET(request: Request) {
   try {
@@ -29,6 +38,9 @@ export async function GET(request: Request) {
     }
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
+    const staff = caller.isSuperUser || caller.isStaff;
+    const everyone = searchParams.get('names') === 'all'
+      && (staff || namesAllOpen(addDaysToDateStr(weekStart, day), israelToday()));
 
     const db = createServerClient();
     // The caller's pack comes off the verified session (caller.groupId); only its name is read,
@@ -38,7 +50,7 @@ export async function GET(request: Request) {
       callerVisibility(db, caller),
       db
         .from('workout_attendance')
-        .select('athlete_id, attending, group_label, athletes(name, avatar_url, groups!group_id(name))')
+        .select('athlete_id, attending, group_label, athletes(name, avatar_url, status, groups!group_id(name))')
         .eq('week_start_date', weekStart)
         .eq('day_of_week', day)
         .order('updated_at', { ascending: true }),
@@ -53,7 +65,8 @@ export async function GET(request: Request) {
     const me = caller.athleteId || null;
     // Only the caller's own "no" leaves the server; everyone else's is dropped here.
     const rows: LineupRow[] = (data || [])
-      .filter((r: any) => (r.attending || r.athlete_id === me) && !hidden.has(r.athlete_id))
+      .filter((r: any) => (r.attending || r.athlete_id === me) && !hidden.has(r.athlete_id)
+        && (!everyone || !isClosedAccount(r.athletes?.status)))
       .map((r: any) => ({
         athlete_id: r.athlete_id,
         attending: !!r.attending,
@@ -65,7 +78,8 @@ export async function GET(request: Request) {
     // The caller's own pack, so the card can put their lane first before they answer.
     const gname = (home.data as { name?: string | null } | null)?.name;
     const homeIndex = gname ? resolveGroup(gname).index : -1;
-    return NextResponse.json({ ...buildLineup(rows, me), homeIndex });
+    if (!everyone) return NextResponse.json({ ...buildLineup(rows, me), homeIndex });
+    return NextResponse.json({ ...buildLineup(rows, me, Infinity), withoutPack: comingWithoutPack(rows, me), homeIndex });
   } catch (err: unknown) {
     // The real error goes to the log; the body is fixed (a PostgrestError's text can name rows).
     console.error('[attendance/lineup]', err);

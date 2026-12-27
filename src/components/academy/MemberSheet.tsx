@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { formatPace } from '@/lib/garmin/pace';
 import { apiHeaders } from '@/lib/api';
-import { Sheet, InsetSection, InsetRow, ConfirmSheet, Spinner } from '@/components/ui';
+import { Sheet, InsetSection, InsetRow, ConfirmSheet, PartialNote, Spinner, SaveFailed } from '@/components/ui';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { startViewingAs } from '@/lib/view-as-person';
 import { CoachPairing } from './CoachPairing';
@@ -62,6 +62,7 @@ export function MemberSheet({
   onOpenChange,
   onRemove,
   removing,
+  removeFailed,
   coaches,
   bands,
   canAssign,
@@ -79,6 +80,8 @@ export function MemberSheet({
   /** Omitted for a viewer who may not edit the roster (a coach previewing, say). */
   onRemove?: (athleteId: string) => void;
   removing?: boolean;
+  /** The removal was not saved: said under its row. */
+  removeFailed?: string | null;
   /** The academy's coach roster. Empty for a coach, who can't reassign anyone. */
   coaches?: AcademyCoachSummary[];
   /** The academy's goal bands. Sent to coaches too — they read them, managers set them. */
@@ -103,6 +106,10 @@ export function MemberSheet({
   const locale = useLocale();
   const [workouts, setWorkouts] = useState<WorkoutRow[] | null>(null);
   const [loadingWeek, setLoadingWeek] = useState(false);
+  /** Not read is not "nothing planned". */
+  const [weekUnread, setWeekUnread] = useState(false);
+  const [weekAttempt, setWeekAttempt] = useState(0);
+  const tWeek = useTranslations('trainee.week');
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const athleteId = member?.athleteId ?? null;
@@ -131,6 +138,7 @@ export function MemberSheet({
     if (!athleteId) { setWorkouts(null); return; }
     let cancelled = false;
     setWorkouts(null);
+    setWeekUnread(false);
     setLoadingWeek(true);
     (async () => {
       try {
@@ -138,16 +146,17 @@ export function MemberSheet({
           `/api/academy/adherence?athleteId=${encodeURIComponent(athleteId)}&weekStart=${weekStart}`,
           { headers: await apiHeaders() },
         );
+        if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
         if (!cancelled) setWorkouts(data.athletes?.[0]?.week?.workouts ?? []);
       } catch {
-        if (!cancelled) setWorkouts([]);
+        if (!cancelled) setWeekUnread(true);
       } finally {
         if (!cancelled) setLoadingWeek(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [athleteId, weekStart]);
+  }, [athleteId, weekStart, weekAttempt]);
 
   if (!member) {
     return <Sheet open={false} onOpenChange={onOpenChange}><span /></Sheet>;
@@ -159,7 +168,7 @@ export function MemberSheet({
     new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' });
 
   const lastSeen = member.daysSinceActivity === null
-    ? t('never')
+    ? (member.totalsUnknown ? '—' : t('never'))
     : member.daysSinceActivity === 0
       ? t('today')
       : t('daysAgo', { days: member.daysSinceActivity });
@@ -343,8 +352,8 @@ export function MemberSheet({
           <InsetSection header={t('memberFacts')}>
             <InsetRow icon={Activity} iconBg="bg-brand-600" label={t('weekRuns')} value={String(member.weekRuns)} />
             <InsetRow icon={Timer} iconBg="bg-band-2" label={t('weekTime')} value={t('minutesValue', { min: member.weekDurationMin })} />
-            <InsetRow icon={Route} iconBg="bg-accent-600" label={t('allTimeKm')} value={member.totalKm.toFixed(1)} />
-            <InsetRow icon={Activity} iconBg="bg-violet-600" label={t('allTimeRuns')} value={String(member.totalRuns)} />
+            <InsetRow icon={Route} iconBg="bg-accent-600" label={t('allTimeKm')} value={member.totalsUnknown ? '—' : member.totalKm.toFixed(1)} />
+            <InsetRow icon={Activity} iconBg="bg-violet-600" label={t('allTimeRuns')} value={member.totalsUnknown ? '—' : String(member.totalRuns)} />
             <InsetRow icon={Watch} iconBg="bg-band-3" label={t('lastActivity')} value={lastSeen} />
           </InsetSection>
 
@@ -357,6 +366,8 @@ export function MemberSheet({
               <div className="flex items-center justify-center gap-2 py-6 text-xs text-ink-400">
                 <Spinner size={16} /> {t('loading')}
               </div>
+            ) : weekUnread ? (
+              <PartialNote text={tWeek('error')} onRetry={() => setWeekAttempt((n) => n + 1)} />
             ) : !workouts || workouts.length === 0 ? (
               <p className="px-4 py-5 text-center text-xs text-ink-400">{t('noPlannedWorkouts')}</p>
             ) : (
@@ -411,6 +422,7 @@ export function MemberSheet({
                 sublabel={tm('removeHint')}
                 sublabelClamp
                 danger
+                meta={removeFailed ? <SaveFailed text={removeFailed} /> : undefined}
                 onClick={removing ? undefined : () => setConfirmRemove(true)}
               />
             </InsetSection>

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 let denied: Response | null = null;
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => denied }));
+// The route asks who the caller is (ROLE-AUDIT S9: recipients for admins only); an admin here.
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  requireStaff: async () => denied,
+  requireStaffCaller: async () => ({ denied, caller: { role: 'admin', isSuperUser: false } }),
+}));
 vi.mock('@/lib/email', () => ({ diagnoseEmail: () => ({ configured: true, note: 'synthetic' }) }));
 
 let logResult: { data: unknown; error: unknown } = { data: [], error: null };

@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
     }
 
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const weekStart = reportPlanWeek(override);
     const data = visible === null
       ? await buildWeeklyReport(weekStart)

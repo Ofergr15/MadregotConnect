@@ -18,6 +18,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
+  // An admin viewing the app as somebody: no link is signed in their name.
+  if (auth.user.viewingAsBy) return authError({ status: 403, error: 'view_as_read_only' });
   const clientId = process.env.STRAVA_CLIENT_ID;
   if (!clientId) return NextResponse.json({ error: 'Strava not configured' }, { status: 500 });
   const athleteId = auth.user.athleteId;
@@ -36,7 +38,10 @@ export async function GET(request: Request) {
     state,
   });
   return NextResponse.json({
-    authUrl: `https://www.strava.com/oauth/mobile/authorize?${p.toString()}`,
+    // n3 (22.12): the web authorize page, not /oauth/mobile/authorize. The mobile one hands off to the Strava app when
+    // it is installed, and the Strava app then opens this callback in Safari: the app's sheet never finished and the
+    // member was left in the browser (Patrick, 46.3). The sign-in route (/api/strava) already uses the web page.
+    authUrl: `https://www.strava.com/oauth/authorize?${p.toString()}`,
     callbackScheme: NATIVE_SCHEME,
   });
 }

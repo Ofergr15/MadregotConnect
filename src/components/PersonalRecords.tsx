@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, Zap } from 'lucide-react';
 import { formatTime } from '@/lib/academy/benchmark';
 import { useApi } from '@/lib/api';
+import { PR_DIST_KEYS } from '@/components/profile/pr-format';
 
 interface DistanceBest {
   key: string;
@@ -72,6 +73,9 @@ function RecordRow({ activityId, children }: { activityId?: string | null; child
 
 export function PersonalRecords({ athleteId }: { athleteId: string }) {
   const t = useTranslations('personalRecords');
+  const tp = useTranslations('profile');
+  // The API's `label` is a fixed English name; the copy comes from messages by bucket key.
+  const distance = (b: DistanceBest) => (PR_DIST_KEYS[b.key] ? tp(PR_DIST_KEYS[b.key]) : b.label);
   const locale = useLocale();
   const { data } = useApi<PrData>(
     athleteId ? `/api/athletes/prs?athleteId=${encodeURIComponent(athleteId)}` : null,
@@ -140,10 +144,10 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
           return (
           <RecordRow key={b.key} activityId={b.activityId}>
             <span className="shrink-0 w-11 text-center text-2xs font-black uppercase tracking-wide text-brand-600 bg-brand-600/20 rounded-lg py-2">
-              {b.key === 'hm' ? 'HM' : b.key === 'fm' ? 'FM' : b.label}
+              {b.key === 'hm' ? t('badgeHalf') : b.key === 'fm' ? t('badgeMarathon') : distance(b)}
             </span>
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-ink-700">{b.label}</div>
+              <div className="text-sm font-semibold text-ink-700">{distance(b)}</div>
               {b.date && (
                 <div className="text-xs text-ink-400 truncate" dir="auto">
                   {fmtDate(b.date)}{b.activityName ? ` · ${b.activityName}` : ''}
@@ -161,7 +165,7 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
         {longest && (
           <RecordRow activityId={longest.activityId}>
             <span className="shrink-0 w-11 text-center text-2xs font-black uppercase tracking-wide text-accent-900 bg-accent-600/20 rounded-lg py-2">
-              MAX
+              {t('badgeLongest')}
             </span>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold text-ink-700">{t('longestRun')}</div>

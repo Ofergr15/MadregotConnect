@@ -9,7 +9,9 @@ import {
 } from '@/lib/push';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { onlyApprovers } from '@/lib/notifications/approvers';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { pushNeutralTextOn } from '@/lib/notifications/neutral-push';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
 
@@ -68,24 +70,26 @@ type PushCopy = { title: string; body: string };
  * than throwing, because every caller is a side-effect on somebody else's
  * successful request.
  */
-export async function staffRecipientIds(): Promise<string[]> {
+export async function staffRecipientIds(onFailedRead?: () => void): Promise<string[]> {
   const dedupe = (rows: unknown) => [...new Set(((rows || []) as Array<{ id: string }>).map((r) => r.id))];
   try {
     const supabase = createServerClient();
     const admins = await supabase.from('athletes').select('id').eq('role', 'admin');
-    if (!admins.error) {
+    if (admins.error) onFailedRead?.();
+    else {
       const ids = dedupe(admins.data);
       if (ids.length > 0) {
         // …and the owner's own account (Ofer, 2026-10-20: "both"), once.
         const owner = await supabase.from('athletes').select('id').eq('email', SUPER_USER_EMAIL);
+        if (owner.error) onFailedRead?.();
         return dedupe([...(admins.data || []), ...(owner.error ? [] : owner.data || [])]);
       }
     }
     // No admin row (or no readable `role`): fall back rather than notify nobody.
     const supers = await supabase.from('athletes').select('id').eq('is_super_user', true);
-    if (supers.error) return [];
+    if (supers.error) { onFailedRead?.(); return []; }
     return dedupe(supers.data);
-  } catch (err) { noteSwallowed('notifications.staff', err); /* best-effort */ }
+  } catch (err) { onFailedRead?.(); noteSwallowed('notifications.staff', err); /* best-effort */ }
   return [];
 }
 
@@ -118,7 +122,11 @@ export async function notifyStaff(opts: {
   category: NotificationCategory;
   /** Who caused this, when it was a person. Null for a cron/system alert. */
   actorAthleteId?: string | null;
+  /** Do not write the actor on the inbox rows, whose picture they would show. A test account's action is still kept from the others. */
+  hideActor?: boolean;
   copy: (locale: NotificationLocale) => PushCopy;
+  /** What the phone shows instead of `copy` while push_neutral_text is on; the inbox rows keep `copy` (neutral-push.ts). */
+  pushCopy?: (locale: NotificationLocale) => PushCopy;
   /**
    * Override the push icon — used to show the photo of the athlete the alert is
    * about ("who is this about" at a glance on the lock screen). Push only; the
@@ -137,27 +145,45 @@ export async function notifyStaff(opts: {
    * ever lives in `extra_roles` (migration 127), and routing matches `role`.
    */
   extraRecipientIds?: string[];
+  /** Only the recipients who can approve a join request, when there is one (lib/notifications/approvers). */
+  approversOnly?: boolean;
+  /** Who of everybody above may hear THIS alert (a pain report is not for all staff). Only ever takes people off. */
+  narrow?: (ids: string[]) => Promise<string[]>;
   /**
    * d0112 (lib/notifications/send.ts): what this alert is about. When set, a recipient who already has a row
    * for (kind, objectId) inside the window is skipped, and the new rows carry the key (migration 400).
    */
   objectId?: string | null;
   dedupWindowMs?: number;
+  /** Inside a recipient's quiet hours: held to their end instead of dropped. The runner the alert is about (lib/push.ts). */
+  holdOverQuiet?: string;
+  /** Told whose devices could not be read, so no phone of theirs was tried. Their inbox row is written all the same. */
+  onDevicesNotRead?: (ids: string[]) => void;
+  /** Called right before the first device is sent to. */
+  onStart?: () => void;
   /** Injected clock for the dedup window (tests). */
   now?: number;
-}): Promise<{ recipients: number; sent: number; deduped?: number }> {
+}): Promise<{ recipients: number; sent: number; deduped?: number; /** Somebody may not have heard. */ failed?: true }> {
+  let unsure = false;
+  const onFailedRead = () => { unsure = true; };
+  const failed = () => (unsure ? { failed: true as const } : {});
   try {
     // `null` = this kind isn't in the routing table (migration not applied, or
     // unreadable) → the hardcoded list. `[]` = routed to nobody on purpose, which
     // is a choice the screen allows and this must honour rather than "helpfully"
     // falling back to the admins.
-    const routed = await recipientsForKind(opts.kind);
-    let recipients = [...new Set([...(routed ?? (await staffRecipientIds())), ...(opts.extraRecipientIds ?? [])])];
+    const routed = await recipientsForKind(opts.kind, undefined, onFailedRead);
+    let recipients = [...new Set([...(routed ?? (await staffRecipientIds(onFailedRead))), ...(opts.extraRecipientIds ?? [])])];
+    if (opts.approversOnly) recipients = await onlyApprovers(createServerClient(), recipients);
     // A QA test account's action alerts nobody but (if it is staff-routed) itself.
     if (opts.actorAthleteId && (await isTestAccount(createServerClient(), opts.actorAthleteId))) {
       recipients = recipients.filter((id) => id === opts.actorAthleteId);
     }
-    if (recipients.length === 0) return { recipients: 0, sent: 0 };
+    if (opts.narrow && recipients.length) {
+      const kept = new Set(await opts.narrow(recipients));
+      recipients = recipients.filter((id) => kept.has(id));
+    }
+    if (recipients.length === 0) return { recipients: 0, sent: 0, ...failed() };
 
     // No double push for a keyed alert (lib/notifications/dedup.ts). Unkeyed alerts — every existing
     // caller — skip this block entirely.
@@ -169,36 +195,42 @@ export async function notifyStaff(opts: {
       const kept = recipients.filter((id) => !sent.has(keyFor(id) ?? ''));
       deduped = recipients.length - kept.length;
       recipients = kept;
-      if (recipients.length === 0) return { recipients: 0, sent: 0, deduped };
+      if (recipients.length === 0) return { recipients: 0, sent: 0, deduped, ...failed() };
     }
 
-    const subs = await subscriptionsForAthletes(recipients);
+    let unread = false;
+    const subs = await (opts.onDevicesNotRead
+      ? subscriptionsForAthletes(recipients, { onFailedRead: () => { unread = true; } }) : subscriptionsForAthletes(recipients));
+    if (unread) opts.onDevicesNotRead?.(recipients.filter((id) => !subs.some((s) => s.athlete_id === id)));
     let byAthlete: Record<string, number> = {};
     let sent = 0;
     if (subs.length > 0) {
       // `category` is what lets a coach turn this channel down in Settings —
       // filterByCategory in push.ts drops anyone who has.
+      const shown = opts.pushCopy && await pushNeutralTextOn() ? opts.pushCopy : opts.copy;
       const result = await sendPushLocalized(subs, (locale) => ({
-        ...opts.copy(locale),
+        ...shown(locale),
         url: opts.url,
         tag: opts.tag,
         category: opts.category,
         kind: opts.kind,
         ...(opts.icon ? { icon: opts.icon } : {}),
-      }));
+        ...(opts.holdOverQuiet ? { holdOverQuiet: opts.holdOverQuiet } : {}),
+      }), ...(opts.onStart ? [opts.onStart] as const : [] as const));
       sent = result.sent;
       byAthlete = result.byAthlete;
     }
 
+    let stored: boolean | void = true;
     if (!opts.pushOnly) {
       // A staff member with no subscription still gets an inbox row, so the
       // language is resolved from the recipient ids rather than from `subs`.
       const rowLocales = await localesForAthletes(recipients);
-      await persistNotifications(
+      stored = await persistNotifications(
         recipients.map((athleteId) => ({
           athleteId,
           kind: opts.kind,
-          actorAthleteId: opts.actorAthleteId ?? null,
+          actorAthleteId: opts.hideActor ? null : opts.actorAthleteId ?? null,
           ...opts.copy(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
           url: opts.url,
           objectId: opts.objectId ?? null,
@@ -209,9 +241,11 @@ export async function notifyStaff(opts: {
         { staffAlert: true },
       );
     }
-    return { recipients: recipients.length, sent, ...(opts.objectId ? { deduped } : {}) };
+    // No inbox row, and no phone of theirs took the push: that person knows nothing.
+    if (stored === false && recipients.some((id) => !byAthlete[id])) unsure = true;
+    return { recipients: recipients.length, sent, ...(opts.objectId ? { deduped } : {}), ...failed() };
   } catch {
-    return { recipients: 0, sent: 0 }; // best-effort
+    return { recipients: 0, sent: 0, failed: true }; // best-effort
   }
 }
 

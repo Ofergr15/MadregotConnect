@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireApprover } from '@/lib/auth/require-approver';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { errorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,10 @@ const DEFAULT = { teamDays: [2, 5], dayBefore: { enabled: true, hour: 8 }, eveni
 // separate components (the dashboard itself, AttendanceConfirmCard, the control
 // room, ProfileOverview) — measured at a flat ~310 ms per call, all of it
 // Supabase round trip. Cleared by this file's own PUT, which is the only writer,
-// so the admin editing the reminder times sees their change immediately.
+// so the admin editing the reminder times sees their change immediately, on that instance.
+// Another instance may hold the old answer for the rest of the 30 s, and an editor opened on it
+// saves the old times back. So whoever may save (canApprove, the PUT's own gate) is always
+// answered from the database; everybody else shares the memo.
 // Module-private rather than an exported helper: Next rejects exports from a
 // route file that aren't methods or known config fields.
 const MEMO_TTL_MS = 30_000;
@@ -31,10 +34,10 @@ let memo: { config: typeof DEFAULT; expires: number } | null = null;
 // editor too). Checked before the memo and outside the try, so neither a warm memo nor the
 // catch's 503 answers an anonymous caller.
 export async function GET(request: Request) {
-  const denied = await requireMember(request);
+  const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   try {
-    if (memo && memo.expires > Date.now()) {
+    if (!caller.canApprove && memo && memo.expires > Date.now()) {
       return NextResponse.json({ config: memo.config });
     }
 

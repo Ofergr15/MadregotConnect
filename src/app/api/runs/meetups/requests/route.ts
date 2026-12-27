@@ -3,8 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { notifyAthlete } from '@/lib/push';
 import { meetupJoinedCopy, meetupAcceptedCopy, meetupRequestCopy, meetupPromotedCopy } from '@/lib/notifications/copy';
-import { israelToday } from '@/lib/utils';
-import { isUpcomingMeetup } from '@/lib/runs/meetups';
+import { israelNow, israelToday } from '@/lib/utils';
+import { isJoinableMeetup, isUpcomingMeetup } from '@/lib/runs/meetups';
 import { rosterFull, factsFor, visibleTo, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
 import { decideJoin, nextFromWaitlist, parseVisibility } from '@/lib/runs/together';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
@@ -24,6 +24,8 @@ export const dynamic = 'force-dynamic';
 
 const MEETUP_URL = '/dashboard/run-together';
 type Db = ReturnType<typeof createServerClient>;
+
+const joinable = (m: MeetupRow) => isJoinableMeetup({ date: m.date, startTime: m.start_time, status: m.status }, { today: israelToday(), ...israelNow() });
 
 async function loadRun(db: Db, meetupId: string) {
   const [{ data: meetup }, { data: reqs }, inv] = await Promise.all([
@@ -66,7 +68,8 @@ export async function POST(request: Request) {
     const ros = await rosterFull(db);
     const f = factsFor(meetup, reqs, invites, me);
     if (!visibleTo(meetup, f, { id: me, groupId: ros.groupOf.get(me) ?? null }, ros.groupOf.get(meetup.host_athlete_id))) return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
-    if (!isUpcomingMeetup({ date: meetup.date, status: meetup.status }, israelToday())) {
+    // Already accepted and asking again (a resend after a lost answer) is not joining late: answered below.
+    if (!joinable(meetup) && !(f.myStatus === 'accepted' && isUpcomingMeetup({ date: meetup.date, status: meetup.status }, israelToday()))) {
       return NextResponse.json({ error: 'This run is no longer open' }, { status: 409 });
     }
     if (meetup.host_athlete_id === me) return NextResponse.json({ error: 'You are the host' }, { status: 400 });
@@ -127,7 +130,8 @@ export async function DELETE(request: Request) {
     if (error) throw error;
 
     const { meetup, reqs } = await loadRun(db, meetupId);
-    if (meetup && meetup.status === 'open' && meetup.date >= israelToday()) {
+    // Nobody is moved up into a run that has already gone.
+    if (meetup && meetup.status === 'open' && joinable(meetup)) {
       const next = nextFromWaitlist(reqs.map((r) => ({ athleteId: r.athlete_id, status: r.status, createdAt: r.created_at || '' })), meetup.capacity ?? null);
       if (next) {
         const { data: moved } = await db.from('run_meetup_requests').update({ status: 'accepted' })

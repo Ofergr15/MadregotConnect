@@ -13,6 +13,8 @@ type Row = Record<string, unknown>;
 let libraryRows: Row[] = [];
 let libraryError: unknown = null;
 let flagOn = true;
+/** People the switch is on for one by one. */
+let people: string[] = [];
 const upserts: Array<{ rows: Row[]; opts: unknown }> = [];
 
 function builder(table: string) {
@@ -48,12 +50,17 @@ const fakeDb = { from: (t: string) => builder(t) };
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb }));
 vi.mock('@/lib/features/server', () => ({
   readEnablementRows: async () => ({
-    rows: flagOn ? [{ feature: 'workout_library', scope_type: 'club', scope_id: '*', enabled: true }] : [],
+    rows: [
+      ...(flagOn ? [{ feature: 'workout_library', scope_type: 'club', scope_id: '*', enabled: true }] : []),
+      ...people.map((id) => ({ feature: 'workout_library', scope_type: 'athlete', scope_id: id, enabled: true })),
+    ],
     failed: false,
   }),
+  athleteFacts: async (id: string) => ({ id, groupId: null, role: 'coach', isAcademy: false }),
 }));
 let denied: Response | null = null;
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => denied }));
+let callerId: string | null = 'staff-1';
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied, caller: { athleteId: callerId } }) }));
 
 const lib = await import('@/lib/workouts/library');
 const { GET } = await import('@/app/api/workouts/library/route');
@@ -87,6 +94,8 @@ beforeEach(() => {
   libraryRows = [];
   libraryError = null;
   flagOn = true;
+  people = [];
+  callerId = 'staff-1';
   denied = null;
   upserts.length = 0;
 });
@@ -125,7 +134,7 @@ describe('libraryRowsFromPlan', () => {
 
 describe('saveWorkoutsToLibrary', () => {
   it('flag on: upserts on the fingerprint', async () => {
-    await lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] } });
+    await lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] }, by: 'staff-1', personal: false });
     expect(upserts).toHaveLength(1);
     expect(upserts[0].opts).toEqual({ onConflict: 'fingerprint' });
     expect(upserts[0].rows[0]).toMatchObject({ source_plan_id: 'p1', workout_type: 'intervals' });
@@ -133,16 +142,16 @@ describe('saveWorkoutsToLibrary', () => {
 
   it('flag off: writes nothing', async () => {
     flagOn = false;
-    await lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] } });
+    await lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] }, by: 'staff-1', personal: false });
     expect(upserts).toHaveLength(0);
   });
 
   it('before migration 406, or on any error: silent, never throws', async () => {
     libraryError = { code: 'PGRST205', message: "Could not find the table 'public.workout_library'" };
-    await expect(lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] } })).resolves.toBeUndefined();
+    await expect(lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] }, by: 'staff-1', personal: false })).resolves.toBeUndefined();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     libraryError = { code: '57014', message: 'timeout' };
-    await expect(lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] } })).resolves.toBeUndefined();
+    await expect(lib.saveWorkoutsToLibrary(fakeDb as never, { planId: 'p1', parsed: { workouts: [intervals] }, by: 'staff-1', personal: false })).resolves.toBeUndefined();
     warn.mockRestore();
   });
 });
@@ -163,6 +172,22 @@ describe('GET /api/workouts/library', () => {
     const { status, text } = await get();
     expect(status).toBe(404);
     expect(JSON.parse(text)).toEqual({ error: 'Not found', code: 'not_found' });
+  });
+
+  it('on for the caller only: opens for them, stays closed for other staff', async () => {
+    flagOn = false;
+    people = ['staff-1'];
+    expect((await get()).status).toBe(200);
+    callerId = 'staff-2';
+    expect((await get()).status).toBe(404);
+    callerId = null; // a login with no athlete behind it
+    expect((await get()).status).toBe(404);
+  });
+
+  it('the switch alone opens nothing: not staff with it on is refused', async () => {
+    people = ['staff-1'];
+    denied = new Response('{}', { status: 403 });
+    expect((await get()).status).toBe(403);
   });
 
   it('filters by type, distance and pack', async () => {

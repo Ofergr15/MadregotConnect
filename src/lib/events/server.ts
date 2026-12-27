@@ -38,15 +38,36 @@ export async function loadBlocks(supabase: Db, eventId: string): Promise<EventBl
   return (data ?? []) as EventBlock[];
 }
 
-/** Replace the whole block list (delete + insert; blocks have no inbound references). */
+/**
+ * Replace the whole block list (blocks have no inbound references). The new ones are written first and the old ones go
+ * after, by id: a write that fails leaves the page as it was, never empty. The old ones could not be taken off: the new
+ * ones are taken back, so the page is not there twice, but only when the old ones are seen to be there still.
+ */
 export async function replaceBlocks(supabase: Db, eventId: string, blocks: EventBlock[]): Promise<void> {
-  const del = await supabase.from('event_blocks').delete().eq('event_id', eventId);
-  if (del.error) throw del.error;
-  if (blocks.length === 0) return;
-  const ins = await supabase.from('event_blocks').insert(
-    blocks.map((b, i) => ({ event_id: eventId, kind: b.kind, position: i, enabled: b.enabled, config: b.config })),
-  );
-  if (ins.error) throw ins.error;
+  const before = await supabase.from('event_blocks').select('id').eq('event_id', eventId);
+  if (before.error) throw before.error;
+  const ids = (rows: unknown) => ((rows ?? []) as Array<{ id: string }>).map((r) => r.id);
+  const old = ids(before.data);
+  let written: string[] = [];
+  if (blocks.length) {
+    const ins = await supabase.from('event_blocks').insert(
+      blocks.map((b, i) => ({ event_id: eventId, kind: b.kind, position: i, enabled: b.enabled, config: b.config })),
+    ).select('id');
+    if (ins.error) throw ins.error;
+    written = ids(ins.data);
+  }
+  if (!old.length) return;
+  const del = await supabase.from('event_blocks').delete().in('id', old);
+  if (!del.error) return;
+  // An answer that was lost: they may be gone all the same. Not known = both stay, twice is better than empty.
+  const left = await supabase.from('event_blocks').select('id').in('id', old);
+  if (!left.error && !left.data?.length) return;
+  if (written.length && !left.error && left.data.length === old.length) {
+    const back = await supabase.from('event_blocks').delete().in('id', written);
+    // The next save takes off whatever is there.
+    if (back.error) console.error(`[events] the blocks of ${eventId} are there twice`, back.error);
+  }
+  throw del.error;
 }
 
 /**

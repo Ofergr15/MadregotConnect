@@ -49,8 +49,11 @@ Roi 12.12 (T120, PR #527). Server: `src/app/api/academy/threads/unhandled/route.
 
 - Rows are longest-waiting first. `waitingHours` is whole hours.
 - `reminderHours` is the staff-set threshold (see **Settings** below; 12 when never set).
-- `reminderDue: true` = waited ≥ `reminderHours`; the trainee's pack leader has been (or is
-  about to be) nudged by the cron — show a small "נשלחה תזכורת למוביל" marker.
+- `reminderDue: true` = waited ≥ `reminderHours`: the evening reminder may go out. It does not say who was told, so show no
+  "נשלחה תזכורת" marker by it. The trainee's coaches are first; a day later (≥ `reminderHours` + 24, on a later evening) the
+  leaders of their pack; with no coach the leaders are first. Never a manager.
+- `mayClose: true` (key present only then) = a question can be closed without an answer, see **Close** below. No key = show
+  no such button.
 - `degraded: true` (key present only then) = the chat service could not be read; `rows` is
   empty and must NOT be shown as "הכול טופל".
 
@@ -73,19 +76,44 @@ Roi 12.12 (T120, PR #527). Server: `src/app/api/academy/threads/unhandled/route.
 | 404 | `not_found` | flag off |
 | 500 | `internal` | anything else |
 
+## Close — a question that needs no answer (row 99)
+
+`POST /api/academy/threads/unhandled/close`. Server: `src/app/api/academy/threads/unhandled/close/route.ts`.
+
+**מה המשתמש רואה:** ליד שאלה ב"לא טופל" אפשר לבחור "סגירה בלי תשובה". השאלה יורדת מהרשימה, והמתאמן לא מקבל על זה הודעה.
+
+- **Flag:** `ask_coach_close` (club scope, default **off**), and `ask_coach_unhandled`. One of them off → `404 { code: "not_found" }`.
+- **Who:** whoever sees the row in the list: the academy manager, or one of the trainee's own coaches.
+- **Body:** `{ "athleteId": "…", "askedAt": "…" }`, both as the row carries them.
+- **200:** `{ "closed": true, "athleteId": "…", "askedAt": "…" }`. The same call again answers the same.
+- **What it does:** that question leaves the list for all staff, the evening reminder about it stops, and the pack leader's
+  "waits for the coach" mark goes. Nothing is sent and the conversation does not change. The trainee's next message is a new
+  question and is in the list again. The academy inbox still ranks the conversation by who wrote last, as before.
+- **Stored:** `app_settings` key `askclosed:<trainee>` = the question's time (no migration). It goes when the person is deleted.
+
+| status | `code` | when |
+|---|---|---|
+| 400 | `bad_request` | no `athleteId`, or `askedAt` is not a time |
+| 403 | `staff_required` / `not_your_trainee` / `view_as` | not staff / another coach's trainee / while viewing as someone else |
+| 404 | `not_found` | a flag is off |
+| 409 | `newer_question` | the trainee wrote again: read the list again, that message was not seen yet |
+| 409 | `not_waiting` | it was answered meanwhile: read the list again |
+| 503 | `unavailable` | the conversations, or whether closing is open, could not be read; nothing was changed |
+
 ## Settings — reminder hours (G8)
 
 `GET /api/academy/threads/unhandled/settings` and `PUT /api/academy/threads/unhandled/settings`.
 Server: `src/app/api/academy/threads/unhandled/settings/route.ts`.
 
-**מה המשתמש רואה:** בהגדרות "לא טופל" אפשר לקבוע אחרי כמה שעות בלי תשובה תישלח תזכורת למוביל הדבוקה (ברירת מחדל 12).
+**מה המשתמש רואה:** בהגדרות "לא טופל" אפשר לקבוע אחרי כמה שעות בלי תשובה תישלח תזכורת למאמן (ברירת מחדל 12). אם אין תשובה גם יום אחר כך, מוביל הדבוקה מקבל תזכורת.
 
 - **Flag:** `ask_coach_unhandled`. Off → `404 { code: "not_found" }` on both verbs.
-- **Who:** staff only (`requireStaffCaller`), both verbs. PUT is refused while viewing-as
-  (`403 { code: "view_as" }`).
+- **Who:** GET is staff (`requireStaffCaller`). PUT is the academy manager, an admin or the super
+  user only (`requireAcademyManager`, role sweep M7; iOS shows the editor to managers only), else
+  `403`. PUT is refused while viewing-as (`403 { code: "view_as" }`).
 - **Stored:** one club-wide value, `app_settings` key `ask_coach_unhandled_hours` (no migration).
 - **Read by:** the cron reminder (`runAskCoachLeaderReminders`) and `GET /api/academy/threads/unhandled`
-  (`reminderHours`, `reminderDue`). Missing / unreadable / bad value → 12.
+  (`reminderHours`, `reminderDue`). Missing / unreadable / bad value → 12; while it is unreadable the cron reminds nobody.
 - Changing the hours never re-sends: the reminder is still once per question.
 
 ### GET → 200 (and PUT → 200, same shape)
@@ -111,6 +139,7 @@ A JSON integer 1–168. A string (`"24"`), a fraction, `null` or out of range �
 |---|---|---|
 | 401 | — | no / bad session |
 | 403 | `staff_required` | not staff |
+| 403 | (no code) | PUT by staff that is not the academy manager / admin |
 | 403 | `view_as` | PUT while viewing as someone else |
 | 400 | `bad_request` | PUT with a bad `reminderHours` |
 | 404 | `not_found` | flag off |

@@ -1,3 +1,5 @@
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
+import { isRunType } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
@@ -40,7 +42,6 @@ export const revalidate = 60;
 // Qualifying "run" activity types for the streak metric — matches
 // /api/athletes/summary's weekStreak so the leaderboard and the personal
 // momentum card never disagree about what counts as a run.
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run'];
 
 interface LeaderboardEntry {
   id: string;
@@ -141,7 +142,7 @@ async function computeLeaderboard() {
     ),
     supabase
       .from('event_registrations')
-      .select('athlete_id')
+      .select('athlete_id, event_id')
       .in('athlete_id', athleteIds)
       .neq('status', 'cancelled'),
   ]);
@@ -150,7 +151,10 @@ async function computeLeaderboard() {
   // event_registrations (migration 055) may not be applied yet — event
   // participation just degrades to 0 for everyone rather than failing the
   // whole leaderboard.
-  const eventRegs = eventRegRes.error ? [] : (eventRegRes.data || []);
+  const allRegs = (eventRegRes.error ? [] : (eventRegRes.data || [])) as Array<{ athlete_id: string; event_id: string }>;
+  // An event that was cancelled is nobody's participation.
+  const off = allRegs.length ? await cancelledForShow(() => cancelledEvents(supabase as never)) : new Map();
+  const eventRegs = allRegs.filter((r) => !off.has(r.event_id));
 
   const athleteStats = new Map<string, { distance: number; runs: number; duration: number }>();
   for (const act of (weeklyRes.data || [])) {
@@ -162,16 +166,16 @@ async function computeLeaderboard() {
   }
 
   const eventCountByAthlete = new Map<string, number>();
-  for (const reg of eventRegs as Array<{ athlete_id: string }>) {
+  for (const reg of eventRegs) {
     eventCountByAthlete.set(reg.athlete_id, (eventCountByAthlete.get(reg.athlete_id) || 0) + 1);
   }
 
-  // Bucket each athlete's qualifying runs (RUN_TYPES, distance>0) by
+  // Bucket each athlete's qualifying runs (isRunType, distance>0) by
   // activity-week, mirroring /api/athletes/summary's byWeek map — then hand
   // each athlete's set of week-keys to the shared computeWeekStreak helper.
   const weeksByAthlete = new Map<string, Set<string>>();
   for (const act of history) {
-    if (!((act.distance ?? 0) > 0) || (act.activity_type && !RUN_TYPES.includes(act.activity_type))) continue;
+    if (!((act.distance ?? 0) > 0) || !isRunType(act.activity_type)) continue;
     const weeks = weeksByAthlete.get(act.athlete_id) || new Set<string>();
     weeks.add(activityWeekStart(act.start_time));
     weeksByAthlete.set(act.athlete_id, weeks);

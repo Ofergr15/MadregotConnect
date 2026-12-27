@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const today = israelToday();
-    const [{ rows, tests, stored, pending }, raceDate, feeds] = await Promise.all([
+    const [{ rows, tests, stored, pending, testsUnread }, raceDate, feeds] = await Promise.all([
       athleteLoads(supabase, athleteId, { since: shiftDate(today, -BACKFILL_DAYS), write: !caller.viewingAsBy, today }),
       // Every range: screen 7 offers "עד המרוץ" only when there is a race.
       loadRaceDate(supabase, athleteId),
@@ -50,15 +50,23 @@ export async function GET(request: Request) {
     // Every shown week's plan, and the 4 before: this week's dashed bar, and "שבוע קל" only
     // for a week the coach planned easy.
     const T = thresholdOn(today, tests)?.thresholdSec ?? null;
+    let planUnread = false;
     const [planned, testState] = await Promise.all([
-      plannedLoads(supabase, athleteId, plannedWeeksFor(today), T),
+      plannedLoads(supabase, athleteId, plannedWeeksFor(today), T, () => { planUnread = true; }),
       // Only without a usable test: which "הערכה לפי דופק" line (none / pending / 2000 m).
-      T == null ? loadTestState(supabase, athleteId, today) : Promise.resolve(null),
+      T == null && !testsUnread
+        ? loadTestState(supabase, athleteId, today, { orThrow: true }).catch((err) => { console.error('load: test state not read:', err); return 'unread' as const; })
+        : Promise.resolve(null),
     ]);
 
     // A broken feed or runs still being priced withhold the numbers (pmc.ts gateStatus).
     const payload = buildLoadPayload({ rows, tests, today, range, raceDate, plannedByWeek: planned.byWeek, gate: { feed: feeds.run, pending } });
-    return NextResponse.json({ ...payload, testKind: testState?.kind ?? null, stored, pending });
+    const noTests = testsUnread || testState === 'unread';
+    return NextResponse.json({
+      ...payload, testKind: testState && testState !== 'unread' ? testState.kind : null, stored, pending,
+      ...(noTests ? { testsUnread: true as const } : {}),
+      ...(planUnread ? { planUnread: true as const } : {}),
+    });
   } catch (error: unknown) {
     console.error('Academy load error:', error);
     return NextResponse.json({ error: 'Failed to load the training load' }, { status: 500 });

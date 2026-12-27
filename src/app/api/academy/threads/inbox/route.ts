@@ -11,6 +11,9 @@ import {
 } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { readersShownTo } from '@/lib/chat-receipts';
+import { readAtOf, rowsThatShowRead, type ThreadReads } from '@/lib/academy/thread-ticks';
+import { isRosterTrainee } from '@/lib/academy/report';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -60,7 +63,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const { data: rows, error } = await supabase
       .from('athletes')
-      .select('id, name, is_academy, academy_coach_id, avatar_url, gender')
+      .select('id, name, is_academy, approved, status, academy_coach_id, avatar_url, gender')
       .eq('coach_id', COACH_ID);
     if (error) {
       // The pairing column arrives with migration 077. Without it there is no
@@ -73,8 +76,8 @@ export async function GET(request: Request) {
     }
 
     // Every coach of a shared trainee has the thread in their inbox.
-    const academyRows = (rows || []).filter(a => a.is_academy);
-    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows);
+    const academyRows = (rows || []).filter(isRosterTrainee);
+    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows, { orThrow: true });
     const roster = academyRows.filter(a => !coachMap || coachesTrainee(coachMap, a.id, caller.athleteId));
     // The coach pairs for the rows are read now, alongside the chat service, not after it.
     const pairsRead = coachMap ? Promise.resolve(coachMap) : coachIdsByTrainee(supabase, undefined, academyRows);
@@ -93,6 +96,8 @@ export async function GET(request: Request) {
     const channelToAthlete = new Map(roster.map(a => [academyChannelId(a.id), a.id]));
     // The chat list's ✓✓: has the trainee read past the newest message.
     const seen = new Map<string, boolean>();
+    // Read by the trainee, and not only the time they were added at (lib/academy/thread-ticks.ts).
+    const didRead = new Set<string>();
 
     let streamError: string | null = null;
     try {
@@ -140,6 +145,7 @@ export async function GET(request: Request) {
           const snap = snapshotFromMessages(athleteId, base.name, ch.state.messages ?? [], unread);
           byId.set(athleteId, snap);
           const lastRead = ch.state?.read?.[athleteId]?.last_read;
+          if (ch.state && readAtOf(ch.state as unknown as ThreadReads, athleteId) !== null) didRead.add(athleteId);
           if (snap.lastAt && lastRead) seen.set(athleteId, new Date(lastRead).getTime() >= Date.parse(snap.lastAt));
         }
       }
@@ -173,14 +179,18 @@ export async function GET(request: Request) {
       viewerGender = (me as { gender?: string | null } | null)?.gender ?? null;
     }
     const inbox = buildInbox([...byId.values()]);
+    const isMine = (id: string) => !!caller.athleteId && coachesOf(pairs, id).includes(caller.athleteId);
+    const showsRead = await rowsThatShowRead(supabase, caller, roster.filter(a => isMine(a.id)).map(a => ({ id: a.id, coaches: coachesOf(pairs, a.id) })));
+    // The switch is off: every row as it was, but for whoever turned read receipts off (or when that could not be read).
+    const shown = showsRead ?? await readersShownTo(supabase, caller.athleteId, [...seen].filter(([, read]) => read).map(([id]) => id));
     return NextResponse.json({
       ...inbox,
       rows: inbox.rows.map(r => ({
         ...r,
         coachNames: coachesOf(pairs, r.athleteId).map(id => nameOf.get(id) || '').filter(Boolean),
         // The chat list (lib/academy/chat-list.ts): "שלי", ✓✓, the photo.
-        mine: !!caller.athleteId && coachesOf(pairs, r.athleteId).includes(caller.athleteId),
-        seenByTrainee: seen.get(r.athleteId) ?? false,
+        mine: isMine(r.athleteId),
+        seenByTrainee: (seen.get(r.athleteId) ?? false) && shown.has(r.athleteId) && (!showsRead || didRead.has(r.athleteId)),
         avatarUrl: avatarOf.get(r.athleteId) ?? null,
       })),
       viewerId: caller.athleteId,

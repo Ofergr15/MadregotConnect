@@ -30,6 +30,9 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useTranslations } from 'next-intl';
+import { mailNotSentKey, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
+import { approveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Sheet, ConfirmSheet, SegmentedControl, EmptyState, LoadingBlock, BackNav } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -141,15 +144,17 @@ function StateChip({ tone, icon: Icon, label }: {
  * approval felt, and while the club is open there is nothing to release and
  * saying "removed from the block" would be a lie.
  */
-function ApprovalOutcome({ outcome, t }: { outcome?: 'released' | 'approved'; t: TFunc }) {
-  if (!outcome) return null;
+function ApprovalOutcome({ outcome, mailFailed, t }: { outcome?: 'released' | 'approved'; mailFailed?: MailNotSentKey | null; t: TFunc }) {
+  const tq = useTranslations('entryQueue');
+  if (!outcome && !mailFailed) return null;
+  const released = mailFailed ? mailFailed === 'resultReleasedMailFailed' : outcome === 'released';
   return (
     <p className={cn(
       'mt-2 text-xs font-semibold flex items-center gap-1.5',
-      outcome === 'released' ? 'text-accent-900' : 'text-ink-400',
+      released ? 'text-accent-900' : 'text-ink-400',
     )}>
-      {outcome === 'released' ? <Unlock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-      {outcome === 'released' ? t('approvedAndReleased') : t('approvedClubOpen')}
+      {released ? <Unlock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+      {mailFailed ? tq(mailFailed) : released ? t('approvedAndReleased') : t('approvedClubOpen')}
     </p>
   );
 }
@@ -438,6 +443,8 @@ const settingsTabs: SettingsTab[] = [
 export default function SettingsPage() {
   const t = useTranslations('settings');
   const tNav = useTranslations('nav');
+  const tFailed = useTranslations('manageMembersSheets');
+  const tPeople = useTranslations('accessPeople');
   const tc = useTranslations('common');
 
   // null = the Settings landing (iOS-style list); a value = a detail screen
@@ -483,7 +490,7 @@ export default function SettingsPage() {
   const [canGrantAdminHere, setCanGrantAdminHere] = useState(false);
   const [updatingUsers, setUpdatingUsers] = useState<Set<string>>(new Set());
   const [savedUsers, setSavedUsers] = useState<Set<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<React.ReactNode>(null);
   const [pendingChange, setPendingChange] = useState<{ user: User; newRole: Role } | null>(null);
   const { ask: askCore, sheet: coreSheet } = useCoreConfirm();
   const [pendingDelete, setPendingDelete] = useState<User | null>(null);
@@ -529,6 +536,12 @@ export default function SettingsPage() {
    * member. An action whose effect you can't see is an action you can't trust.
    */
   const [approveOutcome, setApproveOutcome] = useState<Record<string, 'released' | 'approved'>>({});
+  // …and the words when the mail to them did not go. They stay until the next action on that person: somebody has to tell them.
+  const [approveMailFailed, setApproveMailFailed] = useState<Record<string, MailNotSentKey | null>>({});
+  const beginAction = (id: string) => {
+    setUpdatingUsers(prev => new Set(prev).add(id));
+    setApproveMailFailed(prev => ({ ...prev, [id]: null }));
+  };
 
   useEffect(() => {
     const me = localStorage.getItem('coach_email') || localStorage.getItem('athlete_email') || '';
@@ -723,7 +736,7 @@ export default function SettingsPage() {
           </button>
         )}
       </div>
-      <ApprovalOutcome outcome={approveOutcome[user.id]} t={t} />
+      <ApprovalOutcome outcome={approveOutcome[user.id]} mailFailed={approveMailFailed[user.id]} t={t} />
       </div>
     );
   };
@@ -784,7 +797,7 @@ export default function SettingsPage() {
       });
       // One token read for the whole batch, not one per changed row.
       const headers = await bearerHeaders();
-      await Promise.all(
+      const answers = await Promise.all(
         changed.map(p =>
           fetch('/api/admin/mobile-tab-permissions', {
             method: 'PUT',
@@ -793,6 +806,8 @@ export default function SettingsPage() {
           })
         )
       );
+      // A refusal is not saved: the changes stay marked, and another save sends them again.
+      if (answers.some(r => !r.ok)) throw new Error(tFailed('saveFailed'));
       setSavedMobilePermissions([...mobilePermissions]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save mobile permissions');
@@ -829,7 +844,7 @@ export default function SettingsPage() {
         return saved?.enabled !== p.enabled;
       });
       const headers = await bearerHeaders();
-      await Promise.all(
+      const answers = await Promise.all(
         changed.map(p =>
           fetch('/api/admin/tab-permissions', {
             method: 'PUT',
@@ -838,6 +853,7 @@ export default function SettingsPage() {
           })
         )
       );
+      if (answers.some(r => !r.ok)) throw new Error(tFailed('saveFailed'));
       setSavedPermissions([...permissions]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save permissions');
@@ -884,7 +900,7 @@ export default function SettingsPage() {
    * row is not rewritten — that is exactly the path the "שחרר" button uses.
    */
   const handleApprove = async (user: User) => {
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     try {
       // The approver is taken from the verified session server-side — sending it
       // from here would only be advisory.
@@ -895,10 +911,13 @@ export default function SettingsPage() {
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        const refused = approveRefusal(response.status, data);
+        if (refused) { setError(<ApproveRefused refusal={refused} />); return; }
         throw new Error(data.error === 'group_required' ? t('pickPackFirst') : data.error || data.message || 'Failed to approve');
       }
       const result = await response.json().catch(() => ({}));
       await fetchUsers();
+      setApproveMailFailed(prev => ({ ...prev, [user.id]: mailNotSentKey(result) }));
       setApproveOutcome(prev => ({ ...prev, [user.id]: result.released ? 'released' : 'approved' }));
       setSavedUsers(prev => new Set(prev).add(user.id));
       setTimeout(() => {
@@ -919,10 +938,13 @@ export default function SettingsPage() {
     if (!pendingDelete) return;
     const user = pendingDelete;
     setPendingDelete(null);
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     try {
       const response = await fetch(`/api/admin/users?id=${user.id}`, { method: 'DELETE', headers: await apiHeaders() });
-      if (!response.ok) throw new Error('Failed to delete');
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || 'Failed to delete');
+      }
       await fetchUsers();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete user');
@@ -945,7 +967,7 @@ export default function SettingsPage() {
    * whereas a role change can hand out or revoke staff access.
    */
   const saveUserEdit = async (user: User, run: () => Promise<Response>, fallback: string) => {
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     setSavedUsers(prev => { const s = new Set(prev); s.delete(user.id); return s; });
     try {
       const response = await run();
@@ -996,7 +1018,7 @@ export default function SettingsPage() {
     const { user, newRole } = pendingChange;
     setPendingChange(null);
 
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     setSavedUsers(prev => { const s = new Set(prev); s.delete(user.id); return s; });
 
     try {
@@ -1010,7 +1032,7 @@ export default function SettingsPage() {
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.message || data.error || 'Failed to update user role');
+        throw new Error(data.code === 'last_admin' ? tPeople('errLastAdmin') : data.message || data.error || 'Failed to update user role');
       }
 
       await fetchUsers();
@@ -1371,7 +1393,7 @@ export default function SettingsPage() {
                         {realAddress(user.email) || t('noEmailStrava')}
                       </dd>
                     </dl>
-                    <ApprovalOutcome outcome={approveOutcome[user.id]} t={t} />
+                    <ApprovalOutcome outcome={approveOutcome[user.id]} mailFailed={approveMailFailed[user.id]} t={t} />
                   </div>
                 ))}
               </div>
@@ -1629,6 +1651,7 @@ export default function SettingsPage() {
                     </button>
                     <button
                       onClick={async () => {
+                        setError(null); // once for both tables: the second must not clear the first one's refusal
                         if (hasPermissionChanges) await savePermissions();
                         if (hasMobilePermissionChanges) await saveMobilePermissions();
                       }}

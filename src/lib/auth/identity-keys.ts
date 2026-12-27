@@ -34,6 +34,14 @@ export const IDENTITY_KEYS = [
   'dashboard_synced_with_garmin',
   // The admin's "view as" recents (lib/view-as-person.ts).
   RECENT_KEY,
+  // What this person typed or picked, kept on the device without their id in the
+  // name (2026-12-19, cross-user leak): the next person on a shared phone was shown
+  // the last one's recent searches (teammates' names), their half-written bug
+  // report, a coach's unsent club update and their book favourites.
+  'search_recent', // components/search/SearchExtras.tsx
+  'madregot_review_draft', // lib/review-context.ts REVIEW_DRAFT_KEY
+  'mc:club-update-draft', // components/club-updates/UpdateComposer.tsx
+  'mc-book-favourites', // components/academy/book/BookPicker.tsx
 ] as const;
 
 /**

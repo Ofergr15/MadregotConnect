@@ -3,6 +3,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
+import { isRunType } from '@/lib/activities/sport';
 import { mapActivityDetail } from './activity-detail';
 import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
@@ -101,15 +102,11 @@ const MAX_PAGE = 50;
 /**
  * Which activity types count as a run.
  *
- * Copied from the live sync path verbatim, including the trailing
- * `includes('running')` catch-all, so history and new activity agree about what
+ * The live sync path's rule (lib/activities/sport), so history and new activity agree about what
  * a run is. A backfill that admitted a broader set would show an athlete
  * activities in their past that the same watch would not create today.
  */
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'street_running', 'indoor_running'];
-
-const isRun = (a: GarminActivity) =>
-  RUN_TYPES.includes(a.activityType) || a.activityType.includes('running');
+const isRun = (a: GarminActivity) => isRunType(a.activityType);
 
 export type HistoryBackfillOptions = {
   /** One athlete instead of every athlete with Garmin auth. */

@@ -22,6 +22,8 @@ for (const m of ['from', 'select', 'eq', 'is', 'gte', 'order', 'limit', 'maybeSi
   };
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => chain }));
+// R22: the test/youth gate is pinned in r22PhotosYouthGuard.test.ts; here every caller is a member.
+vi.mock('@/lib/athletes/test-caller-scope', () => ({ isTestCaller: async () => false }));
 
 const { GET } = await import('@/app/api/feed/session-photos/route');
 const { SESSION_PHOTOS_KIND, SESSION_PHOTOS_TOP_HOURS } = await import('@/lib/quality-session/photos');

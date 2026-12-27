@@ -1,4 +1,4 @@
-// Q-192: the PWA feed's "reconnect Garmin" banner — behind garmin_reauth_banner (default off),
+// Q-192: the PWA feed's "reconnect Garmin" banner — behind garmin_reauth_banner (default on since R22 G1),
 // shown only while /api/athletes/me says the Garmin credential needs reauth.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -26,8 +26,8 @@ const needed = { athlete: { garminReconnect: { needed: true, since: '2026-12-11T
 describe('GarminReauthBanner', () => {
   beforeEach(() => { state.data = undefined; state.on = false; state.url = null; });
 
-  it('the flag ships off', () => {
-    expect(FEATURES.garmin_reauth_banner.defaultEnabled).toBe(false);
+  it('the flag ships on (R22 G1: members were never told their Garmin stopped)', () => {
+    expect(FEATURES.garmin_reauth_banner.defaultEnabled).toBe(true);
   });
 
   it('flag off: renders nothing and makes no request', () => {
@@ -54,6 +54,14 @@ describe('GarminReauthBanner', () => {
     const e = html('en');
     expect(e).toContain('Reconnect Garmin');
     expect(e).toContain('your runs aren');
+  });
+
+  it('R22 G1: a sync that stopped without a refusal shows its own line', () => {
+    state.on = true;
+    state.data = { athlete: { garminReconnect: { needed: true, since: '2026-12-11T00:00:00Z', nextRetryAt: null, reason: 'stopped' } } };
+    expect(html('he')).toContain('הריצות מגרמין לא הגיעו כבר כמה ימים');
+    expect(html('en')).toContain('haven');
+    expect(html('en')).not.toContain('stopped accepting');
   });
 
   it('he and en carry the same keys; the Hebrew is gender-neutral', () => {

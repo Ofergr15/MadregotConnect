@@ -10,7 +10,7 @@ import { foldInbox } from '@/lib/notifications/history';
 
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-vi.mock('@/lib/youth/world', () => ({ sameWorldRecipients: async (_db: unknown, _a: string, ids: string[]) => ids }));
+vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), sameWorldRecipients: async (_db: unknown, _a: string, ids: string[]) => ids }));
 const pushed: Array<Record<string, unknown>> = [];
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (o: Record<string, unknown>) => {
@@ -47,11 +47,12 @@ const sent = () => pushed.map((p) => ({ to: p.athleteId, kind: p.kind, category:
 beforeEach(() => {
   db = createMemoryDb({
     schema: {
-      athletes: ['id', 'role', 'name', 'avatar_url', 'is_test_account'],
+      athletes: ['id', 'role', 'name', 'avatar_url', 'is_test_account', 'group_id', 'extra_roles', 'is_super_user', 'email', 'approved', 'is_youth'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
       scheduled_notifications: ['id', 'audience_type', 'audience_id', 'actor_athlete_id', 'url', 'kind'],
       feed_comments: ['id', 'feed_item_id', 'athlete_id', 'body', 'created_at', 'deleted_at'],
-      feed_items: ['id', 'author_athlete_id', 'type', 'payload', 'deleted_at', 'comment_count'],
+      // visibility: migration 047; loadFeedItemMeta reads it for the "רק אני" rule (ROLE-AUDIT S2).
+      feed_items: ['id', 'author_athlete_id', 'type', 'payload', 'deleted_at', 'comment_count', 'visibility'],
     },
   });
   db.tables.athletes = [
@@ -61,7 +62,7 @@ beforeEach(() => {
   db.tables.athlete_blocks = [];
   db.tables.scheduled_notifications = [];
   db.tables.feed_comments = [];
-  db.tables.feed_items = [{ id: ITEM, author_athlete_id: RUNNER, type: 'activity', payload: null, deleted_at: null, comment_count: 0 }];
+  db.tables.feed_items = [{ id: ITEM, author_athlete_id: RUNNER, type: 'activity', payload: null, deleted_at: null, comment_count: 0, visibility: 'club' }];
   pushed.length = 0;
   deferred.length = 0;
 });

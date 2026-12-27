@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { PartialNote } from '@/components/ui';
 import { COMPLIANCE_HEX } from '@/lib/academy/compliance';
 import { leadingDays, shiftMonth, summaryParts, type MonthBoardPayload } from '@/lib/academy/board';
 import type { BoardView } from '@/lib/academy/deep-links';
@@ -50,12 +51,12 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
   const [month, setMonth] = useState<string | null>(initialMonth ?? null);
   const q = `athleteId=${encodeURIComponent(athleteId)}`;
   const { data, error } = useApi<MonthBoardPayload>(`/api/academy/month?${q}${month ? `&month=${month}` : ''}`, { keepPreviousData: true });
-  const { data: load } = useApi<LoadPayload>(`/api/academy/load?${q}&range=6w`);
+  const { data: load, mutate: rereadLoad } = useApi<LoadPayload>(`/api/academy/load?${q}&range=6w`);
   const loadOk = load?.status.kind === 'ok' && load.weekly.length >= 2;
   // The run feed stopped (pmc.ts gateStatus): said above the km card, whose done side greys.
   const gap = load?.status.kind === 'noFeed' ? load.status : null;
   // The km card is the fallback, so its (heavier) source is read only when it is needed.
-  const { data: home } = useApi<TraineeHome>(load && !loadOk ? `/api/academy/me?${q}` : null);
+  const { data: home, mutate: rereadHome } = useApi<TraineeHome>(load && !loadOk ? `/api/academy/me?${q}` : null);
 
   if (!data) {
     return <p className="py-10 text-center text-sm text-ink-400">{error ? t('error') : '…'}</p>;
@@ -128,7 +129,12 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
       {gap && <FeedGapNotice feed={gap.feed} provider={gap.provider} days={gap.days} reconnect />}
 
       {loadOk ? (
-        <WeeklyLoadChart weekly={load!.weekly} />
+        <>
+          {load!.planUnread && <PartialNote onRetry={() => { void rereadLoad(); }} />}
+          <WeeklyLoadChart weekly={load!.weekly} />
+        </>
+      ) : home?.missing?.includes('history') ? (
+        <PartialNote onRetry={() => { void rereadHome(); }} />
       ) : home?.km && home.week && home.km.weeks.filter(w => w.km > 0).length < KM_MIN_WEEKS ? (
         // A few weeks in, a 12-week chart is one bar on an empty axis: said instead.
         <div className={cn(CARD, 'flex min-h-14 items-center gap-[11px] px-3.5')}>
@@ -150,6 +156,10 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
           muted={!!gap}
         />
       ) : null}
+
+      {data.days.every(d => !d.color) && (
+        <p className={cn(CARD, 'px-3.5 py-4 text-center text-[14px] text-ink-500')}>{t('noneThisMonth')}</p>
+      )}
 
       {s.planned > 0 && (
         <div className={cn(CARD, 'flex min-h-14 items-center gap-[11px] px-3.5')}>

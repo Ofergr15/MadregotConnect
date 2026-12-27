@@ -3,7 +3,7 @@ import {
   planDeadline, planPromise, oldestUnansweredHours, replyBroken, daysSinceContact, contactBroken,
   medianReplyHours, traineePromises, countPromises,
 } from '@/lib/academy/service-promises';
-import { checkAssignment, loadState, capacityOf, DEFAULT_CAPACITY } from '@/lib/academy/capacity';
+import { loadState, capacityOf, DEFAULT_CAPACITY } from '@/lib/academy/capacity';
 import { parseSelfReport, reportNeedsCoach } from '@/lib/academy/self-report';
 import { proposedZones, repaceOffset } from '@/lib/academy/benchmark-zones';
 import { resolveHubView, availableViews, pipeline, executionPct, roundBuckets } from '@/lib/academy/hub';
@@ -77,14 +77,6 @@ describe('capacity', () => {
     expect(loadState(7, 8)).toBe('near');
     expect(loadState(8, 8)).toBe('full');
     expect(loadState(9, 8)).toBe('over');
-  });
-  it('refuses over cap unless forced; a coach already on the trainee takes no new seat', () => {
-    const loads = { r: { active: 8, capacity: 8 }, y: { active: 6, capacity: 8 } };
-    expect(checkAssignment(['r'], [], loads)).toMatchObject({ ok: false, overCap: ['r'] });
-    expect(checkAssignment(['r'], [], loads, true).ok).toBe(true);
-    expect(checkAssignment(['r'], ['r'], loads)).toMatchObject({ ok: true, nearCap: ['r'] });
-    expect(checkAssignment(['y'], [], loads)).toMatchObject({ ok: true, nearCap: ['y'] });
-    expect(checkAssignment([], [], loads).ok).toBe(false);
   });
 });
 

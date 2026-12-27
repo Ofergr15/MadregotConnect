@@ -34,6 +34,8 @@ interface RowProps {
   iconBg?: string;      // tailwind bg for the glyph tile, e.g. 'bg-brand-600'
   avatarUrl?: string;   // a person's photo instead of an icon tile (e.g. who liked/followed/replied) — takes precedence over icon when set
   label: string;
+  /** A small word beside the label ("new"). */
+  tag?: string;
   sublabel?: string;
   /**
    * Let the sublabel wrap to two lines instead of truncating at one.
@@ -74,7 +76,7 @@ interface RowProps {
 
 // One row. If href/onClick given → navigable (chevron). If `trailing` given
 // (e.g. a toggle) → no chevron. Otherwise a static info row.
-export function InsetRow({ id, icon: Icon, iconBg = 'bg-brand-600', avatarUrl, label, sublabel, sublabelClamp, labelClamp, meta, value, valueMuted, valueSuccess, href, onClick, trailing, danger }: RowProps) {
+export function InsetRow({ id, icon: Icon, iconBg = 'bg-brand-600', avatarUrl, label, tag, sublabel, sublabelClamp, labelClamp, meta, value, valueMuted, valueSuccess, href, onClick, trailing, danger }: RowProps) {
   const press = 'active:bg-page/60';
   const interactive = !!href || !!onClick;
   const inner = (
@@ -95,7 +97,7 @@ export function InsetRow({ id, icon: Icon, iconBg = 'bg-brand-600', avatarUrl, l
           )}
           dir="auto"
         >
-          {label}
+          {label}{tag && <mark className="ms-1.5 rounded-full bg-[#EEF0FF] px-2 py-px text-[11px] font-normal text-[#1D2A99]">{tag}</mark>}
         </span>
         {sublabel && (
           <span

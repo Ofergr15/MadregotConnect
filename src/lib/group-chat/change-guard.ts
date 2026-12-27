@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
-import { mayDelete, mayEdit, type ChatActor } from './logic';
+import { mayEdit, mayModerate, type ChatActor } from './logic';
 
 /** How long the author may change their own message. WhatsApp's edit window is the model. */
 export const CHAT_CHANGE_WINDOW_MS = 15 * 60_000;
@@ -29,7 +29,8 @@ export function withinChangeWindow(createdAt: string | Date | null | undefined, 
 /**
  * Who may make this change, and under which hat:
  * - 'author' — their own message, inside the window (edit or delete);
- * - 'staff'  — delete only, any age (moderation's "delete for everyone");
+ * - 'staff'  — delete only, any age: an admin anybody's message (moderation's "delete for everyone"), any other
+ *              staff only their own;
  * - null     — refused. `late` says the only reason was the window, so the client can say so.
  */
 export function changeRight(
@@ -38,7 +39,7 @@ export function changeRight(
   const own = mayEdit(actor, authorId);
   const fresh = withinChangeWindow(createdAt, now);
   if (own && fresh) return { as: 'author', late: false };
-  if (action === 'delete' && mayDelete(actor, authorId) && (actor.isStaff || actor.isSuperUser)) return { as: 'staff', late: false };
+  if (action === 'delete' && (mayModerate(actor) || (own && actor.isStaff))) return { as: 'staff', late: false };
   return { as: null, late: own && !fresh };
 }
 

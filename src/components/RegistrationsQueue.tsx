@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Copy, DoorOpen, MessageCircle, RefreshCw, Search, Send, ShieldAlert, X } from 'lucide-react';
+import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
+import type { RejectReason } from '@/lib/signup-decisions';
 import { Card, ConfirmSheet, EmptyState, LoadingBlock, Sheet, Skeleton } from '@/components/ui';
 import EmailHealthBanner from '@/components/EmailHealthBanner';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -105,7 +107,7 @@ interface Registration {
    * seconds later. `confidence` says how much each one is worth — 'exact' (same
    * consonant skeleton), 'near' (one edit away) or 'weak' (a shared surname).
    */
-  matchCandidates: Array<{ id: string; name: string | null; confidence: 'exact' | 'near' | 'weak' }>;
+  matchCandidates: Array<{ id: string; name: string | null; confidence: 'exact' | 'near' | 'weak'; movesAll?: true }>;
 }
 
 type MatchCandidate = Registration['matchCandidates'][number];
@@ -119,7 +121,8 @@ type Translator = ReturnType<typeof useTranslations<'registrationsQueue'>>;
  * blank, NOT a finding.
  */
 function linkDescription(t: Translator, request: Registration, candidate: MatchCandidate): string {
-  const body = t('linkBody', { who: request.athleteName || t('linkUnnamed'), member: candidate.name ?? '' });
+  const base = t('linkBody', { who: request.athleteName || t('linkUnnamed'), member: candidate.name ?? '' });
+  const body = candidate.movesAll ? `${base} ${t('linkMovesAll')}` : base;
   return candidate.confidence === 'exact' ? body : `${body} ${t(`linkWarning_${candidate.confidence}`)}`;
 }
 
@@ -168,6 +171,7 @@ function errorText(t: Translator, code: string): string {
   if (code === 'group-required') return t('errorGroupRequired');
   if (code === 'group-invalid') return t('errorGroupInvalid');
   if (code === 'not-approved') return t('errorNotApproved');
+  if (code === 'request-changed') return t('errorRequestChanged');
   return code || t('errorFailed');
 }
 
@@ -229,6 +233,7 @@ function shortDate(iso: string): string {
 
 export default function RegistrationsQueue() {
   const t = useTranslations('registrationsQueue');
+  const tq = useTranslations('entryQueue');
   /** null until the reader picks one: the log opens on the first filter with anybody
    *  in it (initialLogFilter), which is only knowable once the list has loaded. */
   const [filter, setFilter] = useState<LogFilter | null>(null);
@@ -297,8 +302,9 @@ export default function RegistrationsQueue() {
   const call = async (
     r: Registration,
     action: 'approve' | 'reject',
+    reason: RejectReason | null = null,
   ): Promise<{ emailed: boolean; emailReason?: string | null; activated?: boolean }> => {
-    const body: Record<string, unknown> = { id: r.id, action };
+    const body: Record<string, unknown> = { id: r.id, action, ...reasonField(reason) };
     // Always explicit on approve. The route treats a missing key as "keep what
     // was submitted", and this screen always knows better than that — the chips
     // are the answer to the same question.
@@ -316,7 +322,7 @@ export default function RegistrationsQueue() {
     return { emailed: out.emailed !== false, emailReason: out.emailReason ?? null, activated: out.activated === true };
   };
 
-  const act = async (r: Registration, action: 'approve' | 'reject') => {
+  const act = async (r: Registration, action: 'approve' | 'reject', reason: RejectReason | null = null) => {
     // Never fire an approve for a row with no group: the route would 400 and the
     // reader would get an error for something the screen already knew.
     if (action === 'approve' && !effectiveGroup(r)) {
@@ -327,12 +333,12 @@ export default function RegistrationsQueue() {
     setError(null);
     setNote(null);
     try {
-      const { emailed, emailReason, activated } = await call(r, action);
+      const { emailed, emailReason, activated } = await call(r, action, reason);
       // activated:true — they signed in with Strava and were waiting on the blocked
-      // screen, so this approval put them straight in and pushed them a notification.
-      // There is no link to chase and nothing failed.
+      // screen, so this approval put them straight in. There is no link to chase, but a
+      // mail that did not go is said: the answer does not tell whether a notification went.
       if (action === 'approve' && activated) {
-        setNote(t('approvedIn', { who: r.athleteName || r.email }));
+        if (!emailed) setNote(`${tq('resultApprovedMailFailed')} (${identity(t, r).text})`);
       } else if (action === 'approve' && !emailed) {
         // The approval went through but Resend didn't — the person is approved and
         // does NOT know it. Said out loud with the reason, because the fix is a
@@ -457,18 +463,10 @@ export default function RegistrationsQueue() {
 
   return (
     <div dir="rtl" className="space-y-3 pb-6">
-      <ConfirmSheet
-        open={!!confirmReject}
-        onOpenChange={(o) => { if (!o) setConfirmReject(null); }}
-        title={t('rejectTitle')}
-        description={confirmReject ? t('rejectBody', { email: confirmReject.email }) : undefined}
-        confirmLabel={t('rejectConfirm')}
-        cancelLabel={t('cancel')}
-        onConfirm={() => {
-          const target = confirmReject;
-          setConfirmReject(null);
-          if (target) void act(target, 'reject');
-        }}
+      <RejectRequestSheet
+        who={confirmReject?.email ?? null}
+        onClose={() => setConfirmReject(null)}
+        onReject={(reason) => { if (confirmReject) void act(confirmReject, 'reject', reason); }}
       />
 
       {/* The merge, spelled out before it happens. It is one press and it is not

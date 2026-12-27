@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { seesPending } from '@/lib/auth/pending-athletes';
+import { hideWaiting, waitingView } from '@/lib/admin/not-let-in';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { buildConnectionsResult, type FollowAthleteRow } from '@/lib/follows/shape';
 
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic';
 // caller; it used to be a `?viewerId=` anyone could set to anyone. The param is
 // still sent by old clients and ignored. Runners still waiting for approval are
 // left out of both lists, and their own lists read as not there (#77, #86),
-// except to themselves and to staff.
+// except to themselves and to staff — and of the staff, by lib/admin/not-let-in.ts.
 //
 // Two lookups (not a PostgREST embed) on purpose: `athlete_follows` has TWO
 // FKs into `athletes` (follower_id, followee_id), so `.select('athletes(...)')`
@@ -41,7 +42,11 @@ export async function GET(
     ]);
     const hiddenTest = (await callerVisibility(supabase, caller)).hidden;
     if (hiddenTest.has(id) || ((target as { approved?: boolean | null } | null)?.approved === false && !seesPending(caller, id))) {
-      return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Athlete not found', code: 'not_found' }, { status: 404 });
+    }
+
+    if ((target as { approved?: boolean | null } | null)?.approved === false && (await waitingView(supabase, caller))(id) === 'gone') {
+      return NextResponse.json({ error: 'Athlete not found', code: 'not_found' }, { status: 404 });
     }
 
     if (followerLinks.error) throw followerLinks.error;
@@ -58,8 +63,9 @@ export async function GET(
         .select('id, name, avatar_url, approved')
         .in('id', allIds);
       if (error) throw error;
-      athleteRows = ((data || []) as Array<FollowAthleteRow & { approved?: boolean | null }>)
-        .filter(row => !hiddenTest.has(row.id) && (row.approved !== false || seesPending(caller, row.id)))
+      const rows = ((data || []) as Array<FollowAthleteRow & { approved?: boolean | null }>)
+        .filter(row => !hiddenTest.has(row.id) && (row.approved !== false || seesPending(caller, row.id)));
+      athleteRows = (rows.some((row) => row.approved === false) ? await hideWaiting(supabase, caller, rows, (row) => row.id) : rows)
         .map(({ approved: _approved, ...row }) => row);
     }
 

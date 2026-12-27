@@ -44,9 +44,10 @@ const db: {
   // Where the two reminders live. Migration 112 chose this table over a second reminder engine,
   // so "did confirming arm anything?" is a question about rows here.
   scheduled_notifications: Row[];
+  academy_trainee_coaches: Row[];
 } = {
   academy_test_invitations: [], athletes: [], academy_candidate_events: [], academy_tests: [],
-  scheduled_notifications: [],
+  scheduled_notifications: [], academy_trainee_coaches: [],
 };
 let seq = 0;
 
@@ -448,6 +449,44 @@ describe('staff re-timing', () => {
   });
 });
 
+describe('answering for a trainee', () => {
+  const ANSWERS = [{ action: 'confirm', slot: SOON }, { action: 'other', note: 'x' }];
+
+  it.each(ANSWERS)('$action: refused for another coach’s trainee, to an academy coach and a club coach, nothing written', async (body) => {
+    for (const role of ['academy_coach', 'coach']) {
+      const row = seedInvitation({ athlete_id: 'a2' });
+      asStaff('coach-1', role);
+      expect((await patch({ id: row.id, ...body })).status, role).toBe(403);
+      expect(row).toMatchObject({ status: 'proposed', confirmed_slot: null });
+      db.academy_test_invitations = [];
+    }
+    expect(db.scheduled_notifications).toEqual([]);
+  });
+
+  it.each(ANSWERS)('$action: their own coach and the manager may', async (body) => {
+    const mine = seedInvitation();
+    expect((await patch({ id: mine.id, ...body })).status).toBe(200);
+    const theirs = seedInvitation({ athlete_id: 'a2' });
+    asManager();
+    expect((await patch({ id: theirs.id, ...body })).status).toBe(200);
+  });
+
+  it.each(ANSWERS)('$action: a staff member who trains with another coach answers their own', async (body) => {
+    const row = seedInvitation({ athlete_id: 'a2' });
+    asStaff('a2', 'coach');
+    expect((await patch({ id: row.id, ...body })).status).toBe(200);
+  });
+
+  it.each([{ status: 'removed' }, { approved: false }])('confirming for somebody who is out arms no reminder and drops the old ones: %o', async (out) => {
+    const row = seedInvitation();
+    await patch({ id: row.id, action: 'confirm', slot: SOON });
+    Object.assign(db.athletes.find((a) => a.id === 'a1')!, out);
+    expect((await patch({ id: row.id, action: 'confirm', slot: ALT })).status).toBe(200);
+    expect(row).toMatchObject({ confirmed_slot: ALT, reminder_before_id: null, reminder_after_id: null });
+    expect(db.scheduled_notifications.filter((r) => r.status === 'scheduled')).toEqual([]);
+  });
+});
+
 describe('re-offering times', () => {
   it('replaces the offered times and asks again', async () => {
     // The commonest move in the whole slice: the trainee said none of these work, so the coach
@@ -540,6 +579,22 @@ describe('reading the invitation', () => {
     seedInvitation();
     const res = await get('?athleteId=a1');
     expect((await res.json()).invitation).toMatchObject({ athleteId: 'a1' });
+  });
+
+  // ROLE-AUDIT S5: the read is held to the same line as the writes.
+  it('does not let a coach read another coach’s trainee’s invitation (slots, note)', async () => {
+    seedInvitation({ athlete_id: 'a2', requested_note: 'only evenings' });
+    const res = await get('?athleteId=a2');
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(await res.json())).not.toContain('evenings');
+  });
+
+  it('lets the manager read anybody’s invitation', async () => {
+    seedInvitation({ athlete_id: 'a2' });
+    asManager();
+    const res = await get('?athleteId=a2');
+    expect(res.status).toBe(200);
+    expect((await res.json()).invitation).toMatchObject({ athleteId: 'a2' });
   });
 
   it('says nothing is waiting when nothing is', async () => {

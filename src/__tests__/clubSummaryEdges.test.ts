@@ -35,7 +35,7 @@ function chainFor(table: string): unknown {
 // No `rpc`: fetchWeeklyVolume falls back to its paged read of athlete_activities.
 const db = { from(table: string) { reads.push(table); return chainFor(table); } } as never;
 
-const load = (isStaff = false) => loadClubSummary(db, { isStaff }, NOW);
+const load = (isStaff = false) => loadClubSummary(db, { isStaff, painEyes: async () => () => true }, NOW);
 
 const member = (id: string, group_id: string | null, over: Record<string, unknown> = {}) =>
   ({ id, name: id, avatar_url: null, group_id, created_at: '2025-01-01T00:00:00Z', approved: true, ...over });
@@ -43,7 +43,7 @@ const session = (dayOfWeek: number, over: Record<string, unknown> = {}) => ({
   dayOfWeek, name: `Easy ${dayOfWeek}`,
   steps: [{ type: 'run', durationType: 'distance', durationValue: 10000 }], ...over,
 });
-const plan = (week: string, parsed_workouts: unknown) => ({ id: `plan-${week}`, week_start_date: week, parsed_workouts });
+const plan = (week: string, parsed_workouts: unknown) => ({ id: `plan-${week}`, status: 'pushed', week_start_date: week, parsed_workouts });
 const weekOf = (...days: number[]) => ({ workouts: days.map((d) => session(d)) });
 const run = (athlete_id: string, date: string) => ({
   id: `${athlete_id}-${date}`, athlete_id, start_time: `${date}T06:00:00Z`, distance: 10000, duration: 3000,

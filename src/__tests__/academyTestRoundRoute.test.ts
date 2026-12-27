@@ -20,9 +20,10 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 
 type Row = Record<string, unknown>;
 
-const db: { academy_test_invitations: Row[]; athletes: Row[] } = {
+const db: { academy_test_invitations: Row[]; athletes: Row[]; academy_trainee_coaches: Row[] } = {
   academy_test_invitations: [],
   athletes: [],
+  academy_trainee_coaches: [],
 };
 
 /** Set to make the invitations table read as absent, the way it is before migration 112. */
@@ -40,6 +41,7 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
 
   select() { return this; }
 
+  in(col: string, vs: unknown[]) { this.filters.push(r => vs.includes(r[col])); return this; }
   eq(column: string, value: unknown) {
     this.filters.push(r => r[column] === value);
     return this;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMigrationMissing, mergeWithDefaults, DEFAULTS, CATEGORIES, KIND_CATEGORY, isKindMuted, isLedgerRow } from '@/lib/notifications/prefs';
+import { isMigrationMissing, mergeWithDefaults, DEFAULTS, CATEGORIES, SPLIT_CATEGORIES, KIND_CATEGORY, isKindMuted, isLedgerRow } from '@/lib/notifications/prefs';
 
 describe('isMigrationMissing', () => {
   it('is false for null (no error)', () => {
@@ -66,7 +66,7 @@ describe('KIND_CATEGORY', () => {
     // A typo here would silently make a kind unmutable rather than fail loudly,
     // since isKindMuted only ever reads prefs[category].
     for (const [kind, category] of Object.entries(KIND_CATEGORY)) {
-      expect(CATEGORIES, `${kind} → ${category}`).toContain(category);
+      expect([...CATEGORIES, ...SPLIT_CATEGORIES], `${kind} → ${category}`).toContain(category);
     }
   });
 

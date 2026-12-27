@@ -8,13 +8,16 @@ import { FeedAvatar } from '@/components/FeedAvatar';
 import { SizedImg } from '@/components/SizedImg';
 import { displayImageUrl } from '@/lib/images/variants';
 import nextConfig from '../../next.config.mjs';
+import { SUPABASE_IMAGE_HOSTS } from '@/lib/images/supabase-hosts.mjs';
 
 /**
  * Q-046: feed photos and avatars download a copy near their drawn size, and phones keep it.
  * Order: the stored WebP variant → Next's optimizer (older public uploads) → the original.
  */
-const PUB = 'https://abc.supabase.co/storage/v1/object/public';
-const SIGNED = 'https://abc.supabase.co/storage/v1/object/sign/gallery-uploads/a.webp?token=t';
+const HOST = 'zrrklhonqtzycayjdbor.supabase.co'; // production (lib/images/supabase-hosts.mjs)
+const PUB = `https://${HOST}/storage/v1/object/public`;
+const SIGNED = `https://${HOST}/storage/v1/object/sign/gallery-uploads/a.webp?token=t`;
+const FOREIGN = 'https://someoneelse.supabase.co/storage/v1/object/public/avatars/a1.jpg?v=3';
 const OLD = `${PUB}/avatars/a1.jpg?v=3`;
 const MARKED = `${PUB}/avatars/a1.jpg?v=3&sz=128-512`;
 const STRAVA = 'https://dgalywyr863hv.cloudfront.net/pictures/athletes/1/large.jpg';
@@ -50,7 +53,8 @@ describe('displayImageUrl', () => {
     ['an app asset', '/images/logo.png'],
     ['HEIC', `${PUB}/feed-media/a1/p.heic`],
     ['an animation', `${PUB}/avatars/a1.gif?v=1`],
-    ['a look-alike host', 'https://abc.supabase.co.evil.test/storage/v1/object/public/x/y.jpg'],
+    ['a look-alike host', `https://${HOST}.evil.test/storage/v1/object/public/x/y.jpg`],
+    ['another Supabase project (Q-190: the optimizer would refuse it)', FOREIGN],
   ])('%s is left as it is', (_name, url) => {
     expect(displayImageUrl(url, 34)).toBe(url);
   });
@@ -97,13 +101,27 @@ describe('next.config images', () => {
   type Images = { minimumCacheTTL: number; remotePatterns: Parameters<typeof hasRemoteMatch>[1] };
   const images = (nextConfig as unknown as { images: Images }).images;
 
-  it('phones keep a resized image for 31 days', () => {
-    expect(images.minimumCacheTTL).toBe(31 * 24 * 3600);
+  it('Q-190: a resized copy is kept for 5 minutes, not 31 days', () => {
+    expect(images.minimumCacheTTL).toBe(300);
   });
 
   it('the optimizer takes public objects only: a signed (private) photo is refused', () => {
     expect(hasRemoteMatch([], images.remotePatterns, new URL(OLD))).toBe(true);
     expect(hasRemoteMatch([], images.remotePatterns, new URL(SIGNED))).toBe(false);
+  });
+
+  it('Q-190: exactly our two Supabase projects, public objects only, no wildcard host', () => {
+    const patterns = images.remotePatterns as Array<{ protocol?: string; hostname: string; pathname?: string }>;
+    expect(patterns.map((p) => p.hostname).sort()).toEqual(['rtcgklespcwvxashhamh.supabase.co', 'zrrklhonqtzycayjdbor.supabase.co']);
+    expect([...SUPABASE_IMAGE_HOSTS].sort()).toEqual(patterns.map((p) => p.hostname).sort());
+    for (const p of patterns) {
+      expect(p.hostname).not.toContain('*');
+      expect(p.protocol).toBe('https');
+      expect(p.pathname).toBe('/storage/v1/object/public/**');
+    }
+    expect(hasRemoteMatch([], images.remotePatterns, new URL(FOREIGN))).toBe(false);
+    expect(hasRemoteMatch([], images.remotePatterns, new URL(`http://${HOST}/storage/v1/object/public/avatars/a1.jpg`))).toBe(false);
+    expect(hasRemoteMatch([], images.remotePatterns, new URL('https://rtcgklespcwvxashhamh.supabase.co/storage/v1/object/public/feed-media/a/p.jpg'))).toBe(true);
   });
 });
 

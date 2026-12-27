@@ -202,3 +202,14 @@ export function weeksSummary(weeks: Array<{ weekStart: string; km: number }>): W
     ratio: avg > 0 ? Math.round((last / avg) * 10) / 10 : null,
   };
 }
+
+/**
+ * Ticket 153: the "היום" view showed only the LAST run of the day (`todayRuns[length - 1]`), so a morning
+ * run disappeared once an evening one synced. Every run of the day gets its own result card, in the order
+ * run, each against its own session: the n-th run of a double is its n-th session, and a run past the
+ * last session (a third run on a two-session day) is held against the last one.
+ */
+export function todayRunCards<R extends { start_time: string }, S>(runs: R[], sessions: S[]): Array<{ run: R; session: S | null }> {
+  const ordered = [...runs].sort((a, b) => a.start_time.localeCompare(b.start_time));
+  return ordered.map((run, i) => ({ run, session: sessions.length ? sessions[Math.min(i, sessions.length - 1)] : null }));
+}

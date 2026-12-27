@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { COACH_ID } from '@/lib/constants';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
+import { daysByMark } from '@/lib/quality-session/marked-days';
 import { PLAN_DAYS_KEY, weekQuality } from '@/lib/quality-session/plan-days';
 import { loadOwners, logWeek } from '@/lib/week-setup/server';
 import { canEdit } from '@/lib/week-setup/model';
@@ -26,7 +27,9 @@ const isSunday = (d: string) => isCalendarDate(d) && new Date(`${d}T12:00:00Z`).
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!(await mayEditQuality(auth.user))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const may = await mayEditQuality(auth.user).catch(() => null);
+  if (may === null) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!may) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const week = new URL(request.url).searchParams.get('week') || '';
   if (!isSunday(week)) return NextResponse.json({ error: 'week must be a Sunday, YYYY-MM-DD' }, { status: 400 });
@@ -42,7 +45,9 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!(await mayEditQuality(auth.user))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const may = await mayEditQuality(auth.user).catch(() => null);
+  if (may === null) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!may) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const body = await request.json().catch(() => ({}));
   const week = typeof body?.week === 'string' ? body.week : '';
@@ -83,9 +88,12 @@ async function load(supabase: ReturnType<typeof createServerClient>, week: strin
   const [plan, picks] = await Promise.all([
     supabase.from('weekly_plans').select('parsed_workouts')
       .eq('coach_id', COACH_ID).eq('week_start_date', week)
+      .is('athlete_id', null) // the club's week, never a trainee's
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     loadPlanDays(supabase),
   ]);
   if (plan.error) throw plan.error;
-  return weekQuality(planWorkoutLists(plan.data?.parsed_workouts ?? null), picks[week]);
+  const lists = planWorkoutLists(plan.data?.parsed_workouts ?? null);
+  // With `important_workout_mark` on, a marked week is decided by its marks and a pick changes nothing.
+  return weekQuality(lists, (await daysByMark(supabase, lists)) ?? picks[week]);
 }

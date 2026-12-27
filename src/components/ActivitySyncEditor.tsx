@@ -119,6 +119,9 @@ export function ActivitySyncEditor({
   const [tag, setTag] = useState('');
   const [media, setMedia] = useState<FeedMedia[]>([]);
   const [visibility, setVisibility] = useState<'club' | 'private'>('club');
+  // Sent only when tapped: "Only You" may have come from Strava, and saving a caption must not open the run.
+  const visibilityChosenRef = useRef(false);
+  const chooseVisibility = (v: 'club' | 'private') => { visibilityChosenRef.current = true; setVisibility(v); };
   const [hidden, setHidden] = useState<Set<FeedHiddenField>>(new Set());
 
   const [uploading, setUploading] = useState(false);
@@ -134,6 +137,7 @@ export function ActivitySyncEditor({
       setFeedItem(item);
       setCaption(item.body || '');
       setMedia(item.media);
+      if (!visibilityChosenRef.current) setVisibility(item.visibility === 'private' ? 'private' : 'club');
       const rawHidden = (item.payload?.hiddenFields as unknown[]) || [];
       setHidden(new Set(rawHidden.filter(isFeedHiddenField)));
       if (typeof item.payload?.tag === 'string') setTag(item.payload.tag);
@@ -225,7 +229,7 @@ export function ActivitySyncEditor({
     try {
       await updateFeedItem(feedItem.id, {
         body: caption,
-        visibility,
+        ...(visibilityChosenRef.current ? { visibility, visibilityChosen: true as const } : {}),
         media,
         hiddenFields: Array.from(hidden),
         tag: tag.trim() || null,
@@ -501,7 +505,7 @@ export function ActivitySyncEditor({
               <p className="text-xs font-semibold uppercase tracking-wider text-ink-400 mb-2">{t('audienceTitle')}</p>
               <div className="flex gap-0.5 rounded-xl bg-card p-1 border border-page">
                 <button
-                  onClick={() => setVisibility('club')}
+                  onClick={() => chooseVisibility('club')}
                   className={cn(
                     'flex-1 flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors min-h-[40px]',
                     visibility === 'club' ? 'bg-brand-600 text-white shadow-sm' : 'text-ink-400 hover:text-ink-900',
@@ -519,7 +523,7 @@ export function ActivitySyncEditor({
                   <span className="text-3xs text-ink-900">{t('audienceComingSoon')}</span>
                 </button>
                 <button
-                  onClick={() => setVisibility('private')}
+                  onClick={() => chooseVisibility('private')}
                   className={cn(
                     'flex-1 flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors min-h-[40px]',
                     visibility === 'private' ? 'bg-brand-600 text-white shadow-sm' : 'text-ink-400 hover:text-ink-900',

@@ -29,7 +29,8 @@ interface Row {
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 
 async function settings(db: Db, key: string) {
-  const { data } = await db.from('app_settings').select('value').eq('key', key).maybeSingle();
+  const { data, error } = await db.from('app_settings').select('value').eq('key', key).maybeSingle();
+  if (error) throw error; // the club's circles are written back whole
   return (data as { value?: string } | null)?.value ?? null;
 }
 

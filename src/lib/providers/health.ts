@@ -36,6 +36,26 @@ export const PROVIDER_HEALTH_COLUMNS_101 =
  */
 export const STALE_AFTER_DAYS = 14;
 
+/**
+ * R22 G1 (feedback 197, 155): Garmin is NOT Strava. The 5-minute cron stamps
+ * `garmin_last_sync_at` every time Garmin answers the activity list, runs or no runs
+ * (garmin/sync-activities, markProviderSynced right after the list call), so a stamp
+ * three days old is not a member who took days off: it is hundreds of attempts in a row
+ * (every 5 minutes, 02-21 UTC) that all failed without Garmin ever saying "refused" (a token refresh that times out or
+ * 5xxs, a hung list call). Those never wrote `garmin_auth_failed_at`, so the member was
+ * never told, and the profile only turned `stale` after 14 days: exactly the
+ * "connected, nothing synced for 10/14 days" reports. Same number as the academy feed
+ * (lib/academy/data-feed GARMIN_STALE_DAYS).
+ */
+export const GARMIN_STOPPED_AFTER_DAYS = 3;
+
+/** True when Garmin's last good answer is older than GARMIN_STOPPED_AFTER_DAYS (never stamped = unknown, not stopped). */
+export function garminSyncStopped(lastSyncAt: string | null | undefined, now: number = Date.now()): boolean {
+  const s = lastSyncAt ? Date.parse(lastSyncAt) : NaN;
+  if (Number.isNaN(s)) return false;
+  return now - s > GARMIN_STOPPED_AFTER_DAYS * 86_400_000;
+}
+
 export type ConnectionState =
   /** No credential stored — the "Connect" button. */
   | 'none'
@@ -60,6 +80,7 @@ export interface ProviderHealthInput {
 export function connectionState(
   { hasAuth, lastSyncAt, authFailedAt }: ProviderHealthInput,
   now: number = Date.now(),
+  staleAfterDays: number = STALE_AFTER_DAYS,
 ): ConnectionState {
   if (!hasAuth) return 'none';
 
@@ -73,7 +94,7 @@ export function connectionState(
   if (!Number.isNaN(failedAt) && (Number.isNaN(syncedAt) || failedAt > syncedAt)) return 'failed';
 
   if (Number.isNaN(syncedAt)) return 'unknown';
-  return now - syncedAt > STALE_AFTER_DAYS * 86_400_000 ? 'stale' : 'ok';
+  return now - syncedAt > staleAfterDays * 86_400_000 ? 'stale' : 'ok';
 }
 
 /**
@@ -90,12 +111,23 @@ export function looksLikeAuthFailure(error: unknown): boolean {
   const status = (error as { status?: number; statusCode?: number } | null)?.status
     ?? (error as { statusCode?: number } | null)?.statusCode;
   if (status === 401 || status === 403) return true;
+  // garmin-connect puts the status AND the body in the message ("ERROR: (429), Too Many Requests, {...}"). Too many
+  // requests is never a refusal, and of a 5xx only the two OAuth refusals are (Q-192), whatever else its body says.
+  const lib = /^ERROR: \((\d{3})\)/.exec(message)?.[1];
+  if (lib === '429') return false;
+  if (lib?.startsWith('5')) return OAUTH_REFUSAL.test(message);
+  // garmin-connect, when Garmin answers 401 to the refresh itself: its interceptor returns nothing and the next line
+  // writes on it. A 429, a 5xx or a timeout there throws its own error instead, so these exact words mean a 401.
+  if (message === "Cannot set properties of undefined (setting 'last_update_date')") return true;
   // `client[_ ]?authori[sz]ation`: Garmin's OAuth answer for a credential it no longer accepts
   // ("ClientAuthorization…", night queue #66) — it read as a plain failure, so the athlete was never told.
   if (/\b401\b|\b403\b|unauthor|forbidden|invalid[_ ]grant|invalid[_ ]token|token.*(expired|invalid)|expired.*token|re-?auth|login required|client[_ ]?authori[sz]ation/i
     .test(message)) return true;
   return refusedOnRefresh(error);
 }
+
+/** The two OAuth refusals, wherever an error carries them. */
+const OAUTH_REFUSAL = /client[_ ]?authori[sz]ation|invalid[_ ]grant/i;
 
 /**
  * Q-192: the OAuth2 refresh garmin-connect runs inside any call can fail with the exception
@@ -108,7 +140,7 @@ export function looksLikeAuthFailure(error: unknown): boolean {
 function refusedOnRefresh(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== 'object' || depth > 2) return false;
   const e = error as { name?: unknown; code?: unknown; cause?: unknown; response?: { status?: unknown; data?: unknown } };
-  const refusal = /client[_ ]?authori[sz]ation|invalid[_ ]grant/i;
+  const refusal = OAUTH_REFUSAL;
   const text = (v: unknown) => {
     if (typeof v === 'string') return v;
     try { return v == null ? '' : JSON.stringify(v); } catch { return ''; }

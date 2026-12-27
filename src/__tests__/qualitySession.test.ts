@@ -124,7 +124,7 @@ describe('wiring', () => {
     const stage = tick.slice(tick.indexOf('qualitySession:'), tick.indexOf('dispatchDueTestReminders(supabase'));
     expect(stage).toMatch(/already\(tag\)/);
     expect(stage).toMatch(/qualityPush\(supabase, today\)/);
-    expect(stage).toMatch(/markFired\(tag/);
+    expect(stage).toMatch(/sendOnce\(tag/);
     expect(stage).not.toMatch(/teamDays/);
   });
   it('"send it to me" is the same push, to the caller alone, and outside the ledger', () => {
@@ -228,7 +228,7 @@ describe('a day marked special', () => {
     from: (t: string) => {
       const row = t === 'app_settings' ? { value: JSON.stringify(special) } : { parsed_workouts: { workouts: plan } };
       const q: Record<string, unknown> = {};
-      for (const k of ['select', 'eq', 'order', 'limit']) q[k] = () => q;
+      for (const k of ['select', 'eq', 'is', 'order', 'limit']) q[k] = () => q;
       q.maybeSingle = async () => ({ data: row, error: null });
       return q;
     },

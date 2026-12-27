@@ -45,6 +45,8 @@ export interface AnnouncementSource {
   audience_id?: string | null;
   /** FU1: one id per send, shared by every pack's copy, so staff see a multi-pack message once. */
   message_id?: string | null;
+  /** The caller already read `pack_feed_audience` and told the sender: the post is written the way they were told. */
+  pack_only?: boolean;
 }
 
 /** Whether a broadcast is the kind of thing that belongs in the feed at all. */
@@ -79,7 +81,7 @@ export async function publishAnnouncement(
 
   try {
     // T121 (flag pack_feed_audience): a message to one pack is that pack's post, not the club's.
-    const packId = n.audience_type === 'group' && n.audience_id && (await packFeedAudienceOn(supabase as never))
+    const packId = n.audience_type === 'group' && n.audience_id && (n.pack_only ?? (await packFeedAudienceOn(supabase as never)))
       ? n.audience_id : null;
     // A cron tick that died after sending but before marking the row `sent` would
     // otherwise post the same announcement twice.

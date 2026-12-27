@@ -7,6 +7,7 @@ import { notifyAthlete } from '@/lib/push';
 import { followCopy } from '@/lib/notifications/copy';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { teammateHref } from '@/lib/athletes/profile-link';
+import { nameOr } from '@/lib/notifications/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,12 +72,11 @@ export async function POST(request: Request) {
       // New follow — let the followee know. Best-effort, never blocks the follow.
       try {
         const { data: follower } = await supabase.from('athletes').select('name, avatar_url').eq('id', followerId).maybeSingle();
-        const who = follower?.name?.trim() || 'מישהו';
         await notifyAthlete({
           athleteId: followeeId,
           kind: 'follow',
           actorAthleteId: followerId,
-          copy: (locale) => followCopy(locale, { name: who }),
+          copy: (locale) => followCopy(locale, { name: nameOr(locale, follower?.name, 'fallback.someone') }),
           url: teammateHref(followerId) ?? '/dashboard/profile', // who followed you, not your own profile
           tag: `follow-${followerId}-${followeeId}`,
           category: 'teammates',

@@ -31,11 +31,13 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     // Active roster (name/squad).
-    const { data: athletes } = await supabase
+    const { data: athletes, error: rosterError } = await supabase
       .from('athletes')
       .select('id, name, avatar_url, group_id, groups!group_id(name)')
       .eq('coach_id', COACH_ID)
       .eq('status', 'active');
+    // Not read is not a club without runners.
+    if (rosterError) throw rosterError;
     const meta = new Map<string, { name: string; avatar: string | null; squad: string | null }>();
     (athletes || []).forEach((a: any) =>
       meta.set(a.id, { name: a.name || '', avatar: a.avatar_url || null, squad: a.groups?.name || null }));

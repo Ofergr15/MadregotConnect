@@ -1,6 +1,6 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
-import { getActivityWeekStart, activityLocalDateStr } from '@/lib/utils';
+import { getActivityWeekStart, activityLocalDateStr, israelDateAnchor } from '@/lib/utils';
 import { isHalfOrFull, parseDistanceM, type PaceGroup } from './pace-groups';
 import { isMissingSchema, type EventBlock } from './lifecycle';
 
@@ -42,7 +42,8 @@ export async function loadRunnerData(supabase: Db, athleteIds: string[], now = n
     cur.latestResult = { distanceM, timeSec: r.duration, date: activityLocalDateStr(r.start_time) };
   }
 
-  const current = getActivityWeekStart(now);
+  // Israel's day, not the server's: on Monday 00:00-02:00 the week that just ended was left out of the average.
+  const current = getActivityWeekStart(israelDateAnchor(now));
   const { byAthlete } = await fetchWeeklyVolume(supabase, { athleteIds, weeks: 9, currentWeekStart: current });
   for (const [id, buckets] of byAthlete) {
     const done = buckets.slice(0, 8);

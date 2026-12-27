@@ -1,15 +1,16 @@
 'use client';
 
 import { WidePage } from '@/components/WidePage';
-import { useState, useMemo } from 'react';
+import { Suspense, useState, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Check, Send } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
-import { WAITING_DAYS, groupByRunner, isWaiting, type RunnerGroup } from '@/lib/feedback/waiting';
+import { WAITING_DAYS, groupByRunner, isWaiting, tabForFeedback, type RunnerGroup } from '@/lib/feedback/waiting';
 import { MessageSquare, AlertTriangle, MessageCircle, Bell } from 'lucide-react';
 import { feelInfo, rpeHex, rpeLabel } from '@/lib/feedback-scales';
 import { cn, resolveGroup, memberPackName, formatActivityDateWith } from '@/lib/utils';
 import { useApi } from '@/lib/api';
-import { SkeletonList, SegmentedControl, Card, EmptyState } from '@/components/ui';
+import { SkeletonList, SegmentedControl, Card, EmptyState, LoadError } from '@/components/ui';
 import { FeedbackThread, type ThreadMessage } from '@/components/FeedbackThread';
 import { AthleteLink } from '@/components/AthleteLink';
 import { usableAvatarUrl } from '@/lib/avatar-url';
@@ -64,11 +65,21 @@ type View = 'waiting' | 'answered' | 'all';
  * is "הכל", as it was.
  */
 export default function WorkoutFeedbackPage() {
-  const [view, setView] = useState<View>('waiting');
-  const { data, mutate } = useApi<{ items?: FeedbackItem[] }>(`/api/workout-feedback?list=1&days=${WAITING_DAYS}`);
+  return <Suspense fallback={<SkeletonList count={4} />}><WorkoutFeedback /></Suspense>;
+}
+
+function WorkoutFeedback() {
+  // `?feedback=<id>`: a push named one feedback (feedback_alert, feedback_answer). Its card comes first, on the
+  // tab tabForFeedback picks once the list is here. Picked once: a refresh does not move the coach.
+  const focusId = useSearchParams().get('feedback');
+  const [picked, setView] = useState<View | null>(focusId ? null : 'waiting');
+  const { data, error, mutate } = useApi<{ items?: FeedbackItem[] }>(`/api/workout-feedback?list=1&days=${WAITING_DAYS}`);
   const items = useMemo(() => data?.items || [], [data]);
+  if (picked === null && focusId && data) setView(tabForFeedback(items, focusId));
+  const view: View = picked ?? 'waiting';
   const groups = useMemo(() => groupByRunner(items), [items]);
-  const waiting = groups.filter((g) => g.waiting.length > 0);
+  const named = (g: RunnerGroup<FeedbackItem>) => Number(g.waiting.some((i) => i.id === focusId));
+  const waiting = groups.filter((g) => g.waiting.length > 0).sort((a, b) => named(b) - named(a));
   const answered = groups
     .filter((g) => g.waiting.length === 0 && g.lastAnsweredAt)
     .sort((a, b) => (b.lastAnsweredAt ?? '').localeCompare(a.lastAnsweredAt ?? ''));
@@ -107,8 +118,8 @@ export default function WorkoutFeedbackPage() {
         value={view}
         onChange={(v) => setView(v as View)}
         options={[
-          { value: 'waiting', label: `מחכים לך · ${waiting.reduce((n, g) => n + g.waiting.length, 0)}` },
-          { value: 'answered', label: `ענית · ${answered.length}` },
+          { value: 'waiting', label: `מחכים לך${data ? ` · ${waiting.reduce((n, g) => n + g.waiting.length, 0)}` : ''}` },
+          { value: 'answered', label: `ענית${data ? ` · ${answered.length}` : ''}` },
           { value: 'all', label: 'הכל' },
         ]}
         className="mb-4"
@@ -118,7 +129,7 @@ export default function WorkoutFeedbackPage() {
           <Check className="h-4 w-4" strokeWidth={3} /> {toast}
         </p>
       )}
-      {view === 'all' ? <AllFeedback /> : !data ? <SkeletonList count={4} /> : view === 'waiting' ? (
+      {view === 'all' ? <AllFeedback focusId={focusId} /> : !data ? (error ? <LoadError onRetry={() => { void mutate(); }} /> : <SkeletonList count={4} />) : view === 'waiting' ? (
         waiting.length === 0
           ? <EmptyState icon={Check} title="אף אחד לא מחכה לתשובה" />
           : <div className="space-y-2.5 md:grid md:grid-cols-2 md:gap-2.5 md:space-y-0">{waiting.map((g) => <RunnerCard key={g.athleteId} group={g} person={byId.get(g.athleteId)!} onOpen={() => setOpen(g.athleteId)} />)}</div>
@@ -290,18 +301,19 @@ function RunnerDetail({ group, person, onBack, onDone }: {
 }
 
 /** The full list, every feedback with its thread — the screen as it was before 2026-10-19. */
-function AllFeedback() {
-  const [days, setDays] = useState(30);
+function AllFeedback({ focusId }: { focusId: string | null }) {
+  const [days, setDays] = useState(focusId ? 90 : 30);
   const [filter, setFilter] = useState<Filter>('all');
 
-  const { data } = useApi<{
+  // Another range that was not read must not be shown as the last one that was.
+  const { data, error, mutate } = useApi<{
     items?: FeedbackItem[];
     missing?: MissingEntry[];
-    counts?: { total: number; pain: number; wantsFeedback: number; withComment: number; missing: number };
-  }>(`/api/workout-feedback?list=1&days=${days}`);
+    counts?: { total: number; pain: number; painHidden?: boolean; wantsFeedback: number; withComment: number; missing: number };
+  }>(`/api/workout-feedback?list=1&days=${days}`, { keepPreviousData: false });
   const items = useMemo(() => data?.items || [], [data]);
   const missing = useMemo(() => data?.missing || [], [data]);
-  const counts = data?.counts || { total: 0, pain: 0, wantsFeedback: 0, withComment: 0, missing: 0 };
+  const counts: NonNullable<NonNullable<typeof data>['counts']> = data?.counts || { total: 0, pain: 0, wantsFeedback: 0, withComment: 0, missing: 0 };
   const loading = !data;
 
   const filtered = useMemo(() => {
@@ -312,13 +324,14 @@ function AllFeedback() {
     // Priority sort: pain first, then hardest (RPE desc), then wants-feedback,
     // then has-comment, newest as tiebreak.
     return [...list].sort((a, b) => {
+      if (focusId && (a.id === focusId) !== (b.id === focusId)) return a.id === focusId ? -1 : 1;
       const score = (i: FeedbackItem) =>
         (i.pain ? 1000 : 0) + (i.difficulty ?? 0) * 10 + (i.wantsFeedback ? 5 : 0) + (i.comment ? 1 : 0);
       const s = score(b) - score(a);
       if (s !== 0) return s;
       return (b.createdAt || '').localeCompare(a.createdAt || '');
     });
-  }, [items, filter]);
+  }, [items, filter, focusId]);
 
   return (
     <div>
@@ -339,7 +352,7 @@ function AllFeedback() {
       />
 
       {loading ? (
-        <SkeletonList count={5} />
+        error ? <LoadError onRetry={() => { void mutate(); }} /> : <SkeletonList count={5} />
       ) : (
         <>
           {/* Filter — exclusive choice (all/pain/wants/comment/missing), same
@@ -366,6 +379,9 @@ function AllFeedback() {
             ]}
             className="mb-4"
           />
+          {counts.painHidden && (
+            <p className="-mt-2 mb-4 text-xs text-ink-400">דיווחי כאב מוצגים רק למי שמאמנים את הרץ ולהנהלה. ייתכן שיש דיווחים שלא מוצגים כאן.</p>
+          )}
 
           {filter === 'missing' ? (
             missing.length === 0 ? (

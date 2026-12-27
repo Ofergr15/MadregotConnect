@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCommentPreviewIndex,
+  COMMENT_SELECT,
   projectComment,
   validateCommentBody,
   MAX_COMMENT_LENGTH,
@@ -17,7 +18,24 @@ describe('projectComment', () => {
       id: 'c1', itemId: 'item-1', body: 'Nice run!', createdAt: '2026-01-01T00:00:00Z',
       author: { athleteId: 'author-1', name: 'Alice', avatarUrl: 'https://x/a.png' },
       canDelete: true,
+      isCoach: false,
     });
+  });
+
+  it('isCoach = the author holds a staff role, primary or extra (feed author.isStaff predicate)', () => {
+    const withRole = (role: string | null, extra: unknown) => ({ ...row, athletes: { ...row.athletes, role, extra_roles: extra } });
+    expect(projectComment(withRole('coach', null), 'x', false).isCoach).toBe(true);
+    expect(projectComment(withRole('admin', null), 'x', false).isCoach).toBe(true);
+    expect(projectComment(withRole('academy_coach', null), 'x', false).isCoach).toBe(true);
+    expect(projectComment(withRole('runner', ['academy_manager']), 'x', false).isCoach).toBe(true);
+    expect(projectComment(withRole('runner', ['core_runner']), 'x', false).isCoach).toBe(false);
+    expect(projectComment(withRole(null, 'not-an-array'), 'x', false).isCoach).toBe(false);
+    expect(projectComment(row, 'x', true).isCoach).toBe(false); // a staff VIEWER does not make the author a coach
+    expect(projectComment({ ...row, athletes: null }, 'x', false).isCoach).toBe(false);
+  });
+
+  it('COMMENT_SELECT embeds role + extra_roles on the author join (one query, no per-author lookup)', () => {
+    expect(COMMENT_SELECT.replace(/\s+/g, ' ')).toContain('athletes ( id, name, avatar_url, role, extra_roles )');
   });
 
   it('the author can delete their own comment even as a non-staff viewer', () => {

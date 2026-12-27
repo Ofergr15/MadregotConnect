@@ -17,7 +17,9 @@
 //            the only proof it was really on the watch.
 // ═════════════════════════════════════════════════════════════════════════════
 
-export interface DeliveryRow { workout_date: string; created_at: string; device_confirmed_at?: string | null }
+import { movedFrom } from './session-day';
+
+export interface DeliveryRow { workout_date: string; created_at: string; device_confirmed_at?: string | null; plan_id?: string | null; workout_key?: string | null }
 
 export interface WatchDay {
   /** The latest confirmed send for the date. */
@@ -25,6 +27,10 @@ export interface WatchDay {
   /** Set when an earlier send for the date was replaced; equals sentAt then. */
   updatedAt: string | null;
   ran: boolean;
+  /** A session of another day of the plan was put here for this runner. Absent otherwise. */
+  moved?: true;
+  /** With `moved`: the date it has in the plan. Of several, the earliest. */
+  movedFrom?: string;
 }
 
 /** Rows written by one push land within seconds of each other (a double day writes two). */
@@ -44,10 +50,12 @@ export function watchDays(rows: DeliveryRow[]): Record<string, WatchDay> {
     if (!times.length) continue;
     const first = times[0], last = times[times.length - 1];
     const sentAt = new Date(last).toISOString();
+    const from = list.map(movedFrom).filter((d) => d !== null).sort()[0];
     out[date] = {
       sentAt,
       updatedAt: last - first > SAME_PUSH_MS ? sentAt : null,
       ran: list.some((r) => !!r.device_confirmed_at),
+      ...(from ? { moved: true as const, movedFrom: from } : {}),
     };
   }
   return out;

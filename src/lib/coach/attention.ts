@@ -16,7 +16,7 @@
 
 import type { PaceStatus, WorkoutAdherence } from '@/lib/academy/adherence';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { addDaysToDateStr } from '@/lib/utils';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
 
 // ── Thresholds (decisions 2026-11-21) ─────────────────────────────────────────
 
@@ -106,7 +106,7 @@ export interface StripInput {
   planned: Pick<WorkoutAdherence, 'completed' | 'score'> | null;
   /** Any run at all on this day (the plan's or not). */
   ran: boolean;
-  /** The member's join date; days before it are not theirs to miss. */
+  /** The member's join date; days before it are not theirs to miss, but a session they did then is done. */
   joined?: string | null;
 }
 
@@ -118,7 +118,7 @@ export interface StripInput {
 export function stripCell(i: StripInput): StripState {
   const before = !!i.joined && i.date < i.joined;
   if (i.date > i.today) return i.planned && !before ? 'future' : 'rest';
-  if (!i.planned || before) return i.ran ? 'extra' : 'rest';
+  if (!i.planned || (before && !i.planned.completed)) return i.ran ? 'extra' : 'rest';
   if (i.planned.completed) return i.planned.score >= DONE_SCORE ? 'done' : 'partial';
   return i.date === i.today ? 'today' : 'missed';
 }
@@ -135,7 +135,8 @@ export interface SessionOutcome {
  * Planned sessions missed in a row, newest first. Rest days are not in the list
  * at all, so they neither break nor extend a streak; an optional session is
  * skipped the same way; today's session isn't counted until the day closes (a
- * run today does end the streak); days before the member joined stop the count.
+ * run today does end the streak); days before the member joined, or came back to
+ * training (`backOn`), stop the count.
  */
 export function missedStreak(sessions: SessionOutcome[], today: string, joined?: string | null): number {
   const sorted = [...sessions].filter((s) => !s.optional).sort((a, b) => b.date.localeCompare(a.date));
@@ -148,6 +149,17 @@ export function missedStreak(sessions: SessionOutcome[], today: string, joined?:
     n++;
   }
   return n;
+}
+
+/**
+ * The day an ACTIVE runner came back from injured / paused: athletes.availability_since, which every
+ * change of the status stamps (PUT /api/athletes/[id]/availability). null = never changed it, or is out
+ * now: there is nothing to count from, and the rules are as they were. Israel's date.
+ */
+export function backOn(a: { availability?: unknown; availability_since?: string | null }): string | null {
+  if (normalizeAvailability(a.availability) !== 'active' || !a.availability_since) return null;
+  const t = new Date(a.availability_since);
+  return Number.isNaN(t.getTime()) ? null : israelToday(t);
 }
 
 // ── Off band ─────────────────────────────────────────────────────────────────
@@ -294,7 +306,8 @@ export interface ClubRow {
   weekDone: number;
   weekOf: number;
   /** assessWeek.avgScore, 0..1 */
-  weekScore: number;
+  /** Null: the week has sessions and no grade (not known which pack's paces are theirs). */
+  weekScore: number | null;
   plannedToday: boolean;
   ranToday: boolean;
   populations: string[];
@@ -314,7 +327,7 @@ export interface ClubTotals {
 /** Injured and paused runners are out of execution % and "רצו היום" altogether. */
 export function clubTotals(rows: ClubRow[]): ClubTotals {
   const active = rows.filter((r) => r.availability === 'active');
-  const withPlan = active.filter((r) => r.weekOf > 0);
+  const withPlan = active.filter((r) => r.weekOf > 0 && r.weekScore != null);
   const byPopulation: ClubTotals['byPopulation'] = {};
   for (const r of active) {
     if (!r.plannedToday) continue;
@@ -326,7 +339,7 @@ export function clubTotals(rows: ClubRow[]): ClubTotals {
     }
   }
   return {
-    execPct: withPlan.length ? Math.round((withPlan.reduce((t, r) => t + r.weekScore, 0) / withPlan.length) * 100) : null,
+    execPct: withPlan.length ? Math.round((withPlan.reduce((t, r) => t + r.weekScore!, 0) / withPlan.length) * 100) : null,
     execDone: active.reduce((t, r) => t + r.weekDone, 0),
     execOf: active.reduce((t, r) => t + r.weekOf, 0),
     ranToday: active.filter((r) => r.plannedToday && r.ranToday).length,

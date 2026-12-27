@@ -6,6 +6,8 @@ import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { addDaysToDateStr, israelToday, memberPackName } from '@/lib/utils';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
+import { packWeekTotals } from '@/lib/club/pack-goal';
+import { runsToLeaveOut } from '@/lib/feed/private-run';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,14 +15,16 @@ export const dynamic = 'force-dynamic';
 //
 // GET -> {
 //   runners, km, top: [{ id, name, avatarUrl, km, activityId }]    the club TODAY
-//   pack: { name, rank, size, lastRank, gapToFirst, rows: [{ id, name, avatarUrl, km, me }] } | null
+//   pack: { name, rank | null, size, lastRank, gapToFirst, rows: [{ id, name, avatarUrl, km, me }],
+//           totalKm, lastWeekKm, goalKm, goalSource } | null
 // }                                                                 the caller's pack THIS PLAN WEEK
 //
 // Members only. Active members only, as the feed shows them. Activity times are the
 // athlete's wall clock (Convention A, lib/utils.ts), so a day is its date string in Israel;
 // the pack's week is the plan's Sunday week, the same window as "השבוע שלי", and last
 // week's full total gives the movement ("עלית ממקום 4"). `activityId` is the runner's
-// longest run today, which the 👏 on the card goes to.
+// longest run today, which the 👏 on the card goes to. A run marked "רק אני" is not in the club's
+// today for other members; the pack's week totals still count it.
 
 type Act = { id: string; athlete_id: string; distance: number; duration: number; activity_type: string | null; start_time: string };
 type Ath = { id: string; name: string | null; avatar_url: string | null; group_id: string | null };
@@ -55,8 +59,11 @@ export async function GET(request: Request) {
     // ── The club today ──
     const todayKm = new Map<string, number>();
     const longest = new Map<string, { id: string; km: number }>();
-    for (const a of runs) {
-      if (!a.start_time.startsWith(today)) continue;
+    const todayRuns = runs.filter((a) => a.start_time.startsWith(today));
+    // Its own client: the one above may answer from a 60 s cache, and a run just hidden must be gone now.
+    const leftOut = await runsToLeaveOut(createServerClient(), caller, todayRuns);
+    for (const a of todayRuns) {
+      if (leftOut.has(a.id)) continue;
       const k = a.distance / 1000;
       todayKm.set(a.athlete_id, (todayKm.get(a.athlete_id) ?? 0) + k);
       if (!longest.has(a.athlete_id) || longest.get(a.athlete_id)!.km < k) longest.set(a.athlete_id, { id: a.id, km: k });
@@ -84,18 +91,23 @@ export async function GET(request: Request) {
       const order = (m: Map<string, number>) => [...m.entries()].sort((x, y) => y[1] - x[1]).map(([id]) => id);
       const now = order(thisWeek);
       const before = order(lastWeek);
-      const rank = now.indexOf(me.id) + 1;
       const firstKm = thisWeek.get(now[0]) ?? 0;
+      // Nobody in the pack has a km yet this week = no order: `now` is the list as it was read, and somebody was "1 · 0 km".
+      // Null hides the block in the app and on the web, in the versions already out too (they show it for a rank above 0).
+      const place = (id: string) => (firstKm > 0 ? now.indexOf(id) + 1 : null);
+      const rank = place(me.id);
       const rowIds = now.slice(0, 3).includes(me.id) ? now.slice(0, 3) : [...now.slice(0, 2), me.id];
       pack = {
         name: memberPackName((groups || []).find((g: { id: string; name: string | null }) => g.id === me.group_id)?.name),
         rank,
         size: now.length,
         lastRank: (lastWeek.get(me.id) ?? 0) > 0 ? before.indexOf(me.id) + 1 : null,
-        gapToFirst: rank === 1 ? 0 : r1(firstKm - (thisWeek.get(me.id) ?? 0)),
+        gapToFirst: rank === 1 || rank === null ? 0 : r1(firstKm - (thisWeek.get(me.id) ?? 0)),
+        // F-05 (12-feed-pack-goal): the pack's shared week goal — sums of the maps above (lib/club/pack-goal.ts).
+        ...packWeekTotals(thisWeek, lastWeek),
         rows: rowIds.map((id) => ({
           id, name: member.get(id)?.name || '', avatarUrl: member.get(id)?.avatar_url || null,
-          km: r1(thisWeek.get(id) ?? 0), rank: now.indexOf(id) + 1, me: id === me.id,
+          km: r1(thisWeek.get(id) ?? 0), rank: place(id), me: id === me.id,
         })),
       };
     }

@@ -7,6 +7,8 @@
 // reads as nobody: nothing changes until it is there.
 
 import type { createServerClient } from '@/lib/supabase/server';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -19,10 +21,14 @@ export async function isStoryEditor(supabase: Db, athleteId: string | null | und
   return ((await readGrants(supabase))[athleteId]?.content?.share ?? 0) >= 3;
 }
 
-/** Everyone with the switch on; null when the column is not there yet (no 129). */
+/**
+ * Everyone with the switch on; null only when the column is not there yet (no 129). A read that failed throws: the roles
+ * screen would show the switch off for everybody, and the app sends it back with every save.
+ */
 export async function storyEditorIds(supabase: Db): Promise<string[] | null> {
   const { data, error } = await supabase.from('athletes').select('id').eq('is_story_editor', true);
-  if (error) return null;
+  if (isMissingColumn(error)) return null;
+  if (error) throw error;
   return ((data || []) as Array<{ id: string }>).map(a => a.id);
 }
 
@@ -36,7 +42,8 @@ export async function qualitySessionRecipientIds(supabase: Db, superUserEmail: s
   const [supers, byEmail, editors] = await Promise.all([
     supabase.from('athletes').select('id').eq('is_super_user', true),
     supabase.from('athletes').select('id').eq('email', superUserEmail),
-    storyEditorIds(supabase),
+    // Not read: the super users are still told, as before.
+    storyEditorIds(supabase).catch((err: unknown) => { noteSwallowed('quality-session.editors', err); return null; }),
   ]);
   return [...new Set([
     ...[...((supers.data || []) as Array<{ id: string }>), ...((byEmail.data || []) as Array<{ id: string }>)].map(a => a.id),

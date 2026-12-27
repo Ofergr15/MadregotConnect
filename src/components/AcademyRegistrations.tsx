@@ -5,8 +5,11 @@ import { useTranslations } from 'next-intl';
 import { ChevronDown, ChevronUp, Check, Trash2, Mail, Phone, ExternalLink, Copy, CheckCircle2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { canApprove } from '@/lib/constants';
-import { Spinner, SkeletonList, EmptyState, ConfirmSheet } from '@/components/ui';
+import { Spinner, SkeletonList, EmptyState, ConfirmSheet, LoadError, SaveFailed } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { mailNotSentKey, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
+import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { focusShort, groupTag, HEALTHY_ANSWER, OTHER_ANSWER } from '@/lib/academy/intake-display';
 import { NumberRuns } from '@/components/trainee/ui';
 
@@ -238,6 +241,7 @@ const FORM_PATH = '/academy-register';
 
 export function AcademyRegistrations() {
   const t = useTranslations('academyRegistrations');
+  const tq = useTranslations('entryQueue');
   const [regs, setRegs] = useState<Registration[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -245,6 +249,13 @@ export function AcademyRegistrations() {
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  /** An approval refused with a reason. */
+  const [refused, setRefused] = useState<ApproveRefusal | null>(null);
+  /** Approved, but the mail to them did not go: said in the line of a failed action. */
+  const [mailFailed, setMailFailed] = useState<{ key: MailNotSentKey; name: string } | null>(null);
+  /** The list was not read: said, never shown as "nobody is waiting" (F-12). */
+  const [unread, setUnread] = useState(false);
   // Only allowlisted accounts may approve; server re-checks in /api/admin/approve.
   const [canApproveHere, setCanApproveHere] = useState(false);
 
@@ -260,9 +271,12 @@ export function AcademyRegistrations() {
         headers: await bearerHeaders(false),
       });
       const data = await res.json();
-      setRegs(data.registrations || []);
+      if (!res.ok || !Array.isArray(data.registrations)) throw new Error(`registrations ${res.status}`);
+      setRegs(data.registrations);
+      setUnread(false);
     } catch (err) {
       console.error('Failed to fetch registrations:', err);
+      setUnread(true);
     } finally {
       setLoading(false);
     }
@@ -272,25 +286,37 @@ export function AcademyRegistrations() {
 
   const approve = async (id: string) => {
     setBusy(id);
+    setFailed(false);
+    setMailFailed(null);
+    setRefused(null);
     try {
       // The approver identity comes from the verified session, server-side.
-      await fetch('/api/admin/approve', {
+      const res = await fetch('/api/admin/approve', {
         method: 'POST', headers: await bearerHeaders(),
         body: JSON.stringify({ athleteId: id }),
       });
+      if (!res.ok) { setRefused(approveRefusal(res.status, await res.json().catch(() => null))); setFailed(true); }
+      else {
+        // With their name: they are off the waiting list by the time it is read.
+        const key = mailNotSentKey(await res.json().catch(() => null));
+        setMailFailed(key && { key, name: regs.find(r => r.id === id)?.name ?? '' });
+      }
       fetchRegs(showAll);
-    } catch { /* ignore */ } finally { setBusy(null); }
+    } catch { setFailed(true); } finally { setBusy(null); }
   };
 
   const reject = async (id: string) => {
     setBusy(id);
+    setFailed(false);
+    setMailFailed(null);
+    setRefused(null);
     setRegs(prev => prev.filter(r => r.id !== id));
     // A refused or failed delete (403 / 500) is not a removal: bring the row back
     // rather than let the optimistic hide pretend it went (launch N16).
     try {
       const res = await fetch(`/api/athletes?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) });
-      if (!res.ok) fetchRegs(showAll);
-    } catch { fetchRegs(showAll); } finally { setBusy(null); }
+      if (!res.ok) { setFailed(true); fetchRegs(showAll); }
+    } catch { setFailed(true); fetchRegs(showAll); } finally { setBusy(null); }
   };
 
   const formUrl = typeof window !== 'undefined' ? `${window.location.origin}${FORM_PATH}` : FORM_PATH;
@@ -332,7 +358,9 @@ export function AcademyRegistrations() {
         ))}
       </div>
 
-      {regs.length === 0 ? (
+      {(failed || mailFailed) && <SaveFailed action text={refused ? <ApproveRefused refusal={refused} /> : !failed && mailFailed ? `${tq(mailFailed.key)}${mailFailed.name && ` (${mailFailed.name})`}` : undefined} className="px-1" />}
+
+      {unread ? <LoadError onRetry={() => { void fetchRegs(showAll); }} /> : regs.length === 0 ? (
         <EmptyState
           title={showAll ? t('emptyAll') : t('emptyPending')}
           description={t('emptyBody')}

@@ -80,7 +80,9 @@ describe('the alert reason is the trigger that fired it', () => {
 
   it('a new pain report still says pain (it wins over hard/ask in the same save)', async () => {
     await post({ feel: 2, difficulty: 9, pain: true, wantsFeedback: true });
-    expect(reasons()).toEqual(['Dana: דיווח על כאב']);
+    // The second alert is for the staff who may not see the pain: `narrow` takes everybody else off it.
+    expect(reasons()).toEqual(['Dana: דיווח על כאב', 'Dana: קושי גבוה מאוד']);
+    expect(notifyStaff.mock.calls.every((c) => typeof (c[0] as { narrow?: unknown }).narrow === 'function')).toBe(true);
   });
 
   it('the coach push carries the same reason', async () => {

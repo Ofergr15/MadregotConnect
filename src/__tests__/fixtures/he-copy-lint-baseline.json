@@ -7,7 +7,6 @@
   },
   "src": {
     "src/app/(app)/dashboard/athletes/page.tsx": 3,
-    "src/app/(app)/dashboard/club-updates/page.tsx": 2,
     "src/app/(app)/dashboard/content/post/[id]/page.tsx": 2,
     "src/app/(app)/dashboard/content/publish/page.tsx": 1,
     "src/app/(app)/dashboard/core/page.tsx": 2,
@@ -59,6 +58,7 @@
     "src/lib/publish/model.ts": 3,
     "src/lib/race-live/core.ts": 4,
     "src/lib/race-live/viewer.ts": 1,
+    "src/lib/search/name-words.ts": 1,
     "src/lib/stories/area.ts": 1,
     "src/lib/stream/client.ts": 10,
     "src/lib/testing/flows.ts": 3,

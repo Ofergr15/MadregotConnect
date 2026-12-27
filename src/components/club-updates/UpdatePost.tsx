@@ -9,7 +9,7 @@ import { FeedAvatar } from '@/components/FeedAvatar';
 import { FeedBodyText } from '@/components/FeedBodyText';
 import { REACTIONS } from '@/lib/club-updates/model';
 import type { ClubUpdate } from '@/lib/club-updates/server';
-import { clock } from './format';
+import { clock, roleKey } from './format';
 
 /** One update in the stream: who, when, the text, a photo, and the emoji row. */
 export function UpdatePost({ update, canEdit, onReact, onMenu, highlight, fresh }: {
@@ -23,13 +23,14 @@ export function UpdatePost({ update, canEdit, onReact, onMenu, highlight, fresh 
   const t = useTranslations('clubUpdatePost');
   const [picking, setPicking] = useState(false);
   const u = update;
+  const role = roleKey(u.author.role);
   return (
     <article id={`u-${u.id}`} className={cn('cu-p', u.breaking && 'br', highlight && 'hl', fresh && 'fresh')}>
       <header className="mb-1.5 flex items-center gap-2">
         <FeedAvatar name={u.author.name} url={u.author.avatarUrl} className="h-[30px] w-[30px] text-[11px]" />
         <div className="min-w-0">
           <div className="truncate text-[13px] font-extrabold leading-tight text-ink-900">{u.author.name}</div>
-          <div className="text-[10.5px] font-semibold text-ink-400">{u.author.role}</div>
+          <div className="text-[10.5px] font-semibold text-ink-400">{role ? t(role) : u.author.role}</div>
         </div>
         <time className="ms-auto text-[11.5px] font-extrabold text-ink-400" dir="ltr">{clock(u.createdAt)}</time>
         {canEdit && (

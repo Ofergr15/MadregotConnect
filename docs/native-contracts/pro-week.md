@@ -57,7 +57,7 @@ hidden. Dates must be inside the week; titles ≤ 200 chars, notes/bodies ≤ 20
 | 404 | `feature_off` | flag off for the caller |
 | 400 | `bad_request` | `weekStart` not a Sunday; PUT validation (`error` names the field) |
 | 503 | `unavailable` | PUT before migration 410 |
-| 500 | `internal` | anything else |
+| 500 | `internal` | anything else, also when the caller's strength runs were not read: never `done: false` for that |
 
 ## Native neighbour
 

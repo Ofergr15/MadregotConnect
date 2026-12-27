@@ -64,7 +64,7 @@ function seed(plans: unknown[]) {
       { id: ME, coach_id: COACH_ID, status: 'active', name: 'Me', group_id: 'g3', is_academy: false },
       { id: STAFF, coach_id: COACH_ID, status: 'active', name: 'Coach', group_id: null, is_academy: false },
     ],
-    groups: [{ id: 'g3', name: 'Group 3', coach_id: COACH_ID }],
+    groups: ['2:30', '2:35', '2:45'].map((marathonGoal, i) => ({ id: `g${i + 1}`, name: `Group ${i + 1}`, coach_id: COACH_ID, pace_profile: { marathonGoal } })),
   });
 }
 

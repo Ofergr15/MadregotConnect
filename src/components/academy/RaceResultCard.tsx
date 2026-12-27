@@ -21,7 +21,11 @@ import { typeClock } from '@/lib/time-entry';
 
 const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
 
-export function RaceResultCard({ athleteId, race, onDone }: { athleteId: string; race: HomeRaceResult; onDone: () => void }) {
+export function RaceResultCard({ athleteId, race, onDone, onRaceChanged }: {
+  athleteId: string; race: HomeRaceResult; onDone: () => void;
+  /** True: the goal is for another race by now and nothing was saved. The page says it and reads again, as this card may go. */
+  onRaceChanged?: (changed: boolean) => void;
+}) {
   const t = useTranslations('raceResult');
   const [typing, setTyping] = useState(!race.run);
   const [own, setOwn] = useState('');
@@ -29,6 +33,7 @@ export function RaceResultCard({ athleteId, race, onDone }: { athleteId: string;
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<number | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [goalError, setGoalError] = useState<string | null>(null);
 
   const ownSec = own.trim() ? parseClockSec(own) : null;
   const ownBad = !!own.trim() && !(ownSec && ownSec >= 600 && ownSec <= 172_800);
@@ -36,23 +41,27 @@ export function RaceResultCard({ athleteId, race, onDone }: { athleteId: string;
   const vsGoal = shown && race.goalTimeSec ? shown - race.goalTimeSec : null;
 
   const save = async (resultSec: number, activityId: string | null) => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); onRaceChanged?.(false);
     try {
-      await sendJson('POST', '/api/academy/goal/result', { athleteId, resultSec, activityId });
+      await sendJson('POST', '/api/academy/goal/result', { athleteId, resultSec, activityId, raceDate: race.raceDate });
       setSaved(resultSec);
     } catch (e) {
-      setError((e as Error).message || t('saveFailed'));
+      const code = (e as { data?: { code?: string } }).data?.code;
+      if (code === 'race_changed') { if (onRaceChanged) onRaceChanged(true); else setError(t('raceChanged')); return; }
+      setError(code === 'race_not_read' ? t('saveFailed') : (e as Error).message || t('saveFailed'));
     } finally {
       setBusy(false);
     }
   };
 
   const saveGoal = async (g: Goal) => {
-    setBusy(true);
+    setBusy(true); setGoalError(null);
     try {
       await sendJson('PUT', '/api/academy/goal', { athleteId, ...g });
       setGoalOpen(false);
       onDone();
+    } catch {
+      setGoalError(t('saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -111,14 +120,14 @@ export function RaceResultCard({ athleteId, race, onDone }: { athleteId: string;
         <>
           <p className="mb-1.5 mt-3 px-1 text-xs font-bold text-ink-400">{t('whatsNext')}</p>
           <div className="overflow-hidden rounded-xl bg-[#F0F0F4] divide-y divide-white">
-            <button type="button" onClick={() => setGoalOpen(true)} className="flex w-full min-h-[50px] items-center px-4 text-start text-[15px] font-semibold text-ink-900">{t('newRace')}</button>
+            <button type="button" onClick={() => { setGoalError(null); setGoalOpen(true); }} className="flex w-full min-h-[50px] items-center px-4 text-start text-[15px] font-semibold text-ink-900">{t('newRace')}</button>
             <button type="button" onClick={onDone} className="flex w-full min-h-[50px] items-center px-4 text-start text-[15px] font-semibold text-ink-900">{t('recover')}</button>
           </div>
           <p className="mt-2 px-1 text-xs leading-relaxed text-ink-400">{t('savedNote')}</p>
         </>
       )}
 
-      <GoalSheet open={goalOpen} onOpenChange={setGoalOpen} goal={EMPTY_GOAL} athleteId={athleteId} busy={busy} onDone={(g) => void saveGoal(g)} />
+      <GoalSheet open={goalOpen} onOpenChange={setGoalOpen} goal={EMPTY_GOAL} athleteId={athleteId} busy={busy} error={goalError} onDone={(g) => void saveGoal(g)} />
     </div>
   );
 }

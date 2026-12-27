@@ -103,6 +103,8 @@ describe('POST /api/academy/threads/messages — ask_coach routing', () => {
     expect(leader.title).toContain('Noa Levi');
     expect(`${leader.title} ${leader.body}`).not.toContain('ברך');
     expect(leader.url).not.toContain('thread');
+    // The one who asked, not a bare home screen.
+    expect(leader.url).toMatch(/^\/dashboard\/teammate\/[^/]+$/);
   });
 
   it('routing configured: staff = the coaches plus the routed list, leader still added', async () => {

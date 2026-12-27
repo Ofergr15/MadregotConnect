@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { seesPending } from '@/lib/auth/pending-athletes';
+import { HIDDEN_NAME, waitingView } from '@/lib/admin/not-let-in';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { coachIdsOf, joinHebrewList } from '@/lib/academy/trainee-coaches';
 import {
@@ -43,7 +44,13 @@ export async function GET(
     if (error) throw error;
     // A pending runner reads as not there, except to themselves and to staff.
     if (!athlete || (!seesPending(caller, id) && (athlete.approved === false || (await hiddenFromCaller(supabase, caller, id))))) {
-      return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Athlete not found', code: 'not_found' }, { status: 404 });
+    }
+    // To staff too, a name and a picture only by the caller (behind a switch); asked only about somebody not let in.
+    if (athlete.approved === false && caller.athleteId !== id) {
+      const view = (await waitingView(supabase, caller))(id);
+      if (view === 'gone') return NextResponse.json({ error: 'Athlete not found', code: 'not_found' }, { status: 404 });
+      if (view === 'dash') Object.assign(athlete, { name: HIDDEN_NAME, avatar_url: null });
     }
 
     // groups.id / groups.name confirmed in supabase/schema.sql — a plain

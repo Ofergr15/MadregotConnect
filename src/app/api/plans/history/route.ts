@@ -6,6 +6,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 const PLAN_ID_CHUNK = 150;
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,8 @@ interface PlanSummary {
   status: 'draft' | 'pushed' | 'partial';
   created_at: string;
   delivery_stats: DeliveryStats;
+  /** Something of the plan reached a watch (lib/watch/delivered); null = the deliveries were not read, and then the stats are not known. */
+  delivered: boolean | null;
   workout_count: number;
 }
 
@@ -141,6 +144,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         plan,
         deliveries: formattedDeliveries,
+        ...PAST_DAYS_STAY,
       });
     }
 
@@ -197,17 +201,13 @@ export async function GET(req: NextRequest) {
       deliveriesError = err;
     }
 
-    if (deliveriesError) {
-      return NextResponse.json(
-        { error: 'Failed to fetch delivery stats' },
-        { status: 500 }
-      );
-    }
+    // The weeks are still an answer: "not known" is said of the deliveries alone.
+    if (deliveriesError) console.error('[plans/history] deliveries not read:', deliveriesError);
 
     // Group deliveries by plan_id and calculate stats
     const statsByPlan = new Map<string, DeliveryStats>();
 
-    for (const delivery of deliveries || []) {
+    for (const delivery of deliveriesError ? [] : deliveries) {
       const planId = delivery.plan_id;
       if (!statsByPlan.has(planId)) {
         statsByPlan.set(planId, {
@@ -252,11 +252,12 @@ export async function GET(req: NextRequest) {
         status: plan.status as 'draft' | 'pushed' | 'partial',
         created_at: plan.created_at,
         delivery_stats: stats,
+        delivered: deliveriesError ? null : stats.success > 0,
         workout_count: workoutCount,
       };
     });
 
-    return NextResponse.json({ plans: plansWithStats });
+    return NextResponse.json({ plans: plansWithStats, ...PAST_DAYS_STAY });
   } catch (error: any) {
     console.error('History API error:', error);
     return NextResponse.json(

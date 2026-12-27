@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createTranslator } from 'next-intl';
+import he from '../../messages/he.json';
+import { packSession } from '@/lib/ai/splitGroups';
 import { boardCounts, boardStates, sessionBoardsPublished } from '@/lib/plans/publish-boards';
 import type { GroupedWeeklyPlans, ParsedWorkout } from '@/lib/ai/types';
 
@@ -26,6 +30,31 @@ describe('boardStates', () => {
   it('counts a nine-session week as twenty-seven boards', () => {
     const nine = plan(...Array.from({ length: 9 }, () => [false, false, false]));
     expect(boardCounts(nine)).toEqual({ published: 0, total: 27 });
+  });
+});
+
+describe('a pack without one of the sessions', () => {
+  const day = (dayOfWeek: number, name: string, published = false) => ({ ...w(name, published), dayOfWeek });
+  const p: GroupedWeeklyPlans = {
+    group1: { workouts: [day(0, 'a', true), day(2, 'b', true), day(4, 'c', true)] },
+    group2: { workouts: [day(0, 'a', true), day(4, 'c', true)] },
+    group3: { workouts: [day(0, 'a', true), day(2, 'x'), day(2, 'y', true), day(4, 'c', true)] },
+  };
+  it('the session is found by itself, not by its place', () => {
+    expect([0, 1, 2].map((i) => packSession(p, 2, i))).toEqual([0, -1, 1]);
+    expect([0, 1, 2].map((i) => packSession(p, 3, i))).toEqual([0, -1, 3]); // two on that day, neither is surely it
+  });
+  it('has no board for it, and one that is not certain is not called published', () => {
+    expect(boardStates(p).filter((b) => b.index === 1)).toEqual([{ group: 1, index: 1, published: true }, { group: 3, index: 1, published: false }]);
+    expect(sessionBoardsPublished(p, 2)).toBe(3);
+  });
+  it('the studio changes, shows and edits a pack\'s session this way, and names who was left alone', () => {
+    const page = readFileSync('src/app/(app)/dashboard/plan/new/page.tsx', 'utf8');
+    expect(page).not.toMatch(/workouts\[(clipboardWorkoutIndex|workoutIndex|safeIndex)\](?!\?\.dayOfWeek)/);
+    expect(page).toContain("t('refineWithout'");
+    const say = (packs: string) => createTranslator({ locale: 'he', messages: he, namespace: 'planner' })('refineWithout', { packs });
+    expect(say('2')).toContain('אצל דבוקה 2,');
+    expect(say('both')).toContain('דבוקה 2 ואצל דבוקה 3');
   });
 });
 

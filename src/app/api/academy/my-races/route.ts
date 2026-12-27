@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveRaceSeat } from '@/lib/packs/race-access-server';
 import { parseRaceBody, toRace, type RaceRow } from '@/lib/packs/races';
 import { internalErrorBody } from '@/lib/api-error';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,9 @@ async function gate(request: Request, athleteParam: string | null) {
 
 async function ownRace(db: ReturnType<typeof createServerClient>, id: string | null) {
   if (!id) return null;
-  const { data } = await db.from('athlete_races').select(RACE_COLS).eq('id', id).maybeSingle();
+  const { data, error } = await db.from('athlete_races').select(RACE_COLS).eq('id', id).maybeSingle();
+  // Not read is not "not found".
+  if (error && !isSchemaMissing(error)) throw error;
   return (data as RaceRow | null) ?? null;
 }
 
@@ -40,17 +43,23 @@ export async function GET(request: Request) {
     const { db, athleteId, seat, caller } = g;
     const { data, error } = await db.from('athlete_races').select(RACE_COLS)
       .eq('athlete_id', athleteId).order('race_date', { ascending: true });
+    // Only a missing table is "not here yet"; a read that failed is an error, not "no races".
+    if (error && !isSchemaMissing(error)) throw error;
     if (error) return NextResponse.json({ races: [], migrationPending: true });
     const rows = (data || []) as RaceRow[];
     const ids = rows.map((r) => r.id);
-    const { data: plans } = ids.length ? await db.from('race_plans').select('race_id').in('race_id', ids) : { data: [] };
+    const { data: plans, error: plansError } = ids.length
+      ? await db.from('race_plans').select('race_id').in('race_id', ids) : { data: [], error: null };
+    // The races stand without it; `hasPlan: false` is then not an answer.
+    const plansUnread = !!plansError && !isSchemaMissing(plansError);
+    if (plansUnread) console.error('GET /api/academy/my-races: race plans not read:', plansError);
     const withPlan = new Set(((plans || []) as Array<{ race_id: string }>).map((p) => p.race_id));
     // A coach opening the list is the "coach saw it" moment; never while an admin views as.
     if (seat !== 'self' && !caller.viewingAsBy) {
       const unseen = rows.filter((r) => !r.coach_seen_at).map((r) => r.id);
       if (unseen.length) await db.from('athlete_races').update({ coach_seen_at: new Date().toISOString() }).in('id', unseen);
     }
-    return NextResponse.json({ races: rows.map((r) => toRace(r, withPlan.has(r.id))) });
+    return NextResponse.json({ races: rows.map((r) => toRace(r, withPlan.has(r.id))), ...(plansUnread ? { plansUnread: true } : {}) });
   } catch (err: any) {
     console.error('GET /api/academy/my-races error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
@@ -95,8 +104,9 @@ export async function PATCH(request: Request) {
     const { data, error } = await g.db.from('athlete_races')
       .update({ ...parsed.row, updated_at: new Date().toISOString() }).eq('id', g.race.id).select(RACE_COLS).single();
     if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-    const { data: plan } = await g.db.from('race_plans').select('race_id').eq('race_id', g.race.id).maybeSingle();
-    return NextResponse.json({ race: toRace(data as RaceRow, !!plan) });
+    const { data: plan, error: planError } = await g.db.from('race_plans').select('race_id').eq('race_id', g.race.id).maybeSingle();
+    // Saved either way; `hasPlan: false` is not an answer when the plan was not read.
+    return NextResponse.json({ race: toRace(data as RaceRow, !!plan), ...(planError && !isSchemaMissing(planError) ? { plansUnread: true } : {}) });
   } catch (err: any) {
     console.error('PATCH /api/academy/my-races error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

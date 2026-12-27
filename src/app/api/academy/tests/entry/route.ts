@@ -28,18 +28,24 @@ export async function GET(request: Request) {
     if (!(await mayCoach(caller, athleteId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
     const supabase = createServerClient();
-    const { data: me } = await supabase
+    const { data: me, error: readError } = await supabase
       .from('athletes')
       .select('id, is_academy, academy_coach_id')
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID)
       .maybeSingle();
+    if (readError) throw readError;
     if (!me?.is_academy) return NextResponse.json({ isMember: false, show: 'none' });
 
     const [test, coaches, goal, invited] = await Promise.all([
-      loadTestState(supabase, athleteId, israelToday()),
+      // Not read is not "no test yet": they would be asked for a test they already did.
+      loadTestState(supabase, athleteId, israelToday(), { orThrow: true }),
       loadCoachRows(supabase, athleteId, me.academy_coach_id ?? null),
-      loadGoal(supabase, athleteId),
+      // The card asks for a test; the goal is one row in it. Unreadable, the card still stands, without that row.
+      loadGoal(supabase, athleteId).catch((err: unknown) => {
+        console.error('GET /api/academy/tests/entry: goal read failed:', err);
+        return null;
+      }),
       hasOpenInvitation(supabase, athleteId),
     ]);
     // An open invitation already asks for this test (launch N35): "חסר לנו הטסט האחרון שלך"
@@ -53,9 +59,11 @@ export async function GET(request: Request) {
       show,
       test,
       coach: coaches.data[0] ? { name: coaches.data[0].name } : null,
-      goal: goal.goal,
-      goalSource: goal.source,
-      goalsStored: goal.stored,
+      goal: goal?.goal ?? null,
+      goalSource: goal?.source ?? null,
+      // False also when unreadable: the app's goal row is shut by it, so nothing is saved over a goal nobody saw.
+      goalsStored: goal?.stored ?? false,
+      ...(goal ? {} : { goalUnreadable: true }),
     });
   } catch (err) {
     console.error('GET /api/academy/tests/entry error:', err);

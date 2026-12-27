@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 
 /**
  * GET /api/academy/body — resting HR, sleep and feel against the trainee's own range
@@ -33,7 +34,8 @@ vi.mock('@/lib/academy/pairing-server', () => ({
 }));
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+let failTable: string | null = null;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t) => t === failTable) }));
 
 const { GET } = await import('@/app/api/academy/body/route');
 const get = (q: string) => GET(new Request(`http://x/api/academy/body?${q}`));
@@ -62,6 +64,14 @@ beforeEach(() => { seed(); as(TRAINEE); });
 describe('GET /api/academy/body', () => {
   it('needs an athlete', async () => {
     expect((await get('')).status).toBe(400);
+  });
+
+  it.each(['athlete_wellness', 'workout_feedback'])('%s not read: an error, not a trainee with nothing', async (table) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failTable = table;
+    try {
+      expect((await get(`athleteId=${TRAINEE}`)).status).toBe(500);
+    } finally { failTable = null; }
   });
 
   it('a stranger gets 403', async () => {

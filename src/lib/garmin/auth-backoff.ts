@@ -17,6 +17,8 @@
 // The member sees `garminState: 'failed'` + `garminReconnect` on /api/athletes/me — the one
 // state that asks them to act.
 
+import { garminSyncStopped } from '@/lib/providers/health';
+
 export const TICK_MS = 5 * 60_000;
 const HOUR = 3_600_000;
 
@@ -68,11 +70,25 @@ export function nextGarminAttemptAt(
   return null;
 }
 
-/** The member-facing reconnect state. */
+/**
+ * The member-facing reconnect state.
+ *
+ * `reason` (R22 G1, feedback 197/155): 'refused' = Garmin refused the credential (as before);
+ * 'stopped' = no refusal, but Garmin has not answered a single sync for
+ * GARMIN_STOPPED_AFTER_DAYS (lib/providers/health). The second one used to say nothing at all
+ * for 14 days while the member's runs quietly stopped arriving. A reconnect mints fresh
+ * tokens, which is the fix for a stuck refresh too; a good sync clears both by itself.
+ */
 export function garminReconnect(
   a: { id: string; garmin_auth?: unknown; garmin_auth_failed_at?: string | null; garmin_last_sync_at?: string | null },
   nowMs: number,
-): { needed: boolean; since: string | null; nextRetryAt: string | null } {
-  if (!a.garmin_auth || !isAuthFailing(a.garmin_auth_failed_at, a.garmin_last_sync_at)) return { needed: false, since: null, nextRetryAt: null };
-  return { needed: true, since: a.garmin_auth_failed_at ?? null, nextRetryAt: nextGarminAttemptAt(a, nowMs) };
+): { needed: boolean; since: string | null; nextRetryAt: string | null; reason: 'refused' | 'stopped' | null } {
+  if (!a.garmin_auth) return { needed: false, since: null, nextRetryAt: null, reason: null };
+  if (isAuthFailing(a.garmin_auth_failed_at, a.garmin_last_sync_at)) {
+    return { needed: true, since: a.garmin_auth_failed_at ?? null, nextRetryAt: nextGarminAttemptAt(a, nowMs), reason: 'refused' };
+  }
+  if (garminSyncStopped(a.garmin_last_sync_at, nowMs)) {
+    return { needed: true, since: a.garmin_last_sync_at ?? null, nextRetryAt: null, reason: 'stopped' };
+  }
+  return { needed: false, since: null, nextRetryAt: null, reason: null };
 }

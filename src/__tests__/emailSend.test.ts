@@ -158,6 +158,15 @@ describe('sendEmail — a resolved promise is not a sent email', () => {
   });
 });
 
+describe('sendEmail — the plain text beside the HTML', () => {
+  it('goes to Resend when a mail has one, and is left out when it has none', async () => {
+    await sendEmail({ ...msg, text: 'hi' });
+    await sendEmail(msg);
+    expect(sendSpy.mock.calls[0][0]).toMatchObject({ html: '<p>hi</p>', text: 'hi' });
+    expect(sendSpy.mock.calls[1][0]).not.toHaveProperty('text');
+  });
+});
+
 describe('sendEmail — the audit trail', () => {
   it('records a sent mail with the provider id', async () => {
     await sendEmail(msg);

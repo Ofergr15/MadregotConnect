@@ -30,12 +30,12 @@ interface PlanWeek {
   dailyDistances?: Array<{ dayOfWeek: number; requiredMin?: number; min: number }>;
 }
 interface Stats { planWeek?: PlanWeekStats; lastNight?: { sleepSeconds: number | null; restingHr: number | null } | null }
-interface PackRow { id: string; name: string; avatarUrl: string | null; km: number; rank: number; me: boolean }
+interface PackRow { id: string; name: string; avatarUrl: string | null; km: number; rank: number | null; me: boolean }
 interface ClubTodayData {
   runners: number;
   km: number;
   top: Array<{ id: string; name: string; avatarUrl: string | null; km: number; activityId: string | null }>;
-  pack: { name: string; rank: number; size: number; lastRank: number | null; gapToFirst: number; rows: PackRow[] } | null;
+  pack: { name: string; rank: number | null; size: number; lastRank: number | null; gapToFirst: number; rows: PackRow[] } | null;
 }
 
 function Avatar({ name, url, size = 28 }: { name: string; url: string | null; size?: number }) {
@@ -108,7 +108,7 @@ export function HomeToday({ athleteId, href = '/dashboard/program' }: { athleteI
       </div>
 
       {/* My pack this week — where I stand, and how that moved since last week. */}
-      {pack && pack.size > 1 && pack.rank > 0 && (
+      {pack && pack.size > 1 && pack.rank != null && pack.rank > 0 && (
         <div className="mt-3 border-t border-page pt-2.5">
           <p className="mb-1 flex items-center justify-between text-13 font-extrabold text-ink-700">
             <span>{t('packThisWeek', { pack: pack.name })}</span>
@@ -164,7 +164,8 @@ function Clap({ activityId, athleteId }: { activityId: string; athleteId: string
     const next = !given;
     setGiven(next);
     try {
-      await fetch(`/api/activities/${activityId}/kudos`, { method: next ? 'POST' : 'DELETE', headers: await apiHeaders(true), body: JSON.stringify({ athleteId }) });
+      const res = await fetch(`/api/activities/${activityId}/kudos`, { method: next ? 'POST' : 'DELETE', headers: await apiHeaders(true), body: JSON.stringify({ athleteId }) });
+      if (!res.ok) throw new Error(String(res.status)); // a refusal is not given either
     } catch { setGiven(!next); }
     setBusy(false);
   };

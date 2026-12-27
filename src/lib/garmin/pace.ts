@@ -5,12 +5,20 @@ export function paceToMetersPerSecond(secondsPerKm: number): number {
   return 1000 / secondsPerKm;
 }
 
+/** "4:05" → 245. NaN when it is not a pace, and for seconds of 60 or more ("4:75"): refused, never carried into 5:15. */
 export function parsePaceString(pace: string): number {
   const parts = pace.split(':');
   if (parts.length === 2) {
-    return parseInt(parts[0]) * 60 + parseInt(parts[1]);
+    const seconds = parseInt(parts[1]);
+    return seconds < 60 ? parseInt(parts[0]) * 60 + seconds : NaN;
   }
   return parseInt(pace);
+}
+
+/** "4:75": minutes, and seconds that cannot be. For saying why it is refused. */
+export function hasTooManySeconds(pace: string): boolean {
+  const parts = pace.split(':');
+  return parts.length === 2 && !Number.isNaN(parseInt(parts[0])) && parseInt(parts[1]) >= 60;
 }
 
 export { formatPace };

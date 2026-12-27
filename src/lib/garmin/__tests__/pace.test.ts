@@ -7,6 +7,7 @@ import {
   groupPaceTokens,
   joinGroupPaces,
   paceToMetersPerSecond,
+  hasTooManySeconds,
   parsePaceString,
   stepPaceTokens,
 } from '@/lib/garmin/pace';
@@ -77,11 +78,12 @@ describe('parsePaceString', () => {
     expect(parsePaceString('1:02:03')).toBe(1);
   });
 
-  // Bug: a seconds field of 60+ is accepted, so a coach typing "4:75" in the
-  // zone editor saves 315 s/km (5:15). The strict parsePace in
-  // @/lib/pace/format rejects it.
-  it.fails('rejects a seconds field of 60 or more', () => {
-    expect(parsePaceString('4:75')).toBeNaN();
+  it('rejects a seconds field of 60 or more, and says that is why', () => {
+    for (const text of ['4:75', '4:60', '0:99', '4:100']) {
+      expect(parsePaceString(text)).toBeNaN();
+      expect(hasTooManySeconds(text)).toBe(true);
+    }
+    for (const text of ['4:59', '4:05', '4:5', '4:', '', 'abc', ':75', '245', '1:02:03']) expect(hasTooManySeconds(text)).toBe(false);
   });
 });
 

@@ -10,20 +10,27 @@ export interface CoachCandidateRow {
   id: string;
   role?: string | null;
   extra_roles?: string[] | null;
+  status?: string | null;
+  approved?: boolean | null;
 }
 
 export function holdsAcademyCoachRole(row: CoachCandidateRow): boolean {
   return row.role === 'academy_coach' || !!row.extra_roles?.includes('academy_coach');
 }
 
-/** The academy's coaches: role holders, and anyone a trainee is paired with. */
+/** May be handed a trainee: holds the role, was let in, and is still in the club (F-02). */
+export function canTakeTrainees(row: CoachCandidateRow): boolean {
+  return holdsAcademyCoachRole(row) && row.approved !== false && row.status !== 'removed' && row.status !== 'disconnected';
+}
+
+/** The academy's coaches: role holders who are in the club, and anyone a trainee is paired with. */
 export function academyCoachIds(
   rows: CoachCandidateRow[],
   // `academy_coach_ids` is the whole set (lib/academy/trainee-coaches.ts) when the
   // caller has it; the legacy column alone otherwise.
   trainees: Array<{ academy_coach_id?: string | null; academy_coach_ids?: string[] }>,
 ): Set<string> {
-  const ids = new Set(rows.filter(holdsAcademyCoachRole).map(r => r.id));
+  const ids = new Set(rows.filter(canTakeTrainees).map(r => r.id));
   for (const t of trainees) {
     if (t.academy_coach_id) ids.add(t.academy_coach_id);
     for (const c of t.academy_coach_ids ?? []) if (c) ids.add(c);

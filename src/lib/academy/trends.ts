@@ -16,6 +16,8 @@ export interface TrendWeek {
   runs: number;
   /** Done ÷ planned for that week, null when nothing was planned. */
   completionRate: number | null;
+  /** That week's plans or runs could not be read, so `completionRate` is not known. */
+  completionMissing?: true;
 }
 
 const addDays = (day: string, n: number) => {
@@ -39,8 +41,8 @@ export function buildTrend({
   members: Array<{ joinedOn: string | null }>;
   /** One per run: the plan week it falls in, and its distance in metres. */
   runs: Array<{ weekStart: string; meters: number }>;
-  /** Per plan week: summed planned and completed workouts. */
-  adherence: Map<string, { planned: number; completed: number }>;
+  /** Per plan week: summed planned and completed workouts; null = could not be read. */
+  adherence: Map<string, { planned: number; completed: number } | null>;
 }): TrendWeek[] {
   return weeks.map((weekStart) => {
     const end = addDays(weekStart, 6);
@@ -53,6 +55,7 @@ export function buildTrend({
       km: Math.round(inWeek.reduce((s, r) => s + r.meters, 0) / 1000),
       runs: inWeek.length,
       completionRate: a && a.planned > 0 ? Math.min(1, a.completed / a.planned) : null,
+      ...(a === null ? { completionMissing: true as const } : {}),
     };
   });
 }

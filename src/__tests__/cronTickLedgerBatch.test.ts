@@ -10,6 +10,7 @@ const push = vi.hoisted(() => vi.fn(async (o: { athleteId: string }) => ({ subsc
 vi.mock('@/lib/push', () => ({ notifyAthlete: push }));
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }],
+  readEnablementRows: async () => ({ rows: [], failed: false }), // `ask_coach_close` is off
 }));
 vi.mock('@/lib/academy/thread', async (orig) => ({
   ...(await orig<typeof import('@/lib/academy/thread')>()), academyChannelId: (id: string) => `academy-${id}`,
@@ -23,8 +24,11 @@ vi.mock('@/lib/stream/server', () => ({
   }),
 }));
 
+// Nobody here has a coach: the pack leader is the one reminded.
+vi.mock('@/lib/academy/trainee-coaches', async (orig) => ({ ...(await orig<object>()), coachIdsForWrite: async () => [] }));
+
 import { runAskCoachLeaderReminders } from '@/lib/academy/ask-coach-unhandled-server';
-import { leaderReminderTag } from '@/lib/academy/ask-coach-unhandled';
+import { eveningTag, reminderTag } from '@/lib/academy/ask-coach-unhandled';
 import { runAcademyOnboardingReminders } from '@/lib/academy/onboarding-reminders';
 import { COACH_ID } from '@/lib/constants';
 import { runJoinReminders } from '@/lib/onboarding/join-reminder';
@@ -72,7 +76,10 @@ function ledgerOver(rows: Row[]) {
   return {
     asked, marked,
     already: async (tag: string) => { asked.push(tag); return rows.some((r) => r.url === `#ledger:${tag}`); },
-    markFired: async (tag: string) => { marked.push(tag); },
+    claimFired: async (tag: string) => { marked.push(tag); return true; },
+    releaseFired: async () => {},
+    markFired: async () => {},
+    sendOnce: async (tag: string, send: (started: () => void) => Promise<number>) => { marked.push(tag); return send(() => {}); },
   };
 }
 
@@ -139,17 +146,18 @@ describe('academy onboarding reminders', () => {
 
 describe('ask-coach leader reminders', () => {
   it('one ledger read for every waiting question; only the new one is pushed', async () => {
-    const rows = ids.slice(1).map((id) => fired(leaderReminderTag({ athleteId: id, askedAt: ASKED })));
+    const EVENING = new Date('2026-12-18T18:00:00Z');
+    const rows = ids.slice(1).map((id) => fired(reminderTag('leader', { athleteId: id, askedAt: ASKED })));
     const { db, reads } = fakeDb({
-      athletes: ids.map((id) => ({ id, name: id, is_academy: true, group_id: 'p1', coach_id: COACH_ID })),
+      athletes: [...ids.map((id) => ({ id, name: id, is_academy: true, group_id: 'p1', coach_id: COACH_ID })), { id: 'leader', role: 'runner', approved: true, status: 'active' }],
       pack_leaders: [{ pack_id: 'p1', athlete_id: 'leader' }],
       scheduled_notifications: rows,
     });
     const l = ledgerOver(rows);
-    expect(await runAskCoachLeaderReminders(db, NOW, l)).toBe(1);
+    expect(await runAskCoachLeaderReminders(db, EVENING, l)).toBe(1);
     expect(push.mock.calls.map(([o]) => o.athleteId)).toEqual(['leader']);
     expect(reads.scheduled_notifications).toBe(1);
-    expect(l.asked).toEqual([leaderReminderTag({ athleteId: 'a0', askedAt: ASKED })]);
+    expect(l.asked).toEqual([eveningTag('leader', '2026-12-18'), reminderTag('leader', { athleteId: 'a0', askedAt: ASKED })]);
   });
 });
 

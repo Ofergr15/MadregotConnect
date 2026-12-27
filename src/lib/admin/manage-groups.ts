@@ -1,9 +1,17 @@
+import type { FeatureKey } from '@/lib/features/flags';
+
 /**
  * The admin's ניהול rows that each hold several places (2026-10-20): one row on the
  * Management page, one short list behind it (/dashboard/manage/[group]) — two levels
  * at most. Every href is an existing screen; nothing here is a copy of one.
  */
-export interface ManageItem { label: string; sub?: string; href: string; also?: string }
+export interface ManageItem {
+  label: string; sub?: string; href: string; also?: string;
+  /** Shown only while this switch is on for the reader, and then marked "new". */
+  feature?: FeatureKey;
+  /** For a club coach or an admin only (mayWriteClubPlan), as its API. */
+  clubStaff?: true;
+}
 export interface ManageGroup { key: 'staff' | 'club' | 'notify' | 'access'; title: string; items: ManageItem[] }
 
 export const MANAGE_GROUPS: ManageGroup[] = [
@@ -13,6 +21,7 @@ export const MANAGE_GROUPS: ManageGroup[] = [
     key: 'staff', title: 'כלי צוות',
     items: [
       { label: 'מחכה לך', sub: 'הצטרפות, כאב ותשלומים — עם הפעולה', href: '/dashboard/staff/waiting', also: 'ממתינים בקשות כאב תשלום' },
+      { label: 'סיכום יומי', sub: 'כמה רצו, מאמץ ותוכנית מול ביצוע, לפי דבוקה', href: '/dashboard/staff/daily-summary', also: 'סיכום אימון חשוב מאמץ כאב איכות', feature: 'quality_summary_page', clubStaff: true },
       { label: 'מי עוד לא רץ', sub: 'השבוע, לפי דבוקה, עם הודעה לכולם', href: '/dashboard/staff/not-run', also: 'לא רצו השבוע הודעה תזכורת' },
       { label: 'העברת רץ לדבוקה', sub: 'מה ישתנה בשעון — לפני שמאשרים', href: '/dashboard/staff/pack-move', also: 'העברה דבוקה קבוצה שעון' },
       { label: 'הודעות מתוזמנות', sub: 'הודעות וסקרים לפי שעה וימים', href: '/dashboard/staff/scheduled', also: 'תזמון הודעה סקר שעה חוזר' },
@@ -47,3 +56,8 @@ export const MANAGE_GROUPS: ManageGroup[] = [
     ],
   },
 ];
+
+/** The items this reader sees: one behind a switch only while it is on for them (not read = off). */
+export function shownItems(g: ManageGroup, features: Record<string, boolean>, clubStaff = true): ManageItem[] {
+  return g.items.filter((i) => (!i.feature || features[i.feature] === true) && (!i.clubStaff || clubStaff));
+}

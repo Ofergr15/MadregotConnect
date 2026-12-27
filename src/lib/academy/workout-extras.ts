@@ -8,6 +8,7 @@
 // tests and the few activity fields, and gets back the small payload the screens draw.
 // Keys and numbers only, never Hebrew.
 
+import { plannedRangeFields } from './board';
 import type { WorkoutStep } from '@/lib/ai/types';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 import { recordOn, type RecordRunLike } from './records';
@@ -34,6 +35,9 @@ export interface DoneRow {
   key: TableKey;
   /** Metres / seconds / sec per km / bpm / load. Null = nothing planned for it. */
   planned: number | null;
+  /** Both ends, in the row's unit, when the coach wrote a range. `planned` and `diff` keep their meaning. */
+  plannedMin?: number;
+  plannedMax?: number;
   done: number;
   /** Signed done − planned in the row's unit; for pace, planned − done (faster = positive). */
   diff: number | null;
@@ -86,7 +90,11 @@ export interface WorkoutExtras {
   done: WorkoutDone | null;
   pr: WorkoutPr | null;
   feelPrefill: { feel: number | null; effort: number | null } | null;
-  feedback: { feel: number | null; difficulty: number | null; pain: boolean | null } | null;
+  feedback: { feel: number | null; difficulty: number | null; pain: boolean | null; painHidden?: true } | null;
+  /** The saved answer was not read: `feedback: null` is then not "nothing was saved", and `activity.garminId` is null, so no form opens over it. */
+  feedbackUnread?: true;
+  /** The run itself was not read: `activity: null` is then not "no run", and no form opens. Absent otherwise. */
+  runUnread?: true;
   /** What screen 6 posts to /api/workout-feedback and opens the map with. */
   activity: { id: string; garminId: number | null; lapsWhy?: LapsWhy | null } | null;
 }
@@ -199,6 +207,7 @@ export function workoutDone(input: {
   const { row, sheet } = input;
   if (!row.completed || !row.actual) return null;
   const table: DoneRow[] = [];
+  const range = plannedRangeFields(row);
 
   const plannedM = input.planTotals?.distanceM || (row.distance.plannedMin + row.distance.plannedMax) / 2;
   const actualM = row.distance.actual ?? row.actual.distance;
@@ -210,6 +219,7 @@ export function workoutDone(input: {
     table.push({
       key: 'distance',
       planned: plannedM > 0 ? Math.round(plannedM) : null,
+      ...(range.plannedMinM != null ? { plannedMin: range.plannedMinM, plannedMax: range.plannedMaxM } : {}),
       done: Math.round(actualM),
       diff: plannedM > 0 ? tenth(actualM) - tenth(plannedM) : null,
       tone: kind === 'less' ? 'warn' : 'good',
@@ -228,6 +238,7 @@ export function workoutDone(input: {
     table.push({
       key: 'time',
       planned: plannedSec ? Math.round(plannedSec) : null,
+      ...(range.plannedMinSec != null ? { plannedMin: range.plannedMinSec, plannedMax: range.plannedMaxSec } : {}),
       done: Math.round(actualSec),
       diff: plannedSec ? Math.round(actualSec) - Math.round(plannedSec) : null,
       tone: kind === 'less' || kind === 'more' ? 'warn' : kind === 'on' ? 'good' : 'muted',
@@ -314,7 +325,7 @@ export function buildWorkoutExtras(input: {
    * as stored; a club week's lane paces restated by `scale`. Prices the ⚡, sets the watch
    * range in the paces screen 4 prints, and sizes the session as the home card does.
    */
-  planBasis?: Pick<PlanBasis, 'referenceSec' | 'drawAtSec' | 'scale'> | null;
+  planBasis?: Pick<PlanBasis, 'referenceSec' | 'drawAtSec' | 'scale' | 'packsUnclear'> | null;
   actualLoad: number | null;
   maxHr: number | null;
   activity: {
@@ -330,7 +341,8 @@ export function buildWorkoutExtras(input: {
   const raw = workout?.steps ?? [];
   const steps = restateSteps(raw, scale);
   const basis = thresholdOn(date, input.tests);
-  const T = basis?.thresholdSec ?? null;
+  // A club week in nobody's paces (its row comes without them) has no ⚡ and no planned time to compare, as without a test.
+  const T = input.planBasis?.packsUnclear ? null : basis?.thresholdSec ?? null;
   const opts = restateOptions(workout ? planEstimateOptions([workout]) : {}, scale);
   const expected = T && steps.length ? plannedLoad(steps, T, opts) : 0;
   const expectedLoad = expected > 0 ? Math.round(expected) : null;
@@ -379,4 +391,8 @@ export function buildWorkoutExtras(input: {
 }
 
 /** GET /api/academy/workout's answer: the sheet, and — when they could be read — the extras. */
-export type WorkoutResponse = { sheet: WorkoutSheet } & Partial<WorkoutExtras>;
+export type WorkoutResponse = {
+  sheet: WorkoutSheet;
+  /** The coach's review was not read: `sheet.feedback: null` is then not "no review". Absent otherwise. */
+  reviewUnread?: true;
+} & Partial<WorkoutExtras>;

@@ -101,6 +101,7 @@ function seed(extra: Partial<Record<string, any[]>> = {}) {
     athletes: ['r1', 'r2', 'fan1', 'fan2'].map((id) => ({ id, name: `שם ${id}`, role: 'runner', group_id: null, is_academy: false })),
     feature_enablements: [{ feature: 'race_live', scope_type: 'club', scope_id: '*', enabled: true }],
     athlete_follows: [{ follower_id: 'fan1', followee_id: 'r1' }],
+    events: [{ id: EVENT, name: "מרתון ולנסיה '26", location: 'Valencia, Spain', race_class: 'marathon' }],
     feed_items: [], event_group_assignments: [], race_positions: [], race_map_viewers: [{ event_id: EVENT, athlete_id: 'fan1' }],
     ...extra,
   });

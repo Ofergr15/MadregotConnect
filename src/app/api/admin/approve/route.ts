@@ -2,15 +2,25 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
 import { authError, requireSession } from '@/lib/auth-session';
+import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import { notifyUserApproved, notifyAdminUserApproved, notifyAcademyApproved } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
+import { academyLeftAddress } from '@/lib/onboarding/academy-left-address';
 import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
-import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { canAdmitToAcademy } from '@/lib/academy/pairing-server';
+import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatchResponse, managerAcceptsResponse, sameAddress } from '@/lib/academy/accept-address';
+import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { rowGivesMore } from '@/lib/auth/row-powers';
+import { syncApprovedJoiner, type SyncResult } from '@/lib/onboarding/approval-sync';
+import { NOT_APPROVED } from '@/lib/auth/account-inactive';
+import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 
 export const dynamic = 'force-dynamic';
+// The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,7 +28,8 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) return authError(auth);
 
     const supabase = createServerClient();
-    const { athleteId } = await req.json();
+    // `confirmedEmail`: which address is right, when an academy card and its account hold two.
+    const { athleteId, confirmedEmail } = await req.json();
 
     if (!athleteId) {
       return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
@@ -72,8 +83,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'group_required', message: 'Pick a pack before approving.' }, { status: 400 });
     }
 
-    // Let them through the maintenance window too, BEFORE the approval bookkeeping
-    // and regardless of whether there is any approving left to do.
+    // A waiting academy account: the card and the account can hold two addresses, and the accept lets in one
+    // (lib/academy/accept-address). Which one is right is for whoever may accept to the academy, here as on the card.
+    const mayAdmit = canAdmitToAcademy(auth.user);
+    let card: { id: string; email: string | null } | null = null;
+    let newEmail: string | null = null;
+    let forCard: string | null = null;
+    if (!athlete.approved && athlete.is_academy) {
+      const read = await supabase.from('academy_candidates').select('id, email').eq('athlete_id', athlete.id).maybeSingle();
+      if (read.error) throw read.error;
+      card = read.data as { id: string; email: string | null } | null;
+      const chosen = mayAdmit ? sameAddress(confirmedEmail) : '';
+      const [onCard, onAccount] = [sameAddress(card?.email), sameAddress(athlete.email)];
+      if (addressesDiffer(onCard, onAccount)) {
+        if (!mayAdmit) return managerAcceptsResponse();
+        if (chosen === onCard) newEmail = chosen;
+        else if (chosen === onAccount) forCard = chosen;
+        else return emailMismatchResponse(onCard, onAccount);
+      } else if (chosen && chosen !== onCard && chosen !== onAccount) return emailChangedResponse();
+      if (newEmail && (await addressCarriesPowers(supabase, newEmail) || await rowGivesMore(supabase, athlete.id, auth.user))) return privilegedEmailResponse();
+    }
+
+    // Let them through the maintenance window too, whether or not there is any approving left to do, and only
+    // once they are approved: an address whose write was refused is not let through.
     //
     // Approving somebody during a window used to change nothing they could feel:
     // they went from "not approved" to "approved and still blocked", the same
@@ -82,17 +114,20 @@ export async function POST(req: NextRequest) {
     // this is the normal case. `released` goes back so the panel can say so.
     let released = false;
     let maintenanceOn = false;
-    try {
-      const outcome = await releaseFromMaintenance({ id: athlete.id, email: athlete.email });
-      released = outcome.released;
-      maintenanceOn = outcome.on;
-    } catch (releaseErr) {
-      // Never fails the approval: the row change is the durable half and the
-      // allowlist can be edited from the roster. Reported, so it isn't silent.
-      console.error('Failed to release from maintenance:', releaseErr);
-    }
+    const release = async (email: string | null) => {
+      try {
+        const outcome = await releaseFromMaintenance({ id: athlete.id, email });
+        released = outcome.released;
+        maintenanceOn = outcome.on;
+      } catch (releaseErr) {
+        // Never fails the approval: the row change is the durable half and the
+        // allowlist can be edited from the roster. Reported, so it isn't silent.
+        console.error('Failed to release from maintenance:', releaseErr);
+      }
+    };
 
     if (athlete.approved) {
+      await release(athlete.email);
       // Not an error, and now not a no-op either — this is the path a
       // blocked-but-already-approved member takes out of the queue, and the one
       // that heals an approval another door left half done: a request still open,
@@ -106,6 +141,7 @@ export async function POST(req: NextRequest) {
       approved_at: new Date().toISOString(),
       approved_by: approverEmail || null,
       status: 'active',
+      ...BACK_IN,
     };
 
     // Academy applicants who haven't connected Garmin yet get a fresh onboarding
@@ -113,21 +149,41 @@ export async function POST(req: NextRequest) {
     const isAcademyPending = athlete.is_academy && !athlete.garmin_auth;
     const token = athlete.invite_token || randomBytes(16).toString('hex');
     if (isAcademyPending) updates.invite_token = token;
+    if (newEmail) updates.email = newEmail;
 
     // Conditional on `approved = false`, so of two approvers tapping at once only
     // the request whose write flips the row goes on to mail and push; the other
-    // finds the row already approved and answers like a replay (B30).
-    const { data: flipped, error: updateError } = await supabase
-      .from('athletes')
-      .update(updates)
-      .eq('id', athleteId)
-      .or('approved.is.null,approved.eq.false')
-      .select('id');
+    // finds the row already approved and answers like a replay (B30). And only while the account still holds
+    // the address read above: a form sent at the same moment may be changing it.
+    const { data: flipped, error: updateError } = await writeDated(updates, (values) => {
+      const write = supabase.from('athletes').update(values).eq('id', athleteId);
+      return (athlete.email ? write.eq('email', athlete.email) : write).or(NOT_APPROVED).select('id');
+    });
 
-    if (updateError) throw updateError;
+    if (updateError) {
+      if (newEmail && (updateError as { code?: string }).code === '23505') return emailInUseResponse();
+      throw updateError;
+    }
     if (!flipped || flipped.length === 0) {
+      const { data: now, error: nowError } = await supabase.from('athletes').select('approved, email').eq('id', athleteId).maybeSingle();
+      if (nowError) throw nowError;
+      const seen = now as { approved: boolean | null; email: string | null } | null;
+      if (!seen) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      if (!seen.approved) {
+        if (!addressesDiffer(card?.email, seen.email)) return emailChangedResponse();
+        return mayAdmit ? emailMismatchResponse(card?.email, seen.email) : managerAcceptsResponse();
+      }
+      await release(seen.email);
       return NextResponse.json({ message: 'Already approved', approved: true, released, maintenance: maintenanceOn, sync: null });
     }
+    if (newEmail) athlete.email = newEmail;
+    await release(athlete.email);
+    if (card && forCard) {
+      const { error: cardError } = await supabase.from('academy_candidates').update({ email: forCard }).eq('id', card.id);
+      if (cardError) console.error('Approve: the chosen address is not on the card:', card.id, cardError.message);
+    }
+    // This request let them in: what the club sent while they waited.
+    sendWaitingAfterApproval(athleteId);
 
     // Close every request that is this person — by athlete_id, or the form they
     // filled in by address — and, for someone who has not signed in yet, mail the
@@ -141,36 +197,50 @@ export async function POST(req: NextRequest) {
     });
     await recordOnbEvent({ step: 'approved', athleteId, meta: { by: updates.approved_by ?? null } });
 
+    // When the mail is this route's own (`noEmail` above), the answer says how that one went. Until it did, it has not gone.
+    let own: Pick<SyncResult, 'emailed' | 'emailReason'> | null = isAcademyPending || signedIn ? { emailed: false, emailReason: 'failed' } : null;
     // Email and push are independent channels for the same event — send
     // concurrently rather than one after the other. Each is isolated in its
     // own try/catch so a failure in one can't block or skip the other.
     await Promise.all([
       (async () => {
         try {
+          // Whether a mail to them really went: the approver's own mail says so.
+          let mailed = !!sync?.emailed;
           if (isAcademyPending) {
-            await notifyAcademyApproved({ name: athlete.name, email: athlete.email, token });
+            // Came in through Strava: no address of their own on the row, only the one they left.
+            const standIn = isSynthetic(athlete.email);
+            const left = standIn ? await academyLeftAddress(supabase, athleteId) : null;
+            const to = left ? left.to : athlete.email;
+            // Signed in already, so no join link: the mail that opens the app.
+            mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId }))?.ok;
+            // Told before is not a mail that did not go: no reason then.
+            own = { emailed: mailed, emailReason: mailed || left?.why === 'told' ? null : left?.why === 'none' || (!left && !to) ? 'no-address' : 'failed' };
           } else if (signedIn) {
             // Already signed in: the "you're in, open the app" mail. Somebody who
             // has not signed in got the link mail from the sync above instead.
-            await notifyUserApproved({ name: athlete.name, email: athlete.email });
+            mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email }))?.ok;
+            let nowhere = !athlete.email;
             // A Strava member's address is synthetic, so the mail above is skipped;
             // the address they left on the waiting screen is the one that reaches
             // them (POST /api/onboarding/notify-email, migration 140).
             if (isSynthetic(athlete.email)) {
-              const { data: reqRow } = await supabase.from('signup_requests').select('notify_email')
+              const { data: reqRow, error: reqError } = await supabase.from('signup_requests').select('notify_email')
                 .eq('athlete_id', athleteId).not('notify_email', 'is', null)
                 .order('created_at', { ascending: false }).limit(1).maybeSingle();
               const to = (reqRow as { notify_email?: string | null } | null)?.notify_email;
+              nowhere = !to && !reqError;
               if (to) {
                 const { data: g } = athlete.group_id
                   ? await supabase.from('groups').select('name').eq('id', athlete.group_id).maybeSingle()
                   : { data: null };
-                await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, via: 'strava' });
+                mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, via: 'strava' }))?.ok;
               }
             }
+            own = { emailed: mailed, emailReason: mailed ? null : nowhere ? 'no-address' : 'failed' };
           }
           if (approverEmail) {
-            await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email });
+            await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email }, mailed);
           }
         } catch (emailErr) {
           console.error('Email notification failed:', emailErr);
@@ -202,7 +272,7 @@ export async function POST(req: NextRequest) {
       released,
       maintenance: maintenanceOn,
       athlete: { id: athlete.id, email: athlete.email, approved: true },
-      sync,
+      sync: own ? { ...sync, ...own } : sync,
     });
   } catch (error) {
     console.error('Failed to approve user:', error);

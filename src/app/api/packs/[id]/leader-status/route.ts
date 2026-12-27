@@ -3,12 +3,13 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requirePackLeader } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled, enablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
+import { PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { israelToday } from '@/lib/utils';
 import { loadPack, packMembers } from '@/lib/packs/server';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { loadUnhandled } from '@/lib/academy/ask-coach-unhandled-server';
 import {
-  LEADER_STATUS_FEATURE, buildMemberStatus, packWeekWorkouts, planDays, weekRuns,
+  LEADER_STATUS_FEATURE, buildMemberStatus, packWeekWorkouts, planDays, traineeIds, weekRuns,
 } from '@/lib/packs/leader-status';
 
 export const dynamic = 'force-dynamic';
@@ -36,27 +37,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const today = israelToday();
     const [members, { weekStart, workouts }] = await Promise.all([
       packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
-      packWeekWorkouts(db, today, pack.groupIndex),
+      packWeekWorkouts(db, today, id),
     ]);
     const ids = members.map((m) => m.athleteId);
-    const [runs, unhandled] = await Promise.all([
+    const [runs, unhandled, trainees] = await Promise.all([
       weekRuns(db, ids, weekStart),
       loadUnhandled(db, { onlyIds: ids }),
+      traineeIds(db, ids),
     ]);
     // Name and wait time only — never the message text (lastText is staff-only).
     const waiting = new Map(unhandled.rows.map((u) => [u.athleteId, { since: u.askedAt, waitingHours: u.waitingHours }]));
     const days = planDays(weekStart, workouts);
-    const rows = buildMemberStatus(members, days, runs, waiting, today);
+    const rows = buildMemberStatus(members, days, runs, waiting, today, trainees);
     return NextResponse.json(forLeader({
       pack: { id: pack.id, name: pack.name, groupIndex: pack.groupIndex },
       weekStart, today,
       hasPlan: workouts.length > 0,
-      days: days.map(({ workout: _w, ...d }) => d),
+      days: days.map(({ asked: _a, ...d }) => d),
       members: rows,
       waitingDegraded: unhandled.degraded,
     }));
   } catch (err: any) {
+    if (err instanceof PackLaneUnknownError) {
+      return NextResponse.json({ error: 'לא ידוע איזו תוכנית שייכת לדבוקה הזאת', code: 'pack_unclear' }, { status: 409 });
+    }
     console.error('GET /api/packs/[id]/leader-status error:', err);
-    return NextResponse.json({ error: err?.message || 'failed', code: 'internal' }, { status: 500 });
+    return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
   }
 }

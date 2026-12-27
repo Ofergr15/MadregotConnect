@@ -39,8 +39,9 @@ describe('strength rows change no km', () => {
     expect(count).toBe(2);
   });
 
-  it('the PostgREST filter keeps NULL-typed legacy rows (not neq)', () => {
-    expect(RUNS_ONLY_OR).toBe('activity_type.is.null,activity_type.neq.strength_training');
+  it('the PostgREST filter keeps NULL-typed legacy rows and drops strength (lib/activities/sport.ts)', () => {
+    expect(RUNS_ONLY_OR.split(',')[0]).toBe('activity_type.is.null');
+    expect(RUNS_ONLY_OR).not.toContain(STRENGTH_TYPE);
   });
 
   // Every read the sweep found counting runs, matching a plan or naming "the latest run" now

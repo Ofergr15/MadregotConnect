@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { athletesWithPush, firedTags, IN_CHUNK, readIn, registeredByEvent } from '@/lib/cron/tick-batch';
+import { answeredByEvent, athletesWithPush, firedTags, IN_CHUNK, readIn, registeredByEvent } from '@/lib/cron/tick-batch';
 import { dev, fakeDb, newHarnessState } from './helpers/notifSenderHarness';
 
 /** Q-048: the cron tick asks once per list, not once per event / push / athlete. */
@@ -74,6 +74,17 @@ describe('the tick reads', () => {
     expect([...got.keys()]).toEqual(['e1', 'e2']);
   });
 
+  it('answeredByEvent: a cancelled row counts as an answer; a failed read throws', async () => {
+    const tables = { event_registrations: [
+      { event_id: 'e1', athlete_id: 'in', status: 'registered' },
+      { event_id: 'e1', athlete_id: 'wait', status: 'waitlisted' },
+      { event_id: 'e1', athlete_id: 'no', status: 'cancelled' },
+      { event_id: 'other', athlete_id: 'y', status: 'registered' }] };
+    const got = await answeredByEvent(tableDb(tables).db, ['e1', 'e2']);
+    expect([...got]).toEqual([['e1', ['in', 'wait', 'no']]]);
+    await expect(answeredByEvent(tableDb(tables, new Set(['event_registrations'])).db, ['e1'])).rejects.toThrow();
+  });
+
   it('athletesWithPush: each athlete once; a failed read is nobody', async () => {
     const tables = { push_subscriptions: [{ athlete_id: 'a' }, { athlete_id: 'a' }, { athlete_id: 'z' }] };
     const { db, reads } = tableDb(tables);
@@ -102,9 +113,13 @@ describe('the route, 09:00, three events each way', () => {
     const list = ['e1', 'e2', 'e3'].map((id) => ({ id, name: id }));
     (globalThis as { __db?: unknown }).__db = fakeDb({
       events: (f: unknown[][]) => (f.some((x) => x[0] !== 'neq' && (x[1] === 'date' || x[1] === 'registration_deadline')) ? list : []),
-      event_registrations: () => {
+      event_registrations: (f: unknown[][]) => {
         registrationReads += 1;
-        return [{ event_id: 'e1', athlete_id: 'r1' }, { event_id: 'e1', athlete_id: 'r2' }, { event_id: 'e2', athlete_id: 'r2' }];
+        const statuses = f.find((x) => x[0] === 'in' && x[1] === 'status')?.[2] as string[];
+        return [
+          { event_id: 'e1', athlete_id: 'r1', status: 'registered' }, { event_id: 'e1', athlete_id: 'r2', status: 'registered' },
+          { event_id: 'e2', athlete_id: 'r2', status: 'registered' }, { event_id: 'e3', athlete_id: 'r1', status: 'cancelled' },
+        ].filter((r) => statuses.includes(r.status));
       },
       // e1's tomorrow reminder already went out.
       scheduled_notifications: (f: unknown[][]) => (f.some((x) => x[0] === 'in' && x[1] === 'url' && (x[2] as string[]).includes('#ledger:eventReminder:e1:2026-12-02'))
@@ -119,7 +134,8 @@ describe('the route, 09:00, three events each way', () => {
       ['eventReminder:e2:2026-12-02', [dev('r2')]],
       ['regDeadline:e1:2026-12-02', [dev('u1')]],
       ['regDeadline:e2:2026-12-02', [dev('r1'), dev('u1')]],
-      ['regDeadline:e3:2026-12-02', [dev('r1'), dev('r2'), dev('u1')]],
+      // r1 answered "not coming" to e3: no last call, and no reminder of it either.
+      ['regDeadline:e3:2026-12-02', [dev('r2'), dev('u1')]],
     ]);
     expect(registrationReads).toBe(2);
   }, 30_000);

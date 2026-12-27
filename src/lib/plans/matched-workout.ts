@@ -5,12 +5,14 @@ import {
   parsedWorkoutToClipboard,
   workoutToClipboardText,
 } from '@/lib/plans/clipboard';
+import { isClubMatch, matchIsTheirs } from '@/lib/plans/club-week';
 import {
   findComputedActivityMatch,
   isMissingMatchesTable,
   matchAthleteActivities,
   type MatchMethod,
 } from '@/lib/plans/match-athlete-activities';
+import { droppedCopiesOf } from '@/lib/plan-execution/run-match';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -37,6 +39,7 @@ function selectPlan(value: unknown, groupNumber: number): ParsedWeeklyPlan | nul
 async function lookup(
   supabase: SupabaseServer,
   activityId: string,
+  athleteId: string,
 ): Promise<MatchedWorkout | null> {
   const { data: match, error: matchError } = await supabase
     .from('activity_plan_matches')
@@ -48,11 +51,12 @@ async function lookup(
 
   const { data: weeklyPlan, error: planError } = await supabase
     .from('weekly_plans')
-    .select('id, parsed_workouts')
+    .select('id, parsed_workouts, athlete_id, week_start_date')
     .eq('id', match.weekly_plan_id)
     .maybeSingle();
   if (planError) throw planError;
   if (!weeklyPlan) return null;
+  if (isClubMatch(weeklyPlan, match.match_method) && !(await matchIsTheirs(supabase, [athleteId]))(athleteId, weeklyPlan, match.match_method)) return null;
 
   const workout = selectPlan(weeklyPlan.parsed_workouts, match.group_number)?.workouts.find(
     (candidate: ParsedWorkout) => candidate.workoutKey === match.workout_key,
@@ -81,6 +85,17 @@ async function lookup(
     } as PlannedWorkout,
     clipboardImageUrl: workout.clipboardImageUrl || null,
   };
+}
+
+async function lookupOnCopy(supabase: SupabaseServer, activityId: string, athleteId: string): Promise<MatchedWorkout | null> {
+  const { data } = await supabase.from('athlete_activities').select('start_time').eq('id', activityId).maybeSingle();
+  if (!data?.start_time) return null;
+  const copies = await droppedCopiesOf(supabase, [{ id: activityId, athlete_id: athleteId, start_time: data.start_time as string }]);
+  for (const id of copies.get(activityId) ?? []) {
+    const match = await lookup(supabase, id, athleteId);
+    if (match) return match;
+  }
+  return null;
 }
 
 function toMatchedWorkout(
@@ -114,6 +129,10 @@ function toMatchedWorkout(
   };
 }
 
+/**
+ * The planned session a run was matched to. Null only when there is none: a failure throws, or a caller would tell
+ * the runner that nothing was planned. A missing matches table is not a failure (computed in memory).
+ */
 export async function ensureMatchedWorkout(
   supabase: SupabaseServer,
   activityId: string,
@@ -121,26 +140,31 @@ export async function ensureMatchedWorkout(
   /**
    * Answer from what is stored, or computed in memory, and persist nothing — for
    * an admin viewing the app as this athlete (lib/auth/view-as.ts).
+   * `copies`: the match may be on the run's dropped copy (run-match.ts). For grading only: who is asked about a run
+   * (feedback/quality-hour) and the pack choice go by the run's own match, as before.
    */
-  opts: { readOnly?: boolean } = {},
+  opts: { readOnly?: boolean; copies?: boolean } = {},
 ): Promise<MatchedWorkout | null> {
+  let noTable = false;
   try {
-    const existing = await lookup(supabase, activityId);
+    const existing = await lookup(supabase, activityId, athleteId);
     if (existing) return existing;
-    if (opts.readOnly) return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
-    await matchAthleteActivities(supabase, athleteId);
-    const persisted = await lookup(supabase, activityId);
-    if (persisted) return persisted;
-    return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
+    // The plan slot is taken by the copy, so the matcher below would not give it to this run.
+    const onCopy = opts.copies ? await lookupOnCopy(supabase, activityId, athleteId) : null;
+    if (onCopy) return onCopy;
   } catch (error) {
-    if (!isMissingMatchesTable(error)) {
-      console.warn(`Matched workout lookup for ${activityId} skipped:`, error);
-    }
+    // Not read: there may be one made by hand, and it wins over anything computed here.
+    if (!isMissingMatchesTable(error)) throw error;
+    noTable = true;
+  }
+  if (!noTable && !opts.readOnly) {
     try {
-      return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
-    } catch (computeError) {
-      console.warn(`Matched workout compute for ${activityId} skipped:`, computeError);
-      return null;
+      await matchAthleteActivities(supabase, athleteId);
+      const persisted = await lookup(supabase, activityId, athleteId);
+      if (persisted) return persisted;
+    } catch (error) {
+      if (!isMissingMatchesTable(error)) console.warn(`Matcher for ${activityId} skipped:`, error);
     }
   }
+  return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
 }

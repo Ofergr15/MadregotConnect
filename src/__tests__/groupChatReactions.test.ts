@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
 
 // These stub dbs have no group_chat_mutes; answer the settings read as a clean "nobody left"
 // (a FAILED read now denies — Q-097 fail closed — which groupChatAccessFailClosed.test.ts covers).
+vi.mock('@/lib/group-chat/switch', () => ({ hasPackChat: async () => true, havePackChat: async (_db: unknown, ids: string[]) => new Set(ids), withPackChat: async (_db: unknown, roster: unknown) => roster })); // on for everybody; packChatDoors.test.ts holds the switch
 vi.mock('@/lib/group-chat/mutes', async (o) => ({ ...(await o<object>()), chatExclusions: async () => ({ muted: new Set(), left: new Set(), readFailed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: h.caller }) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));

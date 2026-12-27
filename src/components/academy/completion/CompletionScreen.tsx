@@ -179,6 +179,7 @@ export function CompletionScreen({ scopeQ, bands, coaches, approvals, onClose, o
           coaches={coaches}
           canAssign={data.canAssign}
           goalsStored={data.goalsStored}
+          goalsUnreadable={data.goalsUnreadable}
           onClose={() => setOpen(null)}
           onSaved={() => { void mutate(); onChanged(); }}
         />

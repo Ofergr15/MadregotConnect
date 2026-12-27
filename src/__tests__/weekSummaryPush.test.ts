@@ -42,8 +42,10 @@ describe('decideRecipient — prefs respected', () => {
   it('flag off = nobody', () => {
     expect(decideRecipient({ ...base, flagOn: false }, NOW)).toEqual({ send: false, reason: 'flag_off' });
   });
-  it('the push is an achievements kind; muting achievements skips it', () => {
-    expect(KIND_CATEGORY[WEEK_SUMMARY_PUSH_KIND]).toBe('achievements');
+  it('the push has its own switch, which follows achievements while unset; muting either skips it', () => {
+    expect(KIND_CATEGORY[WEEK_SUMMARY_PUSH_KIND]).toBe('week_summary');
+    expect(decideRecipient({ ...base, prefs: { week_summary: false } }, NOW)).toEqual({ send: false, reason: 'muted' });
+    expect(decideRecipient({ ...base, prefs: { achievements: false, week_summary: true } }, NOW)).toEqual({ send: true, locale: 'he' });
     expect(decideRecipient({ ...base, prefs: { achievements: false } }, NOW)).toEqual({ send: false, reason: 'muted' });
     expect(decideRecipient({ ...base, prefs: { teammates: false } }, NOW)).toEqual({ send: true, locale: 'he' });
   });

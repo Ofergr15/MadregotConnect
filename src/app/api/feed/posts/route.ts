@@ -5,6 +5,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
+import { recipientsWhoMaySee } from '@/lib/feed/author-gate';
 import { notifyMentions } from '@/lib/feed/notify';
 import { clipPreview } from '@/lib/feed/mentions';
 import { resolveAudience } from '@/lib/push';
@@ -82,8 +83,11 @@ export async function POST(request: Request) {
     // group. Same "what my teammates are up to" bucket as feed reactions.
     try {
       if (auth.user.groupId) {
-        const subs = (await resolveAudience('group', auth.user.groupId))
+        const group = (await resolveAudience('group', auth.user.groupId))
           .filter((s) => s.athlete_id !== auth.user.athleteId);
+        // The preview goes only to those who may open the post: a group can hold youth and adults.
+        const maySee = new Set(await recipientsWhoMaySee(supabase, created.id, [...new Set(group.map((s) => s.athlete_id))]));
+        const subs = group.filter((s) => maySee.has(s.athlete_id));
         if (subs.length > 0) {
           const preview = clipPreview(body, 80);
           const push = (locale: NotificationLocale) => ({

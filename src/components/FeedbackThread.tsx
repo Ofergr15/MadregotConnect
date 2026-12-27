@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, MessageCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { enterSends } from '@/lib/chat/composer-enter';
 import { apiHeaders } from '@/lib/api';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 
@@ -90,7 +91,7 @@ export function FeedbackThread({ feedbackId, viewerEmail, seed }: { feedbackId: 
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
+    if (enterSends(e)) { e.preventDefault(); handleSend(); }
   };
 
   if (loading) return null;

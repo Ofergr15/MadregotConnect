@@ -279,6 +279,30 @@ describe('what the mentors are owed', () => {
     expect(payouts.find(p => p.coachId === 'shahar')).toMatchObject({ trainees: 1, payoutIls: 1320 });
   });
 
+  it('answers both stored amounts as they were recorded, never one converted into the other', () => {
+    // F-04: the average was the only per-trainee number a screen had, so an edit form filled itself
+    // with it, and a flat 3000 over ten trainees was saved back as 300 per trainee.
+    const ten = Array.from({ length: 10 }, () => ({ coachId: 'dani', coachName: 'Dani' }));
+    const of = (perTraineeIls: number | null, monthlyFlatIls: number | null) =>
+      mentorPayouts({ rows: ten, rates: [{ coachId: 'dani', perTraineeIls, monthlyFlatIls, active: true }] })[0];
+
+    expect(of(null, 3000)).toMatchObject({ storedPerTraineeIls: null, storedMonthlyFlatIls: 3000, payoutIls: 3000 });
+    expect(of(200, null)).toMatchObject({ storedPerTraineeIls: 200, storedMonthlyFlatIls: null, payoutIls: 2000 });
+    expect(of(200, 1000)).toMatchObject({ storedPerTraineeIls: 200, storedMonthlyFlatIls: 1000, payoutIls: 3000 });
+    // A recorded zero is an amount, not a missing one.
+    expect(of(0, 3000)).toMatchObject({ storedPerTraineeIls: 0, storedMonthlyFlatIls: 3000 });
+    // The average keeps its name and its value: phones already installed read it.
+    expect(of(null, 3000).perTraineeIls).toBe(300);
+    expect(of(200, 1000).perTraineeIls).toBe(300);
+  });
+
+  it('answers null for both when nothing is recorded, so the screen can tell that from not knowing', () => {
+    const [none] = mentorPayouts({ rows: [{ coachId: 'dani', coachName: 'Dani' }], rates: [] });
+    expect(none.rateMissing).toBe(true);
+    expect(none.storedPerTraineeIls).toBeNull();
+    expect(none.storedMonthlyFlatIls).toBeNull();
+  });
+
   it('shows a gap instead of a zero when nobody recorded a rate', () => {
     // A payout table that silently omits a mentor is how somebody gets left out of a payment run,
     // and a zero beside their name reads as a settled amount.

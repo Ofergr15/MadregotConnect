@@ -15,6 +15,11 @@ async function birthdayState(): Promise<string> {
   return (await readStorySettings('birthday'))?.state ?? 'off';
 }
 
+const notRead = (err: unknown) => {
+  console.error('[admin/birthdays] read failed:', err);
+  return NextResponse.json({ error: 'Failed to load the preparations' }, { status: 503 });
+};
+
 /**
  * GET — birthdays from a week ago to three weeks ahead, each with what is prepared.
  * Admin only, AND no athlete data while the birthday feature is 'off' (the page is still
@@ -27,15 +32,19 @@ export async function GET(request: Request) {
   const today = israelToday();
   const state = await birthdayState();
   if (state === 'off') return NextResponse.json({ today, state, rows: [] });
-  const { data } = await supabase.from('athletes').select('id, name, avatar_url, birth_date')
+  const { data, error } = await supabase.from('athletes').select('id, name, avatar_url, birth_date')
     .eq('coach_id', COACH_ID).eq('status', 'active').not('birth_date', 'is', null);
+  if (error) return notRead(error);
   const rows = [];
   for (const a of (data || []) as Array<{ id: string; name: string | null; avatar_url: string | null; birth_date: string }>) {
     const birthday = storyBirthday(a.birth_date, today, { preview: true });
     if (!birthday) continue;
     const inDays = daysBetweenIso(today, birthday);
     if (inDays > 21) continue;
-    rows.push({ athleteId: a.id, name: a.name, avatarUrl: a.avatar_url, birthday, inDays, config: await readConfig(supabase, a.id, birthday) });
+    let config: BirthdayConfig;
+    // One that was not read fails the answer: its form would open empty, and saving it erases what was prepared.
+    try { config = await readConfig(supabase, a.id, birthday); } catch (err) { return notRead(err); }
+    rows.push({ athleteId: a.id, name: a.name, avatarUrl: a.avatar_url, birthday, inDays, config });
   }
   rows.sort((x, y) => x.inDays - y.inDays);
   // legacySending: the old switch, shown for reference only — it opens nothing now.

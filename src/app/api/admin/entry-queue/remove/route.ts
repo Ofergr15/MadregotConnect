@@ -4,6 +4,12 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { clearMaintenanceCache, readMaintenance } from '@/lib/maintenance';
 import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
+import { neverLetIn } from '@/lib/admin/not-let-in';
+import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
+import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +19,7 @@ export const dynamic = 'force-dynamic';
 // Take somebody out of the club, or put them back. SOFT, and deliberately so:
 // 25 tables cascade off `athletes(id)`, so a hard delete would take their runs,
 // badges, attendance, orders and feed posts with it, irreversibly. This writes
-// `status = 'removed'` and nothing else — every club-facing query already filters
+// `status = 'removed'` with the day they left, and putting them back clears that day — every club-facing query already filters
 // `status = 'active'`, and `membershipFor` already turns a non-active status into
 // the AccessBlocked screen. See the block in lib/admin/entry-queue.ts.
 //
@@ -49,7 +55,7 @@ export async function POST(request: Request) {
 
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('id, name, email, role, status, is_super_user')
+      .select('id, name, email, role, extra_roles, status, approved, is_super_user')
       .eq('id', athleteId)
       .maybeSingle();
     if (!athlete) return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -64,12 +70,28 @@ export async function POST(request: Request) {
       if (caller.athleteId && caller.athleteId === athleteId) {
         return NextResponse.json({ error: 'Cannot remove yourself' }, { status: 400 });
       }
+      // A coach's trainees go first, as on the people screen. Not all of them: nobody is removed.
+      const stop = await releaseBeforeLeaving(supabase, { id: athlete.id, name: athlete.name ?? null }, caller.athleteId);
+      if (stop) return NextResponse.json(stop, { status: 500 });
+      await endLeaveOnRecord(supabase, athlete.id, caller.athleteId);
     }
 
-    const { error } = await supabase
-      .from('athletes')
-      .update({ status: restoring ? 'active' : REMOVED_STATUS })
-      .eq('id', athleteId);
+    // A deleted account is not a removed one: the person, their history's name and their login are gone.
+    // Its row can look alive again (a Strava sign-in writes a name on it), so the address decides.
+    if (restoring && hasDeletedAddress(athlete)) {
+      return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
+    }
+
+    // Never let in = back to waiting, where every such account starts: only an approval makes somebody `active`. (What they
+    // were before the removal is not kept.) Approved since the read: this matches nobody, and the approval stands.
+    const waits = restoring && neverLetIn(athlete);
+    const { data: written, error } = await writeDated(
+      waits ? { status: 'invited', ...BACK_IN } : restoring ? { status: 'active', ...BACK_IN } : { status: REMOVED_STATUS, ...(await leavingDate(supabase, athleteId)) },
+      (values) => {
+        const write = supabase.from('athletes').update(values).eq('id', athleteId);
+        return (waits ? write.eq('approved', false) : write).select('id');
+      },
+    );
     if (error) throw error;
 
     // Their exemption from an open maintenance window goes with them. Leaving it
@@ -93,10 +115,12 @@ export async function POST(request: Request) {
     }
 
     console.log(
-      `[entry-queue] ${caller.email} ${restoring ? 'restored' : 'removed'} athlete ${athleteId} (${athlete.name})`,
+      // Ids only: this can be somebody who only asked to join.
+      `[entry-queue] ${caller.athleteId ?? 'staff with no row'} ${restoring ? 'restored' : 'removed'} athlete ${athleteId}`,
     );
 
-    return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed });
+    // `waiting`: brought back to wait for an approval, so they are not in the club yet.
+    return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed, waiting: waits && !!written?.length });
   } catch (err) {
     console.error('Failed to update club membership:', err);
     return NextResponse.json({ error: 'Failed to update club membership' }, { status: 500 });

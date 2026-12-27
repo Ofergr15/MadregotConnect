@@ -20,11 +20,13 @@ const ID_A = '11111111-1111-4111-8111-111111111111';
 const req = (qs: string) => new Request(`http://x/api/week-setup/watches${qs}`);
 const coach = { isSuperUser: false, isStaff: true, role: 'coach', roles: ['coach'] };
 
+const PREPARED = { planId: 'p1', batches: [{ workouts: [{ dayOfWeek: 0 }], athleteIds: [ID_A] }], runners: 1 };
+
 beforeEach(() => {
   vi.clearAllMocks();
   requireStaffCaller.mockResolvedValue({ denied: null, caller: coach });
   loadOwners.mockResolvedValue({ workouts: 'coach' });
-  watchBatches.mockResolvedValue({ planId: 'p1', batches: [], runners: [] });
+  watchBatches.mockResolvedValue(PREPARED);
 });
 
 describe('GET /api/week-setup/watches', () => {
@@ -68,6 +70,14 @@ describe('GET /api/week-setup/watches', () => {
 
   it('returns the prepared batches as JSON', async () => {
     const res = await GET(req('?week=2026-12-20'));
-    expect(await res.json()).toEqual({ planId: 'p1', batches: [], runners: [] });
+    expect(await res.json()).toEqual(PREPARED);
+  });
+
+  // It answered 200 with `batches: []`, the screen posted that, and the coach was told it was sent.
+  it('409 nothing_to_send when no runner would get anything', async () => {
+    watchBatches.mockResolvedValue({ planId: 'p1', batches: [], runners: 0 });
+    const res = await GET(req('?week=2026-12-20'));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('nothing_to_send');
   });
 });

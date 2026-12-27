@@ -19,7 +19,7 @@ export function AcademyCard() {
   const { data, error } = useApi<AcademySummary>('/api/academy/summary');
   if (error) return null;
 
-  const cells: Array<{ label: string; value: number | undefined; warn?: boolean }> = [
+  const cells: Array<{ label: string; value: number | null | undefined; warn?: boolean }> = [
     { label: t('academyTrainees'), value: data?.trainees },
     { label: t('academyCoaches'), value: data?.coaches },
     { label: t('academyUnpaired'), value: data?.unpaired, warn: !!data?.unpaired },
@@ -39,7 +39,7 @@ export function AcademyCard() {
                   data ? (c.warn ? 'text-band-3-ink' : 'text-ink-700') : 'text-ink-300',
                 )}
               >
-                <bdi dir="ltr">{data ? c.value : '–'}</bdi>
+                <bdi dir="ltr">{data ? c.value ?? '–' : '–'}</bdi>
               </span>
               <span className="mt-1 block text-2xs font-medium text-ink-400">{c.label}</span>
             </div>

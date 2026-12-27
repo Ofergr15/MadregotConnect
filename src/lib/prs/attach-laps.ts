@@ -55,7 +55,8 @@ export async function loadPrLaps(
     const data = await fetchAllRows<{ id: string; laps: LapLike[] | null }>((from, to) =>
       supabase
         .from('athlete_activities')
-        .select('id, laps')
+        // The count on page 0 sizes the walk: exactly the pages that exist (paginate.ts).
+        .select('id, laps', from === 0 ? { count: 'exact' } : undefined)
         .eq('athlete_id', athleteId)
         .gte('distance', smallestBucket)
         .not('laps', 'is', null)

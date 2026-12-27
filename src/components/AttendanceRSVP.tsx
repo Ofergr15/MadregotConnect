@@ -6,6 +6,7 @@ import { CheckCircle2, XCircle, Users } from 'lucide-react';
 import { cn, getPlanWeekStart } from '@/lib/utils';
 import { apiHeaders } from '@/lib/api';
 import { packLabel } from '@/lib/attendance/lineup';
+import { PartialNote } from '@/components/ui';
 
 // The saved group_label stays the Hebrew "<pack> N" the lineup and the coach views read
 // (lib/attendance/lineup); only the button text follows the UI language.
@@ -20,6 +21,7 @@ export interface AttendanceStatus { answered: boolean; attending: boolean | null
 export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: dayProp, dayBefore, workoutHour, hideIfAnswered, variant = 'card', onStatusChange }: { workoutLabel?: string; weekStart?: string; day?: number; dayBefore?: boolean; workoutHour?: number; hideIfAnswered?: boolean; variant?: 'card' | 'inline'; onStatusChange?: (status: AttendanceStatus) => void }) {
   const t = useTranslations('attendance');
   const tr = useTranslations('attendanceRsvp');
+  const tLoad = useTranslations('loadError');
   const [athleteId, setAthleteId] = useState('');
   const weekStart = weekStartProp ?? getPlanWeekStart(new Date());
   const day = dayProp ?? new Date().getDay();
@@ -29,34 +31,57 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
   const [customGroup, setCustomGroup] = useState('');
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  // Which workout the answer below was read for: another day's answer is never shown, or saved over, as this day's.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const loaded = loadedFor === `${weekStart}:${day}`;
+  // Not read is not "never answered": the question is not asked until it is known.
+  const [unread, setUnread] = useState(false);
   // On the workout day the card only nudges athletes who never answered; once
   // they have an RSVP on record it self-hides (the day-before flow already asked).
   const [alreadyAnswered, setAlreadyAnswered] = useState(false);
 
+  // Guards the rollback in `submit` against a rapid double-tap: two submits in
+  // flight at once, the first rejects after the second already succeeded —
+  // without this, the first call's `catch` would still fire and roll back to
+  // whatever `attending` was BEFORE either tap, undoing the second tap's
+  // already-persisted answer. Only the most recent call is allowed to roll back.
+  const submitSeqRef = useRef(0);
+  const readSeqRef = useRef(0); // only the newest read is shown
+
   const refetch = useCallback((id: string) => {
+    const mine = ++readSeqRef.current;
     return apiHeaders()
       .then(h => fetch(`/api/attendance?weekStart=${weekStart}&day=${day}&athleteId=${id}`, { headers: h }))
       .then(r => r.ok ? r.json() : null)
       .then(data => {
-        if (data?.rsvp) {
-          setAlreadyAnswered(true);
-          setAttending(data.rsvp.attending);
-          const label = data.rsvp.groupLabel || '';
-          setGroup(label);
-          // A saved label that isn't one of the presets came from the free-text box.
-          if (label && !GROUP_PRESETS.includes(label)) setCustomGroup(label);
-        }
+        if (readSeqRef.current !== mine) return;
+        setLoadedFor(`${weekStart}:${day}`);
+        // `rsvp: null` is "has not answered"; no `rsvp` at all is an answer that was not read.
+        if (data?.rsvp === undefined) { setUnread(true); return; }
+        setUnread(false);
+        setError(null);
+        setAlreadyAnswered(!!data.rsvp);
+        setAttending(data.rsvp ? data.rsvp.attending : null);
+        const label = data.rsvp?.groupLabel || '';
+        setGroup(label);
+        // A saved label that isn't one of the presets came from the free-text box.
+        setCustomGroup(label && !GROUP_PRESETS.includes(label) ? label : '');
       })
-      .catch(() => {});
+      .catch(() => {
+        if (readSeqRef.current !== mine) return;
+        setLoadedFor(`${weekStart}:${day}`);
+        setUnread(true);
+      });
   }, [weekStart, day]);
 
   useEffect(() => {
     const id = localStorage.getItem('athlete_id') || '';
     setAthleteId(id);
-    if (!id) { setLoaded(true); return; }
-    refetch(id).finally(() => setLoaded(true));
-  }, [refetch]);
+    submitSeqRef.current += 1; // a save for the day before this one no longer rolls anything back, or says anything, here
+    setSaved(false);
+    if (!id) { setLoadedFor(`${weekStart}:${day}`); return; }
+    void refetch(id);
+  }, [refetch, weekStart, day]);
 
   // A background push action (the OS notification's ✅/❌ buttons) can answer
   // this exact RSVP while this card is already mounted and showing the old
@@ -79,16 +104,9 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
   // "next workout" hero card uses this to decide its CTA) without exposing or
   // duplicating any of the fetch/submit logic above.
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || unread) return;
     onStatusChange?.({ answered: alreadyAnswered || attending !== null, attending });
-  }, [loaded, alreadyAnswered, attending, onStatusChange]);
-
-  // Guards the rollback below against a rapid double-tap: two submits in
-  // flight at once, the first rejects after the second already succeeded —
-  // without this, the first call's `catch` would still fire and roll back to
-  // whatever `attending` was BEFORE either tap, undoing the second tap's
-  // already-persisted answer. Only the most recent call is allowed to roll back.
-  const submitSeqRef = useRef(0);
+  }, [loaded, unread, alreadyAnswered, attending, onStatusChange]);
 
   const submit = async (isAttending: boolean) => {
     if (!athleteId) return;
@@ -111,15 +129,19 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || data.error || t('saveFailed'));
+      if (submitSeqRef.current !== mySeq) return; // a newer answer, or another day's card: this save is not its own
       setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      setTimeout(() => { if (submitSeqRef.current === mySeq) setSaved(false); }, 2000);
     } catch (err: unknown) {
-      if (submitSeqRef.current === mySeq) setAttending(prev); // only roll back if no newer submit has since started
+      if (submitSeqRef.current !== mySeq) return; // a newer answer, or another day's card: nothing to roll back or say here
+      setAttending(prev);
       setError(err instanceof Error ? err.message : t('saveFailed'));
     }
   };
 
   if (!loaded || !athleteId) return null;
+  // No answer buttons here: a tap would save over an answer nobody can see.
+  if (unread) return <PartialNote text={[workoutLabel, tLoad('title')].filter(Boolean).join(' · ')} onRetry={() => { void refetch(athleteId); }} />;
   // Workout-day mode: nothing to nudge if they've already RSVP'd.
   if (hideIfAnswered && alreadyAnswered && !saved) return null;
 
@@ -275,6 +297,7 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
   // highlights instantly (setGroup); this saves in the background.
   async function submitGroup(preset: string, custom: string) {
     if (!athleteId) return;
+    const seq = submitSeqRef.current;
     setError(null);
     try {
       const res = await fetch('/api/attendance', {
@@ -287,10 +310,11 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || data.error || t('saveFailed'));
+      if (submitSeqRef.current !== seq) return; // a newer answer, or another day's card: this save is not its own
       setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      setTimeout(() => { if (submitSeqRef.current === seq) setSaved(false); }, 2000);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t('saveFailed'));
+      if (submitSeqRef.current === seq) setError(err instanceof Error ? err.message : t('saveFailed'));
     }
   }
 }

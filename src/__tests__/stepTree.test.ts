@@ -133,6 +133,11 @@ describe('typed numbers', () => {
     expect(parseTime('x', 'min')).toBeNull();
   });
 
+  it('seconds above 59 are a typo, except in 0:90', () => {
+    for (const t of ['1:75', '4:60', '1:75:00', '1:05:60']) expect(parseTime(t, 'min'), t).toBeNull();   // 1:75 was 2:15
+    expect([parseTime('0:90', 'min'), parseTime('0:75', 'sec'), parseTime('90:00', 'min'), parseTime('1:59', 'min')]).toEqual([90, 75, 5400, 119]);
+  });
+
   it('reads pace the way runners type it', () => {
     expect(parsePace('4:12')).toBe(252);
     expect(parsePace('4.12')).toBe(252);

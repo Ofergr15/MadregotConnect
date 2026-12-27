@@ -1,9 +1,10 @@
-import { requireAdminCaller } from '@/lib/auth/require-admin';
+import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { notifyAthlete } from '@/lib/push';
 import { openCoreRound, welcomeCopy } from '@/lib/core-runner-add';
-import { openCopy, PODIUM_URL } from '@/lib/podium/notify';
+import { openCopy, openPushCopy, PODIUM_URL } from '@/lib/podium/notify';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { CORE_RUNNER_ROLE, isCoreRunner, isLegacyCoreRunner } from '@/lib/core-runner';
 
@@ -40,8 +41,18 @@ async function requireStaff(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied, caller } = await requireStaff(request);
     if (denied) return denied;
+    // ROLE-AUDIT S8: every athlete's address is the admin's, not every staff account's. A club
+    // coach still opens this list (Coach Tools → הגרעין) to see who is in, by name and role chip;
+    // changing membership (PUT) is already admin-only. So the list stays staff-wide and the email
+    // goes only to the primary admin, an extra-role admin and the super user (same rule as S6,
+    // /api/admin/users). The role stays: the role chip is what the screen is for.
+    const seesEmail = isAdminCaller(caller);
+    const shapeFor = (a: Parameters<typeof shape>[0]) => {
+      const row = shape(a);
+      return seesEmail ? row : { ...row, email: null };
+    };
 
     const supabase = createServerClient();
     const { data, error } = await supabase
@@ -62,13 +73,13 @@ export async function GET(request: Request) {
           .order('name');
         return NextResponse.json({
           migrated: false,
-          athletes: (legacy.data || []).map(shape),
+          athletes: (await hideWaiting(supabase, caller, legacy.data || [], (a) => a.id, 'by-name')).map(shapeFor),
         });
       }
       throw error;
     }
 
-    return NextResponse.json({ migrated: true, athletes: (data || []).map(shape) });
+    return NextResponse.json({ migrated: true, athletes: (await hideWaiting(supabase, caller, data || [], (a) => a.id, 'by-name')).map(shapeFor) });
   } catch (error) {
     console.error('Failed to load core runners:', error);
     return NextResponse.json({ error: 'Failed to load core runners' }, { status: 500 });
@@ -182,6 +193,7 @@ export async function PUT(request: Request) {
               const def = openCopy(open.round, open.raw, locale);
               return { title: body.podiumTitle?.trim().slice(0, 120) || def.title, body: body.podiumBody?.trim().slice(0, 300) || def.body };
             },
+            pushCopy: openPushCopy(open.round),
           });
           void r; podiumSent = true;
           const told = (open.raw.notified_open_ids as string[] | null) ?? [];

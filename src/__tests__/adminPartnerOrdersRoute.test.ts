@@ -9,9 +9,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const resolveVerifiedCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 
-const mayViewNumbers = vi.fn();
-vi.mock('@/lib/club-numbers/access', () => ({ mayViewNumbers: (...a: unknown[]) => mayViewNumbers(...a) }));
-
 let result: { data: unknown; error: unknown };
 const select = vi.fn();
 vi.mock('@/lib/supabase/server', () => ({
@@ -33,8 +30,7 @@ const ROWS = [
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'a1', isSuperUser: false } });
-  mayViewNumbers.mockResolvedValue(true);
+  resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'a1', isSuperUser: false, role: 'admin' } });
   result = { data: ROWS, error: null };
 });
 
@@ -45,10 +41,22 @@ describe('GET /api/admin/partner-orders', () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it('is 403 for a caller who may not see the numbers', async () => {
-    mayViewNumbers.mockResolvedValue(false);
+  // ROLE-AUDIT S12: money, so the primary admin or the super user only (as /api/admin/finance).
+  // A member on the club_managers list sees the rest of "מדרגות במספרים", not these amounts.
+  it.each([
+    ['a club manager (runner on the club_managers list)', { role: 'runner' }],
+    ['a coach', { role: 'coach' }],
+    ['an extra-role admin', { role: 'coach', roles: ['coach', 'admin'] }],
+  ])('is 403 for %s and reads nothing', async (_label, extra) => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'a1', isSuperUser: false, ...extra } });
     expect((await call()).status).toBe(403);
+    expect((await call('?format=csv')).status).toBe(403);
     expect(select).not.toHaveBeenCalled();
+  });
+
+  it('the super user reads it', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: null, isSuperUser: true, role: null } });
+    expect((await call()).status).toBe(200);
   });
 
   it('never selects the commission column', async () => {

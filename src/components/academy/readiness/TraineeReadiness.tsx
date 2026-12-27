@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronRight } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { PartialNote } from '@/components/ui';
 import { formBand, signed } from '@/lib/academy/form-bands';
 import { fmtSleep } from '@/lib/academy/normal-range';
 import type { Metric } from '@/lib/academy/progress';
@@ -41,7 +42,7 @@ export function TraineeReadiness({ athleteId, name, onClose, onApprove }: {
   onApprove: (suggestion: PaceSuggestionPayload) => void;
 }) {
   const t = useTranslations('readiness.detail');
-  const { data, error } = useApi<ReadinessDetailResponse>(`/api/academy/readiness?athleteId=${encodeURIComponent(athleteId)}`);
+  const { data, error, mutate } = useApi<ReadinessDetailResponse>(`/api/academy/readiness?athleteId=${encodeURIComponent(athleteId)}`);
   const [metric, setMetric] = useState<Metric>('form');
   const [sheet, setSheet] = useState(false);
   const shown = data?.name || name;
@@ -58,7 +59,10 @@ export function TraineeReadiness({ athleteId, name, onClose, onApprove }: {
         {!data ? (
           <p className="py-10 text-center text-sm text-ink-400">{error ? <ErrorText /> : '…'}</p>
         ) : (
-          <Body data={data} onMetric={(m) => { setMetric(m); setSheet(true); }} />
+          <>
+            {data.gateUnread && <PartialNote onRetry={() => { void mutate(); }} />}
+            <Body data={data} onMetric={(m) => { setMetric(m); setSheet(true); }} />
+          </>
         )}
       </FlowScreen>
       {data?.numbers && (
@@ -107,7 +111,7 @@ function Body({ data, onMetric }: { data: ReadinessDetailResponse; onMetric: (m:
           </div>
           {p && (
             <p className={cn('mt-1.5 text-[13px] leading-normal', p.verdict === 'warn' ? 'font-bold text-[#A8510A]' : 'text-ink-500')}>
-              {t.rich(p.nextWeekLoad == null ? 'say.noPlan' : `say.${p.verdict}`, {
+              {t.rich(p.nextWeekLoad == null ? 'say.noPlan' : p.verdict === 'hold' && !holdReasons ? 'say.unread' : `say.${p.verdict}`, {
                 ...MB, gender, load: p.nextWeekLoad ?? 0, form: signed(p.projectedForm),
                 word: tc(formBand(p.projectedForm).key, { gender }), reasons: holdReasons ?? '',
               })}
@@ -156,13 +160,13 @@ function FeelRow({ data }: { data: ReadinessDetailResponse }) {
               {t.rich('feel', { ...M, word: tt(`trainee.feel.faces.${f.face}` as never), effort: f.effort != null ? String(f.effort) : 'none' })}
             </b>
             <small className="mt-px block text-[12.5px] leading-snug text-ink-400">
-              {t.rich('feelSub', { ...M, n: f.n, pain: f.pain ? 'yes' : 'no' })}{week}
+              {t.rich('feelSub', { ...M, n: f.n, pain: f.painHidden ? 'hidden' : f.pain ? 'yes' : 'no' })}{week}
             </small>
           </>
         ) : (
           <>
             <b className="block text-[14.5px] font-extrabold text-ink-900">{t('feelNone')}</b>
-            <small className="mt-px block text-[12.5px] leading-snug text-ink-400">{t('feelNoneSub', { pain: f.pain ? 'yes' : 'no' })}{week}</small>
+            <small className="mt-px block text-[12.5px] leading-snug text-ink-400">{t('feelNoneSub', { pain: f.painHidden ? 'hidden' : f.pain ? 'yes' : 'no' })}{week}</small>
           </>
         )}
       </span>

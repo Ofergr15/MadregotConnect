@@ -11,6 +11,8 @@ export interface ActivityStreamData {
   zones: number[] | null;
   maxHr: number;
   hrVisible: boolean;
+  /** Not shown because the runner's switch could not be read, which is not their choice. */
+  hrTraceUnread?: true;
 }
 
 /** Minutes since a run ended; `start_time` is the runner's wall clock (Israel), not UTC. */

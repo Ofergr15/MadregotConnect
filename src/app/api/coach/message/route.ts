@@ -5,6 +5,7 @@ import { notifyAthlete } from '@/lib/push';
 import { coachMessageUrl } from '@/lib/notifications/coach-message-link';
 import { coachMessageCopy } from '@/lib/notifications/copy';
 import { internalErrorBody } from '@/lib/api-error';
+import { nameOr } from '@/lib/notifications/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
         : Promise.resolve({ data: null }),
     ]);
     if (!target) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
-    const coachName = ((sender as any)?.name || 'המאמן').trim();
+    const senderName: string | null = (sender as any)?.name ?? null;
 
     const result = await notifyAthlete({
       athleteId,
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
       tag: `coach-message-${athleteId}-${Date.now()}`,
       category: 'coach',
       actorAthleteId: caller.athleteId,
-      copy: (locale) => coachMessageCopy(locale, { coachName, text }),
+      copy: (locale) => coachMessageCopy(locale, { coachName: nameOr(locale, senderName, 'fallback.coach'), text }),
     });
     return NextResponse.json({ sent: true, result });
   } catch (error: any) {

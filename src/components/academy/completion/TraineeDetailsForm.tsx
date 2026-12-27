@@ -44,12 +44,13 @@ function initialDraft(person: CompletionPerson, correcting: boolean): TestDraft 
   };
 }
 
-export function TraineeDetailsForm({ person, bands, coaches, canAssign, goalsStored, correcting, onClose, onSaved }: {
+export function TraineeDetailsForm({ person, bands, coaches, canAssign, goalsStored, goalsUnreadable, correcting, onClose, onSaved }: {
   person: CompletionPerson;
   bands: PickBand[];
   coaches: PickCoach[];
   canAssign: boolean;
   goalsStored: boolean;
+  goalsUnreadable?: boolean;
   /** "לתקן" from the approval card: start from the trainee's submission, and replace it. */
   correcting?: boolean;
   onClose: () => void;
@@ -181,11 +182,11 @@ export function TraineeDetailsForm({ person, bands, coaches, canAssign, goalsSto
               )}
             </span>
           </FieldRow>
-          <FieldRow label={t('goal')}>
+          {!goalsUnreadable && <FieldRow label={t('goal')}>
             <ValueButton empty={!goalText} onClick={() => setGoalOpen(true)} disabled={!goalsStored} label={t('goal')}>
               {goalText ? <bdi>{goalText}</bdi> : t('goalEmpty')}
             </ValueButton>
-          </FieldRow>
+          </FieldRow>}
           <FieldRow label={t('coach')}>
             <span className="inline-flex">
               <ValueButton empty={!coachName} disabled={!coachEditable} label={t('coach')}>
@@ -202,7 +203,7 @@ export function TraineeDetailsForm({ person, bands, coaches, canAssign, goalsSto
           </FieldRow>
         </div>
         {!canAssign && <p className="-mt-1 px-1 text-[13px] text-ink-400">{t('managerOnly')}</p>}
-        {!goalsStored && <p className="-mt-1 px-1 text-[13px] text-ink-400">{t('goalsNotSetUp')}</p>}
+        {!goalsStored && !goalsUnreadable && <p className="-mt-1 px-1 text-[13px] text-ink-400">{t('goalsNotSetUp')}</p>}
         {error && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{error}</p>}
       </FlowScreen>
 

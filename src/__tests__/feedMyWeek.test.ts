@@ -9,25 +9,28 @@ vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) =>
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/utils')>()), israelToday: () => '2026-12-15' }));
 const packOf = vi.fn();
+let fails: Error | null = null;
+let eventsDown = false;
 vi.mock('@/lib/feed/my-week', async (orig) => {
   const real = await orig<typeof import('@/lib/feed/my-week')>();
   return {
     ...real,
     callerPack: (_db: unknown, id: string) => packOf(id),
-    packWeek: async () => ({
+    packWeek: async () => fails ? Promise.reject(fails) : ({
       weekStart: '2026-12-13',
       workouts: [
         { dayOfWeek: 2, name: 'אינטרוולים', workoutName: '8 × 400', description: ' לעבוד על קצב ', steps: [] },
         { dayOfWeek: 0, name: 'קל', steps: [] },
       ],
     }),
-    nextEvents: async () => [
+    nextEvents: async () => eventsDown ? null : [
       { id: 'e1', kind: 'race', name: 'מרוץ', date: '2026-12-20', endDate: null, startTime: '07:00', location: 'ת"א' },
       { id: 'e2', kind: 'social', name: 'ערב', date: '2026-12-25', endDate: null, startTime: null, location: null },
     ],
   };
 });
 
+const { PackLaneUnknownError } = await import('@/lib/groups/pack-lane');
 const { GET } = await import('@/app/api/feed/my-week/route');
 const req = (q = '') => new Request(`https://x.test/api/feed/my-week${q}`, { headers: { authorization: 'Bearer t' } });
 
@@ -36,6 +39,17 @@ beforeEach(() => {
   resolve.mockResolvedValue({ denied: null, caller: { athleteId: 'me', isStaff: false, isSuperUser: false } });
   flagOn.mockResolvedValue(true);
   packOf.mockResolvedValue({ id: 'g2', name: 'קבוצה 2', groupIndex: 2 });
+});
+
+describe('events that were not read', () => {
+  it('the week is still answered, and the answer says the events are missing', async () => {
+    const ok = await (await GET(req())).json();
+    expect(ok).not.toHaveProperty('eventsNotRead');
+    eventsDown = true;
+    const r = await GET(req());
+    eventsDown = false;
+    expect({ status: r.status, body: await r.json() }).toMatchObject({ status: 200, body: { hasPlan: true, events: [], eventsNotRead: true } });
+  });
 });
 
 describe('my-week gate', () => {
@@ -52,6 +66,21 @@ describe('my-week gate', () => {
   it('404 for a caller with no athlete row', async () => {
     resolve.mockResolvedValue({ denied: null, caller: { athleteId: null, isStaff: true } });
     expect((await GET(req())).status).toBe(404);
+  });
+  it('404 with its own code when it is not known which week is the pack\'s: the card hides, it does not say "not published"', async () => {
+    fails = new PackLaneUnknownError('g2');
+    const r = await GET(req());
+    fails = null;
+    expect(r.status).toBe(404);
+    expect(await r.json()).toMatchObject({ code: 'pack_unclear' });
+  });
+  it('500 when the plan was not read: the card offers another try', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fails = new Error('plan read failed');
+    const r = await GET(req());
+    fails = null;
+    expect(r.status).toBe(500);
+    quiet.mockRestore();
   });
   it('reads the pack off the caller, ignoring any id in the request', async () => {
     await GET(req('?athleteId=other&packId=g9'));

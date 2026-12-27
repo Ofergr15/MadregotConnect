@@ -111,12 +111,15 @@ function BenefitsPageContent() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold text-ink-700 tracking-tight" dir="rtl">{t('title')}</h1>
-      <p className="text-sm text-ink-400" dir="rtl">{t('subtitle')}</p>
+      {/* No `dir` here: the page inherits the locale's direction from <html>. A forced
+          `dir="rtl"` printed the English subtitle as ".Club partnerships and member
+          discounts" and moved the banner's count to the wrong end of its line. */}
+      <h1 className="text-2xl font-extrabold text-ink-700 tracking-tight">{t('title')}</h1>
+      <p className="text-sm text-ink-400">{t('subtitle')}</p>
 
       {showCoreBanner && (
         // Opens "הגרעין שלי" — the core perks with their status, maps and contacts (10-21).
-        <Link href="/dashboard/core" className="flex items-center gap-3 rounded-card bg-gradient-to-br from-[#1a1a1a] via-[#3a2f12] to-[#7a5c12] p-3.5 text-white" dir="rtl">
+        <Link href="/dashboard/core" className="flex items-center gap-3 rounded-card bg-gradient-to-br from-[#1a1a1a] via-[#3a2f12] to-[#7a5c12] p-3.5 text-white">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-base">
             <CoreRunnerBadge />
           </span>
@@ -126,7 +129,7 @@ function BenefitsPageContent() {
               {t('coreMemberNote', { count: corePerks.length })}
             </p>
           </div>
-          <span className="text-white/60">‹</span>
+          <span className="text-white/60">{locale === 'he' ? '‹' : '›'}</span>
         </Link>
       )}
 

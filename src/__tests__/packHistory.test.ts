@@ -75,6 +75,7 @@ describe('packMovedCopy', () => {
       title: '👟 עברת לדבוקה 2',
       body: 'האימונים בשעון לא משתנים — יש בהם את הקצבים של כל הדבוקות.',
     });
+    expect(packMovedCopy('he', { lane: 2, resent: false, personal: true }).body).toBe('האימונים בשעון לא משתנים.');
     expect(packMovedCopy('en', { lane: 2, resent: true }).body).toMatch(/updated on your watch/);
   });
 });

@@ -40,6 +40,8 @@ export interface PlannedPoll {
 }
 export type PlannedPollStore = Record<string, PlannedPoll[]>;
 export const PLANNED_POLLS_KEY = 'week_planned_polls';
+/** A poll's `error` when it may be out: shown as it is, without "didn't go out" before it. */
+export const POLL_MAY_BE_OUT = 'לא ידוע אם הסקר כבר נשלח';
 
 /** The store with this poll added, or replaced by id; old weeks dropped. */
 export function upsertPoll(store: PlannedPollStore | null | undefined, week: string, poll: PlannedPoll, today: string): PlannedPollStore {

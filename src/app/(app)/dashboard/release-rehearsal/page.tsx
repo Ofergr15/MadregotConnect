@@ -147,7 +147,10 @@ export default function ReleaseRehearsalPage() {
   if (!mounted) return null;
   const n = steps.indexOf(step);
   return createPortal(
-    <>
+    // data-screen: this page IS this layer on <body>, and <main> stays empty on purpose.
+    // The blank probe (ClientEventReporter) reads it as the screen (R22 G3 #128). A plain
+    // box, no position or transform, so every `fixed` child below is placed as before.
+    <div data-screen="release-rehearsal">
       <iframe
         key={frameKey}
         src={frameSrc}
@@ -260,7 +263,7 @@ export default function ReleaseRehearsalPage() {
           <X className="h-5 w-5" />
         </Link>
       </div>
-    </>,
+    </div>,
     document.body,
   );
 }

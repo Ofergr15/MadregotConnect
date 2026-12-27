@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { Users, Loader2 } from 'lucide-react';
 import { getPlanWeekStart } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { apiHeaders } from '@/lib/api';
+import { LoadError, PartialNote } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 
 interface Row { athleteId: string; attending: boolean; groupLabel: string | null; name: string; avatarUrl: string | null; }
@@ -14,21 +15,29 @@ interface Row { athleteId: string; attending: boolean; groupLabel: string | null
 // day when previewing the day before), grouped by דבוקה. Defaults to today.
 export function AttendanceRoster({ weekStart: weekStartProp, day: dayProp }: { weekStart?: string; day?: number } = {}) {
   const t = useTranslations('attendance');
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
   const weekStart = weekStartProp ?? getPlanWeekStart(new Date());
   const day = dayProp ?? new Date().getDay();
+  const practice = `${weekStart}:${day}`;
+  // The answers, and the practice they were read for: a list that was not read is not "nobody registered".
+  const [read, setRead] = useState<{ practice: string; rows: Row[] } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const shown = useRef(practice);
+  shown.current = practice;
 
   const refetch = useCallback(() => {
     return apiHeaders()
       .then(h => fetch(`/api/attendance?weekStart=${weekStart}&day=${day}&roster=1`, { headers: h }))
       .then(r => r.ok ? r.json() : null)
-      .then(data => setRows(data?.attendance || []))
-      .catch(() => {});
-  }, [weekStart, day]);
+      .catch(() => null)
+      .then(data => {
+        if (shown.current !== practice) return; // the answer of a practice that is no longer shown
+        if (Array.isArray(data?.attendance)) { setRead({ practice, rows: data.attendance }); setFailed(null); }
+        else setFailed(practice);
+      });
+  }, [weekStart, day, practice]);
 
   useEffect(() => {
-    refetch().finally(() => setLoading(false));
+    void refetch();
   }, [refetch]);
 
   // A runner's ✅/❌ tap on a background push notification can land here while
@@ -47,6 +56,11 @@ export function AttendanceRoster({ weekStart: weekStartProp, day: dayProp }: { w
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, [weekStart, day, refetch]);
 
+  const known = read?.practice === practice;
+  const rows = read && known ? read.rows : [];
+  const unread = failed === practice;
+  const retry = () => { setFailed(null); void refetch(); };
+
   const going = rows.filter(r => r.attending);
   const notGoing = rows.filter(r => !r.attending);
 
@@ -62,7 +76,7 @@ export function AttendanceRoster({ weekStart: weekStartProp, day: dayProp }: { w
       <div className="flex items-center gap-2 mb-3">
         <Users className="h-4 w-4 text-brand-600" />
         <h3 className="text-sm font-bold text-ink-700" dir="rtl">{t('title')}</h3>
-        {!loading && (
+        {known && (
           // accent-900, the TEXT green — accent-600 is the fill and measured 2.95:1 here.
           <span className="ms-auto text-xs font-bold text-accent-900 tabular-nums">
             {going.length} {t('goingCount')}
@@ -70,7 +84,10 @@ export function AttendanceRoster({ weekStart: weekStartProp, day: dayProp }: { w
         )}
       </div>
 
-      {loading ? (
+      {known && unread && <PartialNote onRetry={retry} />}
+      {!known && unread ? (
+        <LoadError onRetry={retry} className="py-4" />
+      ) : !known ? (
         <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 text-ink-400 animate-spin" /></div>
       ) : rows.length === 0 ? (
         <p className="text-xs text-ink-400 py-2 text-center" dir="rtl">{t('noRsvp')}</p>

@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fetchWeekTargets } from '@/lib/plans/week-target-history';
+
+let inAcademy = true;
+vi.mock('@/lib/plans/scope-server', async (orig) => ({
+  ...(await orig<typeof import('@/lib/plans/scope-server')>()), ownPlanRowsCount: async () => inAcademy,
+}));
+const ME = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
 
 // The volume chart's green band is drawn PER WEEK, from the plan that week
 // actually had. These pin the three things that makes possible: the pushed row
@@ -7,6 +14,7 @@ import { fetchWeekTargets } from '@/lib/plans/week-target-history';
 // borrowing a neighbour's band, and the query touching one table once.
 
 interface Row {
+  athlete_id?: string | null;
   week_start_date: string;
   status: string;
   parsed_workouts: unknown;
@@ -14,7 +22,7 @@ interface Row {
 
 /** Just enough of the Supabase builder for `fetchWeekTargets`, and a call log. */
 function fakeSupabase(rows: Row[]) {
-  const calls: Array<{ table: string; weekStarts: string[] }> = [];
+  const calls: Array<{ table: string; filter: string; weekStarts: string[] }> = [];
   return {
     calls,
     client: {
@@ -22,11 +30,12 @@ function fakeSupabase(rows: Row[]) {
         const builder = {
           select: () => builder,
           eq: () => builder,
-          in: (_column: string, weekStarts: string[]) => {
-            calls.push({ table, weekStarts });
-            return Promise.resolve({
-              data: rows.filter((r) => weekStarts.includes(r.week_start_date)),
-            });
+          or: (filter: string) => { calls.push({ table, filter, weekStarts: [] }); return builder; },
+          in: (_column: string, weekStarts: string[]) => { calls[calls.length - 1].weekStarts = weekStarts; return builder; },
+          order: () => {
+            const { filter, weekStarts } = calls[calls.length - 1];
+            const readable = (r: Row) => (r.athlete_id ? filter.includes(`eq.${r.athlete_id}`) : true);
+            return Promise.resolve({ data: rows.filter((r) => weekStarts.includes(r.week_start_date) && readable(r)) });
           },
         };
         return builder;
@@ -51,7 +60,7 @@ describe('fetchWeekTargets', () => {
       { week_start_date: '2026-08-23', status: 'pushed', parsed_workouts: plan(70, 85) },
       { week_start_date: '2026-08-30', status: 'pushed', parsed_workouts: plan(101, 120) },
     ]);
-    const targets = await fetchWeekTargets(client, 'coach', ['2026-08-23', '2026-08-30']);
+    const targets = await fetchWeekTargets(client, 'coach', ['2026-08-23', '2026-08-30'], ME);
     expect(targets.get('2026-08-23')).toMatchObject({ min: 70, max: 85 });
     expect(targets.get('2026-08-30')).toMatchObject({ min: 101, max: 120 });
   });
@@ -70,16 +79,37 @@ describe('fetchWeekTargets', () => {
       ],
     ]) {
       const { client } = fakeSupabase(rows);
-      const targets = await fetchWeekTargets(client, 'coach', ['2026-08-23']);
+      const targets = await fetchWeekTargets(client, 'coach', ['2026-08-23'], ME);
       expect(targets.get('2026-08-23')).toMatchObject({ min: 70, max: 85 });
     }
+  });
+
+  it('another trainee\'s week moves nothing; the runner\'s own week wins over the club\'s', async () => {
+    const club = { week_start_date: '2026-08-23', status: 'pushed', parsed_workouts: plan(70, 85) };
+    const others = { ...club, athlete_id: OTHER, parsed_workouts: plan(20, 25) };
+    const own = { ...club, athlete_id: ME, parsed_workouts: plan(40, 45) };
+    const band = async (rows: Row[]) => (await fetchWeekTargets(fakeSupabase(rows).client, 'coach', ['2026-08-23'], ME)).get('2026-08-23');
+    expect(await band([others, club])).toMatchObject({ min: 70, max: 85 });
+    expect(await band([others])).toBeUndefined();
+    for (const rows of [[own, club], [club, own]]) expect(await band(rows)).toMatchObject({ min: 40, max: 45 });
+  });
+
+  it('a trainee who left the academy: their past weeks by their own plan, the weeks ahead by the club\'s', async () => {
+    inAcademy = false;
+    try {
+      for (const [w, min] of [['2026-08-23', 40], ['2099-01-04', 70]] as const) {
+        const club = { week_start_date: w, status: 'pushed', parsed_workouts: plan(70, 85) };
+        const { client } = fakeSupabase([club, { ...club, athlete_id: ME, parsed_workouts: plan(40, 45) }]);
+        expect((await fetchWeekTargets(client, 'coach', [w], ME)).get(w)).toMatchObject({ min });
+      }
+    } finally { inAcademy = true; }
   });
 
   it('leaves a week with no plan without a band', async () => {
     const { client } = fakeSupabase([
       { week_start_date: '2026-08-30', status: 'pushed', parsed_workouts: plan(101, 120) },
     ]);
-    const targets = await fetchWeekTargets(client, 'coach', ['2026-08-23', '2026-08-30']);
+    const targets = await fetchWeekTargets(client, 'coach', ['2026-08-23', '2026-08-30'], ME);
     expect(targets.has('2026-08-23')).toBe(false);
     expect(targets.size).toBe(1);
   });
@@ -88,16 +118,16 @@ describe('fetchWeekTargets', () => {
     const { client } = fakeSupabase([
       { week_start_date: '2026-08-23', status: 'pushed', parsed_workouts: null },
     ]);
-    expect((await fetchWeekTargets(client, 'coach', ['2026-08-23'])).size).toBe(0);
+    expect((await fetchWeekTargets(client, 'coach', ['2026-08-23'], ME)).size).toBe(0);
   });
 
   it('asks for all the weeks in one query, and none at all for an empty chart', async () => {
     const { client, calls } = fakeSupabase([]);
-    await fetchWeekTargets(client, 'coach', ['2026-08-23', '2026-08-30']);
-    expect(calls).toEqual([{ table: 'weekly_plans', weekStarts: ['2026-08-23', '2026-08-30'] }]);
+    await fetchWeekTargets(client, 'coach', ['2026-08-23', '2026-08-30'], ME);
+    expect(calls).toEqual([{ table: 'weekly_plans', filter: `athlete_id.is.null,athlete_id.eq.${ME}`, weekStarts: ['2026-08-23', '2026-08-30'] }]);
 
     const empty = fakeSupabase([]);
-    expect((await fetchWeekTargets(empty.client, 'coach', [])).size).toBe(0);
+    expect((await fetchWeekTargets(empty.client, 'coach', [], ME)).size).toBe(0);
     expect(empty.calls).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@
 //   session   ONCE, on approval — the "lands signed-in" grant (gap 2)
 // Never an email, an id of anyone else, or the group of anyone but them.
 
+import { isPrivilegedEmail } from '@/lib/auth/invite-token';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 
 /** 32 random bytes, base64url: unguessable, and fine in a JSON body. */
@@ -70,18 +71,50 @@ export function approverPhrase(names: string[]): string {
  */
 const WINDOW_MS = 60_000;
 const LIMIT = 30;
+/** People who applied together share one address (a cafe's Wi-Fi, a mobile carrier): room for about 60 waiting screens. */
+export const SHARED_ADDRESS_LIMIT = 300;
 const hits = new Map<string, number[]>();
 
-export function rateLimited(key: string, now = Date.now()): boolean {
+export function rateLimited(key: string, now = Date.now(), limit = LIMIT): boolean {
   const recent = (hits.get(key) || []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
   hits.set(key, recent);
   if (hits.size > 5000) {
     for (const [k, v] of hits) if (!v.some((t) => now - t < WINDOW_MS)) hits.delete(k);
   }
-  return recent.length > LIMIT;
+  return recent.length > limit;
 }
 
 export function __resetRateLimit() {
   hits.clear();
+}
+
+/**
+ * The one-time session on the status poll is for the account that approving THIS request
+ * created, never for one approval took over (an address that already had an account, or got
+ * one before the approval). Those people already have a way in and sign in by code.
+ * The approval stamps the grant as used when it takes a row over (registrations/approve);
+ * this is the second check, on the row itself: it must have been created by the approval
+ * (not before it, allowing for clock skew) and hold no staff role, nor an address that carries
+ * staff powers. It also ends GRANT_DAYS after the approval: the secret does not prove the
+ * address, so it must not wait for ever as a way in.
+ */
+export const GRANT_DAYS = 3;
+const NEVER_GRANTED_ROLES = ['admin', 'coach', 'academy_coach', 'academy_manager'];
+const CREATED_SKEW_MS = 2 * 60_000;
+
+export function sessionGrantAllowed(
+  member: { email?: string | null; created_at?: string | null; role?: string | null; extra_roles?: unknown },
+  approvedAt: string | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (member.role && NEVER_GRANTED_ROLES.includes(member.role)) return false;
+  if (isPrivilegedEmail(member.email)) return false;
+  const extra = Array.isArray(member.extra_roles) ? member.extra_roles : [];
+  if (extra.some((r) => typeof r === 'string' && NEVER_GRANTED_ROLES.includes(r))) return false;
+  const created = Date.parse(member.created_at ?? '');
+  const approved = Date.parse(approvedAt ?? '');
+  if (!Number.isFinite(created) || !Number.isFinite(approved)) return false;
+  if (now - approved > GRANT_DAYS * 86_400_000) return false;
+  return created >= approved - CREATED_SKEW_MS;
 }

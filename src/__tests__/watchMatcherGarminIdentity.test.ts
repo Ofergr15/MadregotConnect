@@ -1,3 +1,6 @@
+// @isolate — the pre-138 case sets match-athlete-activities' module-level providerPlanMissingUntil
+// (a 10-minute "no provider_plan_id column" skip). In the shared pool that leaked into
+// watchMatcherApple.test.ts whenever both landed in one worker after it.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';

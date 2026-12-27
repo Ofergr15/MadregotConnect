@@ -15,7 +15,7 @@ const FX = JSON.parse(readFileSync('scripts/fixtures/pace-band-replay.fixture.js
 const id = (n: string) => `00000000-0000-4000-8000-000000000${n}`;
 const G1 = id('901'), G2 = id('902'), G3 = id('903');
 
-type Caller = { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; role?: string; viewingAsBy?: string };
+type Caller = { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; role?: string; roles?: string[]; viewingAsBy?: string };
 const caller: { current: Caller } = { current: { athleteId: id('001'), isStaff: true, isSuperUser: false, role: 'coach' } };
 vi.mock('@/lib/auth/self-or-staff', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/auth/self-or-staff')>();
@@ -49,7 +49,8 @@ const getLastRuns = async (a: string) =>
 const ACT_COLS = Object.keys(FX.activities[0]);
 const SCHEMA = {
   groups: ['id', 'name'],
-  athletes: ['id', 'name', 'group_id', 'coach_id'],
+  athletes: ['id', 'name', 'group_id', 'coach_id', 'academy_coach_id'],
+  academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
   athlete_activities: ACT_COLS,
   activity_plan_matches: ['activity_id', 'weekly_plan_id', 'workout_key', 'group_number'],
   weekly_plans: ['id', 'parsed_workouts'],
@@ -153,6 +154,8 @@ describe('GET /api/pace-band/pack/:id/members', () => {
 });
 
 describe('GET /api/pace-band/trainee/:id/last-runs', () => {
+  // ROLE-AUDIT S4 (22.12): a club coach no longer reads a trainee's graded runs; the scoring is read as an admin.
+  beforeEach(() => { caller.current = { athleteId: id('001'), isStaff: true, isSuperUser: false, role: 'admin' }; });
   const replay = (athleteId: string, bandRows = db.tables.pace_band_settings) =>
     replayPaceBand({ ...FX, bandRows: bandRows as ReplayInput['bandRows'] }).runners.find((r) => r.athleteId === athleteId)!;
 
@@ -189,5 +192,78 @@ describe('GET /api/pace-band/trainee/:id/last-runs', () => {
   it('no runs → an empty list, not an error', async () => {
     db.tables.athlete_activities.length = 0;
     expect((await getLastRuns(id('007'))).body).toMatchObject({ runs: [], band: { secPerKm: 4, source: 'trainee' } });
+  });
+});
+
+// ROLE-AUDIT S4: an academy trainee's graded runs are their coaches' and the manager's only.
+describe('GET /api/pace-band/trainee/:id/last-runs — academy trainee scope (S4)', () => {
+  const T = id('007'), OWN = id('050');
+  beforeEach(() => {
+    seed({ ...SCHEMA, athletes: [...SCHEMA.athletes, 'is_academy', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'] });
+    const t = db.tables.athletes.find((a) => a.id === T)!;
+    Object.assign(t, { is_academy: true, academy_coach_id: OWN });
+  });
+
+  it('a club coach (not paired with the trainee) is refused', async () => {
+    expect(await getLastRuns(T)).toMatchObject({ status: 403, body: { code: 'not_your_trainee' } });
+  });
+
+  it('the trainee’s own coach and the academy manager read it', async () => {
+    caller.current = { athleteId: OWN, isStaff: true, isSuperUser: false, role: 'academy_coach' };
+    expect((await getLastRuns(T)).status).toBe(200);
+    caller.current = { athleteId: id('051'), isStaff: true, isSuperUser: false, role: 'academy_manager' };
+    expect((await getLastRuns(T)).status).toBe(200);
+  });
+
+  // #1354 (the later, stricter line) covers every athlete here, not only academy trainees.
+  it('a club coach is refused for a club athlete too', async () => {
+    expect((await getLastRuns(id('002'))).status).toBe(403);
+  });
+});
+
+// ROLE-AUDIT S4 / role sweep M9 (22.12): the last-runs view follows the trainee-band line (lib/pace-band/resolve.ts
+// mayWriteTraineeBand). The other two views keep their staff gate (iOS shows them to a club coach via כל הדבוקות).
+describe('GET /api/pace-band/trainee/:id/last-runs — who (ROLE-AUDIT S4)', () => {
+  const TRAINEE = id('007');
+  const AC = id('a0c'), OTHER_AC = id('a0d'), CLUB_COACH = id('c0c');
+  const pair = (coach: string) => db.tables.academy_trainee_coaches.push({ athlete_id: TRAINEE, coach_id: coach, since: '2026-12-01', created_at: '2026-12-01T00:00:00Z' });
+  const as = (c: Partial<Caller>) => { caller.current = { athleteId: id('001'), isStaff: true, isSuperUser: false, ...c }; };
+
+  it.each([
+    ['the owner', { isSuperUser: true, isStaff: false, role: 'runner' }],
+    ['an admin', { role: 'admin' }],
+    ['an extra-role admin', { role: 'coach', roles: ['coach', 'admin'] }],
+    ['the academy manager', { role: 'runner', roles: ['runner', 'academy_manager'] }],
+  ])('allowed: %s', async (_n, c) => {
+    as(c as Partial<Caller>);
+    expect((await getLastRuns(TRAINEE)).status).toBe(200);
+  });
+
+  it('allowed: the trainee\'s own academy coach', async () => {
+    pair(AC);
+    as({ athleteId: AC, role: 'academy_coach' });
+    expect((await getLastRuns(TRAINEE)).status).toBe(200);
+  });
+
+  it('denied: a club coach — unpaired, and even paired without the academy_coach role', async () => {
+    as({ athleteId: CLUB_COACH, role: 'coach' });
+    expect(await getLastRuns(TRAINEE)).toMatchObject({ status: 403, body: { code: 'not_your_trainee' } });
+    pair(CLUB_COACH);
+    expect(await getLastRuns(TRAINEE)).toMatchObject({ status: 403, body: { code: 'not_your_trainee' } });
+  });
+
+  it('denied: another trainee\'s academy coach; nothing about the runs leaks in the 403', async () => {
+    pair(AC);
+    as({ athleteId: OTHER_AC, role: 'academy_coach' });
+    const r = await getLastRuns(TRAINEE);
+    expect(r).toMatchObject({ status: 403, body: { code: 'not_your_trainee' } });
+    expect(r.body).not.toHaveProperty('runs');
+    expect(db.log.some((q) => q.table === 'athlete_activities')).toBe(false);
+  });
+
+  it('unchanged: a club coach still reads the overrides list and a pack\'s members (staff gate)', async () => {
+    as({ athleteId: CLUB_COACH, role: 'coach' });
+    expect((await getOverrides()).status).toBe(200);
+    expect((await getMembers(G3)).status).toBe(200);
   });
 });

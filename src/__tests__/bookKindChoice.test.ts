@@ -24,7 +24,7 @@ describe('the rule', () => {
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'm', isSuperUser: true, isStaff: true, role: 'admin' } }) }));
-vi.mock('@/lib/academy/book-server', () => ({ loadLaneReferences: async () => ({ 1: 230, 2: 245, 3: 260 }), loadThresholds: async () => ({}) }));
+vi.mock('@/lib/academy/book-server', () => ({ loadShownPacks: async () => ({ refs: { 1: 230, 2: 245, 3: 260 }, versionOf: () => 2 }), loadThresholds: async () => ({}) }));
 const STEPS = [{ type: 'interval', repeatCount: 5, durationType: 'distance', durationValue: 0, repeatSteps: [{ type: 'interval', durationType: 'distance', durationValue: 500, intensity: { fastPct: 112, slowPct: 108 } }, { type: 'rest', durationType: 'time', durationValue: 60 }] }];
 vi.mock('@/lib/academy/book-import', async (orig) => ({
   ...(await orig<typeof import('@/lib/academy/book-import')>()),

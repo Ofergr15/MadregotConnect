@@ -16,9 +16,9 @@ import type { MomentKind } from '@/lib/academy/week-moments';
  * sent from cron jobs and sync routes with no request and no React, and the web
  * bundle has no use for staff-only push copy.
  *
- * The Hebrew is the text the club receives today, byte for byte (see
- * catalog.test.ts), with one listed exception: the podium over-budget push
- * said "עליו/ה", a gender slash, and now names the runner instead.
+ * The Hebrew is pinned by notificationsCatalog.test.ts. It addresses nobody in the
+ * masculine (B30, pushHebrewNeutral.test.ts); only `core.welcome.female*` is gendered,
+ * and only for somebody whose gender is known.
  *
  * Choosing the language: callers pass the recipient's NotificationLocale
  * (athletes.notification_prefs.language, resolved by notifyAthlete /
@@ -29,6 +29,26 @@ import type { MomentKind } from '@/lib/academy/week-moments';
 type Entry = Readonly<Record<NotificationLocale, string>>;
 
 export const PUSH_CATALOG = {
+  // ── No data source yet (lib/data-sources/no-source-nudge.ts) ─────────────
+  // Names no provider: Garmin refuses new connections from us, and whether to steer members to Strava is the owner's call.
+  'connectSource.title': { he: 'הריצות שלך עוד לא מגיעות לאפליקציה', en: "Your runs aren't reaching the app yet" },
+  'connectSource.body': {
+    he: 'אפשר להיכנס לאפליקציה ולראות מה המצב.',
+    en: 'Open the app to see where things stand.',
+  },
+  // ── The pack leader's welcome, and "somebody joined" to the leader (lib/packs/welcome-server.ts) ──
+  'packWelcome.title': { he: 'ברוכים הבאים לדבוקה {pack}', en: 'Welcome to pack {pack}' },
+  'packWelcome.body': { he: 'מאת {leader}', en: 'From {leader}' },
+  'packWelcome.line': { he: '{leader}: {line}', en: '{leader}: {line}' },
+  'packJoin.title': { he: 'חדש בדבוקה {pack}', en: 'New in pack {pack}' },
+  'packJoin.one': { he: 'הצטרפות חדשה: {name}. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{name} joined. You can send a welcome from the pack page.' },
+  'packJoin.many': { he: '{count} הצטרפויות חדשות. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{count} people joined. You can send a welcome from the pack page.' },
+  // ── An address the member added (lib/account/email-added.ts) ─────────────
+  'emailAdded.title': { he: 'נוספה כתובת מייל לחשבון שלך', en: 'An email address was added to your account' },
+  'emailAdded.body': {
+    he: 'הכתובת {email} נוספה לחשבון, ואפשר להיכנס איתה. אם זה לא נעשה על ידך, כדאי לכתוב לצוות.',
+    en: '{email} was added and can be used to sign in. If this wasn\'t you, please write to the team.',
+  },
   // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
   'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
   'podium.open.body': {
@@ -83,6 +103,12 @@ export const PUSH_CATALOG = {
   // ── Weekly plan (lib/plan-builder/server.ts) ─────────────────────────────
   'plan.published.title': { he: 'תוכנית חדשה', en: 'New plan' },
   'plan.published.body': { he: 'התוכנית לשבוע הבא עלתה', en: "Next week's plan is up" },
+  // Item 153 (switch saturday_plan_push): once per runner and week. Packs quiet, academy with the week, online with the workouts.
+  'plan.week.pack.title': { he: 'יש תוכנית חדשה לשבוע', en: "There's a new plan for the week" },
+  'plan.week.academy.title': { he: 'התוכנית לשבוע מוכנה', en: 'The plan for the week is ready' },
+  'plan.week.online.title': { he: 'התוכנית האישית לשבוע מוכנה', en: 'Your personal plan for the week is ready' },
+  'plan.week.body': { he: 'השבוע שמתחיל ב-{date}', en: 'The week that starts on {date}' },
+  'plan.week.prep': { he: 'שבוע {n} של ההכנה', en: 'Week {n} of the preparation' },
   'plan.changed.title': { he: 'עדכון בתוכנית', en: 'Plan update' },
   'plan.changed.staffTitle': { he: 'התוכנית עודכנה', en: 'The plan was updated' },
   'plan.ready.title': { he: 'התוכנית לשבוע עלתה', en: "This week's plan is up" },
@@ -90,6 +116,14 @@ export const PUSH_CATALOG = {
   'plan.parsed.title': { he: 'התוכנית נקראה', en: 'The plan has been read' },
   'plan.parsed.flags': { he: '{count} פריטים לבדיקה', en: '{count} items to check' },
   'plan.parsed.ready': { he: 'מוכנה לבדיקה', en: 'Ready for review' },
+  'plan.parseFailed.title': { he: 'התוכנית לא נקראה', en: "The plan wasn't read" },
+  'plan.parseFailed.body': { he: 'הקריאה לא הצליחה. אפשר להעלות שוב.', en: 'The reading failed. You can upload it again.' },
+  // Names no trainee: it is read on a locked phone.
+  'plan.timedStopped.title': { he: 'שבוע שתוזמן לא פורסם', en: 'A scheduled week was not published' },
+  'plan.timedStopped.body': {
+    he: 'השבוע של {date} נשאר טיוטה, כי נשמר בו בינתיים שינוי אחר. כדאי לפתוח אותו, לבדוק את הימים ולפרסם שוב.',
+    en: 'The week of {date} stays a draft, because another change to it was saved meanwhile. Open it, check the days and publish again.',
+  },
 
   // ── Academy coach → trainees (week-moments-server.ts, read-nudge.ts) ─────
   'academy.coach': { he: 'המאמן', en: 'Your coach' },
@@ -98,7 +132,7 @@ export const PUSH_CATALOG = {
   'academy.moment.summary': { he: '{coach}: סיכום השבוע', en: '{coach}: the week in review' },
   'academy.readNudge.moment.title': { he: '{coach}: עוד לא קראת', en: "{coach}: you haven't read this yet" },
   'academy.readNudge.moment.body': {
-    he: 'יש הודעה מהמאמן לשבוע הזה. לוקח דקה.',
+    he: 'יש הודעה לשבוע הזה. לוקח דקה.',
     en: "There's a message from your coach for this week. It takes a minute.",
   },
   'academy.readNudge.pack.title': { he: '{coach}: התוכנית לשבוע כבר כאן', en: "{coach}: this week's plan is here" },
@@ -110,8 +144,11 @@ export const PUSH_CATALOG = {
   'champions.pending.many': { he: '{count} תוצאות מחכות לאישור שלך', en: '{count} results are waiting for your approval' },
   'quality.title': { he: '📸 {workout} של הבוקר', en: "📸 This morning's {workout}" },
   'quality.workout': { he: 'אימון האיכות', en: 'quality session' },
-  'quality.body': { he: 'לבחור רץ מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
-  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
+  'quality.body': { he: 'לבחור ריצה מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
+  'qualitySummary.title': { he: 'סיכום האימון של {day}', en: 'Workout summary: {day}' },
+  'qualitySummary.ran': { he: 'רצו {ran} מתוך {planned}.', en: '{ran} of {planned} ran.' },
+  'qualitySummary.answered': { he: 'עד עכשיו ענו {n}.', en: '{n} answered so far.' },
+  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור ריצה מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
 
   // ── Photos ───────────────────────────────────────────────────────────────
   'photos.import.title': { he: '📸 תמונות חדשות עלו!', en: '📸 New photos are up!' },
@@ -134,11 +171,13 @@ export const PUSH_CATALOG = {
     he: '{missed} לא קיבלו. נגיעה כדי לראות מי ולשלוח שוב',
     en: "{missed} didn't get it. Tap to see who and send again",
   },
+  'watch.coach.nobody': { he: 'האימון לא נשלח ל־Garmin', en: 'The session was not sent to Garmin' },
+  'watch.coach.own': { he: 'תוכנית אישית ליום הזה נשארה אצל {own}', en: 'Kept their own plan for that day: {own}' },
 
   // ── Week setup, to the admins (lib/week-setup/server.ts tellWeekAdmins) ──
   'week.planUploaded.title': { he: '📋 התכנית לשבוע {date} עלתה', en: '📋 The plan for the week of {date} is up' },
   'week.planUploaded.body': {
-    he: 'העלה: {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
+    he: 'הועלתה על ידי {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
     en: 'Uploaded by {name} · You can carry on with the week setup: nutrition, quality days, notifications and polls',
   },
   'week.done.title': { he: '{name}: {what} לשבוע מוכנים ✅', en: '{name}: {what} ready for the week ✅' },
@@ -155,7 +194,7 @@ export const PUSH_CATALOG = {
   'week.section.message': { he: 'ההודעה', en: 'the message' },
 
   // ── Content drafts (access/publish-gate.ts, admin/content/drafts) ────────
-  'draft.request.title': { he: '📝 {name} מבקש לפרסם', en: '📝 {name} wants to publish' },
+  'draft.request.title': { he: '📝 בקשה לפרסום: {name}', en: '📝 {name} wants to publish' },
   'draft.request.body': { he: 'בתוכן — מחכה לאישורך', en: 'In Content, waiting for your approval' },
   'draft.someone': { he: 'מישהו', en: 'Someone' },
   'draft.approved.title': { he: '✅ אושר ופורסם', en: '✅ Approved and published' },
@@ -169,9 +208,42 @@ export const PUSH_CATALOG = {
   // ── Core runners (lib/core-runner-add.ts) ────────────────────────────────
   'core.welcome.female': { he: '🌟 ברוכה הבאה לגרעין!', en: '🌟 Welcome to the core runners!' },
   'core.welcome.femaleNamed': { he: '🌟 ברוכה הבאה לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
-  'core.welcome.other': { he: '🌟 ברוך הבא לגרעין!', en: '🌟 Welcome to the core runners!' },
-  'core.welcome.otherNamed': { he: '🌟 ברוך הבא לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
+  'core.welcome.other': { he: '🌟 כיף שהצטרפת לגרעין!', en: '🌟 Welcome to the core runners!' },
+  'core.welcome.otherNamed': { he: '🌟 כיף שהצטרפת לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
   'core.welcome.body': { he: '{count} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד', en: '{count} perks are waiting for you: shoes, physio, LIFT and more' },
+
+  // ── Q-016: Hebrew pieces a bilingual push still got from its call site ───
+  'fallback.clubMember': { he: 'מישהו מהמועדון', en: 'Someone from the club' },
+  'fallback.coach': { he: 'המאמן', en: 'Your coach' },
+  'fallback.someone': { he: 'מישהו', en: 'Someone' },
+  'feedback.reason.pain': { he: 'דיווח על כאב', en: 'Pain report' },
+  // The same pain, for a push that opens the runner's answer itself: a locked phone does not say what it is about.
+  'feedback.reason.report': { he: 'דיווח חדש, לחיצה פותחת אותו', en: 'New report, tap to open' },
+  'feedback.reason.hard': { he: 'קושי גבוה מאוד', en: 'Very hard effort' },
+  'feedback.reason.ask': { he: 'בקשת משוב', en: 'Asked for feedback' },
+  // What a locked phone shows instead, while push_neutral_text is on (lib/notifications/neutral-push.ts).
+  'neutral.inInbox': { he: 'הפרטים במסך ההתראות', en: 'The details are in Notifications' },
+  'neutral.about': { he: '{name} · הפרטים במסך ההתראות', en: '{name} · details in Notifications' },
+  'neutral.feedback.title': { he: '⚠️ משוב אימון', en: '⚠️ Session feedback' },
+  'neutral.feedback.body': { he: '{name}: דיווח חדש, הפרטים במסך ההתראות', en: '{name}: new report, details in Notifications' },
+  'neutral.availability.title': { he: 'עדכון זמינות', en: 'Availability' },
+  'neutral.store.title': { he: '🛒 הזמנה חדשה בחנות', en: '🛒 New store order' },
+  'neutral.store.someone': { he: 'מישהו מהמועדון', en: 'An athlete' },
+  'neutral.store.body': { he: '{name} · פריטים: {items} · הפרטים במסך ההתראות', en: '{name} · items: {items} · details in Notifications' },
+  'neutral.payment.title': { he: 'הודעה מהאקדמיה', en: 'A message from the academy' },
+  'neutral.report.title': { he: '📋 דיווח חדש', en: '📋 New report' },
+  'neutral.report.body': { he: '{name} · לחיצה פותחת את הדיווח', en: '{name} · tap to open the report' },
+  'neutral.noCheckin.title': { he: '📋 דיווח בלי עדכון', en: '📋 Report with no update' },
+  'neutral.noCheckin.body': { he: '{name} · אין עדכון כבר שבועיים, כדאי לבדוק', en: '{name} · no update in two weeks, worth a look' },
+  'neutral.podium.round': { he: 'אפשר להזמין עד {until}. הפרטים במסך ההתראות', en: 'Orders are open until {until}. The details are in Notifications' },
+  'neutral.podium.locked': { he: 'הזמנות: {orders} · פריטים: {items} · הפרטים במסך ההתראות', en: 'Orders: {orders} · items: {items} · details in Notifications' },
+  'neutral.podium.approval': { he: '🛒 הזמנת פודיום מחכה לאישור', en: '🛒 A Podium order needs approval' },
+  'neutral.podium.answer': { he: '🛒 יש תשובה על ההזמנה שלך מפודיום', en: '🛒 There is an answer about your Podium order' },
+  'event.atTime': { he: ' בשעה {time}', en: ' at {time}' },
+
+  // ── Weekly plan edit lock (lib/plan-builder/server.ts requestRelease) ─────
+  'planLock.release.title': { he: 'בקשה לסיים עריכה', en: 'Request to finish editing' },
+  'planLock.release.body': { he: 'בקשה מ־{name} לערוך את תוכנית השבוע', en: '{name} asks to edit the week plan' },
 } as const satisfies Record<string, Entry>;
 
 export type CatalogKey = keyof typeof PUSH_CATALOG;
@@ -275,6 +347,30 @@ export function planPublishedCopy(locale: unknown, p: { changed: boolean; body: 
   };
 }
 
+export type PlanAudience = 'pack' | 'frontal' | 'online';
+const weekDate = (week: string) => week.slice(5, 10).split('-').reverse().map(Number).join('.');
+const WEEKDAYS: Record<string, string[]> = {
+  he: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'],
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+};
+
+/**
+ * plan_published — "there is a plan for the week" (lib/plan-builder/week-told.ts). `message`: the coach's own words, as
+ * written. `prepWeek`: only the number the coach typed; without it nothing is said of the preparation.
+ */
+export function planWeekCopy(locale: unknown, p: { audience: PlanAudience; week: string; message: string | null; prepWeek: number | null; workouts: { day: number; text: string }[] }): PushCopy {
+  const names = WEEKDAYS[locale === 'en' ? 'en' : 'he'];
+  const prep = p.audience !== 'pack' && p.prepWeek ? msg(locale, 'plan.week.prep', { n: p.prepWeek }) : '';
+  const list = p.workouts.map((w) => `${names[w.day]}: ${w.text}`).join(' · ');
+  const body = [prep, p.message || list || msg(locale, 'plan.week.body', { date: weekDate(p.week) })].filter(Boolean).join(' · ');
+  return { title: msg(locale, p.audience === 'pack' ? 'plan.week.pack.title' : p.audience === 'online' ? 'plan.week.online.title' : 'plan.week.academy.title'), body: body.slice(0, 400) };
+}
+
+/** plan_changed — a week some were told of, taken back since and published again. */
+export function planChangedCopyFor(locale: unknown, p: { week: string; body: string | null }): PushCopy {
+  return { title: msg(locale, 'plan.changed.title'), body: (p.body || msg(locale, 'plan.week.body', { date: weekDate(p.week) })).slice(0, 400) };
+}
+
 /** plan_changed — the staff copy of a republish. */
 export function planChangedStaffCopy(locale: unknown, p: { body: string | null }): PushCopy {
   return { title: msg(locale, 'plan.changed.staffTitle'), body: (p.body ?? msg(locale, 'plan.published.body')).slice(0, 400) };
@@ -288,6 +384,16 @@ export function planReadyCopy(locale: unknown, p: { week: string }): PushCopy {
 /** plan_parse_done — the uploaded plan has been read. */
 export function planParsedCopy(locale: unknown, p: { flagCount: number }): PushCopy {
   return { title: msg(locale, 'plan.parsed.title'), body: p.flagCount ? msg(locale, 'plan.parsed.flags', { count: p.flagCount }) : msg(locale, 'plan.parsed.ready') };
+}
+
+/** plan_parse_failed — the uploaded plan could not be read. */
+export function planParseFailedCopy(locale: unknown): PushCopy {
+  return { title: msg(locale, 'plan.parseFailed.title'), body: msg(locale, 'plan.parseFailed.body') };
+}
+
+/** plan_timed_stopped — to the coach who timed it. `week` is the YYYY-MM-DD Sunday. */
+export function planTimedStoppedCopy(locale: unknown, p: { week: string }): PushCopy {
+  return { title: msg(locale, 'plan.timedStopped.title'), body: msg(locale, 'plan.timedStopped.body', { date: p.week.split('-').reverse().slice(0, 2).join('.') }) };
 }
 
 const MOMENT_KEY: Record<MomentKind, CatalogKey> = {
@@ -323,6 +429,24 @@ export function qualitySessionCopy(locale: unknown, p: { workout: string | null 
   };
 }
 
+/** quality_summary — 08:00 to the coaches and managers. How many ran and answered, by group, only what may be shown: no names, effort or pain. */
+export function qualitySummaryCopy(locale: NotificationLocale, d: {
+  date: string;
+  total: { ran: number; planned: number; answers: { answered: number } | { withheld: string } } | null;
+  groups: Array<{ name: string } & ({ withheld: string } | { ran: number; planned: number })>;
+}): PushCopy {
+  const day = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'he-IL', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${d.date}T12:00:00Z`));
+  const t = d.total;
+  return {
+    title: msg(locale, 'qualitySummary.title', { day }),
+    body: [
+      ...(t ? [msg(locale, 'qualitySummary.ran', { ran: t.ran, planned: t.planned })] : []),
+      ...(t && 'answered' in t.answers ? [msg(locale, 'qualitySummary.answered', { n: t.answers.answered })] : []),
+      d.groups.flatMap((g) => ('ran' in g ? [`${g.name}: ${g.ran}/${g.planned}`] : [])).join(' · '),
+    ].join(' '),
+  };
+}
+
 /** photos_import — club broadcast when an import run finishes a date. */
 export function photosImportCopy(locale: unknown, p: { date: string }): PushCopy {
   return { title: msg(locale, 'photos.import.title'), body: msg(locale, 'photos.import.body', p) };
@@ -338,12 +462,13 @@ export function watchSyncCopy(locale: unknown): PushCopy {
   return { title: msg(locale, 'watch.sync.title'), body: msg(locale, 'watch.sync.body') };
 }
 
-/** day_session_watch — the coach's summary of a Garmin send. */
-export function daySessionWatchCopy(locale: unknown, p: { ok: number; total: number }): PushCopy {
-  return {
-    title: msg(locale, 'watch.coach.title', p),
-    body: p.ok === p.total ? msg(locale, 'watch.coach.all') : msg(locale, 'watch.coach.some', { missed: p.total - p.ok }),
-  };
+/** day_session_watch — the coach's summary of a Garmin send. `own` = who kept their own plan that day; not in `total`. */
+export function daySessionWatchCopy(locale: unknown, p: { ok: number; total: number; own?: number }): PushCopy {
+  const own = p.own ? msg(locale, 'watch.coach.own', { own: p.own }) : '';
+  if (own && !p.total) return { title: msg(locale, 'watch.coach.nobody'), body: own };
+  // "Everyone's Garmin" is not true next to somebody who kept their own plan.
+  const how = p.ok < p.total ? msg(locale, 'watch.coach.some', { missed: p.total - p.ok }) : own ? '' : msg(locale, 'watch.coach.all');
+  return { title: msg(locale, 'watch.coach.title', { ok: p.ok, total: p.total }), body: [how, own].filter(Boolean).join('. ') };
 }
 
 /** week_setup_done (plan uploaded) — a coach uploaded the club's week. `week` is YYYY-MM-DD. */
@@ -391,4 +516,24 @@ export function coreWelcomeCopy(locale: unknown, p: { name: string | null | unde
   const she = p.gender === 'female';
   const key: CatalogKey = she ? (first ? 'core.welcome.femaleNamed' : 'core.welcome.female') : (first ? 'core.welcome.otherNamed' : 'core.welcome.other');
   return { title: msg(locale, key, { first }), body: msg(locale, 'core.welcome.body', { count: p.perks }) };
+}
+
+/** Q-016: a name the row did not have, in the recipient's language (was a Hebrew literal at each call site). */
+export const nameOr = (locale: unknown, name: string | null | undefined, fallback: 'fallback.clubMember' | 'fallback.coach' | 'fallback.someone') =>
+  String(name || '').trim() || msg(locale, fallback);
+
+export type FeedbackAlertReason = 'pain' | 'report' | 'hard' | 'ask';
+/** feedback_alert — the trigger that fired it, in the recipient's language. */
+export function feedbackReason(locale: unknown, reason: FeedbackAlertReason): string {
+  return msg(locale, `feedback.reason.${reason}`);
+}
+
+/** event_tomorrow — " בשעה 07:00" / " at 07:00"; empty when the event has no start time. */
+export function eventTimeLabel(locale: unknown, startTime: string | null | undefined): string {
+  return startTime ? msg(locale, 'event.atTime', { time: String(startTime).slice(0, 5) }) : '';
+}
+
+/** plan_lock_release — another editor asks the one holding the week plan to let go. */
+export function planLockReleaseCopy(locale: unknown, p: { name: string }): PushCopy {
+  return { title: msg(locale, 'planLock.release.title'), body: msg(locale, 'planLock.release.body', p) };
 }

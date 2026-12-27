@@ -5,6 +5,7 @@ import { requireSession, authError } from '@/lib/auth-session';
 import { LIKER_SELECT, projectLike } from '@/lib/feed/project';
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { itemHiddenByAudience } from '@/lib/feed/audience';
+import { itemAuthorHiddenFrom } from '@/lib/feed/author-gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,13 +39,18 @@ export async function GET(request: Request) {
     const hiddenRead = hiddenInteractorsFor(supabase as never, auth.user);
     // T121: another pack's post has no likers for this viewer (lib/feed/audience.ts). Asked alongside.
     const packHiddenRead = itemHiddenByAudience(supabase, itemId, auth.user);
-    const { data, error } = await supabase
-      .from('feed_likes')
-      .select(LIKER_SELECT)
-      .eq('feed_item_id', itemId)
-      .order('created_at', { ascending: false })
-      .limit(MAX_LIKERS);
+    const [{ data, error }, authorHidden] = await Promise.all([
+      supabase
+        .from('feed_likes')
+        .select(LIKER_SELECT)
+        .eq('feed_item_id', itemId)
+        .order('created_at', { ascending: false })
+        .limit(MAX_LIKERS),
+      itemAuthorHiddenFrom(supabase, auth.user, itemId),
+    ]);
     if (error) throw error;
+    // As an item that does not exist answers here: a different answer would say that it does.
+    if (authorHidden) return NextResponse.json({ likers: [] });
     if (await packHiddenRead) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
 
     const likers = withoutHiddenInteractors(data || [], await hiddenRead)

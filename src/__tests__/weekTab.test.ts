@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { lastWeekKm, plannedMin, ringNumbers, weekDayRows, weekLeft, type WeekPlan } from '@/lib/plans/week-tab';
+import { dayAsksRsvp, lastWeekKm, plannedMin, ringNumbers, weekDayRows, weekLeft, type WeekPlan } from '@/lib/plans/week-tab';
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { WeekSession } from '@/lib/plans/workout-parsing';
 
@@ -50,6 +50,20 @@ describe('the "השבוע" tab (my-week-proposal, 10-20)', () => {
     expect(l.days).toBe(3); // Wed, Thu, Fri — today already run
     expect(l.next?.session.type).toBe('long_run'); // the key one ahead, not Wednesday's easy
     expect(l.optionalKm).toBe(17); // Wednesday evening 8 + Saturday 9, long ends
+  });
+  it('asks "coming?" by the one-day session\'s own mark, and by the team weekday without one', () => {
+    const oneDay = (quality: boolean): WeekSession => ({ ...s(2, 'intervals', 10, 10), daySession: { quality } as WeekSession['daySession'] });
+    const asks = (sessions: WeekSession[], teamDays: number[], today = 2) => dayAsksRsvp(weekDayRows(pw(today, []), { ...plan, sessions })[2], teamDays);
+    expect(asks([s(2, 'intervals', 10, 10)], [2, 5])).toBe(true);
+    expect(asks([s(2, 'intervals', 10, 10)], [5])).toBe(false);
+    expect(asks([oneDay(false)], [2, 5])).toBe(false);
+    expect(asks([oneDay(true)], [5])).toBe(true);
+    expect(asks([oneDay(true)], [5], 0)).toBe(false); // two days away: not yet
+    // A workout the plan prescribes comes before the one-day session's mark, either way.
+    expect(asks([s(2, 'intervals', 10, 10), oneDay(false)], [2, 5])).toBe(true);
+    expect(asks([oneDay(true), s(2, 'intervals', 10, 10)], [5])).toBe(false);
+    expect(asks([], [2, 5])).toBe(false);
+    expect(readFileSync('src/components/week/WeekTab.tsx', 'utf8')).toContain('const rsvp = dayAsksRsvp(r, teamDays);');
   });
   it('today counts as ahead until it has a run', () => {
     expect(weekLeft(pw(2, [16, 10.1, 0]), plan)!.days).toBe(4);

@@ -52,8 +52,9 @@ export default function CoachChatPage() {
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, sending, notice]);
 
   const accept = async () => {
-    const res = await fetch('/api/ai-coach/consent', { method: 'POST', headers: await bearerHeaders() });
-    if (res.ok) setPhase('ready');
+    setNotice(null);
+    const res = await fetch('/api/ai-coach/consent', { method: 'POST', headers: await bearerHeaders() }).catch(() => null);
+    if (res?.ok) setPhase('ready');
     else setNotice(t('errGeneric'));
   };
 
@@ -95,8 +96,10 @@ export default function CoachChatPage() {
   };
 
   const clear = async () => {
-    const res = await fetch('/api/ai-coach', { method: 'DELETE', headers: await bearerHeaders(false) });
-    if (res.ok) setMessages([]);
+    setNotice(null);
+    const res = await fetch('/api/ai-coach', { method: 'DELETE', headers: await bearerHeaders(false) }).catch(() => null);
+    if (res?.ok) setMessages([]);
+    else setNotice(t('errGeneric'));
   };
 
   const header = (

@@ -7,11 +7,12 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { thresholdPaceSec } from './tests';
 import { buildCompletion, type Completion, type CompletionRow } from './completion';
 import { loadGoals } from './goal-server';
-import type { Goal } from './goal';
+import { isRosterTrainee } from './report';
+import { EMPTY_GOAL, type Goal } from './goal';
 import type { TestRow as StateRow } from './test-state';
 import { coachIdsByTrainee } from './trainee-coaches';
 
@@ -48,6 +49,8 @@ export interface CompletionPayload extends Completion {
   rows: CompletionPerson[];
   /** False before migration 144: the goal row in the form cannot be saved yet. */
   goalsStored: boolean;
+  /** The goals could not be read: nobody is listed as missing one, and the form shows no goal row. */
+  goalsUnreadable?: true;
 }
 
 const TEST_COLS = 'id, athlete_id, test_date, protocol, duration_sec, distance_m, avg_hr, activity_id, excluded_reason, status';
@@ -77,7 +80,7 @@ async function readRoster(db: Db, visible: Set<string> | null) {
     .eq('coach_id', COACH_ID);
   if (error) return { error };
   const rows = ((data || []) as any[])
-    .filter(a => a.is_academy && a.approved !== false && a.status !== 'removed' && (!visible || visible.has(a.id)));
+    .filter(a => isRosterTrainee(a) && (!visible || visible.has(a.id)));
   return { rows };
 }
 
@@ -98,16 +101,23 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
       if (res.error && isMissingColumn(res.error)) res = await readTests(TEST_COLS.replace(', status', ''));
       return res;
     })(),
-    coachIdsByTrainee(db, undefined, people.map(p => ({ id: p.id, academy_coach_id: p.academy_coach_id ?? null }))),
-    loadGoals(db, ids),
+    coachIdsByTrainee(db, undefined, people.map(p => ({ id: p.id, academy_coach_id: p.academy_coach_id ?? null })), { orThrow: true }),
+    // The list is about tests, bands and coaches (and "ask for tests" needs no goal): it stands without the goals.
+    loadGoals(db, ids).catch((err: unknown) => {
+      console.error('academy completion: goals read failed:', err);
+      return null;
+    }),
   ]);
-  // No table yet (105) reads as nobody tested — which is the truth on that database.
+  // No table yet (105) reads as nobody tested — which is the truth on that database. A read that
+  // failed is an error: the list, and "ask everybody for a test", would take in those who have one.
+  if (testsRes.error && !isMissingTable(testsRes.error)) return { error: testsRes.error };
   const tests = (testsRes.error ? [] : testsRes.data || []) as any[];
 
   const allCoachIds = [...new Set([...coachMap.values()].flat())];
   const coachNames = new Map<string, string>();
   if (allCoachIds.length) {
-    const { data } = await db.from('athletes').select('id, name').in('id', allCoachIds);
+    const { data, error } = await db.from('athletes').select('id, name').in('id', allCoachIds);
+    if (error) console.error('academy completion: coach names not read:', error);
     for (const c of (data || []) as any[]) coachNames.set(String(c.id), String(c.name || ''));
   }
 
@@ -126,7 +136,7 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
       bandNumber: p.academy_bands?.band_number ?? null,
       coachIds,
       coachNames: coachIds.map(id => coachNames.get(id) ?? ''),
-      hasGoal: goals.goals.get(p.id)?.source !== 'none',
+      hasGoal: !goals || goals.goals.get(p.id)?.source !== 'none',
     };
   });
   const built = buildCompletion(inputs, today);
@@ -140,10 +150,10 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
       bandId: byId.get(r.athleteId)?.academy_band_id ?? null,
       gender: byId.get(r.athleteId)?.gender ?? null,
       coachIds: coachMap.get(r.athleteId) ?? [],
-      goal: goals.goals.get(r.athleteId)!.goal,
+      goal: goals ? goals.goals.get(r.athleteId)!.goal : EMPTY_GOAL,
       lastTest: approved ? view(approved) : null,
       pendingTest: pending ? view(pending) : null,
     };
   });
-  return { rows, summary: built.summary, goalsStored: goals.stored };
+  return { rows, summary: built.summary, goalsStored: goals?.stored ?? false, ...(goals ? {} : { goalsUnreadable: true as const }) };
 }

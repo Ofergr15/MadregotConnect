@@ -62,6 +62,25 @@ export function defaultsFor(isStaff?: boolean): Record<Category, boolean> {
   return out;
 }
 
+/**
+ * S21: two switches that used to be part of a wider one. Each key names the category it came out of.
+ *
+ *  - `photos`: new photos (the session's photos, an imported day, photos found of you), out of `news`;
+ *  - `week_summary`: the weekly recap and the weekly summary, out of `achievements`.
+ *
+ * While a member never set one, it FOLLOWS the category it came out of (their saved choice, else its baseline), so nobody
+ * who muted news starts to get photos and nobody loses anything they get. Only an own `true` / `false` splits the two.
+ * Stored in the same `notification_prefs` map: no migration. Not to be confused with `weekSummary` there, which is the
+ * summary's own settings (days, hour, rows).
+ *
+ * Not in CATEGORIES, like GROUP_CHAT_CATEGORY: that list is what an untouched member has by default, and these have no
+ * default of their own. No feature flag on purpose: with one, an unreadable flag would send photos to somebody who muted them.
+ */
+export const SPLIT_FROM = { photos: 'news', week_summary: 'achievements' } as const satisfies Record<string, Category>;
+export type SplitCategory = keyof typeof SPLIT_FROM;
+export const SPLIT_CATEGORIES = Object.keys(SPLIT_FROM) as SplitCategory[];
+export const isSplitCategory = (v: unknown): v is SplitCategory => typeof v === 'string' && Object.hasOwn(SPLIT_FROM, v);
+
 // Only a genuinely-unmigrated column should read as "everything on" — a
 // blanket check here used to catch EVERY DB error (a transient hiccup
 // included) and silently show all-defaults, which looked exactly like a
@@ -78,7 +97,7 @@ export function isMigrationMissing(error: { message?: string; code?: string } | 
  * extra key — `computeMutedAthleteIds` and `isKindMuted` both do, since they
  * only ever look up known category names.
  */
-export type SavedPrefs = Partial<Record<Category, boolean>> & {
+export type SavedPrefs = Partial<Record<Category | SplitCategory, boolean>> & {
   language?: string;
   /**
    * The academy's morning reminder (trainee-experience-v2 screen 9): on or off, and when
@@ -114,7 +133,7 @@ export function mergeWithDefaults(
  * written. This map is that missing connection; keep it in step with the
  * `category:` passed at each send site.
  */
-export const KIND_CATEGORY: Record<string, Category> = {
+export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   // Other people's activity — the social pings.
   kudos_activity: 'teammates',
   kudos: 'teammates',
@@ -138,6 +157,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   watch_disconnected: 'workouts',
   // The one 20:00 reminder that replaced it (lib/watch/evening-reminder.ts).
   watch_evening: 'workouts',
+  // The one reminder to a member whose runs reach us from nowhere (lib/data-sources/no-source-nudge.ts).
+  connect_source: 'workouts',
   // A one-day send's "how it went", to the coach who sent it (lib/day-session/watch.ts).
   day_session_watch: 'management',
   // The academy's two test reminders (see academy/testReminders.ts). 'workouts' and not 'coach':
@@ -152,10 +173,13 @@ export const KIND_CATEGORY: Record<string, Category> = {
   badge: 'achievements',
   // Race-day live milestones (lib/race-live): a club runner started / passed halfway / finished.
   race_live: 'events',
+  // R6-07: an event they registered to is off (lib/events/cancelled.ts).
+  event_cancelled: 'events',
   // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
   race_official_result: 'management',
   // SC-4: the runner's OWN official result, to that runner only. 'events' — where race_live sits (no 'races' category).
   race_official_result_self: 'events',
+  program_week_missing: 'program',   // push-only, to the routed staff (cron/tick): same switch as before, now by kind
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.
@@ -168,6 +192,9 @@ export const KIND_CATEGORY: Record<string, Category> = {
   // The academy's test loop and plan sends (academy/loop-notify.ts, launch BL8).
   academy_test_invite: 'coach',
   academy_test_approved: 'coach',
+  academy_test_rejected: 'coach',
+  academy_goal_changed: 'coach',
+  academy_goal_result: 'coach',
   academy_test_analysis: 'coach',
   academy_band_set: 'coach',
   academy_pace_update: 'coach',
@@ -191,6 +218,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   content_report: 'management',
   group_change_request: 'management',
   academy_applicant: 'management',
+  // To a trainee's own academy coach: planned runs missed in a row (academy/missed-streak-server.ts).
+  academy_missed_streak: 'management',
   // A trainee signed in with neither a coach nor a band (loop-notify notifyTraineeJoined).
   academy_band_missing_no_coach: 'management',
   problem_report: 'management',
@@ -210,6 +239,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   podium_locked: 'management',
   podium_update: 'news',
   feedback_alert: 'management',
+  // A runner answered in their feedback thread, to the coach who wrote there last (lib/feedback/answer-notify.ts).
+  feedback_answer: 'management',
   // A runner marked themself injured / paused (PUT /api/athletes/[id]/availability).
   availability_change: 'management',
   // A pain report (POST /api/pain-reports) to the runner's own coaches, and the 14-day
@@ -224,14 +255,17 @@ export const KIND_CATEGORY: Record<string, Category> = {
   // Tomorrow's pre-workout pushes waiting for an admin's OK (lib/notifications/approval.ts).
   push_approval: 'management',
   // The Sunday 19:00 weekly summary push (lib/weekly-summary/summary-push.ts, dry run for now) — like the weekly recap.
-  week_summary: 'achievements',
+  week_summary: 'week_summary',
   // d0112 (lib/notifications/send.ts): broadcasts that used to call the push transport directly. Each keeps the
   // category it was already sent with, so muting behaves exactly as before; they are push-only (no inbox row).
   cheer: 'teammates',
   club_story: 'news',
   perk_new: 'news',
-  photos_import: 'news',
-  photos_tagged: 'news',
+  photos_import: 'photos',
+  photos_tagged: 'photos',
+  // The session's photos are up (lib/quality-session/photos-server.ts). Until S21 it was sent with no category, so no switch
+  // stopped it: whoever has news off gets no more of these either, which is what the settings screen says.
+  session_photos: 'photos',
   // d0112 workout sharing (lib/workout-shares, flag notif_workout_share): a share to you, and the answer to yours.
   workout_share: 'sharing',
   workout_share_response: 'sharing',
@@ -251,6 +285,9 @@ export const KIND_CATEGORY: Record<string, Category> = {
   academy_feedback: 'coach',
   // Joining the core team (app/api/admin/core-runners).
   core_welcome: 'achievements',
+  // The pack leader's welcome to a new runner (lib/packs/welcome-server.ts). `pack_join`, to the leader, has its own switch
+  // (notification_prefs.packJoins, off until asked for) and is sent to nobody without it: no row here.
+  pack_welcome: 'teammates',
   // The one-day session's watch sync result, to the runner (lib/day-session/watch.ts).
   watch_sync: 'workouts',
   // Staff-only: champions waiting for approval (cron/tick), the plan builder's lock request and
@@ -258,19 +295,69 @@ export const KIND_CATEGORY: Record<string, Category> = {
   champions_pending: 'management',
   plan_lock_release: 'management',
   plan_parse_done: 'management',
+  plan_parse_failed: 'management',
+  // To the coach who timed a trainee's week that did not go out (lib/plan-builder/timed-stopped.ts).
+  plan_timed_stopped: 'management',
   week_setup_done: 'management',
+  quality_summary: 'management',
   // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
   // staff also get under `management`, so that one stays unmapped).
   plan_published: 'program',
+  // B27: kinds that were sent with no category, so no switch stopped them. notifyAthlete (lib/push.ts) reads the category
+  // from here when its caller names none. Nobody who never touched the switch gets anything different.
+  // To the trainee, from or about their own coach:
+  academy_week_moment: 'coach',
+  academy_read_nudge: 'coach',
+  academy_move_in_nudge: 'coach',
+  academy_coach_assigned: 'coach',
+  academy_coach_added: 'coach',
+  // To whoever coaches or manages. Under `management`, not `coach`: the club's own account gets `management` only, and it
+  // can be on these lists (a manager, a super user), so `coach` would silence it without being asked.
+  academy_trainee_assigned: 'management',
+  academy_trainee_removed: 'management',
+  academy_coach_role_removed: 'management',
+  academy_questions_answered: 'management',
+  academy_goal_set: 'management',
+  // To those who share the quality session or publish content; not all are staff, so the app has a row of its own for them.
+  quality_session: 'management',
+  session_folder: 'management',
+  content_draft: 'management',
+};
+
+/**
+ * B27: the kinds no switch governs, each with its reason. Everything else a person can be sent has a row in KIND_CATEGORY,
+ * a category at its send site, or a switch of its own (OWN_SWITCH_KINDS); notificationEveryKindHasASwitch.test.ts checks it.
+ */
+export const ALWAYS_SENT_KINDS: Readonly<Record<string, 'approval' | 'account' | 'answer' | 'safety' | 'tool'>> = {
+  approval: 'approval',            // "you're in": what a new member waits for
+  academy_joined: 'approval',      // the same, for the academy
+  'account-linked': 'account',     // a sign-in was joined to their account
+  email_added: 'account',          // an address that can sign in was added to their account
+  role_granted: 'account',         // what they may do in the app changed
+  story_editor: 'account',         // the same, for sharing the quality session
+  pack_moved: 'account',           // their pack changed, or the answer to their own request to change it
+  entry_nudge: 'account',          // approved and could not get in, or the account is not set up; sent by hand, to one person
+  setup_snapshot: 'account',       // what is missing in a new account; once in its life
+  payment_reminder: 'account',     // their own payment; by hand, once a month at most
+  review_resolved: 'answer',       // the answer to a report they sent
+  push_health: 'safety',           // to the owner: notifications do not arrive
+  patrick: 'tool',                 // to the owner, from the owner's own tool
+  push_test: 'tool',               // the "send me a test" button: a muted test would answer the wrong question
+  move_check: 'tool',              // the owner's server check
+};
+
+/** Kinds with a switch outside the categories, and where it is saved. */
+export const OWN_SWITCH_KINDS: Readonly<Record<string, string>> = {
+  pack_join: 'notification_prefs.packJoins',
+  birthday_year: 'story_prefs',
+  annual_story: 'story_prefs',
 };
 
 /**
  * True when this kind belongs to a category the athlete explicitly muted.
  *
- * Deliberately absent from KIND_CATEGORY, and so never muted: `approval` (a
- * one-time "you're in" that no toggle governs) and `review_resolved` (a direct
- * answer to a message this person sent us). Both send their push without a
- * category too, so badge and push agree. An unrecognised kind also counts — a
+ * Deliberately absent from KIND_CATEGORY, and so never muted: ALWAYS_SENT_KINDS.
+ * They send their push without a category too, so badge and push agree. An unrecognised kind also counts — a
  * kind added later should show up in the badge as an off-by-one, not disappear
  * from it silently.
  *
@@ -282,7 +369,7 @@ export const KIND_CATEGORY: Record<string, Category> = {
  */
 export function isKindMuted(
   kind: string,
-  prefs: Partial<Record<Category, boolean>> | null | undefined,
+  prefs: Partial<Record<Category | SplitCategory, boolean>> | null | undefined,
   isStaff?: boolean,
   role?: string | null,
   opts?: KindCategoryOptions,
@@ -307,7 +394,7 @@ export function isKindMuted(
 // EFFECTIVE `teammates` (saved, else the staff-quiet baseline), which is precisely what governed
 // the chat pushes before. Only an explicit `group_chat` value splits the two.
 export const GROUP_CHAT_CATEGORY = 'group_chat' as const;
-export type PushCategory = Category | typeof GROUP_CHAT_CATEGORY | typeof TEAMMATE_RUNS_CATEGORY;
+export type PushCategory = Category | SplitCategory | typeof GROUP_CHAT_CATEGORY | typeof TEAMMATE_RUNS_CATEGORY;
 
 // ── Runs of runners I picked (Ofer 12.12: "mark a runner, get a push every time they finish") ──
 //
@@ -398,7 +485,8 @@ export function categoriesFor(opts?: KindCategoryOptions): readonly PushCategory
 /**
  * Is this push category muted for this reader? The one rule the send path (push.ts
  * computeMutedAthleteIds), the badge and the inbox share. For a `Category` it is the rule
- * isKindMuted always had; `group_chat` falls back to `teammates` while it is unset.
+ * isKindMuted always had; `group_chat` falls back to `teammates` while it is unset, and a SPLIT_FROM
+ * category to the one it came out of.
  */
 export function isPushCategoryMuted(
   category: PushCategory,
@@ -418,9 +506,23 @@ export function isPushCategoryMuted(
     if (typeof own === 'boolean') return own === false;
     return isPushCategoryMuted('teammates', prefs, isStaff, role);
   }
+  if (isSplitCategory(category)) {
+    const own = prefs?.[category];
+    if (typeof own === 'boolean') return own === false;
+    return isPushCategoryMuted(SPLIT_FROM[category], prefs, isStaff, role);
+  }
   const saved = prefs?.[category];
   if (saved === undefined) return defaultsFor(isStaff)[category] === false;
   return saved === false;
+}
+
+/** The effective SPLIT_FROM switches for the prefs screen (true = on): the member's own choice, else what they follow. */
+export function splitChoices(
+  prefs: Partial<Record<string, unknown>> | null | undefined, isStaff?: boolean, role?: string | null,
+): Record<SplitCategory, boolean> {
+  return Object.fromEntries(
+    SPLIT_CATEGORIES.map((c) => [c, !isPushCategoryMuted(c, prefs, isStaff, role)]),
+  ) as Record<SplitCategory, boolean>;
 }
 
 /** The effective `group_chat` switch for the prefs screen (true = on). */

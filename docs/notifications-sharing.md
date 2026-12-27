@@ -79,6 +79,10 @@ number. Pinned by `notificationUnreadSource.test.ts`.
 | sharing | sharing (**new category**, default on) |
 | management | management |
 
+Two switches came out of a wider one (S21, `SPLIT_FROM` in `prefs.ts`): `photos` out of `news`, `week_summary` out of
+`achievements`. While a member never set one it follows the category it came out of; it goes with that category's group.
+`GET` / `PUT` / `PATCH` answer both as they really act, so a server without them simply has no such key.
+
 A group is `on` when all its categories are on, `off` when all are off, `mixed` otherwise — so a single switched-off
 category is never rounded away. `GET /api/athletes/notification-prefs` adds `groups`; `PUT { athleteId, group, enabled }`
 writes only that group's categories (every other key kept); switching a group ON never turns on an opt-in category

@@ -15,6 +15,9 @@ export const dynamic = 'force-dynamic';
  * connect the watch, the test, or the four questions. Somebody who has not opened their link
  * has no app to push to — the board sends that one on WhatsApp instead — and the coach's steps
  * are the coach's queue, not a reminder to the trainee.
+ *
+ * `reminded` and `athleteIds` are whoever a notification reached. Somebody with no phone registered for
+ * notifications, or who muted them, has only the line in the app's inbox and is not in either.
  */
 export async function POST(request: Request) {
   try {
@@ -34,7 +37,8 @@ export async function POST(request: Request) {
       // One a day per trainee, whatever the step: a second tap the same day replaces the first.
       tag: `academy-move-in-${r.athleteId}-${today}`,
     })));
-    return NextResponse.json({ reminded: results.filter((x) => x.status === 'fulfilled').length, athleteIds: rows.map((r) => r.athleteId) });
+    const reached = rows.filter((_, i) => { const x = results[i]; return x.status === 'fulfilled' && (x.value.delivered ?? 0) > 0; });
+    return NextResponse.json({ reminded: reached.length, athleteIds: reached.map((r) => r.athleteId) });
   } catch (err) {
     console.error('POST /api/academy/migration/remind error:', err);
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });

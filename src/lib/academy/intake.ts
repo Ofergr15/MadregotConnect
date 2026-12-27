@@ -66,7 +66,7 @@ export function isBotSubmit(body: Record<string, unknown> | null | undefined): b
  */
 export function createRateLimiter(limit: number, windowMs: number) {
   const hits = new Map<string, { start: number; count: number }>();
-  return function allow(key: string, now = Date.now()): boolean {
+  const allow = (key: string, now = Date.now()): boolean => {
     const h = hits.get(key);
     if (!h || now - h.start >= windowMs) {
       hits.set(key, { start: now, count: 1 });
@@ -78,6 +78,12 @@ export function createRateLimiter(limit: number, windowMs: number) {
     h.count += 1;
     return h.count <= limit;
   };
+  /** One allowed try that came to nothing through no fault of theirs: it does not count. */
+  const giveBack = (key: string) => {
+    const h = hits.get(key);
+    if (h && h.count > 0) h.count -= 1;
+  };
+  return Object.assign(allow, { giveBack });
 }
 
 export function clientIp(headers: Headers): string {

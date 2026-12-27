@@ -216,6 +216,17 @@ describe('fetch while viewing', () => {
     expect(sent[1].headers.get('x-view-as')).toBe('explicit');
   });
 
+  it('every request of a view carries the same view id, and the next view another one', async () => {
+    startViewingAs(PERSON);
+    await w.fetch('/api/feed'); await w.fetch('/api/auth/me');
+    startViewingAs(PERSON);
+    await w.fetch('/api/feed');
+    const ids = sent.map((s) => s.headers.get('x-view-as-id'));
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
   it('passes same-origin non-/api requests and cross-origin writes straight through', async () => {
     startViewingAs(PERSON);
     await w.fetch('/_next/data/page.json', { method: 'POST' });

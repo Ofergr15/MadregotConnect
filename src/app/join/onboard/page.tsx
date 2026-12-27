@@ -1,5 +1,6 @@
 'use client';
 
+import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -50,6 +51,10 @@ export default function OnboardPage() {
 function OnboardContent() {
   const t = useTranslations('onboarding');
   const tc = useTranslations('common');
+  const tBlocked = useTranslations('blocked');
+  // An account staff closed says so in the member's words; every other failure keeps the server's text.
+  const failText = (body: { code?: string; message?: string; error?: string } | null, fallback: string) =>
+    (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : body?.message || body?.error || fallback);
   const searchParams = useSearchParams();
   const skipGroup = searchParams.get('skipGroup') === '1';
   const skipGarmin = searchParams.get('skipGarmin') === '1';
@@ -148,7 +153,7 @@ function OnboardContent() {
       guard401(saveRes);
       if (!saveRes.ok) {
         const err = await saveRes.json();
-        throw new Error(err.message || err.error || t('failedToSave'));
+        throw new Error(failText(err, t('failedToSave')));
       }
       const data = await saveRes.json();
       if (data.athlete) {
@@ -203,12 +208,12 @@ function OnboardContent() {
       if (resumeNeedsRestart(!!mfaResumeId, authRes.ok, authData)) {
         setMfaRequired(false);
         setMfaCode('');
-        setError(authData.message || authData.error || t('verificationFailed'));
+        setError(failText(authData, t('verificationFailed')));
         setStep('garmin');
         return;
       }
       if (!authRes.ok) {
-        throw new Error(authData.message || authData.error || t('verificationFailed'));
+        throw new Error(failText(authData, t('verificationFailed')));
       }
 
       const saveRes = await fetch('/api/athletes/connect', {
@@ -219,7 +224,7 @@ function OnboardContent() {
       guard401(saveRes);
       if (!saveRes.ok) {
         const err = await saveRes.json();
-        throw new Error(err.message || err.error || t('failedToSaveConnection'));
+        throw new Error(failText(err, t('failedToSaveConnection')));
       }
       const data = await saveRes.json();
       if (data.athlete) {
@@ -255,7 +260,7 @@ function OnboardContent() {
       }
 
       if (!authRes.ok) {
-        throw new Error(authData.message || authData.error || t('failedToConnectGarmin'));
+        throw new Error(failText(authData, t('failedToConnectGarmin')));
       }
 
       const saveRes = await fetch('/api/athletes/connect', {
@@ -272,7 +277,7 @@ function OnboardContent() {
       guard401(saveRes);
       if (!saveRes.ok) {
         const err = await saveRes.json();
-        throw new Error(err.message || err.error || t('failedToSaveConnection'));
+        throw new Error(failText(err, t('failedToSaveConnection')));
       }
 
       const data = await saveRes.json();
@@ -537,7 +542,7 @@ function OnboardContent() {
                   guard401(saveRes);
       if (!saveRes.ok) {
                     const err = await saveRes.json();
-                    throw new Error(err.message || err.error || t('failedToSave'));
+                    throw new Error(failText(err, t('failedToSave')));
                   }
                   const data = await saveRes.json();
                   if (data.athlete) {

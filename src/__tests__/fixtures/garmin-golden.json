@@ -3645,7 +3645,8 @@
               "workoutTargetTypeId": 1,
               "workoutTargetTypeKey": "no.target"
             },
-            "endConditionValue": 2700
+            "endConditionValue": 2700,
+            "description": "70-78% דופק"
           }
         ]
       }
@@ -3683,7 +3684,8 @@
               "workoutTargetTypeId": 1,
               "workoutTargetTypeKey": "no.target"
             },
-            "endConditionValue": 2700
+            "endConditionValue": 2700,
+            "description": "70-78% דופק"
           }
         ]
       }
@@ -3721,7 +3723,8 @@
               "workoutTargetTypeId": 1,
               "workoutTargetTypeKey": "no.target"
             },
-            "endConditionValue": 2700
+            "endConditionValue": 2700,
+            "description": "70-78% דופק"
           }
         ]
       }
@@ -3759,7 +3762,8 @@
               "workoutTargetTypeId": 1,
               "workoutTargetTypeKey": "no.target"
             },
-            "endConditionValue": 2700
+            "endConditionValue": 2700,
+            "description": "70-78% דופק"
           }
         ]
       }
@@ -3797,7 +3801,8 @@
               "workoutTargetTypeId": 1,
               "workoutTargetTypeKey": "no.target"
             },
-            "endConditionValue": 2700
+            "endConditionValue": 2700,
+            "description": "70-78% דופק"
           }
         ]
       }
@@ -3835,7 +3840,8 @@
               "workoutTargetTypeId": 1,
               "workoutTargetTypeKey": "no.target"
             },
-            "endConditionValue": 2700
+            "endConditionValue": 2700,
+            "description": "70-78% דופק"
           }
         ]
       }

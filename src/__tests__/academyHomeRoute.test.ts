@@ -19,6 +19,8 @@ vi.mock('@/lib/academy/settings-server', () => ({
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
 const reads: string[] = [];
+/** Tables whose read times out. */
+const failing = new Set<string>();
 
 class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   private filters: Array<(r: Row) => boolean> = [];
@@ -27,6 +29,7 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   eq(column: string, value: unknown) { this.filters.push((r) => r[column] === value); return this; }
   in(column: string, values: unknown[]) { this.filters.push((r) => values.includes(r[column])); return this; }
   private settle() {
+    if (failing.has(this.table)) return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
     const rows = db[this.table];
     if (!rows) return { data: null, error: { code: '42P01', message: `relation "${this.table}" does not exist` } };
     return { data: rows.filter((r) => this.filters.every((f) => f(r))), error: null };
@@ -62,6 +65,7 @@ const get = (q = '') => GET(new Request(`http://x/api/academy/home${q}`));
 
 beforeEach(() => {
   reads.length = 0;
+  failing.clear();
   for (const k of Object.keys(db)) delete db[k];
   db.athletes = [
     athlete('dana', { is_academy: false, academy_joined_on: null, academy_coach_id: null }),
@@ -70,6 +74,8 @@ beforeEach(() => {
     athlete('new1', { academy_coach_id: null, academy_joined_on: daysAgo(1) }),
     athlete('gone', { is_academy: false, academy_joined_on: daysAgo(90) }),
     athlete('applicant', { approved: false }),
+    athlete('left-club', { status: 'removed' }),
+    athlete('disconnected', { status: 'disconnected' }),
   ];
   db.academy_coach_history = [
     { athlete_id: 'gone', coach_id: 'dana', started_on: daysAgo(90), ended_on: daysAgo(2) },
@@ -148,6 +154,25 @@ describe('GET /api/academy/home', () => {
     expect(body.today).toEqual({ count: 0, firstAt: null });
     expect(body.approvals).toEqual([]);
     expect(body.funnel).toBeNull();
+    expect(body.missing).toBeUndefined();
+  });
+
+  it.each([
+    ['academy_coach_history', 'leavers'], ['academy_test_invitations', 'tests'], ['academy_tests', 'approvals'],
+    ['academy_candidates', 'funnel'], ['academy_candidate_events', 'funnel'], ['academy_bands', 'bands'],
+  ])('%s not read: the home stays and names it', async (table, part) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    asManager();
+    db.academy_bands = [];
+    expect((await (await get()).json()).missing).toBeUndefined();
+    failing.add(table);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.missing).toEqual([part]);
+    // With no events every card would stand at the first stage, so there is no funnel at all.
+    if (part === 'funnel') expect(body.funnel).toBeNull();
+    else expect(body.funnel.live).toBe(1);
   });
 
   it('reads everything in one parallel round', async () => {

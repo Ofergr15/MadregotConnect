@@ -54,6 +54,8 @@ export const ALLOW = {
   staff: ['coach', 'academyCoach', 'academyManager', 'admin', 'super'],
   /** club coach or admin; the academy-only roles are refused */
   club: ['coach', 'admin', 'super'],
+  /** club coach or admin, and the academy manager (for academy people only) */
+  packMove: ['coach', 'academyManager', 'admin', 'super'],
   /** the academy manager, an admin or the super user */
   manager: ['academyManager', 'admin', 'super'],
   /** the super user or an account holding `admin` (require-admin.ts) */
@@ -68,7 +70,7 @@ export const ALLOW = {
 export type AllowSet = keyof typeof ALLOW;
 
 /** The role that proves the allowed side, per set: the narrowest role the set admits. */
-const PROOF: Record<AllowSet, RoleName> = { staff: 'coach', club: 'coach', manager: 'academyManager', admin: 'admin', super: 'super', approver: 'approver', staffOrApprover: 'approver' };
+const PROOF: Record<AllowSet, RoleName> = { staff: 'coach', club: 'coach', packMove: 'academyManager', manager: 'academyManager', admin: 'admin', super: 'super', approver: 'approver', staffOrApprover: 'approver' };
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 

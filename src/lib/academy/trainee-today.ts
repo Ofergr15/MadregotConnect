@@ -10,6 +10,7 @@
 
 import { noLoadReason, type NoLoadReason } from './workout-extras';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { writtenKmRange } from '@/lib/plans/plan-range';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import type { TestInvitation } from './testInvite';
 import {
@@ -77,6 +78,9 @@ export interface TodayCard {
   /** Metres and seconds, estimated like the book's totals ("כ־51 דק׳"). */
   distanceM: number | null;
   durationSec: number | null;
+  /** Both ends, metres, only of a range the coach wrote ("8–13 ק״מ"). `distanceM` stays the steps' own length. */
+  plannedMinM?: number;
+  plannedMaxM?: number;
   /** The work pace, sec/km: the reps' when there are reps, else the main run's. */
   paceSec: number | null;
   /** "החזרות ב־4:05" vs "ב־6:10". */
@@ -96,6 +100,10 @@ export interface TodayCard {
    * never a squad lane's "3:05" printed as theirs.
    */
   paceBasis: 'own' | 'none';
+  /** The day's other workouts, each done by its own run; `workoutKey` is on these only. */
+  sameDay?: TodayCard[];
+  workoutKey?: string;
+  optional?: true;
 }
 
 /**
@@ -104,7 +112,7 @@ export interface TodayCard {
  * so the card and the board name and size the session identically.
  */
 export function todayCard(
-  workout: Pick<ParsedWorkout, 'dayOfWeek' | 'name' | 'steps' | 'description'>,
+  workout: Pick<ParsedWorkout, 'dayOfWeek' | 'name' | 'steps' | 'description' | 'distanceMinKm' | 'distanceMaxKm'>,
   ctx: { date: string; referenceSec: number; drawAtSec: number; onWatch: boolean; expectedLoad: number | null; done: boolean; ownPace?: boolean },
 ): TodayCard {
   const own = ctx.ownPace ?? true;
@@ -126,12 +134,14 @@ export function todayCard(
     const t = bookTotals(model, ctx.drawAtSec);
     totals = { distanceM: t.distanceM, durationSec: t.durationSec };
   }
+  const range = writtenKmRange(workout);
   return {
     date: ctx.date,
     dayOfWeek: workout.dayOfWeek,
     title: wordFirstTitle(model ? structureName(model) : workout.name),
     distanceM: totals && totals.distanceM > 0 ? totals.distanceM : null,
     durationSec: own && totals && totals.durationSec > 0 ? totals.durationSec : null,
+    ...(range ? { plannedMinM: Math.round(range.min * 1000), plannedMaxM: Math.round(range.max * 1000) } : {}),
     paceSec: own ? paceSec : null,
     paceOf,
     kind,

@@ -1,32 +1,44 @@
+import { awayById, readAway } from '@/lib/athletes/away-server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerMaySeePainAnswer } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { loadClubWeek, loadPlanBasis, loadThresholds, loadTrainees } from '@/lib/academy/book-server';
+import { loadClubWeek, loadPlanBasis, loadShownPacks, loadThresholds, loadTraineeWeeks } from '@/lib/academy/book-server';
+import { weekVersionOf } from '@/lib/plan-builder/week-version';
 import { extractWorkouts } from '@/lib/academy/report';
-import { laneForBand } from '@/lib/academy/group-lane';
-import { computeAcademyWeekAdherence } from '@/lib/academy/report';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from '@/lib/academy/report';
 import { weekTotals } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, guessKind, sessionSize, structureName } from '@/lib/academy/book-steps';
 import { plannedRpeFor } from '@/lib/academy/planned-effort';
-import type { WeekBoard, WeekBoardWorkout } from '@/lib/academy/week-board';
-import { boardRow, offLineOf, restDaysOf } from '@/lib/academy/board';
+import { oneWorkPace, type WeekBoard, type WeekBoardWorkout } from '@/lib/academy/week-board';
+import { boardRow, offLineOf, plannedKmEnds, plannedRangeFields, restDaysOf } from '@/lib/academy/board';
 import { loadBoardMarks, rowMarks } from '@/lib/academy/board-server';
 import { plannedLoad, restateOptions, restateSteps, shiftDate, thresholdOn } from '@/lib/academy/load';
 import { athleteLoads, BACKFILL_DAYS } from '@/lib/academy/load-server';
 import { loadStatus } from '@/lib/academy/pmc';
-import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
+import { DISPLAY_REFERENCE, forNoTest, planPaceBasis } from '@/lib/academy/plan-basis';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { feedBroken } from '@/lib/academy/data-feed';
+import { loadNoDataIds, NEVER_CAME } from '@/lib/academy/no-data-server';
 import { loadTestState } from '@/lib/academy/test-state';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { planRowsFilter } from '@/lib/plans/scope';
-import { watchDates } from '@/lib/academy/day-cards';
+import { rowWithoutPackPaces, workoutWithoutPackPaces } from '@/lib/academy/pack-pace';
+import { plansForRunner } from '@/lib/plans/given-plan';
+import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import { watchDates, watchKeys, type SentRow } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
+import { loadWeekMonitoring, monitoredTrainees } from '@/lib/academy/monitoring-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,11 +102,22 @@ export async function GET(request: Request) {
         console.error('week-board loads failed (the week still answers):', err);
         return null;
       });
-    const [report, deliveries, me, thresholds, loads, feeds, test, planRows] = await Promise.all([
-      computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true }),
+    const noDataP = loadNoDataIds(supabase, [athleteId], today);
+    const awayP = readAway(supabase, [athleteId]).catch(() => null);
+    // Monitoring (flag academy_monitoring_v1, on by default, resolved for the caller): the trainee's RPE and pain per
+    // day, for the staff of this academy trainee only (monitoredTrainees: their coach, the academy manager, admin). Not
+    // for the trainee's own read, and not on a club runner's board, which `mayCoach` lets a manager open. Any doubt is "off".
+    const monitoringOnP = isFeatureEnabled('academy_monitoring_v1', caller.athleteId)
+      .then(async on => on && caller.athleteId !== athleteId && (await monitoredTrainees(supabase, caller, [athleteId])).length > 0)
+      .catch((err) => {
+        console.error('week-board monitoring gate failed (off):', err);
+        return false;
+      });
+    const [report, deliveries, me, thresholds, loads, feeds, test, planRows, ownNow] = await Promise.all([
+      computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
       supabase
         .from('workout_deliveries')
-        .select('workout_date, status, plan_id, workout_key')
+        .select('workout_date, status, plan_id, workout_key, workout_data')
         .eq('athlete_id', athleteId)
         .gte('workout_date', weekStart)
         .lte('workout_date', weekEnd),
@@ -109,16 +132,19 @@ export async function GET(request: Request) {
       // Which plan row the week is drawn from — "on the watch" counts only ITS deliveries.
       supabase
         .from('weekly_plans')
-        .select('id, week_start_date, status, athlete_id')
+        .select('id, week_start_date, status, athlete_id, parsed_workouts')
         .eq('coach_id', COACH_ID)
         .or(planRowsFilter(athleteId))
-        .eq('week_start_date', weekStart)
-        .then(res => (res.error ? { data: [] } : res)),
+        .eq('week_start_date', weekStart),
+      // For whoever may write over it. Not read is an error: '' would say that there is nothing to lose.
+      canPlan ? loadTraineeWeeks(supabase, [athleteId], weekStart, { orThrow: true, skipTakenBack: true }) : null,
     ]);
+    // Not read is not "not on the watch", and not "the club's week is theirs". What is not there yet is none.
+    for (const { error } of [deliveries, me, planRows]) if (error && !isSchemaMissing(error)) throw error;
     // What excuses a session from "לא בוצע": a day before joining, an optional session,
-    // a day after the watch stopped sending (data-feed.ts).
+    // a day after the watch stopped sending (data-feed.ts), every day when nothing was ever connected.
     const joinedOn = ((me.data as { academy_joined_on?: string | null } | null)?.academy_joined_on ?? null)?.slice(0, 10) ?? null;
-    const feedLostOn = feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
+    const feedLostOn = (await noDataP).has(athleteId) ? NEVER_CAME : feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
     const thresholdSec = thresholds[athleteId] ?? null;
 
     let coachName: string | null = null;
@@ -138,26 +164,55 @@ export async function GET(request: Request) {
     const academyOnly = !!me.data && 'group_id' in (me.data as object) && (me.data as { group_id?: string | null }).group_id === null;
     const ownWeek = academyOnly ? await hasOwnWeek(supabase, athleteId, weekStart) : true;
     const rows = ownWeek ? graded : [];
+    // The other workouts of its days (same-day.ts): under the row of their date, never rows of their own.
+    const others = ownWeek ? report.athletes[0]?.week.sameDay ?? [] : [];
     // The same rule as the trainee's home (day-cards.ts watchDates): a delivery counts only
     // when it is of the workout the day shows — for an academy-only trainee, their own row.
-    const weekPlanRows = ((planRows.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null }>)
-      .filter(r => !academyOnly || r.athlete_id === athleteId);
+    // A race that staff wrote is not the week this board draws, nor is a week that was taken back (report.ts).
+    const weekPlanRows = await plansForRunner(supabase, await withoutClubWeeksNotTheirs(supabase, athleteId,
+      ((planRows.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null; parsed_workouts?: unknown }>)
+        .filter(r => !isManualPlan(r) && (!academyOnly || r.athlete_id === athleteId))),
+      athleteId, (me.data as { group_id?: string | null } | null)?.group_id ?? null);
+    const sent = (deliveries.data || []) as SentRow[];
     const onWatch = watchDates({
       dates: Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i)),
       athleteId,
       planRows: weekPlanRows,
-      deliveries: (deliveries.data || []) as Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>,
+      deliveries: sent,
       weekStartOf: planWeekStartOf,
+      today,
     });
+    const sentKeys = watchKeys({ planRows: weekPlanRows, deliveries: sent, today });
     // The footer marks need only the matched runs, so they are read while the steps' lane
     // is resolved below rather than after it.
     const marksP = loadBoardMarks(supabase, {
       athleteId, weekStart, weekEnd,
-      activityIds: rows.filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
+      activityIds: [...rows, ...others].filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
     }).catch((err) => {
       console.error('week-board marks failed (the week still answers):', err);
       return null;
     });
+    // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
+    // From the start of the week: nothing said about its runs is older than that.
+    const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
+    const unmatchedRuns = report.athletes[0]?.week.unmatched ?? [];
+    const monitoringP = monitoringOnP.then(on => (on
+      ? loadWeekMonitoring(supabase, {
+        athleteId, weekStart, weekEnd,
+        activityIds: [
+          ...rows.filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
+          ...unmatchedRuns.map(a => String(a.id)),
+        ],
+      }).catch((err) => {
+        console.error('week-board monitoring failed (the week still answers):', err);
+        return 'missing' as const;
+      })
+      : null));
+
+    // FX-1: a done strength row carries the logged session that closed it (the trainee home's rule,
+    // lib/academy/strength-rows-server.ts), gated on the caller's strength_training flag. Read beside the
+    // marks; no strength row = no read. Never fails the week (the helper reads an error as "none").
+    const strengthP = weekStrength(supabase, athleteId, weekStart, rows, others, caller.athleteId);
 
     // Whose paces the steps are in. A trainee with no plan of their own this week is graded
     // against the CLUB's week (report.ts: individual plan, else the shared one), so those
@@ -168,6 +223,10 @@ export async function GET(request: Request) {
     // a sub-2:30 squad's 3:05 reps as their plan.
     const basis = rows.length > 0 ? await loadPlanBasis(supabase, athleteId, weekStart, thresholdSec) : null;
     const fromClub = !!basis?.fromClub;
+    // Nobody knows whose paces the club's week is in: the sessions are drawn without them.
+    const noPackPace = !!basis?.packsUnclear;
+    const shown = noPackPace ? rows.map(rowWithoutPackPaces) : rows;
+    const paced = !!thresholdSec && !noPackPace;
     const referenceSec = basis?.referenceSec ?? thresholdSec ?? DISPLAY_REFERENCE;
     // A planned pace in the steps' own terms → the trainee's.
     const scale = basis?.scale ?? 1;
@@ -179,13 +238,23 @@ export async function GET(request: Request) {
     // over the same steps and estimate options /api/academy/load's planned week uses.
     const loadOf = new Map((loads?.rows ?? []).map(r => [r.activityId, r.load]));
     const loadT = loads ? thresholdOn(today, loads.tests)?.thresholdSec ?? null : null;
-    const parsed = rows.map(r => r.detail?.workout).filter(Boolean) as ParsedWorkout[];
+    const parsed = shown.map(r => r.detail?.workout).filter(Boolean) as ParsedWorkout[];
     const estimate = restateOptions(planEstimateOptions(parsed), scale);
-    const marks = await marksP;
+    const [marks, strength, monitoringRead, seesPain] = await Promise.all([marksP, strengthP, monitoringP, seesPainP]);
+    const monitoring = monitoringRead === 'missing' ? null : monitoringRead;
+    const commentOf = (id: string) => {
+      const m = marks?.byActivity.get(id);
+      return m?.commentWithPain && !seesPain ? null : m?.comment;
+    };
+    const awayRows = await awayP;
+    // An academy manager may open a club runner here: of a break they see the days, and not what kind.
+    const away = (await awayById(supabase, awayRows ?? [], today, caller.athleteId, () => seesPain)).get(athleteId);
     /** Each row's planned ⚡ unrounded, for the week's sum. */
     const planRaw: number[] = [];
+    const planRawOthers: number[] = [];
 
-    const workouts: WeekBoardWorkout[] = rows.map((row) => {
+    // `read`: the row as it was graded; `row`: as it is drawn, without a pack's paces where nobody knows whose they are.
+    const toBoard = (row: WorkoutAdherenceRow, read: WorkoutAdherenceRow, other?: true): WeekBoardWorkout => {
       const steps = row.detail?.workout.steps ?? [];
       // Named from the structure, the way the book names it (`6 × 800 מ׳`) — the club's own
       // titles are day names (`שלישי`), which the row already says.
@@ -193,16 +262,20 @@ export async function GET(request: Request) {
       // Sized as the home card sizes it (day-cards → todayCard): the same steps, reference
       // and threshold, so the row, the card and screen 4 print one number.
       const optional = !!row.detail?.workout.optional;
-      const graded = boardRow(row, today, sessionSize(steps, referenceSec, basis?.drawAtSec ?? referenceSec), { optional, joinedOn, feedLostOn });
+      const judged = boardRow(row, today, sessionSize(steps, referenceSec, basis?.drawAtSec ?? referenceSec), { optional, joinedOn, feedLostOn });
+      // The day's run may have been both workouts: grey, not "not done".
+      const graded = row.notJudged ? { ...judged, compliance: { color: 'grey' as const, caret: null, ratio: null, measure: null } } : judged;
       const { plannedM } = graded;
       const activityId = row.actual?.id ? String(row.actual.id) : null;
+      const logged = strengthRowFields(row, other ? strength.of(row) : strength.byDate);
       const runLoad = row.completed && activityId ? loadOf.get(activityId) : undefined;
-      const planLoad = loadT && steps.length ? plannedLoad(restateSteps(steps, scale), loadT, estimate) : 0;
+      const planLoad = loadT && !noPackPace && steps.length ? plannedLoad(restateSteps(steps, scale), loadT, estimate) : 0;
       // Neither an optional session nor a day before joining is planned load.
-      planRaw.push(optional || graded.excuse === 'beforeJoin' ? 0 : planLoad);
+      (other ? planRawOthers : planRaw).push(optional || row.notJudged || (other && !tellsWorkoutsApart(row.date)) || graded.excuse === 'beforeJoin' ? 0 : planLoad);
       const plannedPace = row.pace.plannedMin && row.pace.plannedMax
         ? Math.round((row.pace.plannedMin + row.pace.plannedMax) / 2)
         : null;
+      const { plannedMin: paceMin, plannedMax: paceMax } = row.pace;
       return {
         date: row.date,
         dayOfWeek: new Date(`${row.date}T12:00:00Z`).getUTCDay(),
@@ -212,14 +285,19 @@ export async function GET(request: Request) {
         actualM: graded.actualM,
         // Without a test of their own, the planned minutes and pace would be a lane's (the
         // home card withholds them too): the distance stands, the rest waits for a test.
-        plannedSec: thresholdSec ? graded.plannedSec : null,
+        plannedSec: paced ? graded.plannedSec : null,
         actualSec: graded.actualSec,
-        plannedPace: thresholdSec ? toTrainee(plannedPace) : null,
+        ...plannedRangeFields(row, { withTime: paced }), // the time's two ends wait with plannedSec
+        plannedPace: paced ? toTrainee(plannedPace) : null,
+        // The two ends, in the same terms as the middle: a pace inside them is not off the plan.
+        ...(paced && paceMin && paceMax && paceMin < paceMax && oneWorkPace(steps)
+          ? { plannedPaceMin: toTrainee(paceMin), plannedPaceMax: toTrainee(paceMax) } : {}),
         // The work's pace where the reps were read; the whole run's only when the session
         // was graded against a whole-session band — never a run average set beside a rep
         // target, which would call every interval session slow.
-        actualPace: workPaceOfRow(row) ?? (row.pace.comparedMin != null && row.pace.comparedMin === row.pace.plannedMin ? row.pace.actual : null),
-        onWatch: onWatch.has(row.date),
+        actualPace: workPaceOfRow(read) ?? (read.pace.comparedMin != null && read.pace.comparedMin === read.pace.plannedMin ? row.pace.actual : null),
+        // Each of the day's workouts by its own delivery: a correction of one leaves the other on the watch.
+        onWatch: other ? sentKeys.has(`${row.date}|${row.planned.workoutKey}`) : onWatch.has(row.date),
         steps,
         note: row.detail?.workout.description ?? null,
         activityId,
@@ -229,28 +307,44 @@ export async function GET(request: Request) {
         // every row so the coach's screen can draw them too.
         marks: marks ? rowMarks(marks, row.date, row.completed ? activityId : null) : {},
         offLine: offLineOf(graded),
-        comment: (row.completed && activityId ? marks?.byActivity.get(activityId)?.comment : null) ?? null,
+        comment: (row.completed && activityId ? commentOf(activityId) : null) ?? null,
         // The effort the session asks for (RPE band from the book's kind) — doc p.3 "RPE בפועל מול המיועד".
         plannedRpe: model ? plannedRpeFor(guessKind(model, row.name)) : null,
         ...(optional ? { optional: true } : {}),
         ...(graded.excuse ? { excuse: graded.excuse } : {}),
+        ...logged,
+        // A logged strength session answers for its workout: it was done, whatever no run can say.
+        ...(other ? { workoutKey: row.planned.workoutKey, ...(row.notJudged && !logged.strengthActivityId ? { notJudged: true as const } : {}) } : {}),
+        // Absent unless the monitoring flag is on for the caller (older clients read no new key).
+        ...(monitoring && !other ? monitoring.forDay(row.date, row.completed && activityId ? [activityId] : [],
+          others.flatMap(o => (o.date === row.date && o.actual?.id ? [String(o.actual.id)] : []))) : {}),
+        // The day's other workout: only with a report of its own, beside the first one's.
+        ...(monitoring && other && activityId ? monitoring.forOther(row.date, [activityId]) : {}),
       };
+    };
+    const workouts = shown.map((row, i) => {
+      const sameDay = others.filter(o => o.date === row.date).map(o => toBoard(o, o, true));
+      return { ...toBoard(row, rows[i]), ...(sameDay.length ? { sameDay } : {}) };
     });
+    const second = workouts.flatMap(w => w.sameDay ?? []);
+    const counted = second.filter(w => tellsWorkoutsApart(w.date));
 
     // The week's runs no session claimed — a run on a rest day, the second run of a day:
     // their own rows ("ריצה לא מתוכננת"), in the done km, time and ⚡ (issue 25).
-    const unplanned = (report.athletes[0]?.week.unmatched ?? []).map(a => ({
+    const unplanned = unmatchedRuns.map(a => ({
       activityId: String(a.id),
       date: a.date,
       distanceM: a.distance || null,
       durationSec: (a.movingDuration ?? a.duration) || null,
       load: loadOf.get(String(a.id)) != null ? Math.round(loadOf.get(String(a.id)) as number) : null,
+      ...(second.some(w => w.activityId === String(a.id)) ? { sameDay: true as const } : {}),
     })).sort((x, y) => x.date.localeCompare(y.date));
 
     // The week's ⚡: planned = the plan's non-optional sessions summed unrounded and then
     // rounded, exactly as /api/academy/load sums this week's dashed frame, so the tile and
     // the bar print one number. Done = what the matched runs stored.
-    const plannedLoadSum = planRaw.reduce((a, b) => a + b, 0);
+    const sumOf = (list: number[]) => list.reduce((a, b) => a + b, 0);
+    const plannedLoadSum = sumOf(planRaw);
     // Done = EVERY priced run of the week, planned or not — exactly what the month view's
     // weekly bar sums (load-payload `weekly`), so the tile and the bar print one number.
     const weekEndSoFar = weekEnd < today ? weekEnd : today;
@@ -258,11 +352,24 @@ export async function GET(request: Request) {
       .filter(r => r.date >= weekStart && r.date <= weekEndSoFar && r.load != null)
       .reduce((a, r) => a + (r.load ?? 0), 0);
 
+    const inTotals = (w: WeekBoardWorkout) => ({
+      completed: w.compliance.color !== 'red' && w.compliance.color !== 'grey',
+      plannedM: w.plannedM,
+      actualM: w.actualM,
+      plannedSec: w.plannedSec,
+      actualSec: w.actualSec,
+      notPlanned: w.excuse === 'optional' || w.excuse === 'beforeJoin' || !!w.notJudged,
+    });
+    const unclaimed = (u: { distanceM: number | null; durationSec: number | null }) => (
+      { completed: true, plannedM: null, actualM: u.distanceM, plannedSec: null, actualSec: u.durationSec, notPlanned: true });
+
     const body: WeekBoard = {
       weekStart,
       weekEnd,
       today,
       athlete: { id: athleteId, name: (me.data as { name?: string } | null)?.name ?? report.athletes[0]?.name ?? '' },
+      ...away,
+      ...(awayRows ? {} : { availabilityUnread: true as const }),
       coachName,
       coachGender,
       thresholdSec,
@@ -270,21 +377,25 @@ export async function GET(request: Request) {
       fromClub,
       totals: {
         ...weekTotals([
-          ...workouts.map(w => ({
-            completed: w.compliance.color !== 'red' && w.compliance.color !== 'grey',
-            plannedM: w.plannedM,
-            actualM: w.actualM,
-            plannedSec: w.plannedSec,
-            actualSec: w.actualSec,
-            notPlanned: w.excuse === 'optional' || w.excuse === 'beforeJoin',
-          })),
-          ...unplanned.map(u => ({ completed: true, plannedM: null, actualM: u.distanceM, plannedSec: null, actualSec: u.durationSec, notPlanned: true })),
+          ...workouts.map(inTotals),
+          ...unplanned.map(unclaimed),
         ]),
+        ...plannedKmEnds(workouts.filter(w => w.excuse !== 'optional' && w.excuse !== 'beforeJoin')),
         plannedLoad: loadT && plannedLoadSum > 0 ? Math.round(plannedLoadSum) : null,
         doneLoad: loads ? Math.round(doneLoadSum) : null,
+        ...(counted.length ? {
+          all: {
+            // A second strength workout is in neither count, logged or not: the lists that read no strength log say the same.
+            ...weekTotals([...workouts.map(inTotals), ...counted.map(w => ({ ...inTotals(w), notPlanned: inTotals(w).notPlanned || !!w.strengthActivityId }))].concat(unplanned.filter(u => !counted.some(w => w.activityId === u.activityId)).map(unclaimed) as never)),
+            plannedLoad: loadT && plannedLoadSum + sumOf(planRawOthers) > 0 ? Math.round(plannedLoadSum + sumOf(planRawOthers)) : null,
+          },
+        } : {}),
       },
       workouts,
-      restDays: restDaysOf(weekStart, workouts.map(w => w.date)),
+      restDays: restDaysOf(weekStart, workouts.map(w => w.date)).map(d => (monitoring
+        // A rest day's RPE / pain: its self-report, a pain report, or a run no session claimed.
+        ? { ...d, ...monitoring.forDay(d.date, unplanned.filter(u => u.date === d.date).map(u => u.activityId)) }
+        : d)),
       unplanned,
       // The ⚡ tile only on numbers that mean something: not on a broken feed, not while
       // runs are still being priced.
@@ -295,33 +406,42 @@ export async function GET(request: Request) {
       joinedOn,
       // The coach plans from this screen; the trainee only reads it.
       canPlan,
-      ...(canPlan ? { groupDays: await groupDaysOf(supabase, athleteId, weekStart, referenceSec) } : {}),
+      ...(ownNow ? { weekVersion: weekVersionOf(ownNow[athleteId]?.workouts ?? []) } : {}),
+      ...(monitoringRead === 'missing' || monitoring?.missing ? { monitoringMissing: true as const } : {}),
+      ...(!marks || marks.unread ? { marksMissing: true as const } : {}),
+      ...(!marks || marks.otherUnread ? { otherMarksMissing: true as const, otherMarksParts: marks?.otherUnreadParts ?? ['reviews' as const, 'records' as const] } : {}),
+      ...(canPlan ? { groupDays: await groupDaysOf(supabase, (me.data as { group_id?: string | null } | null)?.group_id, weekStart) } : {}),
     };
-    return NextResponse.json(body);
+    return NextResponse.json({ ...body, ...PAST_DAYS_STAY });
   } catch (error) {
     console.error('week-board error:', error);
     return NextResponse.json({ error: 'Failed to load the week' }, { status: 500 });
   }
 }
 
-/** Does this trainee have a weekly_plans row of their OWN for the week? A read error says yes. */
+/** Did their coach plan this week for them? A race that staff wrote is not such a week. */
 async function hasOwnWeek(supabase: ReturnType<typeof createServerClient>, athleteId: string, weekStart: string): Promise<boolean> {
-  const { data, error } = await supabase.from('weekly_plans').select('id').eq('athlete_id', athleteId).eq('week_start_date', weekStart).limit(1);
-  return error ? true : (data || []).length > 0;
+  const { data, error } = await supabase.from('weekly_plans').select('id, manual:parsed_workouts->manual').eq('athlete_id', athleteId).eq('week_start_date', weekStart);
+  if (error) throw error;
+  return ((data || []) as Array<{ manual?: unknown }>).some((r) => r.manual !== true);
 }
 
 /**
- * The group's session of each day this week, in the trainee's lane (their band's, else lane 2),
+ * The group's session of each day this week, in the version of the trainee's pack (none: the middle one), read by the
+ * paces that version was written for. It is the version "the whole week from the club" copies. By goal band it was
+ * another pack's, with its paces read as if they were the trainee's own;
  * named the way the book names a structure; the club's own description when it has one.
  * Never throws: a missing club week is an empty list.
  */
-async function groupDaysOf(supabase: ReturnType<typeof createServerClient>, athleteId: string, weekStart: string, referenceSec: number): Promise<Array<{ date: string; name: string }>> {
+async function groupDaysOf(supabase: ReturnType<typeof createServerClient>, groupId: string | null | undefined, weekStart: string): Promise<Array<{ date: string; name: string }>> {
   try {
-    const [club, trainees] = await Promise.all([loadClubWeek(supabase, weekStart), loadTrainees(supabase, [athleteId])]);
+    const [club, packs] = await Promise.all([loadClubWeek(supabase, weekStart), loadShownPacks(supabase)]);
     if (!club) return [];
-    const lane = laneForBand(trainees[0]?.bandNumber) ?? 2;
+    const lane = packs.versionOf(groupId);
+    const { referenceSec, packsUnclear } = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, lane, laneRefs: packs.refs, thresholdSec: null });
     const byDay = new Map<number, string[]>();
-    for (const w of extractWorkouts(club, lane)) {
+    for (const stored of forNoTest(club, extractWorkouts(club, lane), lane, null)) {
+      const w = packsUnclear && stored ? workoutWithoutPackPaces(stored) : stored;
       if (typeof w?.dayOfWeek !== 'number' || !Array.isArray(w.steps) || !w.steps.length) continue;
       const model = fromLibrarySteps(absoluteToLibrary(w.steps, referenceSec).steps);
       const said = (w.description || '').trim();

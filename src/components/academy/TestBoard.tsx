@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 /** Fired when invitations change elsewhere on the tests screen (TestRoundSheet). */
@@ -8,10 +8,11 @@ export const TESTS_CHANGED_EVENT = 'mc:academy-tests-changed';
 import { CalendarCheck2, CalendarPlus, Inbox, MessageSquareQuote } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { ConfirmSheet, Sheet } from '@/components/ui';
 import { initialsOf } from './types';
 import { InviteToTestSheet, type InviteTarget } from './InviteToTestSheet';
 import { scoped } from '@/lib/academy/client-scope';
+import { withdrawInvitation } from '@/lib/academy/withdrawInvite';
 import {
   buildBoard,
   coachActionLabel,
@@ -64,6 +65,10 @@ import {
  * The header button is the other direction: a trainee with NO open invitation cannot appear on
  * this board at all, so without it the only way to start one is a hand-run `POST`. `invitable`
  * comes down with the rows for that reason — one fetch, two halves that cannot disagree.
+ *
+ * Withdrawing (R22-03) is the quiet one: on every open invitation in either list, because a test
+ * that is off is off whoever's move it is, and always behind a question. An invitation whose result
+ * is already in is not on this board (`boardEntry`), so it cannot be withdrawn from here.
  */
 
 /**
@@ -96,6 +101,8 @@ export function BoardLists({
   onSelectAthlete,
   onOffer,
   onInvite,
+  onWithdraw,
+  withdrawingId,
   invitable,
 }: {
   board: Board;
@@ -105,6 +112,10 @@ export function BoardLists({
   onOffer?: (entry: BoardEntry) => void;
   /** Start an invitation for somebody with none open. */
   onInvite?: () => void;
+  /** Ask to take this invitation back. */
+  onWithdraw?: (entry: BoardEntry) => void;
+  /** The invitation being withdrawn now; every withdraw button waits for it. */
+  withdrawingId?: string | null;
   /** How many trainees could be invited — the header button says so instead of just appearing. */
   invitable?: number;
 }) {
@@ -171,6 +182,8 @@ export function BoardLists({
                 entry={entry}
                 onSelect={onSelectAthlete}
                 onOffer={onOffer}
+                onWithdraw={onWithdraw}
+                withdrawingId={withdrawingId}
                 needsYou
               />
             ))}
@@ -193,7 +206,13 @@ export function BoardLists({
           />
           <div className="space-y-1.5">
             {onAthlete.map(entry => (
-              <EntryRow key={entry.row.invite.id} entry={entry} onSelect={onSelectAthlete} />
+              <EntryRow
+                key={entry.row.invite.id}
+                entry={entry}
+                onSelect={onSelectAthlete}
+                onWithdraw={onWithdraw}
+                withdrawingId={withdrawingId}
+              />
             ))}
           </div>
         </section>
@@ -225,11 +244,15 @@ function EntryRow({
   entry,
   onSelect,
   onOffer,
+  onWithdraw,
+  withdrawingId,
   needsYou,
 }: {
   entry: BoardEntry;
   onSelect?: (athleteId: string) => void;
   onOffer?: (entry: BoardEntry) => void;
+  onWithdraw?: (entry: BoardEntry) => void;
+  withdrawingId?: string | null;
   needsYou?: boolean;
 }) {
   const t = useTranslations('testBoard');
@@ -305,20 +328,36 @@ function EntryRow({
     <div className="flex items-start gap-3 px-3 py-3 text-start">{body}</div>
   );
 
-  if (!onOffer) return <div className="rounded-card bg-card">{head}</div>;
+  if (!onOffer && !onWithdraw) return <div className="rounded-card bg-card">{head}</div>;
 
   return (
     <div className="rounded-card bg-card">
       {head}
-      {/* One action, the same for all three states in this list — see the header. Full width and
-          48px, because it is the thing the row exists to make happen. */}
-      <button
-        type="button"
-        onClick={() => onOffer(entry)}
-        className="min-h-[48px] w-full border-t border-page px-3 text-start text-xs font-bold text-brand-600"
-      >
-        {t('offerTimes')}
-      </button>
+      {/* One main action, the same for all three states in this list — see the header. It takes
+          the width and 48px, because it is the thing the row exists to make happen. Withdrawing
+          sits beside it in grey, at the end. */}
+      <div className="flex border-t border-page">
+        {onOffer && (
+          <button
+            type="button"
+            onClick={() => onOffer(entry)}
+            className="min-h-[48px] min-w-0 flex-1 px-3 text-start text-xs font-bold text-brand-600"
+          >
+            {t('offerTimes')}
+          </button>
+        )}
+        {onWithdraw && (
+          <button
+            type="button"
+            onClick={() => onWithdraw(entry)}
+            disabled={!!withdrawingId}
+            aria-label={t('withdrawAria', { name: row.name })}
+            className="ms-auto min-h-[48px] shrink-0 px-3 text-xs font-semibold text-ink-500 disabled:opacity-50"
+          >
+            {withdrawingId === row.invite.id ? t('withdrawing') : t('withdraw')}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -334,6 +373,35 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
   const [picking, setPicking] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** Kept after the question closes, so the name does not vanish while the sheet slides away. */
+  const [withdrawTarget, setWithdrawTarget] = useState<BoardEntry | null>(null);
+  const [askWithdraw, setAskWithdraw] = useState(false);
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const rowsRef = useRef<BoardRow[]>([]);
+
+  const show = useCallback((rows: BoardRow[]) => {
+    rowsRef.current = rows;
+    // The clock is read HERE, once per load, rather than inside the lib — so the states on
+    // screen all agree with each other even if the render straddles midnight.
+    setBoard(buildBoard(rows, new Date().toISOString()));
+  }, []);
+
+  /** A second read that keeps the board on screen when it fails. Null = not read. */
+  const reread = useCallback(async (): Promise<string[] | null> => {
+    try {
+      const res = await fetch(scoped('/api/academy/test-invitation/board'), { headers: await apiHeaders() });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.tableMissing || !Array.isArray(data?.rows)) return null;
+      const rows = data.rows as BoardRow[];
+      show(rows);
+      setInvitable((data.invitable ?? []) as Invitable[]);
+      return rows.map(r => r.invite.id);
+    } catch {
+      return null;
+    }
+  }, [show]);
 
   const load = useCallback(async () => {
     try {
@@ -341,15 +409,13 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
       const data = await res.json();
       if (!res.ok) { setState('error'); return; }
       if (data?.tableMissing) { setState('missing'); return; }
-      // The clock is read HERE, once per load, rather than inside the lib — so the states on
-      // screen all agree with each other even if the render straddles midnight.
-      setBoard(buildBoard((data?.rows ?? []) as BoardRow[], new Date().toISOString()));
+      show((data?.rows ?? []) as BoardRow[]);
       setInvitable((data?.invitable ?? []) as Invitable[]);
       setState('ready');
     } catch {
       setState('error');
     }
-  }, []);
+  }, [show]);
 
   // A round sent from the registry beside this board changes who is invited; the board holds
   // its own data, so it listens rather than staying stale until a reload (academy E2E).
@@ -412,6 +478,47 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
     }
   };
 
+  const withdraw = async (entry: BoardEntry) => {
+    if (withdrawingId) return;
+    const { id } = entry.row.invite;
+    const { name } = entry.row;
+    setWithdrawingId(id);
+    setNote(null);
+    try {
+      const outcome = await withdrawInvitation({
+        id,
+        send: async () => {
+          try {
+            const res = await fetch('/api/academy/test-invitation', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', ...(await apiHeaders()) },
+              body: JSON.stringify({ id, action: 'cancel' }),
+            });
+            return res.status;
+          } catch {
+            return null;
+          }
+        },
+        openIds: reread,
+        wait: () => new Promise(resolve => setTimeout(resolve, 4000)),
+      });
+      // Off the board at once: a second read that fails must not leave a withdrawn invitation on it.
+      if (outcome === 'withdrawn') show(rowsRef.current.filter(r => r.invite.id !== id));
+      setNote({
+        ok: outcome === 'withdrawn' || outcome === 'gone',
+        text: outcome === 'withdrawn' ? t('withdrawn', { name })
+          : outcome === 'gone' ? t('withdrawGone')
+          : outcome === 'closed' ? t('withdrawClosed')
+            : outcome === 'not_yours' ? t('withdrawNotYours')
+              : outcome === 'unknown' ? t('withdrawUnknown')
+                : t('withdrawFailed'),
+      });
+      if (outcome === 'withdrawn' || outcome === 'closed') await reread();
+    } finally {
+      setWithdrawingId(null);
+    }
+  };
+
   const startInvite = () => {
     setSendError(null);
     // One trainee left means there is nothing to choose, and a picker with a single row is a tap
@@ -425,11 +532,25 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
 
   return (
     <>
+      {note && (
+        <p
+          role="status"
+          dir="auto"
+          className={cn('mb-3 rounded-card px-3.5 py-3 text-xs', note.ok ? 'bg-accent-600/10 text-accent-900' : 'bg-accent-red/10 text-accent-red-ink')}
+        >
+          {note.text}
+        </p>
+      )}
       <BoardLists
         board={board}
         onSelectAthlete={onSelectAthlete}
         invitable={invitable.length}
         onInvite={startInvite}
+        withdrawingId={withdrawingId}
+        onWithdraw={entry => {
+          setWithdrawTarget(entry);
+          setAskWithdraw(true);
+        }}
         onOffer={entry => {
           setSendError(null);
           setTarget({
@@ -468,6 +589,16 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
           </div>
         </div>
       </Sheet>
+
+      <ConfirmSheet
+        open={askWithdraw}
+        onOpenChange={setAskWithdraw}
+        title={t('withdrawAsk', { name: withdrawTarget?.row.name ?? '' })}
+        description={t('withdrawAskBody')}
+        confirmLabel={t('withdraw')}
+        cancelLabel={t('withdrawKeep')}
+        onConfirm={() => { if (withdrawTarget) void withdraw(withdrawTarget); }}
+      />
 
       <InviteToTestSheet
         open={!!target}

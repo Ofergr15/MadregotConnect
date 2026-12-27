@@ -21,6 +21,7 @@ vi.mock('@/lib/supabase/server', () => ({
         in: (_c: string, v: unknown) => { q.in = v; return chain; },
         gte: (_c: string, v: unknown) => { q.gte = v; return chain; },
         lt: (_c: string, v: unknown) => { q.lt = v; return chain; },
+        order: () => chain,
         range: async () => { runQueries.push(q); return { data: runs, error: null }; },
       };
       return chain;

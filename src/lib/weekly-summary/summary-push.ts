@@ -17,7 +17,7 @@ import { isKindMuted, isClubAccount, type SavedPrefs } from '@/lib/notifications
 import { quietDecision, readQuietHours } from '@/lib/notifications/quiet-hours';
 import { localeFromPrefs, type NotificationLocale } from '@/lib/notifications/locale';
 
-/** scheduled_notifications kind / KIND_CATEGORY key ('achievements', like the weekly recap). */
+/** scheduled_notifications kind / KIND_CATEGORY key (the `week_summary` switch, like the weekly recap). */
 export const WEEK_SUMMARY_PUSH_KIND = 'week_summary';
 /** The feature flag (default off) that opens the push to a member. */
 export const WEEK_SUMMARY_PUSH_FLAG = 'week_summary_push' as const;
@@ -54,7 +54,7 @@ export type RecipientDecision = { send: true; locale: NotificationLocale } | { s
 
 /**
  * Who may get it, before the week is read: active members with the flag on, who did
- * not mute 'achievements' (the category of the weekly recap) and are not inside their
+ * not mute the week summary (or achievements, while they set no choice of its own) and are not inside their
  * own quiet hours at `nowMs`. The club account never does (it is not a runner).
  */
 export function decideRecipient(f: RecipientFacts, nowMs: number): RecipientDecision {

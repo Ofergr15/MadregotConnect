@@ -1,4 +1,6 @@
-import { CATEGORIES, OPT_IN_CATEGORIES, defaultsFor, type Category } from '@/lib/notifications/prefs';
+import {
+  CATEGORIES, OPT_IN_CATEGORIES, SPLIT_CATEGORIES, SPLIT_FROM, defaultsFor, isSplitCategory, type Category, type SplitCategory,
+} from '@/lib/notifications/prefs';
 
 /**
  * The five notification preference GROUPS (d0112, notifications module): what a member will see as
@@ -34,9 +36,14 @@ export const GROUP_CATEGORIES: Record<PrefGroup, readonly Category[]> = {
 
 export type GroupState = 'on' | 'off' | 'mixed';
 
+/** S21: the switches that came out of one of this group's categories (`photos` out of news): they go with it. */
+const splitsOf = (group: PrefGroup): SplitCategory[] =>
+  SPLIT_CATEGORIES.filter((c) => GROUP_CATEGORIES[group].includes(SPLIT_FROM[c]));
+
 /** The group a category belongs to. Every category is in exactly one (pinned by the contract test). */
-export function groupOf(category: Category): PrefGroup {
-  for (const g of PREF_GROUPS) if (GROUP_CATEGORIES[g].includes(category)) return g;
+export function groupOf(category: Category | SplitCategory): PrefGroup {
+  const c: Category = isSplitCategory(category) ? SPLIT_FROM[category] : category;
+  for (const g of PREF_GROUPS) if (GROUP_CATEGORIES[g].includes(c)) return g;
   // Unreachable while the contract test holds; 'club' is the safest home for a new category.
   return 'club';
 }
@@ -46,14 +53,17 @@ export function groupOf(category: Category): PrefGroup {
  * see prefs.ts STAFF_QUIET_CATEGORIES). Pure.
  */
 export function groupStates(
-  saved: Partial<Record<Category, boolean>> | null | undefined,
+  saved: Partial<Record<Category | SplitCategory, boolean>> | null | undefined,
   isStaff?: boolean,
 ): Record<PrefGroup, GroupState> {
   const base = defaultsFor(isStaff);
   const value = (c: Category) => (typeof saved?.[c] === 'boolean' ? (saved[c] as boolean) : base[c]);
   const out = {} as Record<PrefGroup, GroupState>;
   for (const g of PREF_GROUPS) {
-    const vals = GROUP_CATEGORIES[g].map(value);
+    const vals = [
+      ...GROUP_CATEGORIES[g].map(value),
+      ...splitsOf(g).map((c) => (typeof saved?.[c] === 'boolean' ? (saved[c] as boolean) : value(SPLIT_FROM[c]))),
+    ];
     out[g] = vals.every(Boolean) ? 'on' : vals.some(Boolean) ? 'mixed' : 'off';
   }
   return out;
@@ -73,6 +83,8 @@ export function applyGroup<T extends Record<string, unknown>>(saved: T | null | 
     if (enabled && OPT_IN_CATEGORIES.includes(c)) continue;
     next[c] = enabled;
   }
+  // An own choice of a split switch goes with the group too ("club off" silences the photos). Unset, it follows by itself.
+  for (const c of splitsOf(group)) if (typeof next[c] === 'boolean') next[c] = enabled;
   return next as T;
 }
 

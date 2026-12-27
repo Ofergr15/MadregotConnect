@@ -157,7 +157,10 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
     // A new tag, not the old `recap:` one: the window changed, so a Saturday that
     // already fired under the old scheme must not look like this one.
     expect(tick).toMatch(/const tag = `report7:\$\{reportTo\}`;/);
-    expect(tick).toMatch(/if \(!\(await already\(tag\)\)\) \{/);
+    // The week's "off" not read: it waits, the last hour too, and never goes out against it (R93-01).
+    expect(tick).toMatch(/const go = await mayRun\(tag, overridesError\);/);
+    expect(tick).toMatch(/const mayRun = async \(tag: string, unread: unknown\)[^\n]*\n\s+const sent = await inLedger\(tag\);\n\s+if \(sent === true\) return false;\n\s+if \(sent === false && !unread\) return true;/);
+    expect(tick).toMatch(/totalSent = await sendOnce\(tag, sendAll\)/);
   });
 
   it('reads one day past the window, so a run started late today is inside it', () => {
@@ -182,7 +185,7 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
 
   it('opens the week story in the feed, in the story\'s words', () => {
     const at = tick.indexOf('`report7:${reportTo}`');
-    const block = tick.slice(at, at + 5000);
+    const block = tick.slice(at, tick.indexOf('\n  }\n', at)); // to the end of this push's own block
     expect(block).toMatch(/url: '\/feed\?weekStory=1'/);
     expect(block).toMatch(/storyPushCopy\(numbers\)/);
   });
@@ -190,9 +193,10 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
   it('still batches the subscription read and sends concurrently', () => {
     // Regression guard on the 60s-timeout fix that this rewrite passed through.
     const at = tick.indexOf('`report7:${reportTo}`');
-    const block = tick.slice(at, at + 5000);
-    expect(block).toMatch(/await subscriptionsForAthletes\(runnerIds\)/);
-    expect(block).toMatch(/await Promise\.all\(/);
+    const block = tick.slice(at, tick.indexOf('\n  }\n', at)); // to the end of this push's own block
+    expect(block).toMatch(/await subscriptionsForAthletes\(runnerIds, \{ orThrow: true \}\)/);
+    // Concurrent, at most NOTIFY_FANOUT_CONCURRENCY (10) in flight: R10 (perfWeeklyReportPool.test.ts).
+    expect(block).toMatch(/await pool\(\s*runnerIds, NOTIFY_FANOUT_CONCURRENCY,/);
   });
 });
 

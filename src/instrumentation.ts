@@ -13,6 +13,9 @@ export async function register() {
     await import('../sentry.server.config');
     const m = await import('./lib/observability/error-groups-install');
     if (m.errorGroupingEnabled()) m.installErrorGrouping();
+    // Photo links saved before the Tokyo → Frankfurt move answer with the new host.
+    const { installStorageLinkRewrite } = await import('./lib/move/storage-url');
+    installStorageLinkRewrite();
     const { installCapture5xx } = await import('./lib/sentry/capture-5xx');
     installCapture5xx();
     // Last, so it wraps the two above: a handled Garmin refresh refusal logs as a warning (native#322).

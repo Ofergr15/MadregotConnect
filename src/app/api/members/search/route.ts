@@ -3,6 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isPendingAthlete, pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility, isTestAccountCaller } from '@/lib/athletes/test-caller-scope';
+import { unlistedFor } from '@/lib/search/unlisted';
 import { MEMBER_SEARCH_MIN_QUERY, memberHits, memberSearchLimiter, type RosterRow } from '@/lib/members/search';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +20,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Rate-limited per caller (30/min, 429 + Retry-After) so the roster can't be enumerated
 // by walking the alphabet. Pending applicants and test accounts are never listed (the same
 // rules as /api/search); only active members; only id, name, first name, avatar and pack.
+// A test-account caller (App Review) finds only itself, never a real member.
+// U21 youth: the same rule as the members list (GET /api/athletes, callerVisibility). A non-staff
+// adult finds no youth runner; a youth finds only themselves and staff. Staff find everyone.
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -44,21 +49,32 @@ export async function GET(request: Request) {
 
     let roster = supabase.from('athletes').select('id, name, avatar_url, group_id').eq('status', 'active');
     if (pack) roster = roster.eq('group_id', pack);
-    const [rosterRes, groupsRes, pending, testIds] = await Promise.all([
+    const [rosterRes, groupsRes, pending, testIds, unlisted] = await Promise.all([
       roster.order('name').limit(1000),
       supabase.from('groups').select('id, name'),
       pendingAthleteIds(supabase as never).catch(() => new Set<string>()),
       testAccountIds(supabase as never),
+      unlistedFor(supabase, caller),
     ]);
     if (rosterRes.error) {
       console.error('Member search failed:', rosterRes.error.message);
       return NextResponse.json({ error: 'Search failed', code: 'internal' }, { status: 500 });
     }
-    const hidden = new Set<string>([...pending, ...hiddenTestAccountsFor(testIds, caller)]);
+    const hidden = new Set<string>([...pending, ...unlisted, ...hiddenTestAccountsFor(testIds, caller)]);
     // A pending caller never gets here; staff still don't list pending applicants — this is
     // the teammate finder, the entry queue has its own screen.
     const packNames = new Map(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
-    const members = memberHits((rosterRes.data || []) as RosterRow[], q, { hidden, packId: pack, packNames });
+    // App Review: a test-account caller (the reviewer) finds no real member — only test accounts,
+    // and of those `hidden` already drops every one but itself, so in effect only itself.
+    let rows = (rosterRes.data || []) as RosterRow[];
+    if (await isTestAccountCaller(supabase as never, { athleteId: caller.athleteId, isStaff }, testIds)) {
+      rows = rows.filter((r) => testIds.has(r.id));
+    }
+    if (!isStaff) {
+      const vis = await callerVisibility(supabase as never, { athleteId: caller.athleteId, isStaff }, testIds);
+      rows = rows.filter((r) => vis.sees(r.id));
+    }
+    const members = memberHits(rows, q, { hidden, packId: pack, packNames });
     return NextResponse.json({ members });
   } catch (error) {
     console.error('Member search failed:', error);

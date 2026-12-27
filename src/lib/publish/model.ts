@@ -35,6 +35,15 @@ export function splitMessage(text: string): { title: string; body: string } {
   return { title: lines[0].slice(0, 80), body: lines.slice(1).join('\n') };
 }
 
+/**
+ * The words of the feed post a message's push leaves (lib/feed/announce joins the two lines). Not always what was typed: a
+ * single line gets the club's name above it.
+ */
+export function postedText(text: string): string {
+  const { title, body } = splitMessage(text);
+  return [title.trim(), body.trim()].filter(Boolean).join('\n');
+}
+
 /** Mention tokens as plain names, for a lock screen. */
 export function plainText(body: string): string {
   return body.replace(/@\[([^\]]+)\]\([0-9a-f-]{36}\)/gi, '$1');

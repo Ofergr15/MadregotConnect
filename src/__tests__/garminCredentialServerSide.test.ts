@@ -60,6 +60,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => chain,
         order: () => chain,
         limit: () => chain,
+        in: () => chain,
         or: () => chain,
         update: (p: Record<string, unknown>) => { patch = p; return chain; },
         eq: (col: string, v: unknown) => {
@@ -69,6 +70,8 @@ vi.mock('@/lib/supabase/server', () => ({
         },
         maybeSingle: async () => {
           if ('invite_token' in filters) return { data: rowsByToken[filters.invite_token as string] ?? null, error: null };
+          // The invite-token check reads its row by id (lib/auth/invite-token): never signed in.
+          if ('id' in filters) return { data: Object.values(rowsByToken).find((r) => r.id === filters.id) ?? null, error: null };
           if ('email' in filters) return { data: rowsByEmail[filters.email as string] ?? null, error: null };
           return { data: null, error: null };
         },

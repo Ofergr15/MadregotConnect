@@ -7,6 +7,7 @@ import en from '../../messages/en.json';
 
 // A plain stand-in so the title the sheet is handed is visible in the DOM.
 vi.mock('@/components/ui', () => ({
+  SaveFailed: () => null,
   Sheet: ({ open, title, children }: { open: boolean; title: string; children: React.ReactNode }) => (open ? <div><h2>{title}</h2>{children}</div> : null),
 }));
 
@@ -69,6 +70,12 @@ describe('LinkAthleteSheet copy', () => {
     expect(text()).not.toContain('החשבון החדש שנפתח מהטופס יימחק');
   });
 
+  it('a refused link says why, beside the button that was pressed', async () => {
+    await mount('he', { problem: 'החשבון הזה הוסר מהמועדון.' });
+    await act(async () => { fireEvent.click(button('Noa Levi')); });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('החשבון הזה הוסר מהמועדון.');
+  });
+
   it('reads the form-made account, the taken row and the busy labels in Hebrew', async () => {
     await mount('he', {
       candidate: { ...candidate, athleteId: 'f1' },
@@ -82,7 +89,7 @@ describe('LinkAthleteSheet copy', () => {
 
   it('reads the pinned account, unlink and the load failure in Hebrew', async () => {
     await mount('he', { linkedAthlete: { id: 'a1', name: 'Noa Levi', email: 'noa@example.com' }, onUnlink: () => {}, busy: true });
-    expect(text()).toContain('מכאן הטסט, הדבוקה והתוכנית נקראים מהחשבון הזה. כל השלבים שכבר בוצעו נשארים על הכרטיס.');
+    expect(text()).toContain('מכאן הטסט, הרמה והתוכנית נקראים מהחשבון הזה. כל השלבים שכבר בוצעו נשארים על הכרטיס.');
     expect(text()).toContain('מבטל…');
     cleanup();
     await mount('he', { loadFailed: true });

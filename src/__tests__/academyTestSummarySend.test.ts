@@ -27,7 +27,7 @@ vi.mock('@/lib/academy/thread-server', () => ({
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({ stream: true }) }));
 
 type Row = Record<string, unknown>;
-const db: { athletes: Row[]; academy_test_analyses: Row[] } = { athletes: [], academy_test_analyses: [] };
+const db: { athletes: Row[]; academy_test_analyses: Row[]; academy_trainee_coaches: Row[] } = { athletes: [], academy_test_analyses: [], academy_trainee_coaches: [] };
 
 /** Set to make the delivery columns read as absent, the way they are before migration 114. */
 let deliveryMissing = false;
@@ -46,6 +46,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   }
 
   select() { return this; }
+  in(col: string, vs: unknown[]) { this.filters.push(r => vs.includes(r[col])); return this; }
   eq(column: string, value: unknown) { this.filters.push(r => r[column] === value); return this; }
   maybeSingle() { this.single = true; return this; }
   update(patch: Row) {

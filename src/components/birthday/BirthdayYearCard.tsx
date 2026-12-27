@@ -49,8 +49,8 @@ export function BirthdayYearCard() {
 /**
  * The annual story's way in ("השנה שלך", Dec 31 at its time until Jan 31): one card at the
  * top of the feed, and the push lands on /feed?annualStory=1. Only what the server gate
- * (/api/stories/annual) returns; nothing on any error. The annual's own slides are phase 3 —
- * for now it plays the year story over the calendar year.
+ * (/api/stories/annual) returns; nothing on any error. It plays the year story
+ * over the calendar year, with its own opener and no birthday words (`annual`).
  */
 export function AnnualStoryCard() {
   const params = useSearchParams();
@@ -83,7 +83,7 @@ export function AnnualStoryCard() {
         </span>
         <ChevronLeft className="h-5 w-5 shrink-0 text-white/70" />
       </button>
-      {open && <YearStory story={story} onClose={() => setOpen(false)} />}
+      {open && <YearStory annual story={story} onClose={() => setOpen(false)} />}
     </>
   );
 }

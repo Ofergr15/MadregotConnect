@@ -199,7 +199,7 @@ describe('flag off: unchanged', () => {
     expect(FEATURES.notif_read_sync.defaultEnabled).toBe(false);
     const src = (p: string) => readFileSync(join(process.cwd(), 'src', p), 'utf8');
     const inbox = src('app/api/notifications/inbox/route.ts');
-    expect(inbox).toMatch(/const readState = await readStateIfOn\(supabase, athleteId\);\n\s+if \(readState\) items = applyReadState\(items, readState\);/);
+    expect(inbox).toMatch(/const readStateRead = readStateIfOn\(supabase, athleteId\);[\s\S]*const readState = await readStateRead;\n\s+if \(readState\) items = applyReadState\(items, readState\);/);
     expect(inbox).toMatch(/\.\.\.\(readState \? \{ unreadByInbox: unreadCounts\(items\) \} : \{\}\)/);
     const page = src('app/(app)/dashboard/notifications/page.tsx');
     expect(page).toMatch(/if \(readSync && athleteId\) \{[\s\S]{0,400}\/api\/notifications\/mark-all-read/);

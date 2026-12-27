@@ -28,9 +28,11 @@ describe('withWellness (#69)', () => {
     expect(availableMetrics(r).map(m => m.key)).not.toContain('rhr');
   });
 
-  it('with data, sleep and resting HR are on the shared card by default', () => {
+  it('with data, sleep and resting HR are offered, and on the shared card only by a tap', () => {
     const r = withWellness(base, [{ date: '2026-09-14', sleep_seconds: 25200, resting_hr: 48 }]);
-    expect(defaultMetricKeys(r)).toEqual(expect.arrayContaining(['sleep', 'rhr']));
+    expect(availableMetrics(r).map(m => m.key)).toEqual(expect.arrayContaining(['sleep', 'rhr']));
+    expect(defaultMetricKeys(r)).not.toContain('sleep');
+    expect(defaultMetricKeys(r)).not.toContain('rhr');
     expect(availableMetrics(r).find(m => m.key === 'sleep')!.total(r)).toBe('7:00');
   });
 });

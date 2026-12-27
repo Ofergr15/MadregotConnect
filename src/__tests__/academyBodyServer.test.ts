@@ -69,10 +69,15 @@ describe('readBodyNights', () => {
     expect(nights).toEqual([{ date: '2026-12-16', sleep_seconds: 100, resting_hr: 50, fetched_at: null }]);
   });
 
-  it('any other read error is "no nights", not a throw, and is not retried', async () => {
+  it('any other read error is an error, not "no nights", and is not retried', async () => {
     const { db, calls } = fakeDb([{ data: null, error: { code: '57014', message: 'timeout' } }]);
-    expect(await readBodyNights(db, 'a1', '2026-12-17')).toEqual([]);
+    await expect(readBodyNights(db, 'a1', '2026-12-17')).rejects.toMatchObject({ code: '57014' });
     expect(calls).toHaveLength(1);
+  });
+
+  it('before the table there are no nights', async () => {
+    const { db } = fakeDb([{ data: null, error: { code: 'PGRST205', message: 'no table' } }]);
+    expect(await readBodyNights(db, 'a1', '2026-12-17')).toEqual([]);
   });
 
   it('null data with no error is empty', async () => {

@@ -23,7 +23,8 @@ export interface ClubRecordPayload {
   seconds: number | null;
   activityId: string | null;
   date: string | null;
-  previous: { name: string; seconds: number | null; date: string | null } | null;
+  /** `athleteId`: absent on cards from before 24.12. */
+  previous: { athleteId?: string; name: string; seconds: number | null; date: string | null } | null;
 }
 
 export interface EntryLike { athleteId: string; name: string; seconds: number; activityId: string | null; date: string | null }
@@ -51,7 +52,7 @@ export function newClubRecords(
     out.push({
       kind: CLUB_RECORD_KIND, bucketKey: b.key, athleteId: now.athleteId, name: now.name, seconds: now.seconds,
       activityId: now.activityId, date: now.date,
-      previous: { name: was.name, seconds: was.seconds, date: was.date },
+      previous: { athleteId: was.athleteId, name: was.name, seconds: was.seconds, date: was.date },
     });
   }
   return out;

@@ -33,7 +33,11 @@ vi.mock('@/lib/supabase/server', () => ({
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         update: (p: Row) => { patch = p; return chain; },
         insert: (p: Row) => { insert = p; return chain; },
-        maybeSingle: async () => ({ data: pick(), error: null }),
+        // The recorded sign-ins (lib/auth/invite-token): none.
+        in: () => chain,
+        limit: async () => ({ data: [], error: null }),
+        or: () => chain, // the not-removed guard: nobody here is removed (removedStaysOut.test.ts)
+        maybeSingle: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: null }; },
         single: async () => {
           if (insert) { const r = { id: `new-${rows.length}`, ...insert }; rows.push(r); return { data: r, error: null }; }
           const r = pick();
@@ -119,6 +123,16 @@ describe('token-less connect needs the session to own the address', () => {
     expect(rows.find((x) => x.id === 'a-false')).toMatchObject({ name: 'A2', status: 'invited' });
   });
 
+  it('the "waiting for approval" mail goes for somebody who is waiting, never for one approved already', async () => {
+    resolveVerifiedCaller.mockResolvedValue(caller('a@x'));
+    await call(req({ name: 'A2', email: 'a@x' }));
+    expect(mails).toBe(1);
+    resolveVerifiedCaller.mockResolvedValue(caller('t@x'));
+    await call(req({ name: 'T2', email: 't@x' }));
+    await call(req({ inviteToken: 'tok-123', name: 'I2' }, false));
+    expect(mails).toBe(1);
+  });
+
   it('a session already linked to the row may write it (synthetic Strava address)', async () => {
     resolveVerifiedCaller.mockResolvedValue(caller('strava-1@synthetic', 'a-true'));
     const r = await call(req({ name: 'T2', email: 't@x' }));
@@ -141,7 +155,30 @@ describe('token-less connect needs the session to own the address', () => {
   });
 });
 
-describe('invite redemption is unchanged (the token is the credential)', () => {
+describe('a removed member is not brought back by this page', () => {
+  const stored = (status: string, approved: boolean | null) => { rows = [{ id: 'p', email: 'p@x', name: 'P', status, approved, group_id: 'g1', garmin_auth: null }]; };
+
+  it('refused, nothing written, nothing added', async () => {
+    for (const approved of [true, null, false]) {
+      stored('removed', approved);
+      resolveVerifiedCaller.mockResolvedValue(caller('p@x', 'p'));
+      const before = snapshot();
+      const r = await call(req({ name: 'P2', email: 'p@x', groupId: 'g2' }));
+      expect([r.status, r.text]).toEqual([403, '{"error":"Account is not active","code":"account_not_active"}']);
+      expect(snapshot()).toBe(before);
+    }
+    expect(mails + syncs).toBe(0);
+  });
+
+  it.each(['active', 'invited', 'paused', 'disconnected'])('%s: the member themself still gets through', async (status) => {
+    stored(status, true);
+    resolveVerifiedCaller.mockResolvedValue(caller('p@x', 'p'));
+    expect((await call(req({ name: 'P2', email: 'p@x' }))).status).toBe(200);
+    expect(rows[0].name).toBe('P2');
+  });
+});
+
+describe('invite redemption before the first sign-in (the token is the credential; after it: inviteTokenAfterSignIn.test.ts)', () => {
   it('works with no bearer at all', async () => {
     const r = await call(req({ inviteToken: 'tok-123', name: 'I2' }, false));
     expect(r.status).toBe(200);

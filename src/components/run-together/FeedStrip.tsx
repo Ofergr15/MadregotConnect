@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { Plus, X } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { dayHeading, KIND_LABEL, type RunMeetup } from '@/lib/runs/meetups';
 import { FaceStack, packHex } from './parts';
+import { SaveFailed } from '@/components/ui';
 
 /**
  * What the feed row shows (Ofer, 2026-10-20): the runs the server let this member see,
@@ -25,13 +27,17 @@ export function feedRuns(runs: RunMeetup[]): RunMeetup[] {
 export function RunTogetherStrip() {
   const t = useTranslations('runTogether');
   const { data, mutate } = useApi<{ meetups: RunMeetup[]; today: string }>('/api/runs/meetups');
+  const [failed, setFailed] = useState(false);
   const runs = feedRuns(data?.meetups ?? []);
   if (!data || runs.length === 0) return null;
   const next = runs[0];
   const pinned = next.isHost || next.joined;
   const hide = async () => {
-    void mutate((d) => d && { ...d, meetups: d.meetups.map((x) => (x.id === next.id ? { ...x, feedHidden: true } : x)) }, { revalidate: false });
-    await fetch('/api/runs/meetups/hide', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ meetupId: next.id }) }).catch(() => {});
+    const mark = (feedHidden: boolean) => mutate((d) => d && { ...d, meetups: d.meetups.map((x) => (x.id === next.id ? { ...x, feedHidden } : x)) }, { revalidate: false });
+    setFailed(false);
+    void mark(true);
+    const res = await fetch('/api/runs/meetups/hide', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ meetupId: next.id }) }).catch(() => null);
+    if (!res?.ok) { void mark(false); setFailed(true); } // not hidden: it comes back now, not on the next visit
   };
   const h = dayHeading(next.date, data.today);
   const what = [next.kind ? KIND_LABEL[next.kind] : null, next.distanceKm ? `${next.distanceKm} ${t('km')}` : null].filter(Boolean).join(' · ');
@@ -56,6 +62,7 @@ export function RunTogetherStrip() {
             className="-me-2 flex h-11 w-9 shrink-0 items-center justify-center text-ink-300"><X className="h-4 w-4" /></button>
         )}
       </Link>
+      {failed && <SaveFailed action className="px-1 pt-1" />}
     </section>
   );
 }

@@ -5,7 +5,7 @@ import { ChevronRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { SkeletonList } from '@/components/ui';
+import { PartialNote, SkeletonList } from '@/components/ui';
 import { shiftDate } from '@/lib/academy/load';
 import { sortReadiness, type ReadinessSort } from '@/lib/academy/readiness';
 import type { ReadinessAlert, ReadinessListResponse, ReadinessRow } from '@/lib/academy/readiness-board';
@@ -39,7 +39,7 @@ export function ReadinessBoard({ scope, heldIds, onOpen, onLightWeek, onWrite, t
   topBar?: { onBack: () => void; search: ReactNode; backLabel: string };
 }) {
   const t = useTranslations('readiness');
-  const { data, error } = useApi<ReadinessListResponse>(`/api/academy/readiness${scope ? `?${scope}` : ''}`);
+  const { data, error, mutate } = useApi<ReadinessListResponse>(`/api/academy/readiness${scope ? `?${scope}` : ''}`);
   const [sort, setSort] = useState<ReadinessSort>('tired');
   const rows = useMemo(() => (data ? sortReadiness(data.rows, sort) : []), [data, sort]);
 
@@ -59,6 +59,8 @@ export function ReadinessBoard({ scope, heldIds, onOpen, onLightWeek, onWrite, t
       ) : (
         <h2 className="text-center text-[17px] font-extrabold text-ink-900">{t.rich('title', { ...M, n: data.rows.length })}</h2>
       )}
+
+      {data.gateUnread && <PartialNote onRetry={() => { void mutate(); }} />}
 
       {data.alert && (
         <AlertCard alert={data.alert} held={!!heldIds?.has(data.alert.athleteId)} onLightWeek={onLightWeek} onWrite={onWrite} />

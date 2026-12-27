@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import type { GroupedWeeklyPlans, ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
 import { activityLocalDateStr, shiftWeekStart } from '@/lib/utils';
 import { groupNumberForAthlete, isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
@@ -132,15 +133,17 @@ export async function GET(
 
     const athleteIds = Array.from(new Set((activities || []).map((activity) => activity.athlete_id)));
     const { data: athletes } = athleteIds.length
-      ? await supabase.from('athletes').select('id, name').in('id', athleteIds)
-      : { data: [] as Array<{ id: string; name: string }> };
+      ? await supabase.from('athletes').select('id, name, approved').in('id', athleteIds)
+      : { data: [] as Array<{ id: string; name: string; approved: boolean | null }> };
+    // Somebody not let in yet can have synced a run: their name is not for everybody on the staff.
+    const shown = athletes?.some((a) => a.approved === false) ? await hideWaiting(supabase, auth.user, athletes, (a) => a.id) : athletes;
     return NextResponse.json({
       plan,
       workouts: selectableWorkouts(plan.parsed_workouts),
       activities,
       matches: matches || [],
       matchesAvailable: !matchesError,
-      athletes,
+      athletes: shown && shown.map(({ approved: _approved, ...a }) => a),
     });
   } catch (error: unknown) {
     return NextResponse.json(
@@ -176,6 +179,11 @@ export async function PUT(
       .maybeSingle();
     if (activityError) throw activityError;
     if (!activity) return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    // Only a run GET lists for this plan, by the same dates: the grade looks the workout up in the run's own week.
+    const day = activity.start_time ? activityLocalDateStr(activity.start_time) : '';
+    if (day < plan.week_start_date || day >= shiftWeekStart(plan.week_start_date, 1)) {
+      return NextResponse.json({ error: 'הריצה לא מהשבוע של התוכנית הזאת', code: 'run_not_in_plan_week' }, { status: 400 });
+    }
 
     if (!workoutKey) {
       const { error } = await supabase
@@ -198,13 +206,14 @@ export async function PUT(
       return NextResponse.json({ error: 'Workout part not found in this plan' }, { status: 400 });
     }
 
-    const { data: occupied } = await supabase
+    const { data: occupied, error: occupiedError } = await supabase
       .from('activity_plan_matches')
       .select('id, activity_id, match_method')
       .eq('athlete_id', activity.athlete_id)
       .eq('weekly_plan_id', planId)
       .eq('workout_key', workoutKey)
       .maybeSingle();
+    if (occupiedError) throw occupiedError;
     if (occupied?.match_method === 'manual' && occupied.activity_id !== activityId) {
       return NextResponse.json(
         { error: 'That workout part is already manually matched to another activity' },

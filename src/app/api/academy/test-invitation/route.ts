@@ -15,6 +15,7 @@ import type { TestInvitation } from '@/lib/academy/testInvite';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { notifyTestConfirmed, notifyTestInvited, notifyTestOtherTime } from '@/lib/academy/loop-notify';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,6 +122,8 @@ function resolveTarget(
   return { athleteId: own };
 }
 
+const NOT_A_MEMBER = 'ההזמנה לא נשלחה: אין כרגע חברות פעילה במועדון.';
+
 /** The shape `resolveVerifiedCaller` hands back, narrowed to what this route reads. */
 type Caller = { isSuperUser: boolean; isStaff: boolean; role?: string | null; roles?: string[]; athleteId: string | null };
 
@@ -131,25 +134,39 @@ type Caller = { isSuperUser: boolean; isStaff: boolean; role?: string | null; ro
  * Shared by every staff write here rather than living in `POST` alone, which is where it used to
  * live: `cancel` had no scoping at all, so any coach in the club could withdraw somebody else's
  * trainee's test. That is the kind of hole that only ever shows up once a second coach exists.
+ *
+ * `inviting`: also refuses somebody removed or not approved yet, who would never see the
+ * invitation. Cancelling and reading one stay open. 422, because the app reads 409 as "already
+ * invited" and 403 as "not your trainee".
  */
 async function refuseUnlessTheirTrainee(
   supabase: ReturnType<typeof createServerClient>,
   caller: Caller,
   athleteId: string,
+  opts: { inviting?: boolean } = {},
 ): Promise<NextResponse | null> {
   const { data, error } = await supabase
     .from('athletes')
-    .select('id, academy_coach_id')
+    .select('id, academy_coach_id, approved, status')
     .eq('id', athleteId)
     .maybeSingle();
   if (error) return NextResponse.json({ error: 'Failed to read the athlete' }, { status: 500 });
   if (!data) return NextResponse.json({ error: 'No such athlete' }, { status: 404 });
 
   const isManager = isAcademyManager(caller);
-  if (!isManager && !(await coachIdsOf(supabase, data.id, data.academy_coach_id ?? null)).includes(caller.athleteId ?? '')) {
+  if (!isManager && !(await coachIdsOf(supabase, data.id, data.academy_coach_id ?? null, { orThrow: true, unless: caller.athleteId })).includes(caller.athleteId ?? '')) {
     return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
   }
+  if (opts.inviting && !isRosterTrainee({ is_academy: true, approved: data.approved, status: data.status })) {
+    return NextResponse.json({ error: NOT_A_MEMBER, code: 'not_member' }, { status: 422 });
+  }
   return null;
+}
+
+/** False only for somebody known to be removed or not approved yet: a failed read keeps the reminders. */
+async function isMemberNow(supabase: ReturnType<typeof createServerClient>, athleteId: string): Promise<boolean> {
+  const { data } = await supabase.from('athletes').select('approved, status').eq('id', athleteId).maybeSingle();
+  return !data || isRosterTrainee({ is_academy: true, approved: data.approved, status: data.status });
 }
 
 /**
@@ -176,6 +193,13 @@ export async function GET(request: Request) {
     if ('error' in target) return target.error;
 
     const supabase = createServerClient();
+    // ROLE-AUDIT S5: staff reading SOMEBODY ELSE's invitation (slots, note) is held to the same
+    // line as the writes: the manager or one of the trainee's coaches. A club coach or another
+    // academy coach used to read any trainee's open test.
+    if (target.athleteId !== caller.athleteId) {
+      const refused = await refuseUnlessTheirTrainee(supabase, caller, target.athleteId);
+      if (refused) return refused;
+    }
     const { data, error } = await supabase
       .from('academy_test_invitations')
       .select(COLUMNS)
@@ -247,7 +271,7 @@ export async function POST(request: Request) {
     }
 
     const supabase = createServerClient();
-    const refused = await refuseUnlessTheirTrainee(supabase, caller, athleteId);
+    const refused = await refuseUnlessTheirTrainee(supabase, caller, athleteId, { inviting: true });
     if (refused) return refused;
 
     const { data, error } = await supabase
@@ -285,8 +309,8 @@ export async function POST(request: Request) {
 /**
  * Answer an invitation, or withdraw it.
  *
- *   { id, action: 'confirm', slot }   — self or staff
- *   { id, action: 'other', note? }    — self or staff
+ *   { id, action: 'confirm', slot }   — self, or the manager / one of their coaches
+ *   { id, action: 'other', note? }    — self, or the manager / one of their coaches
  *   { id, action: 'offer', slots }    — STAFF ONLY, see below
  *   { id, action: 'cancel' }          — STAFF ONLY, see the header
  *
@@ -340,6 +364,13 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'This invitation is already closed' }, { status: 409 });
     }
 
+    // Answering for somebody else: the line `offer` and `cancel` draw. A trainee's own answer, a
+    // staff member who trains included, is theirs to give.
+    if ((action === 'confirm' || action === 'other') && invite.athleteId !== caller.athleteId) {
+      const refused = await refuseUnlessTheirTrainee(supabase, caller, invite.athleteId);
+      if (refused) return refused;
+    }
+
     const nowIso = new Date().toISOString();
     let patch: Record<string, unknown>;
 
@@ -371,7 +402,7 @@ export async function PATCH(request: Request) {
         // offer next February and then legitimately confirm it.
         return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
       }
-      const refused = await refuseUnlessTheirTrainee(supabase, caller, invite.athleteId);
+      const refused = await refuseUnlessTheirTrainee(supabase, caller, invite.athleteId, { inviting: true });
       if (refused) return refused;
 
       const slots = offeredSlots(body?.slots);
@@ -409,7 +440,8 @@ export async function PATCH(request: Request) {
     // these helpers is best-effort and logged — see their header for why a failure here must
     // not turn into "could not confirm your time".
     const previousIds = await reminderIdsFor(supabase, id);
-    if (action === 'confirm') {
+    // Somebody removed or not approved yet is reminded of nothing.
+    if (action === 'confirm' && await isMemberNow(supabase, invite.athleteId)) {
       const armed = await armTestReminders(
         supabase,
         { id, athleteId: invite.athleteId, protocol: invite.protocol, confirmedSlot: String(patch.confirmed_slot) },

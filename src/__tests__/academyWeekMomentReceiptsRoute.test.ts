@@ -16,10 +16,11 @@ let moment: { author_id?: string } | null = null;
 let receipts: Array<{ athlete_id: string; read_at: string | null }> = [];
 let names: Array<{ id: string; name: string }> = [];
 const tablesRead: string[] = [];
+let down = ''; // the table that fails to read
 
 function table(name: string) {
   tablesRead.push(name);
-  const result = () => (name === 'academy_week_moments' ? { data: moment } : name === 'academy_week_moment_receipts' ? { data: receipts } : { data: names });
+  const result = () => (name === down ? { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } } : name === 'academy_week_moments' ? { data: moment } : name === 'academy_week_moment_receipts' ? { data: receipts } : { data: names });
   const q: Record<string, unknown> = {};
   q.select = () => q;
   q.eq = () => (name === 'academy_week_moment_receipts' ? Promise.resolve(result()) : q);
@@ -39,6 +40,7 @@ beforeEach(() => {
   moment = { author_id: 'coach-1' };
   receipts = [];
   names = [];
+  down = '';
   isAcademyManager.mockReturnValue(false);
   resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'coach-1' } });
 });
@@ -97,5 +99,12 @@ describe('GET /api/academy/week-moments/receipts', () => {
     receipts = [{ athlete_id: 'ghost', read_at: null }];
     const body = await (await get()).json();
     expect(body.people[0].name).toBe('');
+  });
+
+  it.each(['academy_week_moments', 'academy_week_moment_receipts', 'athletes'])('%s not read: an error, not "not found" and not "reached nobody"', async (name) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    receipts = [{ athlete_id: 'a', read_at: null }];
+    down = name;
+    expect((await get()).status).toBe(500);
   });
 });

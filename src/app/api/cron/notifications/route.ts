@@ -7,17 +7,39 @@ import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
-import { deferredCategory, deferredStillEligible } from '@/lib/notifications/quiet-deferred';
-import { pickBilingual } from '@/lib/notifications/copy';
+import { neutralHeldCopy, pushNeutralTextOn } from '@/lib/notifications/neutral-push';
+import { deferredCategory, deferredStillEligible, mayTryAgain } from '@/lib/notifications/quiet-deferred';
+import { pickBilingual, SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { nextRecurrence } from '@/lib/notifications/scheduling';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { notifySurveyNonResponders } from '@/lib/surveys';
+import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { TimeoutError, withTimeout } from '@/lib/with-timeout';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+/**
+ * A held row is claimed, then it is read whether it is still to be sent, and a read that failed gives the row back. All of it
+ * has to end inside maxDuration, or the row stays claimed with nobody told: claimed in the first HELD_START_MS only (a claim may
+ * take the database's 30 s), read for RIGHTS_MS at most and never past RIGHTS_END_MS, given back in GIVE_BACK_MS.
+ */
+const HELD_START_MS = 20_000;
+const RIGHTS_MS = 8_000;
+const RIGHTS_END_MS = 53_000;
+const GIVE_BACK_MS = 5_000;
+/**
+ * Any other row is given back in the time that is left, up to a write's usual 30 s: its people read gives up after 8 s, so the
+ * database may still be stalled, and a row that is not given back is never sent. Nothing is claimed after CLAIM_UNTIL_MS: 8 s for
+ * the people and GIVE_BACK_MS still fit before GIVE_BACK_END_MS. What is not claimed is sent by the next run, a minute later.
+ */
+const GIVE_BACK_MAX_MS = 30_000;
+const GIVE_BACK_END_MS = 58_000;
+const CLAIM_UNTIL_MS = 45_000;
 
 /**
  * Notification Center scanner. Vercel Cron runs it every minute (vercel.json), and it is
@@ -29,16 +51,14 @@ export const maxDuration = 60;
  * "Send now" delivers from the API route and never waits for this.
  */
 async function run(request: Request) {
+  const started = Date.now();
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const authHeader = request.headers.get('authorization');
-    if (authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   const supabase = createServerClient();
+  // Short for the reads whose failure sends nothing and is tried again a minute later: which rows are due, a poll, the people.
+  const people: typeof resolveAudience = (type, id) => resolveAudience(type, id, { shortReads: true });
   const nowIso = new Date().toISOString();
 
   // Academy test reminders are deliberately NOT ours. They live in this table (migration 112
@@ -49,12 +69,13 @@ async function run(request: Request) {
   // product cannot take back. So `dispatchDueTestReminders` owns those two kinds (it runs from
   // five-minute tick) and they are skipped here: two scanners
   // over the same rows would race to send the same push twice.
-  const { data: due, error } = await supabase
+  const { data: due, error } = await createServerClient({ shortReads: true })
     .from('scheduled_notifications')
     .select('*')
     .eq('status', 'scheduled')
     .not('kind', 'in', `(${ACADEMY_REMINDER_KINDS.join(',')})`)
-    .lte('next_run_at', nowIso);
+    .lte('next_run_at', nowIso) // leaves out a row with no time
+    .order('next_run_at'); // the oldest first: a run may end before the last one
 
   if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
@@ -62,7 +83,14 @@ async function run(request: Request) {
   // notif_unified_senders (d0112), read once per scan.
   const unified = await unifiedSendersOn();
 
-  for (const n of due || []) {
+  for (const [i, n] of (due || []).entries()) {
+    // Not claimed, so it stays scheduled: the next run starts with time to spare.
+    if (n.kind === QUIET_DEFERRED_KIND && Date.now() - started > HELD_START_MS) continue;
+    if (Date.now() - started > CLAIM_UNTIL_MS) {
+      console.warn(`[cron/notifications] out of time, rows left for the next run: ${due!.length - i}`);
+      break;
+    }
+    let claimed: { status?: string; next_run_at?: string } | null = null;
     try {
       // Claim first. The update only matches while the row still has the next_run_at we
       // read, so whichever run gets here second matches nothing and sends nothing.
@@ -82,29 +110,39 @@ async function run(request: Request) {
         .eq('next_run_at', n.next_run_at)
         .select('id');
       if (!won || won.length === 0) continue;
+      claimed = claim;
 
       // A staff alert held over the recipient's quiet hours (lib/push.ts): to that one
       // person, as management, never as a club announcement.
       if (n.kind === QUIET_DEFERRED_KIND) {
-        // Re-checked at delivery, not trusted from enqueue (lib/notifications/quiet-deferred.ts).
-        const elig = await deferredStillEligible(supabase, n);
+        // Re-checked at delivery, not trusted from enqueue. Reads only: when it takes too long the run goes on, and nothing was sent.
+        const rights = async () => {
+          const elig = await deferredStillEligible(supabase, n);
+          const one = elig.ok && n.audience_id ? await subscriptionsForAthletes([n.audience_id], { orThrow: true }) : [];
+          return { elig, one, neutral: elig.ok && await pushNeutralTextOn(supabase) };
+        };
+        const left = Math.max(0, Math.min(RIGHTS_MS, started + RIGHTS_END_MS - Date.now()));
+        const { elig, one, neutral } = await withTimeout(rights(), left, 'who may hear of it')
+          .catch((err: unknown) => { throw err instanceof TimeoutError ? new PeopleNotRead('who may hear of it', err) : err; });
         if (!elig.ok) {
           console.info(`[cron/notifications] deferred ${n.id} not sent: ${elig.reason}`);
           await supabase.from('scheduled_notifications').update({ sent_count: 0 }).eq('id', n.id);
           results.push({ id: n.id, sent: 0 });
           continue;
         }
-        const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id]) : [];
         // A pain alert stays management; a held plan / training reminder keeps its own category (SC-2).
         const category = deferredCategory(n);
+        const text = { title: n.title_he, body: n.body_he };
+        const held = neutral ? neutralHeldCopy(n.created_by, text) : text;
+        const or = elig.orCategory ? { orCategory: elig.orCategory } : {};
         // The one sender exempt from quiet hours: it IS the delivery the window held back.
         const { sent } = unified
           ? await sendNotification(QUIET_DEFERRED_KIND, { devices: one }, {
-            push: () => ({ title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred' }),
+            push: () => ({ ...held, url: n.url ?? undefined, category, kind: 'quiet_deferred', ...or }),
             transport: 'single',
             quietHours: 'exempt',
           })
-          : await legacyPush.detailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true });
+          : await legacyPush.detailed(one, { ...held, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true, ...or });
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;
@@ -112,7 +150,7 @@ async function run(request: Request) {
       // A poll's reminder (lib/survey-reminders): only to the people who still haven't
       // answered, and nothing once the poll has closed.
       if (reminder) {
-        const sent = n.survey_id ? await surveyReminder(supabase, n) : 0;
+        const sent = n.survey_id ? await surveyReminder(n) : 0;
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;
@@ -139,8 +177,8 @@ async function run(request: Request) {
       });
       // The claimed row is the record; no dedup (a recurring row legitimately sends the same tag again).
       const { sent } = unified
-        ? await sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push })
-        : await legacyPush.localized(await resolveAudience(n.audience_type, n.audience_id), push);
+        ? await sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push }, { resolveAudience: people })
+        : await legacyPush.localized(await people(n.audience_type, n.audience_id), push);
       await supabase
         .from('scheduled_notifications')
         .update({ sent_count: (n.sent_count || 0) + sent })
@@ -154,22 +192,46 @@ async function run(request: Request) {
       // Don't let one bad notification block the rest. A claimed row that failed to
       // send is not retried: a missed push is better than the same one twice.
       console.error('[cron/notifications] failed for', n.id, (e as Error).message);
+      // Unless who to send to was not read: then nobody got it, and the claim is given back for the next run.
+      if (claimed && isPeopleNotRead(e) && mayTryAgain(n, Date.now())) {
+        const timeoutMs = n.kind === QUIET_DEFERRED_KIND ? GIVE_BACK_MS : Math.max(GIVE_BACK_MS, Math.min(GIVE_BACK_MAX_MS, started + GIVE_BACK_END_MS - Date.now()));
+        await giveBack(createServerClient({ timeoutMs }), n, claimed, nowIso);
+      }
     }
   }
 
   return NextResponse.json({ ok: true, processed: results.length, results });
 }
 
-async function surveyReminder(supabase: ReturnType<typeof createServerClient>, n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
-  const { data: survey } = await supabase.from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
+/** The row as it was before this run claimed it. Only while it is still this run's claim: not one that staff cancelled since. */
+async function giveBack(
+  supabase: ReturnType<typeof createServerClient>,
+  n: { id: string; next_run_at: string; last_sent_at?: string | null },
+  claimed: { status?: string; next_run_at?: string },
+  nowIso: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('scheduled_notifications')
+    .update({ status: 'scheduled', next_run_at: n.next_run_at, last_sent_at: n.last_sent_at ?? null, updated_at: nowIso })
+    .eq('id', n.id)
+    .eq('status', claimed.status ?? 'scheduled')
+    .eq('next_run_at', claimed.next_run_at ?? n.next_run_at)
+    .eq('last_sent_at', nowIso);
+  if (error) console.error('[cron/notifications] not given back, so not sent:', n.id, error.message);
+}
+
+async function surveyReminder(n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
+  const { data: survey, error } = await createServerClient({ shortReads: true }).from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
+  if (error) throw new PeopleNotRead('the poll', error);
   const closes = (survey as { closes_at?: string | null } | null)?.closes_at;
   if (!survey || (closes && Date.parse(closes) <= Date.now())) return 0;
   return notifySurveyNonResponders({
     surveyId: n.survey_id,
     audienceType: n.audience_type,
     audienceId: n.audience_id,
-    copy: () => ({ title: n.title_he, body: n.body_he }),
+    copy: (locale) => ({ title: n.title_he, body: locale === 'en' ? SURVEY_REMIND_BODY.en : n.body_he }),
     tag: `survey-reminder-${n.id}`,
+    shortReads: true,
   });
 }
 

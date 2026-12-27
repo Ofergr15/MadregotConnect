@@ -172,7 +172,7 @@ const schema = (withKindColumns: boolean): Record<string, string[]> => ({
   academy_workouts: ['id', 'name', 'workout', 'created_at'],
   academy_workout_library: withKindColumns ? [...LIB, 'kind_confirmed', 'import_key'] : LIB,
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
-  groups: ['id', 'name', 'coach_id'],
+  groups: ['id', 'name', 'coach_id', 'pace_profile'],
   athletes: ['id', 'name'],
 });
 
@@ -190,6 +190,10 @@ function seed(withKindColumns = true) {
   if (!withKindColumns) {
     // Without migration 159 the default has nowhere to go.
     db = createMemoryDb({ schema: schema(false), defaults: { academy_workout_library: () => ({ id: uid(), created_at: new Date().toISOString(), archived_at: null }) } } as never);
+  }
+  // The club's three packs by goal: what pack 1's paces were written for.
+  for (const goal of ['2:30', '2:35', '2:45']) {
+    db.tables.groups.push({ id: uid(), name: `SUB ${goal}`, coach_id: COACH_ID, pace_profile: { marathonGoal: `SUB ${goal}` } });
   }
   db.tables.weekly_plans.push({
     id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-09-06',

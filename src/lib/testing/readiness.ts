@@ -3,8 +3,10 @@
  * server's own configuration, each PASS / WARN / FAIL with a reason. Shown at the top
  * of /dashboard/tests and printed by `npm run check:signup-ready`. Reads only.
  */
+import { onlyApprovers } from '@/lib/notifications/approvers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TEST_EMAIL_LIST } from './flows';
+import { levelName } from '@/lib/academy/bands';
 
 export type Level = 'PASS' | 'WARN' | 'FAIL';
 export interface Check { level: Level; label: string; detail: string }
@@ -54,8 +56,11 @@ export async function readiness(db: SupabaseClient, opts: { env?: Record<string,
       const { data: mgr } = await db.from('athletes').select('id, name').contains('extra_roles', ['academy_manager']);
       list.push(...((mgr || []) as Array<{ id: string; name: string }>), ...(me ? [{ id: me.id, name: me.name }] : []));
     }
-    const names = [...new Set(list.map((p) => p.name))];
-    const reachesMe = !!me && list.some((p) => p.id === me.id);
+    // The sign-up alert goes only to those of them who can approve (lib/notifications/staff approversOnly).
+    const heard = kind === 'signup_request' ? new Set(await onlyApprovers(db, list.map((p) => p.id))) : null;
+    const reached = heard ? list.filter((p) => heard.has(p.id)) : list;
+    const names = [...new Set(reached.map((p) => p.name))];
+    const reachesMe = !!me && reached.some((p) => p.id === me.id);
     add(reachesMe ? 'PASS' : 'WARN', kind === 'signup_request' ? 'התראה על בקשת הרשמה' : 'התראה על מועמד לאקדמיה',
       `מגיעה אל: ${names.join(', ') || 'אף אחד'}${me && !reachesMe ? ` — לא לחשבון שלך (${me.name}, תפקיד ${me.role})` : ''}`);
   }
@@ -68,8 +73,8 @@ export async function readiness(db: SupabaseClient, opts: { env?: Record<string,
 
   // Bands and their meanings.
   const { data: bands } = await db.from('academy_bands').select('name, pace_profile');
-  const noDesc = ((bands || []) as Array<{ name: string; pace_profile: { description?: string | null } | null }>).filter((b) => !b.pace_profile?.description).map((b) => b.name);
-  add(noDesc.length ? 'WARN' : 'PASS', 'משמעות לכל דבוקה באקדמיה', noDesc.length ? `חסר ל: ${noDesc.join(', ')}` : `${(bands || []).length} דבוקות`);
+  const noDesc = ((bands || []) as Array<{ name: string; pace_profile: { description?: string | null } | null }>).filter((b) => !b.pace_profile?.description).map((b) => levelName(b.name));
+  add(noDesc.length ? 'WARN' : 'PASS', 'משמעות לכל רמה באקדמיה', noDesc.length ? `חסר ל: ${noDesc.join(', ')}` : `${(bands || []).length} רמות`);
 
   // Migrations the flows read, proven by their columns.
   const probes: Array<[string, string, string]> = [['155 גובה ומשקל', 'athletes', 'height_cm'], ['158 פרטי הרשמה', 'signup_requests', 'intake'], ['159 ספר אימונים', 'academy_workout_library', 'kind_confirmed']];

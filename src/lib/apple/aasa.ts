@@ -10,6 +10,8 @@
  *                                  so a bare /feed link stays in the browser
  *  - /feed?activity=<activity id>  one run by its activity id (the activity_synced push)
  *  - /dashboard/activities/<id>    the PWA's run page (src/app/(app)/dashboard/activities/[activityId])
+ *  - /open?to=<path>               the staff-mail door (lib/open-in-app.ts: every approval / "waiting" mail
+ *                                  button) — only WITH `to`; the app routes the target path (n3, 22.12)
  * No webcredentials, no other paths. The app also needs the Associated Domains
  * entitlement `applinks:www.madregot.app` (native side). The apex madregot.app
  * redirects to www, and Apple does not follow redirects for this file, so links on
@@ -28,6 +30,7 @@ export const AASA = {
           { '/': '/feed', '?': { item: '?*' }, comment: 'One feed item (?item=<id>)' },
           { '/': '/feed', '?': { activity: '?*' }, comment: 'One run by activity id (?activity=<id>)' },
           { '/': '/dashboard/activities/?*', comment: 'One run page (/dashboard/activities/<id>)' },
+          { '/': '/open', '?': { to: '?*' }, comment: 'Staff mail door (?to=<path>)' },
         ],
       },
     ],

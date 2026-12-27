@@ -5,6 +5,7 @@ import { requireContentStaff } from '@/lib/auth/require-content-staff';
 import { publishGate } from '@/lib/access/publish-gate';
 import { sendNotification } from '@/lib/notifications/send';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { PEOPLE_NO_CIRCLE, peopleInCircle } from '@/lib/publish/reach';
 import { CLUB_STORIES_KEY, pruneClubStories, readClubStories, untilFor, type ClubStory } from '@/lib/feed/club-stories';
 
 export const dynamic = 'force-dynamic';
@@ -12,9 +13,12 @@ export const dynamic = 'force-dynamic';
 // POST { title, text, days, push } -> { id, until, sent }
 //   "לפרסם › הודעה › עיגול מדרגות" (lib/feed/club-stories.ts). With `push`, everyone gets
 //   it too, and the tap opens the feed, where the circle is.
+//   `audience` (optional, the message it goes with): the circle is the whole club's, so named people → 400
+//   `people_no_circle` and nothing is published.
 // DELETE ?id= -> { ok }  Off the row now.
 async function load(db: ReturnType<typeof createServerClient>) {
-  const { data } = await db.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
+  const { data, error } = await db.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
+  if (error) throw error; // the save writes the whole list back
   return readClubStories((data as { value?: string } | null)?.value);
 }
 async function save(db: ReturnType<typeof createServerClient>, list: ClubStory[]) {
@@ -23,10 +27,12 @@ async function save(db: ReturnType<typeof createServerClient>, list: ClubStory[]
 }
 
 export async function POST(request: Request) {
-  const g = await publishGate(request, 'circle', '/api/admin/club-stories', (u) => u.isSuperUser || u.isStaff || !!u.canApprove);
+  const g = await publishGate(request, 'circle', '/api/admin/club-stories', (u) => u.isSuperUser || u.isStaff || !!u.canApprove,
+    (body) => (peopleInCircle(body) ? NextResponse.json(PEOPLE_NO_CIRCLE, { status: 400 }) : null));
   if (g.denied) return g.denied;
   const email = g.user.email ?? '';
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (peopleInCircle(b)) return NextResponse.json(PEOPLE_NO_CIRCLE, { status: 400 });
   const text = typeof b?.text === 'string' ? b.text.trim().slice(0, 1200) : '';
   const title = typeof b?.title === 'string' ? b.title.trim().slice(0, 80) : '';
   if (!text && !title) return NextResponse.json({ error: 'text required' }, { status: 400 });

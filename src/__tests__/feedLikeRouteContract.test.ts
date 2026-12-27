@@ -9,6 +9,8 @@ const db = createMemoryDb({
   schema: {
     feed_items: ['id', 'like_count', 'author_athlete_id', 'type', 'payload', 'deleted_at'],
     feed_likes: ['id', 'feed_item_id', 'athlete_id', 'created_at'],
+    // The author's own row: whether this member may see their posts (lib/feed/author-gate).
+    athletes: ['id', 'is_youth', 'is_test_account', 'approved'],
   },
   unique: { feed_likes: [['feed_item_id', 'athlete_id']] },
   defaults: { feed_likes: () => ({ id: `l${Math.random()}`, created_at: new Date().toISOString() }) },

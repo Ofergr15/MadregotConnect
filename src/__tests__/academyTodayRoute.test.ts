@@ -50,7 +50,7 @@ const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'coach_id', 'name', 'gender', 'group_id', 'is_academy', 'academy_coach_id', 'academy_band_id', 'avatar_url'],
   groups: ['id', 'name', 'coach_id'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
+  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
@@ -136,6 +136,13 @@ describe('the request', () => {
     db.tables.athletes[0].is_academy = false;
     const body = await (await get(`athleteId=${TRAINEE}`)).json();
     expect(body).toEqual({ isMember: false });
+  });
+
+  it('is an error when the trainee\'s record was not read, never "not a member"', async () => {
+    db = createMemoryDb({ schema: { ...SCHEMA, athletes: ['id'] } }); // both selects of the record fail
+    const res = await get(`athleteId=${TRAINEE}`);
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('isMember');
   });
 });
 

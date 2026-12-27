@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { israelToday } from '@/lib/utils';
 import {
   buildPaymentBoard, mentorPayouts, perTraineeEconomics, periodOf,
   type BillingStatus, type CoachPayRecord, type PaymentRecord,
@@ -86,17 +87,20 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const asked = new URL(request.url).searchParams.get('period');
-    const period = asked ? periodOf(asked) : periodOf(new Date());
+    const period = periodOf(asked || israelToday());
     if (!period) return NextResponse.json({ error: 'period is not a date' }, { status: 400 });
-
-    const roster = await loadRoster(supabase);
 
     const billing = await supabase.from('academy_billing').select(BILLING_COLUMNS);
     // Migration 115 is pasted by hand like every other one. Until it is, the roster is known and
     // the payment state is not — and the board must not be computed from that, because "nobody has
     // a standing order" would render as eighteen people being coached for free.
     if (billing.error && isMissingTable(billing.error)) {
-      return NextResponse.json({ period, tableMissing: true, trainees: roster.length, board: null });
+      return NextResponse.json({ period, tableMissing: true, trainees: (await loadRoster(supabase)).length, board: null });
+    }
+    // The same for a read that failed: an error, never "nobody has a standing order".
+    if (billing.error) {
+      console.error('academy payments: billing not read:', billing.error);
+      return NextResponse.json({ error: 'Failed to read billing', code: 'server-error' }, { status: 500 });
     }
     const billingFor = new Map((billing.data || []).map(r => {
       const rec = toBilling(r as Record<string, unknown>);
@@ -115,6 +119,8 @@ export async function GET(request: Request) {
       amountIls: r.amount_ils === null || r.amount_ils === undefined ? null : Number(r.amount_ils),
       source: (r.source as PaymentRecord['source']) || 'manual',
     }));
+
+    const roster = await loadRoster(supabase, { period, paidIds: new Set(payments.map(p => p.athleteId)) });
 
     const rates = await supabase
       .from('academy_coach_pay')
@@ -188,6 +194,38 @@ export async function POST(request: Request) {
       if (perTrainee === null && flat === null) {
         return NextResponse.json({ error: 'A rate needs an amount', code: 'no_amount' }, { status: 400 });
       }
+
+      // The write replaces both amounts, so it has to come from somebody who knew both. The board
+      // used to answer only the average, and a phone installed before `stored…Ils` fills its form
+      // with it: a flat 3000 over ten trainees came back as 300 per trainee, or was counted twice.
+      // A screen that knows says what it saw (`expectedPerTraineeIls` + `expectedMonthlyFlatIls`,
+      // null for "none"). Without both of them, a recorded flat fee is left alone.
+      const stored = await supabase.from('academy_coach_pay')
+        .select('per_trainee_ils, monthly_flat_ils').eq('coach_id', coachId).maybeSingle();
+      if (stored.error) {
+        if (isMissingTable(stored.error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
+        console.error('set_coach_pay could not read the stored rate:', stored.error);
+        return NextResponse.json({ error: 'Could not save the rate' }, { status: 500 });
+      }
+      const storedPer = money(stored.data?.per_trainee_ils);
+      const storedFlat = money(stored.data?.monthly_flat_ils, 40000);
+      // The same save sent again (the answer to the first one was lost) is not a conflict.
+      if (perTrainee !== storedPer || flat !== storedFlat) {
+        const current = { storedPerTraineeIls: storedPer, storedMonthlyFlatIls: storedFlat };
+        if ('expectedPerTraineeIls' in body && 'expectedMonthlyFlatIls' in body) {
+          if (money(body.expectedPerTraineeIls) !== storedPer || money(body.expectedMonthlyFlatIls, 40000) !== storedFlat) {
+            return NextResponse.json({
+              error: 'The rate changed since it was read', code: 'rate_changed',
+              message: 'התעריף השתנה מאז שהמסך נטען. צריך לרענן ולבדוק שוב.', ...current,
+            }, { status: 409 });
+          }
+        } else if (storedFlat) {
+          return NextResponse.json({
+            error: 'A flat fee is recorded and the request does not say it was seen', code: 'stored_flat',
+            message: 'למאמן הזה רשום סכום קבוע בחודש, והגרסה הזו לא מציגה אותו. כדי לשנות את התעריף צריך לעדכן את האפליקציה.', ...current,
+          }, { status: 409 });
+        }
+      }
       const { error } = await supabase.from('academy_coach_pay').upsert({
         coach_id: coachId,
         per_trainee_ils: perTrainee,
@@ -209,18 +247,28 @@ export async function POST(request: Request) {
 
     // Every write is about somebody the club actually coaches. Read from the database rather than
     // trusted from the body: this is the only place in the app where a stray id would attach a
-    // payment record to a person who is not in the academy at all.
-    const { data: athlete } = await supabase
+    // payment record to a person who is not in the academy at all. Somebody who left it stays on the
+    // board of the months they trained in, so a late payment or an ended order can still be recorded.
+    const { data: athlete, error: athleteError } = await supabase
       .from('athletes')
-      .select('id, is_academy')
+      .select('id, is_academy, academy_joined_on')
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID)
       .maybeSingle();
-    if (!athlete?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (athleteError) {
+      console.error('academy payments: trainee not read:', athleteError);
+      return NextResponse.json({ error: 'Could not read the trainee' }, { status: 500 });
+    }
+    if (!athlete) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!athlete.is_academy && !athlete.academy_joined_on) {
+      const coached = await supabase.from('academy_coach_history').select('athlete_id').eq('athlete_id', athleteId);
+      if (coached.error && !isMissingTable(coached.error)) return NextResponse.json({ error: 'Failed to read the academy history', code: 'server-error' }, { status: 500 });
+      if (!coached.data?.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
 
     // ── This month was collected. ───────────────────────────────────────────────────────────
     if (action === 'mark_paid' || action === 'unmark_paid') {
-      const period = body.period ? periodOf(String(body.period)) : periodOf(new Date());
+      const period = periodOf(body.period ? String(body.period) : israelToday());
       if (!period) return NextResponse.json({ error: 'period is not a date' }, { status: 400 });
 
       if (action === 'unmark_paid') {
@@ -238,8 +286,13 @@ export async function POST(request: Request) {
       // fee changes, and what September was paid must keep saying what September was paid.
       let amount = money(body.amountIls);
       if (amount === null) {
-        const { data: row } = await supabase.from('academy_billing')
+        const { data: row, error: feeError } = await supabase.from('academy_billing')
           .select('monthly_amount_ils').eq('athlete_id', athleteId).maybeSingle();
+        // Saved without a sum, the month would count as paid with nothing collected.
+        if (feeError && !isMissingTable(feeError)) {
+          console.error('mark_paid could not read the fee:', feeError);
+          return NextResponse.json({ error: 'Could not mark it paid' }, { status: 500 });
+        }
         amount = money(row?.monthly_amount_ils);
       }
       const { error } = await supabase.from('academy_payments').upsert({

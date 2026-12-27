@@ -3,16 +3,17 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { ChevronRight, Plus } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { ConfirmSheet, EmptyState } from '@/components/ui';
-import { agoHe, LIVE_MS, POLL_MS, RESTORE_MS, UNDO_MS, mayEdit } from '@/lib/club-updates/model';
+import { LIVE_MS, POLL_MS, RESTORE_MS, UNDO_MS, mayEdit } from '@/lib/club-updates/model';
 import type { ClubUpdate } from '@/lib/club-updates/server';
 import { UpdatePost } from '@/components/club-updates/UpdatePost';
 import { UpdateComposer, type ComposerValue } from '@/components/club-updates/UpdateComposer';
 import { UpdateMenu } from '@/components/club-updates/UpdateMenu';
 import { deleteUpdate, editUpdate, publishUpdate, reactTo, type StreamResponse } from '@/components/club-updates/api';
-import { dayLabel, dayOf } from '@/components/club-updates/format';
+import { agoLabel, dayLabel, dayOf } from '@/components/club-updates/format';
 import '@/components/club-updates/club-updates.css';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -25,6 +26,9 @@ import '@/components/club-updates/club-updates.css';
 interface Toast { text: string; action?: { label: string; run: () => void }; ms: number }
 
 function Stream() {
+  const t = useTranslations('clubUpdatesPage');
+  // "5 min ago" is the feed card's wording, so the two can't drift.
+  const tCard = useTranslations('clubUpdatesCard');
   const params = useSearchParams();
   const focus = params.get('u');
   const { data, mutate } = useApi<StreamResponse>('/api/club-updates', { refreshInterval: POLL_MS });
@@ -36,7 +40,7 @@ function Stream() {
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
 
   const all = useMemo(() => data?.updates ?? [], [data]);
   // The first answer is what the reader sees; later arrivals queue behind the pill.
@@ -56,14 +60,14 @@ function Stream() {
   useEffect(() => {
     if (!focus || !shown) return;
     if (!shown.has(focus) && all.some((u) => u.id === focus)) setShown((s) => new Set([...(s ?? []), focus]));
-    const t = setTimeout(() => document.getElementById(`u-${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
-    return () => clearTimeout(t);
+    const id = setTimeout(() => document.getElementById(`u-${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
+    return () => clearTimeout(id);
   }, [focus, shown, all]);
 
-  const say = (t: Toast) => {
+  const say = (next: Toast) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast(t);
-    toastTimer.current = setTimeout(() => setToast(null), t.ms);
+    setToast(next);
+    toastTimer.current = setTimeout(() => setToast(null), next.ms);
   };
 
   const replace = (u: ClubUpdate) => mutate((d) => d && { ...d, updates: d.updates.map((x) => (x.id === u.id ? u : x)) }, { revalidate: false });
@@ -72,7 +76,7 @@ function Stream() {
     if (composer.editing) {
       const { update } = await editUpdate(composer.editing.id, v);
       replace(update);
-      say({ text: 'נשמר', ms: 2200 });
+      say({ text: t('saved'), ms: 2200 });
       return;
     }
     const { update, push } = await publishUpdate(v);
@@ -81,13 +85,13 @@ function Stream() {
     await mutate((d) => d && { ...d, updates: [update, ...d.updates] }, { revalidate: false });
     window.scrollTo({ top: 0, behavior: 'smooth' });
     say({
-      text: push ? (update.breaking ? 'פורסם · ההתראה יוצאת עוד רגע' : 'פורסם · מי שתויג יקבל התראה') : 'פורסם',
+      text: push ? (update.breaking ? t('publishedBreaking') : t('publishedTagged')) : t('published'),
       ms: UNDO_MS,
-      action: { label: 'ביטול', run: async () => {
+      action: { label: t('cancel'), run: async () => {
         setToast(null);
         await deleteUpdate(update.id).catch(() => null);
         await mutate();
-        say({ text: push ? 'בוטל — ההתראה לא נשלחה' : 'בוטל', ms: 2400 });
+        say({ text: push ? t('undoneNoPush') : t('undone'), ms: 2400 });
       } },
     });
   };
@@ -107,12 +111,12 @@ function Stream() {
     try {
       await deleteUpdate(u.id);
       await mutate((d) => d && { ...d, updates: d.updates.filter((x) => x.id !== u.id) }, { revalidate: false });
-      say({ text: 'העדכון נמחק', ms: RESTORE_MS, action: { label: 'שחזור', run: async () => {
+      say({ text: t('deleted'), ms: RESTORE_MS, action: { label: t('restore'), run: async () => {
         setToast(null);
         await editUpdate(u.id, { restore: true }).catch(() => null);
         await mutate();
       } } });
-    } catch { say({ text: 'לא הצלחנו למחוק', ms: 2400 }); }
+    } catch { say({ text: t('deleteFailed'), ms: 2400 }); }
   };
 
   const me = data?.me ?? null;
@@ -123,25 +127,25 @@ function Stream() {
   const today = dayOf(new Date(now).toISOString());
 
   return (
-    <div className="cu -mx-4 -mt-5 min-h-[100dvh] bg-page pb-32" dir="rtl">
+    <div className="cu -mx-4 -mt-5 min-h-[100dvh] bg-page pb-32">
       <header className="cu-hero px-4 pb-4 pt-3">
         <span className="cu-stairs" aria-hidden />
         <div className="relative flex items-center justify-between">
-          <Link href="/feed" aria-label="חזרה לפיד" className="flex h-11 w-11 items-center justify-center rounded-full bg-page text-ink-900"><ChevronRight className="h-5 w-5" /></Link>
+          <Link href="/feed" aria-label={t('backToFeed')} className="flex h-11 w-11 items-center justify-center rounded-full bg-page text-ink-900"><ChevronRight className="h-5 w-5 ltr:rotate-180" /></Link>
           <span className="cu-wm" aria-hidden />
         </div>
-        <h1 className="relative mt-3 text-[26px] font-black text-ink-900">עדכונים מהמועדון</h1>
+        <h1 className="relative mt-3 text-[26px] font-black text-ink-900">{t('title')}</h1>
         {newest && (
           <div className="relative mt-0.5 flex items-center gap-2 text-[12.5px] text-ink-400">
-            {live && <span className="cu-live-pill"><span className="cu-dot" />חי</span>}
-            עודכן {agoHe(newest, now)}
+            {live && <span className="cu-live-pill"><span className="cu-dot" />{t('live')}</span>}
+            {t('updated', { ago: agoLabel(newest, now, tCard) })}
           </div>
         )}
       </header>
 
       {data?.admin && (!data.enabled || data.missing) && (
         <Link href="/dashboard/club-updates" className="mx-3 mt-3 block rounded-2xl bg-[#FFF1D6] px-4 py-3 text-[13px] font-bold text-[#8A5A00]">
-          {data.missing ? 'צריך להריץ את מיגרציה 154 לפני שאפשר לכתוב ›' : 'כבוי לחברים — רק אתה רואה את זה. להפעלה ולבחירת מי כותב ›'}
+          {data.missing ? t('missingTable') : t('offForMembers')}
         </Link>
       )}
 
@@ -149,21 +153,21 @@ function Stream() {
         {pending.length > 0 && (
           <button type="button" onClick={() => reveal(pending.map((u) => u.id))}
             className="sticky top-[calc(env(safe-area-inset-top)+8px)] z-20 mx-auto mb-2 flex min-h-[40px] items-center rounded-pill bg-brand-600 px-4 text-[12.5px] font-extrabold text-white shadow-[0_8px_18px_-6px_rgba(21,37,255,.8)]">
-            {pending.length === 1 ? 'עדכון חדש ↑' : <><bdi>{pending.length}</bdi>&nbsp;עדכונים חדשים ↑</>}
+            {t('pending', { count: pending.length })}
           </button>
         )}
 
-        {data && !data.enabled && !data.admin && <EmptyState title="אין עדכונים כרגע" />}
+        {data && !data.enabled && !data.admin && <EmptyState title={t('noneNow')} />}
         {data && (data.enabled || data.admin) && visible.length === 0 && (
           <div className="mt-10 text-center">
-            <p className="text-[15px] font-bold text-ink-700">עוד אין עדכונים</p>
-            {access.canWrite && <p className="mt-1 text-[13px] text-ink-400">לחיצה על ＋ כותבת את הראשון</p>}
+            <p className="text-[15px] font-bold text-ink-700">{t('empty')}</p>
+            {access.canWrite && <p className="mt-1 text-[13px] text-ink-400">{t('emptyHint')}</p>}
           </div>
         )}
 
         {pinned.map((u) => (
           <div key={u.id} className="cu-pin mb-3 px-1 pt-2">
-            <p className="px-3 text-[10.5px] font-black text-brand-600">📌 נעוץ</p>
+            <p className="px-3 text-[10.5px] font-black text-brand-600">📌 {t('pinned')}</p>
             <div className="cu-tl2 !ps-0 [&>article]:!shadow-none [&>article]:!bg-transparent [&>article::before]:hidden">
               <UpdatePost update={u} canEdit={mayEdit(access, me, u.author.id)} onReact={(e) => void react(u, e)} onMenu={() => setMenu(u)} highlight={u.id === focus} fresh={fresh.has(u.id)} />
             </div>
@@ -179,7 +183,7 @@ function Stream() {
               <div key={u.id}>
                 {sep && (
                   <div className="-ms-[18px] mb-2.5 mt-1 flex items-center gap-2.5 text-[11.5px] font-extrabold text-ink-400 before:h-px before:flex-1 before:bg-[#D9D9E0] after:h-px after:flex-1 after:bg-[#D9D9E0]">
-                    {dayLabel(d, today)}
+                    {dayLabel(d, today, t)}
                   </div>
                 )}
                 <UpdatePost update={u} canEdit={mayEdit(access, me, u.author.id)} onReact={(e) => void react(u, e)} onMenu={() => setMenu(u)} highlight={u.id === focus} fresh={fresh.has(u.id)} />
@@ -190,7 +194,7 @@ function Stream() {
       </div>
 
       {access.canWrite && !data?.missing && (
-        <button type="button" className="cu-fab" aria-label="עדכון חדש" onClick={() => setComposer({ open: true, editing: null })}>
+        <button type="button" className="cu-fab" aria-label={t('newUpdate')} onClick={() => setComposer({ open: true, editing: null })}>
           <Plus className="h-7 w-7" />
         </button>
       )}
@@ -204,17 +208,17 @@ function Stream() {
         onBreaking={async () => { const u = menu!; setMenu(null); replace((await editUpdate(u.id, { breaking: !u.breaking })).update); }}
         onCopy={async () => {
           const u = menu!; setMenu(null);
-          try { await navigator.clipboard.writeText(`${window.location.origin}/updates?u=${u.id}`); say({ text: 'הקישור הועתק', ms: 2000 }); } catch { /* */ }
+          try { await navigator.clipboard.writeText(`${window.location.origin}/updates?u=${u.id}`); say({ text: t('linkCopied'), ms: 2000 }); } catch { /* */ }
         }}
         onDelete={() => { const u = menu; setMenu(null); setConfirmDel(u); }}
       />
       <ConfirmSheet
         open={!!confirmDel}
         onOpenChange={(o) => { if (!o) setConfirmDel(null); }}
-        title="למחוק את העדכון?"
-        description="הוא יורד מהזרם ומהפיד, יחד עם התגובות. התראה שכבר נשלחה נשארת אצל מי שקיבל אותה."
-        confirmLabel="מחיקה"
-        cancelLabel="ביטול"
+        title={t('deleteTitle')}
+        description={t('deleteBody')}
+        confirmLabel={t('delete')}
+        cancelLabel={t('cancel')}
         onConfirm={() => { if (confirmDel) void doDelete(confirmDel); }}
       />
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { MigrationPending } from './server';
+import { PacksDiffer } from './from-packs';
 
 /** Every plan-builder route: JWT-verified staff caller (BUILD-BRIEF item 8). */
 export async function staff(req: Request) {
@@ -55,6 +56,8 @@ export function badWeek(week: string) {
 
 export function fail(err: any, what: string) {
   if (err instanceof MigrationPending) return NextResponse.json({ error: err.message, code: 'migration_pending' }, { status: 503 });
+  // 422, not 409: the app reads every 409 here as "another coach is editing".
+  if (err instanceof PacksDiffer) return NextResponse.json({ error: err.message, code: err.code }, { status: 422 });
   console.error(`[plan-builder] ${what}`, err);
   return NextResponse.json({ error: err?.message || what }, { status: 500 });
 }

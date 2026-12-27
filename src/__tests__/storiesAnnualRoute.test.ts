@@ -26,6 +26,9 @@ vi.mock('@/lib/birthday-year/server', () => ({
   loadAnnualStory: (...a: unknown[]) => loadAnnualStory(...a),
 }));
 
+const youthAthleteIds = vi.fn(async (..._a: unknown[]) => ({ ids: new Set<string>(), failed: false }));
+vi.mock('@/lib/youth/world', () => ({ youthAthleteIds: (...a: unknown[]) => youthAthleteIds(...a) }));
+
 import { GET } from '@/app/api/stories/annual/route';
 
 const req = (q = '') => new Request(`https://example.test/api/stories/annual${q}`);
@@ -127,5 +130,18 @@ describe('GET /api/stories/annual', () => {
     storyAccess.mockResolvedValue(open);
     loadAnnualStory.mockRejectedValue(new Error('db down'));
     expect((await GET(req())).status).toBe(404);
+  });
+
+  it.each([
+    ['a youth athlete', { ids: new Set(['a-1']), failed: false }],
+    ['anybody while who is youth cannot be read', { ids: new Set<string>(), failed: true }],
+  ])('answers 404 to %s, before any run is read', async (_who, youth) => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: member });
+    storyAccess.mockResolvedValue(open);
+    youthAthleteIds.mockResolvedValueOnce(youth);
+    const res = await GET(req());
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ allowed: false, error: 'not found' });
+    expect(loadAnnualStory).not.toHaveBeenCalled();
   });
 });

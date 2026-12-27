@@ -7,6 +7,7 @@ import { useApi, apiHeaders } from '@/lib/api';
 import { cn, GROUP_HEX } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { packLabel, type Lineup, type LineupFace } from '@/lib/attendance/lineup';
+import { SaveFailed } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WHO IS COMING, AND ONE TAP TO JOIN — the bottom half of the feed's
@@ -49,6 +50,7 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
   const key = `/api/attendance/lineup?weekStart=${weekStart}&day=${day}`;
   const { data, mutate } = useApi<LineupResponse>(key);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   if (!data) return <div className="h-[218px]" aria-hidden />; // reserved: the card must not grow under the thumb
 
@@ -61,6 +63,7 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
     const athleteId = localStorage.getItem('athlete_id');
     if (!athleteId || busy) return;
     setBusy(true);
+    setFailed(false);
     try { navigator.vibrate?.(10); } catch { /* */ }
     try {
       const res = await fetch('/api/attendance', {
@@ -68,8 +71,10 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
         headers: await apiHeaders(true),
         body: JSON.stringify({ athleteId, weekStart, day, attending, groupLabel: attending ? packLabel(index) : null }),
       });
-      if (res.ok) { await mutate(); onAnswered?.(attending, index); }
-    } finally { setBusy(false); }
+      if (!res.ok) { setFailed(true); return; }
+      await mutate();
+      onAnswered?.(attending, index);
+    } catch { setFailed(true); } finally { setBusy(false); }
   };
 
   return (
@@ -139,6 +144,7 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
         })}
       </div>
 
+      {failed && <SaveFailed className="mt-2 text-center" />}
       <div className="mt-2 flex justify-center">
         {mine && !mine.attending ? (
           <span className="text-xs font-bold text-ink-500">{t('notComingSet')}</span>

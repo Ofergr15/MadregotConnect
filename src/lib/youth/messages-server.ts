@@ -206,7 +206,8 @@ export async function notifyYouthMessage(db: Db, p: { seat: 'youth' | 'staff'; a
         kind: 'youth_message',
         actorAthleteId: p.actorId,
         copy: (locale) => youthMessageCopy(locale, { toStaff, youthName: p.youthName }),
-        url: '/dashboard',
+        // Staff get the thread's youth (opaque id; the web home ignores it, the app opens that thread).
+        url: toStaff ? `/dashboard?youth=${encodeURIComponent(p.youthId)}` : '/dashboard',
         tag: `youth-thread-${p.youthId}`,
         category: toStaff ? 'management' : 'coach',
         objectId: p.youthId,

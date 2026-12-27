@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { feedHiddenIds, meetupVisibleTo, meetupWaText } from '@/lib/runs/meetups';
 import { feedRuns } from '@/components/run-together/FeedStrip';
@@ -17,10 +17,10 @@ import type { RunMeetup } from '@/lib/runs/meetups';
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async () => {}) }));
-const who = vi.hoisted(() => ({ id: null as string | null }));
+const who = vi.hoisted(() => ({ id: null as string | null, viewing: false }));
 vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<object>()),
-  requireAthlete: async () => (who.id ? { ok: true, user: { athleteId: who.id } } : { ok: false, status: 401, error: 'unauthorized' }),
+  requireAthlete: async () => (who.id ? { ok: true, user: { athleteId: who.id, ...(who.viewing ? { viewingAsBy: 'admin@example.com' } : {}) } } : { ok: false, status: 401, error: 'unauthorized' }),
 }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
@@ -39,7 +39,7 @@ const PACK_RUN = uid(); const CLUB_RUN = uid();
 const FUTURE = '2099-01-10';
 
 beforeEach(() => {
-  who.id = null;
+  who.id = null; who.viewing = false;
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'name', 'avatar_url', 'group_id', 'phone', 'status', 'notification_prefs'],
@@ -64,6 +64,18 @@ beforeEach(() => {
 
 const req = (url: string, init?: RequestInit) => new Request(`http://x${url}`, init);
 const ids = async (as: string) => { who.id = as; const j = await (await list.GET(req('/api/runs/meetups'))).json(); return (j.meetups as RunMeetup[]).map((m) => m.id); };
+
+describe('what was written on a run', () => {
+  it('"view as" somebody going: how many, not the words', async () => {
+    db.tables.run_meetup_messages.push({ id: uid(), meetup_id: PACK_RUN, athlete_id: HOST, body: 'by the gate', created_at: '2098-01-01T10:00:00Z' });
+    who.id = GOER;
+    const open = async () => (await detail.GET(req(`/api/runs/meetups/${PACK_RUN}`), { params: Promise.resolve({ id: PACK_RUN }) })).json();
+    const own = await open();
+    expect(own.messages.map((m: { body: string }) => m.body)).toEqual(['by the gate']);
+    who.viewing = true;
+    expect(await open()).toEqual({ ...own, messages: [] });
+  });
+});
 
 describe('who sees a run', () => {
   it('pure rule: host and goers always; club to all; pack to the host pack only', () => {
@@ -160,5 +172,50 @@ describe('WhatsApp straight to a person', () => {
   it('the message text', () => {
     const t = meetupWaText('Ran Alterman', { id: 'r1', date: '2026-10-21', start_time: '06:00', location: 'הטיילת', kind: 'long' }, '2026-10-20');
     expect(t).toBe('היי Ran, לגבי הריצה הארוכה מחר ב־06:00 · הטיילת 👟 https://www.madregot.app/dashboard/run-together/r1');
+  });
+});
+
+/** RG-15: this morning's run could be joined in the evening, and the host got an alert. */
+describe('joining a run that has already gone', () => {
+  const TODAY = '2026-12-24';
+  const at = (hhmm: string) => vi.setSystemTime(new Date(`${TODAY}T${hhmm}:00+02:00`));
+  const statusOf = (id: string) => db.tables.run_meetup_requests.find((r) => r.meetup_id === CLUB_RUN && r.athlete_id === id)?.status;
+  const tap = async (as: string) => {
+    who.id = as;
+    const r = await join.POST(req('/api/runs/meetups/requests', { method: 'POST', body: JSON.stringify({ meetupId: CLUB_RUN }) }));
+    return r.status;
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    db.tables.run_meetups.find((r) => r.id === CLUB_RUN)!.date = TODAY;
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('open until 30 minutes after the start, by Israel\'s clock; then 409 and nobody is added', async () => {
+    at('05:00');
+    expect(await tap(OTHER)).toBe(200);
+    at('06:30');
+    expect(await tap(MATE)).toBe(200);
+    at('06:31');
+    expect(await tap(GOER)).toBe(409);
+    expect([OTHER, MATE, GOER].map(statusOf)).toEqual(['accepted', 'accepted', undefined]);
+  });
+
+  it('somebody already in who asks again after the start still gets their own answer', async () => {
+    at('05:00');
+    await tap(OTHER);
+    at('19:00');
+    expect(await tap(OTHER)).toBe(200);
+  });
+
+  it('leaving after the start moves nobody up from the waiting list', async () => {
+    db.tables.run_meetup_requests.push(
+      { id: uid(), meetup_id: CLUB_RUN, athlete_id: OTHER, status: 'accepted', created_at: `${TODAY}T01:00:00Z` },
+      { id: uid(), meetup_id: CLUB_RUN, athlete_id: MATE, status: 'waitlist', created_at: `${TODAY}T02:00:00Z` },
+    );
+    at('19:00');
+    who.id = OTHER;
+    await join.DELETE(req(`/api/runs/meetups/requests?meetupId=${CLUB_RUN}`, { method: 'DELETE' }));
+    expect(statusOf(MATE)).toBe('waitlist');
   });
 });

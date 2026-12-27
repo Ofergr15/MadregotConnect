@@ -11,6 +11,7 @@ import { ALL_BUCKETS, readPrExclusions, type PrExclusions } from '@/lib/prs/excl
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { internalErrorBody } from '@/lib/api-error';
+import { runPrivateFromCaller } from '@/lib/feed/private-run';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +61,11 @@ export async function GET(
     );
     const run = acts.find(a => a.id === activityId);
     if (!run) return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    // ROLE-AUDIT S2 by id (R21, as #1312 on the activity routes): a run marked "רק אני" is not
+    // there for anyone but its runner, staff and the super user — the same 404 as a missing run.
+    if (await runPrivateFromCaller(supabase, caller, activityId, id)) {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    }
 
     const excluded = await readPrExclusions(supabase, id);
     const excludedFrom = [...(excluded.get(activityId) ?? [])]

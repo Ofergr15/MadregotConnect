@@ -75,7 +75,7 @@ const DELIVERIES: DeliveryRow[] = MEMBERS.filter(x => x.plannedCount > 0).flatMa
 const REPORT = buildDispatchReport({ athletes: ATHLETES, deliveries: DELIVERIES, activityDays: new Set(), today: inWeek(2) });
 const ROSTER = MEMBERS.map(x => ({
   athleteId: x.athleteId, name: x.name, hasGarmin: true, connection: (x.athleteId === 't10' ? 'failed' : 'healthy') as never,
-  planWorkouts: x.plannedCount > 0 ? 3 : 0,
+  planWorkouts: x.plannedCount > 0 ? 3 : 0, sendableWorkouts: x.plannedCount > 0 ? 3 : 0,
 }));
 
 const REG_ATHLETES: RegistryAthlete[] = MEMBERS.slice(0, 8).map((x, i) => ({ id: x.athleteId, name: x.name, bandNumber: 3 + (i % 3) }));

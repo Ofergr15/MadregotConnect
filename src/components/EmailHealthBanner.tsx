@@ -34,6 +34,7 @@ interface Failure {
   id: string;
   at: string;
   template: string;
+  /** Empty unless the caller is an admin (ROLE-AUDIT S9). */
   to: string[];
   status: string;
   code: string | null;
@@ -109,7 +110,9 @@ export default function EmailHealthBanner() {
           {failures.map(f => (
             <div key={f.id} className="px-3.5 py-2 border-b border-page last:border-0">
               <div className="flex items-center justify-between gap-2">
-                <span dir="ltr" className="text-2xs font-semibold text-ink-900 truncate">{f.to.join(', ')}</span>
+                {/* `to` is empty for a staff member who is not an admin (ROLE-AUDIT S9): the
+                    template then says which send it was. */}
+                <span dir="ltr" className="text-2xs font-semibold text-ink-900 truncate">{f.to?.length ? f.to.join(', ') : f.template}</span>
                 <span className="text-2xs font-bold text-accent-red shrink-0">{f.status}</span>
               </div>
               {/* Resend's own words. Ours would be a paraphrase of an error we have

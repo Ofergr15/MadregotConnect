@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -8,8 +8,8 @@ import { ChevronRight, ImagePlus, Loader2, Plus, Search, X } from 'lucide-react'
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { COACH_ID } from '@/lib/constants';
-import { cn, GROUP_HEX, memberPackName } from '@/lib/utils';
-import { sortByPaceGroup } from '@/lib/plans/pace-group';
+import { cn, GROUP_HEX, GROUP_NEUTRAL_HEX, memberPackName } from '@/lib/utils';
+import { packIndexOf, sortByPaceGroup } from '@/lib/plans/pace-group';
 import { Switch } from '@/components/ui';
 import { Avatar } from '@/components/day-session/WatchSend';
 import { CHEER_REASONS, cheerText, plainText, splitMessage, type AudienceChoice, type AudienceMode, type CheerReason } from '@/lib/publish/model';
@@ -23,6 +23,11 @@ import { personMatches } from '@/lib/search/match';
 import { useContentLevels } from '@/components/content/use-hub';
 import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
 import { useFeature } from '@/lib/features/use-feature';
+import { HOUR_PASSED, HOUR_PASSED_UNSURE, sendHour } from '@/lib/publish/passed-hour';
+import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
+import { isNoAnswer } from '@/lib/no-answer';
+import { RETURNED_URL, returnedStart } from '@/lib/publish/returned';
+import { useReturned } from '@/components/content/DraftsReturned';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // לפרסם (mockup publish, C1–C3): a message, a cheer, a survey — each a post on the feed with
@@ -34,8 +39,13 @@ import { useFeature } from '@/lib/features/use-feature';
 // ═════════════════════════════════════════════════════════════════════════════
 
 type Kind = 'message' | 'cheer' | 'survey';
+/**
+ * How the circle half of "both" ended. `none`: there was none. `waits`: kept for an admin's approval. `retry`: surely not
+ * up, and asking again may help. `unclear`: no answer.
+ */
+type CircleEnd = 'none' | 'ok' | 'waits' | 'retry' | 'refused' | 'unclear';
 interface Athlete { id: string; name: string; group_id?: string; status: string }
-interface Group { id: string; name: string; marathonGoal?: string }
+interface Group { id: string; name: string; marathonGoal?: string; testOnly?: boolean }
 interface Suggestion { athleteId: string; name: string; reason: 'race' | 'record'; detail: string; line: string; at: string }
 
 const CARD = 'rounded-[18px] bg-card';
@@ -46,10 +56,11 @@ function useClub() {
   const { data: a } = useApi<{ athletes: Athlete[] }>(`/api/athletes?coach_id=${COACH_ID}`);
   const { data: g } = useApi<{ groups: Group[] }>(`/api/groups?coach_id=${COACH_ID}`);
   return useMemo(() => {
-    const groups = sortByPaceGroup(g?.groups || []);
-    const pack = (gid?: string) => { const i = gid ? groups.findIndex((x) => x.id === gid) : -1; return i < 0 ? 1 : Math.min(i, 2); };
+    // The packs fastest first, then the App Review group: it is no pack, so it keeps its own name and no pack's colour.
+    const all = g?.groups || [];
+    const groups = [...sortByPaceGroup(all.filter((x) => !x.testOnly)), ...all.filter((x) => x.testOnly)];
     const people = (a?.athletes || []).filter((x) => x.status === 'active')
-      .map((x) => ({ id: x.id, name: x.name, pack: pack(x.group_id) }))
+      .map((x) => ({ id: x.id, name: x.name, pack: packIndexOf(all, x.group_id) }))
       .sort((p, q) => p.name.localeCompare(q.name));
     return { groups, people, loaded: !!a && !!g };
   }, [a, g]);
@@ -117,7 +128,7 @@ function AudiencePicker({ value, onChange, groups, people, singleGroup }: {
               <button key={g.id} type="button" aria-pressed={on}
                 onClick={() => onChange({ ...value, groupIds: singleGroup ? [g.id] : toggle(value.groupIds, g.id) })}
                 className={cn('inline-flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] px-3.5 text-sm font-bold', on ? 'border-brand-600 bg-brand-600/10 text-brand-600' : 'border-[#E5E5EB] bg-white text-ink-500')}>
-                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: GROUP_HEX[Math.min(i, 2)] }} />{memberPackName(g.name)}
+                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: g.testOnly ? GROUP_NEUTRAL_HEX : GROUP_HEX[Math.min(i, 2)] }} />{g.testOnly ? g.name : memberPackName(g.name)}
               </button>
             );
           })}
@@ -159,6 +170,8 @@ export default function PublishPage() {
   const [days, setDays] = useState<1 | 2 | 7>(1);
   const [cheerDays, setCheerDays] = useState<1 | 3 | 7>(1);
   const [circlePush, setCirclePush] = useState(false);
+  // "Both" went out halfway: from here this message goes only to the half that is missing, so a retry cannot publish the other one twice.
+  const [onlyTo, setOnlyTo] = useState<'feed' | 'circle' | null>(null);
   // "נעוץ בראש הפיד" (160): a message's or a survey's post first in the feed until its time.
   const [pin, setPin] = useState(false);
   const [pinChoice, setPinChoice] = useState<PinChoice>('day');
@@ -190,6 +203,47 @@ export default function PublishPage() {
   const [namesShown, setNamesShown] = useState(true);
   const [sAudience, setSAudience] = useState<AudienceChoice>({ mode: 'all', groupIds: [], athleteIds: [] });
 
+  // "חזר אליך" › לעריכה (?returned=): the page opens filled with what was sent, and sending it takes it off that list.
+  const tBack = useTranslations('draftsReturned');
+  const { data: back, error: backError, mutate: mutateBack } = useReturned();
+  const [returnedId, setReturnedId] = useState<string | null>(null);
+  const [filled, setFilled] = useState<Kind | null>(null);
+  useEffect(() => { setReturnedId(new URLSearchParams(window.location.search).get('returned')); }, []);
+  useEffect(() => {
+    if (!returnedId || filled) return;
+    if (backError) { setMsg({ ok: false, text: tBack('notLoaded') }); return; }
+    if (!back) return;
+    const d = back.returned.find((x) => x.id === returnedId);
+    if (!d) { setFilled(kind); setReturnedId(null); setMsg({ ok: false, text: tBack('gone') }); return; }
+    const s = returnedStart(d);
+    // A cheer whose text does not name the person: the members' list does.
+    if (s.kind === 'cheer' && !s.name && !club.loaded) return;
+    const k: Kind = s.kind === 'circle' ? 'message' : s.kind;
+    setFilled(k); setMsg(null); setKind(k);
+    if (s.kind === 'circle') { setPlace('circle'); setText(s.text); setDays(s.days); setCirclePush(s.push); return; }
+    setPush(s.push);
+    if (s.kind === 'message') {
+      setPlace('feed'); setText(s.text); setImageUrl(s.imageUrl); setAudience(s.audience);
+      if (s.at) { setWhen('later'); setAt(s.at); }
+      if (s.pin) { setPin(true); setPinChoice(s.pin.choice); setPinDate(s.pin.date); }
+    } else if (s.kind === 'cheer') {
+      setWho({ id: s.athleteId, name: s.name ?? club.people.find((p) => p.id === s.athleteId)?.name ?? tBack('someone') });
+      setReason(s.reason); setCheer(s.text); setCheerDays(s.days);
+    } else {
+      setQuestion(s.question); setOptions(s.options); setSAudience(s.audience); setMulti(s.multi); setNamesShown(s.namesShown); setReminders(s.reminders);
+      if (s.closesAt === 'past') { const k: CloseKind = 'week'; setClose({ kind: k, ...closePreset(k) }); }
+      else if (s.closesAt) { const c = israelDateTime(s.closesAt); setClose({ kind: 'date', date: c.date, time: c.time }); }
+      else setClose((c) => ({ ...c, kind: 'none' }));
+      if (s.pin) { setSPin(true); setSPinChoice(s.pin.choice); setPinDate(s.pin.date); }
+    }
+  }, [returnedId, filled, back, backError, club, kind, tBack]);
+  const doneWithReturned = async () => {
+    // Something of another kind was sent from here instead: what came back is still to be done.
+    if (!returnedId || kind !== filled) return;
+    const res = await fetch(RETURNED_URL, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ id: returnedId, action: 'clear' }) }).catch(() => null);
+    if (res?.ok) await mutateBack(); else setMsg((m) => (m ? { ...m, text: `${m.text} ${tBack('stillListed')}` } : m));
+  };
+
   const upload = async (file: File) => {
     setUploading(true);
     try {
@@ -201,21 +255,40 @@ export default function PublishPage() {
     } catch { setMsg({ ok: false, text: t('uploadFailed') }); } finally { setUploading(false); }
   };
 
-  const send = async (url: string, body: unknown) => {
+  /** A try of this page had no answer, so it may be on its hour already: the server is asked, not this page's clock. */
+  const lostAnswer = useRef(false);
+  const send = async (url: string, body: unknown, circle: CircleEnd = 'none') => {
     setBusy(true); setMsg(null);
+    /** The feed half did not go out, or is not known to have. `why`: the server's reason, when there is one. */
+    const feedMissed = (end: 'retry' | 'refused' | 'unclear', why?: string) => {
+      const up = circle === 'ok' ? t('circleUp') : circle === 'waits' ? t('circleWaits') : null;
+      if (up) { setOnlyTo('feed'); setPlace('feed'); }
+      const parts: Array<string | null | undefined> = up ? [up, end === 'unclear' ? t('feedUnclear') : t('feedMissed'), why ?? (end === 'retry' ? t('feedRetry') : null)]
+        : end === 'unclear' ? [t('noAnswer')]
+          : circle === 'unclear' ? [t('feedMissed'), why, t('circleNotKnown')] : [why ?? t('failed')];
+      setMsg({ ok: false, text: parts.filter(Boolean).join(' ') });
+    };
     // Stays busy once it went out: the button must not come back during the redirect's
     // wait, or a second tap publishes the same survey again (P1 #15, two identical polls).
     let sent = false;
     try {
-      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) }).catch(() => null);
+      if (!res || isNoAnswer(res.status)) { lostAnswer.current = true; feedMissed('unclear'); return; }
       if (!res.ok) {
         const out = await res.json().catch(() => ({}));
         // Pin / more than one answer before 160 is in the database: said plainly, nothing was posted.
-        if ((out as { error?: string }).error === MIGRATION_161) { setMsg({ ok: false, text: MIGRATION_TEXT }); return; }
-        if ((out as { error?: string }).error === MIGRATION_164) { setMsg({ ok: false, text: MIGRATION_164_TEXT }); return; }
-        throw new Error();
+        if ((out as { error?: string }).error === MIGRATION_161) { feedMissed('refused', MIGRATION_TEXT); return; }
+        if ((out as { error?: string }).error === MIGRATION_164) { feedMissed('refused', MIGRATION_164_TEXT); return; }
+        if ((out as { code?: string }).code === PEOPLE_NEED_PUSH.code) { feedMissed('refused', PEOPLE_NEED_PUSH.error); return; }
+        if ((out as { code?: string }).code === HOUR_PASSED.code) { feedMissed('refused', (out as { error?: string }).error ?? HOUR_PASSED.error); return; }
+        // To several, stopped part-way: how many got it, and whether a second try is safe (lib/publish/earlier-try).
+        const { code, error: why, message } = out as { code?: string; error?: string; message?: string };
+        if (code === 'partly_sent' && message) { feedMissed('refused', message); return; }
+        if (code === 'earlier_try_unsure' && why) { feedMissed('refused', why); return; }
+        feedMissed(res.status >= 500 || res.status === 429 ? 'retry' : 'refused');
+        return;
       }
-      const done = (await res.json().catch(() => ({}))) as { joinedAt?: string | null; draft?: boolean };
+      const done = (await res.json().catch(() => ({}))) as { joinedAt?: string | null; draft?: boolean; notice?: string; pinned?: boolean; waiting?: boolean };
       // "מפרסם באישור" (lib/access/drafts): kept for an admin, not posted yet.
       sent = true;
       if (done.draft) {
@@ -223,10 +296,21 @@ export default function PublishPage() {
         setTimeout(() => router.push('/dashboard/content'), 1600);
         return;
       }
+      if (circle === 'retry' || circle === 'refused' || circle === 'unclear') {
+        const said = circle === 'unclear' ? t('circleUnclear') : circle === 'retry' ? `${t('circleMissed')} ${t('circleRetry')}` : t('circleMissed');
+        setMsg({ ok: false, text: done.notice ? `${said} · ${done.notice}` : said });
+        if (circle === 'retry') { setOnlyTo('circle'); setPlace('circle'); setCirclePush(false); sent = false; return; }
+        setTimeout(() => router.push('/dashboard/content'), 5000);
+        return;
+      }
       // One push a day: said, so nobody wonders why their phone stayed quiet.
-      setMsg({ ok: true, text: done.joinedAt ? t('publishedJoined', { time: israelDateTime(done.joinedAt).time }) : t('published') });
-      setTimeout(() => router.push('/dashboard/content'), 900);
-    } catch { setMsg({ ok: false, text: t('failed') }); } finally { if (!sent) setBusy(false); }
+      const said = done.joinedAt ? t('publishedJoined', { time: israelDateTime(done.joinedAt).time }) : t('published');
+      // Wider than who was picked (a pack's post on the club feed): said, with time to read it.
+      // Still waiting to be sent, and so not pinned: the notice says it, and "published" beside it would not be true.
+      const notYet = done.waiting && done.pinned === false && done.notice;
+      setMsg({ ok: true, text: notYet ? notYet : done.notice ? `${said} · ${done.notice}` : said });
+      setTimeout(() => router.push('/dashboard/content'), done.notice ? 5000 : 900);
+    } catch { if (!sent) feedMissed('retry'); } finally { if (sent) void doneWithReturned(); else setBusy(false); }
   };
 
   // This account's level in the part being published (הרשאות): 3 publishes, 2 sends for approval.
@@ -238,7 +322,10 @@ export default function PublishPage() {
   const surveyCloses = close.kind === 'none' ? null : israelLocalToIso(close.date, close.time);
   const closeOk = close.kind === 'none' || (!!surveyCloses && Date.parse(surveyCloses) > Date.now() + 5 * 60_000);
   const cleanOptions = options.map((o) => o.trim()).filter(Boolean);
-  const canSend = kind === 'message' ? !!text.trim() && (place === 'circle' || ((audience.mode === 'all' || (audience.mode === 'groups' ? audience.groupIds.length > 0 : audience.athleteIds.length > 0)) && (when === 'now' || !!at)))
+  // Named people: only the push reaches them alone. The feed post without it, and the circle, are the whole club's.
+  const peopleOnly = kind === 'message' && place !== 'circle' && audience.mode === 'people';
+  const tooWide = peopleOnly && place === 'both' ? PEOPLE_NO_CIRCLE.error : peopleOnly && !push ? PEOPLE_NEED_PUSH.error : null;
+  const canSend = kind === 'message' ? !tooWide && !!text.trim() && (place === 'circle' || ((audience.mode === 'all' || (audience.mode === 'groups' ? audience.groupIds.length > 0 : audience.athleteIds.length > 0)) && (when === 'now' || !!at)))
     : kind === 'cheer' ? !!who && !!(cheer ?? autoCheer).trim()
       : !!question.trim() && cleanOptions.length >= 2 && (sAudience.mode !== 'groups' || sAudience.groupIds.length === 1) && closeOk;
 
@@ -261,15 +348,24 @@ export default function PublishPage() {
     if (kind === 'message') {
       const toCircle = { title: preview.title, text: preview.body, days, push: circlePush };
       if (place === 'circle') { void send('/api/admin/club-stories', toCircle); return; }
+      const scheduleAt = push && when === 'later' && at ? new Date(at).toISOString() : null;
+      // Before the circle: the server refuses the message, and the circle would be up without it.
+      if (sendHour({ scheduleAt }) === 'passed' && !(place === 'feed' && lostAnswer.current)) { setMsg({ ok: false, text: lostAnswer.current ? HOUR_PASSED_UNSURE.error : HOUR_PASSED.error }); return; }
       if (place === 'both') {
         // The circle first, quietly; the feed post (and its push, if on) is the send below.
+        // Busy from here, not from `send`: a second tap while the circle is asked would publish both again.
+        setBusy(true); setMsg(null);
         void (async () => {
-          await fetch('/api/admin/club-stories', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ ...toCircle, push: false }) }).catch(() => null);
-          void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody });
+          const headers = await bearerHeaders().catch(() => null);
+          if (!headers) { setMsg({ ok: false, text: t('failed') }); setBusy(false); return; }
+          const res = await fetch('/api/admin/club-stories', { method: 'POST', headers, body: JSON.stringify({ ...toCircle, push: false, audience }) }).catch(() => null);
+          const kept = res?.ok ? ((await res.json().catch(() => null)) as { draft?: boolean } | null)?.draft : false;
+          const circle: CircleEnd = !res || isNoAnswer(res.status) ? 'unclear' : res.ok ? (kept ? 'waits' : 'ok') : res.status >= 500 || res.status === 429 ? 'retry' : 'refused';
+          void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt, ...pinBody }, circle);
         })();
         return;
       }
-      void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody });
+      void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt, ...pinBody });
     } else if (kind === 'cheer') {
       void send('/api/admin/cheers', { athleteId: who!.id, reason, text: cheer ?? autoCheer, push, days: cheerDays });
     } else {
@@ -339,7 +435,7 @@ export default function PublishPage() {
             </div>
           )}
           <p className={LABEL}>{t('whereShown')}</p>
-          <Seg value={place} options={[['feed', t('placeFeed')], ['circle', t('placeCircle')], ['both', t('placeBoth')]]} onChange={setPlace} />
+          <Seg value={place} options={onlyTo === 'circle' ? [['circle', t('placeCircle')]] : onlyTo === 'feed' ? [['feed', t('placeFeed')]] : [['feed', t('placeFeed')], ['circle', t('placeCircle')], ['both', t('placeBoth')]]} onChange={setPlace} />
           {place !== 'feed' && (
             <>
               <p className="px-1 text-13 leading-snug text-ink-400">{t('circleSub')}</p>
@@ -347,7 +443,7 @@ export default function PublishPage() {
               <Seg value={String(days) as '1' | '2' | '7'} options={[['1', t('days_1')], ['2', t('days_2')], ['7', t('days_7')]]} onChange={(v) => setDays(Number(v) as 1 | 2 | 7)} />
             </>
           )}
-          {place === 'circle' && (
+          {place === 'circle' && !onlyTo && (
             <div className={cn(CARD, 'overflow-hidden')}>
               <div className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-2">
                 <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('circlePush')}</b><small className="block text-13 text-ink-400">{t('circlePushSub')}</small></span>
@@ -360,10 +456,11 @@ export default function PublishPage() {
           <AudiencePicker value={audience} onChange={setAudience} groups={club.groups} people={club.people} />
           <div className={cn(CARD, 'overflow-hidden')}>
             <div className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-2">
-              <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('pushLabel')}</b><small className="block text-13 text-ink-400">{t('pushSub')}</small></span>
+              <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('pushLabel')}</b><small className="block text-13 text-ink-400">{t(peopleOnly ? 'pushSubPeople' : 'pushSub')}</small></span>
               <Switch checked={push} onChange={setPush} activeColor="bg-[#1FA55B]" ariaLabel={t('pushLabel')} />
             </div>
           </div>
+          {tooWide && <p role="alert" className="px-1 text-13 font-bold leading-snug text-[#AD3838]">{tooWide}</p>}
           </>)}
           {canPin && <PinSetting on={pin} setOn={setPin} choice={pinChoice} setChoice={setPinChoice} date={pinDate} setDate={setPinDate} choices={['evening', 'day', '3d', 'week', 'date']} />}
           {place !== 'circle' && push && (

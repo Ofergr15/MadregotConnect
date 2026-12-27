@@ -16,12 +16,13 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 
 type Row = Record<string, unknown>;
 
-const db: { academy_test_invitations: Row[]; athletes: Row[]; academy_tests: Row[] } = {
+const db: { academy_test_invitations: Row[]; athletes: Row[]; academy_tests: Row[]; academy_trainee_coaches: Row[] } = {
   academy_test_invitations: [],
   athletes: [],
   // Read for one label and one omission: a trainee who has submitted a result must not appear
   // on this board wearing `אין תוצאה`, which is the only flatly untrue thing it could say.
   academy_tests: [],
+  academy_trainee_coaches: [],
 };
 
 /** Set to make the invitations table read as absent, the way it is before migration 112. */

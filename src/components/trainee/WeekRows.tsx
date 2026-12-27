@@ -8,7 +8,7 @@ import { mainStepIndex, profileBar } from '@/lib/academy/book-steps';
 import { RECORD_BUCKETS } from '@/lib/academy/records';
 import { nameHasKm } from '@/lib/academy/title-order';
 import type { BoardView } from '@/lib/academy/deep-links';
-import type { WeekBoard, WeekBoardUnplanned, WeekBoardWorkout } from '@/lib/academy/week-board';
+import { paceOff, type WeekBoard, type WeekBoardUnplanned, type WeekBoardWorkout } from '@/lib/academy/week-board';
 import Link from 'next/link';
 import { N, ProfileBar, clockText, hoursText, kmText } from '@/components/academy/book/ui';
 import { WEEKDAY_KEYS, workoutModel } from '@/components/academy/book/WeekBoard';
@@ -168,13 +168,13 @@ export function WeekRowV2({ w, board, isNext, onOpen }: {
   const parts: ReactNode[] = [];
   const km = ran ? w.actualM : w.plannedM;
   const pace = ran ? w.actualPace : w.plannedPace;
-  const off = ran && w.actualPace && w.plannedPace ? w.actualPace - w.plannedPace : 0;
+  const off = ran ? paceOff(w) : 0;
   if (ran && w.offLine && w.comment) {
     parts.push(<bdi key="note">{w.comment}</bdi>);
   } else {
     if (km && !(ran && w.offLine) && !(!ran && nameHasKm(w.name, kmText(km)))) parts.push(<span key="km">{t.rich('km', { m, km: kmText(km) })}</span>);
     if (pace) {
-      const tone = !ran ? (isToday ? 'text-ink-900' : '') : Math.abs(off) <= 5 ? 'text-[#0E7A3C]' : 'text-[#A8510A]';
+      const tone = !ran ? (isToday ? 'text-ink-900' : '') : off === 0 ? 'text-[#0E7A3C]' : 'text-[#A8510A]';
       parts.push(
         <span key="pace">
           {t.rich(ran && reps ? 'reps' : 'at', {

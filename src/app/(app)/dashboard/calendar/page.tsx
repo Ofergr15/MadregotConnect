@@ -20,7 +20,7 @@ import { getViewMode, MAINTENANCE_MODE, STAFF_ROLES } from '@/lib/impersonation'
 import { getActiveViewRole } from '@/lib/role-views';
 import { EVENT_KINDS, type EventKind } from '@/lib/events';
 import { EventSheet, KIND_COLOR, KIND_ICON } from '@/components/events/EventSheet';
-import { Button, EmptyState, Sheet, SkeletonCard, SegmentedControl, InsetSection, InsetRow } from '@/components/ui';
+import { Button, EmptyState, LoadError, Sheet, SkeletonCard, SegmentedControl, InsetSection, InsetRow } from '@/components/ui';
 
 // Generic events/calendar browser (roadmap Phase 3 — #4 Calendar). A month
 // grid with a colored dot per event kind present that day; tapping a day
@@ -45,6 +45,7 @@ interface EventRow {
   race_class: string | null;
   // Events v2 (migration 184) — absent before it is applied.
   status?: 'draft' | 'scheduled' | 'published';
+  cancelled?: boolean;
 }
 
 // Local-date ISO (YYYY-MM-DD) — NOT toISOString(), which converts to UTC and
@@ -88,6 +89,13 @@ function buildEventsByDay(events: EventRow[]): Record<string, EventRow[]> {
 
 type ViewMode = 'list' | 'map';
 
+/** The events of a read, or why there are none to show: an answer that failed is not an empty month. */
+function eventsOf(read: { data?: { events?: EventRow[] } | null; error?: unknown; isLoading: boolean }) {
+  const list = read.data?.events;
+  const events = Array.isArray(list) ? list : undefined;
+  return { events, failed: !events && !read.isLoading && (!!read.error || read.data !== undefined) };
+}
+
 export default function CalendarPage() {
   const t = useTranslations('calendar');
   const tc = useTranslations('common');
@@ -122,19 +130,21 @@ export default function CalendarPage() {
 
   // Explicit `from`/`to` override the API's default "upcoming only" lower
   // bound, so past months are browsable too.
-  const { data, mutate } = useApi<{ events?: EventRow[] }>(
-    `/api/events?from=${iso(first)}&to=${iso(last)}`,
+  // Not the month before (`keepPreviousData`): its events say nothing about this one.
+  const monthRead = useApi<{ events?: EventRow[] }>(
+    `/api/events?from=${iso(first)}&to=${iso(last)}`, { keepPreviousData: false },
   );
-  const events = data?.events;
-  const loading = !data;
+  const { mutate } = monthRead;
+  const { events, failed } = eventsOf(monthRead);
 
   // Map mode: every upcoming race, regardless of the month grid's anchor.
-  const { data: raceData } = useApi<{ events?: EventRow[] }>(
+  const raceRead = useApi<{ events?: EventRow[] }>(
     view === 'map' ? '/api/events?kind=race' : null,
   );
+  const { events: allRaces, failed: racesFailed } = eventsOf(raceRead);
   const races = useMemo(
-    () => (raceData?.events || []).filter((r) => r.lat != null && r.lng != null),
-    [raceData],
+    () => (allRaces || []).filter((r) => r.lat != null && r.lng != null),
+    [allRaces],
   );
 
   const eventsByDay = useMemo(() => buildEventsByDay(events || []), [events]);
@@ -198,7 +208,9 @@ export default function CalendarPage() {
         className="mb-4"
       />
 
-      {view === 'map' ? (
+      {view === 'map' && !allRaces ? (
+        racesFailed ? <LoadError onRetry={() => { void raceRead.mutate(); }} /> : <SkeletonCard />
+      ) : view === 'map' ? (
         <RaceMapView races={races} dateLocale={dateLocale} />
       ) : (
         <>
@@ -271,7 +283,7 @@ export default function CalendarPage() {
         })}
       </div>
 
-      {loading && <SkeletonCard className="mt-4" />}
+      {!events && !failed && <SkeletonCard className="mt-4" />}
 
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-3 mt-4 text-[11px] text-ink-400">
@@ -285,7 +297,9 @@ export default function CalendarPage() {
       {/* Selected day */}
       <div className="mt-6">
         <h2 className="text-sm font-bold text-ink-700 mb-3">{dateLabel}</h2>
-        {selectedEvents.length === 0 ? (
+        {!events ? (
+          failed && <LoadError onRetry={() => { void mutate(); }} className="py-8" />
+        ) : selectedEvents.length === 0 ? (
           <EmptyState icon={CalendarDays} title={t('noEventsThisDay')} className="py-8" />
         ) : (
           <InsetSection>
@@ -294,7 +308,7 @@ export default function CalendarPage() {
                 key={event.id}
                 icon={KIND_ICON[event.kind]}
                 iconBg={KIND_COLOR[event.kind]}
-                label={event.status && event.status !== 'published' ? `${event.name} · ${t(event.status === 'draft' ? 'statusDraft' : 'statusScheduled')}` : event.name}
+                label={event.cancelled ? `${event.name} · ${t('statusCancelled')}` : event.status && event.status !== 'published' ? `${event.name} · ${t(event.status === 'draft' ? 'statusDraft' : 'statusScheduled')}` : event.name}
                 sublabel={[event.start_time ? event.start_time.slice(0, 5) : null, event.location].filter(Boolean).join(' · ')}
                 href={`/dashboard/calendar/${event.id}`}
               />
@@ -366,7 +380,7 @@ function RaceMapView({ races, dateLocale }: { races: EventRow[]; dateLocale: str
           iconAnchor: [22, 22],
         });
         const marker = L.marker([race.lat, race.lng], { icon }).addTo(map);
-        marker.bindTooltip(race.name, { permanent: false, direction: 'top', offset: [0, -14], className: 'race-tooltip' });
+        marker.bindTooltip(race.cancelled ? `${race.name} · ${t('statusCancelled')}` : race.name, { permanent: false, direction: 'top', offset: [0, -14], className: 'race-tooltip' });
         marker.on('click', () => { setSelectedRace(race.id); setExpandedRace(race.id); });
       });
 
@@ -447,7 +461,7 @@ function RaceMapView({ races, dateLocale }: { races: EventRow[]; dateLocale: str
                         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: color }} />
                         <span className="text-2xs text-ink-400">{dateLabel}</span>
                       </div>
-                      <p className="text-sm font-bold text-ink-700 truncate" dir="auto">{race.name}</p>
+                      <p className="text-sm font-bold text-ink-700 truncate" dir="auto">{race.cancelled ? `${race.name} · ${t('statusCancelled')}` : race.name}</p>
                       <div className="flex items-center gap-1.5 mt-1">
                         <MapPin className="h-3 w-3 text-ink-400 shrink-0" />
                         <span className="text-xs text-ink-400 truncate" dir="auto">{race.location}</span>

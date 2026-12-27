@@ -38,6 +38,7 @@ const h = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   user: { athleteId: '' as string | null, isStaff: false } as Caller,
   testIds: new Set<string>(),
+  youthDown: false,
   raceRunners: [] as Array<Record<string, unknown>>,
   snapshot: null as unknown,
 }));
@@ -60,7 +61,8 @@ function fakeDb() {
       // The chat list reads every group's roster (manager seat: extra_roles contains …), so this filters for real.
       b.contains = (k: string, v: unknown[]) => { rows = rows.filter((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return b; };
       b.select = (_c?: string, o?: { head?: boolean }) => { head = !!o?.head; return b; };
-      b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
+      let down = false;
+      b.eq = (k: string, v: unknown) => { down = down || (h.youthDown && k === 'is_youth'); rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
       b.neq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] !== v); return b; };
       b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => !has(r, k) || v.includes(r[k])); return b; };
       b.is = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || (v === null ? r[k] == null : r[k] === v)); return b; };
@@ -78,7 +80,7 @@ function fakeDb() {
       b.update = () => b;
       b.delete = () => b;
       b.then = (res: (v: unknown) => unknown) =>
-        Promise.resolve(head ? { count: rows.length, data: null, error: null } : { data: rows.slice(0, lim), error: null }).then(res);
+        Promise.resolve(down ? { data: null, error: { code: '57014', message: 'timeout' } } : head ? { count: rows.length, data: null, error: null } : { data: rows.slice(0, lim), error: null }).then(res);
       return b;
     },
     rpc: async () => ({ data: null, error: null }),
@@ -154,6 +156,7 @@ let people: Row[] = [];
 beforeEach(async () => (await import('@/lib/youth/world')).clearYouthCache());
 beforeEach(() => {
   h.testIds = new Set();
+  h.youthDown = false;
   h.user = DANA_U;
   people = [
     athlete(DANA, 'Dana Member', G1),
@@ -235,9 +238,32 @@ describe('closed world, per route: adults never see youth, youth see only self +
     await worlds(() => GET(req('/api/feed?limit=20')), { youthSeesStaff: true });
   });
 
+  it('GET /api/feed: the youth list not read is an error, not a page of the caller alone', async () => {
+    const { GET } = await import('@/app/api/feed/route');
+    h.user = DANA_U;
+    h.youthDown = true;
+    const res = await GET(req('/api/feed?limit=20'));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to load feed', code: 'internal' });
+    // Their own list is whole either way, and staff do not need the youth list.
+    for (const own of ['squad=mine', `athlete=${DANA}`]) {
+      const mine = await GET(req(`/api/feed?limit=20&${own}`));
+      expect(mine.status).toBe(200);
+      expect((await mine.json()).items).toHaveLength(1);
+    }
+    h.user = STAFF_U;
+    expect((await GET(req('/api/feed?limit=20'))).status).toBe(200);
+  });
+
   it('GET /api/attendance/lineup', async () => {
     const { GET } = await import('@/app/api/attendance/lineup/route');
     await worlds(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2')));
+    vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));   // names=all: from today to the end of next week
+    try {
+      await worlds(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2&names=all')));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('GET /api/events/[id]/registrations', async () => {
@@ -283,6 +309,15 @@ describe('closed world, per route: adults never see youth, youth see only self +
     const youth = JSON.stringify(await (await GET(req(`/api/notifications/inbox?athleteId=${YAEL}`))).json());
     expect(youth).not.toContain(REAL);
     expect(youth, 'F4: no row from another youth either').not.toContain(NOA_NAME);
+  });
+
+  it('GET /api/notifications/inbox: the youth list not read is an error, not a list with the club left out', async () => {
+    const { GET } = await import('@/app/api/notifications/inbox/route');
+    h.user = DANA_U;
+    h.youthDown = true;
+    const res = await GET(req(`/api/notifications/inbox?athleteId=${DANA}`));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'Failed to load notifications', code: 'internal' });
   });
 
   it('GET /api/feed/likes and /api/feed/comments (an adult\'s item: the youth like is hidden; a youth can\'t read it)', async () => {
@@ -360,6 +395,8 @@ describe('closed world, per route: adults never see youth, youth see only self +
 
   it('GET /api/group-chat: a youth gets no chat shared with another athlete (F4: not even the youth group)', async () => {
     const { GET } = await import('@/app/api/group-chat/route');
+    // The pack chat is on for the whole club, the youth too: only their age keeps them out, not the switch.
+    h.tables.feature_enablements = [{ feature: 'native_pack_chat', scope_type: 'club', scope_id: '*', enabled: true }];
     h.user = YOUTH_U;
     const body = await (await GET(req('/api/group-chat'))).json() as { chats: Array<{ groupId: string }> };
     expect(body.chats.map((c) => c.groupId)).toEqual([]);
@@ -462,11 +499,11 @@ describe('no GPS for youth', () => {
     const { routeForViewer } = await import('@/lib/privacy/route-trim');
     const pts = [{ lat: 32, lng: 34 }, { lat: 32.01, lng: 34.01 }, { lat: 32.02, lng: 34.02 }];
     const youth = { ids: new Set([NOA]), failed: false };
-    expect(routeForViewer(pts, { athleteId: KOBI, isStaff: true }, NOA, youth)).toBeNull();
-    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, NOA, youth)).toBeNull();
-    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, KOBI, youth)).toBeNull();
-    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA, youth)).toEqual(pts);
-    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA)).toEqual(pts);
+    expect(routeForViewer(pts, { athleteId: KOBI, isStaff: true }, NOA, youth, 'off')).toBeNull();
+    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, NOA, youth, 'off')).toBeNull();
+    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, KOBI, youth, 'off')).toBeNull();
+    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA, youth, 'off')).toEqual(pts);
+    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA, undefined, 'off')).toEqual(pts);
   });
 
   it('race-live: a youth position is never written, and the phone POST says so', async () => {

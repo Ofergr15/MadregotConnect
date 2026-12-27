@@ -1,3 +1,5 @@
+import { isClosedAthlete } from '@/lib/auth/closed-row';
+import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { NextResponse } from 'next/server';
 import { readJsonObject } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
@@ -10,6 +12,7 @@ import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-
 import { likedByViewer, visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 import { internalErrorBody } from '@/lib/api-error';
 import { runPrivateFromCaller } from '@/lib/feed/private-run';
+import { authorHiddenFrom, isStaffAthlete } from '@/lib/feed/author-gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +53,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // (lib/feed/private-run). Without a session nobody is the author.
     const asCaller = denied || !caller ? { isSuperUser: false, isStaff: false, athleteId: null } : caller;
     if (await runPrivateFromCaller(supabase, asCaller, id, item.authorAthleteId)) return NextResponse.json(EMPTY);
+    if (await authorHiddenFrom(supabase, asCaller, item.authorAthleteId)) return NextResponse.json(EMPTY);
 
     // The same numbers the feed card shows for this run: one source, lib/feed/interaction-counts
     // (task 257) — the trigger's total minus a test account's kudos this viewer can't see, and an
@@ -110,13 +114,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const token = request.headers.get(ACTION_TOKEN_HEADER);
     // Who is giving: the verified session, or (push 👍) the athlete the token was signed for.
     let giver: { isSuperUser: boolean; isStaff: boolean; athleteId: string | null } = { isSuperUser: false, isStaff: false, athleteId };
-    if (!verifyActionToken(token, athleteId, kudosScope(id))) {
+    const byToken = verifyActionToken(token, athleteId, kudosScope(id));
+    if (!byToken) {
       const { denied, caller } = await resolveVerifiedCaller(request);
       if (denied) return denied;
       if (!mayActFor(caller, athleteId)) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
       giver = caller;
+    } else if (await isClosedAthlete(createServerClient(), athleteId)) {
+      return accountNotActiveResponse(); // the button outlived the membership
     }
 
     const supabase = createServerClient();
@@ -124,6 +131,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // ROLE-AUDIT S2: a run marked "רק אני" reads as not in the feed to anyone but its author and
     // staff — no kudos, and no push to the author naming who found it.
     if (!item || (await runPrivateFromCaller(supabase, giver, id, item.authorAthleteId))) {
+      return NextResponse.json({ error: 'This run is not in the feed, so it cannot take kudos' }, { status: 404 });
+    }
+    // The feed's own rule for whose runs this member sees. A token says who gives and not that they are staff: asked then.
+    if ((await authorHiddenFrom(supabase, giver, item.authorAthleteId)) && !(byToken && (await isStaffAthlete(supabase, athleteId)))) {
       return NextResponse.json({ error: 'This run is not in the feed, so it cannot take kudos' }, { status: 404 });
     }
 

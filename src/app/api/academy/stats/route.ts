@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -35,16 +37,17 @@ export async function GET(request: Request) {
     // A coach sees their own trainees' volume, the manager everyone's.
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
 
     const supabase = createServerClient();
 
     // Academy athletes (graceful if is_academy not migrated).
     const athRes = await supabase
       .from('athletes')
-      .select('id, name, group_id, is_academy')
+      .select('id, name, group_id, is_academy, approved, status')
       .eq('coach_id', COACH_ID);
-    const athletes = athRes.error ? [] : (athRes.data || []).filter((a: any) => a.is_academy && (!visible || visible.has(a.id)));
+    if (athRes.error && !isMissingColumn(athRes.error)) throw athRes.error;
+    const athletes = athRes.error ? [] : (athRes.data || []).filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
 
     if (!athletes.length) {
       return NextResponse.json({

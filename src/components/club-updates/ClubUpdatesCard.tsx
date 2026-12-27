@@ -8,7 +8,7 @@ import { useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { FEED_MS, feedState, plainText, POLL_MS } from '@/lib/club-updates/model';
 import type { StreamResponse } from './api';
-import { clock } from './format';
+import { agoLabel, clock } from './format';
 import './club-updates.css';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -19,15 +19,6 @@ import './club-updates.css';
 
 export function ClubUpdatesCard() {
   const t = useTranslations('clubUpdatesCard');
-  const ago = (at: string, nowMs: number): string => {
-    const min = Math.max(0, Math.round((nowMs - Date.parse(at)) / 60_000));
-    if (min < 1) return t('agoNow');
-    if (min < 60) return t('agoMin', { n: min });
-    const h = Math.round(min / 60);
-    if (h < 24) return h === 1 ? t('agoHour1') : h === 2 ? t('agoHour2') : t('agoHours', { n: h });
-    const d = Math.round(h / 24);
-    return d === 1 ? t('agoYesterday') : t('agoDays', { n: d });
-  };
   const { data } = useApi<StreamResponse>('/api/club-updates?feed=1', { refreshInterval: POLL_MS * 3 });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
@@ -46,7 +37,7 @@ export function ClubUpdatesCard() {
         <span className="cu-badge !h-10 !w-10 !rounded-[13px]" aria-hidden />
         <span className="min-w-0 flex-1">
           <b className="block text-[13.5px] font-extrabold text-ink-900">{t('title')}</b>
-          <small className="block truncate text-[12px] text-ink-400">{state === 'pinned' ? '📌 ' : `${ago(u.createdAt, now)} · `}{plainText(u.body)}</small>
+          <small className="block truncate text-[12px] text-ink-400">{state === 'pinned' ? '📌 ' : `${agoLabel(u.createdAt, now, t)} · `}{plainText(u.body)}</small>
         </span>
         <ChevronLeft className="h-5 w-5 shrink-0 text-brand-600" />
       </Link>

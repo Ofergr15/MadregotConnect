@@ -32,6 +32,8 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
+    // Somebody looking at the app as another person has not read anything for them.
+    if (caller.viewingAsBy) return NextResponse.json({ error: 'not while viewing as', code: 'view_as_read_only' }, { status: 403, headers: NO_STORE });
     if (!caller.athleteId) {
       return NextResponse.json({ error: 'no athlete identity' }, { status: 403, headers: NO_STORE });
     }
@@ -53,7 +55,7 @@ export async function POST(request: Request) {
     if (!trainee) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
 
     const isSelf = caller.athleteId === trainee.id;
-    const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null);
+    const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null, { orThrow: !isAcademyManager(caller) && !isSelf, unless: caller.athleteId });
     const isMentor = coachIds.includes(caller.athleteId);
     if (!isAcademyManager(caller) && !isSelf && !isMentor) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });

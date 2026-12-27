@@ -5,6 +5,9 @@
 /** A day counts as done at this share of its prescribed minimum. */
 export const DONE_SHARE = 0.85;
 
+/** The same for the installed app, whose week screens say "חלקי" below it (ScoreRingRule.partialBelow). */
+export const APP_DONE_SHARE = 0.8;
+
 export type DayStatus = 'done' | 'partial' | 'missed' | 'today' | 'future' | 'rest';
 
 export function dayStatus({ date, today, requiredMin, km }: {

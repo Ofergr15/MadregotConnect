@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { localizePractice, localizeDuration } from '@/lib/practice/seed-i18n';
 import { Dumbbell, Play, X, Pencil, Loader2, Check, Plus, Trash2 } from 'lucide-react';
-import { Sheet, SegmentedControl, Button } from '@/components/ui';
+import { Sheet, SegmentedControl, Button, LoadError } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 
 interface Video {
@@ -18,7 +18,8 @@ interface Video {
 }
 
 // Seed list — mirrors the API DEFAULT. Shown instantly while the real list
-// loads (and if the fetch fails). Coaches edit the live list, stored server-side.
+// loads (and if the fetch fails). Coaches edit the live list, stored server-side —
+// only once it was read: saving from these would replace it.
 const SEED: Video[] = [
   { id: '1', title: 'Leg Workout', description: 'Leg strengthening exercises for runners.', driveId: '1tIoIaxDizlgRsNL0H5VK5HdJ2Cw4YBlc', duration: '—', category: 'Strength' },
   { id: '2', title: 'Leg Strength - Squats & Lunges', description: 'Build running-specific leg strength with bodyweight squats, lunges, and single-leg exercises.', driveId: 'PLACEHOLDER_DRIVE_ID_2', duration: '12 min', category: 'Strength' },
@@ -42,20 +43,30 @@ export default function PracticePage() {
   const [selectedVideo, setSelectedVideo] = useState<Video | null>(null);
   const [filter, setFilter] = useState('All');
   const [canEdit, setCanEdit] = useState(false);
+  // The club's list: not answered yet, read, or not read. Only a list that was read may be edited.
+  const [list, setList] = useState<'loading' | 'read' | 'failed'>('loading');
   const [editing, setEditing] = useState(false);
+
+  const load = useCallback(() => {
+    // GET is requireMember (03.12): send the bearer.
+    apiHeaders()
+      .then((headers) => fetch('/api/practice-videos', { headers }))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!Array.isArray(d?.videos) || !d.videos.length) { setList('failed'); return; }
+        setVideos(d.videos);
+        setList('read');
+      })
+      .catch(() => setList('failed'));
+  }, []);
 
   useEffect(() => {
     // Coaches/approvers may edit the library. Gate uses the same client-side
     // signal as the Program page (a coach_email in localStorage); the actual
     // write is authorized server-side via canApprove.
     setCanEdit(!!localStorage.getItem('coach_email'));
-    // GET is requireMember (03.12): send the bearer.
-    apiHeaders()
-      .then((headers) => fetch('/api/practice-videos', { headers }))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (Array.isArray(d?.videos) && d.videos.length) setVideos(d.videos); })
-      .catch(() => {});
-  }, []);
+    load();
+  }, [load]);
 
   const filtered = filter === 'All' ? videos : videos.filter(v => v.category === filter);
 
@@ -84,7 +95,7 @@ export default function PracticePage() {
           </h1>
           <p className="text-ink-400 mt-1">{t('subtitle')}</p>
         </div>
-        {canEdit && (
+        {canEdit && list === 'read' && (
           <button
             onClick={() => setEditing(true)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold bg-card text-ink-500 border border-page hover:text-ink-900 transition-colors shrink-0"
@@ -93,6 +104,8 @@ export default function PracticePage() {
           </button>
         )}
       </div>
+
+      {canEdit && list === 'failed' && <LoadError className="py-6" onRetry={() => { setList('loading'); load(); }} />}
 
       {/* Category Filter */}
       <SegmentedControl

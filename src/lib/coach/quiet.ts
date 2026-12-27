@@ -1,7 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { activityLocalDateStr, addDaysToDateStr, israelToday, resolveGroup } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { normalizeAvailability } from '@/lib/coach/attention';
+import { backOn, normalizeAvailability } from '@/lib/coach/attention';
 import { isRosterMember, readAthletes } from '@/lib/coach/roster-server';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 
@@ -15,7 +15,8 @@ type Db = ReturnType<typeof createServerClient>;
  * The rule, unchanged from the device's: an ACTIVE roster member (the roster's own
  * membership — status 'active', not refused) whose last activity is `days` or more days
  * before today in Israel, or who never logged one. Injured / paused runners are out on
- * purpose and are never quiet. "Last activity" is the last RUN (owner, 01.12): a strength
+ * purpose and are never quiet, and whoever came back from it is quiet only `days` days after they came back (`backOn`):
+ * the days they were out are not silence. `lastRun` / `daysSince` stay the last run's own. "Last activity" is the last RUN (owner, 01.12): a strength
  * session — or any other non-run row — does not reset "quiet"; only a run does. The filter is
  * the shared `RUNS_ONLY_OR` (lib/activities/kinds), so legacy NULL-typed rows still count.
  *
@@ -53,12 +54,12 @@ export function daysBetween(from: string, to: string): number {
 
 /** Pure: the ordered quiet list from the members and their last dates. */
 export function quietList(
-  members: Array<{ id: string; name: string; squad: number | null; active: boolean; lastRun: string | null }>,
+  members: Array<{ id: string; name: string; squad: number | null; active: boolean; lastRun: string | null; back?: string | null }>,
   today: string,
   days: number,
 ): QuietRunner[] {
   return members
-    .filter((m) => m.active)
+    .filter((m) => m.active && !(m.back && daysBetween(m.back, today) < days))
     .map((m) => ({ id: m.id, name: m.name, squad: m.squad, lastRun: m.lastRun, daysSince: m.lastRun ? daysBetween(m.lastRun, today) : null }))
     .filter((r) => r.daysSince == null || r.daysSince >= days)
     .sort((a, b) => {
@@ -76,7 +77,7 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } =
   const days = opts.days ?? QUIET_DEFAULT_DAYS;
   const today = israelToday(opts.now);
   const [{ rows, availability: availabilityAvailable }, groupsRes] = await Promise.all([
-    readAthletes(db),
+    readAthletes(db, today),
     db.from('groups').select('id, name'),
   ]);
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
@@ -89,6 +90,7 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } =
       squad: rg && rg.index >= 0 ? rg.index + 1 : null,
       active: (availabilityAvailable ? normalizeAvailability(a.availability) : 'active') === 'active',
       lastRun: null as string | null,
+      back: availabilityAvailable ? backOn(a) : null,
     };
   });
   const active = members.filter((m) => m.active);

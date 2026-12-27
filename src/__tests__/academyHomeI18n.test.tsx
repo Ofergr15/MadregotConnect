@@ -71,6 +71,11 @@ const CASES: Record<string, object> = {
   empty: { data: undefined },
 };
 
+it('the suggestion card says that it was not saved, and only then', () => {
+  expect(html('en', { suggestionFailed: 'Not saved' })).toMatch(/role="alert"[^>]*>Not saved</);
+  expect(html('en')).not.toContain('role="alert"');
+});
+
 describe('AcademyHome copy', () => {
   afterEach(cleanup);
 

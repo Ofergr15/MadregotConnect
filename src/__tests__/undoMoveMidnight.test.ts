@@ -21,8 +21,8 @@ describe('undo move-in: Israel day of the stored timestamp', () => {
   });
   it('manage-server no longer slices UTC prefixes for the undo', () => {
     const s = readFileSync('src/lib/academy/manage-server.ts', 'utf8');
-    expect(s).toContain('israelDayOf(c.created_at) === today');
-    expect(s).toContain('israelDayOf(c.accepted_at) === today');
+    expect(s).toContain('israelDayOf(card?.created_at) === today');
+    expect(s).toContain('israelDayOf(c.accepted_at) !== today) return true');
     expect(s).not.toMatch(/String\(c\.(created_at|accepted_at) \|\| ''\)\.slice\(0, 10\) === today/);
   });
 });

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
+import { SaveFailed } from '@/components/ui';
 
 // A survey on the feed (mockup publish, C4): tap an answer to vote, the results show at once
 // for everyone, a ✓ on mine; closed surveys only show results. The survey and the vote are the
@@ -36,6 +37,7 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
   const me = myAthleteId || (typeof window !== 'undefined' ? localStorage.getItem('athlete_id') : null);
   const { data: live, mutate } = useApi<Answer>(draft || !surveyId ? null : me ? `/api/surveys/${surveyId}?athleteId=${me}` : `/api/surveys/${surveyId}`);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const data: Answer | undefined = draft
     ? { survey: { options_he: draft.options, closes_at: draft.closesAt, multi_answer: draft.multi }, myResponse: null, myResponses: [], results: null }
     : live;
@@ -58,10 +60,12 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
   const vote = async (i: number) => {
     if (draft || !surveyId || !me || busy || closed) return;
     setBusy(true);
+    setFailed(false);
     try {
       const res = await fetch(`/api/surveys/${surveyId}/respond`, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: me, optionIndex: i }) });
       if (res.ok) await mutate();
-    } finally { setBusy(false); }
+      else setFailed(true);
+    } catch { setFailed(true); } finally { setBusy(false); }
   };
 
   return (
@@ -82,6 +86,7 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
           </button>
         );
       })}
+      {failed && <SaveFailed className="px-1" />}
       {alike.length > 0 && (
         <p className="px-1 text-xs font-semibold text-brand-600" dir="rtl">{t('choseLikeYou', { names: alike.slice(0, 3).join(', ') })}{alike.length > 3 ? <> <bdi dir="ltr">+{alike.length - 3}</bdi></> : null}</p>
       )}

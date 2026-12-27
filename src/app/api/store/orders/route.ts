@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { storeOrderCopy } from '@/lib/notifications/copy';
+import { neutralStoreOrderCopy } from '@/lib/notifications/neutral-push';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { readJsonObject } from '@/lib/api/parse-body';
 
@@ -24,14 +25,20 @@ function isCartLine(v: unknown): v is CartLine {
 }
 
 // GET /api/store/orders?athleteId=… — the athlete's own purchase history.
+// ROLE-AUDIT S11: someone else's history (totals, prices, items) is money, so it is the super
+// user's and a primary admin's only — the same gate as admin/finance and admin/store/orders.
+// Coaches and academy staff, who passed `requireCallerForAthlete` as staff, now get 403.
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const athleteId = searchParams.get('athleteId');
     if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
 
-    const { denied } = await requireCallerForAthlete(request, athleteId);
+    const { denied, caller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
+    if (caller.athleteId !== athleteId && !(caller.isSuperUser || caller.role === 'admin')) {
+      return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
+    }
 
     const supabase = createServerClient();
     const { data: orders, error } = await supabase
@@ -193,6 +200,7 @@ export async function POST(request: Request) {
       category: 'management',
       actorAthleteId: athleteId,
       copy: (locale) => storeOrderCopy(locale, { athleteName: athlete?.name, itemCount: lineItems.length, total }),
+      pushCopy: (locale) => neutralStoreOrderCopy(locale, { name: athlete?.name, items: lineItems.length }),
     });
 
     return NextResponse.json({ orderId: order.id, total, createdAt: order.created_at });

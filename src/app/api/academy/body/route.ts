@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { buildBodyPayload } from '@/lib/academy/body';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
@@ -20,9 +22,9 @@ const FEEDBACK_ROWS = 12;
  * 3-morning rule, and how their last 4 runs felt. Built by lib/academy/body.ts.
  *
  * Health data, so the academy's 1:1 line and nobody else: the trainee, their coaches and
- * the manager (`mayCoach`, as /api/academy/workout). Read-only. Before migration 123 (or
- * on any read error) the nights are simply none — the screen then shows its learning
- * state, never an error.
+ * the manager (`mayCoach`, as /api/academy/workout). Read-only. Before migration 123 the
+ * nights are simply none — the screen then shows its learning state. A read that failed is a
+ * 500, not "no nights" and not "no answers".
  */
 export async function GET(request: Request) {
   try {
@@ -37,9 +39,11 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const today = israelToday();
+    // "View as" the trainee: the nights are for nobody but them.
+    const viewed = viewingOwnOf(caller, athleteId);
     const [nights, feedbackRes, feeds] = await Promise.all([
       // The window the ranges stand on (30 before the newest morning) plus that morning.
-      readBodyNights(supabase, athleteId, today),
+      viewed ? [] : readBodyNights(supabase, athleteId, today),
       supabase
         .from('workout_feedback')
         .select('feel, difficulty, created_at, garmin_activity_id')
@@ -50,6 +54,7 @@ export async function GET(request: Request) {
       loadAthleteFeeds(supabase, athleteId),
     ]);
 
+    if (feedbackRes.error && !isSchemaMissing(feedbackRes.error)) throw feedbackRes.error;
     const feedback = ((feedbackRes.error ? [] : feedbackRes.data) || []) as any[];
     // Each answer dated by its run (start_time is the watch's wall clock: its UTC date is
     // the run's local day), not by when it was typed.
@@ -65,7 +70,9 @@ export async function GET(request: Request) {
         for (const f of feedback) f.run_date = dayOf.get(String(f.garmin_activity_id)) ?? null;
       }
     }
-    return NextResponse.json({ today, source: feeds.night.kind === 'none' ? 'none' : 'garmin', ...buildBodyPayload({ nights, today, feedback, feed: feeds.night }) });
+    const body = buildBodyPayload({ nights, today, feedback, feed: feeds.night });
+    if (viewed) { body.rhr.missing = null; body.sleep.missing = null; }
+    return NextResponse.json({ today, source: feeds.night.kind === 'none' ? 'none' : 'garmin', ...body });
   } catch (error: unknown) {
     console.error('Academy body error:', error);
     return NextResponse.json({ error: 'Failed to load the body screen' }, { status: 500 });

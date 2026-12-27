@@ -16,6 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSuperUser, STAFF_ROLES } from '@/lib/constants';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { membershipFor } from '@/lib/auth/membership';
 
 /** Ids of every athlete still waiting for approval. Empty on a read error — never hide the whole feed. */
@@ -59,7 +60,9 @@ export const seesPending = (caller: { isStaff?: boolean; athleteId?: string | nu
  * synced run / race split must not reach another member's phone or inbox.
  *
  * Same reading as requireSession (#482): `membershipFor(row, staffOrSuper)` —
- * `approved = false` is pending, staff and super users never are. Fails OPEN
+ * `approved = false` is pending, staff and super users never are. Somebody staff
+ * removed (lib/auth/closed-row) notifies nobody either, whatever `approved` or their
+ * role still says: a run of theirs can still arrive late. Fails OPEN
  * (false) on a read error or a database without the columns: a broken read must
  * not silence the whole club, and requireSession already keeps a pending caller
  * out of every member route.
@@ -72,6 +75,7 @@ export async function isPendingActor(supabase: SupabaseClient, athleteId: string
     if (res.error) res = await supabase.from('athletes').select('approved, status, role, email').eq('id', athleteId).maybeSingle();
     if (res.error || !res.data) return false;
     const row = res.data as { approved?: boolean | null; status?: string | null; role?: string | null; extra_roles?: unknown; is_super_user?: boolean | null; email?: string | null };
+    if (isClosedRow(row)) return true;
     const roles = heldRoles(row.role, row.extra_roles);
     const staffOrSuper = STAFF_ROLES.includes(row.role || 'runner') || holdsStaffRole(roles)
       || row.is_super_user === true || isSuperUser(row.email);

@@ -78,6 +78,15 @@ describe('push dry run', () => {
     expect(rows.every((x) => x.accepted === true && x.error === DRY_RUN_MARK && x.kind === 'test_kind')).toBe(true);
   });
 
+  it('onStart: once, before the first device, and never when nobody is sent to', async () => {
+    const order: string[] = [];
+    setPushDryRun((d) => { order.push(d.subscriptionId); return { ok: true }; });
+    await sendPushDetailed([web('w1', 'a1'), web('w2', 'a2')], { title: 'Hi', body: 'x', badge: 1 }, () => { order.push('start'); });
+    expect(order).toEqual(['start', 'w1', 'w2']);
+    await sendPushDetailed([], { title: 'Hi', body: 'x', badge: 1 }, () => { order.push('start'); });
+    expect(order).toHaveLength(3);
+  });
+
   it('per-device results: 410 web and 410 APNs are pruned, a 500 is kept and reported', async () => {
     setPushDryRun((d) => (d.subscriptionId === 'dead-web' || d.subscriptionId === 'dead-ios' ? { ok: false, status: 410 } : d.subscriptionId === 'flaky' ? { ok: false, status: 500 } : { ok: true }));
     const r = await sendPushDetailed([web('live', 'a1'), web('dead-web', 'a1'), ios('dead-ios', 'a2'), web('flaky', 'a3')], { title: 'T', body: 'b', badge: 1 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEED_MS, LIVE_MS, MAX_CHARS, accessFor, agoHe, feedState, isReaction, mayEdit, plainText, readConfigValue, visibleLength } from '@/lib/club-updates/model';
+import { FEED_MS, LIVE_MS, MAX_CHARS, accessFor, feedState, isReaction, mayEdit, plainText, readConfigValue, visibleLength } from '@/lib/club-updates/model';
 
 /** "עדכונים מהמועדון": what the feed shows when, who may write and edit, and how long an update is. */
 describe('club updates — the feed card', () => {
@@ -57,11 +57,5 @@ describe('club updates — text', () => {
   it('takes only the six emoji', () => {
     expect(isReaction('🔥')).toBe(true);
     expect(isReaction('💩')).toBe(false);
-  });
-  it('says how long ago in Hebrew', () => {
-    const now = Date.parse('2026-10-18T08:00:00Z');
-    expect(agoHe('2026-10-18T07:59:40Z', now)).toBe('עכשיו');
-    expect(agoHe('2026-10-18T07:55:00Z', now)).toBe('לפני 5 דק׳');
-    expect(agoHe('2026-10-18T06:00:00Z', now)).toBe('לפני שעתיים');
   });
 });

@@ -18,6 +18,8 @@ vi.mock('@/lib/push', () => ({
 }));
 vi.mock('@/lib/athletes/test-accounts', () => ({ isTestAccount: async () => false }));
 vi.mock('@/lib/youth/world', () => ({ sameWorldRecipients: async (_db: unknown, _a: string, ids: string[]) => ids }));
+// Who may see the item is its own rule (feedPushAuthorGate.test.ts); here everyone may.
+vi.mock('@/lib/feed/author-gate', () => ({ recipientsWhoMaySee: async (_db: unknown, _item: string, ids: string[]) => ids }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {

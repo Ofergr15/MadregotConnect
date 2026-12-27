@@ -13,6 +13,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { findCrossSourceDuplicate, twinVerdict, upgradePatch } from '@/lib/activity-dedup';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { isStravaPrivate } from '@/lib/strava/privacy';
 import { STRENGTH_TYPE } from './kinds';
 import {
   STRENGTH_OPTIONAL_COLUMNS, STRENGTH_SETS_PER_SYNC, hrFromDetails, isMissingExerciseSetsColumn, narrowExerciseSets, strengthRow,
@@ -112,6 +113,8 @@ export interface StravaStrengthActivity {
   max_heartrate?: number | null;
   calories?: number | null;
   suffer_score?: number | null;
+  private?: boolean;
+  visibility?: string;
 }
 
 /** Strava: duration + HR only. Skipped when Garmin already has the session (Garmin wins). */
@@ -131,7 +134,8 @@ export async function syncStravaStrength(db: Db, athleteId: string, activities: 
       durationSec: duration, averageHr: a.average_heartrate ?? null, maxHr: a.max_heartrate ?? null, calories: a.calories ?? null,
       sufferScore: typeof a.suffer_score === 'number' ? a.suffer_score : null,
     });
-    if ((await writeRow(db, row, null)) === 'inserted') inserted += 1;
+    // Private from the first moment, or (before migration 463) not stored: the feed trigger reads the mark.
+    if ((await writeRow(db, isStravaPrivate(a) ? { ...row, strava_private: true } : row, null)) === 'inserted') inserted += 1;
   }
   return inserted;
 }

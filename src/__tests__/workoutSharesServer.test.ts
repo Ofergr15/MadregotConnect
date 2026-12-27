@@ -27,8 +27,10 @@ const flags: Record<string, boolean> = { native_workout_share: true, notif_worko
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (key: string) => !!flags[key] }));
 const lane = { current: (_id: string, _date: string) => 2 };
 const laneCalls: string[][] = [];
+const packsDown = { current: false };
 vi.mock('@/lib/groups/pack-history', () => ({
-  loadPackLanes: async (_db: unknown, ids: string[]) => { laneCalls.push(ids); return (id: string, date: string) => lane.current(id, date); },
+  noClubWeek: () => false, readPackHistory: async () => [],
+  loadPackLanes: async (_db: unknown, ids: string[]) => { laneCalls.push(ids); if (packsDown.current) throw new Error('down'); return (id: string, date: string) => lane.current(id, date); },
 }));
 const swallowed: string[] = [];
 vi.mock('@/lib/errors/swallowed', () => ({ noteSwallowed: (where: string) => { swallowed.push(where); } }));
@@ -39,7 +41,8 @@ function freshDb() {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'name', 'group_id', 'status', 'coach_id', 'avatar_url'],
-      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts'],
+      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status'],
+      weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
       athlete_activities: ['id', 'athlete_id', 'name', 'distance'],
       workout_shares: ['id', 'from_athlete', 'to_athlete', 'group_id', 'plan_week_start', 'plan_day', 'activity_id', 'message', 'status', 'created_at', 'updated_at'],
     },
@@ -67,7 +70,21 @@ beforeEach(() => {
   flags.notif_workout_share = false;
   lane.current = () => 2;
   laneCalls.length = 0;
+  packsDown.current = false;
   swallowed.length = 0;
+});
+
+describe('the packs could not be read', () => {
+  it('a plan day has no summary, never another pack\'s; a shared run keeps its own', async () => {
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: '2026-11-29', parsed_workouts: { workouts: [{ dayOfWeek: 1, name: 'Tempo', steps: [step(8000)] }] } });
+    db.tables.athlete_activities.push({ id: ACT, athlete_id: MATE, name: 'Morning run', distance: 10000 });
+    const day = share({ plan_week_start: '2026-11-29', plan_day: 1 }), ran = share({ activity_id: ACT });
+    expect((await loadSummaries(db.client as never, [day, ran])).get(day.id)).not.toBeNull();
+    packsDown.current = true;
+    const out = await loadSummaries(db.client as never, [day, ran]);
+    expect(out.get(day.id)).toBeNull();
+    expect(out.get(ran.id)).not.toBeNull();
+  });
 });
 
 describe('shareError', () => {
@@ -139,7 +156,7 @@ describe('shareGate', () => {
 
 describe('loadSummaries', () => {
   const WEEK = '2026-11-29';
-  const plan = (workouts: unknown[]) => ({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, parsed_workouts: { workouts } });
+  const plan = (workouts: unknown[]) => ({ id: uid(), coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: WEEK, parsed_workouts: { workouts } });
 
   it('no rows: no reads at all', async () => {
     const out = await loadSummaries(db.client, []);
@@ -164,7 +181,7 @@ describe('loadSummaries', () => {
     const seen: string[] = [];
     lane.current = (_id, date) => { seen.push(date); return 3; };
     db.tables.weekly_plans.push({
-      id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK,
+      id: uid(), coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: WEEK,
       parsed_workouts: {
         group1: { workouts: [{ dayOfWeek: 2, name: 'G1 run', steps: [step(10000)] }] },
         group2: { workouts: [{ dayOfWeek: 2, name: 'G2 run', steps: [step(8000)] }] },
@@ -184,6 +201,19 @@ describe('loadSummaries', () => {
     );
     const r = share({ plan_week_start: WEEK, plan_day: 1 });
     expect((await loadSummaries(db.client, [r])).get(r.id)).toBeNull();
+  });
+
+  it('a club week that was taken back, or whose send could not be read, is not named; a shared run keeps its own', async () => {
+    db.tables.weekly_plans.push({ ...plan([{ dayOfWeek: 1, name: 'Tempo', steps: [step(5000)] }]), id: 'back', status: 'draft' });
+    db.tables.weekly_plan_versions.push({ id: 'v', plan_id: 'back', state: 'unpublished', week_start: WEEK, athlete_id: null, published_at: '2026-11-28T00:00:00Z', source: null });
+    db.tables.athlete_activities.push({ id: ACT, athlete_id: MATE, name: 'Morning run', distance: 10000 });
+    const day = share({ plan_week_start: WEEK, plan_day: 1 }), ran = share({ activity_id: ACT });
+    const ask = async (client: unknown) => { const out = await loadSummaries(client as never, [day, ran]); return [out.get(day.id), out.get(ran.id) != null]; };
+    expect(await ask(db.client)).toEqual([null, true]);
+    expect(swallowed).toEqual([]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await ask({ from: (t: string) => { if (t === 'weekly_plan_versions') throw new Error('down'); return db.client.from(t); } })).toEqual([null, true]);
+    expect(swallowed).toEqual(['workout-shares.plans']);
   });
 
   it('a day with no workout, or an unnamed one, is null', async () => {

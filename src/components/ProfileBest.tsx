@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { parseTime, formatTime } from '@/lib/academy/benchmark';
 import { apiHeaders } from '@/lib/api';
-import { Sheet, InsetSection, InsetRow } from '@/components/ui';
+import { PartialNote, Sheet, InsetSection, InsetRow } from '@/components/ui';
 
 interface Result {
   id: string;
@@ -16,6 +16,13 @@ interface Result {
   notes: string | null;
   status?: string;
   rank: number | null;
+}
+
+/** A failed read throws: an error's body has no results in it, and would read as "no results yet". */
+async function readBoard(query: string) {
+  const res = await fetch(`/api/academy/benchmarks${query}`, { headers: await apiHeaders() });
+  if (!res.ok) throw new Error(`benchmarks ${res.status}`);
+  return res.json();
 }
 
 const medalColor = (rank: number) =>
@@ -31,6 +38,7 @@ export function ProfileBest({ athleteId, athleteName }: { athleteId: string; ath
   const [pending, setPending] = useState<Result[]>([]);
   const [tests, setTests] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unread, setUnread] = useState(false);
   const [form, setForm] = useState<{ test: string; time: string } | null>(null);
   const [testPickerOpen, setTestPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -41,9 +49,9 @@ export function ProfileBest({ athleteId, athleteName }: { athleteId: string; ath
     try {
       // Approved results for this athlete (by id, name fallback for imported rows).
       let data: any = null;
-      if (athleteId) data = await (await fetch(`/api/academy/benchmarks?athleteId=${athleteId}`, { headers: await apiHeaders() })).json();
+      if (athleteId) data = await readBoard(`?athleteId=${athleteId}`);
       if ((!data || !data.results?.length) && athleteName)
-        data = await (await fetch(`/api/academy/benchmarks?name=${encodeURIComponent(athleteName)}`, { headers: await apiHeaders() })).json();
+        data = await readBoard(`?name=${encodeURIComponent(athleteName)}`);
       setResults(data?.results || []);
 
       // The athlete's own pending submissions.
@@ -55,14 +63,16 @@ export function ProfileBest({ athleteId, athleteName }: { athleteId: string; ath
           : `/api/academy/benchmarks?status=pending&name=${encodeURIComponent(athleteName)}`,
         { headers: await apiHeaders() },
       );
+      if (pendRes.status >= 500) throw new Error(`benchmarks ${pendRes.status}`);
       const pend = pendRes.ok ? await pendRes.json() : null;
       setPending(pend?.results || []);
 
       // Available tests (from the approved board / settings).
-      const all = await (await fetch('/api/academy/benchmarks', { headers: await apiHeaders() })).json();
+      const all = await readBoard('');
       setTests(all?.tests?.length ? all.tests : ['2000m']);
+      setUnread(false);
     } catch {
-      /* optional section */
+      setUnread(true);
     } finally {
       setLoading(false);
     }
@@ -125,9 +135,10 @@ export function ProfileBest({ athleteId, athleteName }: { athleteId: string; ath
 
       {msg && <p className="text-xs text-accent-900 mb-3">{msg}</p>}
 
-      {results.length === 0 && pending.length === 0 ? (
+      {unread && <PartialNote onRetry={() => { void load(); }} />}
+      {results.length === 0 && pending.length === 0 ? (!unread && (
         <p className="text-sm text-ink-400">{t('noResultsYet')}</p>
-      ) : (
+      )) : (
         <div className="space-y-2">
           {results.map(r => (
             <div key={r.id} className="flex items-center gap-3 bg-page/50 rounded-xl p-3">

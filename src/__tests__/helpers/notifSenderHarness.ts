@@ -21,12 +21,14 @@ export interface HarnessState {
   audience: Record<string, string[]>;
   /** Athletes with no device (subscriptionsForAthletes leaves them out). */
   noDevice: Set<string>;
+  /** Athletes with more than one device (default 1). */
+  deviceCount: Record<string, number>;
   /** Make the next push throw (error-propagation tests). */
   pushThrows: boolean;
 }
 
 export function newHarnessState(): HarnessState {
-  return { flag: false, calls: [], audience: {}, noDevice: new Set(), pushThrows: false };
+  return { flag: false, calls: [], audience: {}, noDevice: new Set(), deviceCount: {}, pushThrows: false };
 }
 
 function result(subs: Dev[]) {
@@ -37,7 +39,7 @@ function result(subs: Dev[]) {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function pushMock(orig: any, h: HarnessState) {
-  const devicesFor = (ids: string[]) => ids.filter((id) => !h.noDevice.has(id)).map((id) => dev(id));
+  const devicesFor = (ids: string[]) => ids.filter((id) => !h.noDevice.has(id)).flatMap((id) => Array.from({ length: h.deviceCount[id] ?? 1 }, (_, i) => dev(id, i + 1)));
   return {
     ...orig,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

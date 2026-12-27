@@ -51,9 +51,9 @@ describe('readRunMatch', () => {
     expect(await readRunMatch(client, 'a1')).toBeNull();
   });
 
-  it('returns null on an unrelated error without retrying', async () => {
+  it('throws on an unrelated error, without retrying', async () => {
     const { client, selects } = fakeClient([{ data: null, error: { code: '500', message: 'boom' } }]);
-    expect(await readRunMatch(client, 'a1')).toBeNull();
+    await expect(readRunMatch(client, 'a1')).rejects.toMatchObject({ message: 'boom' });
     expect(selects).toHaveLength(1);
   });
 });
@@ -76,9 +76,9 @@ describe('readRunMatches', () => {
     expect(m.get('a2')).toMatchObject({ workoutKey: 'w2', ranLane: null });
   });
 
-  it('returns what it has (empty) on a hard error', async () => {
+  it('throws on a hard error: not read is not "no match"', async () => {
     const { client } = fakeClient([{ data: null, error: { code: '500', message: 'boom' } }]);
-    expect((await readRunMatches(client, ['a1'])).size).toBe(0);
+    await expect(readRunMatches(client, ['a1'])).rejects.toMatchObject({ message: 'boom' });
   });
 });
 

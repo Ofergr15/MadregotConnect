@@ -91,7 +91,7 @@ describe('a leader never receives verdict, HR or pain', () => {
     walk(body);
     expect(keys.filter(isLeaderForbiddenKey)).toEqual([]);
     expect(body.memberCount).toBe(1);
-    expect(body.members[0]).toEqual(expect.objectContaining({ athleteId: 'm1', name: 'Dana' }));
+    expect(body.members[0]).toEqual(expect.objectContaining({ athleteId: 'm1', name: 'Dana', daysSinceRun: null, noRunOnRecord: true }));
   });
 });
 
@@ -101,8 +101,9 @@ describe('week summary — pain is staff-only', () => {
     const res = await summary.GET(req('https://x.test/api/packs/pack-1/week-summary?week=2026-11-15'), params);
     expect(res.status).toBe(403);
   });
-  it('gives staff the pain items', async () => {
-    requireSession.mockResolvedValue(session({ athleteId: 'coach-1', role: 'coach', isStaff: true }));
+  it('gives a club coach the pain items', async () => {
+    requireSession.mockResolvedValue(session({ athleteId: 'coach-1', role: 'coach', roles: ['coach'], isStaff: true }));
+    tables.athletes = () => [{ id: 'm1', is_academy: false }];
     tables.pack_week_summaries = () => [{
       week_start: '2026-11-15', msg_by_day: [1, 0, 0, 0, 0, 0, 0], attendance: [],
       items: [{ kind: 'pain', athleteId: 'm1', text: 'כואב לי הברך', messageId: 'x' }],

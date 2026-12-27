@@ -56,6 +56,7 @@ export type ImportStatus = 'new' | 'existing' | 'review';
 
 export type ImportReason =
   | 'no-test'            // an academy plan whose trainee has no threshold to state it against
+  | 'packs-unclear'      // a club session, and the packs' goals don't say what pack 1's paces were written for
   | 'pace-from-note'     // the only pace was in the step's note
   | 'length-from-note'   // an open step's length was read from its note
   | 'open-length'        // a step with no length at all (lap button)
@@ -75,7 +76,7 @@ export interface ImportCandidate {
   key: string;
   name: string;
   kind: LibraryKind;
-  /** Null when it could not be converted (`no-test`) — such a row is never saveable. */
+  /** Null when it could not be converted (`no-test`, `packs-unclear`) — such a row is never saveable. */
   steps: LibraryStep[] | null;
   uses: number;
   lastWeek: string;
@@ -150,8 +151,8 @@ export interface BuildImportInput {
   plans: ImportPlanRow[];
   /** 30-minute-test threshold per academy trainee, sec/km. */
   thresholds: Record<string, number | null>;
-  /** Lane 1's reference threshold, from senior-pick's `laneReferences`. */
-  clubReferenceSec: number;
+  /** Pack 1's reference threshold, by the packs' goals. Null: not clear or not read, and no club session is converted. */
+  clubReferenceSec: number | null;
   existing: Array<Pick<LibraryEntry, 'id' | 'name' | 'steps'> & { importKey?: string | null }>;
 }
 
@@ -253,8 +254,9 @@ export function buildImport({ plans, thresholds, clubReferenceSec, existing }: B
       if (!reference) {
         // Grouped per trainee and session title, so the review list shows one row a trainee
         // needs a test for, not one per week.
-        const key = `no-test:${row.athleteId}:${w.name}`;
-        const g = groups.get(key) ?? { key, steps: [], reasons: new Set<ImportReason>(['no-test']), sources: [], hint, saveable: false };
+        const why: ImportReason = row.athleteId ? 'no-test' : 'packs-unclear';
+        const key = `${why}:${row.athleteId}:${w.name}`;
+        const g = groups.get(key) ?? { key, steps: [], reasons: new Set<ImportReason>([why]), sources: [], hint, saveable: false };
         g.sources.push(source);
         groups.set(key, g);
         continue;

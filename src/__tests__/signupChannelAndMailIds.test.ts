@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const inserts: Array<Record<string, unknown>> = [];
 let missingChannelColumn = false;
 let insertedThisPost = false;
+let noRequestRow = false;
 
 function builder(table: string) {
   let op = 'select';
@@ -21,7 +22,7 @@ function builder(table: string) {
         return res(table === 'signup_requests' ? { data: null, error: null, count: 1 } : { data: [], error: null });
       };
       if (k === 'maybeSingle') return async () => (
-        table === 'signup_requests' && op === 'select' && insertedThisPost ? { data: { id: 'req-1', created_at: 'now' }, error: null } : { data: null, error: null });
+        table === 'signup_requests' && op === 'select' && insertedThisPost && !noRequestRow ? { data: { id: 'req-1', created_at: 'now' }, error: null } : { data: null, error: null });
       return () => b;
     },
   });
@@ -33,7 +34,8 @@ vi.mock('@/lib/email', () => ({
   notifyAdminNewSignupRequest: async (arg: any) => { mails.push({ kind: 'admin', arg }); },
   notifyRegistrationReceived: async (arg: any) => { mails.push({ kind: 'ack', arg }); },
 }));
-vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async () => {} }));
+const pushes: Array<{ kind: string; url: string }> = [];
+vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (arg: any) => { pushes.push(arg); } }));
 const events: any[] = [];
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async (e: any) => { events.push(e); }, deviceFromUa: () => null }));
 
@@ -47,7 +49,7 @@ const post = async (extra: Record<string, unknown> = {}) => {
   return { status: res.status, body: await res.json() };
 };
 
-beforeEach(() => { inserts.length = 0; mails.length = 0; events.length = 0; missingChannelColumn = false; });
+beforeEach(() => { inserts.length = 0; mails.length = 0; events.length = 0; pushes.length = 0; missingChannelColumn = false; noRequestRow = false; });
 
 describe('public signup → leads', () => {
   it('both sign-up mails carry the new request id', async () => {
@@ -55,6 +57,20 @@ describe('public signup → leads', () => {
     expect(r.status).toBe(200);
     expect(mails.map((m) => m.kind).sort()).toEqual(['ack', 'admin']);
     for (const m of mails) expect(m.arg.signupRequestId).toBe('req-1');
+  });
+
+  it('the staff signup_request push carries the request id, so the iOS app can focus the row', async () => {
+    await post();
+    const push = pushes.find((p) => p.kind === 'signup_request');
+    expect(push?.url).toBe('/dashboard/entry-queue?at=mine&request=req-1');
+  });
+
+  it('the staff push url is unchanged when the request id is not known', async () => {
+    noRequestRow = true;
+    const r = await post();
+    expect(r.status).toBe(200);
+    const push = pushes.find((p) => p.kind === 'signup_request');
+    expect(push?.url).toBe('/dashboard/entry-queue?at=mine');
   });
 
   it('channel defaults to web and accepts app_ios / invite only', async () => {

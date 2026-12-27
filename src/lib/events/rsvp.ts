@@ -44,3 +44,20 @@ export function promotionsFor(capacity: number | null, registeredCount: number, 
   const free = capacity == null ? waitlist.length : Math.max(0, capacity - registeredCount);
   return waitlist.slice(0, free).map((w) => w.id);
 }
+
+export type RsvpClosed = 'event_over' | 'registration_closed';
+
+/**
+ * Why nobody new can register, or null. Days are Israel days (`today` = israelToday()), both
+ * inclusive: an event is over after its last day, registration closes after its deadline.
+ */
+export function rsvpClosed(
+  event: { date?: string | null; end_date?: string | null; registration_deadline?: string | null },
+  today: string,
+): RsvpClosed | null {
+  const day = (v: string | null | undefined) => (typeof v === 'string' ? v.slice(0, 10) : '');
+  const last = day(event.end_date) > day(event.date) ? day(event.end_date) : day(event.date);
+  if (last && last < today) return 'event_over';
+  const deadline = day(event.registration_deadline);
+  return deadline && deadline < today ? 'registration_closed' : null;
+}

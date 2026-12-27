@@ -61,7 +61,7 @@ describe('feedInteractionCopy', () => {
   it('gives a like a generic body — there is no content to preview', () => {
     const he = feedInteractionCopy('he', { name: 'Alice', kind: 'like' });
     expect(he.title).toContain('Alice');
-    expect(he.title).toContain('אהב');
+    expect(he.title).toContain('לייק על הפוסט שלך');
     expect(he.body).toBe('היכנסו לפיד כדי לראות');
 
     const en = feedInteractionCopy('en', { name: 'Alice', kind: 'like' });

@@ -45,7 +45,7 @@ describe('resolveRaceSeat', () => {
     const { db, eq } = dbWith({ academy_coach_id: 'me' });
     expect(await resolveRaceSeat(db, caller({ isStaff: true, role: 'coach' }), 'trainee')).toBe('coach');
     expect(eq).toHaveBeenCalledWith('id', 'trainee');
-    expect(coachIdsOf).toHaveBeenCalledWith(expect.anything(), 'trainee', 'me');
+    expect(coachIdsOf).toHaveBeenCalledWith(expect.anything(), 'trainee', 'me', { orThrow: true, unless: 'me' });
   });
 
   it('refuses a coach who is not one of the athlete\'s coaches', async () => {
@@ -64,6 +64,6 @@ describe('resolveRaceSeat', () => {
     coachIdsOf.mockResolvedValue([]);
     const { db } = dbWith({ academy_coach_id: null });
     await resolveRaceSeat(db, caller({ isStaff: true, role: 'coach' }), 't');
-    expect(coachIdsOf).toHaveBeenCalledWith(expect.anything(), 't', null);
+    expect(coachIdsOf).toHaveBeenCalledWith(expect.anything(), 't', null, { orThrow: true, unless: 'me' });
   });
 });

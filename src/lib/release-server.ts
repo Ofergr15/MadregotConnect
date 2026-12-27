@@ -9,12 +9,21 @@ import {
 
 type Db = ReturnType<typeof createServerClient>;
 
-/** main's head commit, or null when GitHub can't be reached. */
-export async function mainHead(): Promise<string | null> {
+/**
+ * How long the "what's new" page waits for GitHub, both calls together (tickets 189/188:
+ * the page took over 5 s when GitHub was slow, and with no timeout it could hang). Past it
+ * the page answers without main: bundled notes, no `mainSha`, so nothing can be approved
+ * from a list that was not read.
+ */
+export const GITHUB_PAGE_BUDGET_MS = 2500;
+
+/** main's head commit, or null when GitHub can't be reached (or `signal` fires first). */
+export async function mainHead(signal?: AbortSignal): Promise<string | null> {
   try {
     const res = await fetch(MAIN_SHA_URL, {
       headers: { Accept: 'application/vnd.github.sha' },
       next: { revalidate: 60 },
+      signal,
     });
     const sha = res.ok ? (await res.text()).trim() : '';
     return isSha(sha) ? sha : null;
@@ -23,16 +32,30 @@ export async function mainHead(): Promise<string | null> {
   }
 }
 
-/** The notes file as it is at `ref`; null when that commit can't be read. */
-export async function notesAt(ref: string): Promise<ReleaseNote[] | null> {
+/** The notes file as it is at `ref`; null when that commit can't be read (or `signal` fires first). */
+export async function notesAt(ref: string, signal?: AbortSignal): Promise<ReleaseNote[] | null> {
   try {
-    const res = await fetch(notesUrlAt(ref), { next: { revalidate: 3600 } });
+    const res = await fetch(notesUrlAt(ref), { next: { revalidate: 3600 }, signal });
     if (!res.ok) return null;
     const json = await res.json();
     return Array.isArray(json) ? (json as ReleaseNote[]) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * main's head and the notes pinned to it, under one deadline. The notes are read AT that
+ * commit (what the owner approves is exactly what he was shown), so the second call needs
+ * the first's answer; what runs in parallel is this chain against the route's database
+ * reads. Null when either call fails or the deadline passes: a sha without its notes is
+ * dropped too, never paired with the bundled list.
+ */
+export async function mainNotes(signal: AbortSignal = AbortSignal.timeout(GITHUB_PAGE_BUDGET_MS)): Promise<{ sha: string; notes: ReleaseNote[] } | null> {
+  const sha = await mainHead(signal);
+  if (!sha) return null;
+  const notes = await notesAt(sha, signal);
+  return notes ? { sha, notes } : null;
 }
 
 export const onProduction = () => process.env.VERCEL_GIT_COMMIT_REF === RELEASE_BRANCH;

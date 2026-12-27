@@ -1,10 +1,12 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { UNDEFINED_TABLE } from './overrides-store';
 
 /**
  * Runs an athlete took out of their records (migration 146), read tolerantly like
  * the overrides: until 146 is pasted in, an absent table reads as "nothing excluded"
- * and every record shows exactly as it did before.
+ * and every record shows exactly as it did before. A read that failed throws: as "nothing excluded", a run they took
+ * out was their record again, on the club board too, for as long as that board is kept.
  *
  * activity id → the buckets it is excluded from; '*' means every bucket.
  */
@@ -37,16 +39,42 @@ export async function readPrExclusions(supabase: Supabase, athleteId: string): P
     .from('athlete_pr_exclusions')
     .select('activity_id, bucket_key')
     .eq('athlete_id', athleteId);
+  if (error && !isMissingTable(error)) throw new Error(`excluded runs read failed: ${error.message}`);
   if (error || !data) return new Map();
   return fold(data as Array<{ activity_id: string; bucket_key: string }>);
 }
 
-/** Every athlete's at once, for the club board: athlete id → their exclusions. */
+/**
+ * Several athletes' at once (the cron's story runners, Sentry WEB-6): athlete id → exactly
+ * what readPrExclusions returns for that athlete (an empty map for none). Null when the read
+ * failed, so the caller reads each athlete alone and gets readPrExclusions' own outcome.
+ */
+export async function readPrExclusionsFor(supabase: Supabase, athleteIds: string[]): Promise<Map<string, PrExclusions> | null> {
+  const ids = Array.from(new Set(athleteIds));
+  const rows: Array<{ athlete_id: string; activity_id: string; bucket_key: string }> = [];
+  for (let from = 0; ids.length; from += 1000) {
+    const { data, error } = await supabase
+      .from('athlete_pr_exclusions')
+      .select('athlete_id, activity_id, bucket_key')
+      .in('athlete_id', ids)
+      .order('athlete_id').order('activity_id').order('bucket_key')
+      .range(from, from + 999);
+    if (error || !data) return null;
+    rows.push(...(data as typeof rows));
+    if (data.length < 1000) break;
+  }
+  const byAthlete = new Map<string, Array<{ activity_id: string; bucket_key: string }>>(ids.map((id) => [id, []]));
+  for (const r of rows) byAthlete.get(r.athlete_id)?.push(r);
+  return new Map([...byAthlete].map(([id, list]) => [id, fold(list)]));
+}
+
+/** Every athlete's at once, for the club board: athlete id → their exclusions. Throws like readPrExclusions; the board then keeps its last table. */
 export async function readAllPrExclusions(supabase: Supabase): Promise<Map<string, PrExclusions>> {
   const { data, error } = await supabase
     .from('athlete_pr_exclusions')
     .select('athlete_id, activity_id, bucket_key');
   const out = new Map<string, PrExclusions>();
+  if (error && !isMissingTable(error)) throw new Error(`excluded runs read failed: ${error.message}`);
   if (error || !data) return out;
   const byAthlete = new Map<string, Array<{ activity_id: string; bucket_key: string }>>();
   for (const r of data as Array<{ athlete_id: string; activity_id: string; bucket_key: string }>) {

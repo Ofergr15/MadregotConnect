@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,12 +72,13 @@ export async function POST(request: Request) {
     // approver from the queue, or by the member's own next Strava login.
     const { data: rows } = await admin
       .from('athletes')
-      .select('id, name, email')
+      .select('id, name, email, status')
       .in('id', [claim.shell_athlete_id, claim.target_athlete_id]);
     const shell = (rows || []).find(r => r.id === claim.shell_athlete_id);
     const target = (rows || []).find(r => r.id === claim.target_athlete_id);
 
-    if (!target) return NextResponse.json({ error: 'gone' }, { status: 410 });
+    // Removed by staff since the mail went out: only staff bring them back.
+    if (!target || target.status === 'removed') return NextResponse.json({ error: 'gone' }, { status: 410 });
     if (!shell) {
       // Somebody already tidied this up. Nothing to do, and it is not a failure —
       // the member's account is intact, which is what they came here for.
@@ -90,6 +92,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'refused' }, { status: 409 });
     }
 
+    // Staff rights given since the mail went out: this Strava would sign in with them. Throws when unreadable.
+    if (await rowGivesMore(admin, target.id, null)) return NextResponse.json({ error: 'gone', code: 'gone' }, { status: 410 });
+
     const merged = await mergeAthleteRows(admin, {
       duplicateId: shell.id,
       realId: target.id,
@@ -98,6 +103,9 @@ export async function POST(request: Request) {
     if (!merged.merged) {
       return NextResponse.json({ error: merged.error || 'merge-failed' }, { status: 500 });
     }
+
+    // The merge carries the Strava credential over. A removal that landed during it keeps none.
+    await admin.from('athletes').update({ strava_auth: null }).eq('id', target.id).eq('status', 'removed');
 
     return NextResponse.json({ ok: true, athleteName: target.name });
   } catch (err) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_OWNERS, canEdit, israelHourToIso, normalizeOwners, overrideFor, readiness, slotKey, weekTimeline, withOverride, withOverrideCopy,
+  DEFAULT_OWNERS, canEdit, israelHourToIso, normalizeOwners, missLabel, overrideFor, readiness, slotKey, watchesLabel, weekTimeline, withOverride, withOverrideCopy,
   type TimelineInput,
 } from '@/lib/week-setup/model';
 
@@ -82,14 +82,25 @@ describe('israelHourToIso', () => {
 
 describe("readiness — the Saturday's seven steps, the watches last (10-24)", () => {
   it('counts all seven, in order, and names the next one', () => {
-    expect(readiness({ planStatus: 'draft', nutrition: true, qualityPicked: false, toApprove: 2, polls: false, message: false }))
+    expect(readiness({ planStatus: 'draft', delivered: false, nutrition: true, qualityPicked: false, toApprove: 2, polls: false, message: false }))
       .toEqual({ done: 2, total: 7, missing: ['quality', 'notifications', 'polls', 'message', 'watches'], next: 'quality' });
   });
   it('the watches are done only once the whole week reached them', () => {
-    const all = { nutrition: true, qualityPicked: true, toApprove: 0, polls: true, message: true };
+    const all = { delivered: true, nutrition: true, qualityPicked: true, toApprove: 0, polls: true, message: true };
     expect(readiness({ planStatus: 'partial', ...all })).toMatchObject({ done: 6, next: 'watches' });
     expect(readiness({ planStatus: 'pushed', ...all })).toMatchObject({ done: 7, missing: [], next: null });
     expect(readiness({ planStatus: 'none', ...all })).toMatchObject({ next: 'workouts' });
+    // Published to the app alone, or not known whether it was sent.
+    for (const delivered of [false, null]) expect(readiness({ planStatus: 'pushed', ...all, delivered })).toMatchObject({ done: 6, next: 'watches' });
+  });
+  it('what the step says: on the watches only with a delivery, and "not known" is never "send it"', () => {
+    const said = (status: 'draft' | 'partial' | 'pushed', delivered: boolean | null) => [watchesLabel({ status, delivered }), missLabel('watches', { status, delivered })];
+    expect(said('pushed', true)).toEqual(['plan_pushed', 'miss_watches']);
+    expect(said('pushed', false)).toEqual(['plan_published', 'miss_watches']);
+    expect(said('pushed', null)).toEqual(['plan_unknown', 'miss_watches_unknown']);
+    expect(said('partial', true)[0]).toBe('plan_partial');
+    expect(said('draft', false)).toEqual(['plan_draft', 'miss_watches']);
+    expect(missLabel('polls', { status: 'pushed', delivered: null })).toBe('miss_polls');
   });
 });
 
@@ -110,5 +121,21 @@ describe('the week\'s log — who did what', () => {
     expect(weekOfAction('2026-10-24')).toBe('2026-10-25'); // Saturday
     expect(weekOfAction('2026-10-25')).toBe('2026-10-25'); // Sunday
     expect(weekOfAction('2026-10-30')).toBe('2026-10-25'); // Friday
+  });
+});
+
+describe('saving a scheduled one from the week screen', () => {
+  it('does not name a type, so a repeating one goes on repeating', async () => {
+    const { customEdit } = await import('@/lib/week-setup/model');
+    expect(customEdit('n1', ' t ', ' b ', '2026-11-25T07:00:00Z')).toEqual({ id: 'n1', title_he: 't', body_he: 'b', scheduled_at: '2026-11-25T07:00:00Z' });
+    const { readFileSync } = await import('node:fs');
+    const screen = readFileSync('src/components/week-setup/WeekSetup.tsx', 'utf8');
+    const puts = screen.split("send('/api/notifications', 'PUT', ").slice(1).map((x) => x.slice(0, 200));
+    // The edit and the cancel: no body names a type. "Not this week" goes out in lib/week-setup/skip-notification.ts.
+    expect(puts).toHaveLength(2);
+    for (const put of puts) expect(put.split('))')[0]).not.toContain('schedule_type');
+    // "Not this week" on a repeating one skips the week; what cancels it says it is the whole series.
+    expect(screen).toContain("act(() => skipNotificationWeek(r.id, week))");
+    expect(screen).toMatch(/status: 'cancelled' \}\)\)\}>\{t\(r\.schedule_type === 'recurring' \? 'stopSeries' : 'offThisWeek'\)\}/);
   });
 });

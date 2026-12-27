@@ -8,12 +8,13 @@ import { formatPace } from '@/lib/garmin/pace';
 import { cn, getGroupPanel, memberPackName } from '@/lib/utils';
 import {
   SegmentedControl, Sheet, Button, Card, EmptyState,
-  Skeleton, SkeletonCard, SkeletonList, InsetSection, InsetRow,
+  Skeleton, SkeletonCard, SkeletonList, InsetSection, InsetRow, SaveFailed, LoadError, PartialNote,
 } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { AthleteLink } from '@/components/AthleteLink';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { typeClock } from '@/lib/time-entry';
+import { packChanges } from '@/lib/groups/pack-changes';
 
 interface Athlete {
   id: string;
@@ -67,8 +68,8 @@ export default function GroupsPage() {
   // `fetch('/api/groups')` sent NO Authorization header at all, and neither call
   // had the one-shot 401 recovery that apiFetcher does, so a token that expired
   // while the tab sat open left this screen permanently empty until a reload.
-  const { data: groupsData, isLoading, mutate: refreshGroups } = useApi<{ groups: Group[] }>('/api/groups');
-  const { data: lb } = useApi<{
+  const { data: groupsData, error: groupsError, isLoading, mutate: refreshGroups } = useApi<{ groups: Group[]; garminUnread?: boolean }>('/api/groups');
+  const { data: lb, error: lbError, mutate: refreshBoard } = useApi<{
     leaderboard: LeaderboardEntry[];
     leaderboardByStreak: LeaderboardEntry[];
     leaderboardByRuns: LeaderboardEntry[];
@@ -90,7 +91,9 @@ export default function GroupsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groups.length]);
 
+  const [saveFailed, setSaveFailed] = useState(false);
   const updateGroup = async (updates: Partial<Group> & { id: string }) => {
+    setSaveFailed(false);
     try {
       const response = await fetch('/api/groups', {
         method: 'PUT',
@@ -100,13 +103,23 @@ export default function GroupsPage() {
       if (response.ok) {
         setEditingGroup(null);
         refreshGroups();
-      }
+      } else setSaveFailed(true);
     } catch (error) {
+      setSaveFailed(true);
       console.error('Failed to update group:', error);
     }
   };
 
   const totalAthletes = groups.reduce((sum, g) => sum + g.athleteCount, 0);
+
+  if (groupsError && !groupsData) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-3xl font-extrabold tracking-tight">{t('title')}</h1>
+        <LoadError onRetry={() => { void refreshGroups(); }} />
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -135,6 +148,8 @@ export default function GroupsPage() {
           {t('athletesAcrossGroups', { athletes: totalAthletes, groups: groups.length })}
         </p>
       </div>
+
+      {groupsData?.garminUnread && <PartialNote onRetry={() => { void refreshGroups(); }} />}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -263,7 +278,8 @@ export default function GroupsPage() {
                           href={teammateHref(athlete.id) ?? undefined}
                           trailing={
                             <div className="flex items-center gap-2">
-                              <span className={cn(
+                              {/* Who has a watch was not read: no badge, rather than "not connected" for everyone. */}
+                              {!groupsData?.garminUnread && <span className={cn(
                                 "flex items-center gap-1 text-2xs px-2 py-0.5 rounded-full font-medium",
                                 athlete.hasGarmin
                                   ? 'bg-accent-600/20 text-accent-900'
@@ -271,7 +287,7 @@ export default function GroupsPage() {
                               )}>
                                 <Watch className="h-3 w-3" />
                                 {athlete.hasGarmin ? t('garminConnected') : t('notConnected')}
-                              </span>
+                              </span>}
                               <span className={cn(
                                 "text-xs px-2 py-0.5 rounded-full",
                                 athlete.status === 'active'
@@ -327,7 +343,10 @@ export default function GroupsPage() {
           />
         </div>
 
-        {activeTab === 'leaderboard' ? (
+        {!lb ? (
+          // Not read is not "0 km" and "no activity this week".
+          lbError ? <LoadError onRetry={() => { void refreshBoard(); }} /> : <SkeletonList count={3} />
+        ) : activeTab === 'leaderboard' ? (
           <div className="space-y-3">
             {/* Metric switcher — Overall ranking by distance / streak / run count,
                 all three pre-computed by the API in a single request so switching
@@ -462,16 +481,18 @@ export default function GroupsPage() {
         <EditGroupModal
           group={editingGroup}
           onSave={updateGroup}
-          onClose={() => setEditingGroup(null)}
+          failed={saveFailed}
+          onClose={() => { setEditingGroup(null); setSaveFailed(false); }}
         />
       )}
     </div>
   );
 }
 
-function EditGroupModal({ group, onSave, onClose }: {
+function EditGroupModal({ group, onSave, failed, onClose }: {
   group: Group;
   onSave: (group: Partial<Group> & { id: string }) => void;
+  failed: boolean;
   onClose: () => void;
 }) {
   const t = useTranslations('groups');
@@ -481,7 +502,9 @@ function EditGroupModal({ group, onSave, onClose }: {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave({ id: group.id, name, paceOffsetSeconds, marathonGoal });
+    // Only what was changed here: the rest may be from before another coach's save.
+    const changed = packChanges(group, { name, paceOffsetSeconds, marathonGoal });
+    if (Object.keys(changed).length) onSave({ id: group.id, ...changed }); else onClose();
   };
 
   return (
@@ -524,6 +547,7 @@ function EditGroupModal({ group, onSave, onClose }: {
           </div>
         </div>
 
+        {failed && <SaveFailed />}
         <div className="flex gap-3 pt-2">
           <Button type="button" variant="secondary" onClick={onClose} className="flex-1">
             {t('cancel')}

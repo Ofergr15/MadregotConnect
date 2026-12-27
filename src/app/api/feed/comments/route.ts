@@ -11,6 +11,7 @@ import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from
 import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { internalErrorBody } from '@/lib/api-error';
 import { itemHiddenByAudience, visibleToViewer } from '@/lib/feed/audience';
+import { itemAuthorHiddenFrom } from '@/lib/feed/author-gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,14 +34,19 @@ export async function GET(request: Request) {
     const blockedRead = blockedAuthorIds(supabase, auth.user.athleteId);
     // T121: another pack's post has no comments for this viewer (lib/feed/audience.ts). Asked alongside.
     const packHiddenRead = itemHiddenByAudience(supabase, itemId, auth.user);
-    const { data, error } = await supabase
-      .from('feed_comments')
-      .select(COMMENT_SELECT)
-      .eq('feed_item_id', itemId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: true })
-      .limit(200);
+    const [{ data, error }, authorHidden] = await Promise.all([
+      supabase
+        .from('feed_comments')
+        .select(COMMENT_SELECT)
+        .eq('feed_item_id', itemId)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+        .limit(200),
+      itemAuthorHiddenFrom(supabase, auth.user, itemId),
+    ]);
     if (error) throw error;
+    // As an item that does not exist answers here: a different answer would say that it does.
+    if (authorHidden) return NextResponse.json({ comments: [] });
     if (await packHiddenRead) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
 
     // hiddenPlus, not a spread: a test-account caller's hidden set is an allow list (App Review).
@@ -75,12 +81,17 @@ export async function POST(request: Request) {
 
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    const supabase = createServerClient();
+    // Before the audience rule, whose 404 is worded differently: this one has to read as "no such item".
+    if (await itemAuthorHiddenFrom(supabase, auth.user, itemId)) {
+      return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    }
     // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
-    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+    // ROLE-AUDIT S2: the same for someone else's run marked "רק אני".
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)) {
       return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
-    const supabase = createServerClient();
     const { data, error } = await supabase
       .from('feed_comments')
       .insert({ feed_item_id: itemId, athlete_id: auth.user.athleteId, body })

@@ -30,10 +30,12 @@ export interface QueueWorkout {
   date: string;
   name: string;
   completed: boolean;
+  /** An optional session: graded when run, never missed (adherence.ts). */
+  optional?: true;
   activityId: string | null;
   /**
    * Signed seconds per kilometre outside the pace band — negative ran faster,
-   * positive ran slower, 0 inside the band, null not gradeable. Measured off
+   * positive ran slower, 0 on target (the band and its tolerance), null not gradeable. Measured off
    * `comparedMin`/`comparedMax` (the band the status was judged against) rather
    * than the work band, for the same reason the adherence engine grades on it: a
    * session with a warmup is not slow because of the warmup.
@@ -42,6 +44,12 @@ export interface QueueWorkout {
   /** The accuracy percentage the trainee sees on the run itself, or null. */
   score: number | null;
   reviewed: boolean;
+  /** A missed session, and somebody on the staff wrote to them after its day (`QueueOptions.staffWroteOn`): no longer asked for. */
+  messaged?: true;
+  /** On a day's other workout: which one it is. Absent on the day's own row. */
+  workoutKey?: string;
+  /** The day's other workouts (report.ts `sameDay`), each with its own run. One review covers the day. */
+  sameDay?: Array<QueueWorkout & { notJudged?: true }>;
 }
 
 export interface QueueRow {
@@ -59,6 +67,10 @@ export interface QueueRow {
   /** The sort key, exposed so a reader (and a test) can see why one row beat another. */
   urgency: number;
   workouts: QueueWorkout[];
+  /** The counts over every workout, when a day has two; the ones above keep one a date. */
+  all?: { plannedCount: number; completedCount: number; missedCount: number; notJudgedCount: number };
+  /** No week written for them, and the club's is not theirs (report.ts `noPlan`): nothing was answered here. */
+  noPlan?: true;
 }
 
 export interface QueueWeek {
@@ -76,8 +88,10 @@ export interface QueueWeek {
  * level up: there it is a step against a step's band, here a run against the run's.
  */
 export function paceDeviationSec(w: WorkoutAdherenceRow): number | null {
-  const { actual, comparedMin, comparedMax } = w.pace;
+  const { actual, comparedMin, comparedMax, status } = w.pace;
   if (actual == null || comparedMin == null || comparedMax == null) return null;
+  // Inside the coach's tolerance the score calls it on target, and so does this.
+  if (status === 'on_target') return 0;
   if (actual < comparedMin) return Math.round(actual - comparedMin);
   if (actual > comparedMax) return Math.round(actual - comparedMax);
   return 0;
@@ -100,7 +114,7 @@ function isOffTarget(w: QueueWorkout): boolean {
 function rank(row: Omit<QueueRow, 'urgency' | 'reason'>): { urgency: number; reason: QueueReason } {
   // Nothing left to do: everything planned was reviewed, or nothing was planned.
   if (row.pendingCount === 0 && row.missedCount === 0) {
-    return { urgency: row.reviewedCount > 0 ? -1 : -2, reason: 'reviewed' };
+    return { urgency: row.reviewedCount > 0 || row.workouts.some(w => w.messaged) ? -1 : -2, reason: 'reviewed' };
   }
   const worst = row.workouts
     .filter(w => !w.reviewed)
@@ -118,11 +132,11 @@ function rank(row: Omit<QueueRow, 'urgency' | 'reason'>): { urgency: number; rea
 
 /** The session the row's position is about, so the card can show its reason. */
 function pickHeadline(workouts: QueueWorkout[], reason: QueueReason): QueueWorkout | null {
-  const pending = workouts.filter(w => !w.reviewed);
+  const pending = workouts.filter(w => !w.reviewed && !w.messaged);
   if (reason === 'missed') {
     // The FIRST missed session, not the worst: consecutive misses are one story and
     // the mentor wants to know when it started.
-    return pending.filter(w => !w.completed).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+    return pending.filter(w => !w.completed && !w.optional).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
   }
   if (reason === 'off_target') {
     return [...pending].sort((a, b) =>
@@ -135,10 +149,29 @@ function pickHeadline(workouts: QueueWorkout[], reason: QueueReason): QueueWorko
 /**
  * Build the queue from a week's adherence report and the feedback already written.
  *
- * `reviewedKeys` is a set of `athleteId|date` — the caller reads the feedback table
+ * `reviewedKeys` is a set of `reviewKey`s — the caller reads the feedback table
  * once for the whole week rather than once per trainee, which is the difference
  * between one query and twenty.
  */
+
+/** One review: of a run, or of the day when it names none (its run was deleted or synced again). */
+export function reviewKey(athleteId: string, date: string, activityId: string | null): string {
+  return activityId ? `${athleteId}|${date}|${activityId}` : `${athleteId}|${date}`;
+}
+
+/**
+ * Was this session reviewed. A run needs its own review or the day's: on a day with two, the
+ * review of one says nothing about the other. A session with no run is answered by any review
+ * of that day except one of another session's run.
+ */
+function isReviewed(athleteId: string, w: WorkoutAdherenceRow, all: WorkoutAdherenceRow[], keys: Set<string>): boolean {
+  if (keys.has(reviewKey(athleteId, w.date, null))) return true;
+  if (w.actual?.id) return keys.has(reviewKey(athleteId, w.date, w.actual.id));
+  const others = new Set(all.flatMap(o => (o.date === w.date && o.actual?.id ? [reviewKey(athleteId, w.date, o.actual.id)] : [])));
+  const day = `${athleteId}|${w.date}|`;
+  return [...keys].some(k => k.startsWith(day) && !others.has(k));
+}
+
 export interface QueueOptions {
   /**
    * Israel's today (launch N11). A session dated today or later is not missed yet — the
@@ -147,48 +180,87 @@ export interface QueueOptions {
    */
   today?: string;
   /**
-   * `athleteId|date` of run sessions that carry pain or a note asking for feedback: they
-   * go first — a trainee reporting pain is more urgent than one who skipped a run.
+   * The runs that carry pain or a note asking for feedback: they go first — a trainee
+   * reporting pain is more urgent than one who skipped a run.
    */
-  flagged?: Set<string>;
+  flagged?: FlaggedRun[];
+  /**
+   * The Israel day somebody on the staff last typed in each trainee's thread (R9-06). A session missed before that day is
+   * answered: a run that never happened has no review to write. Without it, only a review takes it off, as before.
+   */
+  staffWroteOn?: Map<string, string>;
 }
+
+/** A run with a report: which one, and the day it was run (not the day it was planned for). */
+export interface FlaggedRun { athleteId: string; activityId: string; date: string }
 
 export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>, opts: QueueOptions = {}): QueueWeek {
   const isPast = (date: string) => !opts.today || date < opts.today;
   const rows: QueueRow[] = report.athletes.map((a: AthleteAdherence) => {
-    const workouts: QueueWorkout[] = a.week.workouts.map(w => ({
+    const unmatched = a.week.unmatched ?? [];
+    const runs = [...a.week.workouts.flatMap(w => (w.actual ? [w.actual] : [])), ...unmatched];
+    // By the run, so one moved to another day keeps its report. A run the week does not hold
+    // (the Garmin or Strava copy it left out) stands for the runs of its day.
+    const flaggedIds = new Set((opts.flagged ?? []).filter(f => f.athleteId === a.athleteId).flatMap(f =>
+      (runs.some(r => r.id === f.activityId) ? [f.activityId] : runs.filter(r => r.date === f.date).map(r => r.id))));
+    const extra = a.week.sameDay ?? [];
+    const everyRow = [...a.week.workouts, ...extra];
+    const wroteOn = opts.staffWroteOn?.get(a.athleteId);
+    const toQueue = (w: WorkoutAdherenceRow): QueueWorkout => ({
       date: w.date,
       name: w.name,
       completed: w.completed,
+      ...(w.planned?.optional ? { optional: true as const } : {}),
       activityId: w.actual?.id ?? null,
       // A missed session has no pace to be outside a band, and calling that `0`
       // would file it as "ran it perfectly".
       deviationSec: w.completed ? paceDeviationSec(w) : null,
       score: w.execution?.score ?? null,
-      reviewed: reviewedKeys.has(`${a.athleteId}|${w.date}`),
-    }));
+      reviewed: isReviewed(a.athleteId, w, everyRow, reviewedKeys),
+      ...(wroteOn && !w.completed && isPast(w.date) && wroteOn > w.date ? { messaged: true as const } : {}),
+    });
+    const workouts: QueueWorkout[] = a.week.workouts.map(w => {
+      const sameDay = extra.filter(x => x.date === w.date).map(x => ({ ...toQueue(x), workoutKey: x.planned.workoutKey, ...(x.notJudged ? { notJudged: true as const } : {}) }));
+      return { ...toQueue(w), ...(sameDay.length ? { sameDay } : {}) };
+    });
+    // A run no session claimed is not the coach's to answer, unless it reports pain or asks for a word (with no plan, every run is one).
+    for (const r of unmatched) {
+      if (!flaggedIds.has(r.id)) continue;
+      workouts.push({
+        date: r.date, name: 'ריצה לא מתוכננת', completed: true, activityId: r.id, deviationSec: null, score: null,
+        reviewed: reviewedKeys.has(reviewKey(a.athleteId, r.date, null)) || reviewedKeys.has(reviewKey(a.athleteId, r.date, r.id)),
+      });
+    }
 
     const base = {
       athleteId: a.athleteId,
       name: a.name,
       plannedCount: a.week.plannedCount,
       completedCount: a.week.completedCount,
-      missedCount: workouts.filter(w => !w.completed && !w.reviewed && isPast(w.date)).length,
+      missedCount: workouts.filter(w => !w.completed && !w.optional && !w.reviewed && !w.messaged && isPast(w.date)).length,
       reviewedCount: workouts.filter(w => w.reviewed).length,
       pendingCount: workouts.filter(w => w.completed && !w.reviewed).length,
       workouts,
       headline: null as QueueWorkout | null,
     };
-    const ranked = rank(base);
-    const flagged = !!opts.flagged && workouts.some(w => w.completed && !w.reviewed && opts.flagged!.has(`${a.athleteId}|${w.date}`));
+    // Another workout of the day that was missed is a reason too, and is the one named. One nobody can judge is not.
+    const missedToo = extra.filter(w => !w.completed && !w.notJudged && !w.planned.optional && isPast(w.date))
+      .map(w => ({ ...toQueue(w), workoutKey: w.planned.workoutKey })).filter(w => !w.reviewed && !w.messaged);
+    const missedCount = base.missedCount + missedToo.length;
+    const all = a.week.all && {
+      plannedCount: a.week.all.plannedCount,
+      completedCount: a.week.all.completedCount,
+      missedCount,
+      notJudgedCount: a.week.all.notJudgedCount,
+    };
+    const seen = [...workouts, ...missedToo];
+    const ranked = rank({ ...base, missedCount });
+    const waiting = workouts.filter(w => w.completed && !w.reviewed && w.activityId != null && flaggedIds.has(w.activityId));
     // Above every band, reason unchanged (it is what the card says).
-    const urgency = flagged ? ranked.urgency + 1e7 : ranked.urgency;
+    const urgency = waiting.length ? ranked.urgency + 1e7 : ranked.urgency;
     const reason = ranked.reason;
-    const headline = flagged
-      ? workouts.filter(w => w.completed && !w.reviewed && opts.flagged!.has(`${a.athleteId}|${w.date}`))
-        .sort((x, y) => y.date.localeCompare(x.date))[0] ?? pickHeadline(workouts, reason)
-      : pickHeadline(workouts, reason);
-    return { ...base, urgency, reason, headline };
+    const headline = waiting.sort((x, y) => y.date.localeCompare(x.date))[0] ?? pickHeadline(seen, reason);
+    return { ...base, urgency, reason, headline, ...(all ? { all } : {}), ...(a.noPlan ? { noPlan: true as const } : {}) };
   });
 
   // Name as the tiebreak, not insertion order: the roster comes back in whatever

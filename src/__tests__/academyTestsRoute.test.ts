@@ -52,8 +52,10 @@ const db: {
   scheduled_notifications: Row[];
   /** For `activityId` ("מהשעון"): only the athlete's own run is kept as the source. */
   athlete_activities: Row[];
-} = { athletes: [], academy_tests: [], academy_test_invitations: [], scheduled_notifications: [], athlete_activities: [] };
+  academy_trainee_coaches: Row[];
+} = { athletes: [], academy_tests: [], academy_test_invitations: [], scheduled_notifications: [], athlete_activities: [], academy_trainee_coaches: [] };
 let seq = 0;
+let betweenReadAndWrite: (() => void) | null = null;
 
 class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   private filters: Array<(r: Row) => boolean> = [];
@@ -140,7 +142,12 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   }
 
   maybeSingle() {
-    return Promise.resolve({ data: this.rows()[0] ?? null, error: null });
+    const row = this.rows()[0];
+    const answer = { data: row ? { ...row } : null, error: null };
+    // R3-05: somebody else's decision lands between this read and the write that follows it.
+    const other = this.table === 'academy_tests' && !this.pending && !this.patch ? betweenReadAndWrite : null;
+    if (other) { betweenReadAndWrite = null; other(); }
+    return Promise.resolve(answer);
   }
 
   then<R1 = { data: Row[] | null; error: unknown }, R2 = never>(
@@ -155,6 +162,11 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
 // reprice itself is tested there; here only WHO triggers it.
 const scheduleReprice = vi.fn();
 vi.mock('@/lib/academy/reprice-server', () => ({ scheduleReprice: (id: string) => scheduleReprice(id) }));
+
+// Who is told, and with what words (E-04, R3-05). Nothing is sent.
+const notifyAthlete = vi.fn(async (_o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string } }) => {});
+vi.mock('@/lib/push', () => ({ notifyAthlete: (o: never) => notifyAthlete(o) }));
+const told = () => notifyAthlete.mock.calls.map(([o]) => o).filter((o) => o.kind === 'academy_test_approved');
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ from: (table: keyof typeof db) => new Query(table) }),
@@ -251,8 +263,10 @@ beforeEach(() => {
   db.scheduled_notifications = [];
   db.athlete_activities = [];
   seq = 0;
+  betweenReadAndWrite = null;
   resolveVerifiedCaller.mockReset();
   scheduleReprice.mockReset();
+  notifyAthlete.mockClear();
 });
 
 // ── The loop ────────────────────────────────────────────────────────────────
@@ -564,6 +578,28 @@ describe('a coach who also trains enters their own test', () => {
   });
 });
 
+describe('E-04 — the trainee is told what the test really changes', () => {
+  it.each([
+    ['2000m', { durationSec: 480, distanceM: 2000, protocol: '2000m' }, 'הקצבים שלך לא משתנים'],
+    ['30min', {}, 'הקצבים באימונים חדשים ייקבעו לפיו'],
+  ])('%s: entered by the coach, and approved by them', async (_p, over, words) => {
+    asManager();
+    expect((await post({ ...body(MINE, 6420), ...over })).status).toBe(200);
+    expect(told()).toHaveLength(1);
+    expect(told()[0].copy('he').body).toContain(words);
+
+    db.academy_tests = [];
+    notifyAthlete.mockClear();
+    asRunner(MINE);
+    expect((await post({ ...body(MINE, 6420), ...over })).status).toBe(200);
+    expect(told()).toHaveLength(0);
+    asManager();
+    await patch({ testId: String(db.academy_tests[0].id), action: 'approve' });
+    expect(told()).toHaveLength(1);
+    expect(told()[0].copy('he').body).toContain(words);
+  });
+});
+
 describe('PATCH — the coach decides', () => {
   it('approving a submission is what puts it on the graph and clears the overdue flag', async () => {
     asRunner(MINE);
@@ -603,6 +639,61 @@ describe('PATCH — the coach decides', () => {
     // 404 and not 403: the same answer a made-up id gets.
     expect(res.status).toBe(404);
     expect(db.academy_tests[0].status).toBe('pending');
+  });
+
+  // R3-05: two staff, one test. The first decision stands, and nobody is told the other one.
+  describe('two staff decide at the same moment', () => {
+    const pendingTest = async () => {
+      asRunner(MINE);
+      await post(body(MINE, 6420));
+      notifyAthlete.mockClear();
+      asManager();
+      return String(db.academy_tests[0].id);
+    };
+    const approvedByOther = () => Object.assign(db.academy_tests[0], { status: 'approved', approved_by: COACH });
+
+    it('a reject does not delete a test the other just approved', async () => {
+      const testId = await pendingTest();
+      betweenReadAndWrite = approvedByOther;
+      const res = await patch({ testId, action: 'reject' });
+      expect(db.academy_tests).toHaveLength(1);
+      expect(db.academy_tests[0]).toMatchObject({ status: 'approved', approved_by: COACH });
+      // 404: the phones already say "the test was not found, maybe it was handled" for it.
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'already_decided', status: 'approved' });
+      expect(told()).toHaveLength(0);
+    });
+
+    it('an approve of a test the other just rejected tells nobody it was approved', async () => {
+      const testId = await pendingTest();
+      const inv = invitation(MINE);
+      betweenReadAndWrite = () => { db.academy_tests = []; };
+      const res = await patch({ testId, action: 'approve' });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'already_decided', status: 'rejected' });
+      expect(told()).toHaveLength(0);
+      expect(scheduleReprice).not.toHaveBeenCalled();
+      expect(inv.status).toBe('proposed');
+    });
+
+    it('two approvals: the first one is kept, the second is answered "approved", and the trainee hears once', async () => {
+      const testId = await pendingTest();
+      betweenReadAndWrite = approvedByOther;
+      const res = await patch({ testId, action: 'approve' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ status: 'approved', alreadyDecided: true });
+      expect(db.academy_tests[0].approved_by).toBe(COACH);
+      expect(told()).toHaveLength(0);
+    });
+
+    it('a reject that comes later is not answered as if it worked', async () => {
+      const testId = await pendingTest();
+      approvedByOther();
+      expect((await patch({ testId, action: 'reject' })).status).toBe(404);
+      expect(db.academy_tests).toHaveLength(1);
+      expect((await patch({ testId, action: 'approve' })).status).toBe(200);
+      expect(told()).toHaveLength(0);
+    });
   });
 
   it('does not let an athlete approve their own test', async () => {

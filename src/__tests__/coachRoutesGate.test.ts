@@ -31,7 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({
         update: (u: any) => { updates.push(u); return q; },
         insert: () => q, delete: () => q, upsert: async () => ({ error: null }),
         single: async () => ({ data: { id: 'l1' }, error: null }),
-        maybeSingle: async () => ({ data: { id: 'a1', name: 'רץ', avatar_url: null, availability: 'injured', availability_set_by: 'self' }, error: null }),
+        maybeSingle: async () => ({ data: { id: 'a1', name: 'רץ', avatar_url: null, availability: 'active', availability_set_by: null, ...updates.at(-1) }, error: null }),
         then: (ok: any) => Promise.resolve({ data: [], error: null }).then(ok),
       };
       return q;
@@ -91,7 +91,7 @@ describe('availability: self-or-staff, set_by from the caller', () => {
     const res = await availability.PUT(req('/api/athletes/a1/availability', { availability: 'injured', setBy: 'coach' }, 'PUT'), params('a1'));
     expect(res.status).toBe(200);
     expect(updates[0]).toMatchObject({ availability: 'injured', availability_set_by: 'self' });
-    expect(notified[0]).toMatchObject({ kind: 'availability_change', category: 'management' });
+    expect(notified[0]).toMatchObject({ kind: 'availability_change', category: 'management', url: '/dashboard/teammate/a1' });
   });
   it('a coach sets it as coach, with no alert to staff', async () => {
     user = coach;

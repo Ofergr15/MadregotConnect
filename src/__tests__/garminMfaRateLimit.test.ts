@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: string[] = [];
 let preauthStatuses: number[] = [];
+let exchangeStatuses: number[] = [];
 let ssoPosts = 0;
 let ssoStatus = 302;
 
@@ -34,7 +35,12 @@ vi.mock('axios', () => {
   return {
     default: {
       get,
-      post: async (url: string) => { calls.push(url); return { data: { access_token: 'a' } }; },
+      post: async (url: string) => {
+        calls.push(url);
+        const st = exchangeStatuses.shift() ?? 200;
+        if (st !== 200) throw axiosErr(st, url);
+        return { data: { access_token: 'a' } };
+      },
       create: () => {
         let onRes: ((r: unknown) => unknown) | null = null;
         return {
@@ -67,20 +73,28 @@ async function run(id: string, code = '123456') {
 }
 
 beforeEach(() => {
-  calls.length = 0; captured.length = 0; preauthStatuses = []; ssoPosts = 0; ssoStatus = 302;
+  calls.length = 0; captured.length = 0; preauthStatuses = []; exchangeStatuses = []; ssoPosts = 0; ssoStatus = 302;
   resetGarminBrake();
 });
 
 describe('MFA verify when Garmin rate-limits the ticket exchange', () => {
-  it('a one-off 429 is retried and the member is connected', async () => {
+  it('a 429 is not sent again 2 s later: Garmin is asked once, and the ticket is kept for the next tap', async () => {
     preauthStatuses = [429, 200];
     const r = await run(session());
+    expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: expect.any(String) });
+    expect(preauthCalls()).toBe(1);
+  });
+
+  it('the second step, after the ticket is spent, still gets its one repeat', async () => {
+    exchangeStatuses = [429, 200];
+    const r = await run(session());
     expect('success' in r && r.success).toBe(true);
-    expect(preauthCalls()).toBe(2);
+    expect(preauthCalls()).toBe(1);
+    expect(calls.filter(u => u.includes('/exchange/'))).toHaveLength(2);
   });
 
   it('a persistent 429 says Garmin is limiting, not that the code failed', async () => {
-    preauthStatuses = [429, 429];
+    preauthStatuses = [429];
     const r = await run(session());
     expect('error' in r && r.error).toBe(GARMIN_RATE_LIMITED_ERROR);
   });
@@ -95,7 +109,7 @@ describe('MFA verify when Garmin rate-limits the ticket exchange', () => {
 
 describe('resume: the accepted code is not burned', () => {
   it('a persistent 429 hands back a resume session; resuming retries only the exchange', async () => {
-    preauthStatuses = [429, 429];
+    preauthStatuses = [429];
     const r = await run(session());
     const resume = 'resumeSessionId' in r ? r.resumeSessionId : undefined;
     expect(resume).toBeTruthy();
@@ -110,7 +124,7 @@ describe('resume: the accepted code is not burned', () => {
   });
 
   it('a resume whose ticket Garmin no longer honours says start over', async () => {
-    preauthStatuses = [429, 429];
+    preauthStatuses = [429];
     const r = await run(session());
     resetGarminBrake();
     preauthStatuses = [401];
@@ -121,7 +135,7 @@ describe('resume: the accepted code is not burned', () => {
 
 describe('server-wide 429 brake', () => {
   it('a 429 holds Garmin for 60 s, then releases', async () => {
-    preauthStatuses = [429, 429];
+    preauthStatuses = [429];
     await run(session());
     expect(garminBrakeRemaining()).toBeGreaterThan(BRAKE_MS - 1000);
     expect(garminBrakeRemaining(Date.now() + BRAKE_MS + 1)).toBe(0);
@@ -145,7 +159,7 @@ describe('server-wide 429 brake', () => {
 
 describe('Sentry: every Garmin auth failure, tagged, nothing secret', () => {
   it('a 429 on the exchange is captured with step, status and path only', async () => {
-    preauthStatuses = [429, 429];
+    preauthStatuses = [429];
     await run(session());
     expect(captured).toHaveLength(1);
     expect(captured[0].ctx.tags).toEqual({

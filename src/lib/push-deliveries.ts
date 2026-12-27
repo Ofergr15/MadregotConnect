@@ -53,6 +53,29 @@ export function shownRate(t: Tally): number | null {
   return judged ? Math.round((t.shown / judged) * 100) : null;
 }
 
+/**
+ * The push-health rules on cron/tick (route.ts) and the rows each one judges:
+ *  1. important pushes CONFIRM_MS to 60 min old  — `importantToConfirm`;
+ *  2. at 09:00 only, two days of rows             — `silentPeople`;
+ *  3. CONFIRM_MS to 40 min old                    — `lastHalfHour`.
+ * So the read reaches back two days only on the 09:00 tick; every other tick, 60 minutes covers
+ * rules 1 and 3 exactly (both filter strictly under 60 min, the read is `sent_at >= since`, and
+ * it is newest first, so the 20-page cap drops the same oldest rows either way). EFFICIENCY Q7 4.
+ */
+export const PUSH_HEALTH_RECENT_MS = 60 * 60_000;
+export const PUSH_HEALTH_SILENT_MS = 48 * 3600_000;
+export function pushHealthSince(now: Date, hour: number): string {
+  return new Date(now.getTime() - (hour === 9 ? PUSH_HEALTH_SILENT_MS : PUSH_HEALTH_RECENT_MS)).toISOString();
+}
+/** Rule 1's rows: important kinds, past the confirm window, under an hour old. */
+export function importantToConfirm(rows: DeliveryRow[], nowMs: number): DeliveryRow[] {
+  return rows.filter((r) => IMPORTANT_KINDS.includes(r.kind ?? '') && nowMs - Date.parse(r.sent_at) >= CONFIRM_MS && nowMs - Date.parse(r.sent_at) < PUSH_HEALTH_RECENT_MS);
+}
+/** Rule 3's rows: past the confirm window, under 40 minutes old. */
+export function lastHalfHour(rows: DeliveryRow[], nowMs: number): DeliveryRow[] {
+  return rows.filter((r) => nowMs - Date.parse(r.sent_at) >= CONFIRM_MS && nowMs - Date.parse(r.sent_at) < 40 * 60_000);
+}
+
 export async function readDeliveries(db: Db, sinceIso: string): Promise<DeliveryRow[] | null> {
   const out: DeliveryRow[] = [];
   for (let from = 0; from < 20_000; from += 1000) {

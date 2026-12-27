@@ -9,6 +9,7 @@ import { Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { personMatches } from '@/lib/search/match';
+import { PartialNote } from '@/components/ui';
 import { filterCounts, matchesFilter, packLabel, runnerRows, type RunnerFilter } from '@/lib/coach-space/model';
 import { Avatar, B, Card, Loading, ScreenHeader, painIds, useFeedback, useOpenRunner, usePeople, useVolume } from './shared';
 
@@ -32,6 +33,8 @@ export function CoachRunners() {
   );
   if (!people.data) return <><ScreenHeader title={t('title')} /><Loading /></>;
 
+  // Pain comes from the feedback list: until it is read, "0" and a row without the mark would both be a guess.
+  const painUnread = !feedback.data;
   const counts = filterCounts(rows);
   const shown = rows.filter((r) => matchesFilter(r, filter) && (!q.trim() || personMatches(r.person.name, q)));
   const max = Math.max(1, ...rows.map((r) => Math.max(r.thisWeekKm, r.lastWeekKm)));
@@ -48,12 +51,13 @@ export function CoachRunners() {
         {CHIPS.map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
             className={cn('flex min-h-[44px] flex-none items-center gap-1 rounded-full px-3.5 text-[13px] font-bold', filter === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-600')}>
-            {label ? t(label) : k}<span className={filter === k ? 'text-white/70' : 'text-ink-400'}><B>{counts[k]}</B></span>
+            {label ? t(label) : k}{!(k === 'pain' && painUnread) && <span className={filter === k ? 'text-white/70' : 'text-ink-400'}><B>{counts[k]}</B></span>}
           </button>
         ))}
       </div>
 
-      <Card className="p-0">
+      {painUnread && feedback.error && <div className="mx-4 mb-3"><PartialNote onRetry={() => { void feedback.mutate(); }} /></div>}
+      {filter === 'pain' && painUnread ? !feedback.error && <Loading /> : <Card className="p-0">
         {shown.length === 0 ? <p className="px-4 py-6 text-center text-[14px] text-ink-400">{t('empty')}</p> : (
           <ul className="divide-y divide-page">
             {shown.map((r) => (
@@ -81,7 +85,7 @@ export function CoachRunners() {
             ))}
           </ul>
         )}
-      </Card>
+      </Card>}
       <p className="mx-5 flex items-center gap-3 text-[11.5px] text-ink-400">
         <span className="flex items-center gap-1"><i className="block h-[4px] w-3 rounded-full bg-ink-200" />{t('lastWeek')}</span>
         <span className="flex items-center gap-1"><i className="block h-[4px] w-3 rounded-full bg-brand-600" />{t('thisWeek')}</span>

@@ -7,7 +7,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { cn, memberPackName, resolveGroup } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
 import type { MoveSummary } from '@/lib/groups/pack-move-api';
-import { movableRunners, moveErrorKey, moveRequest, watchLine } from '@/lib/groups/pack-move-view';
+import { lackingLines, movableRunners, moveErrorKey, moveRequest, watchLine } from '@/lib/groups/pack-move-view';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← כלי צוות ← העברת רץ לדבוקה (task 252) over POST /api/admin/pack-move (#260).
@@ -153,6 +153,7 @@ export default function PackMovePage() {
           <ul className="mt-2 space-y-1.5 text-[13.5px] leading-snug text-ink-700">
             <li>{t('fromDate', { date: summary.fromDate.split('-').reverse().slice(0, 2).map(Number).join('.') })}</li>
             <li data-watch={summary.watch.reason}>⌚ {t(line.key, { days: line.days.map((d) => t(`day_${d}`)).join(', ') })}</li>
+            {lackingLines(summary).map((l) => <li key={l.key}>{t(l.key, { days: l.days.map((d) => t(`day_${d}`)).join(', ') })}</li>)}
             {summary.cancelsPending && <li className="font-bold text-[#C2410C]">{t('cancelsPending', { name: memberPackName(summary.cancelsPending.name) || th('noPack') })}</li>}
             <li>{summary.notifiesRunner ? t('notifies') : t('noNotify')}</li>
           </ul>

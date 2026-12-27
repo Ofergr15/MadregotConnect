@@ -109,8 +109,8 @@ describe('gap 2 — POST /api/public/signup/status is keyed by the secret alone'
   });
 
   it('approved: the session is handed out ONCE, then status only', async () => {
-    Object.assign(tables.signup_requests[0], { status: 'approved', athlete_id: 'a1', approved_by: 'coach1@example.test' });
-    tables.athletes.push({ id: 'a1', email: 'runner@example.test', name: 'Noa Barak', group_id: 'g2', status: 'invited', approved: true });
+    Object.assign(tables.signup_requests[0], { status: 'approved', athlete_id: 'a1', approved_by: 'coach1@example.test', approved_at: new Date(Date.now() - 60_000).toISOString() });
+    tables.athletes.push({ id: 'a1', email: 'runner@example.test', name: 'Noa Barak', group_id: 'g2', status: 'invited', approved: true, created_at: new Date(Date.now() - 59_000).toISOString() });
     mint.mockResolvedValue({ ok: true, body: { ok: true, athleteId: 'a1', session: { access_token: 't' } } });
     const first = await (await ask({ id: ID, secret: SECRET })).json();
     expect(first.status).toBe('approved');
@@ -140,6 +140,15 @@ describe('gap 2 — POST /api/public/signup/status is keyed by the secret alone'
     let last = 200;
     for (let i = 0; i < 32; i++) last = (await ask({ id: ID, secret: SECRET })).status;
     expect(last).toBe(429);
+  });
+
+  it('many people on one shared address do not use up each other\'s checks, and the address still has a limit', async () => {
+    const from = async (n: number) => (await status(new Request('https://x.test/api/public/signup/status', {
+      method: 'POST', headers: { 'x-forwarded-for': '10.9.9.9' },
+      body: JSON.stringify({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, secret: SECRET }),
+    }))).status;
+    for (let i = 0; i < 300; i++) expect(await from(i)).not.toBe(429);
+    expect(await from(301)).toBe(429);
   });
 });
 
@@ -213,6 +222,8 @@ describe('gap 4 — pack change is a request, never a switch', () => {
     const self = readFileSync(join(__dirname, '..', 'app/api/onboarding/group-change/route.ts'), 'utf8');
     expect(self).not.toMatch(/from\('athletes'\)\.update/);
     expect(self).toMatch(/kind: 'group_change_request'/);
+    // The push names who asked by id only, on the same web page.
+    expect(self).toContain('url: `/dashboard/entry-queue?at=mine&athlete=${encodeURIComponent(me.id)}`');
     const staff = readFileSync(join(__dirname, '..', 'app/api/admin/group-change-requests/route.ts'), 'utf8');
     expect(staff).toMatch(/requireStaffCaller/);
     expect(staff).toMatch(/\.eq\('status', 'pending'\)/);

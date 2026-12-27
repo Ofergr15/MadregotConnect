@@ -7,6 +7,7 @@
 import { useTranslations } from 'next-intl';
 import { addDaysToDateStr, israelToday, GROUP_HEX } from '@/lib/utils';
 import { useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { Columns, CountColumns, Legend, WeekLines } from '@/components/club-numbers/charts';
 import { HE_DAY_NAMES, packSeries, shortDay } from '@/lib/coach-space/model';
 import { B, Card, CardHead, Loading, ScreenHeader, usePeople, useVolume } from './shared';
@@ -25,7 +26,7 @@ export function CoachInsights() {
   const from = addDaysToDateStr(today, -70);
   const cal = useApi<{ days: Record<string, { going: number; notGoing: number; total: number }> }>(`/api/attendance?calendar=1&from=${from}&to=${today}`);
 
-  if (!volume.data) return <><ScreenHeader title={t('title')} /><Loading /></>;
+  if (!volume.data) return <><ScreenHeader title={t('title')} />{volume.error ? <LoadError onRetry={() => { void volume.mutate(); }} /> : <Loading />}</>;
 
   const weeks = volume.data.weeks;
   const rows = volume.data.athletes;

@@ -12,6 +12,7 @@ import { cancelSurveyReminders, createAndSendSurvey, dayBeforePushSoon, hasMigra
 import { planReminders, readReminders } from '@/lib/survey-reminders';
 import { closesAt } from '@/lib/publish/model';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
+import { reachAnswer, SURVEY_OUT } from '@/lib/publish/reach';
 import { hasMigration161, pinPost, publishClubPost } from '@/lib/publish/server';
 
 export const dynamic = 'force-dynamic';
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
     // One push a day: a club poll published shortly before "מגיעים מחר?" rides inside it.
     const joinAt = push && audienceType === 'all' ? await dayBeforePushSoon(createServerClient()).catch(() => null) : null;
 
-    const { survey, sent } = await createAndSendSurvey({
+    const { survey, sent, notReached, waiting } = await createAndSendSurvey({
       questionHe: question_he,
       questionEn: question_en,
       optionsHe: cleanOptionsHe,
@@ -139,15 +140,30 @@ export async function POST(request: Request) {
       await cancelSurveyReminders(createServerClient(), survey.id).catch(() => {});
     }
     // The survey on the feed, to answer in place (FeedCard's SurveyCard reads payload.surveyId).
+    // The survey is out by now: a card or a pin that fails is said, never "failed", or a second try sends it to everybody again.
     let feedItemId: string | null = null;
+    let missed: string | null = null;
     if (body.feed === true) {
-      feedItemId = await publishClubPost(createServerClient(), { body: question_he.trim(), payload: { surveyId: survey.id } });
-      if (pin && feedItemId) await pinPost(createServerClient(), feedItemId, pin);
+      try {
+        feedItemId = await publishClubPost(createServerClient(), { body: question_he.trim(), payload: { surveyId: survey.id } });
+        if (pin && feedItemId) await pinPost(createServerClient(), feedItemId, pin);
+      } catch (e) {
+        console.error('[admin/surveys] the survey is out, its feed card is not as asked:', survey.id, feedItemId, e);
+        missed = feedItemId ? SURVEY_OUT.notPinned : SURVEY_OUT.noCard;
+      }
     }
+    const reach = feedItemId ? reachAnswer(audienceType, false) : { visibleTo: 'none' as const, notice: undefined };
 
     // In the week's log — a Saturday's poll is for the coming week (lib/week-setup, 10-24).
     await logWeek(createServerClient(), weekOfAction(israelToday()), { athleteId: g.user.athleteId ?? null, name: g.user.name ?? '' }, 'polls', 'poll_created', String(question_he || '').slice(0, 60));
-    return NextResponse.json({ survey, sent, feedItemId, reminders, joinedAt: joinAt });
+    return NextResponse.json({ survey, sent, feedItemId, reminders, joinedAt: joinAt,
+      // People the push did not reach (a number, no names). Absent: no push went out now, or it is not known.
+      ...(notReached === undefined ? {} : { notReached }),
+      // Who to tell could not be read: the push goes out by itself once it can be.
+      ...(waiting ? { waiting } : {}),
+      // The survey's card on the feed is the whole club's, also for one pack or the academy: said, not assumed.
+      ...reach,
+      ...(missed ? { ...(pin ? { pinned: false } : {}), notice: [reach.notice, missed].filter(Boolean).join(' ') } : {}) });
   } catch (err: unknown) {
     console.error('Failed to create survey:', err);
     console.error('[api/admin/surveys]', err);

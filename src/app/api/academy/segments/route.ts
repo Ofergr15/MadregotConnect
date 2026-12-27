@@ -11,6 +11,7 @@ import { ParsedWorkout } from '@/lib/ai/types';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
@@ -22,10 +23,13 @@ import {
   findPlannedEfforts,
   isContinuousPlan,
 } from '@/lib/academy/segments';
-import { buildVerdict } from '@/lib/plan-execution/verdict';
 import { stepLaps } from '@/lib/plan-execution/resolve';
+import { blocksOnMain, lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
 import { isSatellite, type RunRow } from '@/lib/plan-execution/satellite';
+import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
+import { mainPartsOf } from '@/lib/plan-execution/main-parts';
+import { scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
 import { gradePlanBlocks, traceFromLaps, traceFromStream } from '@/lib/academy/execution';
 import { gradeWatchSteps } from '@/lib/academy/watch-steps';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
@@ -33,10 +37,12 @@ import { lapsWorthStoring, narrowLaps, normalizeStoredLaps, type StoredLap } fro
 import { narrowExecutedWorkout, type ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { loadNoClubWeek, planRowsOrThrow } from '@/lib/plans/club-week';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { pickPlanned, resolveRanLane, retargetToLane, type RanLane } from '@/lib/plan-execution/ran-lane';
-import { readRunMatch, saveResolvedLane } from '@/lib/plan-execution/run-match';
+import { readCopyMatches, readRunMatch, saveResolvedLane } from '@/lib/plan-execution/run-match';
 
 /** The athlete_activities columns this route selects (`executed_workout` only on the first try). */
 interface SegmentActRow {
@@ -129,7 +135,11 @@ async function handleGET(request: Request) {
     if (pendingRead && !seesPending(caller, athleteId) && (await Promise.all([pendingRead, isTestAccount(createServerClient(), athleteId)])).some(Boolean)) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
-    const mayReadVerdict = mayActFor(caller, athleteId);
+    // ROLE-AUDIT S3: staff may read a club athlete's verdict, but an academy trainee's verdict and
+    // per-rep readout are their coaches' and the manager's only (lib/academy/pairing-server). Any
+    // other coach is treated like a teammate: bands only, by omission.
+    const mayReadVerdict = mayActFor(caller, athleteId)
+      && (caller.athleteId === athleteId || !(await academyTraineesNotYours(caller, [athleteId])).length);
     // Y6: a U21 youth's plan/run is not there for an adult (and another athlete's not there for a youth).
     if (!mayReadVerdict && (await youthHidesTarget(createServerClient(), caller, athleteId))) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
@@ -155,7 +165,9 @@ async function handleGET(request: Request) {
     }
 
     const supabase = createServerClient();
-    const weekStart = planWeekStartOf(date);
+    // Saturday's workout done on Sunday is of the week before (plan-execution/day-late.ts).
+    const saturday = byActivity ? (await lateGrades(supabase, await dayLateSince(supabase), [{ id: byActivity, athlete_id: athleteId, start_time: `${date}T12:00:00Z` }])).get(byActivity) : undefined;
+    const weekStart = saturday?.week ?? planWeekStartOf(date);
     const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
     // The tolerances aren't needed until the grading below, so they load alongside
     // the lane and the plan instead of in front of them (lab 2026-10-17: one
@@ -176,12 +188,20 @@ async function handleGET(request: Request) {
     // overlap that one instead of adding to the response time.
     // The pack on THAT day — a member who moved since is graded as they ran (145).
     // Also the pack at the plan week's start: what the watch was pushed for (ran-lane.ts).
+    // Packs that can't be read fail the request below: another pack's bands and verdict are worse than none.
     const lanePromise = loadPackLanes(supabase, [athleteId]);
+    lanePromise.catch(() => {});
     // The run's stored plan match, when the page names the run: which plan slot it was
     // attributed to (a run that did tomorrow's session today is graded against
     // tomorrow's), and the pack the runner said they ran with. Null before 221.
+    const sinceRead = emitVerdict || !wantsBands ? piecesSince(supabase) : Promise.resolve(null);
     const matchRead = byActivity ? readRunMatch(supabase, byActivity) : Promise.resolve(null);
+    // With none of its own: the one on its dropped copy, as the grids count it (run-match.ts).
+    const runDay = `${date.slice(0, 10)}T12:00:00Z`;
+    const copyMatchRead = matchRead.then(async (own) => (own || !byActivity ? null
+      : (await readCopyMatches(supabase, [{ id: byActivity, athlete_id: gradedAthlete, start_time: runDay }])).get(byActivity) ?? null));
     matchRead.catch(() => {});
+    copyMatchRead.catch(() => {});
 
     // 1) Planned workout for that day — the athlete's individual plan wins (newest,
     //    tolerating duplicates), else the coach-wide shared plan (athlete_id NULL).
@@ -208,6 +228,9 @@ async function handleGET(request: Request) {
       ? Promise.resolve(supabase.from('athlete_activities').select(`${activityColumnsEarly}, executed_workout`)
         .eq('athlete_id', athleteId).gte('start_time', `${date}T00:00:00Z`).lte('start_time', `${date}T23:59:59Z`))
       : null;
+    // Whether the club's week is this runner's at all (an academy trainee with no pack, a youth: it is not).
+    const noClubRead = loadNoClubWeek(supabase, [athleteId]);
+    noClubRead.catch(() => {});
     sharedRead.catch(() => {});
     actsRead?.catch(() => {});
     const indiv = await supabase
@@ -224,24 +247,32 @@ async function handleGET(request: Request) {
     const laneOn = await lanePromise;
     const assignedLane = laneOn(athleteId, date.slice(0, 10)) as Lane;
     const pushedLane = laneOn(athleteId, weekStart) as Lane;
-    const runMatch = await matchRead.catch(() => null);
+    // Nor is a stored match that could not be read "no match": the run would be graded against another workout.
+    const storedMatch = await matchRead;
+    const runMatch = saturday?.match ?? storedMatch ?? await copyMatchRead;
     // Until the run itself is read, the lane is the runner's say-so, else the lane this
     // run was already graded on (227) — which is what keeps a bands-only chart (a
     // teammate's view) on the same lane as the owner's verdict (Q27-3) — else their pack.
     let lane: Lane = (runMatch?.ranLane as Lane | null) ?? (runMatch?.resolvedLane as Lane | null) ?? assignedLane;
     let planBlob: unknown = null;
-    if (!indiv.error && indiv.data && indiv.data.length) {
-      planBlob = indiv.data[0].parsed_workouts;
+    // ROLE-AUDIT S15: the day's plan came from the athlete's OWN weekly_plans row (a personal or 1:1
+    // trainee plan), not the club week everyone runs.
+    // A failed read is an error, never "no week of their own" graded against the club's.
+    const ownRows = planRowsOrThrow(indiv);
+    const fromOwnPlan = ownRows.length > 0;
+    if (ownRows.length) {
+      planBlob = ownRows[0].parsed_workouts;
       workouts = laneWorkouts(planBlob, lane);
-    } else {
+    } else if (!(await noClubRead)(athleteId, weekStart)) {
       let shared = await sharedRead;
-      if (shared.error) {
+      if (isMissingColumn(shared.error, 'athlete_id')) {
         shared = await supabase
           .from('weekly_plans').select('parsed_workouts, created_at')
           .eq('coach_id', COACH_ID).eq('week_start_date', weekStart)
           .in('status', PLAN_STATUSES)
           .order('created_at', { ascending: false });
       }
+      if (shared.error) throw shared.error;
       planBlob = shared.data?.length ? shared.data[0].parsed_workouts : null;
       workouts = planBlob ? laneWorkouts(planBlob, lane) : [];
     }
@@ -282,6 +313,10 @@ async function handleGET(request: Request) {
       })()
       : {};
     let bandsPayload = bandsFor();
+    // ROLE-AUDIT S15: bands are "club training content" only when they come from the club week. A
+    // personal plan is that person's own, so a teammate (anyone who may not read the verdict) gets
+    // no bands from it: `bands: null` is the no-paced-plan state the chart already draws.
+    if (!mayReadVerdict && fromOwnPlan && wantsBands) bandsPayload = { bands: null };
     // Everything below this line reads the athlete's activity and its laps, which
     // is work only a verdict needs. A bands-only request stops here — and so does a
     // request for a verdict this caller may not read, which is what keeps the
@@ -341,6 +376,14 @@ async function handleGET(request: Request) {
       return NextResponse.json({ segments: [], aligned: false, reason: 'warmup or cooldown of another run' });
     }
 
+    // What the grading reads besides the laps depends on the run and the day alone, so it goes out now,
+    // beside the lap fetch, instead of one after another behind it. Awaited where it is used.
+    const pieceRow = { id: activity.id, athlete_id: athleteId, start_time: activity.start_time };
+    const streamRead = loadActivityStream(supabase, activity.id);
+    const attendedRead = loadAttendedLanes(supabase, [athleteId], [date.slice(0, 10)]);
+    const piecesRead = sinceRead.then((since) => loadPieces(supabase, [pieceRow], since));
+    void Promise.allSettled([streamRead, attendedRead, piecesRead]);
+
     // 3) Ensure laps — fetch on-demand from Garmin if not cached.
     // Through the normalizer, not straight off the row: `laps` is jsonb three
     // writers have filled, and reading only Garmin's `duration` key gave every
@@ -398,8 +441,7 @@ async function handleGET(request: Request) {
     //     auto-laps place a 20 km block to within a kilometre, which is well inside
     //     the accuracy a pace verdict needs, so this works for the whole club
     //     before a single stream has been backfilled.
-    const stored = await loadActivityStream(supabase, activity.id);
-    const trace = traceFromStream(stored?.series) ?? traceFromLaps(laps);
+    const stored = await streamRead;
 
     const { tolerances } = await settingsPromise;
     const { paceSec } = tolerances;
@@ -414,7 +456,7 @@ async function handleGET(request: Request) {
     };
     // The stored match belongs to this run only when the page named it.
     const ownMatch = byActivity === activity.id ? runMatch : null;
-    const attendedOn = await loadAttendedLanes(supabase, [athleteId], [date.slice(0, 10)]);
+    const attendedOn = await attendedRead;
     const ranLane: RanLane = resolveRanLane({
       assigned: assignedLane,
       override: ownMatch?.ranLane ?? null,
@@ -433,9 +475,14 @@ async function handleGET(request: Request) {
       }
     }
     const matchedLane = lane;
+    // A workout recorded in pieces: the main part is graded with the figures of all of them (plan-execution/pieces.ts).
+    const piecesFor = await piecesRead;
+    const found = piecesFor(pieceRow, laneWorkouts(planBlob, lane).filter((w) => w.dayOfWeek === dayOfWeek));
+    const pieces = found && found.workout.workoutKey === planned.workoutKey && planned.dayOfWeek === dayOfWeek ? found : null;
+    const trace = (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(stored?.series) ?? traceFromLaps(laps);
     const laneSource = lane === ranLane.lane ? ranLane.source : 'assigned';
     // Saved for the feed ring and the bands-only chart to read back (227, one verdict).
-    if (!caller.viewingAsBy) await saveResolvedLane(supabase, activity.id, { lane, source: laneSource }, ownMatch);
+    if (!caller.viewingAsBy) await saveResolvedLane(supabase, activity.id, { lane, source: laneSource }, byActivity === activity.id && (!saturday || saturday.on === activity.id) ? storedMatch : null);
 
     // 4) Flatten + match + grade.
     const flat = flattenPlannedSteps(planned);
@@ -453,17 +500,19 @@ async function handleGET(request: Request) {
     // Graded by the steps actually run, as /api/plan-execution grades it (resolve.ts
     // stepLaps): raw 1 km auto-laps under a stuck open step scored a 14 + 7 + 7 at 52%.
     const ranLaps = stepLaps({ laps, executed_workout: executedWorkout }, laps as never) as StoredLap[];
-    const report = matchLapsToSteps(flat, ranLaps, { paceSec, hrBpm: tolerances.hrBpm, hrAnchorBpm });
+    const allLaps = lapsTogether(ranLaps, pieces);
+    const rules = (await scoreRules(supabase))(date);
+    const report = matchLapsToSteps(flat, allLaps, { paceSec, hrBpm: tolerances.hrBpm, hrAnchorBpm, workOnly: rules.workOnly });
     // Block-aligned pace: each planned block graded over its own stretch of the run
     // rather than against the whole-run average. This is the fix for the verdict an
     // athlete who ran "2 km easy + 20 km at 4:25 + 8 strides" used to get — 4:33
     // against 4:25, "slower", while the 20 km block was 4:23.
-    const blocks = gradePlanBlocks(flat, trace, paceSec);
+    const blocks = blocksOnMain(gradePlanBlocks(flat, trace, paceSec), pieces);
     // Plus the order-free verdict, which is the only one an athlete who ran the
     // session off the watch (no per-step laps) can get. Always returned: when the
     // positional alignment succeeded it's a cheap cross-check, and when it failed
     // it's the answer to "did they do the workout" the caller actually wanted.
-    const efforts = findPlannedEfforts(flat, ranLaps, paceSec);
+    const efforts = findPlannedEfforts(flat, allLaps, paceSec, rules.workOnly);
     // And, for a run the watch drove, the account that needs no searching at all: every
     // lap already carries the step it was, so the block does not have to be located and
     // a rep does not have to be recognised by its length. Null for the ~85% of runs
@@ -501,6 +550,7 @@ async function handleGET(request: Request) {
           averagePace: activity.average_pace != null ? Number(activity.average_pace) : null,
           // Passed through as read (null included), as before; the engine's isRunType reads both alike.
           activityType: activity.activity_type as string | undefined,
+          ...(pieces ? together(pieces) : {}),
         },
         tolerances,
       );
@@ -520,7 +570,7 @@ async function handleGET(request: Request) {
 
       return NextResponse.json({
         ...bandsPayload,
-        verdict: buildVerdict({
+        verdict: scoreRun({
           activityId: activity.id,
           athleteId,
           adherence: { ...graded, pace },
@@ -529,10 +579,13 @@ async function handleGET(request: Request) {
           tolerances,
           workoutName: planned.name,
           paceScope,
-          wholeRunPace: graded.pace.actual,
+          ...(rules.mainParts && ranLaps === laps ? { mainParts: mainPartsOf(watched, blocks) } : {}),
+          wholeRunPace: pieces ? Number(activity.average_pace) || null : graded.pace.actual,
           matchedLane,
           laneSource,
-        }),
+        }, { planned, rules, laps: allLaps, watched, blocks }),
+        // The distance graded is of all the pieces, not of this recording.
+        ...togetherFacts(pieces),
         // Beside the verdict, not inside it: the verdict is the one scored answer
         // three surfaces render, and these are the working out behind it — every
         // block rather than only the dominant one, the order-free rep check, and the

@@ -5,7 +5,7 @@ import { Lock } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { FolderLinks } from '@/components/content/FolderLinks';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { Sheet } from '@/components/ui';
+import { Sheet, SaveFailed } from '@/components/ui';
 import { cn, israelToday, planWeekStartOf } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { tagColor } from '@/lib/photos/folder-kind';
@@ -36,6 +36,7 @@ export default function ContentPhotosPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [editing, setEditing] = useState<Proposal | null>(null);
+  const [autoFailed, setAutoFailed] = useState(false);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -98,9 +99,12 @@ export default function ContentPhotosPage() {
               <span className="min-w-0 flex-1">
                 <b className="block text-[15px] font-semibold text-ink-900">לפרסם לבד כשעולות תמונות</b>
                 <small className="block text-13 text-ink-400">{status.auto ? 'דלוק: עולות לפיד עם פוש לכולם, בלי לאשר' : 'כבוי: העורכים מקבלים התראה ומאשרים'}</small>
+                {autoFailed && <SaveFailed />}
               </span>
               <Toggle on={status.auto} label="לפרסם לבד" onChange={async () => {
-                await fetch('/api/quality-session/photos/status', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ date: status.date, auto: !status.auto }) });
+                setAutoFailed(false);
+                const res = await fetch('/api/quality-session/photos/status', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ date: status.date, auto: !status.auto }) }).catch(() => null);
+                if (!res?.ok) setAutoFailed(true);
                 await reloadStatus();
               }} />
             </div>
@@ -117,6 +121,7 @@ export default function ContentPhotosPage() {
 
 function WeekRow({ row, canAct, onEdit, onChanged }: { row: WeekFolder; canAct: boolean; onEdit: (p: Proposal) => void; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (row.state === 'opened') {
     const f = row.folder;
     const count = f.inFeed ? `${f.photos} בפיד` : f.found ? `${f.found} תמונות` : 'עוד ריקה';
@@ -133,18 +138,19 @@ function WeekRow({ row, canAct, onEdit, onChanged }: { row: WeekFolder; canAct: 
   }
   const p = row.proposal as Proposal;
   const toggle = async () => {
-    setBusy(true);
+    setBusy(true); setFailed(false);
     try {
       // A race switched on takes its proposal with it, so the tick needs nothing else.
       await send('PATCH', { date: p.date, skipped: p.enabled, ...(p.enabled ? {} : { name: p.name, kind: p.kind, tags: p.tags }) });
       onChanged();
-    } finally { setBusy(false); }
+    } catch { setFailed(true); } finally { setBusy(false); }
   };
   return (
     <div className={cn('flex items-start gap-3 px-3.5 py-2.5', !p.enabled && 'opacity-60')}>
       <DateTile date={p.date} up />
       <span className="min-w-0 flex-1">
         <b dir="auto" className="block truncate text-[15.5px] font-semibold text-ink-900">{p.name}</b>
+        {failed && <SaveFailed />}
         <small className="block text-13 text-ink-400">
           {p.tags.map((t) => <span key={t} className="me-1 inline-block rounded-full px-[7px] text-[11px] font-extrabold" style={{ color: tagColor(t), background: `${tagColor(t)}1f` }}>#{t}</span>)}
           {p.enabled ? `תיפתח ${whenLabel(p.createsAt)}` : `${SOURCE_LABEL[p.source]} · כבוי`}

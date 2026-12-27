@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Search, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
-import { EmptyState, SkeletonList, Button } from '@/components/ui';
+import { EmptyState, SkeletonList, Button, SaveFailed } from '@/components/ui';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { cn, memberPackName } from '@/lib/utils';
 import { AthleteLink } from '@/components/AthleteLink';
@@ -35,6 +35,8 @@ export function MemberDiscovery({ viewerId }: { viewerId: string }) {
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  /** The member whose follow was not saved. */
+  const [failed, setFailed] = useState<string | null>(null);
 
   // The route takes the viewer from the session, so viewerId is no longer in
   // the URL — it's kept as the fetch gate (don't ask for a follow-flagged
@@ -52,6 +54,7 @@ export function MemberDiscovery({ viewerId }: { viewerId: string }) {
     const nextFollowing = !(overrides[athlete.id] ?? athlete.isFollowing);
     setOverrides((prev) => ({ ...prev, [athlete.id]: nextFollowing }));
     setPending((prev) => ({ ...prev, [athlete.id]: true }));
+    setFailed(null);
     try {
       const res = await fetch('/api/athletes/follow', {
         method: nextFollowing ? 'POST' : 'DELETE',
@@ -62,6 +65,7 @@ export function MemberDiscovery({ viewerId }: { viewerId: string }) {
       if (!res.ok) throw new Error('failed');
     } catch {
       setOverrides((prev) => ({ ...prev, [athlete.id]: !nextFollowing })); // revert on failure
+      setFailed(athlete.id);
     } finally {
       setPending((prev) => ({ ...prev, [athlete.id]: false }));
     }
@@ -100,6 +104,7 @@ export function MemberDiscovery({ viewerId }: { viewerId: string }) {
                   {a.groupName && <p className="text-2xs text-ink-400 truncate"><bdi>{memberPackName(a.groupName)}</bdi></p>}
                 </div>
               </AthleteLink>
+              <div className="shrink-0 text-center">
               <Button
                 size="sm"
                 variant={a.isFollowing ? 'secondary' : 'primary'}
@@ -109,6 +114,8 @@ export function MemberDiscovery({ viewerId }: { viewerId: string }) {
               >
                 {a.isFollowing ? t('discoverFollowing') : t('discoverFollow')}
               </Button>
+              {failed === a.id && <SaveFailed action />}
+              </div>
             </div>
           ))}
         </div>

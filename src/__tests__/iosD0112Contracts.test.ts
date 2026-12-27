@@ -198,7 +198,7 @@ describe('d0112 PWA gaps: real handlers fit the iOS contract', () => {
       answer = (q) => {
         if (q.table === 'athlete_activities' && q.single) return { data: q.select.includes('executed_workout') ? ROW : { training_effect: null } };
         if (q.table === 'athlete_activities' && q.select === 'id, start_time, distance, duration') return { data: sameDay };
-        if (q.table === 'athletes') return { data: { group_id: null } };
+        if (q.table === 'athletes') return { data: q.single ? { group_id: null } : [] };
         return { data: [] };
       };
       const { GET } = await import('@/app/api/activities/analysis/route');
@@ -246,7 +246,7 @@ describe('d0112 PWA gaps: real handlers fit the iOS contract', () => {
       answer = (q) => {
         if (q.table === 'athlete_activities' && q.select.includes('gps_points')) return { data: ROW };
         if (q.table === 'athlete_activities' && q.select.trim() === 'executed_workout') return { data: { executed_workout: executed } };
-        if (q.table === 'athletes') return { data: { approved: true, group_id: null } };
+        if (q.table === 'athletes') return { data: q.single ? { approved: true, group_id: null } : [] };
         return { data: [] };
       };
       const { GET } = await import('@/app/api/activities/details/route');

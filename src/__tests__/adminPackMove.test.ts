@@ -27,6 +27,13 @@ describe('readMoveBody', () => {
 
 describe('summariseMove', () => {
   const effect = (o: Partial<WatchEffect>): WatchEffect => ({ weekStart: '2026-11-22', fromKey: 'group3', toKey: 'group2', onWatchDays: [4, 6], resendDays: [], reason: 'same_workouts', ...o });
+  it('days that stay on the watch: "the previous pack" only for a runner who had one', () => {
+    const line = (from: string | null) => summariseMove({ packs, fromGroupId: from, toGroupId: G2, fromDate: '2026-11-25', watch: effect({ leftDays: [4] }), pending: null }).watch.summaryHe;
+    expect(line(G3)).toContain('נשארים בשעון אימונים של הדבוקה הקודמת: יום חמישי.');
+    expect(line(null)).toContain('נשארים בשעון אימונים שכבר נשלחו: יום חמישי.');
+    expect(line(null)).not.toContain('הקודמת');
+  });
+
   it('names both packs, says the watch keeps its workouts, and that the runner is told', () => {
     const s = summariseMove({ packs, fromGroupId: G3, toGroupId: G2, fromDate: '2026-11-25', watch: effect({}), pending: null });
     expect(s.from).toEqual({ id: G3, name: 'SUB 2:45', lane: 3 });
@@ -55,12 +62,16 @@ let rpcResult: R = { data: null, error: null };
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const writes: string[] = [];
 class Q implements PromiseLike<R> {
+  private one = false;
   constructor(private t: string) {}
   select() { return this; } eq() { return this; } in() { return this; } is() { return this; } gte() { return this; } lte() { return this; }
-  order() { return this; } limit() { return this; } maybeSingle() { return this; }
+  order() { return this; } limit() { return this; } maybeSingle() { this.one = true; return this; }
   update() { writes.push(`update ${this.t}`); return this; } insert() { writes.push(`insert ${this.t}`); return this; }
   then<X = R, Y = never>(ok?: ((v: R) => X | PromiseLike<X>) | null, bad?: ((e: unknown) => Y | PromiseLike<Y>) | null): PromiseLike<X | Y> {
-    return Promise.resolve(tables[this.t] ?? { data: [], error: null }).then(ok, bad);
+    // As the real one: a list, unless one row was asked for (packKeyReader lists the test accounts).
+    const r = tables[this.t] ?? { data: [], error: null };
+    const list = Array.isArray(r.data) ? r.data : r.data == null ? [] : [r.data];
+    return Promise.resolve(r.error ? r : { ...r, data: this.one ? list[0] ?? null : list }).then(ok, bad);
   }
 }
 const fakeDb = {
@@ -70,6 +81,9 @@ const fakeDb = {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb }));
 const requireStaffCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: (r: Request) => requireStaffCaller(r) }));
+/** `member_change_messages` for the runner. */
+let messagesOn = false;
+vi.mock('@/lib/notifications/change-messages', () => ({ changeMessagesOn: async () => messagesOn }));
 const afterPackMove = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('@/lib/groups/pack-move', async (orig) => ({ ...(await orig<typeof import('@/lib/groups/pack-move')>()), afterPackMove: (...a: unknown[]) => afterPackMove(...a) }));
 const afterQueue: Array<() => unknown> = [];
@@ -95,6 +109,7 @@ const post = async (body: unknown) => (await import('@/app/api/admin/pack-move/r
 );
 
 beforeEach(() => {
+  messagesOn = false;
   fixtures();
   rpcResult = { data: { status: 'moved', from_group_id: G3, to_group_id: G2, move_id: 'mv-1' }, error: null };
   rpcCalls.length = 0; writes.length = 0; afterQueue.length = 0;
@@ -162,6 +177,25 @@ describe('POST /api/admin/pack-move', () => {
     expect(rpcCalls).toHaveLength(0);
   });
 
+  it('M8: admin or club coach — an academy coach / member gets 403, nothing written (an academy manager: packMoveAcademyManager.test.ts)', async () => {
+    for (const c of [
+      { role: 'academy_coach', roles: ['academy_coach'], isStaff: true },
+      { role: 'runner', roles: ['runner'], isStaff: false },
+    ]) {
+      requireStaffCaller.mockResolvedValue({ denied: null, caller: { ...coach.caller, ...c, isSuperUser: false } });
+      expect((await post({ athleteId: A, toGroupId: G2 })).status).toBe(403);
+    }
+    expect(rpcCalls).toHaveLength(0);
+    for (const c of [
+      { role: 'admin', roles: ['admin'] },
+      { role: 'runner', roles: ['runner', 'coach'] },
+      { role: 'runner', roles: ['runner'], isSuperUser: true },
+    ]) {
+      requireStaffCaller.mockResolvedValue({ denied: null, caller: { ...coach.caller, isSuperUser: false, ...c } });
+      expect((await post({ athleteId: A, toGroupId: G2, dryRun: true })).status).toBe(200);
+    }
+  });
+
   it('staff gate', async () => {
     requireStaffCaller.mockResolvedValue({ denied: new Response('no', { status: 403 }), caller: {} });
     expect((await post({ athleteId: A, toGroupId: G2 })).status).toBe(403);
@@ -177,5 +211,13 @@ describe('migration 326', () => {
   });
   it('no FK to groups (a second athletes↔groups embed path, see 145)', () => {
     expect(sql).not.toMatch(/REFERENCES groups/);
+  });
+});
+
+describe('out of a pack, into no other: the coach is told whether the runner hears it (A-05)', () => {
+  it.each([[false, false], [true, true]])('the switch %s: notifiesRunner %s', async (on, tells) => {
+    requireStaffCaller.mockResolvedValue(coach);
+    messagesOn = on;
+    expect(await (await post({ athleteId: A, toGroupId: null, dryRun: true })).json()).toMatchObject({ dryRun: true, notifiesRunner: tells });
   });
 });

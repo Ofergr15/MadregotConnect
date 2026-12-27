@@ -47,12 +47,13 @@ export async function POST(request: Request) {
     const to = groupDisplayName(group.name);
     await notifyStaff({
       kind: 'group_change_request',
-      url: '/dashboard/entry-queue?at=mine',
+      // `athlete` = who asked (an opaque id); the web page ignores it, the app opens that member.
+      url: `/dashboard/entry-queue?at=mine&athlete=${encodeURIComponent(me.id)}`,
       tag: `group-change-${me.id}`,
       category: 'management',
       actorAthleteId: me.id,
       copy: (locale) => locale === 'he'
-        ? { title: `${me.name || 'רץ'}: בקשה לעבור ל${to}`, body: note || 'מההגדרה הראשונה באפליקציה. ההחלטה אצלכם.' }
+        ? { title: `${me.name || 'מישהו מהמועדון'}: בקשה לעבור ל${to}`, body: note || 'מההגדרה הראשונה באפליקציה. ההחלטה אצלכם.' }
         : { title: `${me.name || 'A runner'} asked to move to ${to}`, body: note || 'From first-run setup in the app. Your call.' },
     });
     return NextResponse.json({ ok: true, request: { id: saved.id, status: 'pending', toGroupId: group.id } });

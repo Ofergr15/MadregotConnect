@@ -15,7 +15,8 @@ import { NO_YOUTH, withYouthWorld, youthAthleteIds, type YouthRead } from '@/lib
 type Viewer = { athleteId?: string | null; isStaff?: boolean };
 
 /**
- * The one gate. Pass `testIds` when the route already read them (saves the query).
+ * The one gate. Pass `testIds` when the route already read them, or is reading them (saves the query), and
+ * the same for `pendingIds`. Neither set is changed here.
  *
  * Also hides unapproved runners (#77, 02.12): their runs, posts, likes, comments and name reach
  * only themselves and staff, on every surface that already asks this gate. A test caller's
@@ -25,11 +26,16 @@ type Viewer = { athleteId?: string | null; isStaff?: boolean };
  * youth athlete, a youth caller sees only self + staff (F4). Data-based (flags off too); with no
  * youth rows the extra read is empty and nothing changes. Fails closed for youth.
  */
-export async function callerVisibility(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>): Promise<CallerVisibility> {
+export async function callerVisibility(db: SupabaseClient, viewer: Viewer, testIds?: Set<string> | Promise<Set<string>>, pendingIds?: Promise<Set<string>>): Promise<CallerVisibility> {
+  // All three reads go out before any is awaited: an `await` inside the array held the pending
+  // and youth reads back until the test ids were in (one round trip per call, EFFICIENCY Q7 1b).
+  const idsRead = testIds ? Promise.resolve(testIds) : testAccountIds(db);
+  const pendingRead = viewer.isStaff ? Promise.resolve(new Set<string>()) : pendingIds ?? pendingAthleteIds(db);
+  const youthRead = viewer.isStaff ? Promise.resolve(NO_YOUTH) : youthAthleteIds(db);
   const [vis, pending, youth] = await Promise.all([
-    visibilityFromIds(db, viewer, testIds ?? (await testAccountIds(db))),
-    viewer.isStaff ? Promise.resolve(new Set<string>()) : pendingAthleteIds(db),
-    viewer.isStaff ? Promise.resolve(NO_YOUTH) : youthAthleteIds(db),
+    idsRead.then((ids) => visibilityFromIds(db, viewer, ids)),
+    pendingRead,
+    youthRead,
   ]);
   return withYouthWorld(db, withPendingHidden(vis, pending, viewer), viewer, youth);
 }
@@ -54,4 +60,15 @@ export async function isTestCaller(db: SupabaseClient, viewer: Viewer, testIds?:
   if (viewer.isStaff || !viewer.athleteId) return false;
   const [ids, y] = await Promise.all([testIds ?? testAccountIds(db), youth ?? youthAthleteIds(db)]);
   return ids.has(viewer.athleteId) || y.failed || y.ids.has(viewer.athleteId);
+}
+
+/**
+ * Whether this caller is a (non-staff) TEST ACCOUNT — the App Review account. Unlike
+ * `isTestCaller` it does NOT count youth members, so a route can close a list to the reviewer
+ * without emptying it for a real U21 member. One test-id read (none when `testIds` is passed).
+ * members/search uses it, and narrows youth by `callerVisibility`, as the members list does.
+ */
+export async function isTestAccountCaller(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>): Promise<boolean> {
+  if (viewer.isStaff || !viewer.athleteId) return false;
+  return (testIds ?? (await testAccountIds(db))).has(viewer.athleteId);
 }

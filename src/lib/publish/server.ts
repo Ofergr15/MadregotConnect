@@ -168,12 +168,13 @@ export async function pinPost(db: Db, id: string, until: string): Promise<void> 
   if (error) throw error;
 }
 
-/** T121: every post a just-sent message became — one per pack when it went to packs as pack posts. */
-export async function postIdsWithText(db: Db, text: string): Promise<string[]> {
-  const { data } = await db.from('feed_items').select('id').eq('type', 'announcement').is('author_athlete_id', null)
+/** T121: the posts a just-sent message became in these packs, one per pack. A pack whose post is not there is not in the answer. */
+export async function packPostIds(db: Db, text: string, packIds: string[]): Promise<string[]> {
+  const { data } = await db.from('feed_items').select('id, payload').eq('type', 'announcement').is('author_athlete_id', null)
     .eq('body', text).gte('occurred_at', new Date(Date.now() - 10 * 60 * 1000).toISOString())
     .order('occurred_at', { ascending: false }).limit(50);
-  return ((data || []) as Array<{ id: string }>).map((r) => r.id);
+  const rows = (data || []) as Array<{ id: string; payload: { audienceGroupId?: unknown } | null }>;
+  return packIds.map((pack) => rows.find((r) => r.payload?.audienceGroupId === pack)?.id).filter((id): id is string => !!id);
 }
 
 /** The club post a just-sent message became (lib/feed/announce.ts folds packs into one): newest with that text. */

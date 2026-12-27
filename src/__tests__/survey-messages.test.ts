@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   error: null as { code?: string; message?: string } | null,
   reads: [] as string[],
   created: [] as Record<string, unknown>[],
+  out: { sent: 0 } as { sent: number; notReached?: number; joined?: boolean },
 }));
 
 vi.mock('@/lib/access/publish-gate', () => ({
@@ -27,7 +28,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/surveys', async (orig) => ({
   ...(await orig<object>()),
-  createAndSendSurvey: async (input: Record<string, unknown>) => { h.created.push(input); return { survey: { id: 's1' }, sent: 0 }; },
+  createAndSendSurvey: async (input: Record<string, unknown>) => { h.created.push(input); return { survey: { id: 's1' }, ...h.out }; },
   scheduleSurveyReminders: async () => 0,
 }));
 
@@ -43,7 +44,7 @@ const publish = (extra: Record<string, unknown> = {}) => POST(new Request('http:
   body: JSON.stringify({ question_he: 'מתי רצים?', options_he: ['בוקר', 'ערב'], push: false, ...extra }),
 }));
 
-beforeEach(() => { h.error = null; h.reads = []; h.created = []; });
+beforeEach(() => { h.error = null; h.reads = []; h.created = []; h.out = { sent: 0 }; });
 
 describe('survey-messages', () => {
   it('names migration 164 in the code and in the Hebrew text', () => {
@@ -62,6 +63,21 @@ describe('survey-messages', () => {
 
   it('imports nothing, so the client screen never pulls in the server module', () => {
     expect(readFileSync('src/lib/survey-messages.ts', 'utf8')).not.toMatch(/^\s*import\b|\bfrom\s+['"]|\brequire\(/m);
+  });
+});
+
+describe('POST /api/admin/surveys says how many were not reached', () => {
+  it('adds the number, zero too, and no names', async () => {
+    for (const notReached of [3, 0]) {
+      h.out = { sent: 5, notReached };
+      const answer = await (await publish({ push: true, audience_type: 'group', audience_id: 'g1' })).json();
+      expect(answer).toMatchObject({ survey: { id: 's1' }, sent: 5, notReached });
+    }
+  });
+
+  it('is absent when it is not known, and the answer is as before', async () => {
+    const answer = await (await publish()).json();
+    expect(Object.keys(answer).sort()).toEqual(['feedItemId', 'joinedAt', 'reminders', 'sent', 'survey', 'visibleTo']);
   });
 });
 

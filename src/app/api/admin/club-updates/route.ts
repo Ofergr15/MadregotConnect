@@ -6,6 +6,9 @@ import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 
 export const dynamic = 'force-dynamic';
 
+/** The switch and the writers were not read: said, never answered (or saved) as "off, no writers". */
+const notRead = () => NextResponse.json({ error: 'Failed to load the settings' }, { status: 503 });
+
 /**
  * GET /api/admin/club-updates — the switch, the writers, and the members to pick from.
  * PUT { enabled?, writerIds? } — the admin only (Ofer, 2026-10-18: "admin כרגע רק יכול
@@ -15,6 +18,7 @@ export async function GET(request: Request) {
   const c = await clubUpdatesCaller(request);
   if (c.denied) return c.denied;
   if (!c.access.admin) return forbidden();
+  if (c.cfgFailed) return notRead();
   const { data } = await c.db.from('athletes').select('id, name, avatar_url, role, extra_roles')
     .eq('coach_id', COACH_ID).eq('status', 'active').order('name');
   const people = ((data || []) as Array<{ id: string; name: string | null; avatar_url: string | null; role: string | null; extra_roles?: unknown }>)
@@ -28,6 +32,7 @@ export async function PUT(request: Request) {
   const c = await clubUpdatesCaller(request);
   if (c.denied) return c.denied;
   if (!c.access.admin) return forbidden();
+  if (c.cfgFailed) return notRead();
   const b = (await request.json().catch(() => null)) as { enabled?: unknown; writerIds?: unknown } | null;
   const next = {
     enabled: typeof b?.enabled === 'boolean' ? b.enabled : c.cfg.enabled,

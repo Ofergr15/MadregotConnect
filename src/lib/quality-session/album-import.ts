@@ -58,6 +58,10 @@ export function driveFolderImages(html: string, max = 12): string[] {
   return out.map(id => `https://lh3.googleusercontent.com/d/${id}=w1600`);
 }
 
+/** The Drive file behind an image URL of `driveFolderImages`; null for a Google Photos one. */
+export const driveIdOfImage = (url: string): string | null =>
+  url.match(/^https:\/\/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]+)=/)?.[1] ?? null;
+
 /**
  * The photos on a Google Photos shared-album page, deduplicated, at 1600 px. The
  * page repeats each photo's base URL with different size suffixes, and also carries

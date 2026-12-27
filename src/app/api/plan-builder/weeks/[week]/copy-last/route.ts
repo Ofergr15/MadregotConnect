@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { copyLastWeek } from '@/lib/plan-builder/server';
+import { DRAFT_NOT_SAVED, DraftChanged, mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 
 export const dynamic = 'force-dynamic';
 
-/** POST → { draft } copied from last week's published plan (paces per COPY_LAST_WEEK_PACE_SHIFT_SEC). 404 if none. */
+const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+
+/**
+ * POST { draftVersion?, publishedId? } → { draft } copied from last week's published plan (paces per COPY_LAST_WEEK_PACE_SHIFT_SEC). 404 if none.
+ * With `athleteId` also `copiedFrom`: 'own' = the trainee's own last week, 'club' = they had none, so it is the club's.
+ * `partsFree: true` = a day of this week that had workouts sent or run gave none of their numbers to another one (lib/plan-builder/copied-parts);
+ * not there = nothing was, or that could not be read, and the numbers are last week's.
+ * `draftVersion`, `publishedId`: what the page read, as in PUT weeks/:week. Another one stands by now → 409 { error, code: 'draft_changed' },
+ * nothing copied. Not sent, or no body = copied over whatever draft stands, as before.
+ */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ week: string }> }) {
   const { denied, me, who } = await gate(req);
   if (denied) return denied;
@@ -13,8 +23,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
   const bad = badWeek(week);
   if (bad) return bad;
   try {
-    const draft = await copyLastWeek(createServerClient(), week, me, who);
-    if (!draft) return NextResponse.json({ error: 'no published plan last week' }, { status: 404 });
-    return NextResponse.json({ draft });
-  } catch (e) { return fail(e, 'copy last week failed'); }
+    const b = await req.json().catch(() => null);
+    const copied = await copyLastWeek(createServerClient(), week, me, who, text(b?.draftVersion), text(b?.publishedId));
+    if (!copied) return NextResponse.json({ error: 'no published plan last week' }, { status: 404 });
+    const { copiedFrom, partsFree, ...draft } = copied;
+    return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(copiedFrom ? { copiedFrom } : {}), ...(partsFree ? { partsFree } : {}) });
+  } catch (e) {
+    if (e instanceof DraftChanged) return NextResponse.json(DRAFT_NOT_SAVED, { status: 409 });
+    return fail(e, 'copy last week failed');
+  }
 }

@@ -80,7 +80,7 @@ function seed() {
       athletes: ATHLETE_COLS,
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile'],
-      groups: ['id', 'name', 'coach_id'],
+      groups: ['id', 'name', 'coach_id', 'pace_profile'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'],
       workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'status', 'garmin_workout_id', 'workout_key', 'error_message', 'created_at', 'workout_name', 'workout_data'],
       academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
@@ -102,6 +102,8 @@ function seed() {
     coach_id: COACH_ID, email: null, gender: 'male', group_id: null, role: 'runner', extra_roles: null, status: 'active', approved: true,
     is_academy: false, academy_coach_id: null, academy_band_id: null, academy_pace_offset_sec: null, avatar_url: null, garmin_auth: null, ...o,
   });
+  // The club's three packs, by their goals: a send that fills a week from the club's needs them.
+  db.tables.groups.push(...['2:30', '2:35', '2:45'].map((g) => ({ id: uid(), name: `SUB ${g}`, coach_id: COACH_ID, pace_profile: { marathonGoal: `SUB ${g}` } })));
   db.tables.athletes.push(
     a({ id: TRAINEE, name: 'Ofer', is_academy: true, academy_coach_id: COACH, academy_band_id: BAND4, garmin_auth: { token: 'x' } }),
     a({ id: UNTESTED, name: 'Shahar', is_academy: true, academy_coach_id: COACH, academy_band_id: BAND4, garmin_auth: { token: 'y' } }),

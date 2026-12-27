@@ -60,14 +60,14 @@ describe('what the manager reads when the form comes back', () => {
     expect(html).toContain('לאישור של');
   });
   it('a new applicant reads as before', () => {
-    expect(academyApplicantCopy('he', { name: 'דנה' }).title).toBe('🎓 מועמד חדש לאקדמיה');
+    expect(academyApplicantCopy('he', { name: 'דנה' }).title).toBe('🎓 מועמדות חדשה לאקדמיה');
   });
 });
 
 describe('the coach', () => {
   it('4 · at the approval of somebody not in the app yet: a heads-up', () => {
     expect(academyTraineeComingCopy('he', { name: 'יוסי לוי' })).toEqual({
-      title: '🎓 מתאמן חדש אצלך: יוסי לוי', body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.',
+      title: '🎓 שיבוץ חדש אצלך: יוסי לוי', body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, רמה ומטרה.',
     });
   });
   it('6 · when they signed in from the app: build the first plan', () => {

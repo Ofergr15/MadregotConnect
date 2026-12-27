@@ -13,6 +13,10 @@
  * It used to count every pain of the last 3 days, answered or not, and a request as
  * waiting until `coach_reply` was set — which the thread's messages never set.
  *
+ * Pain outside the caller's reach (staffMaySeePain) is not counted, nor is the comment that came
+ * with it: the list hides both, and a count nobody can open is itself the news. A request for
+ * an answer on the same feedback still counts.
+ *
  * Scoped by `staffAthleteScope` (club staff: everyone; an academy manager: the
  * academy; an academy coach: their own trainees). Read straight from
  * `workout_feedback` — GET /api/workout-feedback marks threads read, and a badge
@@ -23,6 +27,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { WAITING_DAYS, isWaiting } from '@/lib/feedback/waiting';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -51,7 +56,7 @@ export async function GET(request: Request) {
     let scope: Set<string> | null, data: Row[], msgs: Msg[];
     try {
       [scope, data, msgs] = await Promise.all([
-        staffAthleteScope(supabase, caller),
+        staffAthleteScope(supabase, caller, { orThrow: true }),
         fetchAllRows<Row>((from, to) => supabase
           .from('workout_feedback')
           .select('id, athlete_id, created_at, pain, wants_feedback, comment, coach_reply_at')
@@ -69,7 +74,9 @@ export async function GET(request: Request) {
     } catch {
       return NextResponse.json({ pain: 0, wantsReply: 0, people: 0, total: 0 });
     }
-    const rows = inScope(data, scope, (r) => r.athlete_id);
+    const scoped = inScope(data, scope, (r) => r.athlete_id);
+    const sees = await painAnswerEyes(supabase, caller, scoped.flatMap((r) => (r.pain ? [r.athlete_id] : [])));
+    const rows = scoped.map((r) => (r.pain && !sees(r.athlete_id, r.created_at) ? { ...r, pain: null, comment: null } : r));
     const owner = new Map(rows.map((r) => [r.id, r.athlete_id]));
     const thread = new Map<string, Array<{ createdAt: string; fromStaff: boolean }>>();
     for (const m of msgs) {

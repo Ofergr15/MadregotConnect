@@ -14,6 +14,8 @@ vi.mock('@/lib/academy/pairing-server', () => ({
   requireTraineeAccess: async () => (denied ? { denied: new Response('no', { status: 403 }), caller: {} } : { denied: null, caller: { athleteId: 'c', isSuperUser: false } }),
   visibleTraineeIds: async () => null,
 }));
+// She is in a club group, so the club's week is what she had on the days that passed.
+vi.mock('@/lib/plans/scope-server', async (orig) => ({ ...(await orig<object>()), noClubWeekIds: async () => new Set() }));
 vi.mock('@/lib/academy/book-server', () => ({
   allAcademyTraineeIds: async () => [],
   loadTraineeWeeks: async () => ({}),

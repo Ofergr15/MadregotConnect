@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { apiError } from '@/lib/api-error';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { hasRole } from '@/lib/auth/roles';
 import { getStreamServerClient } from '@/lib/stream/server';
 import { syncAcademyThreadCoaches } from './thread-server';
@@ -70,6 +72,8 @@ export interface AcademyPair {
    * one. `[]` = without a coach. Read through lib/academy/trainee-coaches.ts.
    */
   academyCoachIds: string[];
+  /** The shared coaches could not be read: `academyCoachIds` holds the first one alone, and "not among them" is not known. */
+  coachesUnread?: true;
   /** The goal band (דבוקה) they're assigned to, or null. */
   academyBandId: string | null;
   /** Their own pace override in sec/km, or null to follow the band. */
@@ -81,7 +85,16 @@ export type PairLookup =
   // `no_schema` is migration 077 not being applied yet, which is a different
   // answer from "no such trainee" and has to stay distinguishable — one is a
   // deployment step, the other a bad request.
-  | { ok: false; reason: 'not_found' | 'no_schema' };
+  // `unread` is a read that failed: nobody knows whose trainee it is. Never access, and never "not yours".
+  | { ok: false; reason: 'not_found' | 'no_schema' | 'unread' };
+
+/** Whose trainee this is could not be read. Thrown by the gates that answer yes or no, so neither is said on a guess. */
+export class PairNotRead extends Error {
+  constructor() {
+    super('pair-not-read');
+    this.name = 'PairNotRead';
+  }
+}
 
 export async function loadPair(athleteId: string): Promise<PairLookup> {
   const supabase = createServerClient();
@@ -93,9 +106,15 @@ export async function loadPair(athleteId: string): Promise<PairLookup> {
     .eq('coach_id', COACH_ID)
     .maybeSingle();
 
-  if (error) return { ok: false, reason: 'no_schema' };
+  if (error) return { ok: false, reason: isSchemaMissing(error) ? 'no_schema' : 'unread' };
   if (!data) return { ok: false, reason: 'not_found' };
-  const coachIds = await coachIdsOf(supabase, data.id, data.academy_coach_id || null);
+  const first: string | null = data.academy_coach_id || null;
+  // The first coach is on the row itself, so they and the manager get in even when the shared coaches are not read.
+  let coachesUnread = false;
+  const coachIds = await coachIdsOf(supabase, data.id, first, { orThrow: true }).catch(() => {
+    coachesUnread = true;
+    return first ? [first] : [];
+  });
   return {
     ok: true,
     pair: {
@@ -104,6 +123,7 @@ export async function loadPair(athleteId: string): Promise<PairLookup> {
       isAcademy: !!data.is_academy,
       academyCoachId: coachIds[0] ?? null,
       academyCoachIds: coachIds,
+      ...(coachesUnread ? { coachesUnread: true as const } : {}),
       academyBandId: data.academy_band_id || null,
       // Not `|| null`: a stored 0 is a real decision ("runs exactly at band
       // pace") and must not collapse into "follows the band".
@@ -115,7 +135,8 @@ export async function loadPair(athleteId: string): Promise<PairLookup> {
 }
 
 /** Turn a failed lookup into the response the routes should return for it. */
-export function pairLookupError(reason: 'not_found' | 'no_schema'): Response {
+export function pairLookupError(reason: 'not_found' | 'no_schema' | 'unread'): Response {
+  if (reason === 'unread') return apiError(503, 'Could not read whose trainee this is. Nothing was changed.');
   return reason === 'no_schema'
     ? NextResponse.json(
       { error: 'Academy pairing is not available yet — migration 077 has not been applied.' },
@@ -156,7 +177,7 @@ export async function requireTraineeAccess(
   const isOwnTrainee = !!caller.athleteId && lookup.pair.academyCoachIds.includes(caller.athleteId);
   if (!isAcademyManager(caller) && !isOwnTrainee) {
     return {
-      denied: NextResponse.json({ error: 'Not your trainee' }, { status: 403 }),
+      denied: lookup.pair.coachesUnread ? pairLookupError('unread') : NextResponse.json({ error: 'Not your trainee' }, { status: 403 }),
       caller,
       pair: lookup.pair,
     };
@@ -231,24 +252,25 @@ export async function writeCoachPair(
  *
  * `?scope=coach` narrows a manager to their own trainees, as on members; nothing
  * widens a coach. Before migration 077 there is no pairing, and a coach sees
- * nobody rather than everybody.
+ * nobody rather than everybody. `orThrow`: a read that failed throws, for a caller to whom "nobody" is an answer.
  */
 export async function visibleTraineeIds(
   caller: RoleCaller & { athleteId: string | null },
   request?: Request,
+  opts: { orThrow?: boolean } = {},
 ): Promise<Set<string> | null> {
   const narrowed = request ? new URL(request.url).searchParams.get('scope') === 'coach' : false;
   if (isAcademyManager(caller) && !narrowed) return null;
   if (!caller.athleteId) return new Set();
   // Shared trainees included: a trainee with two coaches is in both their scopes.
-  return new Set(await traineeIdsOfCoach(createServerClient(), caller.athleteId));
+  return new Set(await traineeIdsOfCoach(createServerClient(), caller.athleteId, opts));
 }
 
 /**
  * May this caller read or write one trainee's academy record: themselves, the
  * manager, or ANY of the coaches they are paired with (all coaches are equal). Narrower than `mayActFor`, which
  * lets any staff account act for anyone — right for club data, wrong for a 1:1
- * academy where one coach's trainee is not another coach's business.
+ * academy where one coach's trainee is not another coach's business. Throws PairNotRead when it could not be read.
  */
 export async function mayCoach(
   caller: RoleCaller & { athleteId: string | null; isStaff: boolean },
@@ -258,7 +280,13 @@ export async function mayCoach(
   if (isAcademyManager(caller)) return true;
   if (!caller.isStaff || !caller.athleteId) return false;
   const lookup = await loadPair(athleteId);
-  return lookup.ok && lookup.pair.academyCoachIds.includes(caller.athleteId);
+  if (!lookup.ok) {
+    if (lookup.reason === 'unread') throw new PairNotRead();
+    return false;
+  }
+  if (lookup.pair.academyCoachIds.includes(caller.athleteId)) return true;
+  if (lookup.pair.coachesUnread) throw new PairNotRead();
+  return false;
 }
 
 /**
@@ -267,7 +295,8 @@ export async function mayCoach(
  * the older composer's doors (POST /api/plans with an athlete_id, push-workouts for a
  * personal plan) are held to the same line `requireTraineeAccess` draws on day-plan.
  * Anyone who is not an academy trainee is not this function's business: club weeks
- * keep their any-staff gate. `[]` = all allowed.
+ * keep their any-staff gate. `[]` = all allowed, so a pairing that could not be read throws PairNotRead: it used to
+ * be passed over here, and any coach was let in.
  */
 export async function academyTraineesNotYours(
   caller: RoleCaller & { athleteId: string | null },
@@ -277,8 +306,11 @@ export async function academyTraineesNotYours(
   const denied: string[] = [];
   for (const id of [...new Set(athleteIds.filter(Boolean))]) {
     const lookup = await loadPair(id);
+    if (!lookup.ok && lookup.reason === 'unread') throw new PairNotRead();
     if (!lookup.ok || !lookup.pair.isAcademy) continue;
-    if (!caller.athleteId || !lookup.pair.academyCoachIds.includes(caller.athleteId)) denied.push(id);
+    if (caller.athleteId && lookup.pair.academyCoachIds.includes(caller.athleteId)) continue;
+    if (lookup.pair.coachesUnread) throw new PairNotRead();
+    denied.push(id);
   }
   return denied;
 }

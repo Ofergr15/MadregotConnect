@@ -36,13 +36,13 @@ export async function POST(request: Request) {
 
   const internal = (body: object) =>
     new Request('http://internal/sync', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
-  const run = async (fn: (r: Request) => Promise<Response>): Promise<{ synced: number; error: string | null }> => {
+  const run = async (fn: (r: Request) => Promise<Response>): Promise<{ synced: number; error: string | null; remaining?: number }> => {
     try {
       const res = await fn(internal({ athleteId }));
       const json: any = await res.json().catch(() => ({}));
       const mine = Array.isArray(json?.results) ? json.results.find((r: any) => r?.athleteId === athleteId) : null;
       const err = !res.ok ? `http_${res.status}` : mine?.error ? 'provider_error' : null;
-      return { synced: Number(mine?.synced ?? json?.synced ?? 0) || 0, error: err };
+      return { synced: Number(mine?.synced ?? json?.synced ?? 0) || 0, error: err, ...(mine?.remaining ? { remaining: Number(mine.remaining) } : {}) };
     } catch {
       return { synced: 0, error: 'provider_error' };
     }

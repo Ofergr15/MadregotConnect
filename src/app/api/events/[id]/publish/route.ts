@@ -11,6 +11,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { newEventCopy } from '@/lib/notifications/copy';
 import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
+import { eventCancelled } from '@/lib/events/cancelled';
 import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
 
 export const dynamic = 'force-dynamic';
@@ -37,6 +38,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (error) throw error;
     if (!row) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     if (!('status' in row)) return NextResponse.json({ error: 'Publishing needs migration 184' }, { status: 409 });
+
+    // "אירוע חדש!" about an event people were told is off.
+    if (body?.notify === true && await eventCancelled(supabase, id)) {
+      return NextResponse.json({ error: 'האירוע בוטל, אי אפשר לשלוח עליו הודעה', code: 'event_cancelled' }, { status: 409 });
+    }
 
     const now = new Date();
     const res = publishPatch(row, mode, body?.publishAt, now);

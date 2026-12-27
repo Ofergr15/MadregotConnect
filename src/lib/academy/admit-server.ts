@@ -3,23 +3,30 @@ import { importProfileColumns } from '@/lib/academy/import-form';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 import { NextResponse } from 'next/server';
 import { hasRole } from '@/lib/auth/roles';
+import { NOT_REMOVED, accountNotActiveResponse, wroteNothing } from '@/lib/auth/account-inactive';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isStaffRole, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { apiError } from '@/lib/api-error';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import {
   academyAcceptedEmail, academyInviteEmail, academyMoveInEmail, notifyAcademyAccepted, notifyAcademyInvite, notifyAcademyMoveIn,
   type BuiltEmail, type SendResult,
 } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
+import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { academyApprovalCopy, academyTraineeComingCopy, academyTraineesAssignedCopy } from '@/lib/notifications/copy';
 import { inviteUrl, isInviteFresh } from './intake';
 import { isAcademyManager, setPairCoaches } from './pairing-server';
 import { coachIdsOf, hasTraineeCoachesTable, joinHebrewList } from './trainee-coaches';
 import { academyThreadUrl, academySetupUrl } from './deep-links';
 import { applyAcademyMembership } from './membership-server';
-import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
+import { removedAccountRefusal } from './removed-account';
+import { canTakeTrainees } from '@/lib/academy/coaches';
+import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { rowGivesMore } from '@/lib/auth/row-powers';
+import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatchResponse, sameAddress } from './accept-address';
 
 /**
  * The funnel's two outward actions: send somebody the form, and let them in.
@@ -98,7 +105,9 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
 }
 
 /**
- *   { action: 'accept', coachIds?: string[], coachId?, preview?: boolean }
+ *   { action: 'accept', coachIds?: string[], coachId?, preview?: boolean, confirmedEmail?: string }
+ *
+ * `confirmedEmail`: which address is right, when the card's and the account's differ (accept-address). Without it: 409.
  *
  * Needs the athlete row: the form writes one for every applicant, and a card that
  * came some other way is linked first (the card's link row). Then, in order:
@@ -138,7 +147,12 @@ export function acceptCoachIds(
   return opts.callerIsCoach && caller.athleteId ? [caller.athleteId] : [];
 }
 
-export async function acceptAction(id: string, caller: VerifiedCaller, body: any): Promise<Response> {
+/**
+ * `selfService`: the trainee's own form is running this accept (acceptImported), not a person on
+ * staff. It lets in whoever staff chose, but never somebody staff removed since, and only while the
+ * account holds `expectedEmail`, the card's address.
+ */
+export async function acceptAction(id: string, caller: VerifiedCaller, body: any, opts: { selfService?: boolean; expectedEmail?: string | null; mailTo?: (address: string | null) => void } = {}): Promise<Response> {
   const { card } = await readCard(id);
   if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!card.athlete_id) {
@@ -152,10 +166,14 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   const supabase = createServerClient();
   // Who the card is already paired with (a move-in is paired at invite) — the default
   // coaches when the manager names nobody, and the ones a move-in's accept must tell.
-  const { data: linked } = await supabase
+  // Not read is an error, before anything is written: the accept replaces the whole set, so with the first coach alone
+  // (or nobody) in hand it would take the others off.
+  const { data: linked, error: linkedError } = await supabase
     .from('athletes').select('academy_coach_id').eq('id', card.athlete_id).maybeSingle();
-  const pairedBefore = await coachIdsOf(supabase, card.athlete_id, (linked as { academy_coach_id?: string | null } | null)?.academy_coach_id ?? null)
-    .catch(() => [] as string[]);
+  const pairedBefore = linkedError && !isMissingColumn(linkedError) ? null
+    : await coachIdsOf(supabase, card.athlete_id, (linked as { academy_coach_id?: string | null } | null)?.academy_coach_id ?? null, { orThrow: true })
+      .catch(() => null);
+  if (!pairedBefore) return apiError(500, 'Could not read whose trainee this is. Nothing was changed.');
   const picked = acceptCoachIds(body, caller, manager, {
     pairedCoachIds: pairedBefore,
     callerIsCoach: hasRole(caller, 'academy_coach'),
@@ -168,9 +186,10 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
 
   const coaches: Array<{ id: string; name: string }> = [];
   for (const cid of picked) {
-    const { data: coach } = await supabase
-      .from('athletes').select('id, name, role, extra_roles').eq('id', cid).eq('coach_id', COACH_ID).maybeSingle();
-    if (!coach || !holdsAcademyCoachRole(coach)) {
+    const { data: coach, error: coachError } = await supabase
+      .from('athletes').select('id, name, role, extra_roles, status, approved').eq('id', cid).eq('coach_id', COACH_ID).maybeSingle();
+    if (coachError) throw coachError;
+    if (!coach || !canTakeTrainees(coach)) {
       return NextResponse.json({ error: 'That coach is not an academy coach in this club' }, { status: 400 });
     }
     coaches.push({ id: coach.id, name: coach.name });
@@ -180,27 +199,52 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
 
   const { data: athlete, error: athleteError } = await supabase
     .from('athletes')
-    .select('id, name, email, approved, is_academy, invite_token, academy_coach_id')
+    .select('id, name, email, status, approved, is_academy, invite_token, academy_coach_id')
     .eq('id', card.athlete_id)
     .eq('coach_id', COACH_ID)
     .maybeSingle();
   if (athleteError || !athlete) return NextResponse.json({ error: 'The linked account was not found' }, { status: 404 });
 
+  if (athlete.status === 'removed' && opts.selfService) return accountNotActiveResponse();
+  // Before the preview too: the sheet says it when it opens, not after the press.
+  const refused = removedAccountRefusal(athlete);
+  if (refused) return refused;
   // Somebody already approved (a club member) has an account to open, not one to set up.
   const needsJoin = !athlete.approved;
   const token = needsJoin ? athlete.invite_token || randomBytes(16).toString('hex') : null;
-  const to = card.email || athlete.email;
+  let to = card.email || athlete.email;
+  // The chosen address, when it is not the account's own.
+  let newEmail: string | null = null;
+  let choice: { cardEmail: string; accountEmail: string } | null = null;
+  if (opts.selfService) {
+    const want = sameAddress(opts.expectedEmail) || sameAddress(card.email);
+    if (want && [athlete.email, card.email || want].some((e) => sameAddress(e) !== want)) return emailMismatchResponse(card.email, athlete.email);
+  } else if (needsJoin) {
+    const chosen = sameAddress(body?.confirmedEmail);
+    const known = [sameAddress(card.email), sameAddress(athlete.email)];
+    if (addressesDiffer(card.email, athlete.email)) {
+      choice = { cardEmail: known[0], accountEmail: known[1] };
+      if (known.includes(chosen)) to = chosen;
+      else if (!body?.preview) return emailMismatchResponse(card.email, athlete.email);
+      if (chosen === known[0]) newEmail = chosen;
+    } else if (chosen && !known.includes(chosen)) return emailChangedResponse();
+    // An address is put on somebody's account: never one that carries staff powers, nor on an account that gives more than the caller has.
+    if (newEmail && !body?.preview && (await addressCarriesPowers(supabase, newEmail) || await rowGivesMore(supabase, athlete.id, caller))) return privilegedEmailResponse();
+  }
 
   if (body?.preview) {
     const built = card.source === 'existing' && token
       ? academyMoveInEmail({ name: card.name || athlete.name, token })
       : academyAcceptedEmail({ name: card.name || athlete.name, token: token || null, coachName, coachCount: coaches.length });
-    return NextResponse.json({ to, ...built });
+    return NextResponse.json({ to, ...(choice ? { emailChoice: choice } : {}), ...built });
   }
 
   // Several coaches need 135. Refused before anything is written, so nobody is
   // let in with one coach of the two the manager picked.
-  if (coaches.length > 1 && !(await hasTraineeCoachesTable(supabase))) {
+  const several = coaches.length > 1 ? await hasTraineeCoachesTable(supabase, { orThrow: true }).catch(() => null) : true;
+  // Not read is not "the table is not there yet": pasting a migration would not help.
+  if (several === null) return apiError(500, 'Could not read whose trainee this is. Nothing was changed.');
+  if (!several) {
     return NextResponse.json(
       { error: 'Several coaches per trainee need migration 135 — paste it first', code: 'no_schema' },
       { status: 409 },
@@ -238,15 +282,9 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   // Hands the claim back when the account write fails, so the accept can be tried again.
   const unclaim = async () => {
     if (!claimedStamp || priorAt === undefined) return;
-    await supabase.from('academy_candidates').update({ accepted_at: priorAt }).eq('id', id).eq('accepted_at', now);
+    const { error } = await supabase.from('academy_candidates').update({ accepted_at: priorAt }).eq('id', id).eq('accepted_at', now);
+    if (error) console.error('Accept: not accepted, and the card still says it was:', id, error.message);
   };
-
-  let released = false;
-  try {
-    released = (await releaseFromMaintenance({ id: athlete.id, email: athlete.email })).released;
-  } catch (err) {
-    console.error('Accept: failed to release from maintenance:', err);
-  }
 
   const updates: Record<string, unknown> = { is_academy: true };
   if (needsJoin) {
@@ -255,14 +293,48 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       approved_at: new Date().toISOString(),
       approved_by: caller.email || null,
       status: 'active',
+      ...BACK_IN,
       invite_token: token,
+      ...(newEmail ? { email: newEmail } : {}),
     });
   }
-  const { error: updateError } = await supabase.from('athletes').update(updates).eq('id', athlete.id);
+  // Only while the account still holds the address read above: a form sent at the same moment may be changing it.
+  const guarded = opts.selfService || needsJoin;
+  const { data: written, error: updateError } = await writeDated<{ data: unknown; error: { message?: string } | null }>(updates, (values) => {
+    let write = supabase.from('athletes').update(values).eq('id', athlete.id);
+    if (guarded && athlete.email) write = write.eq('email', athlete.email);
+    if (opts.selfService) write = write.or(NOT_REMOVED);
+    return guarded ? write.select('id') : write;
+    // One that throws hands the claim back too.
+  }).catch((err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : 'threw' } }));
+  if (!updateError && opts.selfService && wroteNothing(written)) {
+    await unclaim();
+    return accountNotActiveResponse();
+  }
+  if (!updateError && guarded && wroteNothing(written)) {
+    await unclaim();
+    const { data: now } = await supabase.from('athletes').select('email').eq('id', athlete.id).maybeSingle();
+    const email = (now as { email?: string | null } | null)?.email;
+    return addressesDiffer(card.email, email) ? emailMismatchResponse(card.email, email) : emailChangedResponse();
+  }
   if (updateError) {
     console.error('Accept: athlete update failed:', updateError);
     await unclaim();
+    if (newEmail && (updateError as { code?: string }).code === '23505') return emailInUseResponse();
     return NextResponse.json({ error: 'Failed to accept' }, { status: 500 });
+  }
+
+  // After the write: an address that was refused is not let through.
+  let released = false;
+  try {
+    released = (await releaseFromMaintenance({ id: athlete.id, email: newEmail || athlete.email })).released;
+  } catch (err) {
+    console.error('Accept: failed to release from maintenance:', err);
+  }
+
+  if (choice && to !== choice.cardEmail) {
+    const { error: cardError } = await supabase.from('academy_candidates').update({ email: to }).eq('id', id);
+    if (cardError) console.error('Accept: the chosen address is not on the card:', id, cardError.message);
   }
 
   // What the academy form already said — birth date, height, weight, gender, the sizes —
@@ -294,12 +366,15 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   }
 
   // The whole set, through the one write every "שיבוץ מאמנים" door uses.
-  const before = await coachIdsOf(supabase, athlete.id, athlete.academy_coach_id ?? null);
+  // Not read: the set is written, never taken as already right.
+  const stored = await coachIdsOf(supabase, athlete.id, athlete.academy_coach_id ?? null, { orThrow: true }).catch(() => null);
+  const before = stored ?? pairedBefore;
   const coachIds = coaches.map((c) => c.id);
-  const paired = before.length === coachIds.length && coachIds.every((c) => before.includes(c)) && before[0] === coachId
+  const paired = !!stored && before.length === coachIds.length && coachIds.every((c) => before.includes(c)) && before[0] === coachId
     ? true
     : (await setPairCoaches(athlete.id, coachIds, 'accepted from the funnel')).ok;
 
+  opts.mailTo?.(to);
   const [email] = await Promise.all([
     to
       // Somebody who already trains with us is not "accepted" — the academy is moving them in.
@@ -319,7 +394,8 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     // was told at pairing — EXCEPT on a move-in (source 'existing'): it is paired at invite,
     // silently, so accept is where its coaches get the "טופס התאמה" heads-up, once (a card
     // accepted before is not told again).
-    ...coaches.filter((c) => c.id !== caller.athleteId && (!before.includes(c.id) || moveInFirstAccept)).map((c) => notifyAthlete({
+    // A pairing that was not saved is told to the manager (`paired: false`), not to a coach who could not open the trainee.
+    ...coaches.filter((c) => c.id !== caller.athleteId && (paired || before.includes(c.id)) && (!before.includes(c.id) || moveInFirstAccept)).map((c) => notifyAthlete({
       athleteId: c.id,
       kind: 'academy_trainee_assigned',
       actorAthleteId: caller.athleteId,

@@ -1,4 +1,5 @@
 import type { GroupedWeeklyPlans } from '@/lib/ai/types';
+import { packSession, packTwins, UNSURE } from '@/lib/ai/splitGroups';
 
 /**
  * The BOARDS a plan publishes: one PNG + machine-text per group per session.
@@ -16,7 +17,7 @@ import type { GroupedWeeklyPlans } from '@/lib/ai/types';
 
 export interface Board {
   group: 1 | 2 | 3;
-  /** Index into that group's `workouts` array — the same index the rail selects. */
+  /** The session, as the rail selects it: its place in pack 1's list. */
   index: number;
   published: boolean;
 }
@@ -26,10 +27,12 @@ const GROUPS = [1, 2, 3] as const;
 export function boardStates(grouped: GroupedWeeklyPlans): Board[] {
   const boards: Board[] = [];
   const count = grouped.group1.workouts.length;
+  const twins = GROUPS.map((g) => packTwins(grouped.group1.workouts, grouped[`group${g}`].workouts));
   for (let index = 0; index < count; index++) {
     for (const group of GROUPS) {
-      const workout = grouped[`group${group}`].workouts[index];
-      boards.push({ group, index, published: !!workout?.clipboardImageUrl });
+      const at = twins[group - 1][index];
+      if (at === -1) continue; // a pack without this session has no board for it
+      boards.push({ group, index, published: at !== UNSURE && !!grouped[`group${group}`].workouts[at]?.clipboardImageUrl });
     }
   }
   return boards;
@@ -42,5 +45,5 @@ export function boardCounts(grouped: GroupedWeeklyPlans): { published: number; t
 
 /** How many of one session's three boards exist — 3 means that session is done. */
 export function sessionBoardsPublished(grouped: GroupedWeeklyPlans, index: number): number {
-  return GROUPS.filter((g) => !!grouped[`group${g}`].workouts[index]?.clipboardImageUrl).length;
+  return GROUPS.filter((g) => !!grouped[`group${g}`].workouts[packSession(grouped, g, index)]?.clipboardImageUrl).length;
 }

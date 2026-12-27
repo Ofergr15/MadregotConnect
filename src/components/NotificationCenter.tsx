@@ -8,7 +8,8 @@ import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { apiHeaders, useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { Sheet, Button, ConfirmSheet, SegmentedControl, SkeletonList, EmptyState } from '@/components/ui';
+import { gotNoAnswer } from '@/lib/no-answer';
+import { Sheet, Button, ConfirmSheet, SegmentedControl, SkeletonList, EmptyState, PartialNote, SaveFailed } from '@/components/ui';
 import { InsetRow, InsetSection } from '@/components/ui/InsetList';
 import { dateOffsetStr, minutesToHHMM, roundToStep, describeNotificationRow, isPastSchedule, SCHEDULE_STEP_MIN, type StatusIconKind } from '@/lib/notifications/scheduling';
 import { BROADCAST_TEMPLATES, SURVEY_PREVIEW_BODY_HE, workoutReminder, type BroadcastTemplateKey } from '@/lib/notifications/broadcast-templates';
@@ -65,6 +66,9 @@ interface NotificationRow {
 // a plain Sheet titled with the item, an InsetSection of action InsetRows,
 // destructive one behind ConfirmSheet. Replaces two bare icon buttons that
 // used to fire delete/cancel straight from the row with zero confirmation.
+/** The inbox shows the sent rows themselves, so a deleted one leaves everybody's. */
+const DELETE_ASK = { sent: 'deleteAskSent', recurring: 'deleteAskRecurring', scheduled: 'deleteAskScheduled', cancelled: 'deleteAskCancelled' } as const satisfies Record<StatusIconKind, string>;
+
 function NotificationRowView({ n, onCancel, onRemove }: {
   n: NotificationRow;
   onCancel: (id: string) => void;
@@ -117,7 +121,7 @@ function NotificationRowView({ n, onCancel, onRemove }: {
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}
         title={t('deleteTitle')}
-        description={n.title_he}
+        description={t(DELETE_ASK[iconKind], { title: n.title_he })}
         confirmLabel={t('delete')}
         cancelLabel={t('cancel')}
         onConfirm={() => onRemove(n.id)}
@@ -129,6 +133,8 @@ function NotificationRowView({ n, onCancel, onRemove }: {
 export function NotificationCenter() {
   const t = useTranslations('notificationCenter');
   const tCommon = useTranslations('common');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const tWeek = useTranslations('weekSetup');
   // Group list for the "send to group" picker. Same SWR key the Header uses on
   // every screen, so opening this panel doesn't re-run the groups+athletes join.
   const { data: groupsData } = useApi<{ groups?: Group[] }>('/api/groups');
@@ -139,6 +145,9 @@ export function NotificationCenter() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // After a send: the feed post is wider than who was picked (lib/publish/reach). Stays until the next message.
+  const [sentNotice, setSentNotice] = useState<string | null>(null);
+  const [listFailed, setListFailed] = useState(false);
 
 
   // compose sheet
@@ -174,6 +183,7 @@ export function NotificationCenter() {
   const [recurInterval, setRecurInterval] = useState(1);
   const [recurUnit, setRecurUnit] = useState<'day' | 'week'>('week');
   const [upcoming, setUpcoming] = useState<UpcomingWorkout[]>([]);
+  const [weekUnread, setWeekUnread] = useState(false);
 
   const applyTemplate = (key: BroadcastTemplateKey) => {
     const tpl = BROADCAST_TEMPLATES[key];
@@ -226,14 +236,12 @@ export function NotificationCenter() {
     } catch { /* noop */ }
   }, []);
 
-  useEffect(() => {
-    apiHeaders().then(h => fetch('/api/admin/users', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
-      if (d?.users) setAthletes(d.users.map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAcademy: u.isAcademy === true })));
-    }).catch(() => {});
+  const loadWeek = useCallback(() => {
     // This week's upcoming workouts (from the plan) for one-tap reminders.
     // Session-gated now (requireMember), so this needs the bearer header — the
     // same treatment /api/admin/users gets above.
-    apiHeaders().then(h => fetch('/api/dashboard/weekly', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
+    apiHeaders().then(h => fetch('/api/dashboard/weekly', { headers: h })).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {
+      setWeekUnread(false);
       // Filtered by DATE against the week the endpoint returned, not by
       // `dayOfWeek >= today's weekday`. That comparison assumed the returned week
       // is the current one: after Saturday 20:00 the endpoint serves NEXT week, so
@@ -251,10 +259,17 @@ export function NotificationCenter() {
         name: x.sessions?.[0]?.name || x.type || '',
         type: x.type || '',
       })));
+    }).catch(() => setWeekUnread(true)); // not read is not "no plan"
+  }, []);
+
+  useEffect(() => {
+    apiHeaders().then(h => fetch('/api/admin/users', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
+      if (d?.users) setAthletes(d.users.map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAcademy: u.isAcademy === true })));
     }).catch(() => {});
+    loadWeek();
     loadList();
     loadSurveys();
-  }, [loadList, loadSurveys]);
+  }, [loadList, loadSurveys, loadWeek]);
 
   const reset = () => {
     setTitleHe(''); setBodyHe(''); setTitleEn(''); setBodyEn(''); setOpens('app');
@@ -308,9 +323,11 @@ export function NotificationCenter() {
           audience_type: audienceType,
           audience_id: audienceType === 'all' || audienceType === 'academy' ? null : audienceId,
         }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'Failed');
+      }).catch(() => null);
+      const data = await res?.json().catch(() => null);
+      // The composer stays with what was written; the list below shows it if it did go out.
+      if (!res || gotNoAnswer(res, data)) { setMsg(tDoubt('noAnswer')); loadSurveys(); return; }
+      if (!res.ok) throw new Error(data?.message || data?.error || 'Failed');
       reset();
       setComposeOpen(false);
       loadSurveys();
@@ -348,11 +365,14 @@ export function NotificationCenter() {
           recur_interval: scheduleType === 'recurring' ? recurInterval : null,
           recur_unit: scheduleType === 'recurring' ? recurUnit : null,
         }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'Failed');
+      }).catch(() => null);
+      const data = await res?.json().catch(() => null);
+      // The composer stays with what was written; the list below shows it if it did go out.
+      if (!res || gotNoAnswer(res, data)) { setMsg(tDoubt('noAnswer')); loadList(); return; }
+      if (!res.ok) throw new Error(data?.message || data?.error || 'Failed');
       reset();
       setComposeOpen(false);
+      setSentNotice(typeof data.notice === 'string' ? data.notice : null);
       loadList();
     } catch (e: any) {
       setMsg(e.message);
@@ -362,15 +382,22 @@ export function NotificationCenter() {
   };
 
   const remove = async (id: string) => {
-    await fetch(`/api/notifications?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) });
+    setListFailed(false);
+    const res = await fetch(`/api/notifications?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) }).catch(() => null);
+    if (!res?.ok) setListFailed(true);
     loadList();
   };
   const cancel = async (id: string) => {
-    await fetch('/api/notifications', {
+    setListFailed(false);
+    const res = await fetch('/api/notifications', {
       method: 'PUT',
       headers: await bearerHeaders(),
       body: JSON.stringify({ id, status: 'cancelled' }),
-    });
+    }).catch(() => null);
+    // It went out before the tap (409): say so, the list below then shows it as sent.
+    const said = res?.status === 409 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+    setSentNotice(said ?? null);
+    if (!res?.ok && !said) setListFailed(true); // not cancelled: it will still go out
     loadList();
   };
 
@@ -456,11 +483,13 @@ export function NotificationCenter() {
           navigation hierarchy or title bar. */}
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-bold text-ink-700">{t('title')}</h3>
-        <Button onClick={() => { reset(); setComposeOpen(true); }}>
+        <Button onClick={() => { reset(); setSentNotice(null); setComposeOpen(true); }}>
           <Plus className="w-4 h-4" />
           {t('sendNotification')}
         </Button>
       </div>
+      {sentNotice && <p role="status" className="mb-4 rounded-[14px] bg-card px-3 py-2.5 text-13 font-bold text-ink-700">{sentNotice}</p>}
+      {listFailed && <SaveFailed action className="mb-4 px-1" />}
 
       {loading ? (
         <SkeletonList count={4} />
@@ -565,6 +594,8 @@ export function NotificationCenter() {
                     </button>
                   ))}
                 </div>
+              ) : weekUnread ? (
+                <PartialNote onRetry={loadWeek} text={tWeek('loadFailed')} />
               ) : (
                 <div className="flex items-center justify-between gap-2 px-1 py-1.5" dir="rtl">
                   <span className="text-xs text-ink-400">{t('noPlan')}</span>

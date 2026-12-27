@@ -7,7 +7,7 @@ import { createMemoryDb } from './helpers/memory-db';
 
 const db = createMemoryDb({
   schema: {
-    athletes: ['id', 'email', 'role', 'name', 'avatar_url'],
+    athletes: ['id', 'email', 'role', 'name', 'avatar_url', 'is_academy'],
     athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'activity_name', 'activity_type', 'distance', 'start_time', 'perceived_rpe', 'perceived_feel'],
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'difficulty', 'feel', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'reply_seen_at'],
   },
@@ -33,6 +33,7 @@ vi.mock('@/lib/academy/member-links', () => ({ feedbackReplyUrl: async () => '/x
 vi.mock('@/lib/academy/trainee-coaches', async (orig) => ({
   ...(await orig<typeof import('@/lib/academy/trainee-coaches')>()),
   traineeIdsOfCoach: async (_db: unknown, coachId: string) => (coachId === 'ac' ? ['trainee'] : []),
+  coachIdsByTrainee: async () => new Map([['trainee', ['ac']]]),
 }));
 
 const as = (id: string, role: string) =>
@@ -42,7 +43,7 @@ beforeEach(() => {
   for (const t of Object.values(db.tables)) t.length = 0;
   pushes.length = 0;
   db.tables.athletes.push(
-    { id: 'trainee', email: 'trainee@example.test', role: 'runner', name: 'T', avatar_url: null },
+    { id: 'trainee', email: 'trainee@example.test', role: 'runner', name: 'T', avatar_url: null, is_academy: true },
     { id: 'other', email: 'other@example.test', role: 'runner', name: 'O', avatar_url: null },
     { id: 'ac', email: 'ac@example.test', role: 'academy_coach', name: 'AC', avatar_url: null },
     { id: 'coach', email: 'coach@example.test', role: 'coach', name: 'C', avatar_url: null },

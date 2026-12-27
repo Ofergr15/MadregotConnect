@@ -26,25 +26,25 @@ const REPS: WorkoutStep[] = [
 
 describe('planPaceBasis', () => {
   it('the trainee\'s own plan is as stored', () => {
-    expect(planPaceBasis({ planAthleteId: 'me', parsedWorkouts: null, groupName: null, laneRefs: REFS, thresholdSec: 252 }))
+    expect(planPaceBasis({ planAthleteId: 'me', parsedWorkouts: null, laneRefs: REFS, thresholdSec: 252 }))
       .toEqual({ fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 });
   });
 
   it('a unified club week is lane 1\'s, restated to the trainee\'s threshold', () => {
-    const b = planPaceBasis({ planAthleteId: null, parsedWorkouts: { workouts: [] }, groupName: null, laneRefs: REFS, thresholdSec: 300 });
+    const b = planPaceBasis({ planAthleteId: null, parsedWorkouts: { workouts: [] }, laneRefs: REFS, thresholdSec: 300 });
     expect(b).toEqual({ fromClub: true, referenceSec: 240, drawAtSec: 300, scale: 300 / 240 });
   });
 
   it('with no test there is nothing to restate to', () => {
-    const b = planPaceBasis({ planAthleteId: null, parsedWorkouts: { workouts: [] }, groupName: null, laneRefs: REFS, thresholdSec: null });
+    const b = planPaceBasis({ planAthleteId: null, parsedWorkouts: { workouts: [] }, laneRefs: REFS, thresholdSec: null });
     expect(b.scale).toBe(1);
-    expect(planPaceBasis({ planAthleteId: 'me', parsedWorkouts: null, groupName: null, laneRefs: null, thresholdSec: null }).referenceSec).toBe(DISPLAY_REFERENCE);
+    expect(planPaceBasis({ planAthleteId: 'me', parsedWorkouts: null, laneRefs: null, thresholdSec: null }).referenceSec).toBe(DISPLAY_REFERENCE);
   });
 
   it('a per-group club week is the group\'s lane', () => {
     const refs = laneReferences();
-    const b = planPaceBasis({ planAthleteId: null, parsedWorkouts: { group2: {} }, groupName: null, laneRefs: refs, thresholdSec: 252 });
-    expect(b.referenceSec).toBe(refs[1]);
+    const b = planPaceBasis({ planAthleteId: null, parsedWorkouts: { group2: {} }, laneRefs: refs, thresholdSec: 252 });
+    expect(b.referenceSec).toBe(refs[2]); // no pack: the middle one
   });
 });
 

@@ -29,3 +29,19 @@ export const PLAN_STATUSES = ['pushed', 'partial'] as const;
 export function sentPlanStatus(opts: { otherDays: boolean; delivered?: boolean }): 'pushed' | 'partial' {
   return opts.otherDays || opts.delivered === false ? 'partial' : 'pushed';
 }
+
+/** Every value of the Postgres enum `plan_status` (supabase/schema.sql). */
+export const PLAN_STATUS_VALUES = ['draft', 'pushed', 'partial'] as const;
+export type PlanStatusValue = (typeof PLAN_STATUS_VALUES)[number];
+
+/**
+ * A client-sent `weekly_plans.status`, checked before it reaches Postgres (R16). Anything outside
+ * the enum made the write fail with 22P02 and the route answer 500. An older client still sends
+ * 'published' for a sent week (the 12-16 builder value, #790); that is what 'pushed' means, so it
+ * is mapped, not refused. Any other value is the caller's error: `{ ok: false }` → 400.
+ */
+export function normalizePlanStatus(raw: unknown): { ok: true; status: PlanStatusValue } | { ok: false; error: string } {
+  if (raw === 'published') return { ok: true, status: 'pushed' };
+  if (typeof raw === 'string' && (PLAN_STATUS_VALUES as readonly string[]).includes(raw)) return { ok: true, status: raw as PlanStatusValue };
+  return { ok: false, error: `סטטוס תוכנית לא מוכר: ${typeof raw === 'string' ? raw : JSON.stringify(raw)}. ערכים אפשריים: ${PLAN_STATUS_VALUES.join(', ')}` };
+}

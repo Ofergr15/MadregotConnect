@@ -6,20 +6,22 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  * Read on its own, never as part of a bigger select: migrations are pasted by hand,
  * so the deploy is live before the column exists, and one missing column must not
  * blank the profile or 500 the run page. Missing column, missing row and NULL all
- * read as TRUE — the default the migration sets.
+ * read as TRUE — the default the migration sets. A read that failed is `'unread'`: the run
+ * page then hides the line from teammates, and Settings says that it was not read.
  */
 
 const missingColumn = (e: { code?: string } | null) => e?.code === '42703' || e?.code === 'PGRST204';
 
-export async function readHrTracePublic(supabase: SupabaseClient, athleteId: string): Promise<boolean> {
-  return (await readHrTraceSetting(supabase, athleteId)) !== false;
+export async function readHrTracePublic(supabase: SupabaseClient, athleteId: string): Promise<boolean | 'unread'> {
+  return (await readHrTraceSetting(supabase, athleteId)) ?? true;
 }
 
 /**
  * The switch as Settings shows it: `null` while migration 147 isn't applied, so the
- * screen can leave the row out instead of offering a switch that cannot save.
+ * screen can leave the row out instead of offering a switch that cannot save. `'unread'`
+ * when the read failed: a made-up "on" could be the opposite of what the runner chose.
  */
-export async function readHrTraceSetting(supabase: SupabaseClient, athleteId: string): Promise<boolean | null> {
+export async function readHrTraceSetting(supabase: SupabaseClient, athleteId: string): Promise<boolean | null | 'unread'> {
   try {
     const { data, error } = await supabase
       .from('athletes')
@@ -27,10 +29,12 @@ export async function readHrTraceSetting(supabase: SupabaseClient, athleteId: st
       .eq('id', athleteId)
       .maybeSingle();
     if (missingColumn(error)) return null;
-    if (error || !data) return true;
+    if (error) { console.error('hr_trace_public not read:', error.message); return 'unread'; }
+    if (!data) return true;
     return (data as { hr_trace_public?: boolean | null }).hr_trace_public !== false;
-  } catch {
-    return true;
+  } catch (err) {
+    console.error('hr_trace_public not read:', err);
+    return 'unread';
   }
 }
 
@@ -49,7 +53,7 @@ export async function writeHrTracePublic(
 /**
  * May this viewer see the HR line on this run? The runner and staff always may.
  * Everyone else needs the runner's switch on AND this run's heart rate not hidden
- * in the share sheet.
+ * in the share sheet. A switch that was not read is not on.
  */
 export function mayViewHrTrace({
   isSelfOrStaff,
@@ -57,9 +61,9 @@ export function mayViewHrTrace({
   hiddenOnThisRun,
 }: {
   isSelfOrStaff: boolean;
-  runnerAllows: boolean;
+  runnerAllows: boolean | 'unread';
   hiddenOnThisRun: boolean;
 }): boolean {
   if (isSelfOrStaff) return true;
-  return runnerAllows && !hiddenOnThisRun;
+  return runnerAllows === true && !hiddenOnThisRun;
 }

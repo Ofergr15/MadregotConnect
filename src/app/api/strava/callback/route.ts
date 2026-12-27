@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { callbackQueryShape } from '@/lib/auth/login-error';
 import { NATIVE_STRAVA_RETURN } from '@/lib/data-sources/native';
 import { afterStravaConnect } from '@/lib/data-sources/after-connect';
+import { clearConnectFailure, connectFailureCode, noteStravaConnectFailure, type ConnectFailureCode } from '@/lib/data-sources/connect-failure';
 import { randomUUID } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,8 +10,9 @@ import { encrypt } from '@/lib/encryption';
 import { COACH_ID } from '@/lib/constants';
 import { resolveAppOrigin, stravaAuthEmail } from '@/lib/strava/client';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
+import { keepOrTakeStravaPhoto, pickStravaPhoto } from '@/lib/strava/avatar-refresh';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
-import { clearLinkReturn, consumeLinkState, readLinkReturn, reserveLinkState, verifyLinkState } from '@/lib/strava/link-state';
+import { clearLinkReturn, consumeLinkState, linkAskedBy, readLinkReturn, reserveLinkState, verifyLinkState } from '@/lib/strava/link-state';
 import {
   duplicatesToFold,
   isSyntheticAuthEmail,
@@ -26,8 +28,17 @@ import {
   normalizeDisplayName,
   rosterNameFromProvider,
 } from '@/lib/names/latin';
+import { ownLinkToKeep } from '@/lib/strava/whose';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
+import { rightsNow, rowGivesMore } from '@/lib/auth/row-powers';
+import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
+import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
+import { askStravaStays, whileSame, type StravaAsked } from '@/lib/account/email-added';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 
@@ -74,9 +85,21 @@ async function exchangeCode(code: string): Promise<TokenPayload> {
     }),
   });
   if (!tokenRes.ok) {
-    throw new Error(`token_failed:${await tokenRes.text()}`);
+    throw Object.assign(new Error(`token_failed:${await tokenRes.text()}`), { status: tokenRes.status });
   }
   return tokenRes.json();
+}
+
+/** Why a code exchange failed, as a code. Strava names the spent or invented code `AuthorizationCode … invalid`. */
+function exchangeFailureCode(err: unknown): ConnectFailureCode {
+  const e = err as { status?: number; message?: string } | null;
+  return connectFailureCode(e?.status, /AuthorizationCode/.test(e?.message ?? '') && /"invalid"/.test(e?.message ?? ''));
+}
+
+/** A failed LINK leaves its time and code on the member the signed state names. Logins name nobody. Never throws. */
+async function noteLinkFailure(athleteId: string | null, code: ConnectFailureCode): Promise<void> {
+  if (!athleteId) return;
+  try { await noteStravaConnectFailure(createServerClient(), athleteId, code); } catch { /* the connect answers as before */ }
 }
 
 /**
@@ -102,6 +125,8 @@ export async function GET(request: Request) {
   // link write as below, then back to the app's scheme instead of a web page. Read before
   // anything else (a valid signature costs one DB read) so even a cancel returns to the app.
   let fromApp = false;
+  /** The connection is written: whatever throws afterwards, the app is told that it is connected. */
+  let saved = false;
   if (!isLogin && !joinToken && verifyLinkState(state)) {
     try { fromApp = (await readLinkReturn(createServerClient(), state)) === 'app'; } catch { /* web page then */ }
   }
@@ -129,6 +154,7 @@ export async function GET(request: Request) {
   if (query.error) {
     console.info(`[auth-debug:${debugId}] callback:strava_error`, { error: query.error });
     const reason = query.error === 'access_denied' ? 'denied' : 'missing_params';
+    if (!isLogin && !joinToken) await noteLinkFailure(verifyLinkState(state), reason === 'denied' ? 'cancelled' : 'refused');
     if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=${reason}`);
     return NextResponse.redirect(new URL(`/?strava=error&reason=${reason}&debug=${debugId}`, origin));
   }
@@ -183,6 +209,8 @@ export async function GET(request: Request) {
     linkAthleteId = signedLinkId;
   }
 
+  // Set once the reason is on the row, so the catch-all below does not write over it.
+  let noted = false;
   try {
     let tokenData: TokenPayload;
     try {
@@ -214,6 +242,8 @@ export async function GET(request: Request) {
         const back = fromApp ? 'app' : linkBack === '/dashboard/athletes' ? 'athletes' : 'profile';
         try { await reserveLinkState(createServerClient(), state, linkAthleteId, back); } catch { /* retry from the app */ }
       }
+      await noteLinkFailure(linkAthleteId, exchangeFailureCode(exchangeErr));
+      noted = true;
       throw exchangeErr;
     }
     const stravaId = tokenData.athlete?.id;
@@ -224,6 +254,8 @@ export async function GET(request: Request) {
     });
     if (!stravaId) {
       console.error(`[auth-debug:${debugId}] callback:no_athlete`);
+      await noteLinkFailure(linkAthleteId, 'refused');
+      if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
       return NextResponse.redirect(new URL('/?strava=error&reason=no_athlete', origin));
     }
 
@@ -243,7 +275,6 @@ export async function GET(request: Request) {
     // name beats "Strava 12345". The coach sees it in the approval queue.
     const name = normalizeDisplayName(stravaDisplayName) || `Strava ${stravaId}`;
     const email = stravaAuthEmail(stravaId);
-    const avatar = tokenData.athlete?.profile || tokenData.athlete?.profile_medium || null;
 
     // ── Invite mode: the Strava step of /join/{token} ─────────────────────────
     //
@@ -275,6 +306,29 @@ export async function GET(request: Request) {
         console.error(`[auth-debug:${debugId}] callback:invite_not_found`);
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
       }
+      // Removed by staff: their old link is a dead link. Nothing merged, stored or signed in.
+      if (invited.status === 'removed') {
+        console.info(`[auth-debug:${debugId}] callback:invite_removed`, { athleteId: invited.id });
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
+      }
+
+      // This branch writes a Strava account onto the row AND opens a session for it, so an old
+      // link plus anybody's Strava was the member's whole account. Once they have signed in the
+      // link is spent: nothing is merged, written or minted, and /join sends them on to the
+      // code sign-in. Throws (-> the generic error) when it cannot be checked.
+      if (await inviteTokenSpent(admin, invited.id)) {
+        console.warn(`[auth-debug:${debugId}] callback:invite_spent`, { athleteId: invited.id });
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=code`, origin));
+      }
+
+      // This row gives staff rights (by its address, a mark or a role), and staff who added the person hold the
+      // link too: no session, and no Strava on the row either (the next Strava sign-in would open it). They come
+      // in with a code to the address on the row. Throws like the check above.
+      if (await rowGivesMore(admin, invited.id, null)) {
+        console.warn(`[auth-debug:${debugId}] callback:invite_row_has_powers`, { athleteId: invited.id });
+        // The same word as a spent link: the page says to use a code, not why.
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=code`, origin));
+      }
 
       // strava_athlete_id is UNIQUE (migration 053), so if this Strava account
       // already sits on a DIFFERENT row the update below fails on the constraint
@@ -291,7 +345,9 @@ export async function GET(request: Request) {
         .eq('strava_athlete_id', stravaId)
         .neq('id', invited.id)
         .maybeSingle();
-      if (clash) {
+      // Held by the row of an account that was deleted: free it, and there is no clash.
+      const freed = clash && hasDeletedAddress(clash) ? await releaseStravaFromDeleted(admin, stravaId) : 'none';
+      if (clash && freed !== 'released') {
         // The likely cause is known and now repairable on the spot: they pressed
         // "sign in with Strava" on the landing page before opening this link, and
         // login mode created a shell for them. The invite token names the real row
@@ -322,7 +378,7 @@ export async function GET(request: Request) {
         invited.name,
         isPlaceholderRosterName(invited.name, invited.email),
       );
-      const { error: linkErr } = await admin
+      const { data: linked, error: linkErr } = await admin
         .from('athletes')
         .update({
           // Same rule as login mode: Strava owns the name, unless taking it would
@@ -340,18 +396,24 @@ export async function GET(request: Request) {
           // Someone who already had Garmin on file keeps being synced by Garmin —
           // and keeps receiving pushed workouts, which Strava cannot deliver.
           ...(invited.garmin_auth ? {} : { data_source: 'strava' }),
-          ...(avatar ? { avatar_url: avatar } : {}),
           // The approver already said yes; this is the athlete finishing up. The
           // `approved !== false` guard mirrors /api/athletes/connect exactly: an
           // explicitly unapproved row must not let itself in through this door.
-          ...(invited.approved !== false ? { status: 'active' } : {}),
+          ...(invited.approved !== false && !(await keepsPause(admin, invited.status)) ? { status: 'active' } : {}),
           onboarding_status: 'strava_authed',
         })
-        .eq('id', invited.id);
+        .eq('id', invited.id)
+        .or(NOT_REMOVED)
+        .select('id');
+      if (!linkErr && wroteNothing(linked)) {
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
+      }
       if (linkErr) {
         console.error(`[auth-debug:${debugId}] callback:invite_link_failed`, linkErr);
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=error`, origin));
       }
+
+      await keepOrTakeStravaPhoto(admin, invited.id, tokenData.athlete ?? null);
 
       // Their REAL address, not the synthetic Strava one: resolve-role matches the
       // athlete row by email, and the whole point of this branch is that we know
@@ -362,7 +424,7 @@ export async function GET(request: Request) {
         athlete_id: invited.id,
         // Strava's spelling first, for the same reason the row above just took it.
         name: invitedRosterName || invited.name || name,
-      });
+      }, { way: 'strava_join', headers: request.headers });
       if (joinAuth.error || !joinAuth.session) {
         console.error(`[auth-debug:${debugId}] callback:invite_session_failed`, joinAuth.error);
         // The Strava link itself succeeded, so don't imply the whole thing failed.
@@ -384,6 +446,7 @@ export async function GET(request: Request) {
       // athlete keys and lands them on /feed — where FirstRunTour picks them up,
       // since it fires for anyone with no `onboarding_tour_seen_at`. So finishing
       // the join hands them directly to the in-app guide with no extra wiring.
+      await clearConnectFailure(admin, 'strava', invited.id);
       await recordOnbEvent({ step: 'strava_connected', athleteId: invited.id, device: deviceFromUa(request.headers.get('user-agent')), meta: { via: 'join' } });
       return NextResponse.redirect(`${origin}/auth/resolve#${joinFragment.toString()}`);
     }
@@ -393,17 +456,41 @@ export async function GET(request: Request) {
       // linkAthleteId was verified before the code exchange, above.
       if (!linkAthleteId) throw new Error('unreachable: link state not verified');
       const supabase = createServerClient();
+      // Started for somebody else: checked again now, right before the write. The row may have been given rights
+      // since, or the one who asked may have lost theirs. Not readable = not connected.
+      const askedBy = linkAskedBy(state);
+      if (askedBy !== linkAthleteId) {
+        const more = await (async () => rowGivesMore(supabase, linkAthleteId, askedBy ? await rightsNow(supabase, askedBy) : null))().catch(() => null);
+        if (more !== false) {
+          console.warn(`[auth-debug:${debugId}] callback:link_not_allowed`, { athleteId: linkAthleteId, read: more !== null });
+          if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
+          return NextResponse.redirect(new URL(`${linkBack}${linkBack.includes('?') ? '&' : '?'}strava=error&reason=${more ? 'not_allowed' : 'link_unavailable'}`, origin));
+        }
+      }
       // Whether Garmin is already connected decides one field below, so it is read
       // before the write rather than after.
       const { data: linkTarget } = await supabase
         .from('athletes')
-        .select('garmin_auth')
+        .select('garmin_auth, strava_athlete_id')
         .eq('id', linkAthleteId)
         .maybeSingle();
-      const { error } = await supabase
+      // Another Strava account in place of the one on the row (lib/account/email-added). The same one again is no change.
+      const onRow = linkTarget ? linkTarget.strava_athlete_id : 'not read';
+      let asked: StravaAsked = { no: null };
+      const refused = async (no: NonNullable<StravaAsked['no']>) => {
+        await noteLinkFailure(linkAthleteId, 'save_failed');
+        if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error${no.status === 409 ? `&reason=${no.body.code}` : ''}`);
+        return NextResponse.redirect(new URL(`${linkBack}${linkBack.includes('?') ? '&' : '?'}strava=error&reason=${no.status === 409 ? no.body.code : 'link_unavailable'}`, origin));
+      };
+      if (onRow !== null && Number(onRow) !== Number(stravaId)) {
+        asked = await askStravaStays(supabase as never, linkAthleteId);
+        if (asked.no) return await refused(asked.no);
+      }
+      const link = () => whileSame(supabase
         .from('athletes')
         .update({
-          strava_auth: encrypted,
+          // Kept inside the credential, so it goes when the connection goes (lib/strava/whose).
+          strava_auth: askedBy === linkAthleteId ? encrypt({ ...stravaAuth, own_link_of: linkAthleteId }) : encrypted,
           strava_athlete_id: stravaId,
           strava_enabled: true,
           // Same rule the login path has always applied (see the adopt branch
@@ -413,16 +500,30 @@ export async function GET(request: Request) {
           // Garmin member who ever pressed "connect Strava" — Yosi Sabag was
           // data_source 'strava' with 1,247 Garmin runs and zero Strava ones.
           ...(linkTarget?.garmin_auth ? {} : { data_source: 'strava' }),
-          ...(avatar ? { avatar_url: avatar } : {}),
         })
-        .eq('id', linkAthleteId);
-      if (error) {
+        .eq('id', linkAthleteId)
+        .or(NOT_REMOVED), asked)
+        .select('id');
+      let { data: linked, error } = await link();
+      // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
+      if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ data: linked, error } = await link());
+      // The address changed since it was read: asked once more.
+      if (!error && asked.email !== undefined && wroteNothing(linked)) {
+        const { no } = await askStravaStays(supabase as never, linkAthleteId);
+        if (no) return await refused(no);
+      }
+      // No row written: they were removed, and a removed member's row keeps no credential.
+      if (error || wroteNothing(linked)) {
         console.error('Failed to save Strava auth:', error);
+        await noteLinkFailure(linkAthleteId, 'save_failed');
         if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
         return NextResponse.redirect(
           new URL(`${linkBack}${linkBack.includes('?') ? '&' : '?'}strava=error&reason=save_failed`, origin),
         );
       }
+      noted = saved = true;   // saved: whatever throws after this is not a failed connect
+      await clearConnectFailure(supabase, 'strava', linkAthleteId);
+      await keepOrTakeStravaPhoto(supabase, linkAthleteId, tokenData.athlete ?? null);
       if (fromApp) {
         // Migration 192, best effort and separate: pre-migration this write fails
         // on the missing column and must not take the connect down with it.
@@ -454,7 +555,21 @@ export async function GET(request: Request) {
       console.error('Strava login athlete lookup failed:', existingError);
       return NextResponse.redirect(new URL('/?strava=error&reason=lookup_failed', origin));
     }
-    const roster = (rosterRows || []) as unknown as IdentityRow[];
+    let roster = (rosterRows || []) as unknown as IdentityRow[];
+
+    // They deleted their account and came back: the old row still holds this Strava id. Free it and forget
+    // the row, so this is an ordinary sign-in by somebody the club does not know: a new row, waiting for
+    // approval. Somebody staff removed has their own address, and goes on exactly as before.
+    const dead = roster.find((r) => Number(r.strava_athlete_id) === Number(stravaId) && hasDeletedAddress(r));
+    if (dead) {
+      const freed = await releaseStravaFromDeleted(admin, stravaId);
+      if (freed === 'error') {
+        // Going on would sign them into the dead row.
+        console.error(`[auth-debug:${debugId}] callback:deleted_row_not_freed`);
+        return NextResponse.redirect(new URL('/?strava=error&reason=lookup_failed', origin));
+      }
+      if (freed === 'released') roster = roster.filter((r) => r.id !== dead.id);
+    }
 
     // Rows that claim THIS Strava identity: the id itself, or the synthetic
     // address derived from it. Both are certain; a duplicate is normally in here
@@ -526,7 +641,17 @@ export async function GET(request: Request) {
     // presented right now, which is the strongest evidence the app has. And
     // restricted to synthetic addresses by the SQL function itself, so this can
     // never delete a row keyed on a member's own email.
-    if (existing && !isSyntheticAuthEmail(existing.email)) {
+    // Removed by staff: no session, and the landing page says their access is not active. Nothing is
+    // written, merged or parked. The owner's own row still signs in (lib/auth/closed-row), untouched.
+    const removed = existing?.status === 'removed';
+    if (existing && isClosedRow(existing)) {
+      console.info(`[auth-debug:${debugId}] callback:login_removed`, { athleteId: existing.id });
+      return NextResponse.redirect(new URL('/?strava=error&reason=account_inactive', origin));
+    }
+    // The unique Strava id can still sit on a removed duplicate. The living row then signs in
+    // without taking it (the write would fail on the constraint); the session finds it by address.
+    const idHeldByRemoved = claiming.some((r) => r.id !== existing?.id && r.status === 'removed' && Number(r.strava_athlete_id) === Number(stravaId));
+    if (existing && !removed && !isSyntheticAuthEmail(existing.email)) {
       for (const shell of duplicatesToFold(claiming, existing)) {
         const result = await mergeAthleteRows(admin, {
           duplicateId: shell.id,
@@ -551,7 +676,9 @@ export async function GET(request: Request) {
 
     let athleteId = existing?.id as string | undefined;
 
-    if (athleteId) {
+    if (athleteId && removed) {
+      console.info(`[auth-debug:${debugId}] callback:login_owner_row_removed`, { athleteId });
+    } else if (athleteId) {
       // Adopt the existing row. Two fields are deliberately NOT written:
       //
       //   email — overwriting a member's own address with the synthetic one broke
@@ -568,6 +695,7 @@ export async function GET(request: Request) {
         existing?.name,
         isPlaceholderRosterName(existing?.name, existing?.email),
       );
+      const ownLink = await ownLinkToKeep(admin, athleteId, stravaId);
       const { error: updateErr } = await admin
         .from('athletes')
         .update({
@@ -589,19 +717,21 @@ export async function GET(request: Request) {
           // the roster by hand on 2026-09-11; unbounded, this line would have
           // reverted each of them at its owner's next login.
           ...(rosterName ? { name: rosterName } : {}),
-          strava_auth: encrypted,
-          strava_athlete_id: stravaId,
+          strava_auth: ownLink.own_link_of ? encrypt({ ...stravaAuth, ...ownLink }) : encrypted,
+          ...(idHeldByRemoved ? {} : { strava_athlete_id: stravaId }),
           strava_enabled: true,
           ...(existing?.garmin_auth ? {} : { data_source: 'strava' }),
-          ...(avatar ? { avatar_url: avatar } : {}),
         })
-        .eq('id', athleteId);
+        .eq('id', athleteId)
+        .or(NOT_REMOVED);
       if (updateErr) {
         // Never silent again: this is the failure that let a broken login look
         // like a successful one all the way through to the feed.
         console.error(`[auth-debug:${debugId}] callback:adopt_failed`, updateErr);
         return NextResponse.redirect(new URL('/?strava=error&reason=save_failed', origin));
       }
+      await clearConnectFailure(admin, 'strava', athleteId);
+      await keepOrTakeStravaPhoto(admin, athleteId, tokenData.athlete ?? null);
     } else {
       // Ensure club coach row exists (athletes.coach_id FK) — create placeholder if missing.
       await admin.from('coaches').upsert(
@@ -625,6 +755,7 @@ export async function GET(request: Request) {
       // credential is kept, because it is what makes them recognisable on their
       // next login — and because approval then activates them outright, with no
       // link to click and no mail to deliver.
+      const newPhoto = pickStravaPhoto(tokenData.athlete ?? null);
       const { data: created, error: insertErr } = await admin
         .from('athletes')
         .insert({
@@ -638,7 +769,7 @@ export async function GET(request: Request) {
           strava_athlete_id: stravaId,
           strava_enabled: true,
           data_source: 'strava',
-          ...(avatar ? { avatar_url: avatar } : {}),
+          ...(newPhoto ? { avatar_url: newPhoto } : {}),
         })
         .select('id')
         .single();
@@ -689,7 +820,7 @@ export async function GET(request: Request) {
       strava_athlete_id: stravaId,
       athlete_id: athleteId,
       name,
-    });
+    }, { way: 'strava', headers: request.headers });
     console.info(`[auth-debug:${debugId}] callback:session_created`, {
       hasSession: !!authResult.session,
       authUserId: authResult.user?.id || null,
@@ -717,6 +848,9 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/auth/resolve#${sessionFragment.toString()}`);
   } catch (err) {
     console.error(`[auth-debug:${debugId}] callback:exception`, err);
+    if (!noted) await noteLinkFailure(linkAthleteId, 'save_failed');
+    // Back to the app: the website's home inside its sign-in sheet could only be closed, which the app reads as "not approved".
+    if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=${saved ? 'connected&syncStarted=0' : 'error'}`);
     return NextResponse.redirect(
       new URL(`/?strava=error&reason=unknown&debug=${debugId}`, origin),
     );

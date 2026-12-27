@@ -42,6 +42,7 @@ beforeEach(() => {
     { id: 'f2', athlete_id: 'mine', created_at: recent, pain: false, wants_feedback: true, comment: null, coach_reply_at: null },
     { id: 'f3', athlete_id: 'other', created_at: recent, pain: true, wants_feedback: false, comment: null, coach_reply_at: null },
   ];
+  rows.athletes = [{ id: 'mine', is_academy: true, academy_coach_id: 'coach' }];
   rows.workout_feedback_messages = [{ feedback_id: 'f2', sender_athlete_id: 'coach', created_at: new Date().toISOString() }];
 });
 

@@ -11,6 +11,7 @@ import { parseHiddenStats } from '@/lib/activities/hidden-stats';
  *  - `athletes.default_hidden_fields` holding `pace` (193): records are pace at a coarser
  *    grain, so the record tables already leave such a runner off (lib/records/board.ts).
  *  - The run's own share-sheet hiddenFields holding `pace`, on any twin's feed item.
+ *  - The run itself marked "רק אני", on any twin's feed item.
  *  - `athletes.is_test_account` (201): a QA account is never shown to members.
  *  - `athletes.approved = false`: a pending runner's content is hidden from the feed.
  *
@@ -43,9 +44,10 @@ export async function personalRecordCardAllowed(
     if (hidesPace(row.default_hidden_fields)) return false;
 
     if (twinIds.length) {
-      const { data, error } = await db.from('feed_items').select('payload').in('activity_id', twinIds);
+      const { data, error } = await db.from('feed_items').select('payload, visibility').in('activity_id', twinIds);
       if (error) return false;
-      for (const r of (data ?? []) as Array<{ payload?: { hiddenFields?: unknown } | null }>) {
+      for (const r of (data ?? []) as Array<{ payload?: { hiddenFields?: unknown } | null; visibility?: unknown }>) {
+        if (r.visibility === 'private') return false;
         if (parseHiddenStats(r.payload?.hiddenFields).has('pace')) return false;
       }
     }

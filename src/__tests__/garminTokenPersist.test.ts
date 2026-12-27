@@ -74,7 +74,14 @@ function fakeDb(initial: string | null, opts: { readError?: boolean; writeError?
             state.writes++;
             if (opts.writeError) return { data: null, error: { code: '42501', message: `denied ${String(patch.garmin_auth)}` } };
             if (opts.swapBeforeWrite) state.garmin_auth = opts.swapBeforeWrite;
-            if ('garmin_auth' in filters && filters.garmin_auth !== state.garmin_auth) return { data: [], error: null };
+            if ('garmin_auth' in filters) {
+              // The column is JSONB: Postgres casts the filter's text to json before it compares.
+              let wanted: unknown;
+              try { wanted = JSON.parse(String(filters.garmin_auth)); } catch {
+                return { data: null, error: { code: '22P02', message: 'invalid input syntax for type json' } };
+              }
+              if (wanted !== state.garmin_auth) return { data: [], error: null };
+            }
             state.garmin_auth = patch.garmin_auth as string;
             return { data: [{ id: filters.id }], error: null };
           };
@@ -290,12 +297,13 @@ describe('guard: every GarminClient use writes a refreshed token back', () => {
     'src/app/api/garmin/sync-activities/route.ts': 2, // cron + member sync (finally); PATCH backfills (map)
     'src/app/api/garmin/activity-details/route.ts': 1,
     'src/app/api/academy/segments/route.ts': 1,
-    'src/lib/garmin/push-week.ts': 1, // finally: push-workouts, watch/resend, dispatch/resend
+    'src/lib/garmin/push-week.ts': 2, // finally: push-workouts, watch/resend, dispatch/resend; and the client of afterCancel
     'src/lib/garmin/history-backfill.ts': 3, // each return after the client exists
     'src/lib/garmin/stream-backfill.ts': 1, // map
     'src/lib/garmin/workout-id-backfill.ts': 1,
     'src/lib/wellness/sweep.ts': 2, // nightly sweep + fetchNight
     'src/lib/day-session/watch.ts': 2,
+    'src/lib/day-session/try-own.ts': 3, // failed, sent, taken off the watch
     'src/lib/plans/club-week-cleanup.ts': 1,
     'src/lib/plan-execution/resolve.ts': 1,
   };

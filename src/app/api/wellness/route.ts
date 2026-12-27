@@ -13,7 +13,8 @@ export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
   const athleteId = auth.user.athleteId;
-  if (!athleteId) return NextResponse.json({ nights: [] });
+  // "View as": the id is the viewed person's, and the nights are for nobody but them.
+  if (!athleteId || auth.user.viewingAsBy) return NextResponse.json({ nights: [] });
 
   const days = Math.min(Math.max(Number(new URL(request.url).searchParams.get('days')) || 8, 1), 31);
   return NextResponse.json({ nights: await readWellnessNights(createServerClient(), athleteId, days) });

@@ -43,7 +43,7 @@ const show = (locale: 'he' | 'en') =>
     <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">
       <PaymentsView
         board={board}
-        payouts={[{ coachId: 'c1', coachName: 'Avi', trainees: 1, payoutIls: 0, perTraineeIls: 0, rateMissing: true }]}
+        payouts={[{ coachId: 'c1', coachName: 'Avi', trainees: 1, payoutIls: 0, perTraineeIls: 0, storedPerTraineeIls: null, storedMonthlyFlatIls: null, rateMissing: true }]}
         economics={{ grossIls: 400, vatIls: 61, mentorIls: 150, partnersIls: 20, remainingIls: 169, remainingShare: 0.42 }}
         economicsBasis={{ feesRecorded: 1, trainees: 2, mentorTotalIls: 150 }}
         ratesMissing
@@ -65,8 +65,8 @@ describe('AcademyPayments copy', () => {
     expect(text).toContain('Dana — הקישור נשלח לפני 9 ימים ולא הוקמה הוראת קבע.');
     expect(text).toContain('מתאמן פעיל שמקבל ליווי בחינם.');
     expect(text).toContain('קישור ללא מענה');
-    expect(text).toContain('דבוקה 2 · מלווה: Avi');
-    expect(text).toContain('ללא דבוקה');
+    expect(text).toContain('רמה 2 · מלווה: Avi');
+    expect(text).toContain('ללא רמה');
     expect(text).toContain('הכסף עצמו נשאר ב-GO');
     expect(text).toContain('תשלום למלווים · ספטמבר');
     expect(text).toContain('לא הוגדר');
@@ -80,7 +80,7 @@ describe('AcademyPayments copy', () => {
     expect(text).toContain('September 2026');
     expect(text).toContain('2 trainees · collected ₪400 of ₪800');
     expect(text).toContain('Link unanswered');
-    expect(text).toContain('Pack 2 · Mentor: Avi');
+    expect(text).toContain('Level 2 · Mentor: Avi');
     expect(text).toContain('Not set');
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('Previous month');
     expect(text).not.toMatch(/[\u05d0-\u05ea]/);

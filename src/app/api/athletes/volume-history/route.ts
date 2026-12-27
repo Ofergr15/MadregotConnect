@@ -96,7 +96,7 @@ export async function GET(request: Request) {
       const planWeekOf = new Map(
         weekRows.map((w) => [w.weekStart, weekStartOn(new Date(`${w.weekStart}T12:00:00`), SUNDAY_WEEK)]),
       );
-      const targets = await fetchWeekTargets(supabase, COACH_ID, [...new Set(planWeekOf.values())]);
+      const targets = await fetchWeekTargets(supabase, COACH_ID, [...new Set(planWeekOf.values())], athleteId, { forRunner: caller.athleteId === athleteId });
       series = weekRows.map((w) => {
         const t = targets.get(planWeekOf.get(w.weekStart)!);
         return t ? { ...w, target: { min: t.min, max: t.max } } : w;

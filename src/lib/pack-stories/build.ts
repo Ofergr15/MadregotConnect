@@ -2,6 +2,7 @@
 // the screen works with. Pure, so the pack/duplicate rules are testable.
 
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
+import { sharePictureRoute } from '@/lib/share/mask';
 import { resolveGroup } from '@/lib/utils';
 import { sessionLabel, type Pack, type PackRun, type PackSession } from './model';
 
@@ -54,27 +55,37 @@ export function normaliseRoute(points: Array<{ lat: number; lng: number }> | nul
   return out.length >= 2 ? out : null;
 }
 
+/** Which pack somebody is in that day: the one they said they come with, else their own. */
+export function packPlacer(
+  attendance: AttendanceRow[], athletes: Array<Pick<AthleteRow, 'id' | 'group_id'>>, groups: GroupRow[],
+): (athleteId: string) => { pack: 0 | Pack; src: PackRun['src'] } {
+  const home = new Map(athletes.map(a => [a.id, a.group_id]));
+  const grp = new Map(groups.map(g => [g.id, g.name]));
+  const rsvp = new Map(attendance.map(r => [r.athlete_id, r.group_label]));
+  return (aid) => {
+    const said = rsvpPack(rsvp.get(aid));
+    if (said) return { pack: said, src: 'rsvp' };
+    const i = resolveGroup(grp.get(home.get(aid) || '') || '').index;
+    return i >= 0 ? { pack: (i + 1) as Pack, src: 'home' } : { pack: 0, src: 'none' };
+  };
+}
+
 export function buildSession(
   date: string,
   activities: ActivityRow[],
   attendance: AttendanceRow[],
   athletes: AthleteRow[],
   groups: GroupRow[],
+  /** The run's line for a picture: cut by the runner's areas when the switch is on (lib/share/picture-route.ts). */
+  line: (r: ActivityRow) => Array<{ lat: number; lng: number }> | null = (r) => sharePictureRoute(r.gps_points),
 ): PackSession {
   const ath = new Map(athletes.map(a => [a.id, a]));
-  const grp = new Map(groups.map(g => [g.id, g.name]));
-  const rsvp = new Map(attendance.map(r => [r.athlete_id, r.group_label]));
-  const homePack = (aid: string): 0 | Pack => {
-    const i = resolveGroup(grp.get(ath.get(aid)?.group_id || '') || '').index;
-    return i >= 0 ? ((i + 1) as Pack) : 0;
-  };
+  const packOf = packPlacer(attendance, athletes, groups);
 
   const runs: PackRun[] = [];
   for (const r of activities) {
     if (!r.distance || r.distance < MIN_RUN_METERS) continue;
-    let pack = rsvpPack(rsvp.get(r.athlete_id));
-    let src: PackRun['src'] = 'rsvp';
-    if (!pack) { pack = homePack(r.athlete_id); src = pack ? 'home' : 'none'; }
+    const { pack, src } = packOf(r.athlete_id);
     runs.push({
       id: r.id,
       name: ath.get(r.athlete_id)?.name || '?',
@@ -88,7 +99,8 @@ export function buildSession(
       laps: normalizeStoredLaps(r.laps)
         .filter(l => l.distance > 0)
         .map(l => [Math.round(l.distance), Math.round(l.duration)] as [number, number]),
-      route: normaliseRoute(r.gps_points),
+      // Drawn on a picture that is sent, so without its start and finish (lib/share/mask.ts).
+      route: normaliseRoute(line(r)),
     });
   }
 

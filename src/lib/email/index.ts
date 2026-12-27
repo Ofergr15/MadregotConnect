@@ -4,8 +4,9 @@ import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
 import { renderEmail, renderSetupProgress, renderJourney, renderSteps, renderScanOnPhone, renderTip, renderNextUp, esc, type SetupProgressRow } from './template';
 import { gapNames } from '@/lib/notifications/copy';
-import { memberGroupName, resolveGroup } from '@/lib/utils';
+import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
+import { dayKey } from './day-key';
 import { renderAcademyFormReceived } from './academy-form-received';
 import { newApplicantSubject, renderAcademyNewApplicant } from './academy-new-applicant';
 
@@ -37,12 +38,18 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'madregot.club@gmail.com';
 /** The first word of a roster name, or '' — the mails greet by first name. */
 const firstName = (name?: string | null) => (name || '').trim().split(/\s+/)[0] || '';
 
-/**
- * The group as a member reads it, in Hebrew: "קבוצה 2", not the roster's "Group 2"
- * (groupDisplayName is the app's canonical — English — label). A squad the club has
- * named something else ("SUB 2:30" maps to its number; anything unknown) keeps its name.
- */
-export { memberGroupName };
+/** "שובצתם לדבוקה 2." for a numbered pack, the club's own name after a colon for another, '' for none. */
+function placedLine(name?: string | null): string {
+  const pack = memberPackName(name);
+  if (!pack) return '';
+  return resolveGroup(name).index >= 0 ? `שובצתם ל${pack}.` : `שובצתם לדבוקה: ${pack}.`;
+}
+
+/** An address a person can be written to; a Strava sign-in's stand-in address is not one. */
+const shownEmail = (email?: string | null) => {
+  const e = (email || '').trim();
+  return e && !e.toLowerCase().endsWith('.local') ? e : null;
+};
 
 /**
  * A group as the staff mails name it: "דבוקה 2" for a numbered pack (the app's word
@@ -67,23 +74,18 @@ export async function notifyAdminNewUser(user: {
   onboardingStatus: string;
   hasGarmin?: boolean;
 }): Promise<SendResult> {
-  const authStatusMap: Record<string, string> = {
-    garmin_authed: '✅ Google + Garmin מחוברים',
-    google_authed: '⚠️ Google בלבד (בלי Garmin)',
-  };
-  const authStatus =
-    authStatusMap[user.onboardingStatus] || (user.hasGarmin ? '✅ Google + Garmin' : '⚠️ Google בלבד');
+  const watch = user.onboardingStatus === 'garmin_authed' || user.hasGarmin ? '✅ Garmin מחובר' : 'עוד לא חובר';
 
   return sendEmail({
     template: 'admin_new_user',
     to: ADMIN_EMAIL,
-    subject: `🏃 משתמש חדש מחכה לאישור: ${user.name}`,
+    subject: `🏃 הצטרפות חדשה מחכה לאישור: ${user.name}`,
     html: renderEmail({
       signoff: false,
       eyebrow: 'ממתין לאישור',
-      title: 'משתמש חדש נרשם',
+      title: 'הצטרפות חדשה למועדון',
       preheader: `${user.name} מחכה לאישור.`,
-      rows: [['שם', user.name], ['מייל', user.email], ['חיבור', authStatus]],
+      rows: [['שם', user.name], ['מייל', shownEmail(user.email) || 'אין — כניסה עם Strava'], ['שעון', watch]],
       // The entry queue, the one place anybody is let in now (it was Settings).
       cta: { label: 'לבדיקה ולאישור ←', href: openInAppHref(APP_URL, '/dashboard/entry-queue?at=mine') },
     }),
@@ -105,8 +107,7 @@ export async function notifyUserApproved(user: {
   // Safari tip) without the personal link: they have an account already, so the
   // button opens the app and step 3 says how they log in.
   const first = firstName(user.name);
-  const group = user.groupName ? memberGroupName(user.groupName) : '';
-  const placed = group ? `שובצתם לקבוצה: ${group}. ` : '';
+  const placed = placedLine(user.groupName);
   const strava = user.via === 'strava';
   return sendEmail({
     template: 'user_approved',
@@ -116,7 +117,7 @@ export async function notifyUserApproved(user: {
       eyebrow: 'ההרשמה אושרה',
       title: first ? `${first}, ההרשמה שלכם אושרה 🎉` : 'ההרשמה שלכם אושרה 🎉',
       preheader: 'נשארה דקה אחת: להוסיף את האפליקציה למסך הבית ולהיכנס.',
-      paragraphs: [`${placed}ברוכים הבאים למדרגות!`],
+      paragraphs: [placed ? `${placed} ברוכים הבאים למדרגות!` : 'ברוכים הבאים למדרגות!'],
       bodyHtml: renderJourney(2)
         + renderNextUp('הבא בתור', 'מתקינים את האפליקציה בטלפון', 'דקה אחת, והמסך יראה לכם בדיוק איך.')
         + renderSteps([
@@ -136,7 +137,11 @@ export async function notifyUserApproved(user: {
 export async function notifyAdminUserApproved(
   admin: { email: string },
   user: { name: string; email: string },
+  /** Whether the approval mail to them really went. Left out = nothing is said about it. */
+  mailed?: boolean,
 ): Promise<SendResult> {
+  const address = shownEmail(user.email);
+  const next = mailed === undefined ? '' : mailed ? 'נשלח מייל עם הצעד הבא.' : 'לא נשלח מייל, אז כדאי לעדכן בוואטסאפ.';
   return sendEmail({
     template: 'admin_user_approved',
     to: admin.email,
@@ -145,8 +150,8 @@ export async function notifyAdminUserApproved(
       signoff: false,
       eyebrow: 'אושר',
       title: `${user.name} · ההצטרפות אושרה`,
-      preheader: 'נשלח מייל עם הצעד הבא.',
-      paragraphs: [`ההרשמה של ${user.name} (${user.email}) אושרה, ונשלח מייל עם הצעד הבא.`],
+      preheader: next || 'ההצטרפות אושרה.',
+      paragraphs: [`ההרשמה של ${user.name}${address ? ` (${address})` : ''} אושרה.${next ? ` ${next}` : ''}`],
     }),
   });
 }
@@ -165,20 +170,23 @@ export async function notifyAdminUserApproved(
 /**
  * The escalated "still waiting" mail to every approver (pending-reminder, evening):
  * only once somebody has waited past two days, and the push alone did not do it.
+ * `day` (Israel date) is the key: Resend delivers one digest a day, even when two ticks run at once.
  */
-export async function notifyAdminPendingDigest(p: { names: Array<string | null>; count: number; oldestDays: number }): Promise<SendResult> {
+export async function notifyAdminPendingDigest(p: { names: Array<string | null>; count: number; oldestDays: number; day: string }): Promise<SendResult> {
+  const waited = p.count > 1 ? `ההמתנה הארוכה ביותר: ${p.oldestDays} ימים.` : `ההמתנה: ${p.oldestDays} ימים.`;
   const named = p.names.map((n) => (n || '').trim()).filter(Boolean);
   return sendEmail({
     template: 'admin_pending_digest',
+    idempotencyKey: dayKey('pending-digest', p.day),
     to: APPROVER_EMAILS,
-    subject: p.count > 1 ? `⏳ ${p.count} מחכים לאישור, הוותיק ${p.oldestDays} ימים` : `⏳ מישהו מחכה לאישור ${p.oldestDays} ימים`,
+    subject: p.count > 1 ? `⏳ ${p.count} מחכים לאישור, הכי הרבה ${p.oldestDays} ימים` : `⏳ בקשה אחת מחכה לאישור ${p.oldestDays} ימים`,
     html: renderEmail({
       signoff: false,
       eyebrow: 'מחכים לאישור',
-      title: p.count > 1 ? `${p.count} אנשים מחכים להיכנס` : 'מישהו מחכה להיכנס',
-      preheader: `הוותיק מחכה ${p.oldestDays} ימים. מי שמחכה ימים לא חוזר.`,
+      title: p.count > 1 ? `${p.count} אנשים מחכים להיכנס` : 'בקשה אחת מחכה לאישור',
+      preheader: `${waited} אחרי ימים של המתנה אנשים לא חוזרים.`,
       paragraphs: [
-        `הוותיק מחכה ${p.oldestDays} ימים. מי שאושר תוך שעות נשאר במועדון, מי שחיכה ימים הלך.`,
+        `${waited} כשמאשרים תוך שעות אנשים נשארים במועדון, ואחרי ימים של המתנה הם לא חוזרים.`,
         ...named.slice(0, 8).map((n) => `• ${n}`),
       ],
       cta: { label: 'לאישור ←', href: openInAppHref(APP_URL, '/dashboard/onboarding-funnel?stage=approved') },
@@ -206,7 +214,7 @@ export async function notifyAdminNewSignupRequest(req: {
   // an approver could reply to it. It is not an address — nothing delivers there
   // and nobody has ever seen it. Say plainly that there isn't one instead.
   const address = req.email.toLowerCase().trim().endsWith('.local') ? null : req.email;
-  const who = (req.name || '').trim() || address || 'מישהו שנכנס עם Strava';
+  const who = (req.name || '').trim() || address || 'כניסה עם Strava, בלי שם';
   return sendEmail({
     template: 'admin_new_signup_request',
     signupRequestId: req.signupRequestId ?? null,
@@ -228,7 +236,7 @@ export async function notifyAdminNewSignupRequest(req: {
       // to open the הרשמות list while every in-app path opened the entry queue, so
       // tapping the mail showed the approver a different screen than browsing did.
       cta: { label: 'לבדיקה ולאישור ←', href: openInAppHref(APP_URL, '/dashboard/entry-queue?at=mine') },
-      notes: ['עד שמישהו יאשר, אי אפשר להיכנס לאפליקציה.'],
+      notes: ['עד לאישור אי אפשר להיכנס לאפליקציה.'],
     }),
   });
 }
@@ -249,10 +257,10 @@ export async function notifyJoinReminder(user: { email: string; token: string; g
     html: renderEmail({
       eyebrow: 'תזכורת קטנה',
       title: 'עוד צעד אחד, ואתם בפנים',
-      preheader: 'ההתקנה לוקחת דקה, ואנחנו כאן אם משהו לא עובד.',
-      paragraphs: [`ראינו שעוד לא נכנסתם${user.groupName ? ` (${memberGroupName(user.groupName)})` : ''}. זה לוקח דקה, והמסך יראה בדיוק איך.`],
-      bodyHtml: renderJourney(2),
-      cta: { label: 'להתקנת האפליקציה ←', href: link },
+      preheader: 'הכניסה לוקחת שלוש דקות, ואנחנו כאן אם משהו לא עובד.',
+      paragraphs: [`ראינו שעוד לא נכנסתם${user.groupName ? ` (${memberPackName(user.groupName)})` : ''}. זה לוקח שלוש דקות: נכנסים, ואז מוסיפים את האפליקציה למסך הבית. המסך יראה בדיוק איך.`],
+      bodyHtml: renderJourney(2, 'signInFirst'),
+      cta: { label: 'להתחלה ←', href: link },
       afterCtaHtml: renderScanOnPhone(`${APP_URL}/api/public/qr?t=${encodeURIComponent(user.token)}`)
         + renderTip('💡 באייפון ההתקנה עובדת רק דרך <b>Safari</b>.'),
       notes: ['משהו לא עובד? פשוט תשיבו למייל הזה עם מספר טלפון, ונעזור.'],
@@ -286,25 +294,53 @@ export async function notifyPhoneLink(user: { email: string; token: string; name
 }
 
 /**
- * The sign-in code (lib/auth/email-code). The code is the subject's first word, so
- * iOS offers it from the mail notification straight into the code field, and it
- * is big in the body for anyone typing it.
+ * The code mail, for sign-in (lib/auth/email-code) and for joining (lib/join-flow). Mail apps look for a code
+ * themselves and publish no format for it, so it is written the plainest way: "הקוד שלך הוא 123456" in the
+ * subject, the preheader, the first line and the text part. The code is one run of digits, never split, spaced
+ * or linked, and no other number stands near it (the ten minutes are a word).
  */
-export async function notifyLoginCode(user: { email: string; code: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
-  const spaced = `${user.code.slice(0, 3)} ${user.code.slice(3)}`;
+export async function notifyLoginCode(user: {
+  email: string; code: string; name?: string | null; athleteId?: string | null;
+  /** Nobody the club knows (lib/join-flow): the log keeps that a mail went out, not to whom. */
+  unknownAddress?: boolean;
+  /** Not a sign-in: the code saves this address on a member's account (lib/account/set-email). Says nothing about who asked. */
+  toSave?: boolean;
+}): Promise<SendResult> {
   const first = firstName(user.name);
+  const line = `הקוד שלך הוא ${user.code}`;
+  const how = user.toSave ? 'מקלידים את הקוד באפליקציה כדי לשמור את הכתובת הזאת בחשבון. הוא בתוקף לעשר דקות.' : 'מקלידים את הקוד באפליקציה. הוא בתוקף לעשר דקות.';
+  const notYou = user.toSave ? 'לא ביקשתם קוד? אפשר להתעלם מהמייל. לא מעבירים את הקוד לאף אחד.' : 'לא ביקשתם קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.';
+  const font = "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;";
   return sendEmail({
     template: 'login_code',
     to: user.email,
-    subject: `${user.code} הוא קוד הכניסה שלכם למדרגות`,
+    subject: line,
+    ...(user.unknownAddress ? { logNoAddress: true } : {}),
     athleteId: user.athleteId ?? null,
+    text: `${line}\n\n${how}\n${notYou}\n\nצוות מדרגות`,
     html: renderEmail({
-      eyebrow: 'כניסה לאפליקציה',
-      title: first ? `${first}, זה קוד הכניסה שלכם` : 'קוד הכניסה שלכם',
-      preheader: `${user.code} · בתוקף ל-10 דקות`,
-      bodyHtml: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 40px; font-weight: 800; letter-spacing: 0.18em; color: #1D1E26; text-align: center; background-color: #F5F6FA; border-radius: 16px; padding: 18px 0; margin: 4px 0 14px;" dir="ltr">${esc(spaced)}</div>`,
-      paragraphs: ['מקלידים את הקוד באפליקציה. הוא בתוקף ל-10 דקות.'],
-      notes: ['לא ביקשתם קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.'],
+      eyebrow: user.toSave ? 'הוספת כתובת מייל' : 'כניסה לאפליקציה',
+      title: user.toSave ? 'קוד אישור' : first ? `היי ${first}` : 'קוד כניסה',
+      preheader: line,
+      bodyHtml: `<p style="${font} font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0 0 14px;">הקוד שלך הוא <span dir="ltr" style="display: block; font-size: 40px; font-weight: 800; line-height: 1.4; color: #1D1E26; background-color: #F5F6FA; border-radius: 16px; padding: 14px 0; margin: 8px 0 0;">${esc(user.code)}</span></p>
+        <p style="${font} font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0;">${how}</p>`,
+      notes: [notYou],
+    }),
+  });
+}
+
+/** Once a day at most (lib/join-flow/limits): half of the codes for unknown addresses are used. No address in it. */
+export async function notifyAdminJoinCodeLoad(): Promise<SendResult> {
+  return sendEmail({
+    template: 'admin_join_code_load',
+    to: ADMIN_EMAIL,
+    subject: 'הרבה בקשות לקוד הרשמה היום',
+    html: renderEmail({
+      eyebrow: 'הרשמה',
+      title: 'הרבה בקשות לקוד הרשמה',
+      preheader: 'חצי מהקודים לכתובות חדשות כבר נשלחו',
+      paragraphs: ['כבר נשלחו חצי מהקודים שמותר לשלוח לכתובות שהמועדון לא מכיר. כשהמכסה תיגמר, אנשים חדשים לא יקבלו קוד עד שהיא תתחדש. חברי המועדון ימשיכו לקבל קוד כרגיל.'],
+      notes: ['אם לא פרסמתם עכשיו קישור הרשמה, ייתכן שמישהו מנסה להציף את הטופס.'],
     }),
   });
 }
@@ -336,15 +372,45 @@ export async function notifyAccountClosed(user: { email: string; name?: string |
 }
 
 /**
+ * The public form was sent with a removed or disconnected member's address
+ * (lib/onboarding/known-address-mail). What is true goes to that inbox only.
+ */
+export async function notifyFormAccountClosed(user: { email: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
+  const first = firstName(user.name);
+  return sendEmail({
+    template: 'signup_account_closed',
+    to: user.email,
+    subject: 'לגבי הבקשה להצטרף למדרגות',
+    replyTo: ADMIN_EMAIL,
+    athleteId: user.athleteId ?? null,
+    html: renderEmail({
+      eyebrow: 'מועדון הריצה של מדרגות',
+      title: first ? `${first}, החשבון שלכם לא פעיל` : 'החשבון שלכם לא פעיל',
+      preheader: 'כדי לחזור, כותבים לצוות המועדון',
+      paragraphs: [
+        'קיבלנו טופס הצטרפות עם הכתובת הזו. כבר יש לה חשבון במדרגות, והוא לא פעיל, ולכן לא נפתחה בקשה חדשה.',
+        'רוצים לחזור לרוץ איתנו, או שזו טעות? פשוט משיבים למייל הזה והצוות יחזור אליכם.',
+      ],
+      notes: ['לא שלחתם טופס הצטרפות? אפשר להתעלם מהמייל, שום דבר לא השתנה.'],
+    }),
+  });
+}
+
+/**
  * The applicant's "we got it" mail (onboarding v2): sent the moment the public form
  * lands, so the first thing a new member hears from the club is that it arrived,
  * where they are in the journey, and that the next step is ours. No button: there
  * is nothing for them to do yet, and a button would invent something.
  */
-export async function notifyRegistrationReceived(user: { email: string; name?: string | null; signupRequestId?: string | null }): Promise<SendResult> {
+export async function notifyRegistrationReceived(user: {
+  email: string; name?: string | null; signupRequestId?: string | null; athleteId?: string | null;
+  /** Signed in with Strava already (the waiting screen), so there is no personal link to promise. */
+  via?: 'strava';
+}): Promise<SendResult> {
   const first = firstName(user.name);
   return sendEmail({
     template: 'registration_received',
+    athleteId: user.athleteId ?? null,
     signupRequestId: user.signupRequestId ?? null,
     to: user.email,
     subject: `קיבלנו את הבקשה שלכם${first ? `, ${first}` : ''} 🏃`,
@@ -354,8 +420,34 @@ export async function notifyRegistrationReceived(user: { email: string; name?: s
       title: `קיבלנו${first ? `, ${first}` : ''} 🙌`,
       preheader: 'הבקשה אצלנו. בדרך כלל מאשרים תוך יום.',
       paragraphs: ['הצעד הראשון מאחוריכם. ככה זה ממשיך מכאן:'],
-      bodyHtml: renderJourney(1) + renderNextUp('הבא בתור', 'אישור מהמאמן', 'בדרך כלל תוך יום. נשלח אליכם מייל עם קישור אישי להתקנת האפליקציה.'),
+      bodyHtml: (user.via === 'strava' ? renderJourney(1) : renderJourney(1, 'signInFirst'))
+        + renderNextUp('הבא בתור', 'אישור מהמאמן', user.via === 'strava'
+          ? 'בדרך כלל תוך יום. ברגע שתאושרו נשלח אליכם מייל.'
+          : 'בדרך כלל תוך יום. נשלח אליכם מייל עם קישור אישי לאפליקציה.'),
       notes: ['אין צורך לעשות שום דבר בינתיים.', 'שאלות? פשוט תשיבו למייל הזה.'],
+    }),
+  });
+}
+
+/**
+ * The answer to a request that staff declined (lib/onboarding/declined-mail), in the words Ofer approved.
+ * No reason is given: the reason staff write is for staff.
+ */
+export async function notifyRegistrationDeclined(user: { email: string; name?: string | null; signupRequestId?: string | null }): Promise<SendResult> {
+  const first = firstName(user.name);
+  return sendEmail({
+    template: 'registration_declined',
+    to: user.email,
+    subject: 'לגבי הבקשה שלכם להצטרף למדרגות',
+    // One a request, also when the mail service took it and its answer was lost.
+    ...(user.signupRequestId ? { idempotencyKey: `registration-declined-${user.signupRequestId}` } : {}),
+    replyTo: ADMIN_EMAIL,
+    signupRequestId: user.signupRequestId ?? null,
+    html: renderEmail({
+      eyebrow: 'מועדון הריצה של מדרגות',
+      title: first ? `${first}, תודה שפניתם אלינו` : 'תודה שפניתם אלינו',
+      preheader: 'התשובה לבקשה שלכם',
+      paragraphs: ['תודה שרציתם לרוץ איתנו. הפעם לא נוכל לצרף אתכם.', 'לכל שאלה אפשר להשיב למייל הזה.'],
     }),
   });
 }
@@ -378,10 +470,9 @@ export async function notifyRegistrationApproved(user: {
   /** Onboarding v2 (lib/install/flag): the journey, the three install steps, a QR for a computer. */
   v2?: boolean;
 }): Promise<SendResult> {
-  // "ההרשמה שלכם אושרה 🎉 · שובצתם לקבוצה: קבוצה 2" — the group in Hebrew, and the
+  // "ההרשמה שלכם אושרה 🎉 · שובצתם לדבוקה 2" — the pack in Hebrew, and the
   // same structure as notifyUserApproved: the tracker, the next step, one button.
-  const group = user.groupName ? memberGroupName(user.groupName) : '';
-  const placed = group ? `שובצתם לקבוצה: ${group}.` : '';
+  const placed = placedLine(user.groupName);
   // The required setup on: one mail whoever approved — details, Strava, then install.
   if (SETUP_GATE_FOR_ALL) {
     return sendEmail({
@@ -542,6 +633,8 @@ export async function notifyEntryNudge(user: {
   setup?: { doneCount: number; total: number; rows: SetupProgressRow[] };
   /** Their personal join link: somebody who never got in is sent the way in, step by step. */
   token?: string | null;
+  /** They are in a pack; without it the mail doesn't say so. */
+  placed?: boolean;
 }): Promise<SendResult> {
   const who = (user.name || '').trim();
   const hey = who ? `${who}, ` : '';
@@ -559,7 +652,7 @@ export async function notifyEntryNudge(user: {
         eyebrow: 'החשבון שלכם מחכה',
         title: `${hey}ככה נכנסים 👋`,
         preheader: 'החשבון מאושר ומחכה. שלוש דקות מהטלפון, וזה מאחוריכם.',
-        paragraphs: ['החשבון שלכם במדרגות מאושר, ואתם משובצים לדבוקה. נשאר רק להיכנס.'],
+        paragraphs: [`החשבון שלכם במדרגות מאושר${user.placed ? ', ואתם משובצים לדבוקה' : ''}. נשאר רק להיכנס.`],
         ...(SETUP_GATE_FOR_ALL ? setupWayInBlocks(user.token, 'plural') : {
           bodyHtml: renderSteps([
             { title: 'פותחים את הקישור בטלפון', sub: 'באייפון — ב-Safari' },
@@ -676,6 +769,10 @@ export async function notifyAdminNewAcademyRegistration(user: {
   likelyMember?: string | null;
   /** An existing trainee's details form came back, not a new application. */
   existingTrainee?: boolean;
+  /** Staff took this person out of the club before; the row is still removed. */
+  removedBefore?: boolean;
+  /** The address on their card, when the form came with another one. */
+  cardEmail?: string | null;
 }): Promise<SendResult> {
   // The academy board, not the approvals list: an academy applicant is let in
   // from the academy after the calls, never by the generic approve button.
@@ -753,7 +850,7 @@ export function academyExistingFormReceivedEmail(p: { name?: string | null }): B
       title: who ? `תודה, ${who}!` : 'תודה!',
       preheader: 'הקישור להתקנת האפליקציה יגיע במייל בקרוב.',
       paragraphs: ['קיבלנו את הפרטים שלך. אחרי שנעבור עליהם, יגיע אליך מייל עם הקישור להתקנת האפליקציה — בדרך כלל עוד היום.'],
-      bodyHtml: renderJourney(1) + renderNextUp('הבא בתור', 'מייל עם הקישור לאפליקציה', 'אין צורך לעשות שום דבר בינתיים.'),
+      bodyHtml: renderJourney(1, 'signInFirst') + renderNextUp('הבא בתור', 'מייל עם הקישור לאפליקציה', 'אין צורך לעשות שום דבר בינתיים.'),
       notes: ['שאלה? פשוט להשיב למייל הזה.'],
     }),
   };
@@ -789,7 +886,7 @@ function remindered(built: BuiltEmail, reminder?: boolean): BuiltEmail {
 function setupWayInBlocks(token: string, you: 'plural' | 'single') {
   const p = you === 'plural';
   return {
-    bodyHtml: renderJourney(2)
+    bodyHtml: renderJourney(2, 'signInFirst')
       + renderNextUp('הבא בתור', 'נכנסים לאפליקציה', p ? 'שלוש דקות, והמסך יוביל אתכם.' : 'שלוש דקות, והמסך יוביל אותך.')
       + renderSteps([
         { title: 'פותחים את הקישור בטלפון', sub: 'באייפון — ב-Safari' },
@@ -802,6 +899,11 @@ function setupWayInBlocks(token: string, you: 'plural' | 'single') {
     notes: [p ? 'הקישור אישי, אל תעבירו אותו לאף אחד.' : 'הקישור אישי — אל תעבירו אותו לאף אחד.', p ? 'נתקעתם? פשוט תשיבו למייל הזה.' : 'נתקעת? פשוט להשיב למייל הזה.'],
   };
 }
+
+/** The inbox line above those blocks: the same steps, in the same order and length. */
+const academyWayInPreheader = SETUP_GATE_FOR_ALL
+  ? 'נשארו שלוש דקות: להיכנס לאפליקציה ולהוסיף אותה למסך הבית.'
+  : 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.';
 
 function academyInstallBlocks(token: string) {
   if (SETUP_GATE_FOR_ALL) return setupWayInBlocks(token, 'single');
@@ -829,7 +931,7 @@ export function academyAcceptedEmail(p: { name?: string | null; token: string | 
       html: renderEmail({
         eyebrow: 'האקדמיה של מדרגות',
         title: who ? `${who}, התקבלת! 🎉` : 'התקבלת! 🎉',
-        preheader: 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.',
+        preheader: academyWayInPreheader,
         // No coach by name: several send these, and the mail is the academy's (Ofer, 2026-10-19).
         paragraphs: ['ברוכים הבאים לאקדמיה. התוכנית, האימונים והמשוב מהמאמן שלך יגיעו אליך באפליקציה.'],
         ...academyInstallBlocks(p.token),
@@ -841,7 +943,7 @@ export function academyAcceptedEmail(p: { name?: string | null; token: string | 
     html: renderEmail({
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `${who}, התקבלת! 🎉` : 'התקבלת! 🎉',
-      preheader: 'שלב אחרון: להיכנס לאפליקציה — עם Strava או עם קוד במייל. דקה וזה נגמר.',
+      preheader: 'האקדמיה נוספה לחשבון שלך. אין שום דבר להגדיר.',
       paragraphs: [
         'ברוכים הבאים לאקדמיה. מכאן התוכנית, האימונים והמשוב מהמאמן שלך יגיעו אליך ישירות.',
         ...(p.token
@@ -886,7 +988,7 @@ export function academyExistingFormEmail(p: { name?: string | null; url: string 
         'באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
         'לפני זה — כמה פרטים עליך, כדי שנכיר אותך טוב יותר. זה לוקח כ־3 דקות, מהטלפון או מהמחשב.',
       ],
-      bodyHtml: renderJourney(0)
+      bodyHtml: renderJourney(0, 'signInFirst')
         + renderNextUp('הבא בתור', 'ממלאים כמה פרטים', 'אחרי זה נשלח לך את הקישור להתקנת האפליקציה.'),
       cta: { label: 'למילוי הפרטים ←', href: p.url },
       notes: ['הקישור אישי — אל תעבירו אותו לאף אחד.', 'שאלה? פשוט להשיב למייל הזה.'],
@@ -915,7 +1017,7 @@ export function academyMoveInEmail(p: { name?: string | null; token: string; coa
     html: renderEmail({
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `${who}, הכל מוכן` : 'הכל מוכן',
-      preheader: 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.',
+      preheader: academyWayInPreheader,
       paragraphs: [
         'קיבלנו את הפרטים שלך, תודה. באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
       ],
@@ -940,7 +1042,8 @@ export async function notifyAcademyMoveIn(p: {
 export async function notifyAcademyApproved(user: {
   name: string;
   email: string;
-  token: string;
+  /** Null = they have an account and are signed in: nothing to join, the button opens the app. */
+  token: string | null;
   athleteId?: string | null;
 }): Promise<SendResult> {
   const built = academyAcceptedEmail({ name: user.name, token: user.token });
@@ -954,12 +1057,14 @@ export interface AcademyReportRow {
   completedCount: number;
   plannedCount: number;
   completionRate: number; // 0..1
-  avgScore: number; // 0..1
+  avgScore: number | null; // 0..1; null = every workout was run with no distance, so there is nothing to average
   /**
    * Run km in the ACTIVITY week (Mon–Sun) inside the plan week — the figure the
    * trainee's watch shows. Absent → the column is not drawn.
    */
   kmWeek?: number;
+  /** No week was written for them: said in words, last in the table, never 0%. */
+  noPlan?: true;
 }
 
 function pct(n: number): string {
@@ -981,6 +1086,7 @@ export interface AcademyWeeklyReportParams {
   kmWeekEnd?: string;
   rows: AcademyReportRow[];
   to?: string;
+  idempotencyKey?: string;
 }
 
 export async function sendAcademyWeeklyReport(params: AcademyWeeklyReportParams): Promise<SendResult> {
@@ -988,7 +1094,7 @@ export async function sendAcademyWeeklyReport(params: AcademyWeeklyReportParams)
     return { ok: false, status: 'skipped', code: 'no-rows', reason: 'No athletes to report on', logId: null };
   }
   const { subject, html } = academyWeeklyReportEmail(params);
-  return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, subject, html });
+  return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, subject, html, idempotencyKey: params.idempotencyKey });
 }
 
 /**
@@ -1010,13 +1116,13 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
   const cell = 'padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center;';
   const tableRows = rows
     .slice()
-    .sort((a, b) => a.completionRate - b.completionRate)
+    .sort((a, b) => Number(!!a.noPlan) - Number(!!b.noPlan) || a.completionRate - b.completionRate)
     .map(r => `
       <tr>
         <td style="${cell} text-align: right; font-weight: 700; color: #1D1E26;">${esc(r.name)}</td>
-        <td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
+        ${r.noPlan ? `<td colspan="3" style="${cell} color: #5F5F5F;">אין תוכנית לשבוע הזה</td>` : `<td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
         <td style="${cell} font-weight: 800; color: ${rateColor(r.completionRate)};">${pct(r.completionRate)}</td>
-        <td style="${cell} color: #5F5F5F;">${pct(r.avgScore)}</td>${showKm ? `
+        <td style="${cell} color: #5F5F5F;">${r.avgScore == null ? 'ללא ציון' : pct(r.avgScore)}</td>`}${showKm ? `
         <td style="${cell} color: #2D2E38;">${(r.kmWeek ?? 0).toFixed(1)}</td>` : ''}
       </tr>`)
     .join('');
@@ -1062,9 +1168,10 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
  * Pushes stopped showing altogether (lib/push-deliveries): by mail, because a push about
  * it would not arrive either (Ofer 10-23: "we cannot allow it to fall on the way").
  */
-export async function notifyPushDown(p: { to: string; sent: number; accepted: number; shown: number; minutes: number }): Promise<SendResult> {
+export async function notifyPushDown(p: { to: string; sent: number; accepted: number; shown: number; minutes: number; day: string }): Promise<SendResult> {
   return sendEmail({
     template: 'push_down',
+    idempotencyKey: dayKey('push-down', p.day),
     to: [p.to],
     subject: `⚠️ התראות לא מוצגות — 0 מתוך ${p.accepted} ב־${p.minutes} הדקות האחרונות`,
     html: renderEmail({
@@ -1089,7 +1196,8 @@ export const TECH_EMAIL = process.env.TECH_EMAIL || 'app@madregot.app';
 
 export async function notifyTechProblemReport(p: {
   ticketNo: number | null;
-  athleteName: string;
+  /** null = a content report: the mail does not say who filed it. */
+  athleteName: string | null;
   category: string;
   message: string;
   appVersion?: string | null;
@@ -1098,11 +1206,11 @@ export async function notifyTechProblemReport(p: {
   return sendEmail({
     template: 'tech_problem_report',
     to: TECH_EMAIL,
-    subject: `🛠️ דיווח תקלה ${tag}— ${p.athleteName}`,
+    subject: p.athleteName === null ? `🛠️ דיווח על תוכן ${tag}`.trim() : `🛠️ דיווח תקלה ${tag}— ${p.athleteName}`,
     html: renderEmail({
       signoff: false,
-      eyebrow: 'דיווח תקלה',
-      title: `${tag}${p.athleteName}`,
+      eyebrow: p.athleteName === null ? 'דיווח על תוכן' : 'דיווח תקלה',
+      title: p.athleteName === null ? `${tag}דיווח על תוכן` : `${tag}${p.athleteName}`,
       preheader: p.message.slice(0, 120),
       paragraphs: [
         `סוג: ${p.category}${p.appVersion ? ` · גרסה ${p.appVersion}` : ''}`,

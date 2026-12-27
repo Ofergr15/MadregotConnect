@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
-import { canEdit, withOverride, OVERRIDES_KEY, type NotifOverride } from '@/lib/week-setup/model';
-import { loadOverrides, loadOwners, writeSetting, logWeek, whoOf } from '@/lib/week-setup/server';
+import { canEdit, withOverride, type NotifOverride } from '@/lib/week-setup/model';
+import { changeOverrides, loadOwners, logWeek, whoOf } from '@/lib/week-setup/server';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,9 @@ export async function PUT(request: Request) {
   if (!isCalendarDate(week) || !KEY.test(key)) return NextResponse.json({ error: 'week (a Sunday) and a notification key are required' }, { status: 400 });
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];
-  const owners = await loadOwners(supabase);
+  // Not read is not "the default owners": nobody's right to change is decided on a guess.
+  const owners = await loadOwners(supabase).catch(() => null);
+  if (!owners) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   if (!canEdit('notifications', owners, { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
     return NextResponse.json({ error: 'Not yours to change' }, { status: 403 });
   }
@@ -30,8 +32,7 @@ export async function PUT(request: Request) {
     ? { off: !!v.off, title: typeof v.title === 'string' ? v.title : undefined, body: typeof v.body === 'string' ? v.body : undefined, hour: Number.isInteger(v.hour) ? v.hour : undefined, audience: typeof v.audience === 'string' ? v.audience : undefined }
     : null;
   try {
-    const store = await loadOverrides(supabase);
-    await writeSetting(supabase, OVERRIDES_KEY, withOverride(store, week, key, value, israelToday()));
+    await changeOverrides(supabase, (store) => withOverride(store, week, key, value, israelToday()));
     await logWeek(supabase, week, await whoOf(supabase, caller.athleteId), 'notifications', 'notif_changed',
       !value ? 'חזרה לברירת המחדל' : value.off ? 'כובתה השבוע' : value.title?.slice(0, 60) || value.body?.slice(0, 60) || (value.hour != null ? `שעה ${value.hour}:00` : undefined));
     return NextResponse.json({ ok: true });

@@ -6,7 +6,7 @@ import { Construction, X, Plus } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { InsetRow } from '@/components/ui/InsetList';
-import { Sheet, Switch } from '@/components/ui';
+import { Sheet, Switch, SaveFailed } from '@/components/ui';
 
 // Admin control: the "under renovation" gate on/off + the allowlist of emails
 // allowed during maintenance. Split into a compact inset ROW (so it can share a
@@ -23,11 +23,13 @@ export function MaintenanceRow() {
   const t = useTranslations('maintenanceToggle');
   const { data, mutate } = useApi<MaintenanceData>('/api/maintenance');
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const on = data?.maintenance ?? null;
 
   const toggle = async () => {
     if (on == null) return;
     setSaving(true);
+    setFailed(false);
     // Optimistic flip in the shared cache; confirm with the server.
     mutate({ ...data, maintenance: !on, allowlist: data?.allowlist ?? [] }, false);
     try {
@@ -37,8 +39,8 @@ export function MaintenanceRow() {
       });
       const d = await res.json();
       if (res.ok) mutate({ maintenance: !!d.maintenance, allowlist: d.allowlist ?? data?.allowlist ?? [] }, false);
-      else mutate(); // revalidate → roll back
-    } catch { mutate(); }
+      else { setFailed(true); mutate(); } // revalidate → roll back
+    } catch { setFailed(true); mutate(); }
     finally { setSaving(false); }
   };
 
@@ -53,6 +55,7 @@ export function MaintenanceRow() {
       iconBg={on ? 'bg-band-3' : 'bg-ink-300'}
       label={t('label')}
       sublabel={on ? t('subOn') : t('subOff')}
+      meta={failed ? <SaveFailed /> : undefined}
       trailing={<Switch checked={!!on} onChange={toggle} disabled={saving || on == null} loading={saving} activeColor="bg-accent-600" ariaLabel="Toggle maintenance mode" />}
     />
   );
@@ -74,8 +77,10 @@ export function MaintenanceAllowlist() {
     }).catch(() => {});
   }, []);
 
+  const [failed, setFailed] = useState(false);
   const persistAllowlist = async (next: string[]) => {
     setSaving(true);
+    setFailed(false);
     mutate({ maintenance: on, allowlist: next }, false); // optimistic
     try {
       const res = await fetch('/api/maintenance', {
@@ -84,8 +89,8 @@ export function MaintenanceAllowlist() {
       });
       const d = await res.json();
       if (res.ok) mutate({ maintenance: !!d.maintenance, allowlist: d.allowlist ?? next }, false);
-      else mutate();
-    } catch { mutate(); }
+      else { setFailed(true); mutate(); }
+    } catch { setFailed(true); mutate(); }
     finally { setSaving(false); }
   };
 
@@ -107,6 +112,7 @@ export function MaintenanceAllowlist() {
       <p className="text-xs font-semibold text-ink-500 mb-2" dir="rtl">
         {t('allowlistTitle')} {allowlist.length > 0 && `(${allowlist.length})`}
       </p>
+      {failed && <SaveFailed className="mb-2" />}
       <div className="flex flex-col gap-1.5 mb-2">
         {allowlist.length === 0 && <span className="text-xs text-band-3-ink" dir="rtl">{t('emptyWarning')}</span>}
         {allowlist.map(e => {

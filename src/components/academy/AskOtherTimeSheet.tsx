@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Sheet } from '@/components/ui';
+import { Sheet, SaveFailed } from '@/components/ui';
 
 /**
  * "None of these times work" — and, if the trainee will say it, why.
@@ -35,12 +35,15 @@ export function AskOtherTimeSheet({
   onOpenChange,
   onSend,
   busy,
+  failed,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The trimmed note, or `''`. The caller sends it; this sheet never touches the network. */
   onSend: (note: string) => void;
   busy?: boolean;
+  /** The last request was not sent. The sheet is still open, with the note in it. */
+  failed?: boolean;
 }) {
   const t = useTranslations('academy.askOtherTime');
   const [note, setNote] = useState('');
@@ -87,6 +90,7 @@ export function AskOtherTimeSheet({
           // nothing on a touch screen, inside a sheet that already drags.
           className="w-full resize-none rounded-card bg-page px-3 py-2.5 text-base text-ink-900 placeholder:text-ink-400 disabled:opacity-50"
         />
+        {failed && <SaveFailed action className="px-1" />}
         <button
           type="button"
           onClick={() => onSend(note.trim())}

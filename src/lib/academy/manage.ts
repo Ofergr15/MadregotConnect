@@ -80,7 +80,7 @@ export function rowLine(m: AcademyMember, todayIso: string): RowLine {
   if (joinedDays !== null && joinedDays <= 14 && (memberCoachIds(m).length === 0 || m.plannedCount === 0)) {
     return { kind: 'new', days: joinedDays };
   }
-  if (m.daysSinceActivity === null && m.totalRuns === 0) return { kind: 'never_ran' };
+  if (m.daysSinceActivity === null && m.totalRuns === 0 && !m.totalsUnknown) return { kind: 'never_ran' };
   if (m.plannedCount > 0) {
     return { kind: 'week', since: m.academyJoinedOn, done: m.completedCount, planned: m.plannedCount };
   }
@@ -352,6 +352,16 @@ export function parseBulk(body: unknown): BulkRequest | string {
     coachIds: action === 'coach' || action === 'addCoach' || action === 'add' ? coachIds : null,
     bandId, notify: b.notify === true, hasCoach, hasBand, existing, trainingSince,
   };
+}
+
+/**
+ * The one move every staff member may make here, as with PUT /api/athletes: ONE person into the academy
+ * (no coach, no band, not as an existing trainee) or out of it. Always told. null = it is the manager's.
+ */
+export function staffMove(req: BulkRequest): BulkRequest | null {
+  if (req.athleteIds.length !== 1 || (req.action !== 'add' && req.action !== 'remove')) return null;
+  if (req.coachId || req.coachIds?.length || req.bandId || req.existing || req.trainingSince) return null;
+  return { ...req, notify: true };
 }
 
 // ── Sharing the form link ───────────────────────────────────────────────────

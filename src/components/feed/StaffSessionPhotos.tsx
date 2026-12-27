@@ -78,8 +78,12 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
     } catch { setMsg(t('failed')); } finally { setBusy(false); }
   };
   const setAuto = async (on: boolean) => {
-    await fetch('/api/quality-session/photos/status', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ date: s.date, auto: on }) });
-    await mutate();
+    setMsg(null);
+    try {
+      const res = await fetch('/api/quality-session/photos/status', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ date: s.date, auto: on }) });
+      if (!res.ok) setMsg(t('failed'));
+      await mutate();
+    } catch { setMsg(t('failed')); }
   };
 
   return (

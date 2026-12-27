@@ -27,7 +27,7 @@ describe('renderAcademyNewApplicant', () => {
   const today = new Date();
 
   it('shows who, what they want and their background', () => {
-    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'דבוקה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
+    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
     expect(html).toContain(`גיל ${ageFrom('1992-03-12', today)}`);
   });
 
@@ -46,14 +46,20 @@ describe('renderAcademyNewApplicant', () => {
   });
 
   it('flags an existing member only when there is one', () => {
-    expect(html).not.toContain('כבר שייך לרץ במועדון');
-    expect(renderAcademyNewApplicant({ ...applicant, existingMember: true })).toContain('כבר שייך לרץ במועדון');
+    expect(html).not.toContain('כבר שייך לחשבון במועדון');
+    expect(renderAcademyNewApplicant({ ...applicant, existingMember: true })).toContain('כבר שייך לחשבון במועדון');
   });
 
   it('names the club member the applicant probably is, for a Strava signup', () => {
     const html = renderAcademyNewApplicant({ ...applicant, likelyMember: 'Avi Barak' });
     expect(html).toContain('ייתכן שזה <b dir="ltr">Avi Barak</b>');
     expect(renderAcademyNewApplicant(applicant)).not.toContain('ייתכן שזה');
+  });
+
+  it('shows the address on the card when the form came with another one', () => {
+    const html = renderAcademyNewApplicant({ ...applicant, cardEmail: 'card@example.com' });
+    for (const s of ['מייל אחר בכרטיס', 'card@example.com', applicant.email]) expect(html).toContain(s);
+    expect(renderAcademyNewApplicant(applicant)).not.toContain('מייל אחר בכרטיס');
   });
 
   it('escapes what the public form typed', () => {
@@ -65,7 +71,7 @@ describe('renderAcademyNewApplicant', () => {
   it('still renders with no intake at all', () => {
     const h = renderAcademyNewApplicant({ name: 'דנה', email: 'd@x.co', href: 'https://x' });
     expect(h).toContain('דנה');
-    expect(h).not.toContain('מה מעניין אותו');
+    expect(h).not.toContain('מה מעניין');
   });
 });
 
@@ -79,7 +85,7 @@ describe('helpers', () => {
   it('focusShort and the subject', () => {
     expect(focusShort('רק תכנית אימון און ליין ומעקב')).toBe('רק און ליין');
     expect(focusShort(intake.focus)).toBe('און ליין + מפגשים');
-    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('🎓 מועמד חדש: עופר גרוספלד · און ליין + מפגשים');
+    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('🎓 מועמדות חדשה: עופר גרוספלד · און ליין + מפגשים');
   });
   it('whatsappNumber', () => {
     expect(whatsappNumber('050-000-0000')).toBe('972500000000');
@@ -91,7 +97,7 @@ describe('helpers', () => {
 describe('the staff push', () => {
   it('adds a line naming the likely club member', () => {
     const copy = academyApplicantCopy('he', { name: 'אבי ברק', likelyMember: 'Avi Barak' });
-    expect(copy.body).toBe('אבי ברק\nייתכן שזה Avi Barak מהמועדון');
+    expect(copy.body).toBe('אבי ברק\nאולי כבר במועדון: Avi Barak');
     expect(academyApplicantCopy('he', { name: 'אבי ברק' }).body).toBe('אבי ברק');
   });
 });

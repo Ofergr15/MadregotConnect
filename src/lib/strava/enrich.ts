@@ -75,6 +75,7 @@ export async function getValidStravaToken(
   const next: StravaTokens = {
     ...refreshed,
     athlete_id: auth.athlete_id || refreshed.athlete_id,
+    ...(auth.own_link_of ? { own_link_of: auth.own_link_of } : {}),
   };
   const written = await supabase.from('athletes').update({ strava_auth: encrypt(next) }).eq('id', athleteId);
   const writeError = (written as { error?: { code?: string } | null } | null | undefined)?.error;
@@ -111,6 +112,8 @@ export interface EnrichTarget {
   startTimeLocal: string;
   /** athlete_activities.id when known; otherwise matched by strava_activity_id. */
   rowId: string | null;
+  /** Strava answered 429 to one of the requests: the caller asks nothing more. */
+  onRateLimited?: () => void;
 }
 
 /**
@@ -173,6 +176,7 @@ export async function enrichStravaActivity(
   target: EnrichTarget,
 ): Promise<number | null> {
   const { athleteId, stravaActivityId, activityName, startTimeLocal, rowId } = target;
+  const note = (e: unknown) => { if (stravaErrorStatus(e) === 429) target.onRateLimited?.(); };
   try {
     // The detail endpoint is the only place Strava returns `calories` and the
     // athlete's own `description`. The activity list the sync pages through
@@ -188,11 +192,12 @@ export async function enrichStravaActivity(
     // fetching it for the splits and then throwing away two fields that are
     // already in the response.
     const detail = await client.getActivity(stravaActivityId).catch((detailErr) => {
+      note(detailErr);
       console.warn(`Strava detail for ${stravaActivityId} unavailable:`, detailErr);
       return null;
     });
 
-    let laps = await client.getActivityLaps(stravaActivityId).catch(() => [] as StravaLap[]);
+    let laps = await client.getActivityLaps(stravaActivityId).catch((e) => { note(e); return [] as StravaLap[]; });
     if (!hasUsefulLaps(laps)) {
       // No laps on the watch — fall back to Strava's own per-km splits so the
       // actuals card still shows a breakdown instead of one big block.
@@ -291,6 +296,7 @@ export async function enrichStravaActivity(
 
     return storedLaps.length;
   } catch (err) {
+    note(err);
     console.warn(`enrichStravaActivity ${stravaActivityId} failed:`, err);
     return null;
   }

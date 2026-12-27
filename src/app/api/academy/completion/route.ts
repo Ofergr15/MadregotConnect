@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   try {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const payload = await loadCompletion(createServerClient(), visible, israelToday());
     if ('error' in payload) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
     return NextResponse.json({

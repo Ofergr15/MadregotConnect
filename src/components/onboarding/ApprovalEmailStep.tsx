@@ -65,7 +65,8 @@ export function ApprovalEmailStep({ name, initialEmail, editing = false, onSaved
   name: string | null;
   initialEmail?: string | null;
   editing?: boolean;
-  onSaved: (email: string) => void;
+  /** `mailed` = the "we got it" mail went to the address just now. */
+  onSaved: (email: string, mailed: boolean) => void;
   onCancel?: () => void;
   /** Below the form: the claim-your-account card and the sign-out, as on the waiting screen. */
   footer?: React.ReactNode;
@@ -74,7 +75,7 @@ export function ApprovalEmailStep({ name, initialEmail, editing = false, onSaved
   const [email, setEmail] = useState(initialEmail || '');
   const [groups, setGroups] = useState<PublicGroup[]>([]);
   const [groupId, setGroupId] = useState('');
-  const [state, setState] = useState<'idle' | 'saving' | 'bad' | 'error'>('idle');
+  const [state, setState] = useState<'idle' | 'saving' | 'bad' | 'tooMany' | 'error'>('idle');
   const first = (name || '').trim().split(/\s+/)[0] || '';
 
   useEffect(() => {
@@ -93,8 +94,12 @@ export function ApprovalEmailStep({ name, initialEmail, editing = false, onSaved
         method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ email: clean, groupId: groupId || null }),
       });
       if (res.status === 400) { setState('bad'); return; }
+      // Approved while this screen was open: nothing was saved and nothing is needed, so load the app they are now in.
+      if (res.status === 409) { window.location.reload(); return; }
+      if (res.status === 429) { setState('tooMany'); return; }
       if (!res.ok) throw new Error(String(res.status));
-      onSaved(clean);
+      const d = (await res.json().catch(() => ({}))) as { mailed?: boolean };
+      onSaved(clean, d.mailed === true);
     } catch { setState('error'); }
   };
 
@@ -130,6 +135,7 @@ export function ApprovalEmailStep({ name, initialEmail, editing = false, onSaved
           />
           <p className="mt-1.5 text-[12.5px]" style={{ color: JOURNEY.soft }}>{t('fieldHint')}</p>
           {state === 'bad' && <p role="alert" className="mt-2 text-[13px] font-bold" style={{ color: JOURNEY.red }}>{t('bad')}</p>}
+          {state === 'tooMany' && <p role="alert" className="mt-2 text-[13px] font-bold" style={{ color: JOURNEY.red }}>{t('tooMany')}</p>}
           {state === 'error' && <p role="alert" className="mt-2 text-[13px] font-bold" style={{ color: JOURNEY.red }}>{t('error')}</p>}
         </JourneyCard>
 
@@ -181,7 +187,7 @@ export function ApprovalEmailSent({ email, justSaved, onFix }: { email: string; 
         {t.rich('sentBody', { email: () => <bdi dir="ltr" className="font-bold">{email}</bdi> })}
       </p>
       <p className="mt-2 text-[13px]" style={{ color: JOURNEY.soft }}>
-        {t('sentHelp')} ·{' '}
+        {justSaved && <>{t('sentHelp')} ·{' '}</>}
         <button type="button" onClick={onFix} className="font-bold underline underline-offset-2" style={{ color: JOURNEY.dusk }}>{t('fix')}</button>
       </p>
     </div>

@@ -34,6 +34,6 @@ describe('the plan route', () => {
     expect(route).toMatch(/forOther && !asTrainee \? \(rowsRaw \|\| \[\]\)\.filter\(\(r\) => !r\.athlete_id\)/);
     // Their own academy week only for their coach or the academy manager (academy-dash.html).
     expect(route).toMatch(/academy'\) === '1'[\s\S]*requireTraineeAccess\(req, laneParam/);
-    expect(route).toMatch(/laneWorkouts\(plan\.parsed_workouts, lane\)/);
+    expect(route).toMatch(/const mine = readLane\(\) as Lane;\s*lane = mine;\s*const workouts = laneWorkouts\(plan\.parsed_workouts, mine\)/);
   });
 });

@@ -44,7 +44,7 @@ describe('an academy-only trainee\'s week is only their own', () => {
     expect(route).toMatch(/rowsForReader\(withoutOwnRows\(rowsRaw, ownCounts\), whose, academyOnly\)/);
     // Read alongside the plan (one wave), dropped for an academy-only reader.
     expect(route).toMatch(/daySessionWorkouts\(weekStart\)/);
-    expect(route).toMatch(/academyOnly \? \[\] : daySessionsAll/);
+    expect(route).toMatch(/academyOnly \|\| !daySessionsAll\.ok \? \[\] : daySessionsAll\.v/);
   });
 });
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { libraryRowsFromPlan, workoutFingerprint } from '@/lib/workouts/library';
@@ -39,7 +40,7 @@ const easy: ParsedWorkout = {
 const restDay = { dayOfWeek: 6, name: 'מנוחה', steps: [] } as unknown as ParsedWorkout;
 
 const grouped = (g1: ParsedWorkout[], g2: ParsedWorkout[] = []) => ({ group1: { workouts: g1 }, group2: { workouts: g2 } });
-const plan = (id: string, parsed: unknown, created_at: string | null): BackfillPlan => ({ id, parsed_workouts: parsed, created_at });
+const plan = (id: string, parsed: unknown, created_at: string | null, athlete_id: string | null = null): BackfillPlan => ({ id, parsed_workouts: parsed, created_at, athlete_id });
 
 describe('collectBackfillRows', () => {
   it('builds the same row the live path writes for one week (plus first_seen_at)', () => {
@@ -77,6 +78,21 @@ describe('collectBackfillRows', () => {
     ]);
     expect(rows.map((r) => r.group_number).sort()).toEqual([1, 2, null]);
     expect(new Set(rows.map((r) => r.fingerprint)).size).toBe(3);
+  });
+
+  it("a trainee's week: structure only, no words, paces or plan; also when athlete_id was not read", () => {
+    const own = { workouts: [{ ...intervals, name: 'דנה', description: 'ברך' }] };
+    const unread = { id: 'b', parsed_workouts: own, created_at: '2026-03-02T00:00:00Z' } as unknown as BackfillPlan;
+    for (const p of [plan('a', own, '2026-03-01T00:00:00Z', 'trainee-1'), unread]) {
+      const { rows } = collectBackfillRows([p]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ source_plan_id: null, group_number: null });
+      expect(JSON.stringify(rows[0])).not.toMatch(/דנה|ברך|targetPace|trainee-1/);
+    }
+  });
+
+  it('the backfill script reads who the week is for', () => {
+    expect(readFileSync('supabase/ops/workout-library-backfill.mts', 'utf8')).toMatch(/select\('id, parsed_workouts, created_at, athlete_id'\)/);
   });
 
   it('accumulates across pages into one map (the script reads in batches)', () => {

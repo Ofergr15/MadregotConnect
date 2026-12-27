@@ -1,3 +1,4 @@
+import { isRunType, RUN_TYPES } from '@/lib/activities/sport';
 import { activityLocalDateStr, israelToday, addDaysToDateStr } from '@/lib/utils';
 
 /**
@@ -96,9 +97,7 @@ export function withWellness(report: Last7Report, nights: WellnessNight[]): Last
  * Runs only, and the same list the weekly recap has always used, so the card and
  * the push cannot disagree about what counts. A walk is not a week of running.
  */
-export const REPORT_RUN_TYPES = [
-  'running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run',
-];
+export const REPORT_RUN_TYPES: string[] = [...RUN_TYPES];
 
 /**
  * Israel's calendar date for a GENUINE instant — a notification's sent_at, a
@@ -142,7 +141,7 @@ export function buildLast7Report(acts: ReportActivity[], today: string): Last7Re
 
   for (const a of acts) {
     if (!(Number(a.distance) > 0)) continue;
-    if (a.activity_type && !REPORT_RUN_TYPES.includes(a.activity_type)) continue;
+    if (!isRunType(a.activity_type)) continue;
     const day = byDate.get(runDateOf(a.start_time));
     if (!day) continue;
     day.km += Number(a.distance) / 1000;

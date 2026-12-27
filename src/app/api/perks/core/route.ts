@@ -2,8 +2,15 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { israelToday } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
+
+/** The year the account was opened (Israel date), what every profile shows as "member since". Null = not known. */
+function yearOf(createdAt: string | null | undefined): number | null {
+  const at = createdAt ? new Date(createdAt) : null;
+  return at && !Number.isNaN(at.getTime()) ? Number(israelToday(at).slice(0, 4)) : null;
+}
 
 /**
  * GET /api/perks/core — "הגרעין שלי": the core perks with their status line, where to
@@ -23,15 +30,18 @@ export async function GET(request: Request) {
   const coreRows = rows.filter((p) => p.tier === 'core_runner');
   let name: string | null = null;
   let gender: string | null = null;
+  let memberSinceYear: number | null = null;
   if (caller.athleteId) {
-    const { data: a } = await db.from('athletes').select('name, gender').eq('id', caller.athleteId).maybeSingle();
+    const { data: a } = await db.from('athletes').select('name, gender, created_at').eq('id', caller.athleteId).maybeSingle();
     name = (a as { name?: string | null } | null)?.name ?? null;
     gender = (a as { gender?: string | null } | null)?.gender ?? null;
+    memberSinceYear = yearOf((a as { created_at?: string | null } | null)?.created_at);
   }
   return NextResponse.json({
     preview: !core,
     name,
     gender,
+    memberSinceYear,
     clubCount: rows.filter((p) => p.tier !== 'core_runner').length,
     perks: coreRows.map((p) => ({
       id: p.id, sponsorName: p.sponsor_name, title: p.title_he, description: p.description_he, imageUrl: p.image_url,

@@ -6,7 +6,7 @@ import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { addDaysToDateStr, cn } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { Sheet, SaveFailed } from '@/components/ui';
 
 // "חגיגות" (mockup celebrations-control, 3-4): what is on the circles at the top of the
 // feed and until when, the automatic birthdays included, and ⋯ to extend or end one.
@@ -34,6 +34,7 @@ export default function CelebrationsPage() {
   const [menu, setMenu] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState('');
+  const [failed, setFailed] = useState(false);
   const today = data?.today ?? '';
   // Only what is on the circles; surveys and scheduled messages are shown on the hub.
   const items = (data?.items ?? []).filter((r) => r.source === 'feed' || r.source === 'club');
@@ -41,11 +42,14 @@ export default function CelebrationsPage() {
   const ended = items.filter((r) => !r.active && r.until < today).slice(0, 12);
 
   const patch = async (body: Record<string, unknown>) => {
-    setBusy(true);
+    setBusy(true); setFailed(false);
     try {
-      await fetch('/api/admin/celebrations', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await fetch('/api/admin/celebrations', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      // Not saved: the menu stays open and says so.
+      if (!res.ok) { setFailed(true); return; }
       await mutate();
-    } finally { setBusy(false); setMenu(null); setPick(''); }
+      setMenu(null); setPick('');
+    } catch { setFailed(true); } finally { setBusy(false); }
   };
   // Extending counts from today, or from its own last day if that is later.
   const extend = (r: Row, days: number) => patch({ id: r.id, source: r.source, until: addDaysToDateStr(r.until > today ? r.until : today, days) });
@@ -60,7 +64,7 @@ export default function CelebrationsPage() {
           {r.active ? untilText(r.until, today) : endedText(r.until)}
         </span>
       </span>
-      <button type="button" aria-label="עד מתי" onClick={() => setMenu(r)} className="grid h-11 w-11 shrink-0 place-items-center text-ink-400">
+      <button type="button" aria-label="עד מתי" onClick={() => { setFailed(false); setMenu(r); }} className="grid h-11 w-11 shrink-0 place-items-center text-ink-400">
         <MoreHorizontal className="h-5 w-5" />
       </button>
     </div>
@@ -92,13 +96,15 @@ export default function CelebrationsPage() {
             ))}
           </div>
           <small className="mt-1.5 block text-12 text-ink-400">ליום ההולדת הבא. מה שכבר בעיגולים: עם ⋯</small>
+          {failed && !menu && <SaveFailed className="mt-1" />}
         </div>
       )}
 
-      <Sheet open={!!menu} onOpenChange={(o) => { if (!o) { setMenu(null); setPick(''); } }}>
+      <Sheet open={!!menu} onOpenChange={(o) => { if (!o) { setMenu(null); setPick(''); setFailed(false); } }}>
         {menu && (
           <div className="pb-4" dir="rtl">
             <p className="px-4 pb-2 pt-1 text-center text-13 font-bold text-ink-400">עד מתי בעיגולים?</p>
+            {failed && <SaveFailed className="pb-2 text-center" />}
             {([['עד מחר', 1], ['עוד 3 ימים', 3], ['עוד שבוע', 7]] as const).map(([l, d]) => (
               <button key={l} type="button" disabled={busy} onClick={() => (l === 'עד מחר' ? patch({ id: menu.id, source: menu.source, until: addDaysToDateStr(today, 1) }) : extend(menu, d))}
                 className="block min-h-[52px] w-full border-b border-page text-center text-base font-semibold text-brand-600">{l}</button>

@@ -3,7 +3,7 @@
 import { getSupabase } from '@/lib/supabase/client';
 import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getViewedPerson } from '@/lib/view-as-person';
-import { VIEW_AS_HEADER } from '@/lib/auth/view-as';
+import { viewAsHeaders } from '@/lib/auth/view-as';
 
 // Attaches the caller's real Supabase session token as a Bearer header. This is
 // now the app's ONLY way of proving who's asking — the x-user-email convention
@@ -56,6 +56,11 @@ function trackSessionChanges(): void {
   }
 }
 
+/** The token this page already holds, if any: nothing is read, renewed or asked for. For signing out. */
+export function heldToken(): string | null {
+  return cached && cached.expiresAtMs > Date.now() ? cached.token : null;
+}
+
 /** Drop the cached token — for a 401 on a request that DID carry one. */
 export function invalidateBearerToken(): void {
   cached = null;
@@ -97,6 +102,6 @@ export async function bearerHeaders(includeJson = true): Promise<Record<string, 
   return {
     ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(viewing ? { [VIEW_AS_HEADER]: viewing.id } : {}),
+    ...(viewing ? viewAsHeaders(viewing) : {}),
   };
 }

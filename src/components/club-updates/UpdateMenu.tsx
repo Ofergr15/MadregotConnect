@@ -22,7 +22,7 @@ export function UpdateMenu({ update, onClose, onEdit, onPin, onBreaking, onCopy,
   return (
     <Sheet open={!!u} onOpenChange={(o) => { if (!o) onClose(); }} title={t('title')}>
       {u && (
-        <div className="space-y-2 px-3 pb-4" dir="rtl">
+        <div className="space-y-2 px-3 pb-4">
           <div className="overflow-hidden rounded-[20px] bg-card">
             <button type="button" className={row} onClick={onEdit}><span className={`${ic} bg-[#EEF0FF]`}><Pencil className="h-4 w-4 text-brand-600" /></span>{t('edit')}<small className="ms-auto text-[11.5px] font-semibold text-ink-400">{t('editHint')}</small></button>
             <button type="button" className={row} onClick={onPin}><span className={`${ic} bg-[#EEF0FF]`}>{u.pinned ? <PinOff className="h-4 w-4 text-brand-600" /> : <Pin className="h-4 w-4 text-brand-600" />}</span>{u.pinned ? t('unpin') : t('pin')}<small className="ms-auto text-[11.5px] font-semibold text-ink-400">{u.pinned ? t('unpinHint') : t('pinHint')}</small></button>

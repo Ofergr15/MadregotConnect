@@ -74,7 +74,8 @@ export const PUSH_LIVE_KEY = 'week_summary_push';
 export const FEATURE_KEY = 'native_week_summary' as const;
 /** Push kind, and the URL the push opens (the native app routes it to the editor). */
 export const PUSH_KIND = 'week_summary';
-export const EDITOR_URL = '/dashboard/my-week?summary=edit';
+/** With the week the summary is about: tapped a week later, the link must not open the next one. Phones read `summary` alone and ignore the rest. */
+export const editorUrl = (weekStart: string) => `/dashboard/my-week?summary=edit&weekStart=${weekStart}`;
 /** Rows the server does not have today; the client hides them rather than showing a placeholder. */
 export const UNSUPPORTED_FIELDS = ['sleepScore', 'steps', 'stress'] as const;
 

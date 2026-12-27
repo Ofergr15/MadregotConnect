@@ -12,7 +12,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (denied) return denied;
   if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
   const db = createServerClient();
-  const { data: row } = await db.from('workout_feedback').select('id, athlete_id').eq('id', id).maybeSingle();
+  const { data: row, error: readError } = await db.from('workout_feedback').select('id, athlete_id').eq('id', id).maybeSingle();
+  if (readError) return NextResponse.json({ error: 'Failed to withdraw' }, { status: 500 });
   if (!row) return NextResponse.json({ error: 'not found' }, { status: 404 });
   if (!caller.athleteId || row.athlete_id !== caller.athleteId) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const now = new Date().toISOString();

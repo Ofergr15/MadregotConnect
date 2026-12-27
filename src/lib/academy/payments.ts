@@ -335,8 +335,15 @@ export interface MentorPayout {
   coachName: string;
   trainees: number;
   payoutIls: number;
-  /** What this mentor costs per trainee, which is the line `perTraineeEconomics` needs. */
+  /**
+   * What this mentor costs per trainee, which is the line `perTraineeEconomics` needs. An AVERAGE,
+   * with the flat fee in it: never what was recorded, and never what an edit form starts from.
+   */
   perTraineeIls: number;
+  /** The per-trainee amount as recorded; null when there is none. */
+  storedPerTraineeIls: number | null;
+  /** The flat monthly fee as recorded; null when there is none. */
+  storedMonthlyFlatIls: number | null;
   /** True when nobody has recorded what this mentor is paid, so the payout is not a real zero. */
   rateMissing: boolean;
 }
@@ -374,6 +381,8 @@ export function mentorPayouts(opts: {
         trainees,
         payoutIls: payout,
         perTraineeIls: trainees > 0 ? round2(payout / trainees) : 0,
+        storedPerTraineeIls: rate?.perTraineeIls ?? null,
+        storedMonthlyFlatIls: rate?.monthlyFlatIls ?? null,
         rateMissing: !rate || (rate.perTraineeIls === null && rate.monthlyFlatIls === null),
       };
     })
@@ -422,12 +431,12 @@ export function paymentReminderText(row: PaymentRowView, monthLabel: string): st
     return `היי ${name}, נראה שהוראת הקבע הפסיקה לעבוד. אפשר לחדש אותה בקישור הקודם, ואם נוח לך — נסגור את זה בטלפון.`;
   }
   if (row.state === 'link_overdue' || row.state === 'link_pending') {
-    return `היי ${name}, שלחתי קישור להקמת הוראת קבע ונראה שהוא עוד לא הושלם. אם משהו לא עבד תגיד לי ואשלח שוב.`;
+    return `היי ${name}, שלחתי קישור להקמת הוראת קבע ונראה שהוא עוד לא הושלם. אם משהו לא עבד אפשר לכתוב לי ואשלח שוב.`;
   }
   if (row.state === 'awaiting_link') {
     return `היי ${name}, אשלח לך קישור להקמת הוראת קבע כדי לסדר את התשלום מהחודש הבא.`;
   }
-  return `היי ${name}, בדיקה קטנה — התשלום של ${monthLabel} עוד לא נרשם אצלי. אם שילמת, תתעלם מההודעה.`;
+  return `היי ${name}, בדיקה קטנה — התשלום של ${monthLabel} עוד לא נרשם אצלי. אם שילמת, אפשר להתעלם מההודעה.`;
 }
 
 function round2(n: number): number {

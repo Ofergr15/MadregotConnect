@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
-import { Switch } from '@/components/ui';
+import { LoadError, Switch } from '@/components/ui';
 import { CheerCirclePreview, FeedPreview, LockPreview, PreviewStage, draftItem, type Place } from '@/components/publish/PublishPreview';
 import { BirthdayPrep } from '@/components/birthday/BirthdayPrep';
 import { birthdayBody } from '@/lib/feed/birthday';
@@ -61,7 +61,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
   const [watching, setWatching] = useState(false);
   const key = `athleteId=${encodeURIComponent(athleteId)}&feature=${feature}&period=${period}`;
   const { data: p, error, mutate } = useApi<Person>(`/api/admin/stories/person?${key}`);
-  const { data: prep } = useApi<{ rows: Prep[] }>(isBirthday ? '/api/admin/birthdays' : null);
+  const { data: prep, error: prepError, mutate: rePrep } = useApi<{ rows: Prep[] }>(isBirthday ? '/api/admin/birthdays' : null);
   const row = prep?.rows.find((r) => r.athleteId === athleteId && r.birthday === period);
 
   const [placement, setPlacement] = useState<Placement>('both');
@@ -205,6 +205,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
           <span className="text-13 font-bold" style={{ color: 'var(--c)' }}>{prepOpen ? t('close') : t('prepare')}</span>
         </button>
         {prepOpen && row && <BirthdayPrep row={row} />}
+        {prepOpen && !prep && prepError && <LoadError className="py-6" onRetry={() => { void rePrep(); }} />}
       </div>}
 
       <button type="button" disabled={busy} onClick={() => void patch({ action: skipped ? 'unskip' : 'skip_year' }, skipped ? t('unskipped') : t('skippedYear'))}

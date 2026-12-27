@@ -94,6 +94,17 @@ describe('pace suggestion — the detector', () => {
     expect(checkKind(hrUp, 'reps')).toMatchObject({ qualifies: false, reason: 'hr-rose' });
   });
 
+  it('row 106: with the switch on, a rising HR still lets a slower pace through, and says so', () => {
+    const slowUp = MOCKUP.map((x, i) => ({ ...x, actualSec: x.plannedSec + 9, avgHr: 150 + i * 3 }));
+    expect(checkKind(slowUp, 'reps')).toMatchObject({ qualifies: false, reason: 'hr-rose' });
+    const c = checkKind(slowUp, 'reps', true);
+    expect(c.qualifies && c.evidence.direction).toBe('slower');
+    expect(c.qualifies && c.evidence.hr).toBe('rose');
+    // Faster at a higher pulse stays blocked: that is pushing, not fitness.
+    const fastUp = MOCKUP.map((x, i) => ({ ...x, avgHr: 150 + i * 3 }));
+    expect(checkKind(fastUp, 'reps', true)).toMatchObject({ qualifies: false, reason: 'hr-rose' });
+  });
+
   it('missing HR is said, and counts for nothing either way', () => {
     const noHr = MOCKUP.map((x) => ({ ...x, avgHr: null }));
     const c = checkKind(noHr, 'reps');
@@ -358,6 +369,16 @@ describe('copy', () => {
     const self = copyWorkout({ workout: sixBy800, sourceThresholdSec: null, targetThresholdSec: null, sameTrainee: true, mode: 'same' });
     expect(self.paced).toBe(true);
     expect(Math.abs(mainPaceOf(self.workout)! - 245)).toBeLessThanOrEqual(1);
+  });
+
+  it('an optional session stays optional: by its mark, and by words the new name drops', () => {
+    const copy = (w: Partial<ParsedWorkout>, targetThresholdSec: number | null = T, mode: 'same' | 'plus5' = 'same') =>
+      copyWorkout({ workout: { ...sixBy800, ...w }, sourceThresholdSec: T, targetThresholdSec, mode }).workout.optional;
+    expect(copy({ optional: true })).toBe(true);
+    expect(copy({ optional: true }, null)).toBe(true); // no paces for them: the other way out
+    expect(copy({ name: 'אופציה: אינטרוולים' }, T, 'plus5')).toBe(true);
+    expect(copy({ optional: false, name: 'אופציה: אינטרוולים' })).toBe(false);
+    expect(copy({})).toBeUndefined();
   });
 
   it('a week copy keeps the days and names the club\'s day-named sessions by their shape', () => {

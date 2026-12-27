@@ -23,6 +23,10 @@ const h = vi.hoisted(() => ({
   countThrows: false,
   count: 3 as number | null,
   countFilter: null as [string, unknown] | null,
+  pending: { id: 'req-7' } as { id: string } | null,
+  pendingError: null as { code?: string } | null,
+  pendingThrows: false,
+  pendingFilters: [] as Array<[string, unknown]>,
   athlete: null as { name: string | null; email: string | null } | null,
   athleteFilter: null as [string, unknown] | null,
   isTest: false,
@@ -41,8 +45,21 @@ vi.mock('@/lib/supabase/server', () => ({
           h.inserted.push({ table, row });
           return { error: h.insertError };
         },
-        select: () => ({
+        select: (cols?: string, opts?: { head?: boolean }) => ({
           eq: (col: string, val: unknown) => {
+            // The open-request id lookup (select('id') without head): a chain
+            // eq → eq → order → limit → maybeSingle, read for the push url.
+            if (table === 'signup_requests' && !opts?.head) {
+              if (h.pendingThrows) throw new Error('lookup failed');
+              h.pendingFilters.push([col, val]);
+              const chain = {
+                eq: (c: string, v: unknown) => { h.pendingFilters.push([c, v]); return chain; },
+                order: () => chain,
+                limit: () => chain,
+                maybeSingle: async () => ({ data: h.pendingError ? null : h.pending, error: h.pendingError }),
+              };
+              return chain;
+            }
             if (table === 'signup_requests') {
               if (h.countThrows) throw new Error('count failed');
               h.countFilter = [col, val];
@@ -78,6 +95,10 @@ beforeEach(() => {
     countThrows: false,
     count: 3,
     countFilter: null,
+    pending: { id: 'req-7' },
+    pendingError: null,
+    pendingThrows: false,
+    pendingFilters: [],
     athlete: { name: 'Dana Example', email: REAL },
     athleteFilter: null,
     isTest: false,
@@ -153,11 +174,30 @@ describe('announceSignupRequest', () => {
     await announce({ email: SYNTHETIC });
     expect(alert()).toMatchObject({
       kind: 'signup_request',
-      url: '/dashboard/entry-queue?at=mine',
+      url: '/dashboard/entry-queue?at=mine&request=req-7',
       tag: `signup-request-${SYNTHETIC}`,
       category: 'management',
       actorAthleteId: ID,
     });
+  });
+
+  it("adds this athlete's open request id to the url, read pending-only", async () => {
+    h.pending = { id: 'a b/7' };
+    await announce();
+    expect(alert().url).toBe('/dashboard/entry-queue?at=mine&request=a%20b%2F7');
+    expect(h.pendingFilters).toEqual([['athlete_id', ID], ['status', 'pending']]);
+  });
+
+  it.each([
+    ['no open request', () => { h.pending = null; }],
+    ['a lookup error', () => { h.pendingError = { code: '42P01' }; }],
+    ['a lookup that throws', () => { h.pendingThrows = true; }],
+  ])('keeps the old url on %s, and still pushes and emails', async (_label, arrange) => {
+    arrange();
+    await announce();
+    expect(alert().url).toBe('/dashboard/entry-queue?at=mine');
+    expect(h.order).toEqual(['push', 'mail']);
+    expect(errorLog).not.toHaveBeenCalled();
   });
 
   it('counts only pending requests and reads only this athlete', async () => {

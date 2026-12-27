@@ -7,7 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isMissingTable, withoutColumns } from '@/lib/supabase/schema-drift';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
-import { loadLaneReferences, loadThresholds } from '@/lib/academy/book-server';
+import { loadShownPacks, loadThresholds } from '@/lib/academy/book-server';
 import { buildImport, daySessionRow, fillRows, importSummary, sourceCounts, templateRow, type ImportPlanRow } from '@/lib/academy/book-import';
 import { hasAbsolutePaces, type LibraryStep } from '@/lib/academy/library';
 
@@ -81,9 +81,9 @@ async function build(supabase: ReturnType<typeof createServerClient>) {
     fillReady = false;
     existingRes = await readExisting('id, name, steps');
   }
-  const [thresholds, refs] = await Promise.all([
+  const [thresholds, packs] = await Promise.all([
     loadThresholds(supabase, academyIds),
-    loadLaneReferences(supabase),
+    loadShownPacks(supabase),
   ]);
   if (existingRes.error && isMissingTable(existingRes.error)) return { notSetUp: true as const };
 
@@ -91,7 +91,7 @@ async function build(supabase: ReturnType<typeof createServerClient>) {
     id: String(e.id), name: String(e.name || ''), steps: (Array.isArray(e.steps) ? e.steps : []) as LibraryStep[],
     importKey: e.import_key ? String(e.import_key) : null,
   }));
-  const candidates = buildImport({ plans: rows, thresholds, clubReferenceSec: refs[1], existing });
+  const candidates = buildImport({ plans: rows, thresholds, clubReferenceSec: packs.refs?.[1] ?? null, existing });
   return {
     notSetUp: false as const,
     candidates,

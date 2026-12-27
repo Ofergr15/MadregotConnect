@@ -29,8 +29,10 @@ interface EntryResponse {
   show: 'missing' | 'pending' | 'none';
   test?: TestState;
   coach?: { name: string } | null;
-  goal?: Goal;
+  goal?: Goal | null;
   goalsStored?: boolean;
+  /** The goal could not be read: no goal row, so nothing is saved over it. */
+  goalUnreadable?: boolean;
 }
 
 const BOX = 'rounded-[22px] bg-white shadow-[0_1px_2px_rgba(20,22,40,.04),0_8px_22px_rgba(20,22,40,.06)]';
@@ -167,7 +169,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
       {mode === 'type' && (
         <>
           <TestFields draft={draft} onChange={setDraft} self sendTo={coach} />
-          <button type="button" onClick={() => setGoalOpen(true)} disabled={readOnly || data.goalsStored === false}
+          {!data.goalUnreadable && <button type="button" onClick={() => setGoalOpen(true)} disabled={readOnly || data.goalsStored === false}
             className={cn(BOX, 'flex min-h-[64px] w-full items-center gap-3 px-4 py-2.5 text-start disabled:opacity-60')}>
             <span aria-hidden className="text-[22px]">🏁</span>
             <span className="min-w-0 flex-1">
@@ -177,7 +179,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
             <span className="shrink-0 text-[15px] font-extrabold text-brand-600">
               {goal && hasGoal(goal) ? t('goalEdit') : t('goalAdd')} <Chevron className="h-[11px] w-[7px]" />
             </span>
-          </button>
+          </button>}
           {!draft.date && draft.measured && <p className="-mt-1 px-1 text-[13px] font-bold text-[#A8510A]">{t('dateFirst')}</p>}
           <PrimaryButton className="w-full" onClick={() => void send()} busy={busy} disabled={readOnly || !draftHasTest(draft)}>
             <span>{coach ? t.rich('send', { name: coach, bdi }) : t('sendCoach')}</span>

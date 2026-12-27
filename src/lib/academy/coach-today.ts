@@ -8,12 +8,17 @@
  * that need the coach come first.
  */
 
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import type { AthleteAdherence, WorkoutAdherenceRow } from './report';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { plannedEndsMetres } from './planned-ends';
+import { plannedRangeFields, type PlannedRangeFields } from './board';
+import { newPainReason, rpeHighReason, type MonitoringReason, type PainReportRow, type TraineeReportRow } from './monitoring';
 
 export type DayState = 'done' | 'missed' | 'rest' | 'upcoming' | 'today';
 
-export interface BoardToday {
+/** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
+export interface BoardToday extends PlannedRangeFields {
   name: string;
   /** Planned distance, metres (mid-point of the plan's range). */
   plannedM: number;
@@ -24,24 +29,37 @@ export interface BoardToday {
   /** Plan-vs-execution accuracy 0..100, when graded. */
   score: number | null;
   direction: string | null;
+  /** The day's other workouts, each done by its own run (report.ts `sameDay`). */
+  sameDay?: Array<{ name: string; plannedM: number; state: 'done' | 'notyet'; workoutKey?: string; actual: { distanceM: number } | null; score: number | null; optional?: true }>;
 }
 
 export type Reason =
   | { kind: 'missedStreak'; count: number }
+  /** `level` is a PAIN level; workout_feedback stores none, so it is null (it used to carry the run's RPE). */
   | { kind: 'pain'; detail: string | null; level: number | null }
   | { kind: 'wantsReply'; comment: string | null }
-  | { kind: 'offPlan'; direction: string; score: number | null };
+  | { kind: 'offPlan'; direction: string; score: number | null }
+  /** Flag academy_monitoring_v1 only (lib/academy/monitoring.ts): `rpeHigh`, `newPain`. */
+  | MonitoringReason;
 
 export interface BoardTrainee {
   athleteId: string;
   name: string;
+  /** Neither Garmin nor Strava, and no run logged lately: their past days without a run are not known, so they are neutral in `strip`. */
+  notConnected?: true;
   today: BoardToday;
-  tomorrow: { name: string; plannedM: number } | null;
+  tomorrow: ({ name: string; plannedM: number } & PlannedRangeFields) | null;
   /** The last seven days, oldest first, today last. */
   strip: Array<{ date: string; state: DayState }>;
-  weekKm: { done: number; planned: number };
+  /**
+   * `plannedMin` / `plannedMax`: the ends of `planned`, apart only when a session was written as a range.
+   * `all`: with the days' second workouts, when there are any.
+   */
+  weekKm: { done: number; planned: number; plannedMin?: number; plannedMax?: number; all?: { done: number; planned: number } };
   lastFeel: { feel: number | null; difficulty: number | null } | null;
   reasons: Reason[];
+  /** No week written for them this week, and the club's is not theirs (report.ts `noPlan`): not a rest day. */
+  noPlan?: true;
 }
 
 export interface BoardEvent {
@@ -75,22 +93,40 @@ const OFF_PLAN_SCORE = 70;
 const OFF_PLAN_DIRECTIONS = new Set(['too_fast', 'too_slow', 'mixed']);
 const PAIN_RECENT_DAYS = 3;
 
+/** What GET /api/academy/coach-today could not read (`missing`): the board leaves it out, which is not "nothing there". */
+export type CoachTodayPart = 'missed' | 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 'effort' | 'pain';
+
 export function buildCoachBoard(input: {
   today: string;
+  /** Who has nothing connected and logs nothing (no-data-server.ts). */
+  noData?: ReadonlySet<string>;
   /** This week's and last week's reports (and next week's, for "tomorrow" on a Saturday). */
   reports: AthleteAdherence[][];
   feedback: FeedbackRow[];
+  /** The day a trainee came back from injured / paused (`backOn`, lib/coach/attention): what they missed before it is no streak. */
+  back?: ReadonlyMap<string, string>;
+  /**
+   * Switch `academy_missed_streak`: how many planned runs each missed in a row, by the one rule (missed-streak.ts), in
+   * place of the count below. Absent = the switch is off, and the count is as it was. Empty = nobody, or it was not read.
+   */
+  missed?: ReadonlyMap<string, number>;
+  /**
+   * Flag academy_monitoring_v1: the trainees' self-reports and pain reports of the window. Absent =
+   * flag off, and neither `rpeHigh` nor `newPain` is ever raised.
+   */
+  monitoring?: { reports: Array<TraineeReportRow & { athlete_id: string }>; painReports: Array<PainReportRow & { athlete_id: string }> };
 }): { trainees: BoardTrainee[]; events: BoardEvent[] } {
   const { today } = input;
   const tomorrow = addDaysToDateStr(today, 1);
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(today, i - 6));
 
   // Every planned workout of every trainee, by athlete, across the weeks given.
-  const byAthlete = new Map<string, { name: string; rows: WorkoutAdherenceRow[] }>();
+  const byAthlete = new Map<string, { name: string; rows: WorkoutAdherenceRow[]; more: WorkoutAdherenceRow[] }>();
   input.reports.forEach((report) => {
     for (const a of report) {
-      const entry = byAthlete.get(a.athleteId) ?? { name: a.name, rows: [] };
+      const entry = byAthlete.get(a.athleteId) ?? { name: a.name, rows: [], more: [] };
       entry.rows.push(...a.week.workouts);
+      entry.more.push(...(a.week.sameDay ?? []));
       byAthlete.set(a.athleteId, entry);
     }
   });
@@ -105,15 +141,20 @@ export function buildCoachBoard(input: {
   const trainees: BoardTrainee[] = [];
   const events: BoardEvent[] = [];
 
-  for (const [athleteId, { name, rows }] of byAthlete) {
+  const thisWeek = new Map((input.reports[0] ?? []).map((a) => [a.athleteId, a]));
+
+  for (const [athleteId, { name, rows, more }] of byAthlete) {
     const planned = rows.filter(isPlanned);
     const onDay = (d: string) => planned.filter((w) => w.date === d);
 
+    const noData = !!input.noData?.has(athleteId);
     const strip = days.map((d) => {
       const ws = onDay(d);
       if (!ws.length) return { date: d, state: 'rest' as DayState };
       if (ws.every((w) => w.completed)) return { date: d, state: 'done' as DayState };
       if (d === today) return { date: d, state: 'today' as DayState };
+      // Nobody knows that they missed it: the neutral dot, which every installed app draws. It is no streak either.
+      if (noData && d < today) return { date: d, state: 'rest' as DayState };
       return { date: d, state: (d < today ? 'missed' : 'upcoming') as DayState };
     });
 
@@ -124,6 +165,7 @@ export function buildCoachBoard(input: {
       ? {
         name: main.name,
         plannedM: mid(main),
+        ...plannedRangeFields(main),
         paceMin: main.planned.paceMin ?? null,
         paceMax: main.planned.paceMax ?? null,
         state: todayState,
@@ -140,11 +182,26 @@ export function buildCoachBoard(input: {
       }
       : { name: '', plannedM: 0, paceMin: null, paceMax: null, state: 'rest', actual: null, score: null, direction: null };
 
+    const second = more.filter((w) => w.date === today);
+    if (second.length) {
+      t.sameDay = second.map((w) => ({
+        name: w.name,
+        plannedM: mid(w),
+        state: w.completed ? 'done' : 'notyet',
+        workoutKey: w.planned.workoutKey,
+        actual: w.actual ? { distanceM: w.actual.distance } : null,
+        score: w.execution?.score ?? null,
+        ...(w.planned.optional ? { optional: true as const } : {}),
+      }));
+    }
+
     const next = onDay(tomorrow)[0];
 
-    // Missed in a row, counting back from yesterday — rest days don't break a streak.
+    // Missed in a row, counting back from yesterday — rest days don't break a streak; the day they came back stops it.
+    const back = input.back?.get(athleteId) ?? '';
     let streak = 0;
     for (let i = days.length - 2; i >= 0; i--) {
+      if (days[i] < back) break;
       const s = strip[i].state;
       if (s === 'rest') continue;
       if (s === 'missed') streak++;
@@ -152,35 +209,58 @@ export function buildCoachBoard(input: {
     }
     if (todayState === 'notyet' && streak > 0) streak++; // today not done yet extends a live streak
 
-    // This plan week's km — the rows of the week that contains today.
+    // This plan week's km — the rows of the week that contains today. Done is every run of it, also one that no session
+    // claims and one of an optional session, as in the member list and the club's week table (lib/coach/week-km.ts): G-02.
     const weekStart = planWeekStartOf(today);
     const weekEnd = addDaysToDateStr(weekStart, 6);
     const weekRows = planned.filter((w) => w.date >= weekStart && w.date <= weekEnd);
+    const ends = plannedEndsMetres(weekRows.map((w) => w.planned));
     const weekKm = {
-      done: Math.round(weekRows.reduce((s, w) => s + (w.actual?.distance ?? 0), 0) / 100) / 10,
+      done: Math.round((rows.reduce((s, w) => s + (w.date >= weekStart && w.date <= weekEnd ? w.actual?.distance ?? 0 : 0), 0)
+        + (thisWeek.get(athleteId)?.week.unmatched ?? []).reduce((s, r) => s + (r.distance || 0), 0)) / 100) / 10,
       planned: Math.round(weekRows.reduce((s, w) => s + mid(w), 0) / 100) / 10,
+      plannedMin: Math.round(ends.min / 100) / 10,
+      plannedMax: Math.round(ends.max / 100) / 10,
     };
+
+    const weekMore = more.filter((w) => tellsWorkoutsApart(w.date) && w.date >= weekStart && w.date <= weekEnd);
+    if (weekMore.length) {
+      Object.assign(weekKm, { all: {
+        done: Math.round((weekKm.done * 1000 + weekMore.reduce((s, w) => s + (w.actual?.distance ?? 0), 0)) / 100) / 10,
+        planned: Math.round((weekKm.planned * 1000 + weekMore.filter((w) => isPlanned(w) && !w.notJudged).reduce((s, w) => s + mid(w), 0)) / 100) / 10,
+      } });
+    }
 
     const fb = fbByAthlete.get(athleteId) ?? [];
     const reasons: Reason[] = [];
-    if (streak >= 2) reasons.push({ kind: 'missedStreak', count: streak });
+    const inARow = input.missed ? input.missed.get(athleteId) ?? 0 : streak;
+    if (inARow >= 2) reasons.push({ kind: 'missedStreak', count: inARow });
     const pain = fb.find((f) => f.pain && f.created_at.slice(0, 10) >= addDaysToDateStr(today, -PAIN_RECENT_DAYS));
-    if (pain) reasons.push({ kind: 'pain', detail: pain.pain_detail, level: pain.difficulty });
+    // No pain level here: workout_feedback has none, and `difficulty` is the run's RPE (1–10).
+    if (pain) reasons.push({ kind: 'pain', detail: pain.pain_detail, level: null });
     const ask = fb.find((f) => f.wants_feedback && !f.coach_reply);
     if (ask) reasons.push({ kind: 'wantsReply', comment: ask.comment });
     if (t.state === 'done' && t.direction && OFF_PLAN_DIRECTIONS.has(t.direction) && (t.score == null || t.score < OFF_PLAN_SCORE)) {
       reasons.push({ kind: 'offPlan', direction: t.direction, score: t.score });
     }
+    if (input.monitoring) {
+      const newPain = newPainReason({ today, painReports: input.monitoring.painReports.filter((p) => p.athlete_id === athleteId) });
+      if (newPain) reasons.push(newPain);
+      const rpeHigh = rpeHighReason({ today, reports: input.monitoring.reports.filter((r) => r.athlete_id === athleteId), feedback: fb });
+      if (rpeHigh) reasons.push(rpeHigh);
+    }
 
     trainees.push({
       athleteId,
       name,
+      ...(noData ? { notConnected: true as const } : {}),
       today: t,
-      tomorrow: next ? { name: next.name, plannedM: mid(next) } : null,
+      tomorrow: next ? { name: next.name, plannedM: mid(next), ...plannedRangeFields(next) } : null,
       strip,
       weekKm,
       lastFeel: fb[0] ? { feel: fb[0].feel, difficulty: fb[0].difficulty } : null,
       reasons,
+      ...(thisWeek.get(athleteId)?.noPlan ? { noPlan: true as const } : {}),
     });
 
     for (const w of planned) {
@@ -197,7 +277,7 @@ export function buildCoachBoard(input: {
   }
 
   // Attention first (most reasons, then a missed streak), then everyone else by name.
-  const weight = (x: BoardTrainee) => x.reasons.length * 10 + (x.reasons.some((r) => r.kind === 'pain') ? 5 : 0)
+  const weight = (x: BoardTrainee) => x.reasons.length * 10 + (x.reasons.some((r) => r.kind === 'pain' || r.kind === 'newPain') ? 5 : 0)
     + (x.reasons.some((r) => r.kind === 'missedStreak') ? 3 : 0);
   trainees.sort((a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name));
   events.sort((a, b) => b.at.localeCompare(a.at));

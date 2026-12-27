@@ -80,6 +80,23 @@ export interface Workout {
 
 export const TOLERANCE = 10;
 
+/**
+ * The workout with its verdict removed (ROLE-AUDIT S1): a teammate sees what was run — the
+ * steps, their length, pace and heart rate — but not how it scored against the plan. Per-rep
+ * target and on-target, the hit count, the average target and the plan-against-execution rows'
+ * targets and ok/slow/fast are the runner's and staff's only, like the feed's plan verdicts.
+ * `tolerance` is the club constant, not the runner's, and stays.
+ */
+export function withoutVerdict(w: Workout): Workout {
+  const strip = (s: Seg): Seg => ({ ...s, target: null, targetLo: null, targetHi: null, onTarget: null });
+  return {
+    ...w,
+    segments: w.segments.map(strip), reps: w.reps.map(strip), strides: w.strides.map(strip),
+    hit: 0, avgTarget: null,
+    rows: w.rows.map((r) => ({ ...r, lo: null, hi: null, toLo: null, toHi: null, ok: 0, slow: 0, fast: 0 })),
+  };
+}
+
 /** Inside the written range, widened by the tolerance on both sides ("3:50–3:55" → 3:40–4:05). */
 const onTargetOf = (pace: number, range: [number, number] | null, target: number) =>
   range ? pace >= range[0] - TOLERANCE && pace <= range[1] + TOLERANCE : Math.abs(pace - target) <= TOLERANCE;

@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '@/lib/api';
 import { useIsSuperUser, getViewMode, MAINTENANCE_MODE } from '@/lib/impersonation';
 import { GROUP_HEX } from '@/lib/utils';
 import { ShareSheet } from '@/components/ShareSheet';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
+import { useFeatureKnown } from '@/lib/features/use-feature';
 import { withoutHeartRate, type FeedItem } from '@/lib/feed/project';
 import {
   PACKS, LAYOUTS, METRICS, METRIC_ORDER,
@@ -64,7 +65,12 @@ export default function PackStoriesPage() {
 
   const [dates] = useState(recentDates);
   const [date, setDate] = useState(dates[0]);
-  const { data: sess, error, isLoading } = useApi<PackSession>(allowed ? `/api/pack-stories?date=${date}` : null);
+  const { data: given, error, isLoading, isStale } = useApi<PackSession>(allowed ? `/api/pack-stories?date=${date}` : null);
+  // An answer from before the switch went on draws no line; the fresh one follows it. While the switch is not known,
+  // an uncut answer draws one only when it is the fresh one.
+  const areaCut = useFeatureKnown('route_area_cut');
+  const old = !!given && !given.routeCut && (areaCut ?? (isStale || !!error));
+  const sess = useMemo(() => (given && old ? { ...given, runs: given.runs.map(r => ({ ...r, route: null })) } : given), [given, old]);
 
   const [S, setS] = useState<StoryState>(initialState);
   const up = (f: (s: StoryState) => void) => setS(prev => { const n = structuredClone(prev); f(n); return n; });

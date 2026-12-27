@@ -5,6 +5,7 @@ import { apiHeaders } from '@/lib/api';
 import { ScheduledTest } from './ScheduledTest';
 import { AskOtherTimeSheet } from './AskOtherTimeSheet';
 import type { TestInvitation } from '@/lib/academy/testInvite';
+import { SaveFailed } from '@/components/ui';
 
 /**
  * The scheduled test on the trainee's real screen.
@@ -86,18 +87,23 @@ export function MyInvitation({
   const [now, setNow] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
+  /** The last answer was not saved. The coach does not know about it, so the trainee has to. */
+  const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
+  /** `keep`: after an answer that failed, a second failed read must not take the invitation off the screen. */
+  const load = useCallback(async (keep = false) => {
     try {
       const res = await fetch(
         `/api/academy/test-invitation?athleteId=${encodeURIComponent(athleteId)}`,
         { headers: await apiHeaders() },
       );
       const data = await res.json().catch(() => ({}));
+      if (keep && !res.ok) return;
       setInvitation(res.ok && data?.invitation ? (data.invitation as TestInvitation) : null);
       setSubmittedAt(res.ok && typeof data?.submittedAt === 'string' ? data.submittedAt : null);
       setNow(new Date().toISOString());
     } catch {
+      if (keep) return;
       setInvitation(null);
       setSubmittedAt(null);
     }
@@ -108,6 +114,7 @@ export function MyInvitation({
   const answer = useCallback(async (body: Record<string, unknown>) => {
     if (!invitation) return;
     setBusy(true);
+    setFailed(false);
     try {
       const res = await fetch('/api/academy/test-invitation', {
         method: 'PATCH',
@@ -121,14 +128,16 @@ export function MyInvitation({
       if (res.ok && data?.invitation) {
         setInvitation(data.invitation as TestInvitation);
         setNow(new Date().toISOString());
+        setAsking(false);
       } else {
-        await load();
+        setFailed(true);
+        await load(true);
       }
     } catch {
-      await load();
+      setFailed(true);
+      await load(true);
     } finally {
       setBusy(false);
-      setAsking(false);
     }
   }, [invitation, load]);
 
@@ -154,12 +163,14 @@ export function MyInvitation({
         coachName={coachName}
         busy={busy}
         onConfirm={slot => { void answer({ action: 'confirm', slot }); }}
-        onAskOther={() => setAsking(true)}
+        onAskOther={() => { setFailed(false); setAsking(true); }}
       />
+      {failed && !asking && <SaveFailed className="mt-2 text-center" />}
       <AskOtherTimeSheet
         open={asking}
         onOpenChange={setAsking}
         busy={busy}
+        failed={failed}
         onSend={note => { void answer({ action: 'other', note }); }}
       />
     </>

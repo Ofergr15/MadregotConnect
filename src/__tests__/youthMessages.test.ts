@@ -33,10 +33,10 @@ const flagOn = { current: true };
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async (feature: string) => [{ feature, scope_type: 'club', scope_id: '*', enabled: flagOn.current }],
 }));
-const pushed: Array<{ athleteId: string; kind: string; actorAthleteId: string; title: string; body: string }> = [];
+const pushed: Array<{ athleteId: string; kind: string; actorAthleteId: string; url: string; title: string; body: string }> = [];
 vi.mock('@/lib/push', () => ({
-  notifyAthlete: async (o: { athleteId: string; kind: string; actorAthleteId: string; copy: (l: 'he') => { title: string; body: string } }) => {
-    pushed.push({ athleteId: o.athleteId, kind: o.kind, actorAthleteId: o.actorAthleteId, ...o.copy('he') });
+  notifyAthlete: async (o: { athleteId: string; kind: string; actorAthleteId: string; url: string; copy: (l: 'he') => { title: string; body: string } }) => {
+    pushed.push({ athleteId: o.athleteId, kind: o.kind, actorAthleteId: o.actorAthleteId, url: o.url, ...o.copy('he') });
     return { subscriptions: 1, delivered: 1 };
   },
 }));
@@ -132,6 +132,7 @@ describe('youth → own thread only', () => {
     expect(to).toEqual([ADMIN, COACH].sort());
     for (const p of pushed) {
       expect(p.kind).toBe('youth_message');
+      expect(p.url).toBe(`/dashboard?youth=${YOUTH}`); // staff: whose thread; no name, no text
       expect(`${p.title} ${p.body}`).not.toContain('האימון');
     }
   });
@@ -177,6 +178,7 @@ describe('staff', () => {
     expect(r).toMatchObject({ status: 201, body: { message: { athleteId: YOUTH, from: 'staff', senderId: COACH } } });
     expect(pushed.map((p) => p.athleteId)).toEqual([YOUTH]);
     expect(pushed[0].body).not.toContain('תשובה');
+    expect(pushed[0].url).toBe('/dashboard');
     caller.current = YOUTH_C;
     expect((await get()).body.messages.map((m: { from: string; senderName: string }) => [m.from, m.senderName]))
       .toEqual([['youth', 'נועה'], ['staff', 'דנה']]);

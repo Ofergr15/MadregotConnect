@@ -18,6 +18,8 @@ export const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.sli
 export const sundayOf = (iso: string) => addDays(iso, -weekdayOf(iso));
 
 export const held = (days: SessionDay[]) => days.filter((d) => d.held && d.came.length > 0);
+/** Held, but the morning's runs could not be read: who came is not known, which is not "nobody". */
+export const runsMissing = (days: SessionDay[]) => days.filter((d) => d.runsMissing);
 export const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
 /** Who came how many times across these sessions. */
@@ -42,15 +44,17 @@ export function week(data: AttendanceData) {
   const { today, days, people } = data;
   const last7 = held(days.filter((d) => d.date > addDays(today, -7) && d.date <= today)).sort((a, b) => b.date.localeCompare(a.date));
   const before7 = held(days.filter((d) => d.date > addDays(today, -14) && d.date <= addDays(today, -7)));
+  // Listed with the week, in no number; and while one is unread, nobody is called absent.
+  const unread = runsMissing(days).filter((d) => d.date > addDays(today, -7) && d.date <= today);
   const ahead = days.filter((d) => !d.held && d.date <= addDays(today, 6));
   const c7 = counts(last7);
   const prior = counts(held(days.filter((d) => d.date > addDays(today, -35) && d.date <= addDays(today, -7))));
-  const missing = [...prior.entries()].filter(([id, n]) => n >= 3 && !c7.has(id) && people[id]?.active).map(([id, n]) => ({ id, n }));
+  const missing = unread.length ? [] : [...prior.entries()].filter(([id, n]) => n >= 3 && !c7.has(id) && people[id]?.active).map(([id, n]) => ({ id, n }));
   const weeks = new Map<string, number[]>();
   for (const d of held(days)) weeks.set(sundayOf(d.date), [...(weeks.get(sundayOf(d.date)) ?? []), d.came.length]);
   const trend = [...weeks.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-8).map(([w, xs]) => ({ week: w, avg: avg(xs) }));
   return {
-    last7, ahead, c7, missing: missing.sort((a, b) => b.n - a.n), trend,
+    last7, unread, ahead, c7, missing: missing.sort((a, b) => b.n - a.n), trend,
     average: avg(last7.map((d) => d.came.length)),
     delta: before7.length && last7.length ? avg(last7.map((d) => d.came.length)) - avg(before7.map((d) => d.came.length)) : null,
   };

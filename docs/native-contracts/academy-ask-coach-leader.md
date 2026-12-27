@@ -48,8 +48,8 @@ POST /api/academy/threads/messages
 
 English locale: title `💬 Noa Levi asked their coach a question`, body `Worth checking someone answers`.
 Same `tag` per trainee, so repeated questions replace one notification instead of stacking.
-After 12 h unanswered a second push may follow (kind `ask_coach_unhandled_leader`, from
-`cron/tick`, flag `ask_coach_unhandled`): title `⏳ השאלה של נועה לוי למאמן עדיין לא טופלה`,
+Still unanswered a day after the coach was reminded, on a later evening, a second push may follow (kind
+`ask_coach_unhandled`, from `cron/tick`, flag `ask_coach_unhandled`): title `⏳ השאלה של נועה לוי למאמן עדיין לא טופלה`,
 body `N שעות בלי תשובה…`. Same handling.
 
 ## Screen states

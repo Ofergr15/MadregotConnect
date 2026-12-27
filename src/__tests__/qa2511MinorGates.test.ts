@@ -9,11 +9,12 @@ vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (k: string, id: stri
 type R = { data: unknown; error: unknown };
 let tables: Record<string, R> = {};
 const calls: string[] = [];
+const writes: string[] = [];
 class Q implements PromiseLike<R> {
   constructor(private t: string) { calls.push(t); }
   select() { return this; } eq() { return this; } in() { return this; } gte() { return this; } lt() { return this; } lte() { return this; }
   is() { return this; } not() { return this; } neq() { return this; } order() { return this; } limit() { return this; }
-  maybeSingle() { return this; } update() { return this; } or() { return this; } range() { return this; }
+  maybeSingle() { return this; } update() { writes.push(this.t); return this; } or() { return this; } range() { return this; }
   then<A = R, B = never>(ok?: ((v: R) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
     return Promise.resolve(tables[this.t] ?? { data: [], error: null }).then(ok, bad);
   }
@@ -25,7 +26,7 @@ const resolveVerifiedCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 vi.mock('@/lib/academy/staff-scope', () => ({ staffAthleteScope: async () => null, inScope: <T,>(rows: T[]) => rows }));
 
-beforeEach(() => { flagOn.mockReset().mockResolvedValue(false); tables = {}; calls.length = 0; resolveVerifiedCaller.mockReset(); });
+beforeEach(() => { flagOn.mockReset().mockResolvedValue(false); tables = {}; calls.length = 0; writes.length = 0; resolveVerifiedCaller.mockReset(); });
 
 describe('academy_week_moments is enforced server-side', () => {
   it('the scheduled dispatch skips a moment whose author has the flag off', async () => {
@@ -34,7 +35,9 @@ describe('academy_week_moments is enforced server-side', () => {
     const r = await dispatchScheduledMoments(fakeDb as never, new Date().toISOString());
     expect(r.sent).toBe(0);
     expect(flagOn).toHaveBeenCalledWith('academy_week_moments', 'coach-1');
-    expect(calls).toEqual(['academy_week_moments']);   // the select only — nothing claimed, nothing sent
+    // the two selects only (sends that were cut, sends whose time came): nothing claimed, no receipt read, nothing sent
+    expect(calls).toEqual(['academy_week_moments', 'academy_week_moments']);
+    expect(writes).toEqual([]);
   });
 
   it.each(['route.ts', 'send/route.ts'])('%s checks the flag on the write', (f) => {

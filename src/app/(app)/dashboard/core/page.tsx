@@ -25,12 +25,11 @@ interface CorePerk {
   locations: Loc[]; whatsapp: string | null; website: string | null;
   highlights?: Array<{ n: string; label: string }>; how?: string[];
 }
-interface Data { preview: boolean; name: string | null; clubCount: number; perks: CorePerk[] }
+interface Data { preview: boolean; name: string | null; memberSinceYear?: number | null; clubCount: number; perks: CorePerk[] }
 
 const PILL = { now: 'bg-[#E8F7EE] text-[#15803d]', soon: 'bg-[#EAF1FF] text-[#1f6feb]', tbd: 'bg-page text-ink-400' };
 const waze = (q: string) => `https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes`;
 const maps = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-const YEAR = new Date().getFullYear();
 
 export default function CorePage() {
   return <Suspense><CoreScreen /></Suspense>;
@@ -79,7 +78,7 @@ function CoreScreen() {
       {!data && !error && <SkeletonList count={4} />}
       {data && (
         <>
-          <MemberCard name={data.name} preview={data.preview} perks={perks} />
+          <MemberCard name={data.name} since={data.memberSinceYear} preview={data.preview} perks={perks} />
           {/* הזמנת פודיום (lib/podium): when an order is open to this runner, right under the card. */}
           <div className="mt-4 empty:mt-0"><PodiumCard where="store" /></div>
           {groups.map(([label, color, list]) => list.length > 0 && (
@@ -123,7 +122,7 @@ function CoreScreen() {
 
       <Sheet open={hello && !!data} onOpenChange={setHello} title="">
         <div className="space-y-3 px-4 pb-6" dir="rtl">
-          <MemberCard name={data?.name ?? null} preview={false} perks={perks} welcome={first} />
+          <MemberCard name={data?.name ?? null} since={data?.memberSinceYear} preview={false} perks={perks} welcome={first} />
           <button type="button" onClick={() => setHello(false)} className="min-h-[52px] w-full rounded-[16px] bg-ink-900 text-[16px] font-extrabold text-white">{t('seeMine')}</button>
         </div>
       </Sheet>
@@ -137,7 +136,7 @@ function CoreScreen() {
  * thin gold rings — logo and rings share ONE centred box so they can't drift apart —
  * MADREGOT / CORE in foil at the top, the name in English at the bottom.
  */
-function MemberCard({ name, preview, perks, welcome }: { name: string | null; preview: boolean; perks: CorePerk[]; welcome?: string }) {
+function MemberCard({ name, since, preview, perks, welcome }: { name: string | null; since?: number | null; preview: boolean; perks: CorePerk[]; welcome?: string }) {
   const t = useTranslations('corePerksPage');
   const now = perks.filter((p) => p.tone === 'now').length;
   const soon = perks.filter((p) => p.tone === 'soon').length;
@@ -157,7 +156,8 @@ function MemberCard({ name, preview, perks, welcome }: { name: string | null; pr
         <span className={cn('absolute left-[5%] top-[7%] text-[10px] font-extrabold tracking-[3.5px]', foil)}>MADREGOT</span>
         <span className={cn('absolute right-[5%] top-[7%] text-[10px] font-extrabold tracking-[3px]', foil)}>CORE{preview ? ' · PREVIEW' : ''}</span>
         <b className="absolute bottom-[15%] left-[5%] right-[5%] truncate text-[17px] font-bold uppercase tracking-[2.6px] text-[#f4f1ea]">{name || 'MADREGOT CORE'}</b>
-        <span className="absolute bottom-[7%] left-[5%] text-[9.5px] tracking-[2.4px] text-[#ffecbe]/60">MEMBER SINCE {YEAR}</span>
+        {/* Their own year; not known = no line, never this year. */}
+        {since && <span className="absolute bottom-[7%] left-[5%] text-[9.5px] tracking-[2.4px] text-[#ffecbe]/60">MEMBER SINCE {since}</span>}
         <span className="absolute bottom-[7%] right-[5%] text-[9.5px] tracking-[2.4px] text-[#ffecbe]/60">CORE RUNNER</span>
       </section>
       {welcome && (

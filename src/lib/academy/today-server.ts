@@ -2,11 +2,20 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { planRowsFilter } from '@/lib/plans/scope';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import { plansForRunner } from '@/lib/plans/given-plan';
+import { clubWeekMatters, noClubWeekFor } from '@/lib/plans/club-week';
+import { readPackHistory } from '@/lib/groups/pack-history';
+import { youthAthleteIds } from '@/lib/youth/world';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { toBand } from './bands';
 import { loadPaceUpdateCard } from './coach-tools-server';
-import { loadLaneReferences } from './book-server';
-import { dayCards, watchDates } from './day-cards';
+import { loadShownPacks } from './book-server';
+import { dayCards, watchDates, watchKeys, type SentRow } from './day-cards';
+import { secondWorkouts } from './same-day';
+import { withoutTwins } from './twins';
+import { showsWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { goalCard } from './trainee-home';
 import { goalTimeText } from './goal';
 import { isRunType, shiftDate } from './load';
@@ -28,11 +37,35 @@ const NIGHTS = 31;
 const ME_COLS = 'id, name, gender, group_id, is_academy, academy_coach_id, academy_band_id';
 const ME_COLS_FALLBACK = 'id, name, group_id, is_academy';
 
+/** The stored matches of these plans. Not read is an error, as for the week: a workout is not "not done" for that. */
+async function readMatches(supabase: Db, athleteId: string, planIds: string[]) {
+  const { data, error } = await supabase.from('activity_plan_matches').select('activity_id, workout_key, weekly_plan_id, match_method')
+    .eq('athlete_id', athleteId).in('weekly_plan_id', planIds);
+  if (error && !isMissingMatchesTable(error)) throw error;
+  return (error ? [] : data || []) as Array<{ activity_id: string; workout_key: string; weekly_plan_id: string; match_method?: string | null }>;
+}
+
 /** What the home was built from, for a caller that needs more than the payload (the data-coverage check). */
 export interface TodayParts {
   loads: Awaited<ReturnType<typeof athleteLoads>>;
   feeds: AthleteFeeds;
   testState: TestState;
+}
+
+/**
+ * The trainee's own row, the first read of `loadTraineeToday` (null when there is none;
+ * a failed read throws: "not read" is not "not a member"). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
+ * row is only used once the gate passed (`opts.me`), and nothing of it is answered otherwise.
+ */
+export async function readTraineeRow(supabase: Db, athleteId: string): Promise<Record<string, unknown> | null> {
+  const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
+  if (primary.error && isMissingColumn(primary.error)) {
+    const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
+    if (fallback.error) throw new Error(`trainee record not read: ${fallback.error.message}`);
+    return fallback.data as Record<string, unknown> | null;
+  }
+  if (primary.error) throw new Error(`trainee record not read: ${primary.error.message}`);
+  return primary.data as Record<string, unknown> | null;
 }
 
 /**
@@ -47,31 +80,31 @@ export interface TodayParts {
 export async function loadTraineeToday(
   supabase: Db,
   athleteId: string,
-  opts: { write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean },
+  opts: {
+    write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean;
+    /** `readTraineeRow(supabase, athleteId)` already started by the caller; read here when absent. */
+    me?: Promise<unknown>;
+  },
 ): Promise<{ payload: TraineeToday | { isMember: false }; parts: TodayParts | null }> {
   const now = opts.now ?? new Date();
   const today = israelToday(now);
   const evening = israelNow(now).hour >= EVENING_LOOKAHEAD_HOUR;
 
-  let me: any = null;
-  {
-    const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
-    if (primary.error && isMissingColumn(primary.error)) {
-      const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
-      me = fallback.error ? null : fallback.data;
-    } else {
-      me = primary.error ? null : primary.data;
-    }
-  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const me: any = await (opts.me ?? readTraineeRow(supabase, athleteId));
   if (!me || !me.is_academy) return { payload: { isMember: false }, parts: null };
 
   // Yesterday (1ג's row names its session) through the day after tomorrow (the evening's
   // rest card shows the day after the focus day).
   const days = [-1, 0, 1, 2].map(k => shiftDate(today, k));
   const weekStarts = [...new Set(days.map(d => planWeekStartOf(d)))];
+  // Whose the club's week is not: beside the reads below, and asked only when a club week may be their day.
+  const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase)])
+    .then(([history, youth]) => noClubWeekFor([me], history, youth, { everyWeek: true }));
+  noClubRead.catch(() => {});
 
   const [
-    coaches, unread, paceUpdate, characterization, bandRes, loads, plansRes, groupsRes, laneRefs,
+    coaches, unread, paceUpdate, characterization, bandRes, loads, plansRes, packs,
     deliveriesRes, nightsRes, inviteRes, actsRes, feeds, testState,
   ] = await Promise.all([
     loadCoachRows(supabase, athleteId, me.academy_coach_id ?? null),
@@ -90,11 +123,10 @@ export async function loadTraineeToday(
       .or(planRowsFilter(athleteId))
       .in('week_start_date', weekStarts)
       .order('created_at', { ascending: true }),
-    supabase.from('groups').select('id, name'),
-    loadLaneReferences(supabase),
+    loadShownPacks(supabase),
     supabase
       .from('workout_deliveries')
-      .select('workout_date, status, plan_id, workout_key')
+      .select('workout_date, status, plan_id, workout_key, workout_data')
       .eq('athlete_id', athleteId)
       .gte('workout_date', days[0])
       .lte('workout_date', days[days.length - 1]),
@@ -119,7 +151,7 @@ export async function loadTraineeToday(
     // Yesterday's and today's runs: today's "done", yesterday's km.
     supabase
       .from('athlete_activities')
-      .select('id, start_time, distance, activity_type, average_hr')
+      .select('id, start_time, distance, duration, moving_duration, activity_type, average_hr, source')
       .eq('athlete_id', athleteId)
       .gte('start_time', `${shiftDate(today, -2)}T00:00:00Z`),
     // Whether runs and nights still arrive, and whether a workout can reach the watch.
@@ -128,35 +160,60 @@ export async function loadTraineeToday(
     loadTestState(supabase, athleteId, today),
   ]);
 
+  // Not read is not "no plan", "did not run" or "not on the watch": the screen says it could not load. A table or a
+  // column that is not there yet is none, as before.
+  for (const { error } of [plansRes, deliveriesRes, inviteRes, actsRes]) if (error && !isSchemaMissing(error)) throw error;
+
   // ── The plan days ──
-  const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map(g => [g.id, g.name]));
   const tests = loads.tests;
   // An academy-only trainee (no club group) is never handed the CLUB week as theirs —
   // only their own rows; with none, the day is "no plan" and the home says the coach will
   // write it (academy-dash.html). The watch rule below reads the same rows, so a club
   // delivery can't mark their day "on the watch" either.
-  const planRows = (((plansRes.error ? [] : plansRes.data) || []) as any[])
-    .filter(r => me.group_id != null || r.athlete_id === athleteId);
+  // Only what they were given, the rule of the board and of the week's paces (given-plan.ts): a week that was taken back
+  // or never sent is not theirs, and one that could not be read is an error. A race beside it is no answer for it.
+  // Nor is the club's week a youth's, or a trainee's with no pack when it started (club-week.ts, as the board).
+  const stored = (((plansRes.error ? [] : plansRes.data) || []) as any[]).filter(r => !isManualPlan(r) && (me.group_id != null || r.athlete_id === athleteId));
+  const noClub = clubWeekMatters(athleteId, stored, { everyWeek: true }) ? await noClubRead : () => false;
+  const planRows = await plansForRunner(supabase, stored.filter(r => r.athlete_id || !noClub(athleteId, String(r.week_start_date).slice(0, 10))), athleteId, me.group_id ?? null);
   // Only deliveries of the workout the card shows (day-cards.ts watchDates).
+  const deliveries = (deliveriesRes.data || []) as SentRow[];
   const onWatch = watchDates({
     dates: days,
     athleteId,
     planRows,
-    deliveries: (deliveriesRes.data || []) as Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>,
+    deliveries,
     weekStartOf: planWeekStartOf,
+    today,
   });
-  const acts = ((actsRes.error ? [] : actsRes.data) || []) as Array<{ id: string; start_time: string; distance: number | null; activity_type: string | null; average_hr?: number | null }>;
+  const acts = ((actsRes.error ? [] : actsRes.data) || []) as Array<{ id: string; start_time: string; distance: number | null; duration?: number | null; moving_duration?: number | null; source?: string | null; activity_type: string | null; average_hr?: number | null }>;
   const ranOn = (date: string) => acts.some(a => isRunType(a.activity_type) && activityLocalDateStr(a.start_time) === date);
+  // Whose each run of today and yesterday is (yesterday's card names its session): what the week and the run page read (same-day.ts). Asked only from its start day on.
+  const own = planRows.filter(r => r.athlete_id === athleteId).map(r => String(r.id));
+  // On a day that is only shown, unread they cost the second workout (null) and not the screen.
+  const matches = showsWorkoutsApart(days[days.length - 1]) && own.length && (ranOn(today) || ranOn(days[0]))
+    ? await readMatches(supabase, athleteId, own).catch((err) => { if (tellsWorkoutsApart(days[days.length - 1])) throw err; console.error('today: whose the runs are was not read:', err); return null; }) : [];
+  const dayRuns = withoutTwins(acts.map(a => ({ ...a, athlete_id: athleteId }))).map(a => ({
+    id: a.id, date: activityLocalDateStr(a.start_time), distance: Number(a.distance) || 0, duration: Number(a.duration) || 0,
+    movingDuration: a.moving_duration != null ? Number(a.moving_duration) : null, activityType: a.activity_type ?? undefined,
+  }));
+  const sentKeys = watchKeys({ planRows: planRows.filter(r => r.athlete_id === athleteId), deliveries, today });
   const { cards, planWeeks } = dayCards({
     dates: days,
     athleteId,
     groupId: me.group_id ?? null,
     planRows,
-    groupNames,
-    laneRefs,
+    packs,
     tests,
     onWatch,
     doneOn: date => date === today && ranOn(today),
+    second: (weekStart, plan) => matches && secondWorkouts(plan.workouts, weekStart, {
+      own: plan.own,
+      runs: dayRuns,
+      stored: new Map(matches.filter(m => String(m.weekly_plan_id) === String(plan.id)).map(m => [m.workout_key, [m.activity_id]])),
+      shown: { startOf: new Map(acts.map(a => [a.id, Date.parse(a.start_time)])), sure: new Set(matches.filter(m => m.match_method && m.match_method !== 'auto').map(m => m.activity_id)) },
+    }),
+    keyOnWatch: (date, key) => sentKeys.has(`${date}|${key}`),
   });
 
   // ── The invitation ──

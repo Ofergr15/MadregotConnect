@@ -20,6 +20,8 @@ const DOC = fileURLToPath(new URL('../../docs/route-auth-inventory.md', import.m
 // route (relative to app/api) -> kind. Reasons live in the doc.
 const PUBLIC_ROUTES = new Map<string, string>([
   ['version', 'public'],
+  // Every /api path no other route answers: a fixed 404, nothing is read.
+  ['[[...unknown]]', 'public'],
   // Strava calls it unauthenticated; it answers {} before any read and checks subscription_id (#386).
   ['strava/webhook', 'public: Strava webhook'],
   ['ping', 'public'],
@@ -31,6 +33,12 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ['garmin/sso-callback/app', 'oauth-callback'],
   ['public/signup', 'public-form'],
   ['public/signup/status', 'public-form'],
+  // The new way in (lib/join-flow, flag native_join_flow): 404 while it is off.
+  ['public/join/code', 'public-form'],
+  ['public/join/verify', 'login'],
+  ['public/join/request', 'public-form'],
+  ['public/join/status', 'public-form'],
+  ['public/join/correct', 'public-form'],
   ['public/manifest', 'public'],
   ['public/groups', 'public'],
   ['public/qr', 'public'],

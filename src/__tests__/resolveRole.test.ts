@@ -24,6 +24,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: track('select'),
         eq: track('eq'),
         is: track('is'),
+        or: track('or'),
         in: track('in'),
         order: track('order'),
         limit: track('limit'),

@@ -211,7 +211,7 @@ export function shortDate(locale: NotificationLocale, date: string | Date): stri
 export function followCopy(locale: NotificationLocale, p: { name: string | null | undefined }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `עוקב חדש: ${who} 👋`, body: 'היכנסו לפרופיל שלכם כדי לראות' }
+    ? { title: `התחילו לעקוב אחריך: ${who} 👋`, body: 'היכנסו לפרופיל שלכם כדי לראות' }
     : { title: `${who} started following you 👋`, body: 'Open your profile to take a look' };
 }
 
@@ -314,7 +314,7 @@ export function feedInteractionCopy(
   if (locale === 'he') {
     const fallback = 'היכנסו לפיד כדי לראות';
     return {
-      title: p.kind === 'like' ? `${who} אהב את הפוסט שלך ❤️` : `${who} הגיב לך 💬`,
+      title: p.kind === 'like' ? `לייק על הפוסט שלך מ־${who} ❤️` : `תגובה חדשה מ־${who} 💬`,
       body: p.kind === 'like' ? fallback : clipped || fallback,
     };
   }
@@ -399,12 +399,40 @@ export function postWorkoutPromptCopy(
      * wording below is exactly what it has always been.
      */
     execution?: { score: number; direction: string } | null,
+    /** Does the page this opens ask this runner anything (`feedback_pain`)? If not, neither do the words. */
+    asks: boolean,
+    /** The question in the coach's words (lib/feedback/question-text.ts), in both languages. None = ours. */
+    question?: string | null,
   },
 ): PushCopy {
   const label = runTypeLabel(locale, p.activityType);
   const verdict = p.execution && EXECUTION_PUSH[p.execution.direction]
     ? { ...EXECUTION_PUSH[p.execution.direction], score: p.execution.score }
     : null;
+
+  if (!p.asks) {
+    const he = locale === 'he';
+    const run = p.km ? (he ? `${label} של ${p.km} ק״מ` : `${p.km} km ${label.toLowerCase()}`) : null;
+    if (verdict) {
+      return {
+        title: he ? `${verdict.emoji} דיוק ביצוע ${verdict.score}%` : `${verdict.emoji} ${verdict.score}% execution accuracy`,
+        body: [he ? verdict.he : verdict.en, run].filter(Boolean).join(' · '),
+      };
+    }
+    return he
+      ? { title: 'כל הכבוד על האימון! 🏃', body: run ?? 'לחצו לצפייה' }
+      : { title: 'Nice work on that session! 🏃', body: run ?? 'Tap to view' };
+  }
+
+  if (p.question) {
+    const he = locale === 'he';
+    const run = p.km ? (he ? `${label} של ${p.km} ק״מ` : `${p.km} km ${label.toLowerCase()}`) : null;
+    return {
+      title: verdict ? (he ? `${verdict.emoji} דיוק ביצוע ${verdict.score}%` : `${verdict.emoji} ${verdict.score}% execution accuracy`)
+        : he ? 'כל הכבוד על האימון! 🏃' : 'Nice work on that session! 🏃',
+      body: [[verdict && (he ? verdict.he : verdict.en), run].filter(Boolean).join(' · '), p.question].filter(Boolean).join(' — '),
+    };
+  }
 
   if (locale === 'he') {
     // The score leads: it's the one thing that's new since the run ended, and the
@@ -536,7 +564,7 @@ export function trainingEveningBeforeCopy(
 ): PushCopy {
   const d = dayName(locale, p.day);
   if (locale === 'he') {
-    const rsvpPhrase = p.goingCount === 1 ? 'חבר אחד כבר אישר הגעה' : `${p.goingCount} חברים כבר אישרו הגעה`;
+    const rsvpPhrase = p.goingCount === 1 ? 'כבר יש אישור הגעה אחד' : `${p.goingCount} כבר אישרו הגעה`;
     const pack = p.askPack ? ' ועם איזו דבוקה' : '';
     return {
       title: 'מגיעים מחר לאימון? 🏟️',
@@ -614,6 +642,13 @@ export function newEventCopy(
       };
 }
 
+/** R6-07, to whoever is registered or waiting: the event is off. The same words to both. */
+export function eventCancelledCopy(locale: NotificationLocale, p: { name: string; date: string }): PushCopy {
+  return locale === 'he'
+    ? { title: `בוטל: ${p.name}`, body: `האירוע של ${shortDate('he', p.date)} לא יתקיים. אין צורך לבטל את ההרשמה.` }
+    : { title: `Cancelled: ${p.name}`, body: `The event on ${shortDate('en', p.date)} will not take place. There is no need to cancel your registration.` };
+}
+
 export function eventTomorrowCopy(
   locale: NotificationLocale,
   p: { name: string; timeLabel: string; location: string | null },
@@ -682,7 +717,7 @@ export function accountLinkedCopy(locale: NotificationLocale, p: { name: string 
 }
 
 const ROLE_NAMES: Record<NotificationLocale, Record<string, string>> = {
-  he: { coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה', admin: 'אדמין' },
+  he: { coach: 'צוות האימון', academy_coach: 'צוות האימון באקדמיה', academy_manager: 'ניהול האקדמיה', admin: 'אדמין' },
   en: { coach: 'Coach', academy_coach: 'Academy coach', academy_manager: 'Academy manager', admin: 'Admin' },
 };
 
@@ -706,7 +741,7 @@ export function roleGrantedCopy(
   return locale === 'he'
     ? {
         title: `🎓 קיבלת תפקיד חדש: ${role}`,
-        body: `${who ? `${who} הוסיף אותך. ` : ''}לחיצה פותחת את ${view}, עם הטאבים החדשים שלך.`,
+        body: `${who ? `נוספת על ידי ${who}. ` : ''}לחיצה פותחת את ${view}, עם הטאבים החדשים שלך.`,
       }
     : {
         title: `🎓 You have a new role: ${role}`,
@@ -726,7 +761,7 @@ export function academyJoinedCopy(
   return locale === 'he'
     ? {
         title: '🎓 נכנסת לאקדמיה',
-        body: `${who ? `${who} הוסיף אותך. ` : ''}לחיצה פותחת את לשונית האקדמיה, עם יעדי הקצב שלך.`,
+        body: `${who ? `נוספת על ידי ${who}. ` : ''}לחיצה פותחת את לשונית האקדמיה, עם יעדי הקצב שלך.`,
       }
     : {
         title: '🎓 You joined the academy',
@@ -744,7 +779,7 @@ export function academyCoachAssignedCopy(
 ): PushCopy {
   const coach = (p.coach || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `🎓 המאמן שלך באקדמיה: ${coach}`, body: 'כל ההיסטוריה שלך עוברת איתך. לחיצה פותחת את האקדמיה.' }
+    ? { title: `🎓 הליווי שלך באקדמיה: ${coach}`, body: 'כל ההיסטוריה שלך עוברת איתך. לחיצה פותחת את האקדמיה.' }
     : { title: `🎓 Your academy coach: ${coach}`, body: 'Your history comes with you. Tap to open the academy.' };
 }
 
@@ -760,7 +795,7 @@ export function academyCoachAddedCopy(
   const coach = (p.coach || '').trim() || SOMEONE[locale];
   const all = (p.all || '').trim();
   return locale === 'he'
-    ? { title: `🎓 מאמן נוסף באקדמיה: ${coach}`, body: `${all ? `מעכשיו מאמנים אותך ${all}. ` : ''}כולם רואים את ההיסטוריה ואת השיחה. לחיצה פותחת את האקדמיה.` }
+    ? { title: `🎓 ליווי נוסף באקדמיה: ${coach}`, body: `${all ? `מעכשיו מאמנים אותך ${all}. ` : ''}כולם רואים את ההיסטוריה ואת השיחה. לחיצה פותחת את האקדמיה.` }
     : { title: `🎓 Another academy coach: ${coach}`, body: `${all ? `You're now coached by ${all}. ` : ''}They all see your history and the conversation. Tap to open the academy.` };
 }
 
@@ -773,12 +808,29 @@ export function academyTraineeRemovedCopy(
   const first = names[0] || SOMEONE[locale];
   if (locale === 'he') {
     return names.length > 1
-      ? { title: `🎓 ${names.length} מתאמנים כבר לא אצלך`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' ועוד' : ''}. מנהל האקדמיה שינה את המאמנים.` }
-      : { title: `🎓 ${first} כבר לא אצלך`, body: 'מנהל האקדמיה שינה את המאמנים.' };
+      ? { title: `🎓 ${names.length} מתאמנים כבר לא אצלך`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' ועוד' : ''}. שיבוץ המאמנים באקדמיה השתנה.` }
+      : { title: `🎓 ${first} כבר לא אצלך`, body: 'שיבוץ המאמנים באקדמיה השתנה.' };
   }
   return names.length > 1
     ? { title: `🎓 ${names.length} trainees moved off your list`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''}. The academy manager changed their coaches.` }
     : { title: `🎓 ${first} is no longer with you`, body: 'The academy manager changed their coaches.' };
+}
+
+/** To a coach whose trainee is out of the academy: whoever took them out, a manager or a coach. */
+export function academyTraineeLeftCopy(
+  locale: NotificationLocale,
+  p: { names: string[] },
+): PushCopy {
+  const names = p.names.map((n) => (n || '').trim()).filter(Boolean);
+  const first = names[0] || SOMEONE[locale];
+  if (locale === 'he') {
+    return names.length > 1
+      ? { title: `🎓 ${names.length} מתאמנים כבר לא באקדמיה`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' ועוד' : ''}. השיוך אליך הסתיים.` }
+      : { title: `🎓 ${first} כבר לא באקדמיה`, body: 'השיוך אליך הסתיים.' };
+  }
+  return names.length > 1
+    ? { title: `🎓 ${names.length} trainees are no longer in the academy`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''}. They are off your list.` }
+    : { title: `🎓 ${first} is no longer in the academy`, body: 'They are off your list.' };
 }
 
 /** The same move, to the coach receiving them: one push per coach, however many arrived. */
@@ -791,7 +843,7 @@ export function academyTraineesAssignedCopy(
   if (locale === 'he') {
     return names.length > 1
       ? { title: `🎓 ${names.length} מתאמנים חדשים אצלך`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' ועוד' : ''}. לחיצה פותחת את המתאמנים שלך.` }
-      : { title: `🎓 מתאמן חדש אצלך: ${first}`, body: 'אפשר כבר להתחיל לבנות תוכנית. לחיצה פותחת את הכרטיס.' };
+      : { title: `🎓 שיבוץ חדש אצלך: ${first}`, body: 'אפשר כבר להתחיל לבנות תוכנית. לחיצה פותחת את הכרטיס.' };
   }
   return names.length > 1
     ? { title: `🎓 ${names.length} new trainees for you`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''}. Tap to open your trainees.` }
@@ -817,8 +869,8 @@ export function academyTraineeJoinedCopy(locale: NotificationLocale, p: { name: 
 export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `✅ ${who} באפליקציה`, body: 'עדיין אין דבוקה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
-    : { title: `✅ ${who} signed in`, body: 'No pack yet. Tap to set it in their coaching form, then build their plan.' };
+    ? { title: `✅ ${who} באפליקציה`, body: 'עדיין אין רמה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
+    : { title: `✅ ${who} signed in`, body: 'No level yet. Tap to set it in their coaching form, then build their plan.' };
 }
 
 /**
@@ -828,8 +880,8 @@ export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { 
 export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `⚠️ ${who} באפליקציה, בלי מאמן ובלי דבוקה`, body: 'צריך לשבץ מאמן. את הדבוקה יקבע המאמן בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
-    : { title: `⚠️ ${who} signed in with no coach and no pack`, body: 'Assign a coach; the coach then sets the pack in the coaching form. Tap to open coach assignment.' };
+    ? { title: `⚠️ ${who} באפליקציה, בלי מאמן ובלי רמה`, body: 'צריך לשבץ מאמן. הרמה נקבעת אחר כך בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
+    : { title: `⚠️ ${who} signed in with no coach and no level`, body: 'Assign a coach; the coach then sets the level in the coaching form. Tap to open coach assignment.' };
 }
 
 /**
@@ -841,15 +893,15 @@ export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: st
 export function academyApprovalCopy(locale: NotificationLocale, p: { name?: string | null }): { title: string; body: string } {
   const who = (p.name || '').trim().split(/\s+/)[0];
   return locale === 'he'
-    ? { title: who ? `${who}, ההרשמה אושרה! 🎉` : 'ההרשמה אושרה! 🎉', body: 'באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.' }
+    ? { title: who ? `${who}, ההרשמה אושרה! 🎉` : 'ההרשמה אושרה! 🎉', body: 'באפליקציה אפשר לראות את התוכנית אחרי שהיא מתפרסמת, לתת משוב על האימונים ולשוחח עם צוות האימון.' }
     : { title: who ? `${who}, you're approved! 🎉` : "You're approved! 🎉", body: 'In the app you can see your plan once your coach publishes it, give feedback on workouts and talk to your coach.' };
 }
 
 export function academyTraineeComingCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `🎓 מתאמן חדש אצלך: ${who}`, body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.' }
-    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, pack and goal." };
+    ? { title: `🎓 שיבוץ חדש אצלך: ${who}`, body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, רמה ומטרה.' }
+    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, level and goal." };
 }
 
 /** The "אינסטגרם" switch turned on (roles screen): they now share the group's workouts. */
@@ -861,7 +913,7 @@ export function storyEditorCopy(
   return locale === 'he'
     ? {
         title: '📸 נוספת לשיתוף אימוני הקבוצה',
-        body: `${who ? `${who} הוסיף אותך. ` : ''}בבוקר של אימון איכות בוחרים רץ מכל דבוקה ומשתפים לאינסטגרם. לחיצה פותחת את העמוד.`,
+        body: `${who ? `נוספת על ידי ${who}. ` : ''}בבוקר של אימון איכות בוחרים ריצה מכל דבוקה ומשתפים לאינסטגרם. לחיצה פותחת את העמוד.`,
       }
     : {
         title: "📸 You're sharing the group's workouts",
@@ -1118,6 +1170,21 @@ export function coachReplyCopy(
 }
 
 /**
+ * The other direction: a runner answered the coach in their feedback thread. Who and where,
+ * never what — the thread is about pain and how the run felt, and this shows on a lock screen.
+ * The name is in the title so two runners' answers are two inbox rows (history.ts folds by title).
+ */
+export function feedbackAnswerCopy(
+  locale: NotificationLocale,
+  p: { athleteName: string | null | undefined },
+): PushCopy {
+  const name = (p.athleteName || '').trim();
+  return locale === 'he'
+    ? { title: name ? `💬 תשובה חדשה מ-${name}` : '💬 תשובה חדשה', body: 'על המשוב לאימון' }
+    : { title: name ? `💬 New reply from ${name}` : '💬 New reply', body: 'On their workout feedback' };
+}
+
+/**
  * "The thing you reported is fixed."
  *
  * The reason this exists at all: reporting a bug is unpaid work the reporter
@@ -1225,7 +1292,7 @@ export function storeOrderCopy(
  */
 export function academyApplicantCopy(
   locale: NotificationLocale,
-  p: { name: string; intake?: Record<string, unknown> | null; likelyMember?: string | null; existingTrainee?: boolean },
+  p: { name: string; intake?: Record<string, unknown> | null; likelyMember?: string | null; existingTrainee?: boolean; removedBefore?: boolean },
 ): PushCopy {
   // Somebody who already trains with us filled the details form — not a new applicant.
   if (p.existingTrainee) {
@@ -1239,9 +1306,11 @@ export function academyApplicantCopy(
   const member = p.likelyMember?.trim();
   if (locale === 'he') {
     const line = [p.name, age ? `גיל ${age}` : '', focus].filter(Boolean).join(' · ');
-    return { title: '🎓 מועמד חדש לאקדמיה', body: member ? `${line}\nייתכן שזה ${member} מהמועדון` : line };
+    if (p.removedBefore) return { title: '🎓 מועמדות חדשה לאקדמיה', body: `${line}\nהחברות במועדון הוסרה בעבר` };
+    return { title: '🎓 מועמדות חדשה לאקדמיה', body: member ? `${line}\nאולי כבר במועדון: ${member}` : line };
   }
   const line = [p.name, age ? `age ${age}` : ''].filter(Boolean).join(' · ');
+  if (p.removedBefore) return { title: '🎓 New academy applicant', body: `${line}\nRemoved from the club before` };
   return { title: '🎓 New academy applicant', body: member ? `${line}\nMaybe ${member} from the club` : line };
 }
 
@@ -1287,7 +1356,7 @@ export function pendingReminderCopy(
   return locale === 'he'
     ? {
         title: p.count > 1 ? `⏳ ${p.count} מחכים לאישור יותר מיום` : '⏳ מישהו מחכה לאישור יותר מיום',
-        body: `${who ? `${who} · ` : ''}${p.oldestDays > 1 ? `הוותיק מחכה ${p.oldestDays} ימים. ` : ''}מי שמחכה ימים לא חוזר.`,
+        body: `${who ? `${who} · ` : ''}${p.oldestDays > 1 ? `ההמתנה הארוכה ביותר: ${p.oldestDays} ימים. ` : ''}אחרי ימים של המתנה אנשים לא חוזרים.`,
       }
     : {
         title: p.count > 1 ? `⏳ ${p.count} waiting over a day for approval` : '⏳ Someone has waited over a day for approval',
@@ -1311,6 +1380,16 @@ export function problemReportCopy(
         title: '🐞 New problem report',
         body: clipped ? `${name || 'A runner'}: ${clipped}` : `${name || 'A runner'} reported a problem`,
       };
+}
+
+const CONTENT_REASON_HE = new Map([['offensive', 'פוגעני'], ['harassment', 'הטרדה'], ['spam', 'ספאם'], ['privacy', 'פרטיות'], ['other', 'אחר']]);
+
+/** A content report filed through /api/feedback: the words of /api/moderation/report. Names nobody and quotes nothing. */
+export function filedContentReportCopy(locale: NotificationLocale, reason: string | null): PushCopy {
+  const he = CONTENT_REASON_HE.get(reason ?? '');
+  return locale === 'he'
+    ? { title: 'דיווח על תוכן', body: `דווח תוכן${he ? ` (${he})` : ''} — לבדוק תוך 24 שעות.` }
+    : { title: 'Content reported', body: `Something was reported${he ? ` (${reason})` : ''}. Review within 24 hours.` };
 }
 
 /**
@@ -1455,6 +1534,12 @@ export const SURVEY_PROMPT_BODY: Record<NotificationLocale, string> = {
   en: 'Tap to answer the survey',
 };
 
+/** The line under the question in a reminder to somebody who has not answered yet. */
+export const SURVEY_REMIND_BODY: Record<NotificationLocale, string> = {
+  he: 'עוד לא ענית — לחצו לענות',
+  en: "You haven't answered yet. Tap to answer",
+};
+
 /**
  * To the approvers: tomorrow's pre-workout pushes are waiting for an OK
  * (lib/notifications/approval.ts). Nothing goes to the runners until one of
@@ -1477,6 +1562,21 @@ export function approvalRequestCopy(
   return p.reminder
     ? { title: `⏰ ${d}'s pushes aren't approved yet`, body: `Unchanged, the regular push goes out tomorrow at ${hh}. Tap to change` }
     : { title: `🏃 ${d}: quality session${name ? ` · ${name}` : ''}`, body: `Tomorrow at ${hh} the regular push goes out to the runners. Tap to change and approve` };
+}
+
+/** To the staff: a push of this week was not sent to anybody. There is more than one possible reason (a read, a write or the send itself failed, or it waited for the other reminder), so the text names none. `day` = the team day it was about; null = the weekly story. `stage` = which of that day's two reminders, as the settings name them. */
+export function pushNotSentCopy(locale: NotificationLocale, p: { day: number | null; stage?: 'dayBefore' | 'eveningBefore' }): PushCopy {
+  const evening = p.stage === 'eveningBefore';
+  if (locale === 'he') {
+    return {
+      title: p.day === null ? '⚠️ ההתראה על סיכום השבוע לא נשלחה' : `⚠️ תזכורת "${evening ? 'ערב לפני' : 'יום לפני'}" ליום ${dayName(locale, p.day)} לא נשלחה`,
+      body: 'היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה',
+    };
+  }
+  return {
+    title: p.day === null ? "⚠️ The weekly story push wasn't sent" : `⚠️ The "${evening ? 'evening before' : 'day before'}" reminder for ${dayName(locale, p.day)} wasn't sent`,
+    body: 'It went to nobody. You can send a message instead',
+  };
 }
 
 export function surveyNudgeCopy(locale: NotificationLocale, p: { day: number }): PushCopy {
@@ -1557,15 +1657,47 @@ export function youthMessageCopy(
     : { title: `${first} (U21) sent a message 💬`, body: 'Tap to read' };
 }
 
+/** The names of the trainees who wait: three, then how many more. */
+function waitingNames(locale: NotificationLocale, names: string[]): string {
+  const more = names.length - 3;
+  const shown = names.slice(0, 3).join(', ');
+  return more > 0 ? `${shown} ${locale === 'he' ? `ועוד ${more}` : `and ${more} more`}` : shown;
+}
+
 /**
- * T120: a question from a trainee in the leader's pack has waited N hours with no answer. To a
- * pack leader, a runner: the name and the wait, never the text (lib/packs/leader-safe.ts).
+ * T120: questions from trainees in the leader's pack have waited N hours with no answer, once an evening. To a
+ * pack leader, a runner: the names and the wait, never the text (lib/packs/leader-safe.ts).
  */
-export function askCoachUnhandledLeaderCopy(locale: NotificationLocale, p: { name: string | null | undefined; hours: number }): PushCopy {
-  const who = (p.name || '').trim() || SOMEONE[locale];
+export function askCoachUnhandledLeaderCopy(locale: NotificationLocale, p: { names: Array<string | null | undefined>; hours: number }): PushCopy {
+  const names = p.names.map((n) => (n || '').trim() || SOMEONE[locale]);
+  if (names.length === 1) {
+    return locale === 'he'
+      ? { title: `⏳ השאלה של ${names[0]} למאמן עדיין לא טופלה`, body: `${p.hours} שעות בלי תשובה. שווה לבדוק שמישהו עונה` }
+      : { title: `⏳ ${names[0]}'s question to their coach is still unanswered`, body: `${p.hours} hours with no reply. Worth checking someone answers` };
+  }
   return locale === 'he'
-    ? { title: `⏳ השאלה של ${who} למאמן עדיין לא טופלה`, body: `${p.hours} שעות בלי תשובה. שווה לבדוק שמישהו עונה` }
-    : { title: `⏳ ${who}'s question to their coach is still unanswered`, body: `${p.hours} hours with no reply. Worth checking someone answers` };
+    ? { title: `⏳ ${names.length} שאלות למאמן מהדבוקה עדיין לא טופלו`, body: waitingNames(locale, names) }
+    : { title: `⏳ ${names.length} questions from your pack to their coach are still unanswered`, body: waitingNames(locale, names) };
+}
+
+/** E-02: to a trainee's coach, once an evening: how many questions wait for an answer, and whose. Never the text. */
+export function askCoachUnhandledStaffCopy(locale: NotificationLocale, p: { names: Array<string | null | undefined>; hours: number }): PushCopy {
+  const names = p.names.map((n) => (n || '').trim() || SOMEONE[locale]);
+  if (names.length === 1) {
+    return locale === 'he'
+      ? { title: `⏳ השאלה של ${names[0]} מחכה לתשובה`, body: `${p.hours} שעות בלי תשובה` }
+      : { title: `⏳ ${names[0]}'s question is waiting for an answer`, body: `${p.hours} hours with no reply` };
+  }
+  return locale === 'he'
+    ? { title: `⏳ ${names.length} שאלות של מתאמנים מחכות לתשובה`, body: waitingNames(locale, names) }
+    : { title: `⏳ ${names.length} trainee questions are waiting for an answer`, body: waitingNames(locale, names) };
+}
+
+/** Row 40: planned runs missed in a row, to the trainee's own academy coach, once a day. A count, never a name. */
+export function missedStreakCopy(locale: NotificationLocale, p: { threshold: number; added: number }): PushCopy {
+  return locale === 'he'
+    ? { title: 'אימונים ברצף שלא בוצעו', body: `${p.threshold} או יותר ברצף · מתאמנים שנוספו היום: ${p.added}` }
+    : { title: 'Planned workouts missed in a row', body: `${p.threshold} or more in a row · New today: ${p.added}` };
 }
 
 /**
@@ -1587,26 +1719,63 @@ export function askCoachLeaderCopy(locale: NotificationLocale, p: { name: string
  */
 export function packMovedCopy(
   locale: NotificationLocale,
-  p: { lane: 1 | 2 | 3; resent: boolean; /** "18.10" when it starts on Saturday, not today. */ from?: string },
+  p: { lane: 1 | 2 | 3; resent: boolean; /** Days of their own week are ahead: those carry their own paces only. */ personal?: boolean;
+    /** Days (0 = Sunday) that differ in the new pack and the watch doesn't show. */ notUpdated?: number[];
+    /** Days where the earlier workout is still there beside the new one. */ both?: number[]; /** "18.10" when it starts on Saturday, not today. */ from?: string },
 ): PushCopy {
   if (p.from) {
     return locale === 'he'
       ? { title: `👟 משבת ${p.from} עוברים לדבוקה ${p.lane}`, body: 'עד אז ממשיכים כרגיל. האימונים בשעון לא משתנים.' }
       : { title: `👟 From Saturday ${p.from} you move to pack ${p.lane}`, body: 'Until then nothing changes. The workouts on your watch stay as they are.' };
   }
+  if (p.notUpdated?.length || p.both?.length) {
+    const he = locale === 'he';
+    const days = (list: number[]) => list.map((d) => (he
+      ? `יום ${['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][d]}`
+      : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d])).join(', ');
+    const body = [
+      p.notUpdated?.length ? (he
+        ? `ללא עדכון בשעון: ${days(p.notUpdated)}. האימונים של הדבוקה החדשה מופיעים באפליקציה.`
+        : `Not updated on your watch: ${days(p.notUpdated)}. Your new pack's workouts are in the app.`) : '',
+      p.resent ? (p.notUpdated?.length
+        ? (he ? 'שאר הימים שהשתנו עודכנו.' : 'The other days that changed were updated.')
+        : (he ? 'האימונים שנשארו השבוע עודכנו בשעון לפי הדבוקה החדשה.' : "This week's remaining workouts were updated on your watch for your new pack.")) : '',
+      p.both?.length ? (he ? `בשעון נשאר גם האימון הקודם: ${days(p.both)}.` : `The earlier workout is still on the watch too: ${days(p.both)}.`) : '',
+    ].filter(Boolean).join(' ');
+    return { title: he ? `👟 עברת לדבוקה ${p.lane}` : `👟 You moved to pack ${p.lane}`, body };
+  }
   return locale === 'he'
     ? {
         title: `👟 עברת לדבוקה ${p.lane}`,
         body: p.resent
           ? 'האימונים שנשארו השבוע עודכנו בשעון לפי הדבוקה החדשה.'
-          : 'האימונים בשעון לא משתנים — יש בהם את הקצבים של כל הדבוקות.',
+          : p.personal ? 'האימונים בשעון לא משתנים.' : 'האימונים בשעון לא משתנים — יש בהם את הקצבים של כל הדבוקות.',
       }
     : {
         title: `👟 You moved to pack ${p.lane}`,
         body: p.resent
           ? "This week's remaining workouts were updated on your watch for your new pack."
-          : 'The workouts on your watch stay as they are — they carry every pack\'s pace.',
+          : p.personal ? 'The workouts on your watch stay as they are.' : 'The workouts on your watch stay as they are — they carry every pack\'s pace.',
       };
+}
+
+/** A request to change pack got a "no" (A-04). Not why: that is for the coach to say. */
+export function packRequestDeclinedCopy(locale: NotificationLocale): PushCopy {
+  return locale === 'he'
+    ? { title: '👟 הבקשה לעבור דבוקה לא אושרה', body: 'הדבוקה שלך נשארת כמו שהיא. לכל שאלה אפשר לפנות לצוות האימון.' }
+    : { title: '👟 Your request to change pack was not approved', body: 'Your pack stays as it is. Ask your coach with any question.' };
+}
+
+/** A coach took this member out of their pack, to no other (A-05). What stays, and who to ask; not why.
+ *  `resent`: with no pack the watch follows the middle one, so some days were sent again and "stay" is not true. null = not
+ *  known what is on the watch: nothing is said of it. */
+export function packLeftCopy(locale: NotificationLocale, p: { resent: boolean | null }): PushCopy {
+  const watch = p.resent === null ? '' : locale === 'he'
+    ? (p.resent ? 'חלק מהאימונים בשעון עודכנו. ' : 'האימונים שכבר בשעון נשארים. ')
+    : (p.resent ? 'Some workouts on your watch were updated. ' : 'The workouts already on your watch stay. ');
+  return locale === 'he'
+    ? { title: '👟 השיוך שלך לדבוקה עודכן', body: `כרגע אין לך דבוקה קבועה. ${watch}לכל שאלה אפשר לפנות לצוות האימון.` }
+    : { title: '👟 Your pack was updated', body: `You have no fixed pack right now. ${watch}Ask your coach with any question.` };
 }
 
 /**
@@ -1643,49 +1812,56 @@ export function academyMovedInCopy(
       };
 }
 
-/** A trainee answered the "4 questions" themselves (the existing-trainee path). To their coaches. */
+/** A trainee answered the "4 questions" themselves (the existing-trainee path). To their coaches. The fourth, their
+ *  limitations, is left out and so is that there are none: this shows on a lock screen and stays in the history. */
 export function academyQuestionsAnsweredCopy(
   locale: NotificationLocale,
-  p: { name: string; days: number[]; weeklyKm: number | null; limitations: string | null },
+  p: { name: string; days: number[]; weeklyKm: number | null },
 ): PushCopy {
   const name = (p.name || '').trim() || SOMEONE[locale];
   const he = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
   const en = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const days = p.days.map((d) => (locale === 'he' ? he : en)[d]).join(' ');
   const parts = locale === 'he'
-    ? [days, p.weeklyKm != null ? `${p.weeklyKm} ק״מ בשבוע` : null, p.limitations ? `מגבלות: ${p.limitations}` : 'בלי מגבלות']
-    : [days, p.weeklyKm != null ? `${p.weeklyKm} km a week` : null, p.limitations ? `limitations: ${p.limitations}` : 'no limitations'];
+    ? [days, p.weeklyKm != null ? `${p.weeklyKm} ק״מ בשבוע` : null]
+    : [days, p.weeklyKm != null ? `${p.weeklyKm} km a week` : null];
   return locale === 'he'
     ? { title: `📝 תשובות על השאלות מ־${name}`, body: parts.filter(Boolean).join(' · ') }
     : { title: `📝 ${name} answered the questions`, body: parts.filter(Boolean).join(' · ') };
 }
 
-/** The move-in board's reminder to a trainee (the test has its own request copy). */
+/**
+ * The move-in board's reminder to a trainee (the test has its own request copy). The watch step promises neither how
+ * long it takes nor that Garmin lets them in: Garmin may refuse a new connection for days.
+ */
 export function academyMoveInNudgeCopy(locale: NotificationLocale, p: { step: 'watch' | 'questions' }): PushCopy {
   if (p.step === 'watch') {
     return locale === 'he'
-      ? { title: '⌚ נשאר לחבר את השעון', body: 'בלי שעון אין לאן לשלוח לך שבוע אישי. לחיצה, וזה לוקח דקה.' }
-      : { title: '⌚ One step left: your watch', body: 'Without a watch there is nowhere to send your personal week. It takes a minute.' };
+      ? { title: '⌚ עוד אין שעון מחובר', body: 'בלי חיבור הריצות לא מגיעות לאפליקציה לבד. בהגדרות רואים מה אפשר לחבר עכשיו.' }
+      : { title: '⌚ No watch connected yet', body: "Without a connection your runs don't reach the app by themselves. Settings show what can be connected right now." };
   }
   return locale === 'he'
     ? { title: '📝 4 שאלות קצרות מחכות לך', body: 'ימים, ק״מ, מטרה ומגבלות — כדי שהמאמן יבנה שבוע שמתאים לך.' }
     : { title: '📝 4 short questions are waiting', body: 'Days, km, goal and limitations — so your coach builds a week that fits you.' };
 }
 
-/** To the academy managers: a coach lost the coach role, and these trainees were left without them. */
-export function academyCoachRoleRemovedCopy(locale: NotificationLocale, p: { coach: string; count: number; orphaned: number }): PushCopy {
+/**
+ * To the academy managers: a coach lost the coach role, and these trainees were left without them. `stays`: others could
+ * not be released and the role is about to be put back, so nothing is said about the coach leaving.
+ */
+export function academyCoachRoleRemovedCopy(locale: NotificationLocale, p: { coach: string; count: number; orphaned: number; stays?: boolean }): PushCopy {
   if (locale === 'he') {
-    const moved = p.count === 1 ? 'מתאמן אחד הועבר' : `${p.count} מתאמנים הועברו`;
+    const moved = p.count === 1 ? 'שיבוץ אחד בוטל' : `${p.count} מתאמנים הועברו`;
     const left = p.orphaned
-      ? `${p.orphaned === 1 ? 'אחד נשאר' : `${p.orphaned} נשארו`} בלי מאמן — צריך לשבץ.`
-      : 'לכולם יש עוד מאמן.';
-    return { title: `🎓 ${p.coach} כבר לא במאמני האקדמיה`, body: `${moved}. ${left}` };
+      ? (p.orphaned === 1 ? 'יש שיבוץ אחד להשלים.' : `${p.orphaned} נשארו בלי מאמן — צריך לשבץ.`)
+      : p.count === 1 ? 'הליווי ממשיך אצל שאר המאמנים.' : 'לכולם יש עוד מאמן.';
+    return { title: p.stays ? `🎓 שינוי במתאמנים של ${p.coach}` : `🎓 ${p.coach} כבר לא במאמני האקדמיה`, body: `${moved}. ${left}` };
   }
   const moved = p.count === 1 ? 'One trainee was unassigned' : `${p.count} trainees were unassigned`;
   const left = p.orphaned
     ? `${p.orphaned === 1 ? 'One has' : `${p.orphaned} have`} no coach now.`
     : 'All of them still have another coach.';
-  return { title: `🎓 ${p.coach} is no longer an academy coach`, body: `${moved}. ${left}` };
+  return { title: p.stays ? `🎓 A change in ${p.coach}'s trainees` : `🎓 ${p.coach} is no longer an academy coach`, body: `${moved}. ${left}` };
 }
 
 /**
@@ -1716,7 +1892,7 @@ export function sessionFolderReadyCopy(locale: NotificationLocale, p: { day: str
 export function birthdayYearCopy(locale: NotificationLocale, p: { name: string; km: number }): PushCopy {
   const km = p.km.toLocaleString('en-US');
   return locale === 'he'
-    ? { title: `🎂 מזל טוב ${p.name}!`, body: `הכנו לך את השנה שלך בריצה — ${km} ק״מ. לחיצה ותראה.` }
+    ? { title: `🎂 מזל טוב ${p.name}!`, body: `הכנו לך את השנה שלך בריצה — ${km} ק״מ. לחיצה לצפייה.` }
     : { title: `🎂 Happy birthday ${p.name}!`, body: `Your year of running is ready — ${km} km. Tap to see it.` };
 }
 
@@ -1763,34 +1939,43 @@ export function meetupSoonCopy(locale: NotificationLocale, p: { startTime: strin
 }
 
 // ── Pain reports (lib/feedback/pain.ts) ─────────────────────────────────────
-// To the runner's own coaches only. Names the runner and the area — never sent to
-// a group or club channel.
+// To the runner's own coaches only, never to a group or club channel. A push shows on a lock screen and stays in
+// the history: who, and that there is something to open. Never where it hurts, how much, or what was written.
 export function painReportCopy(
   locale: NotificationLocale,
-  p: { athleteName: string; area: string; severity: number; severe: boolean },
+  p: { athleteName: string; severe: boolean },
 ): PushCopy {
   return locale === 'he'
-    ? { title: p.severe ? '🩹 דיווח כאב — חמור' : '🩹 דיווח כאב', body: `${p.athleteName}: ${p.area}, ${p.severity}/10` }
-    : { title: p.severe ? '🩹 Pain report — severe' : '🩹 Pain report', body: `${p.athleteName}: ${p.area}, ${p.severity}/10` };
+    ? { title: p.severe ? '🩹 דיווח כאב — חמור' : '🩹 דיווח כאב', body: `${p.athleteName} · לחיצה פותחת את הדיווח` }
+    : { title: p.severe ? '🩹 Pain report — severe' : '🩹 Pain report', body: `${p.athleteName} · tap to open the report` };
 }
 
-export function painFollowupCopy(locale: NotificationLocale, p: { area: string }): PushCopy {
+/**
+ * A pain alert to somebody who reads the pain because of what they are to the runner (lib/feedback/pain-relations.ts):
+ * nobody's name and not what it is about, on the lock screen and in the inbox. The same words for all three pain pushes.
+ */
+export function neutralReportCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: 'איך ה' + p.area + ' היום?', body: 'לחיצה לעדכון — שנייה אחת' }
-    : { title: `How is the ${p.area} today?`, body: 'Tap to update — one second' };
+    ? { title: 'Madregot', body: 'יש דיווח חדש, לפתיחה באפליקציה' }
+    : { title: 'Madregot', body: 'There is a new report. Open the app to read it.' };
 }
 
-export function painNoCheckinCopy(locale: NotificationLocale, p: { athleteName: string; area: string }): PushCopy {
+export function painFollowupCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: 'דיווח כאב בלי עדכון', body: `${p.athleteName} · אין עדכון על ה${p.area} כבר שבועיים — כדאי לבדוק` }
-    : { title: 'Pain report, no update', body: `${p.athleteName} hasn't updated the ${p.area} report in two weeks` };
+    ? { title: 'איך ההרגשה היום?', body: 'לחיצה לעדכון — שנייה אחת' }
+    : { title: 'How are you feeling today?', body: 'Tap to update — one second' };
 }
 
-export function painReplyCopy(locale: NotificationLocale, p: { coachName: string; text: string }): PushCopy {
-  const body = p.text.length > 160 ? `${p.text.slice(0, 157)}…` : p.text;
+export function painNoCheckinCopy(locale: NotificationLocale, p: { athleteName: string }): PushCopy {
   return locale === 'he'
-    ? { title: `תשובה על הדיווח מ־${p.coachName}`, body }
-    : { title: `${p.coachName} replied to your report`, body };
+    ? { title: 'דיווח כאב בלי עדכון', body: `${p.athleteName} · אין עדכון על הדיווח כבר שבועיים — כדאי לבדוק` }
+    : { title: 'Pain report, no update', body: `${p.athleteName} hasn't updated their report in two weeks` };
+}
+
+export function painReplyCopy(locale: NotificationLocale, p: { coachName: string }): PushCopy {
+  return locale === 'he'
+    ? { title: `תשובה על הדיווח מ־${p.coachName}`, body: 'לחיצה פותחת את התשובה' }
+    : { title: `${p.coachName} replied to your report`, body: 'Tap to read the reply' };
 }
 
 /** Group chat (b26): "<name> · <group>" over the message, like a group chat banner everywhere else. */

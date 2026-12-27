@@ -16,10 +16,11 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { LoadError, PartialNote } from '@/components/ui';
 import type { AcademyHomeResponse } from '@/lib/academy/home';
 import type { BoardTrainee } from '@/lib/academy/coach-today';
 
-interface Summary { trainees: number; coaches: number; unpaired: number; inFunnel: number; registrationOpen: boolean }
+interface Summary { trainees: number; coaches: number; unpaired: number; inFunnel: number | null; registrationOpen: boolean }
 
 function Row({ href, label, sub, tag }: { href: string; label: string; sub?: string; tag?: string }) {
   return (
@@ -35,9 +36,12 @@ function Row({ href, label, sub, tag }: { href: string; label: string; sub?: str
 
 export function AcademyManagerSummary() {
   const t = useTranslations('managementAcademy');
-  const { data: summary } = useApi<Summary>('/api/academy/summary');
-  const { data: home } = useApi<AcademyHomeResponse>('/api/academy/home');
-  const { data: board } = useApi<{ trainees: BoardTrainee[] }>('/api/academy/coach-today');
+  const { data: summary, error: summaryError, mutate: refreshSummary } = useApi<Summary>('/api/academy/summary');
+  const { data: home, error: homeError, mutate: refreshHome } = useApi<AcademyHomeResponse>('/api/academy/home');
+  const { data: board, error: boardError, mutate: refreshBoard } = useApi<{ trainees: BoardTrainee[]; missing?: string[] }>('/api/academy/coach-today');
+  // What did not load is said, with a retry. The doors below stay either way.
+  const lost = [!summary && summaryError, !home && homeError, !board && boardError].filter(Boolean).length;
+  const retry = () => { void refreshSummary(); void refreshHome(); void refreshBoard(); };
 
   const trainees = board?.trainees ?? [];
   const ran = trainees.filter((tr) => tr.weekKm.done > 0).length;
@@ -55,7 +59,8 @@ export function AcademyManagerSummary() {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 overflow-hidden rounded-card border border-page bg-card text-center">
+      {lost === 3 ? <LoadError onRetry={retry} /> : (lost > 0 || !!home?.missing?.length || !!board?.missing?.length) && <PartialNote onRetry={retry} />}
+      {lost < 3 && <div className="grid grid-cols-4 overflow-hidden rounded-card border border-page bg-card text-center">
         <div className="bg-brand-600 py-2.5 text-white">
           <b className="block text-2xl font-black tabular-nums">{summary?.trainees ?? '–'}</b>
           <span className="text-3xs">{t('kTrainees')}</span>
@@ -73,7 +78,7 @@ export function AcademyManagerSummary() {
           <b className={cn('block text-2xl font-black tabular-nums', atRisk ? 'text-accent-red' : 'text-ink-900')}>{board ? atRisk : '–'}</b>
           <span className="text-3xs text-ink-400">{t('kRisk')}</span>
         </div>
-      </div>
+      </div>}
 
       {weeks.length > 1 && (
         <section className="rounded-card border border-page bg-card p-3">
@@ -110,7 +115,7 @@ export function AcademyManagerSummary() {
           <Row href="/dashboard/academy?tab=plans" label={t('areaPlans')} sub={t('areaPlansSub')} />
           <Row href="/dashboard/academy?tab=compliance" label={t('areaTrack')} sub={t('areaTrackSub')} />
           <Row href="/dashboard/academy?tab=threads" label={t('areaThreads')} />
-          {summary && <Row href="/dashboard/academy?tab=funnel" label={t('registration')} sub={summary.registrationOpen ? t('regOpen', { n: summary.inFunnel }) : t('regClosed')} />}
+          {summary && <Row href="/dashboard/academy?tab=funnel" label={t('registration')} sub={summary.registrationOpen ? t('regOpen', { n: summary.inFunnel ?? '—' }) : t('regClosed')} />}
         </div>
       </section>
     </div>

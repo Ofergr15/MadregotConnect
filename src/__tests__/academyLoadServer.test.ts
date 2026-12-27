@@ -1,12 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { laneReferences } from '@/lib/academy/senior-pick';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { laneReferences, referenceFromGoal } from '@/lib/academy/senior-pick';
 import { COACH_ID } from '@/lib/constants';
 import { LOAD_VERSION, shiftDate } from '@/lib/academy/load';
 import { BACKFILL_DAYS } from '@/lib/academy/load-server';
 import {
-  athleteLoads, ensureActivityLoads, hasActivityLoadsTable, isStale, loadDailyRows, plannedLoads, rhrOn, sweepActivityLoads,
+  activityLoadBreakdown, athleteLoads, ensureActivityLoads, hasActivityLoadsTable, isStale, loadDailyRows, plannedLoads, rhrOn, sweepActivityLoads,
 } from '@/lib/academy/load-server';
+import { clearYouthCache } from '@/lib/youth/world';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
+import { repriceAthlete } from '@/lib/academy/reprice-server';
+
+// Every week here follows the no-club-week rule (lib/plans/club-week-from.ts).
+vi.mock('@/lib/plans/club-week-from', () => ({ CLUB_WEEK_RULE_FROM: '2000-01-02' }));
 
 /**
  * The load engine against a database (helpers/memory-db): pricing what is missing or
@@ -20,9 +26,13 @@ const SCHEMA = {
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
-  athletes: ['id', 'group_id', 'name'],
-  groups: ['id', 'name'],
+  athletes: ['id', 'group_id', 'name', 'is_test_account', 'status', 'is_academy', 'is_youth'],
+  groups: ['id', 'name', 'coach_id', 'pace_profile'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
+  // What tells a sent week from a draft (lib/plans/given-plan.ts).
+  weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+  workout_deliveries: ['plan_id'],
+  activity_plan_matches: ['weekly_plan_id', 'workout_key'],
 };
 const LOADS = ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'];
 
@@ -276,7 +286,117 @@ describe('sweepActivityLoads', () => {
   });
 });
 
+describe('a failed read stores nothing, and the run waits for the next good one', () => {
+  let bad = '';
+  const flaky = (db: ReturnType<typeof setup>) => failingReads(db.client as never, (table) => table === bad) as typeof db.client;
+  const stored = (db: ReturnType<typeof setup>) => Object.fromEntries(db.tables.activity_loads.map((r) => [r.activity_id, r.source]));
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { bad = ''; vi.restoreAllMocks(); });
+
+  /** One run after the test, one before it (priced by heart rate), and one with neither. */
+  function runner() {
+    const db = setup();
+    const day = (n: number) => shiftDate(israelDay(), -n);
+    db.tables.academy_tests.push(test30(db.athlete, day(20), 7143));
+    for (let i = 1; i <= 40; i += 1) db.tables.athlete_wellness.push({ athlete_id: db.athlete, date: day(i), resting_hr: 48 });
+    const paced = addRun(db, day(5));
+    const byHeart = addRun(db, day(30));
+    addRun(db, day(31));
+    const bare = addRun(db, day(32), 8, 330, { average_hr: null, max_hr: null, splits: null });
+    return { db, paced, byHeart, bare };
+  }
+  const jobs = {
+    screen: (db: ReturnType<typeof setup>) => athleteLoads(flaky(db), db.athlete, { since: shiftDate(israelDay(), -60), write: true }),
+    sweep: (db: ReturnType<typeof setup>) => sweepActivityLoads(flaky(db), { athletes: [db.athlete], budgetMs: 60_000 }),
+    reprice: (db: ReturnType<typeof setup>) => repriceAthlete(flaky(db) as never, db.athlete),
+  };
+
+  it.each(['screen', 'sweep', 'reprice'] as const)('%s, the tests: nothing is stored, it ends, and the next good read prices all', async (job) => {
+    const { db, paced, byHeart, bare } = runner();
+    bad = 'academy_tests';
+    expect((await jobs[job](db)).pending).toBe(4);
+    expect(stored(db)).toEqual({});
+    bad = '';
+    expect((await jobs[job](db)).pending).toBe(0);
+    expect(stored(db)).toMatchObject({ [paced]: 'pace', [byHeart]: 'hr', [bare]: 'none' });
+  });
+
+  it.each(['screen', 'sweep', 'reprice'] as const)('%s, the mornings: the runs that need none are stored, the others wait', async (job) => {
+    const { db, paced, byHeart, bare } = runner();
+    bad = 'athlete_wellness';
+    expect((await jobs[job](db)).pending).toBe(3);
+    expect(stored(db)).toEqual({ [paced]: 'pace' });
+    bad = '';
+    expect((await jobs[job](db)).pending).toBe(0);
+    expect(stored(db)).toMatchObject({ [paced]: 'pace', [byHeart]: 'hr', [bare]: 'none' });
+  });
+
+  it('a good stored load is not written over', async () => {
+    const { db } = runner();
+    await jobs.sweep(db);
+    const before = structuredClone(db.tables.activity_loads);
+    for (const table of ['academy_tests', 'athlete_wellness']) {
+      bad = table;
+      await jobs.sweep(db);
+      expect(db.tables.activity_loads).toEqual(before);
+    }
+  });
+
+  it('runs that wait do not hold back the ones that can be priced, however many they are', async () => {
+    const db = setup();
+    db.tables.academy_tests.push(test30(db.athlete, shiftDate(TODAY, -10), 7143));
+    for (let d = 11; d <= 40; d += 1) addRun(db, shiftDate(TODAY, -d));
+    const paced = addRun(db, shiftDate(TODAY, -5));
+    bad = 'athlete_wellness';
+    expect(await ensureActivityLoads(flaky(db), db.athlete, { today: TODAY, maxNew: 10 })).toMatchObject({ wrote: 1, pending: 30, unread: true });
+    expect(stored(db)).toEqual({ [paced]: 'pace' });
+  });
+
+  it('the sweep goes on to the next runner after one whose tests were not read', async () => {
+    const { db } = runner();
+    const other = uid();
+    const id = addRun(db, shiftDate(israelDay(), -3), 8, 330, { athlete_id: other });
+    db.tables.academy_tests.push(test30(other, shiftDate(israelDay(), -20), 7143));
+    const client = failingReads(db.client as never, (table, calls) => table === 'academy_tests' && calls.some(([m, a]) => m === 'in' && (a[1] as string[]).includes(db.athlete))) as typeof db.client;
+    expect(await sweepActivityLoads(client, { athletes: [db.athlete, other], budgetMs: 60_000 })).toMatchObject({ athletes: 2, priced: 1 });
+    expect(stored(db)).toEqual({ [id]: 'pace' });
+  });
+
+  it.each([['academy_tests', 'paced'], ['athlete_wellness', 'byHeart'], ['athlete_activities', 'byHeart']] as const)('one opened run, %s: shown, not stored', async (table, which) => {
+    const r = runner();
+    const act = r.db.tables.athlete_activities.find((a) => a.id === r[which]) as never;
+    bad = table;
+    await activityLoadBreakdown(flaky(r.db), r.db.athlete, act, { write: true });
+    expect(stored(r.db)).toEqual({});
+    bad = '';
+    await activityLoadBreakdown(flaky(r.db), r.db.athlete, act, { write: true });
+    expect(stored(r.db)).toEqual({ [r[which]]: which === 'paced' ? 'pace' : 'hr' });
+  });
+
+  it('no test and no mornings, both read: stored as before', async () => {
+    const db = setup();
+    const id = addRun(db, shiftDate(TODAY, -3));
+    expect(await ensureActivityLoads(db.client, db.athlete, { today: TODAY })).toMatchObject({ wrote: 1, pending: 0 });
+    expect(stored(db)).toEqual({ [id]: 'none' });
+  });
+});
+
 describe('plannedLoads', () => {
+  beforeEach(clearYouthCache);
+  afterEach(clearYouthCache);
+
+  it('a plan that was not read is said, an empty week is not', async () => {
+    const db = setup();
+    const unread = vi.fn();
+    expect(await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252, unread)).toEqual({ byWeek: {}, byDate: {} });
+    expect(unread).not.toHaveBeenCalled();
+    const client = failingReads(db.client as never, (table) => table === 'weekly_plans') as typeof db.client;
+    expect(await plannedLoads(client, db.athlete, ['2026-10-11'], 252, unread)).toEqual({ byWeek: {}, byDate: {} });
+    expect(unread).toHaveBeenCalled();
+  });
+
+  const packs = (db: ReturnType<typeof setup>, ...rows: Array<[string, string, string | null]>) =>
+    db.tables.groups.push(...rows.map(([id, name, marathonGoal]) => ({ id, name, coach_id: COACH_ID, pace_profile: { marathonGoal } })));
   const week = (pace: number) => ({
     workouts: [{ dayOfWeek: 2, name: 'חזרות', steps: [{ order: 1, type: 'interval', durationType: 'distance', durationValue: 5000, targetType: 'pace', targetPaceMinPerKm: pace }] }],
   });
@@ -287,7 +407,7 @@ describe('plannedLoads', () => {
     db.tables.weekly_plans.push(
       { id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group2: week(300) }, status: 'pushed', created_at: '2026-10-01' },
       { id: uid(), coach_id: COACH_ID, athlete_id: stranger, week_start_date: '2026-10-11', parsed_workouts: week(200), status: 'pushed', created_at: '2026-10-02' },
-      { id: uid(), coach_id: COACH_ID, athlete_id: db.athlete, week_start_date: '2026-10-11', parsed_workouts: week(252), status: 'draft', created_at: '2026-10-03' },
+      { id: uid(), coach_id: COACH_ID, athlete_id: db.athlete, week_start_date: '2026-10-11', parsed_workouts: week(252), status: 'pushed', created_at: '2026-10-03' },
     );
     const r = await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252);
     expect(Math.round(r.byWeek['2026-10-11'])).toBe(Math.round(100 * (5 * 252 / 3600)));
@@ -297,13 +417,101 @@ describe('plannedLoads', () => {
   it('falls back to the group plan restated to the trainee\'s paces, and is empty without a threshold', async () => {
     const db = setup();
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group2: week(300) }, status: 'pushed', created_at: '2026-10-01' });
-    // The club's 5:00 is written for lane 1's reference; at the trainee's 4:12 it is
-    // 5:00 × 252 / ref — the session as the board draws it for them.
-    const ref = laneReferences()[1];
+    packs(db, ['a', 'A', 'SUB 2:30'], ['b', 'B', 'SUB 2:35'], ['c', 'C', 'SUB 2:45']);
+    // The club's 5:00 is written for pack 2's reference (no pack = the middle one); at the trainee's
+    // 4:12 it is 5:00 × 252 / ref — the session as the board draws it for them.
+    const ref = laneReferences()[2];
     const mine = Math.round(300 * (252 / ref));
     const expected = 100 * ((5 * mine) / 3600) * (252 / mine) ** 2;
     expect(Math.round((await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252)).byWeek['2026-10-11'])).toBe(Math.round(expected));
     expect(await plannedLoads(db.client, db.athlete, ['2026-10-11'], null)).toEqual({ byWeek: {}, byDate: {} });
+  });
+
+  it('an academy trainee with no pack, and a youth, have no load planned from the club\'s week; one of their own counts', async () => {
+    for (const who of [{ is_academy: true, group_id: null }, { is_academy: false, group_id: 'b', is_youth: true }]) {
+      clearYouthCache();
+      const db = setup();
+      Object.assign(db.tables.athletes[0], who);
+      packs(db, ['a', 'A', 'SUB 2:30'], ['b', 'B', 'SUB 2:35'], ['c', 'C', 'SUB 2:45']);
+      db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group2: week(300) }, status: 'pushed', created_at: '2026-10-01' });
+      expect(await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252)).toEqual({ byWeek: {}, byDate: {} });
+      db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: db.athlete, week_start_date: '2026-10-11', parsed_workouts: week(252), status: 'pushed', created_at: '2026-10-03' });
+      expect(Math.round((await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252)).byWeek['2026-10-11'])).toBe(35);
+    }
+  });
+
+  it("the packs of the club's week not read: said; packs that are not clear, and a week of one's own, are not that", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const db = setup();
+    const unread = vi.fn();
+    const down = failingReads(db.client as never, (table) => table === 'groups') as typeof db.client;
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group2: week(300) }, status: 'pushed', created_at: '2026-10-01' });
+    expect(await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252, unread)).toEqual({ byWeek: {}, byDate: {} });
+    expect(unread).not.toHaveBeenCalled();
+    expect(await plannedLoads(down, db.athlete, ['2026-10-11'], 252, unread)).toEqual({ byWeek: {}, byDate: {} });
+    expect(unread).toHaveBeenCalledTimes(1);
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: db.athlete, week_start_date: '2026-10-11', parsed_workouts: week(252), status: 'pushed', created_at: '2026-10-03' });
+    expect(Math.round((await plannedLoads(down, db.athlete, ['2026-10-11'], 252, unread)).byWeek['2026-10-11'])).toBe(35);
+    expect(unread).toHaveBeenCalledTimes(1);
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it('the pack is told by its goal, not its name; packs that are not clear give no ⚡, and an own week keeps its own', async () => {
+    const db = setup();
+    db.tables.athletes[0].group_id = 'a';
+    packs(db, ['a', 'Group 1', 'SUB 3:00'], ['b', 'Group 3', 'SUB 2:40'], ['c', 'Group 2', 'SUB 2:50']);
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group1: week(200), group2: week(210), group3: week(270) }, status: 'pushed', created_at: '2026-10-01' });
+    const ask = async () => (await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252)).byWeek['2026-10-11'];
+    const mine = Math.round(270 * (252 / referenceFromGoal(3 * 3600)));
+    expect(Math.round(await ask())).toBe(Math.round(100 * ((5 * mine) / 3600) * (252 / mine) ** 2));
+    db.tables.groups[2].pace_profile = { marathonGoal: 'TBD' };
+    expect(await ask()).toBeUndefined();
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: db.athlete, week_start_date: '2026-10-11', parsed_workouts: week(252), status: 'pushed', created_at: '2026-10-03' });
+    expect(Math.round(await ask())).toBe(35);
+  });
+
+  it("an own week that was taken back is not planned load: the club's is, and none for a trainee with no pack; not read: an error", async () => {
+    const db = setup();
+    db.tables.athletes[0].group_id = 'b';
+    packs(db, ['a', 'A', 'SUB 2:30'], ['b', 'B', 'SUB 2:35'], ['c', 'C', 'SUB 2:45']);
+    const row = (id: string, athlete_id: string | null, status: string, plan: unknown) =>
+      db.tables.weekly_plans.push({ id, coach_id: COACH_ID, athlete_id, week_start_date: '2026-10-11', parsed_workouts: plan, status, created_at: '2026-10-01' });
+    let versionsDown = false;
+    const client = { from: (t: string) => { if (t === 'weekly_plan_versions' && versionsDown) throw new Error('down'); return db.client.from(t); } } as unknown as typeof db.client;
+    const ask = async () => (await plannedLoads(client, db.athlete, ['2026-10-11'], 252)).byWeek['2026-10-11'];
+    row('club', null, 'pushed', { group2: week(300) });
+    const club = await ask();
+    row('own', db.athlete, 'draft', week(252));
+    db.tables.weekly_plan_versions.push({ id: 'v', plan_id: 'own', state: 'unpublished', week_start: '2026-10-11', athlete_id: db.athlete, published_at: '2026-10-02T00:00:00Z', source: null });
+    expect(club).toBeGreaterThan(0);
+    expect(await ask()).toBe(club);
+    Object.assign(db.tables.athletes[0], { group_id: null, is_academy: true });
+    expect(await ask()).toBeUndefined();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    versionsDown = true;
+    await expect(ask()).rejects.toMatchObject({ name: 'PlanNotRead' });
+  });
+
+  it('moved pack in the middle of the week: each day by the pack of that day, and no answer with the moves unread', async () => {
+    const HISTORY = ['id', 'athlete_id', 'group_id', 'from_date', 'created_at'];
+    let down = false;
+    const db = createMemoryDb({ schema: { ...SCHEMA, athlete_pack_history: HISTORY }, fail: (q) => (down && q.table === 'athlete_pack_history' ? { code: '57014', message: 'timeout' } : null) });
+    db.tables.groups.push(...[['a', 'SUB 2:30'], ['b', 'SUB 2:35'], ['c', 'SUB 2:45']].map(([id, marathonGoal]) => ({ id, name: id, coach_id: COACH_ID, pace_profile: { marathonGoal } })));
+    const at = (metres: number) => ({ workouts: [1, 4].map((dayOfWeek) => ({ dayOfWeek, name: 'x', steps: [{ order: 1, type: 'interval', durationType: 'distance', durationValue: metres, targetType: 'pace', targetPaceMinPerKm: 240 }] })) });
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group1: at(9000), group2: at(6000), group3: at(3000) }, status: 'pushed', created_at: '2026-10-01' });
+    db.tables.athletes.push({ id: 'in-a', group_id: 'a' }, { id: 'in-c', group_id: 'c' }, { id: 'moved', group_id: 'c' });
+    // From a to c on Wednesday 14.10: Monday's was a's, Thursday's is c's.
+    db.tables.athlete_pack_history.push(
+      { id: 'h1', athlete_id: 'moved', group_id: 'a', from_date: '2000-01-01', created_at: '2026-10-14T08:00:00Z' },
+      { id: 'h2', athlete_id: 'moved', group_id: 'c', from_date: '2026-10-14', created_at: '2026-10-14T08:00:00Z' },
+    );
+    const ask = (id: string) => plannedLoads(db.client, id, ['2026-10-11'], 252);
+    const [a, c, moved] = [await ask('in-a'), await ask('in-c'), await ask('moved')];
+    expect(a.byDate['2026-10-12']).toBeGreaterThan(c.byDate['2026-10-12'] * 2);
+    expect(moved.byDate).toEqual({ '2026-10-12': a.byDate['2026-10-12'], '2026-10-15': c.byDate['2026-10-15'] });
+    expect(moved.byWeek['2026-10-11']).toBeCloseTo(a.byDate['2026-10-12'] + c.byDate['2026-10-15'], 6);
+    down = true;
+    expect(await ask('moved')).toEqual({ byWeek: {}, byDate: {} });
   });
 });
 

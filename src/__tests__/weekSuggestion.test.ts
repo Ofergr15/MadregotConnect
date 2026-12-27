@@ -176,6 +176,16 @@ describe('GET /api/coach/week-suggestion?group=N', () => {
     expect(db.tables.weekly_plans).toHaveLength(4);
   });
 
+  it('an admin viewing as the coach stores no draft in their name, and sees one that is there', async () => {
+    caller.current.viewingAsBy = 'admin@x.test';
+    expect((await json(await get('group=2'))).body).toEqual({ suggestion: null });
+    expect(db.tables.week_suggestions).toHaveLength(0);
+    delete caller.current.viewingAsBy;
+    const { id } = (await json(await get('group=2'))).body.suggestion;
+    caller.current.viewingAsBy = 'admin@x.test';
+    expect((await json(await get('group=2'))).body.suggestion.id).toBe(id);
+  });
+
   it('no sent weeks to learn from → suggestion null, nothing stored', async () => {
     db.tables.weekly_plans.length = 0;
     expect((await json(await get('group=1'))).body).toEqual({ suggestion: null });
@@ -213,13 +223,48 @@ describe('PUT + approve', () => {
     const ws = week.parsed_workouts.workouts as ParsedWorkout[];
     expect(ws.map((w) => w.name)).toEqual(['8 × 400', 'ארוכה 22']);
     expect(ws.every((w) => typeof w.workoutKey === 'string')).toBe(true);
-    expect(libraryWrites).toEqual([expect.objectContaining({ planId: week.id })]);
+    expect(libraryWrites).toEqual([expect.objectContaining({ planId: week.id, personal: false })]);
     expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'approved', plan_id: week.id });
 
     // Approved: GET says nothing to suggest; a second approve / edit is 409.
     expect((await json(await get('group=2'))).body).toEqual({ suggestion: null });
     expect((await json(await approve(s.id))).body.code).toBe('not_draft');
     expect((await put(s.id, { workouts: edited })).status).toBe(409);
+  });
+
+  it('the week could not be written: a draft again, but not over an approval somebody else made since', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const row = db.tables.week_suggestions[0];
+    const from = db.client.from.bind(db.client);
+    let meanwhile = () => {};
+    db.client.from = ((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === 'weekly_plans') q.insert = () => { meanwhile(); const no: unknown = new Proxy({}, { get: (_x, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) : () => no) }); return no; };
+      return q;
+    }) as never;
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await approve(s.id)).status).toBe(500);
+    expect(row).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
+    meanwhile = () => { row.approved_at = 'later'; row.approved_by = 'other'; };
+    expect((await approve(s.id)).status).toBe(500);
+    expect(row).toMatchObject({ status: 'approved', approved_by: 'other', approved_at: 'later' });
+    said.mockRestore();
+  });
+
+  it('writing the week throws: a draft again, and it can be approved', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const from = db.client.from.bind(db.client);
+    db.client.from = ((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === 'weekly_plans') q.insert = () => { throw new Error('socket closed'); };
+      return q;
+    }) as never;
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await approve(s.id)).status).toBe(500);
+    expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
+    db.client.from = from as never;
+    expect((await approve(s.id)).status).toBe(200);
+    said.mockRestore();
   });
 
   it('a week the coach already sent is 409 week_already_sent and is not touched', async () => {

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { notifyAthlete } from '@/lib/push';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
 import { testEntryUrl } from '@/lib/academy/deep-links';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
@@ -54,7 +55,7 @@ type StaffCaller = Awaited<ReturnType<typeof requireStaffCaller>>['caller'];
 
 async function planAndSend(request: Request, caller: StaffCaller) {
   const supabase = createServerClient();
-  const visible = await visibleTraineeIds(caller, request);
+  const visible = await visibleTraineeIds(caller, request, { orThrow: true });
   const payload = await loadCompletion(supabase, visible, israelToday());
   if ('error' in payload) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
 
@@ -107,7 +108,8 @@ async function planAndSend(request: Request, caller: StaffCaller) {
 /**
  * Who "לבקש מכולם" must skip (launch N35): brand-new trainees with no test (they get a
  * first-test invitation, not "חסר לנו הטסט האחרון שלך") and anyone with an open
- * invitation. Best-effort reads: a failure skips nobody, as before.
+ * invitation. A read that failed stops the send: nobody is asked for a test they should not be
+ * asked for. A column or table that is not there yet skips nobody.
  */
 async function notToAsk(
   supabase: ReturnType<typeof createServerClient>,
@@ -117,20 +119,19 @@ async function notToAsk(
   const out = new Set<string>();
   const ids = rows.map((r) => r.athleteId);
   if (!ids.length) return out;
-  try {
-    const [joined, invites, cards] = await Promise.all([
-      supabase.from('athletes').select('id, academy_joined_on').in('id', ids),
-      supabase.from('academy_test_invitations').select('athlete_id').in('athlete_id', ids).in('status', ['proposed', 'confirmed', 'other']),
-      supabase.from('academy_candidates').select('athlete_id, source').in('athlete_id', ids),
-    ]);
-    const joinedOn = new Map((((joined.error ? [] : joined.data) || []) as Array<{ id: string; academy_joined_on: string | null }>)
-      .map((a) => [String(a.id), a.academy_joined_on ?? null]));
-    // An existing trainee moved in this month is NOT brand-new: they have trained with us for
-    // months and have a last test — that is exactly what "חסר לנו הטסט האחרון שלך" asks for.
-    const existing = new Set((((cards.error ? [] : cards.data) || []) as Array<{ athlete_id: string; source: string | null }>)
-      .filter((c) => c.source === 'existing').map((c) => String(c.athlete_id)));
-    for (const r of rows) if (!existing.has(r.athleteId) && isBrandNew(r, joinedOn.get(r.athleteId), today)) out.add(r.athleteId);
-    for (const i of ((invites.error ? [] : invites.data) || []) as Array<{ athlete_id: string }>) out.add(String(i.athlete_id));
-  } catch { /* skip nobody */ }
+  const [joined, invites, cards] = await Promise.all([
+    supabase.from('athletes').select('id, academy_joined_on').in('id', ids),
+    supabase.from('academy_test_invitations').select('athlete_id').in('athlete_id', ids).in('status', ['proposed', 'confirmed', 'other']),
+    supabase.from('academy_candidates').select('athlete_id, source').in('athlete_id', ids),
+  ]);
+  for (const { error } of [joined, invites, cards]) if (error && !isSchemaMissing(error)) throw error;
+  const joinedOn = new Map(((joined.data || []) as Array<{ id: string; academy_joined_on: string | null }>)
+    .map((a) => [String(a.id), a.academy_joined_on ?? null]));
+  // An existing trainee moved in this month is NOT brand-new: they have trained with us for
+  // months and have a last test — that is exactly what "חסר לנו הטסט האחרון שלך" asks for.
+  const existing = new Set(((cards.data || []) as Array<{ athlete_id: string; source: string | null }>)
+    .filter((c) => c.source === 'existing').map((c) => String(c.athlete_id)));
+  for (const r of rows) if (!existing.has(r.athleteId) && isBrandNew(r, joinedOn.get(r.athleteId), today)) out.add(r.athleteId);
+  for (const i of (invites.data || []) as Array<{ athlete_id: string }>) out.add(String(i.athlete_id));
   return out;
 }

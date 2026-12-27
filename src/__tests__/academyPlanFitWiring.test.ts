@@ -44,9 +44,9 @@ describe('an absent answer stays absent', () => {
     expect(composer).toContain('primaryInputs.availableDays.length > 0');
   });
 
-  it('survives the fetch failing, like the book and the thresholds do', () => {
+  it('survives the fetch failing, and says so (academyPlanComposerInputs)', () => {
     const effect = composer.slice(composer.indexOf('/api/academy/plan-inputs'));
-    expect(effect.slice(0, 400)).toContain('.catch(() => {})');
+    expect(effect.slice(0, 600)).toContain('.catch(() => { if (!cancelled) setInputsFailed(true); })');
   });
 });
 

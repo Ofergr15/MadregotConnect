@@ -6,12 +6,13 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Loader2, CheckCircle2, Gauge, MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Switch } from '@/components/ui';
+import { LoadError, Switch } from '@/components/ui';
 import { requestPushOptInPrompt } from '@/components/PushOptIn';
 import { FeedbackThread } from '@/components/FeedbackThread';
 import { ExecutionQuality } from '@/components/activity/ExecutionQuality';
 import { useExecutionVerdict } from '@/components/activity/execution-context';
 import { apiHeaders } from '@/lib/api';
+import { UUID_RE } from '@/lib/workout-shares/model';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 
 const FEEL_FACES = ['😣', '😕', '😐', '🙂', '😄'];
@@ -43,16 +44,21 @@ function FeedbackForm() {
   const readOnly = useViewAsReadOnly();
   const params = useSearchParams();
   const router = useRouter();
-  const activityId = params.get('activity') || '';
+  // `run` is our own id of the run and stays; `activity` is a number that changes when Garmin completes a run
+  // that came from Strava. Links sent before `run` have only the number, which the route still finds.
+  const run = params.get('run') || '';
+  const activityId = UUID_RE.test(run) ? run : params.get('activity') || '';
 
   const [athleteId, setAthleteId] = useState('');
   const [loading, setLoading] = useState(true);
+  // The saved answer was not read: no form, since saving an empty one would replace it.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const tCommon = useTranslations('common');
   // Name and distance are kept apart so the unit is translated at render time, not baked into state.
   const [activityTitle, setActivityTitle] = useState<{ name: string; km: string }>({ name: '', km: '' });
   const activityName = [activityTitle.name, activityTitle.km && `${activityTitle.km} ${tCommon('km')}`].filter(Boolean).join(' · ');
-  // The URL carries the GARMIN id (that's what the push was built with); the
-  // grade is keyed by the internal uuid, which the GET below returns.
+  // The grade is keyed by the internal uuid, which an older link does not carry; the GET below returns it.
   const [activityUuid, setActivityUuid] = useState('');
   const [watchRpe, setWatchRpe] = useState<number | null>(null);
   const [watchFeel, setWatchFeel] = useState<number | null>(null);
@@ -76,9 +82,9 @@ function FeedbackForm() {
     if (!id || !activityId) { setLoading(false); return; }
     apiHeaders()
       .then(headers => fetch(`/api/workout-feedback?athleteId=${id}&activityId=${activityId}`, { headers }))
-      .then(r => r.ok ? r.json() : null)
+      .then(r => { if (!r.ok) throw new Error('not read'); return r.json(); })
       .then(data => {
-        if (!data) return;
+        setFailed(false);
         if (data.activity) {
           const km = data.activity.distance ? (data.activity.distance / 1000).toFixed(1) : '';
           setActivityTitle({ name: data.activity.activity_name || '', km });
@@ -111,7 +117,7 @@ function FeedbackForm() {
           }
         }
       })
-      .catch(() => {})
+      .catch(() => { setFailed(true); })
       .finally(() => {
         // The home's "איך הרגשת?" faces open this form on the face that was tapped
         // (`&feel=0..4`, components/home/TodayHome.tsx) — the tap wins over the watch.
@@ -120,7 +126,7 @@ function FeedbackForm() {
         setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once with the run, as activityId is
-  }, [activityId]);
+  }, [activityId, attempt]);
 
   // Always the athlete's own run — the form is reached from their own push and
   // the API it reads is scoped to them.
@@ -157,12 +163,13 @@ function FeedbackForm() {
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 text-brand-600 animate-spin" /></div>;
   }
+  if (failed) return <LoadError onRetry={() => { setLoading(true); setAttempt(n => n + 1); }} />;
   if (done) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-3">
         <CheckCircle2 className="h-12 w-12 text-accent-600" />
-        <p className="text-xl font-black text-ink-900" dir="rtl">{t('thanks')}</p>
-        <p className="text-sm text-ink-500" dir="rtl">
+        <p className="text-xl font-black text-ink-900">{t('thanks')}</p>
+        <p className="text-sm text-ink-500">
           {difficulty != null && <>{t('difficulty')} <bdi dir="ltr">{difficulty}</bdi></>}
           {feel != null && <> · {FEEL_FACES[feel]}</>}
           {pain === false && <> · {t('noPain')}</>}
@@ -192,8 +199,11 @@ function FeedbackForm() {
   // ONE SCREEN (Ofer, 2026-10-19, mockups/morning-1019): the run on top so it is clear
   // what is being answered; what the watch already knows is already marked, so when
   // it is right the whole form is one tap on "שליחה".
+  // No dir here: the page takes its direction from <html dir>, which follows the
+  // locale. A hardcoded rtl put English question marks and full stops at the start
+  // of the line ("?How was your workout").
   return (
-    <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-2 pt-4" wide="md:max-w-3xl" dir="rtl">
+    <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-2 pt-4" wide="md:max-w-3xl">
       <h1 className="text-xl font-black text-ink-900">{t('title')}</h1>
       {activityName && (
         <div className={cn(card, 'flex items-center gap-3 py-3')}>
@@ -321,7 +331,7 @@ function FeedbackForm() {
         </button>
       )}
 
-      {submitError && <p className="text-center text-sm text-accent-red" dir="rtl">{t('submitError')}</p>}
+      {submitError && <p className="text-center text-sm text-accent-red">{t('submitError')}</p>}
 
       <div className="sticky bottom-0 -mx-4 bg-page/95 px-4 pb-2 pt-3 backdrop-blur-sm">
         <button onClick={readOnly ? announceReadOnly : submit}

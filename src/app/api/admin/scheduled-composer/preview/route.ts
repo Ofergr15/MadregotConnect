@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { composerGate } from '@/lib/scheduled-composer/gate';
 import { nextOccurrences, readComposer, repeatLabelHe } from '@/lib/scheduled-composer/model';
+import { pushReach } from '@/lib/push';
 import { surveyAudienceIds } from '@/lib/surveys';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,7 @@ export const PREVIEW_RUNS = 3;
  * POST /api/admin/scheduled-composer/preview — the composer's "dry-run send" (task 253):
  * a draft (saved or not) in, and what it WOULD do out — its next times, how many members
  * the audience resolves to today (the same resolver the dry-run cron and surveys use) and
- * how many of them have a push device. Writes nothing and sends nothing: `sent` is always 0.
+ * how many of them have a push device (a browser or the iPhone app, once per person). Writes nothing and sends nothing: `sent` is always 0.
  * Same gate as saving one (composerGate write: admin / super user since Q-187, never while
  * viewing as). Counts only — no names, no emails.
  */
@@ -28,9 +29,9 @@ export async function POST(request: Request) {
     const ids = await surveyAudienceIds(db, item.audienceType, item.audienceId);
     let pushDevices = 0;
     if (item.push && ids.length) {
-      const { count, error } = await db.from('push_subscriptions').select('id', { count: 'exact', head: true }).in('athlete_id', ids);
-      if (error) throw error;
-      pushDevices = count ?? 0;
+      const reach = await pushReach(ids);
+      if (!reach) throw new Error('push devices could not be read');   // not known is not "no devices"
+      pushDevices = reach.size;
     }
     const nextRuns = nextOccurrences({ ...item, enabled: true }, Date.now(), PREVIEW_RUNS);
     return NextResponse.json({

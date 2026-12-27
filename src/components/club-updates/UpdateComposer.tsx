@@ -80,7 +80,7 @@ export function UpdateComposer({ open, onOpenChange, me, editing, onSubmit }: {
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={editing ? t('editTitle') : t('newTitle')}>
-      <div className="cu space-y-3 px-4 pb-4" dir="rtl">
+      <div className="cu space-y-3 px-4 pb-4">
         <div className="relative">
           <MentionTextarea
             value={v.body}

@@ -19,6 +19,8 @@ export interface FeedComment {
   createdAt: string;
   author: { athleteId: string; name: string; avatarUrl: string | null };
   canDelete: boolean;
+  /** The author holds a staff role (server: lib/feed/comments.ts). Optional: older saved pages lack it. */
+  isCoach?: boolean;
 }
 
 async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
@@ -159,10 +161,11 @@ export async function deletePost(id: string) {
  * Look up the feed_item auto-created for a given activity (see
  * trg_feed_item_for_activity, migration 047). Used right after a Garmin/Strava
  * sync, when the caller has the new activity's id but not yet the feed_item
- * id it was matched to.
+ * id it was matched to. `picture`: for a picture that is shared, so its line may
+ * come already cut (`routeCut`).
  */
-export async function fetchFeedItemByActivity(activityId: string) {
-  const res = await fetch(`/api/feed/items/${encodeURIComponent(activityId)}?by=activity`, {
+export async function fetchFeedItemByActivity(activityId: string, opts: { picture?: boolean } = {}) {
+  const res = await fetch(`/api/feed/items/${encodeURIComponent(activityId)}?by=activity${opts.picture ? '&for=picture' : ''}`, {
     headers: await authHeaders(),
   });
   return parse<{ item: FeedItem }>(res);
@@ -184,6 +187,8 @@ export type FeedHiddenField = 'calories' | 'heart_rate' | 'pace' | 'power';
 export interface UpdateFeedItemInput {
   body?: string;
   visibility?: 'club' | 'group' | 'private';
+  /** The member tapped the control; without it the server keeps a private post private. */
+  visibilityChosen?: true;
   media?: FeedMedia[];
   hiddenFields?: FeedHiddenField[];
   tag?: string | null;

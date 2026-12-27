@@ -110,6 +110,6 @@ describe('normalizers', () => {
     expect(d.log).toEqual([]);
     expect(d.me).toEqual({ id: null, admin: false, coach: false, approver: false });
     expect(d.readiness.total).toBeGreaterThan(0);
-    expect(d.plan).toEqual({ status: 'none', createdAt: null });
+    expect(d.plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none', delivered: null });
   });
 });

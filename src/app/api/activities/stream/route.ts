@@ -14,6 +14,10 @@
  * switch (migration 147) is on and the run's heart rate isn't hidden in the share
  * sheet. Without it the response carries no `hr` series and no zones. Per-km and
  * per-lap averages stay: teammates have always seen those (/api/activities/details).
+ *
+ * `laps[].wktStepIndex`: the watch's own step number, for the runner and staff only, and only on a
+ * lap that has one. It means something only beside the watch's step list, which is theirs alone too
+ * (`watchSteps` in /api/academy/segments). Never read it against our parsed plan.
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -59,6 +63,7 @@ export async function GET(request: Request) {
 
     const selfOrStaff = mayActFor(caller, row.athlete_id);
     let hrVisible = true;
+    let hrTraceUnread = false;
     // Stats the runner hid in the share sheet. Read once; a failed read hides them all
     // (lib/activities/hidden-stats). The runner and staff are never masked.
     let hidden = new Set<MaskedStat>();
@@ -69,6 +74,8 @@ export async function GET(request: Request) {
       ]);
       hidden = hiddenStats;
       hrVisible = mayViewHrTrace({ isSelfOrStaff: false, runnerAllows, hiddenOnThisRun: hidden.has('heart_rate') });
+      // Hidden because the switch could not be read, not because the runner chose it: the page must not say that they did.
+      hrTraceUnread = runnerAllows === 'unread' && !hidden.has('heart_rate');
     }
     const hidePace = hidden.has('pace');
     const hideHr = hidden.has('heart_rate');
@@ -94,6 +101,7 @@ export async function GET(request: Request) {
       pace: hidePace ? null : l.averagePace,
       hr: hideHr ? null : l.averageHR,
       intensity: l.intensityType ?? null,
+      ...(selfOrStaff && l.wktStepIndex != null ? { wktStepIndex: l.wktStepIndex } : {}),
     }));
 
     return NextResponse.json({
@@ -103,6 +111,7 @@ export async function GET(request: Request) {
       zones: hrVisible ? streamHrZones(series, maxHr) : null,
       maxHr,
       hrVisible,
+      ...(hrTraceUnread ? { hrTraceUnread: true } : {}),
       ...(hidePace ? { paceHidden: true } : {}),
     }, { headers: { 'Cache-Control': activityCacheControl(selfOrStaff) } });
   } catch (error) {

@@ -19,6 +19,12 @@
 //     refused), no push subscription, no analytics (the client skips those).
 
 export const VIEW_AS_HEADER = 'x-view-as';
+/** Which view it is: a random id made when it starts, so it is recorded once (lib/auth/view-as-log.ts). Decides nothing. */
+export const VIEW_AS_ID_HEADER = 'x-view-as-id';
+
+export function viewAsHeaders(person: { id: string; viewId?: string }): Record<string, string> {
+  return { [VIEW_AS_HEADER]: person.id, ...(person.viewId ? { [VIEW_AS_ID_HEADER]: person.viewId } : {}) };
+}
 
 /**
  * Where the header means nothing, and the real signed-in admin answers. Each one
@@ -64,6 +70,14 @@ export function viewAsApplies(pathname: string): boolean {
   if (!pathname.startsWith('/api/')) return false;
   if (VIEW_AS_ALLOW.includes(pathname)) return true;
   return !VIEW_AS_DENY.some((p) => (p.endsWith('/') ? pathname.startsWith(p) : pathname === p || pathname.startsWith(`${p}/`)));
+}
+
+/**
+ * "View as" on the viewed person's own data: `athleteId` is then theirs, not the reader's. A member's own sleep, resting
+ * HR, pain answers and chats are for nobody but them, so a route that answers "it is yours" asks here too.
+ */
+export function viewingOwnOf(caller: { athleteId?: string | null; viewingAsBy?: string | null }, athleteId: string | null | undefined): boolean {
+  return !!caller.viewingAsBy && !!athleteId && caller.athleteId === athleteId;
 }
 
 /** An athlete id is a uuid; anything else is not worth a lookup. */

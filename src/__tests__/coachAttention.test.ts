@@ -3,7 +3,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import {
   attentionRank, clubKmToDate, clubTotals, compareAttention, easyTooFast, isNewMember, isRepeatPain,
   missedStreak, normalizeAvailability, painSpot, populationsOf, qualityTooSlow, sessionKind, setByForCaller,
-  stripCell, type AttentionInput, type GradedPaceSession,
+  stripCell, type AttentionInput, type ClubRow, type GradedPaceSession,
 } from '@/lib/coach/attention';
 
 const TODAY = '2026-11-19'; // Thursday
@@ -170,5 +170,90 @@ describe('misc', () => {
   it('populations: out runners leave their squad section', () => {
     expect(populationsOf({ squad: 1, academy: false, isNew: true, availability: 'active', listIds: ['v'] })).toEqual(['all', 'squad1', 'new', 'list:v']);
     expect(populationsOf({ squad: 1, academy: false, isNew: false, availability: 'injured', listIds: [] })).toEqual(['all', 'out']);
+  });
+});
+
+describe('injured runners', () => {
+  const row = (over: Partial<ClubRow> = {}): ClubRow => ({
+    availability: 'active', weekDone: 2, weekOf: 4, weekScore: 0.5, plannedToday: true, ranToday: true, populations: ['all'], ...over,
+  });
+  it('is read as injured, and is out like a paused one even when they ran', () => {
+    expect(normalizeAvailability('injured')).toBe('injured');
+    const t = clubTotals([row(), row({ availability: 'injured', weekScore: 1 }), row({ availability: 'paused', weekScore: 1 })]);
+    expect(t).toEqual({
+      execPct: 50, execDone: 2, execOf: 4, ranToday: 1, plannedToday: 1,
+      byPopulation: { all: { ran: 1, planned: 1 } }, activeRunners: 1, outRunners: 2,
+    });
+  });
+  it('a club where everyone is out has no execution %, not 0%', () => {
+    expect(clubTotals([row({ availability: 'injured' }), row({ availability: 'paused' })])).toMatchObject({
+      execPct: null, execOf: 0, plannedToday: 0, byPopulation: {}, activeRunners: 0, outRunners: 2,
+    });
+  });
+  it('keeps the academy, new and list chips but not the squad', () => {
+    expect(populationsOf({ squad: 2, academy: true, isNew: true, availability: 'injured', listIds: ['v'] }))
+      .toEqual(['all', 'out', 'academy', 'new', 'list:v']);
+  });
+});
+
+describe('repeat pain edges', () => {
+  const r = (createdAt: string, detail: string | null) => ({ createdAt, detail });
+  const latest = '2026-11-18T08:00:00.000Z';
+  it('exactly 21 days back is still a repeat; a moment earlier is not', () => {
+    expect(isRepeatPain([r(latest, 'ברך'), r('2026-10-28T08:00:00.000Z', 'ברך')])).toBe(true);
+    expect(isRepeatPain([r(latest, 'ברך'), r('2026-10-28T07:59:59.999Z', 'ברך')])).toBe(false);
+  });
+  it('a report that names no spot counts as the same one, whichever of the two it is', () => {
+    expect(isRepeatPain([r(latest, null), r('2026-11-10T08:00:00.000Z', 'ברך')])).toBe(true);
+    expect(isRepeatPain([r(latest, 'ברך'), r('2026-11-10T08:00:00.000Z', 'לא מרגיש טוב')])).toBe(true);
+  });
+  it('a side on only one of the reports does not tell them apart', () => {
+    expect(isRepeatPain([r(latest, 'ברך ימין'), r('2026-11-10T08:00:00.000Z', 'ברך')])).toBe(true);
+    expect(isRepeatPain([r(latest, 'ברך'), r('2026-11-10T08:00:00.000Z', 'ברך שמאל')])).toBe(true);
+  });
+  it('judges the newest report only, in any input order, and leaves the input alone', () => {
+    // The two knee reports repeat each other, but the newest one is an ankle.
+    const reports = [r('2026-11-08T08:00:00.000Z', 'ברך'), r(latest, 'קרסול'), r('2026-11-10T08:00:00.000Z', 'ברך')];
+    const before = [...reports];
+    expect(isRepeatPain(reports)).toBe(false);
+    expect(reports).toEqual(before);
+    expect(isRepeatPain([r('2026-11-10T08:00:00.000Z', 'ankle'), r('2026-11-01T08:00:00.000Z', 'knee'), r(latest, 'Left Knee')])).toBe(true);
+  });
+  it('no reports is not a repeat', () => {
+    expect(isRepeatPain([])).toBe(false);
+  });
+});
+
+// This module has no sync signal of its own: a runner whose watch stopped syncing
+// reaches it as planned sessions with no run behind them.
+describe('a runner with no synced runs', () => {
+  const week = ['2026-11-15', '2026-11-17', TODAY, '2026-11-20'];
+  it('closed planned days read missed, today stays open, the rest is future', () => {
+    expect(week.map((date) => stripCell({ date, today: TODAY, planned: { completed: false, score: 0 }, ran: false })))
+      .toEqual(['missed', 'missed', 'today', 'future']);
+  });
+  it('is flagged by the missed streak', () => {
+    const missedRun = missedStreak(week.map((date) => ({ date, completed: false })), TODAY);
+    expect(missedRun).toBe(2);
+    expect(attentionRank({ name: 'א', pain: null, missedRun, offBand: null, slowBand: null, isNew: true, planKm: 0, toDateTarget: 30 })).toBe(3);
+  });
+  it('is never flagged on pace', () => {
+    const unknown: GradedPaceSession[] = week.map((date) => ({ status: 'unknown', pace: null, bandMin: 330, bandMax: 360, date }));
+    expect(easyTooFast(unknown)).toBeNull();
+    expect(qualityTooSlow(unknown)).toBeNull();
+  });
+});
+
+describe('empty roster', () => {
+  it('club totals are zero, with no execution % to show', () => {
+    expect(clubTotals([])).toEqual({
+      execPct: null, execDone: 0, execOf: 0, ranToday: 0, plannedToday: 0, byPopulation: {}, activeRunners: 0, outRunners: 0,
+    });
+  });
+  it('club km, streak and pace rules have nothing to report', () => {
+    expect(clubKmToDate([], '2026-11-16', TODAY)).toEqual({ km: 0, kmPrevSamePoint: 0 });
+    expect(missedStreak([], TODAY)).toBe(0);
+    expect(easyTooFast([])).toBeNull();
+    expect(qualityTooSlow([])).toBeNull();
   });
 });

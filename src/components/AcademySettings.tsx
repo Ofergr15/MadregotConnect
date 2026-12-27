@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { Plus, X, Save, CheckCircle2 } from 'lucide-react';
 import { AcademySettings as Settings, DEFAULT_ACADEMY_SETTINGS, MAX_COACH_CAPACITY } from '@/lib/academy/settings';
-import { Card, Button, Spinner, LoadingBlock, Switch } from '@/components/ui';
+import { Card, Button, Spinner, LoadingBlock, Switch, SaveFailed } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { formatPace } from '@/lib/pace/format';
 
@@ -15,36 +15,51 @@ export function AcademySettingsPanel() {
   const t = useTranslations('academySettings');
   const [s, setS] = useState<Settings>(DEFAULT_ACADEMY_SETTINGS);
   const [loading, setLoading] = useState(true);
+  // Not read: no form at all. The defaults would look like the club's settings, and a save would write them over it.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [newTest, setNewTest] = useState('');
   const [newRecipient, setNewRecipient] = useState('');
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch('/api/academy/settings', { headers: await bearerHeaders(false) });
-        const data = await res.json();
-        // Spread over the defaults: a blob saved before a field existed (coachCapacity)
-        // still renders that field with its default rather than an empty input.
-        if (data.settings) setS({ ...DEFAULT_ACADEMY_SETTINGS, ...data.settings });
-      } catch { /* defaults */ } finally { setLoading(false); }
-    })();
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadFailed(false);
+    try {
+      const res = await fetch('/api/academy/settings', { headers: await bearerHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.settings) throw new Error('settings not read');
+      // Spread over the defaults: a blob saved before a field existed (coachCapacity)
+      // still renders that field with its default rather than an empty input.
+      setS({ ...DEFAULT_ACADEMY_SETTINGS, ...data.settings });
+    } catch { setLoadFailed(true); } finally { setLoading(false); }
   }, []);
+  useEffect(() => { void load(); }, [load]);
 
   const save = async () => {
     setSaving(true);
     setSaved(false);
+    setFailed(false);
     try {
       const res = await fetch('/api/academy/settings', {
         method: 'PUT', headers: await bearerHeaders(),
         body: JSON.stringify({ settings: s }),
       });
       if (res.ok) { setSaved(true); setTimeout(() => setSaved(false), 2500); }
-    } finally { setSaving(false); }
+      else setFailed(true);
+    } catch { setFailed(true); } finally { setSaving(false); }
   };
 
   if (loading) return <LoadingBlock />;
+  if (loadFailed) {
+    return (
+      <div className="space-y-4 max-w-2xl" dir="rtl" role="alert">
+        <p className="text-sm text-ink-700">{t('loadFailed')}</p>
+        <Button onClick={() => void load()}>{t('retry')}</Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-2xl" dir="rtl">
@@ -152,6 +167,7 @@ export function AcademySettingsPanel() {
           {saving ? <Spinner size={16} /> : <Save className="h-4 w-4" />} {t('save')}
         </Button>
         {saved && <span className="flex items-center gap-1.5 text-sm text-accent-900"><CheckCircle2 className="h-4 w-4" /> {t('saved')}</span>}
+        {failed && <SaveFailed text={t('saveFailed')} />}
       </div>
     </div>
   );

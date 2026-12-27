@@ -2,7 +2,7 @@
 
 import type { PaceAdjust } from '@/lib/academy/pace-kinds';
 import { StructureText } from '@/components/trainee/ui';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ChevronRight } from 'lucide-react';
@@ -16,6 +16,7 @@ import {
 } from '@/lib/academy/book-steps';
 import type { LibraryEntry } from '@/lib/academy/library';
 import type { SeniorWorkout } from '@/lib/academy/senior-pick';
+import { PartialNote } from '@/components/ui';
 import { BarButton, CARD, FlowOverlay, FlowScreen, N, PrimaryButton, ProfileBar, RICH, SectionLabel, clockText, kmText } from './ui';
 import { BookPicker } from './BookPicker';
 import { AdjustScreen } from './AdjustScreen';
@@ -23,6 +24,8 @@ import { QuickTextScreen } from './QuickTextScreen';
 import { SendScreen } from './SendScreen';
 import type { DayPlanData, Draft, SendResult } from './types';
 import { scoped } from '@/lib/academy/client-scope';
+import { dayChanged, namesOnDay } from '@/lib/academy/day-expected';
+import { isNoAnswer } from '@/lib/no-answer';
 import { useTourPractice } from '@/lib/tour/store';
 import { PRACTICE_THRESHOLD_SEC } from '@/lib/tour/coach-tour';
 
@@ -87,7 +90,7 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
   onDone?: () => void;
 }) {
   const t = useTranslations('workoutBook');
-  const { data, error } = useApi<DayPlanData>(
+  const { data, error, mutate } = useApi<DayPlanData>(
     scoped(`/api/academy/day-plan?athleteId=${encodeURIComponent(athleteId)}&date=${date}`),
     { keepPreviousData: true },
   );
@@ -97,6 +100,19 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [primary, setPrimary] = useState<SendResult | null>(null);
+
+  // What the coach saw on this day. The first screen shows it, so there it follows every re-read; past it
+  // the day is no longer on screen, and a change that arrives must not pass as something they saw.
+  // Each answer is read once: back on the first screen after a send, the old one is older than the send.
+  const seen = useRef<string[] | null>(null);
+  const readFrom = useRef<DayPlanData | null>(null);
+  useEffect(() => {
+    if (!data || data === readFrom.current || (screen !== 'choose' && seen.current)) return;
+    readFrom.current = data;
+    seen.current = namesOnDay(data.existing);
+  }, [data, screen]);
+  /** The server refused: the day holds these now. Nothing was sent. */
+  const [changed, setChanged] = useState<{ draft: Draft; names: string[] } | null>(null);
 
   const go = (next: Screen) => { setBack(screen); setScreen(next); };
   // The coach tour (lib/tour): straight to the text box, and a send that writes nothing.
@@ -113,7 +129,7 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
     if (today) { setDraft(draftFromSenior(today)); go('adjust'); }
   }, [fromGroup, seeded, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = async (d: Draft) => {
+  const send = async (d: Draft, expected = seen.current ?? namesOnDay(data?.existing)) => {
     if (!data) return;
     if (practice) {
       // Practice: no request at all — the send screen shows what would have happened.
@@ -124,6 +140,7 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
     }
     setSending(true);
     setSendError(null);
+    setChanged(null);
     try {
       const res = await fetch('/api/academy/day-plan', {
         method: 'POST',
@@ -133,10 +150,16 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
           recipients: [athleteId],
           workout: { name: d.name, notes: d.notes, steps: draftSteps(d) },
           entryId: d.entryId,
+          ...(data.checksExpected ? { expected } : {}),
         }),
-      });
+      }).catch(() => null);
+      if (!res || isNoAnswer(res.status)) { setSendError(t('error.noAnswer')); return; }
       const body = await res.json().catch(() => ({}));
+      const refused = dayChanged(res.status, body);
+      if (refused) { setChanged({ draft: d, names: refused.existing }); return; }
       const result = (body?.results as SendResult[] | undefined)?.find(r => r.athleteId === athleteId) ?? null;
+      // Saved, on the watch or not: the day holds this workout now, and another send replaces that.
+      if (result && (result.status === 'sent' || result.status === 'saved' || result.reason === 'push-failed')) seen.current = [String(body?.workout?.name ?? d.name).trim()];
       if (!res.ok || !result || result.status === 'skipped' || result.status === 'failed') {
         setSendError(result?.reason === 'push-failed' ? t('error.push') : t('error.send'));
         // A failed push still saved the plan; the send screen says which.
@@ -190,6 +213,7 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
           onAdjust={w => { setDraft(draftFromSenior(w)); go('adjust'); }}
           onBook={() => go('book')}
           onQuick={() => go('quick')}
+          onRetry={() => { void mutate(); }}
         />
       )}
       {screen === 'book' && (
@@ -233,12 +257,41 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
           onClose={() => { onDone?.(); onClose(); }}
         />
       )}
+      {changed && (
+        <DayChangedAsk
+          names={changed.names}
+          onSend={() => void send(changed.draft, changed.names)}
+          onKeep={() => { setChanged(null); void mutate(); onDone?.(); }}
+        />
+      )}
     </FlowOverlay>
   );
 }
 
+/** Somebody put another workout on this day (or removed it) while the coach was planning it. */
+function DayChangedAsk({ names, onSend, onKeep }: { names: string[]; onSend: () => void; onKeep: () => void }) {
+  const t = useTranslations('workoutBook');
+  const text = names.length ? t('dayChanged.other', { names: names.map((n) => n || t('dayChanged.noName')).join(', ') }) : t('dayChanged.removed');
+  return (
+    <div className="absolute inset-0 z-10 flex items-end justify-center bg-black/40 p-3">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={text}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onKeep(); } }}
+        className={cn(CARD, 'mb-[env(safe-area-inset-bottom)] w-full max-w-md space-y-3 p-5')}
+      >
+        <p className="text-[17px] font-extrabold leading-snug text-ink-900">{text}</p>
+        {names.length > 0 && <p className="text-sm text-ink-500">{t('dayChanged.replaces')}</p>}
+        <PrimaryButton autoFocus onClick={onKeep} className="w-full">{t('dayChanged.keep')}</PrimaryButton>
+        <PrimaryButton secondary onClick={onSend} className="w-full">{t('dayChanged.send')}</PrimaryButton>
+      </div>
+    </div>
+  );
+}
+
 function ChooseScreen({
-  data, day, dayTitle, sending, sendError, onClose, onTake, onAdjust, onBook, onQuick,
+  data, day, dayTitle, sending, sendError, onClose, onTake, onAdjust, onBook, onQuick, onRetry,
 }: {
   data: DayPlanData;
   day: string;
@@ -250,6 +303,7 @@ function ChooseScreen({
   onAdjust: (w: SeniorWorkout) => void;
   onBook: () => void;
   onQuick: () => void;
+  onRetry: () => void;
 }) {
   const t = useTranslations('workoutBook');
   const T = data.trainee.thresholdSec;
@@ -274,6 +328,8 @@ function ChooseScreen({
         <h2 className="text-28 font-black leading-tight text-ink-900">{t('whatRuns', { day })}</h2>
         {existing && <p className="mt-1 text-13 text-ink-400">{t.rich('alreadyHas', { ...RICH, name: existing.name })}</p>}
       </div>
+
+      {data.paceAdjustUnread && <PartialNote onRetry={onRetry} />}
 
       {T && data.trainee.paceBasis === 'coach' && (
         <div className="rounded-[14px] bg-[#E8F7EE] px-3 py-2.5 text-sm font-bold leading-snug text-[#137a3a]">

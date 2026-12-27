@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { NATIVE_GARMIN_RETURN } from '@/lib/data-sources/native';
+import { reportGarminAuthFailure } from '@/lib/garmin/auth-guard';
 
 /**
  * Garmin SSO → the native app. Garmin redirects here with `?ticket=` (this URL is
@@ -10,6 +11,7 @@ import { NATIVE_GARMIN_RETURN } from '@/lib/data-sources/native';
  */
 export async function GET(req: NextRequest) {
   const ticket = req.nextUrl.searchParams.get('ticket') || '';
+  if (!ticket) reportGarminAuthFailure('sso_no_ticket', undefined, 'sso-callback/app');
   const target = ticket
     ? `${NATIVE_GARMIN_RETURN}?ticket=${encodeURIComponent(ticket)}`
     : `${NATIVE_GARMIN_RETURN}?error=no_ticket`;

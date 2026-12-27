@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * GET /api/admin/club-numbers — answers from the kept snapshot, recomputes on ?fresh=1 or when
@@ -81,9 +81,35 @@ describe('GET /api/admin/club-numbers', () => {
   });
 
   it('serves a stale snapshot at once and refreshes after the reply', async () => {
-    readSnapshot.mockResolvedValue({ at: 0, body: { runners: 3 } });
-    expect((await (await get()).json()).runners).toBe(3);
-    expect(after).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00Z') });
+    try {
+      readSnapshot.mockResolvedValue({ at: Date.parse('2026-12-14T10:00:00Z'), body: { runners: 3 } });
+      expect((await (await get()).json()).runners).toBe(3);
+      expect(after).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  describe('at 00:30 on 1 January', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:30:00Z') }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each(['3m', '12m', 'ytd', 'all'])("the %s copy kept in December is not this month's answer", async (w) => {
+      readSnapshot.mockResolvedValue({ at: Date.parse('2026-12-31T21:50:00Z'), body: { months: ['2026-12'], to: '2026-12-31' } });
+      loadClubMonthly.mockResolvedValue({ months: ['2027-01'], to: '2027-01-01' });
+      expect((await (await get(`?window=${w}`)).json()).months).toEqual(['2027-01']);
+      expect(writeSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('nor is one worked out before midnight and kept just after it', async () => {
+      readSnapshot.mockResolvedValue({ at: Date.parse('2026-12-31T22:00:05Z'), body: { runners: 3, today: '2026-12-31' } });
+      expect((await (await get()).json()).runners).toBe(7);
+    });
+
+    it('one kept since midnight is served', async () => {
+      readSnapshot.mockResolvedValue({ at: Date.parse('2026-12-31T22:20:00Z'), body: { months: ['2027-01'], to: '2027-01-01' } });
+      expect((await (await get('?window=ytd')).json()).months).toEqual(['2027-01']);
+      expect(loadClubMonthly).not.toHaveBeenCalled();
+    });
   });
 
   it('uses the monthly loader for a valid window', async () => {

@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { removePairCoach } from '@/lib/academy/add-coaches-server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
-import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
-import { coachIdsByTrainee } from '@/lib/academy/trainee-coaches';
+import { canTakeTrainees, holdsAcademyCoachRole } from '@/lib/academy/coaches';
+import { coachIdsByTrainee, traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
 import { grantedRoles, rolesToColumns, type GrantableRole } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
 import { roleGrantedCopy } from '@/lib/notifications/copy';
 import { WELCOME_PARAM } from '@/lib/role-views';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,13 +41,14 @@ async function loadRows() {
 /**
  * Trainees per coach. A shared trainee counts toward EACH of their coaches — a
  * coach's seats are a coach's time, and a shared trainee takes some of everyone's.
+ * Somebody removed or not approved yet takes none.
  */
 async function coachLoads(
   supabase: ReturnType<typeof createServerClient>,
-  rows: Array<{ id: string; is_academy: boolean | null; academy_coach_id: string | null }>,
+  rows: Array<Pick<CoachRow, 'id' | 'is_academy' | 'approved' | 'status' | 'academy_coach_id'>>,
 ): Promise<Map<string, number>> {
-  const trainees = rows.filter((r) => r.is_academy);
-  const map = await coachIdsByTrainee(supabase, undefined, trainees);
+  const trainees = rows.filter(isRosterTrainee);
+  const map = await coachIdsByTrainee(supabase, undefined, trainees, { orThrow: true });
   const load = new Map<string, number>();
   for (const ids of map.values()) for (const c of ids) load.set(c, (load.get(c) || 0) + 1);
   return load;
@@ -63,7 +66,7 @@ export async function GET(request: Request) {
 
     const body: AcademyCoachesResponse = {
       coaches: rows
-        .filter((r) => holdsAcademyCoachRole(r))
+        .filter((r) => canTakeTrainees(r))
         .map((r) => ({ id: r.id, name: r.name, avatarUrl: r.avatar_url, trainees: load.get(r.id) || 0 }))
         .sort((a, b) => b.trainees - a.trainees || a.name.localeCompare(b.name)),
       candidates: rows
@@ -81,7 +84,8 @@ export async function GET(request: Request) {
 /**
  * PUT { athleteId, coach: boolean } — make someone an academy coach, or stop.
  * A coach who still holds trainees is not removed (409): move them first, so a
- * trainee can never be left with nobody by a role change.
+ * trainee can never be left with nobody by a role change. People who are out
+ * (removed, not approved yet) do not hold a coach back: their pairing ends here.
  */
 export async function PUT(request: Request) {
   try {
@@ -106,6 +110,18 @@ export async function PUT(request: Request) {
       const holding = (await coachLoads(supabase, rows)).get(athleteId) || 0;
       if (holding > 0) {
         return NextResponse.json({ error: 'coach_has_trainees', trainees: holding }, { status: 409 });
+      }
+      // Whoever is still paired is out (removed, or not approved yet). They lose this coach now, so
+      // nobody comes back to somebody who stopped coaching. Before the role: a second try does it all.
+      const paired = await traineeIdsOfCoach(supabase, athleteId, { orThrow: true });
+      // Read after the count: a trainee of now who was paired in between is still here.
+      const current = rows.filter((r) => isRosterTrainee(r) && paired.includes(r.id)).length;
+      if (current > 0) {
+        return NextResponse.json({ error: 'coach_has_trainees', trainees: current }, { status: 409 });
+      }
+      for (const id of paired) {
+        // Only this coach goes: one added in the same moment stays.
+        if (!(await removePairCoach(id, athleteId, 'coach_role_removed')).ok) throw new Error(`${id} still has this coach`);
       }
     }
 

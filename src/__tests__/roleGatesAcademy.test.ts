@@ -39,7 +39,6 @@ beforeAll(() => {
 
 const ROWS: GateRow[] = [
   ['GET', 'academy/adherence', 'staff', 200],
-  ['POST', 'academy/assign', 'manager', 400],
   ['PATCH', 'academy/bands', 'manager', 400],
   // Validates the body before the session, so these rows send a well-formed one. The academy
   // roles are refused by refuseOutOfScope: an empty club has no result inside their trainees.
@@ -70,13 +69,17 @@ const ROWS: GateRow[] = [
   ['PATCH', 'academy/tests', 'staff', 400],
   ['GET', 'academy/threads/inbox', 'staff', 200],
   ['GET', 'academy/threads/unhandled', 'staff', 404],
+  // Row 99: closing a question follows the list itself; the trainee is checked inside (askCoachClose.test.ts).
+  ['POST', 'academy/threads/unhandled/close', 'staff', 404],
   ['GET', 'academy/threads/unhandled/settings', 'staff', 404],
-  ['PUT', 'academy/threads/unhandled/settings', 'staff', 404],
+  // Role sweep M7: the write is the academy manager's (iOS AMScreens.swift:561); GET stays staff.
+  ['PUT', 'academy/threads/unhandled/settings', 'manager', 404],
   ['GET', 'academy/trends', 'staff', 200],
   ['GET', 'academy/week-moments', 'staff', 200],
   ['PUT', 'academy/week-moments', 'staff', 404],
   ['GET', 'academy/week-moments/board', 'manager', 200],
   ['POST', 'academy/week-moments/send', 'staff', 404],
+  ['DELETE', 'academy/week-moments/send', 'staff', 404],
   ['GET', 'academy/weekly-report/preview', 'staff', 200],
   ['GET', 'academy/workouts', 'staff', 200],
   ['POST', 'academy/workouts', 'staff', 400],

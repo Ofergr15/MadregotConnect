@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { israelToday } from '@/lib/utils';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
+import { PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { MY_WEEK_FEATURE, callerPack, nextEvents, packWeek, weekDays } from '@/lib/feed/my-week';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,8 @@ export const dynamic = 'force-dynamic';
  * GET /api/feed/my-week — T124 (Roi 12.12 item 5), "השבוע שלי" at the top of the feed. The
  * caller's own pack's plan week (Sunday; next week's from Saturday 20:00), the coach's note per workout, next 2 events. Any
  * verified member; the pack comes from the caller's row only. Flag `feed_my_week` (default
- * off → 404). Contract: docs/native-contracts/feed-my-week.md.
+ * off → 404). 404 `pack_unclear` = nobody can say which week is the pack's: the app hides the card, where an empty
+ * week would read as "the coach has not published yet". Contract: docs/native-contracts/feed-my-week.md.
  */
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -28,7 +30,7 @@ export async function GET(request: Request) {
       nextEvents(db, today, caller.isStaff || caller.isSuperUser),
     ]);
     // The week השבוע shows: rolls to next week at Saturday 20:00 Israel (Q-208/Q-220).
-    const { weekStart, workouts } = pack ? await packWeek(db, today, pack.groupIndex, getDisplayWeekStart(new Date())) : { weekStart: null, workouts: [] };
+    const { weekStart, workouts } = pack ? await packWeek(db, today, pack.id, getDisplayWeekStart(new Date())) : { weekStart: null, workouts: [] };
     const days = weekStart ? weekDays(weekStart, workouts, today) : [];
     return NextResponse.json({
       today,
@@ -37,9 +39,12 @@ export async function GET(request: Request) {
       hasPlan: days.length > 0,
       todayWorkout: days.find((d) => d.isToday) ?? null,
       days,
-      events,
+      events: events ?? [],
+      // The week is still the week: two event lines that were not read do not hide it.
+      ...(events ? {} : { eventsNotRead: true }),
     });
   } catch (err: any) {
+    if (err instanceof PackLaneUnknownError) return NextResponse.json({ error: 'not found', code: 'pack_unclear' }, { status: 404 });
     console.error('GET /api/feed/my-week error:', err);
     return NextResponse.json({ error: err?.message || 'failed', code: 'internal' }, { status: 500 });
   }

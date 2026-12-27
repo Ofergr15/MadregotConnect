@@ -104,6 +104,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   const planHref = fullPlanHref({ owner, academyOnly: !!me?.academyOnly });
   const t = useTranslations('profile');
   const tc = useTranslations('common');
+  const tErr = useTranslations('trainee.week');
   const locale = useLocale();
   const typeLabel = useWorkoutTypeLabel();
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
@@ -113,7 +114,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   // The profile body asks for the same key, so this costs no request.
   const { data: stats } = useApi<Stats>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
   const pw = stats?.planWeek;
-  const { data: plan } = useApi<PlanWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=${owner ? 'mine' : athleteId}${academyLane && !owner ? '&academy=1' : ''}` : null);
+  const { data: plan, error: planError } = useApi<PlanWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=${owner ? 'mine' : athleteId}${academyLane && !owner ? '&academy=1' : ''}` : null);
   const [openDay, setOpenDay] = useState<number | null>(null);
   const [sharing, setSharing] = useState(false);
   const weekStory = useStoryAccess('weekly');
@@ -168,7 +169,8 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
             <span className="text-xs font-semibold text-ink-400">{range} · {t('myWeekDay', { n: pw.today + 1 })}</span>
             {/* The week's share card — nothing to share in a week with no runs. */}
             {/* Behind the stories gate (lib/stories/gate.ts). */}
-            {stats?.last7 && stats.last7.runs > 0 && weekStory?.allowed && (
+            {/* The person's own week only: nobody sends somebody else's. */}
+            {owner && stats?.last7 && stats.last7.runs > 0 && weekStory?.allowed && (
               <button
                 type="button"
                 onClick={() => setSharing(true)}
@@ -180,7 +182,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
             )}
           </div>
         </div>
-        {sharing && stats?.last7 && weekStory?.allowed && (
+        {owner && sharing && stats?.last7 && weekStory?.allowed && (
           <ShareSheet
             subject={{ kind: 'week', report: stats.last7, athleteName }}
             onClose={() => setSharing(false)}
@@ -195,7 +197,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
             {target ? (
               <span className="mt-1 text-xs font-bold text-accent-900">{t('myWeekTarget')} <bdi dir="ltr">{Math.round(target.min)}–{Math.round(target.max)}</bdi></span>
             ) : (
-              <span className="mt-1 text-xs font-semibold text-ink-400">{t('myWeekNoPlan')}</span>
+              <span className="mt-1 text-xs font-semibold text-ink-400">{!plan && planError ? tErr('error') : t('myWeekNoPlan')}</span>
             )}
           </div>
         </div>

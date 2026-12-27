@@ -1,4 +1,5 @@
 import { routeForViewer } from '@/lib/privacy/route-trim';
+import { loadPictureLine } from '@/lib/share/picture-route';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { strengthForFeed } from '@/lib/activities/strength-feed';
@@ -6,15 +7,30 @@ import { NextResponse } from 'next/server';
 import { errorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
-import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
+import { FEED_SELECT, projectFeedItem, toRoute } from '@/lib/feed/project';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
 import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
 import { visibleToViewer } from '@/lib/feed/audience';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
+
+/** Who sees this post, told to its author only: the editor must show it and not reset it. */
+const withVisibility = <T extends object>(item: T, row: unknown, viewerId: string | null | undefined) => {
+  const r = row as { author_athlete_id?: string | null; visibility?: string };
+  return viewerId && r.author_athlete_id === viewerId ? { ...item, visibility: r.visibility } : item;
+};
+
+/** The run's whole stored track. */
+async function readTrack(supabase: ReturnType<typeof createServerClient>, activityId: string): Promise<Array<{ lat: number; lng: number }>> {
+  const { data: gps } = await supabase.from('athlete_activities').select('gps_points').eq('id', activityId).maybeSingle();
+  const pts = Array.isArray(gps?.gps_points) ? (gps.gps_points as Array<{ lat?: unknown; lng?: unknown }>) : [];
+  return pts.filter((p): p is { lat: number; lng: number } => typeof p?.lat === 'number' && typeof p?.lng === 'number')
+    .map(p => ({ lat: p.lat, lng: p.lng }));
+}
 
 const ItemPatchBody = z.looseObject({ body: z.string().nullish() });
 
@@ -42,6 +58,10 @@ const MAX_TAG_LENGTH = 24;
  * activity-sync editor only has the freshly-synced activity's id (its
  * feed_item is auto-created by the trg_feed_item_for_activity trigger,
  * migration 047) and needs this to find that row.
+ *
+ * `?route=full` (the share card's track) and `?for=picture` ask for a picture that is shared. With the switch
+ * `route_area_cut` on, both carry the lines cut for a picture (lib/share/picture-route.ts), also to the runner
+ * and staff, marked `routeCut`. Off: `?for=picture` changes nothing.
  *
  * Read access matches every other feed route: any authenticated member may
  * read (requireSession), since the feed is club-wide.
@@ -79,31 +99,44 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // `likedItemIds: new Set()` here is what report 65b76956 was: a hollow heart on
     // a run the viewer had already liked, and a naked like COUNT where the feed
     // shows faces and names. See lib/feed/context.ts.
-    const projected = projectFeedItem(
-      data,
-      await loadFeedContext(supabase, [data], {
-        athleteId: auth.user.athleteId,
-        isStaff: auth.user.isStaff,
-      }),
-    );
+    const ctx = await loadFeedContext(supabase, [data], {
+      athleteId: auth.user.athleteId,
+      isStaff: auth.user.isStaff,
+    });
+    const projected = projectFeedItem(data, ctx);
     // Strength (flag strength_training): the same rule as the list — not there for a viewer without it.
     const [item] = await strengthForFeed(supabase, [projected], auth.user.athleteId ?? null);
     if (!item) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
 
+    const act = item.activity;
+    const full = searchParams.get('route') === 'full';
+    if (act && (full || searchParams.get('for') === 'picture')) {
+      // By the areas of the runner, whoever asks. No line for this viewer stays no line.
+      const line = await loadPictureLine(supabase, [{ id: act.id, athleteId: act.athleteId }]);
+      if (line) {
+        const row = (data as unknown as { athlete_activities?: { route_preview_hd?: unknown; route_preview?: unknown } | null }).athlete_activities;
+        const preview = act.routePreview?.length ? line(act.id, toRoute(row?.route_preview_hd) ?? toRoute(row?.route_preview)) : null;
+        const track = full && preview ? line(act.id, await readTrack(supabase, act.id)) : null;
+        const activity = {
+          ...act, routePreview: preview, hasRoute: !!preview, routeCut: true as const,
+          ...(track && preview && track.length > preview.length ? { routeFull: track } : {}),
+        };
+        return NextResponse.json({ item: withVisibility({ ...item, activity }, data, auth.user.athleteId) }, { headers: { 'Cache-Control': 'private, no-store' } });
+      }
+    }
+
     // The share card's track (see FeedActivity.routeFull). Only when the route
     // survived the item's own masking: a hidden map stays hidden here too.
     if (searchParams.get('route') === 'full' && item.activity?.routePreview?.length) {
-      const { data: gps } = await supabase.from('athlete_activities').select('gps_points').eq('id', item.activity.id).maybeSingle();
-      const pts = Array.isArray(gps?.gps_points) ? (gps.gps_points as Array<{ lat?: unknown; lng?: unknown }>) : [];
-      const full = pts.filter((p): p is { lat: number; lng: number } => typeof p?.lat === 'number' && typeof p?.lng === 'number')
-        .map(p => ({ lat: p.lat, lng: p.lng }));
+      const track = await readTrack(supabase, item.activity.id);
       // The trimmed preview already went through the projection; the full track
       // gets the same start/finish rule for a viewer who isn't the runner or staff.
-      const shown = routeForViewer(full, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff, isSuperUser: auth.user.isSuperUser }, item.activity.athleteId);
+      const shown = routeForViewer(track, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff, isSuperUser: auth.user.isSuperUser }, item.activity.athleteId,
+        ctx.youth, ctx.routeAreas ? ctx.routeAreas.of(item.activity.id) : null);
       if (shown && shown.length > item.activity.routePreview.length) item.activity.routeFull = shown;
     }
 
-    return NextResponse.json({ item });
+    return NextResponse.json({ item: withVisibility(item, data, auth.user.athleteId) });
   } catch (err: unknown) {
     console.error('Feed item fetch error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
@@ -112,7 +145,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 /**
  * PATCH /api/feed/items/[id]
- * Body (all optional): { body?: string, visibility?: 'club'|'group'|'private',
+ * Body (all optional): { body?: string, visibility?: 'club'|'group'|'private', visibilityChosen?: true,
  *                         media?: [{ path, url, w, h }], hiddenFields?: string[],
  *                         tag?: string | null, activityName?: string }
  *
@@ -120,6 +153,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
  * athlete sets on their auto-created activity post right after a sync, or an
  * edit to a free-form post's caption/media. Only the item's own author may
  * update it (verified via the caller's JWT — never a client-supplied id).
+ *
+ * `visibilityChosen: true` = the member tapped the control. Without it a private post stays private:
+ * website tabs from before this rule send 'club' on every save (docs/native-contracts/run-post-visibility.md).
  *
  * `hiddenFields`/`tag` merge into `payload` rather than replacing it outright,
  * so other payload keys (badge codes, plan weeks, …) added by other code
@@ -140,7 +176,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const { data: existing, error: fetchError } = await supabase
       .from('feed_items')
-      .select('id, author_athlete_id, deleted_at, payload, activity_id')
+      .select('id, author_athlete_id, deleted_at, payload, activity_id, visibility')
       .eq('id', id)
       .maybeSingle();
     if (fetchError) throw fetchError;
@@ -152,6 +188,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const update: Record<string, unknown> = {};
+    let unchosenVisibility: string | null = null;
 
     if (typeof payload?.body === 'string') {
       const trimmed = payload.body.trim();
@@ -168,7 +205,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!['club', 'group', 'private'].includes(payload.visibility)) {
         return NextResponse.json({ error: 'Invalid visibility' }, { status: 400 });
       }
-      update.visibility = payload.visibility;
+      const chosen = payload.visibilityChosen === true || payload.visibility === 'private';
+      if (chosen) {
+        // The member chose: a Strava sync never opens this run again (migration 463, lib/strava/privacy.ts).
+        update.visibility = payload.visibility;
+        update.visibility_source = 'member';
+      } else if (payload.visibility !== existing.visibility) unchosenVisibility = payload.visibility;
     }
 
     if (Array.isArray(payload?.media)) {
@@ -219,11 +261,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    if (Object.keys(update).length === 0 && typeof payload?.activityName !== 'string') {
+    if (unchosenVisibility) {
+      // Not a choice: never opens a private post. The condition is in the write itself, because Strava
+      // can hide the run between the read above and here.
+      const { error: visError } = await supabase.from('feed_items').update({ visibility: unchosenVisibility }).eq('id', id).neq('visibility', 'private');
+      if (visError) throw visError;
+    }
+
+    if (Object.keys(update).length === 0 && typeof payload?.activityName !== 'string' && typeof payload?.visibility !== 'string') {
       return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
     }
     if (Object.keys(update).length === 0) {
-      // Only activityName changed — nothing on feed_items itself to write,
+      // Only activityName changed (or an unchosen visibility was ignored) — nothing on feed_items itself to write,
       // just re-fetch below so the response reflects the new name.
       const { data: refetched, error: refetchError } = await supabase
         .from('feed_items')
@@ -238,15 +287,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           isStaff: auth.user.isStaff,
         }),
       );
-      return NextResponse.json({ item });
+      return NextResponse.json({ item: withVisibility(item, refetched, auth.user.athleteId) });
     }
 
-    const { data: updated, error } = await supabase
-      .from('feed_items')
-      .update(update)
-      .eq('id', id)
-      .select(FEED_SELECT)
-      .single();
+    const write = () => supabase.from('feed_items').update(update).eq('id', id).select(FEED_SELECT).single();
+    let { data: updated, error } = await write();
+    if (error && isMissingColumn(error, 'visibility_source')) {
+      delete update.visibility_source;
+      ({ data: updated, error } = await write());
+    }
     if (error) throw error;
 
     // Same context as the GET above: the sync editor re-renders the real card from
@@ -259,7 +308,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }),
     );
 
-    return NextResponse.json({ item });
+    return NextResponse.json({ item: withVisibility(item, updated, auth.user.athleteId) });
   } catch (err: unknown) {
     console.error('Feed item update error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

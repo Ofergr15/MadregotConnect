@@ -80,3 +80,65 @@ export function duplicateInstalls(rows: SubDevice[], now: number = Date.now()): 
   }
   return skip;
 }
+
+// ── Club-wide sweep of endpoints that take pushes and show none (R22 G1) ───────────
+//
+// Feedback 196,195,194,191,157,154,151 (detector push_orphan): both prunes above only run for an
+// athlete who still has a LIVE device (a sibling confirms, or the athlete re-registers). An
+// athlete whose only endpoint died (PWA removed, phone replaced, permission revoked) keeps it
+// forever: every push to it is accepted with a 201 and shows nothing, and the nightly detector
+// reports it again and again.
+//
+// The rule is evidence, not inactivity (see push/subscribe on why inactivity is the wrong key):
+// registered over SWEEP_STALE_DAYS ago, no confirmed display in that window, AND at least
+// SWEEP_MIN_SENT pushes accepted for it in the window with none of them shown. An endpoint
+// nothing was sent to is kept. Nothing is pruned while no endpoint in the club confirmed a
+// display in SIBLING_SILENT_DAYS (an outage of receipts, not dead phones), nor when
+// push_deliveries cannot be read. A live phone pruned by mistake re-registers on its next app
+// open (ensurePushSubscription, daily, no prompt).
+
+export const SWEEP_STALE_DAYS = 30;
+export const SWEEP_MIN_SENT = 3;
+
+type SweepDb = { from: (table: string) => any };
+
+export async function sweepSilentEndpoints(
+  supabase: SweepDb,
+  now: number = Date.now(),
+): Promise<{ pruned: number; skipped?: 'no_live_receipts' | 'read_failed' }> {
+  const { data: subs, error } = await supabase
+    .from('push_subscriptions').select('id, athlete_id, created_at, last_success_at');
+  if (error || !subs) return { pruned: 0, skipped: 'read_failed' };
+  const rows = subs as SubHealth[];
+  const live = now - SIBLING_SILENT_DAYS * 86_400_000;
+  if (!rows.some((r) => r.last_success_at && Date.parse(r.last_success_at) >= live)) {
+    return { pruned: 0, skipped: 'no_live_receipts' };
+  }
+  const cutoff = now - SWEEP_STALE_DAYS * 86_400_000;
+  const candidates = rows
+    .filter((r) => Date.parse(r.created_at) < cutoff && !(r.last_success_at && Date.parse(r.last_success_at) >= cutoff))
+    .map((r) => r.id);
+  if (candidates.length === 0) return { pruned: 0 };
+
+  const { data: sent, error: sentErr } = await supabase
+    .from('push_deliveries').select('subscription_id, shown_at')
+    .in('subscription_id', candidates).eq('accepted', true)
+    .gte('sent_at', new Date(cutoff).toISOString());
+  if (sentErr || !sent) return { pruned: 0, skipped: 'read_failed' };
+  const tally = new Map<string, { sent: number; shown: number }>();
+  for (const d of sent as Array<{ subscription_id: string | null; shown_at: string | null }>) {
+    if (!d.subscription_id) continue;
+    const t = tally.get(d.subscription_id) ?? { sent: 0, shown: 0 };
+    t.sent += 1;
+    if (d.shown_at) t.shown += 1;
+    tally.set(d.subscription_id, t);
+  }
+  const dead = candidates.filter((id) => {
+    const t = tally.get(id);
+    return !!t && t.sent >= SWEEP_MIN_SENT && t.shown === 0;
+  });
+  if (dead.length === 0) return { pruned: 0 };
+  const { error: delErr } = await supabase.from('push_subscriptions').delete().in('id', dead);
+  if (delErr) return { pruned: 0, skipped: 'read_failed' };
+  return { pruned: dead.length };
+}

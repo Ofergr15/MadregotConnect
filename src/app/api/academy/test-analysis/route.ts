@@ -152,16 +152,18 @@ async function loadTest(
     .select('id, athlete_id, test_date, protocol, duration_sec, distance_m, avg_hr, excluded_reason')
     .eq('id', testId)
     .maybeSingle();
-  if (error || !test) return { denied: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
+  if (error) throw error;
+  if (!test) return { denied: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
 
-  const { data: athlete } = await supabase
+  const { data: athlete, error: athleteError } = await supabase
     .from('athletes')
     .select('id, name, is_academy, academy_coach_id, academy_band_id')
     .eq('id', (test as Record<string, unknown>).athlete_id as string)
     .eq('coach_id', COACH_ID)
     .maybeSingle();
+  if (athleteError) throw athleteError;
   if (!athlete?.is_academy) return { denied: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
-  if (!isManager && !(await coachIdsOf(supabase, athlete.id, athlete.academy_coach_id ?? null)).includes(callerAthleteId ?? '')) {
+  if (!isManager && !(await coachIdsOf(supabase, athlete.id, athlete.academy_coach_id ?? null, { orThrow: true, unless: callerAthleteId })).includes(callerAthleteId ?? '')) {
     return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   }
   return { test: test as Record<string, unknown>, athlete: athlete as Record<string, unknown> };
@@ -195,7 +197,7 @@ export async function GET(request: Request) {
     // The previous usable test of the SAME protocol, for the one comparison the summary makes.
     // Same-protocol because a 2000m and a 30-minute effort produce different paces at identical
     // fitness, so across them "12 seconds faster" is a sentence about the protocol.
-    const { data: earlier } = await supabase
+    const { data: earlier, error: earlierError } = await supabase
       .from('academy_tests')
       .select('duration_sec, distance_m, test_date')
       .eq('athlete_id', String(test.athlete_id))
@@ -204,6 +206,7 @@ export async function GET(request: Request) {
       .lt('test_date', String(test.test_date))
       .order('test_date', { ascending: false })
       .limit(1);
+    if (earlierError) throw earlierError;
     const previous = earlier?.[0]
       ? thresholdPaceSec({
           durationSec: Number(earlier[0].duration_sec),
@@ -211,11 +214,12 @@ export async function GET(request: Request) {
         })
       : null;
 
-    const { data: bandRows } = await supabase
+    const { data: bandRows, error: bandsError } = await supabase
       .from('academy_bands')
       .select('id, band_number, name, goal, pace_profile')
       .eq('active', true)
       .order('sort_order', { ascending: true });
+    if (bandsError) throw bandsError;
     const bands = (bandRows || []).map(r => toBand(r as Record<string, unknown>));
     const recommendation = recommendBand(derived?.thresholdPaceSec ?? null, bands);
 
@@ -339,15 +343,17 @@ export async function POST(request: Request) {
     if (bandId) {
       // A band that does not exist would be stored by the FK check as a 500 from a UUID cast, and
       // an inactive one is a band nobody trains in.
-      const { data: band } = await supabase
+      const { data: band, error: bandError } = await supabase
         .from('academy_bands').select('id, active').eq('id', bandId).maybeSingle();
+      if (bandError) throw bandError;
       if (!band?.active) return NextResponse.json({ error: 'Unknown band' }, { status: 400 });
     }
 
-    const { data: bandRows } = await supabase
+    const { data: bandRows, error: bandsError } = await supabase
       .from('academy_bands')
       .select('id, band_number, name, goal, pace_profile')
       .eq('active', true);
+    if (bandsError) throw bandsError;
     const recommendation = recommendBand(
       derived.thresholdPaceSec,
       (bandRows || []).map(r => toBand(r as Record<string, unknown>)),

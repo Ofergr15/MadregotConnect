@@ -104,7 +104,11 @@ export function useWeek(weekStart = planWeekStartOf()) {
   const plans = useApi<{ plans: Array<{ id: string; status: string }> }>(`/api/plans?coach_id=${COACH_ID}&week_start_date=${weekStart}`);
   const planId = plans.data?.plans?.[0]?.id ?? null;
   const watch = useApi<WatchData>(planId ? `/api/plans/watch-status?planId=${planId}&weekStart=${weekStart}` : null);
-  return { weekStart, week, watch, planId };
+  // Read = all three answered for this very week. Until then nothing is known of it, not "nothing planned".
+  const read = week.data?.weekStart === weekStart && !!plans.data && (!planId || !!watch.data);
+  const failed = !read && !!(week.error || plans.error || watch.error);
+  const retry = () => { void week.mutate(); void plans.mutate(); if (planId) void watch.mutate(); };
+  return { weekStart, week, watch, planId, loading: !read && !failed, failed, retry };
 }
 
 /** Feedback with pain in the last 14 days → the runners the "כאב" chip finds. */

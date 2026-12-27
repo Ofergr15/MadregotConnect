@@ -32,6 +32,8 @@ export interface LogEntry {
   action: LogAction;
   /** A short fact for the line: "19/21", "ג׳ · ו׳", the poll's question. */
   detail?: string;
+  /** `plan_sent`: of those `detail` counts as reached, how many got no workout by it. Not there when nobody, or not known. */
+  nothingNew?: number;
 }
 export type LogStore = Record<string, LogEntry[]>;
 export const LOG_KEY = 'week_log';
@@ -69,6 +71,11 @@ export function weekOfAction(todayIsrael: string): string {
   return addDays(addDays(todayIsrael, 1), -d.getUTCDay());
 }
 
+/** On a Friday, the week that starts on Sunday; any other day null. Only for what a screen opens on: an action stays in weekOfAction's week. */
+export function weekAhead(todayIsrael: string): string | null {
+  return new Date(`${todayIsrael}T12:00:00Z`).getUTCDay() === 5 ? addDays(todayIsrael, 2) : null;
+}
+
 /** The steps a person may do (the owners' split, lib/week-setup/model canEdit). */
 export function stepsOf(may: (section: Section) => boolean): Step[] {
   return STEPS.filter((st) => may(ownerSectionOf(st)));
@@ -80,7 +87,7 @@ export function stepsOf(may: (section: Section) => boolean): Step[] {
  * others' without the detail (a poll's question, a notification's text).
  */
 export function redactLog(entries: LogEntry[], mine: Step[]): LogEntry[] {
-  return entries.map((e) => (mine.includes(e.step) ? e : { ...e, detail: undefined }));
+  return entries.map((e) => (mine.includes(e.step) ? e : { ...e, detail: undefined, ...(e.nothingNew ? { nothingNew: undefined } : {}) }));
 }
 
 /** How far one person's own steps are: of the week's readiness, only those. */

@@ -2,15 +2,23 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { isVisibleTo } from '@/lib/events/lifecycle';
-import { rsvpDecision } from '@/lib/events/rsvp';
+import { rsvpClosed, rsvpDecision, type RsvpClosed } from '@/lib/events/rsvp';
 import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
 import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
+import { eventCancelled } from '@/lib/events/cancelled';
+import { israelToday } from '@/lib/utils';
 
 type RegistrationRow = { id: string; event_id: string; athlete_id: string; status: string; created_at: string };
 
 // A lease another RSVP on this event still holds after the wait: try again in a second
 // (the native outbox resends on 503). Never a silent over-booking.
 const busy = () => NextResponse.json({ error: 'busy', retryable: true }, { status: 503, headers: { 'Retry-After': '1' } });
+
+const CLOSED: Record<RsvpClosed | 'event_cancelled', string> = {
+  event_cancelled: 'האירוע בוטל, אי אפשר להירשם אליו',
+  event_over: 'האירוע כבר הסתיים, אי אפשר להירשם אליו',
+  registration_closed: 'ההרשמה לאירוע נסגרה',
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -73,16 +81,22 @@ export async function POST(
     }
     if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
 
+    // Over, or registration closed: nobody new. Whoever is already in, or waiting, gets their own
+    // state back below (a resend after a lost answer); cancelling (DELETE) is never refused.
+    let closed: RsvpClosed | 'event_cancelled' | null = rsvpClosed(event, israelToday());
+
     // Q-178: the count below and the write after it are one decision — two members tapping
     // for the last spot at once both counted it free and the event went over capacity. They
     // now take turns per event (lib/events/rsvp-lock).
     const locked = await withEventRsvpLock(supabase, eventId, async () => {
+      // Read in this turn: a cancel counts whom to tell in the same one.
+      if (await eventCancelled(supabase, eventId)) closed = 'event_cancelled';
       // Fill any free spots from the waitlist, oldest first, BEFORE deciding this caller (QA 29.11
       // #9). A rebalance that failed after a cancel or a capacity edit is never retried otherwise,
       // and the free spot then went to whoever tapped "coming" next — a waitlisted member jumping
       // the older waiters, or a newcomer jumping all of them. Best-effort: the decision below still
       // counts what is actually registered.
-      try { await rebalanceWaitlist(supabase, eventId, event.capacity ?? null); } catch (e) { console.error('register: waitlist rebalance failed:', e); }
+      if (!closed) try { await rebalanceWaitlist(supabase, eventId, event.capacity ?? null); } catch (e) { console.error('register: waitlist rebalance failed:', e); }
 
       const { count: othersRegistered, error: countError } = await supabase
         .from('event_registrations')
@@ -104,7 +118,8 @@ export async function POST(
       // member keeps their place in line instead of being re-queued at the back.
       const decision = rsvpDecision(existing, othersRegistered || 0, event.capacity);
       let registration = existing as RegistrationRow | null;
-      if (decision.action === 'promote' && existing) {
+      if (closed && decision.action === 'write') return 'closed' as const;
+      if (!closed && decision.action === 'promote' && existing) {
         const { data, error } = await supabase.from('event_registrations')
           .update({ status: 'registered' }).eq('id', existing.id)
           .select('id, event_id, athlete_id, status, created_at').single();
@@ -131,7 +146,8 @@ export async function POST(
     });
     if (!locked.ok) return busy();
     const registration = locked.value;
-    if (!registration) throw new Error('registration missing after RSVP');
+    if (closed && registration === 'closed') return NextResponse.json({ error: CLOSED[closed], code: closed }, { status: 409 });
+    if (!registration || registration === 'closed') throw new Error('registration missing after RSVP');
 
     const summary = await capacitySummary(supabase, eventId, event.capacity);
 

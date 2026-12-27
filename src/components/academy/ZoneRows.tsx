@@ -6,7 +6,7 @@ import { Gauge } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
-import { formatPace, parsePaceString } from '@/lib/garmin/pace';
+import { formatPace, hasTooManySeconds, parsePaceString } from '@/lib/garmin/pace';
 import { ZONE_INTENSITY, zoneCentrePace } from '@/lib/academy/library';
 import { Hotspot } from '@/components/tour/Hotspot';
 import { HOTSPOTS } from '@/lib/tour/hotspots';
@@ -122,6 +122,7 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
                     className="grid h-11 w-11 place-items-center rounded-full bg-page text-[20px] font-black text-ink-700">+</button>
                 </div>
                 <p className="mt-1 text-center text-[11.5px] text-ink-400">{t.rich('typeOrStep', { pace: () => <Pace sec={r.suggested!} /> })}</p>
+                {hasTooManySeconds(draft) && <p className="mt-1 text-center text-[12px] font-bold text-accent-red-ink" role="alert">{t('secondsTooHigh')}</p>}
                 {err && <p className="mt-1 text-center text-[12px] font-bold text-accent-red-ink" role="alert">{err}</p>}
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <button type="button" disabled={busy || !(draftSec >= 150 && draftSec <= 600)}

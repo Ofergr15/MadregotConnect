@@ -120,7 +120,7 @@ describe('staff routes: source guards', () => {
     'lib/academy/data-feed.ts', 'lib/academy/book-server.ts', 'lib/academy/link-server.ts', 'lib/admin/entry-nudge.ts',
     'lib/onboarding/journey-load.ts', 'lib/onboarding/approval-sync.ts', 'app/api/admin/approve/route.ts',
     'app/api/admin/registrations/approve/route.ts', 'app/api/admin/users/route.ts', 'app/api/admin/athlete-source/route.ts',
-    'app/api/admin/entry-queue/route.ts', 'app/api/admin/leads/route.ts', 'app/api/admin/data-check/route.ts',
+    'app/api/admin/entry-queue/route.ts', 'lib/admin/leads-server.ts', 'app/api/admin/data-check/route.ts',
     'app/api/admin/garmin-health/route.ts', 'app/api/admin/trainee-data-coverage/route.ts', 'app/api/admin/people/route.ts',
   ])('%s never selects a stored credential', (f) => {
     // A select list: a quoted string naming the column as its own item.

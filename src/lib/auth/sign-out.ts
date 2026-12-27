@@ -3,6 +3,7 @@
 import { getSupabase } from '@/lib/supabase/client';
 import { clearIdentityKeys } from '@/lib/auth/identity-keys';
 import { blockSilentReauth } from '@/lib/auth/silent-reauth';
+import { heldToken, invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { clearPendingVerifier } from '@/lib/auth/login-handoff';
 
 /**
@@ -27,7 +28,9 @@ export async function signOutEverywhere(): Promise<void> {
   // First, and awaited: while this cookie exists the landing page can put them
   // straight back in, so it has to be gone before we navigate there.
   try {
-    await fetch('/api/auth/sign-out', { method: 'POST' });
+    // With the token, so that the server knows which phone is leaving (lib/auth/phone-sign-out).
+    const token = heldToken();
+    await fetch('/api/auth/sign-out', { method: 'POST', ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) });
   } catch {
     // Offline. The local wipe below still logs them out of this browser, and the
     // cookie alone cannot mint a session without the Supabase call that needs
@@ -42,6 +45,10 @@ export async function signOutEverywhere(): Promise<void> {
   // Belt and braces for a soft navigation, where the module keeps its state: the
   // latch stops any in-flight recovery from re-minting a session on the way out.
   blockSilentReauth();
+  // The in-memory access token is emptied by auth-js's SIGNED_OUT event, which a
+  // signOut() that failed on the network never fires: drop it here so nothing on
+  // this page can send the last person's token again.
+  invalidateBearerToken();
   clearPendingVerifier();
   clearIdentityKeys();
 }

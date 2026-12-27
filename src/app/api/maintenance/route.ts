@@ -17,7 +17,10 @@ async function getSettings() {
   return { on, allow };
 }
 
-// GET /api/maintenance  → { maintenance, allowed, allowlist? }
+// GET /api/maintenance  → { maintenance, maintenanceKnown, allowed, allowlist? }
+//
+// `maintenanceKnown: false` = the setting could not be read, so `maintenance: false` is the fail-open default and
+// not an answer. The gate ignores it (it still lets everyone in); a status screen shows "not known".
 //
 // `allowed` is about the VERIFIED session, never about a `?email=` the caller
 // supplies. That parameter was the whole bypass: the addresses on the allowlist
@@ -43,6 +46,7 @@ export async function GET(request: Request) {
     if (!auth.ok) {
       return NextResponse.json({
         maintenance: state.on,
+        maintenanceKnown: state.known !== false,
         allowed: !state.on,
         identified: false,
         superUser: false,
@@ -54,6 +58,7 @@ export async function GET(request: Request) {
     );
     return NextResponse.json({
       maintenance: state.on,
+      maintenanceKnown: state.known !== false,
       allowed,
       identified: true,
       superUser: auth.user.isSuperUser,
@@ -62,7 +67,7 @@ export async function GET(request: Request) {
   } catch {
     // Fails open, the same way readMaintenance does and for the same reason: a
     // read that did not answer is not evidence that the club is closed.
-    return NextResponse.json({ maintenance: false, allowed: true, identified: false, superUser: false });
+    return NextResponse.json({ maintenance: false, maintenanceKnown: false, allowed: true, identified: false, superUser: false });
   }
 }
 

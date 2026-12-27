@@ -26,7 +26,8 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => chain,
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         update: (p: Row) => { patch = p; return chain; },
-        maybeSingle: async () => ({ data: pick(), error: null }),
+        or: () => chain, // the not-removed guard: nobody here is removed (removedStaysOut.test.ts)
+        maybeSingle: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: null }; },
         single: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: r ? null : { message: 'none' } }; },
       };
       return chain;
@@ -113,6 +114,25 @@ describe('update-group: a pending row needs its owner', () => {
   it('staff may set a pending applicant’s group', async () => {
     resolveVerifiedCaller.mockResolvedValue(who('coach@x', 'coach-row', true));
     expect((await call(req({ email: 'a@x', groupId: 'g3' }))).status).toBe(200);
+  });
+});
+
+describe('update-group: a removed member is not brought back', () => {
+  it('not by themself and not by staff: nothing written', async () => {
+    for (const approved of [true, null, false]) for (const caller of [who('r@x', 'gone'), who('coach@x', 'coach-row', true)]) {
+      rows = [{ id: 'gone', email: 'r@x', status: 'removed', approved, group_id: 'g1' }];
+      resolveVerifiedCaller.mockResolvedValue(caller);
+      const before = snap();
+      expect((await call(req({ email: 'r@x', groupId: 'g2' }))).status).toBe(403);
+      expect(snap()).toBe(before);
+    }
+    expect(syncs).toBe(0);
+  });
+
+  it.each(['active', 'invited', 'paused', 'disconnected'])('%s: the member themself still gets through', async (status) => {
+    rows = [{ id: 'p', email: 'p@x', status, approved: true, group_id: 'g1' }];
+    resolveVerifiedCaller.mockResolvedValue(who('p@x', 'p'));
+    expect((await call(req({ email: 'p@x', groupId: 'g2' }))).status).toBe(200);
   });
 });
 

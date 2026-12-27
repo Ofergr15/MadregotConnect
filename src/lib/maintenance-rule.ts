@@ -13,6 +13,9 @@ export interface MaintenanceState {
   on: boolean;
   /** Lower-cased addresses that may use the app while it is on. */
   allow: string[];
+  /** `false` only when the setting could not be read: `on` is then the fail-open default, not an answer. The rule
+   *  below ignores it; it is for a status screen, which must not show "off" as a fact. */
+  known?: boolean;
 }
 
 /**

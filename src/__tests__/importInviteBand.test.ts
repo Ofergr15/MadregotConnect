@@ -29,6 +29,13 @@ describe('inviteImported carries the imported band', () => {
     expect(invite).toHaveBeenCalledTimes(1);
     expect((invite.mock.calls[0] as unknown[])[1]).toMatchObject({ bandId: 'band-4', coachIds: ['coach-1'], cardId: 'c1' });
   });
+  it('says so when the trainee was invited without the coach from the file', async () => {
+    const { inviteImported } = await import('@/lib/academy/sheet-import-server');
+    const go = () => inviteImported(db as never, { athleteId: 'mgr', email: 'm@x' } as never, ['c1']);
+    expect((await go())[0]).not.toHaveProperty('coachesNotSet');
+    invite.mockResolvedValueOnce({ status: 200, body: { emailed: true, coachesNotSet: true } } as never);
+    expect((await go())[0]).toMatchObject({ ok: true, coachesNotSet: true });
+  });
   it('no requested band means bandId null, not a guess', async () => {
     (card.intake._import as Record<string, unknown>).requestedBandId = null;
     const { inviteImported } = await import('@/lib/academy/sheet-import-server');

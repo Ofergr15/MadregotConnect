@@ -77,6 +77,36 @@ describe('createAndSendSurvey', () => {
     expect(queries[2].calls).toContainEqual(['eq', 'id', 'n1']);
   });
 
+  it.each([
+    ['some', { a1: 2 }, [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }], 2],
+    ['nobody missed', { a1: 1, a2: 1 }, [{ id: 'a1' }, { id: 'a2' }], 0],
+    ['nobody reached', {}, [{ id: 'a1' }, { id: 'a2' }], 2],
+    ['the audience was not read', { a1: 1 }, null, undefined],
+    ['the push did not say who', undefined, [{ id: 'a1' }], undefined],
+  ])('counts the people not reached, not devices: %s', async (_name, byAthlete, people, notReached) => {
+    h.push.mockResolvedValue({ sent: 2, byAthlete });
+    const { db } = fakeDb((q) => (q.table === 'athletes' ? { data: people } : { data: { id: 's1', ...(arg(q, 'insert') as object | undefined) } }));
+    h.db = db;
+    const result = await createAndSendSurvey(base);
+    expect(result.sent).toBe(2);
+    expect(result.notReached).toBe(notReached);
+    expect('notReached' in result).toBe(notReached !== undefined);
+  });
+
+  it('a count that breaks does not fail a poll that is out', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.push.mockResolvedValue({ sent: 1, byAthlete: { a1: 1 } });
+    const { db } = fakeDb((q) => {
+      if (q.table === 'athletes') throw new Error('down');
+      return { data: { id: 's1', ...(arg(q, 'insert') as object | undefined) } };
+    });
+    h.db = db;
+    const result = await createAndSendSurvey(base);
+    log.mockRestore();
+    expect(result).toMatchObject({ survey: { id: 's1' }, sent: 1 });
+    expect(result).not.toHaveProperty('notReached');
+  });
+
   it('writes the close, multi-answer and hidden names when asked for', async () => {
     const closesAt = '2026-10-21T17:00:00.000Z';
     const { survey } = await create({ closesAt, multi: true, anonymous: true });

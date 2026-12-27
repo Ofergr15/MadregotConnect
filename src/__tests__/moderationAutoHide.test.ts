@@ -104,6 +104,9 @@ describe('auto-hide on', () => {
     const autoPushes = notifyStaff.mock.calls.filter(([o]) => o.copy('en').title.includes('automatically'));
     expect(autoPushes).toHaveLength(1);
     expect(autoPushes[0][0]).toMatchObject({ kind: 'content_report', actorAthleteId: null, category: 'management' });
+    // Nor is the author told, when they are staff.
+    const { narrow } = autoPushes[0][0] as unknown as { narrow: (ids: string[]) => Promise<string[]> };
+    expect(await narrow([AUTHOR, STAFF])).toEqual([STAFF]);
     // The copy names neither the author nor any reporter.
     expect(JSON.stringify(autoPushes[0][0].copy('he'))).not.toMatch(/R1|AUTHOR/);
     expect(db.tables.moderation_actions).toEqual([expect.objectContaining({ action: 'hide', outcome: 'auto_hidden', actor_athlete_id: null, target_id: POST_ID })]);

@@ -16,11 +16,13 @@ export const IN_CHUNK = 100;
 
 const LEDGER_PREFIX = '#ledger:';
 
-/** Every row whose key is in `values`: de-duplicated, chunked, and paged past the 1000-row cap. */
+/** Every row whose key is in `values`: de-duplicated, chunked, and paged past the 1000-row cap. A chunk that failed is
+ *  left out; with `orThrow` it is an error. */
 export async function readIn<T>(
   label: string,
   values: string[],
   page: (chunk: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  opts: { orThrow?: boolean } = {},
 ): Promise<T[]> {
   const unique = [...new Set(values)];
   const chunks: string[][] = [];
@@ -29,6 +31,7 @@ export async function readIn<T>(
     try {
       return await fetchAllRows<T>((from, to) => page(chunk, from, to));
     } catch (err) {
+      if (opts.orThrow) throw err;
       console.warn(`[cron/tick] batched read failed: ${label}`, (err as { message?: string } | null)?.message ?? err);
       return [];
     }
@@ -57,20 +60,35 @@ export async function firedTags(
   return new Set(rows.map((r) => r.url.slice(LEDGER_PREFIX.length)));
 }
 
-/** event id → the athletes registered or waitlisted for it. An event with none is absent. */
+/** event id → the athletes registered or waitlisted for it. An event with none is absent. Throws when they could not be
+ *  read: "nobody registered" would tell the ones who did that registration is closing. */
 export async function registeredByEvent(db: Db, eventIds: string[]): Promise<Map<string, string[]>> {
   const rows = await readIn<{ event_id: string; athlete_id: string }>('event registrations', eventIds, (chunk, from, to) => db
     .from('event_registrations')
     .select('event_id, athlete_id')
     .in('event_id', chunk)
     .in('status', ['registered', 'waitlisted'])
-    .order('id').range(from, to));
+    .order('id').range(from, to), { orThrow: true });
   const out = new Map<string, string[]>();
   for (const r of rows) {
     const list = out.get(r.event_id);
     if (list) list.push(r.athlete_id);
     else out.set(r.event_id, [r.athlete_id]);
   }
+  return out;
+}
+
+/** event id → everybody who answered: coming, waiting, or not coming (a cancelled row). For a push to the ones who have not
+ *  answered. Throws like registeredByEvent. */
+export async function answeredByEvent(db: Db, eventIds: string[]): Promise<Map<string, string[]>> {
+  const rows = await readIn<{ event_id: string; athlete_id: string }>('event answers', eventIds, (chunk, from, to) => db
+    .from('event_registrations')
+    .select('event_id, athlete_id')
+    .in('event_id', chunk)
+    .in('status', ['registered', 'waitlisted', 'cancelled'])
+    .order('id').range(from, to), { orThrow: true });
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.event_id, [...(out.get(r.event_id) ?? []), r.athlete_id]);
   return out;
 }
 

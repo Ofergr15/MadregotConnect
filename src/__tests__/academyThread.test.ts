@@ -12,6 +12,8 @@ import {
   toThreadMessages,
   type ThreadSnapshot,
 } from '@/lib/academy/thread';
+import { academyDayWorkoutMessageId, academyFeedbackMessageId, academyTestSummaryMessageId } from '@/lib/academy/thread-server';
+import { isUnhandled } from '@/lib/academy/ask-coach-unhandled';
 
 const NOW = '2026-09-16T12:00:00.000Z';
 const now = new Date(NOW).getTime();
@@ -336,5 +338,80 @@ describe('toThreadMessages', () => {
       m({ created_at: null }),
       m({ created_at: 'not a date' }),
     ], opts)).toEqual([]);
+  });
+});
+
+/**
+ * E-01: sending a day or a test summary writes a line in the coach's name. The
+ * app wrote it, so it is not an answer to what the trainee asked before it.
+ */
+describe('lines the app wrote do not answer a question', () => {
+  const T = 'noa';
+  const at = (h: number) => new Date(Date.parse(NOW) - h * 3_600_000).toISOString();
+  const asked = { id: 'q1', text: 'הברך כואבת, לדלג מחר?', user: { id: T }, created_at: at(5) };
+  const auto = (id: string, h = 4) => ({ id, text: '📅 5 × 1 ק״מ — נשלח לשעון', user: { id: 'yossi' }, created_at: at(h) });
+  const typed = (h: number) => ({ id: 'b7c1-uuid', text: 'לנוח מחר', user: { id: 'yossi' }, created_at: at(h) });
+  const row = (messages: Parameters<typeof snapshotFromMessages>[2]) => rank(snapshotFromMessages(T, 'Noa', messages, 0), Date.parse(NOW));
+
+  it.each([
+    ['a sent day', academyDayWorkoutMessageId(T, '2026-09-17')],
+    ['a test summary', academyTestSummaryMessageId('test-1')],
+  ])('%s after the question: still waiting, and the question is what the row shows', (_n, id) => {
+    const r = row([asked, auto(id)]);
+    expect(r.reason).toBe('awaiting_reply');
+    expect(r.waitingHours).toBeCloseTo(5, 5);
+    expect([r.lastText, r.lastFromTrainee, r.lastAuthorId, r.lastAt]).toEqual([asked.text, true, T, asked.created_at]);
+    expect(isUnhandled(r)).toBe(true);
+  });
+
+  // R2-02: a review is typed by the coach. With words in it, it is the coach's answer; the tags alone are not.
+  const review = (f: { note?: string; lap?: string } | null, h = 4) => ({
+    id: academyFeedbackMessageId(T, '2026-09-15', 'act-1'), text: '', user: { id: 'yossi' }, created_at: at(h),
+    academy_feedback: f && {
+      type: 'academy_feedback' as const, version: 1, workout_date: '2026-09-15', activity_id: 'act-1', workout_name: null,
+      feedback: { execution: [], effort: 'good', action: null, lapComments: f.lap === undefined ? [] : [{ index: 1, text: f.lap }], note: f.note ?? '', sentAt: null },
+    },
+  });
+
+  it.each([
+    ['a note', { note: 'הקצב היה נכון, להמשיך כך' }],
+    ['a comment on a lap', { lap: 'כאן התחלת מהר מדי' }],
+  ])('a review with %s answers the question before it', (_n, f) => {
+    const r = row([asked, review(f)]);
+    expect(r.reason).toBe('quiet');
+    expect(r.lastStaffMessageAt).toBe(at(4));
+    expect(isUnhandled(r)).toBe(false);
+  });
+
+  it.each([
+    ['tags only', {}],
+    ['a note of spaces', { note: '  \n', lap: ' ' }],
+    ['no payload', null],
+  ])('a review with %s does not', (_n, f) => {
+    const r = row([asked, review(f)]);
+    expect(r.reason).toBe('awaiting_reply');
+    expect(r.lastText).toBe(asked.text);
+  });
+
+  it('a written review from before the question is not an answer to it', () => {
+    expect(row([review({ note: 'יפה' }, 8), asked]).reason).toBe('awaiting_reply');
+  });
+
+  it("the coach's own message still answers, before or after a sent day", () => {
+    const day = academyDayWorkoutMessageId(T, '2026-09-17');
+    expect(row([asked, typed(3)]).reason).toBe('quiet');
+    expect(row([asked, typed(3), auto(day, 2)]).reason).toBe('quiet');
+    expect(row([asked, auto(day, 3), typed(2)]).reason).toBe('quiet');
+  });
+
+  it('a typed message from before the question is still not an answer', () => {
+    expect(row([typed(9), asked, auto(academyDayWorkoutMessageId(T, '2026-09-17'))]).reason).toBe('awaiting_reply');
+  });
+
+  it('with nothing asked, a sent day is still the newest line and keeps the thread from reading as silent', () => {
+    const r = row([auto(academyDayWorkoutMessageId(T, '2026-09-17'))]);
+    expect(r.reason).toBe('quiet');
+    expect(r.lastText).toContain('נשלח לשעון');
+    expect(r.lastStaffMessageAt).toBeNull();
   });
 });

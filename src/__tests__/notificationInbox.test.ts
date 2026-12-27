@@ -25,6 +25,27 @@ describe('shapeInboxItem', () => {
     });
   });
 
+  it('carries the actor id beside a name, and only then', () => {
+    const row = {
+      id: 'n1', kind: 'comment', title_he: 't', body_he: 'b', url: '/feed?item=1', last_sent_at: since,
+      actor_athlete_id: 'a-1', actor: { name: 'Alice', avatar_url: null },
+    };
+    expect(shapeInboxItem(row, since).actorAthleteId).toBe('a-1');
+    // No name in the answer → no id either.
+    expect(shapeInboxItem({ ...row, actor: null }, since)).not.toHaveProperty('actorAthleteId');
+    expect(shapeInboxItem({ ...row, actor: { name: '' } }, since)).not.toHaveProperty('actorAthleteId');
+    expect(shapeInboxItem({ ...row, actor_athlete_id: null }, since)).not.toHaveProperty('actorAthleteId');
+  });
+
+  it('a content report never says who reported: no name, no picture, no id', () => {
+    const item = shapeInboxItem({
+      id: 'n1', kind: 'content_report', title_he: 't', body_he: 'b', url: '/dashboard/settings?report=1', last_sent_at: since,
+      actor_athlete_id: 'a-1', actor: { name: 'Alice', avatar_url: 'https://x/a.png' },
+    }, since);
+    expect(item).toMatchObject({ actorName: null, actorAvatarUrl: null });
+    expect(item).not.toHaveProperty('actorAthleteId');
+  });
+
   it('falls back actor fields to null when absent', () => {
     const item = shapeInboxItem({
       id: 'n1', kind: 'system', title_he: 't', body_he: 'b', url: '/x', last_sent_at: since,
@@ -149,14 +170,14 @@ describe('aggregate', () => {
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('1'); // keeps the first (most recent) row's id/timestamp
     expect(result[0].title).toContain('אהבו את הפוסט שלך');
-    expect(result[0].title).toContain('ועוד אחד');
+    expect(result[0].title).toContain('ועוד 1');
   });
 
   it('merges 3+ adjacent likes into "and N others"', () => {
     const items = [item({ id: '1' }), item({ id: '2' }), item({ id: '3' })];
     const result = aggregate(items);
     expect(result).toHaveLength(1);
-    expect(result[0].title).toContain('ו2 אחרים');
+    expect(result[0].title).toContain('ועוד 2');
   });
 
   it('does NOT merge across a different url, even for the same groupable kind', () => {

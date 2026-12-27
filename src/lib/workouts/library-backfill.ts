@@ -9,6 +9,9 @@
  * at the top of the newest-seen list), and `first_seen_at` is set to the oldest week that
  * carried the workout.
  *
+ * A trainee's week gives structure only, as on the live path. A week with no `athlete_id` read at
+ * all counts as a trainee's.
+ *
  * Dedupe is the live key, `fingerprint` (unique index). A fingerprint already in the table is
  * skipped, never overwritten — a live row is always at least as new as anything here. So a
  * second run inserts 0.
@@ -19,6 +22,8 @@ export interface BackfillPlan {
   id: string;
   parsed_workouts: unknown;
   created_at: string | null;
+  /** The trainee the week was written for; null = the club's week. Required: a row read without it may be a trainee's. */
+  athlete_id: string | null;
 }
 
 export type BackfillRow = LibraryRow & { first_seen_at: string };
@@ -49,7 +54,7 @@ export function collectBackfillRows(plans: BackfillPlan[], into?: Map<string, Ba
   let workoutsFound = 0;
   for (const plan of plans) {
     const at = isoOf(plan.created_at);
-    const rows = libraryRowsFromPlan(plan.parsed_workouts, plan.id ? String(plan.id) : null, at);
+    const rows = libraryRowsFromPlan(plan.parsed_workouts, plan.id ? String(plan.id) : null, at, { personal: plan.athlete_id !== null });
     workoutsFound += rows.length;
     for (const row of rows) {
       const prev = byFingerprint.get(row.fingerprint);

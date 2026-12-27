@@ -72,6 +72,21 @@ export async function youthAthleteIds(db: SupabaseClient): Promise<YouthRead> {
   return { ids: new Set(fresh), failed: false };
 }
 
+/**
+ * Is this one athlete a youth, read from the database now? For a step that must not lean on the
+ * cached list above, which can be a minute old, or older while reads fail. Anything unknown is
+ * a youth; only a missing column (migration not pasted) means there are none.
+ */
+export async function isYouthNow(db: SupabaseClient, athleteId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from('athletes').select('is_youth').eq('id', athleteId).maybeSingle();
+    if (error) return !isMissingColumn(error, 'is_youth');
+    return !data || (data as { is_youth?: boolean | null }).is_youth === true;
+  } catch {
+    return true;
+  }
+}
+
 /** The read itself: the ids, `'failed'` (errored with the column present), or `'uncached'` (not PostgREST). */
 async function readYouthIds(db: SupabaseClient): Promise<Set<string> | 'failed' | 'uncached'> {
   try {
@@ -102,7 +117,7 @@ export function isStaffRow(r: RosterRow): boolean {
 /** Only the caller, nothing else: the fail-closed visibility. */
 function selfOnly(me: string | null): CallerVisibility {
   const athleteIds = new Set<string>(me ? [me] : []);
-  return { scope: { athleteIds, groupIds: new Set() }, hidden: new AllowOnlyHidden(athleteIds), sees: (id) => !!id && athleteIds.has(id) };
+  return { scope: { athleteIds, groupIds: new Set() }, hidden: new AllowOnlyHidden(athleteIds), sees: (id) => !!id && athleteIds.has(id), unread: true };
 }
 
 /**

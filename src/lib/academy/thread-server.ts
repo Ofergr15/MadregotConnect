@@ -100,7 +100,7 @@ export async function academyThreadMembers(
   return (await academyThreadRoster(supabase, athleteId)).ids;
 }
 
-/** `academyThreadMembers`, plus whether the reads that decide removal (trainee row, manager seat) all succeeded. */
+/** `academyThreadMembers`, plus whether the reads that decide removal (trainee row, their coaches, manager seat) all succeeded. */
 export async function academyThreadRoster(
   supabase: SupabaseClient,
   athleteId: string,
@@ -114,7 +114,11 @@ export async function academyThreadRoster(
     .maybeSingle();
   // EVERY coach of the trainee (migration 135): one shared conversation for the
   // trainee and all their coaches, who are equal in it.
-  for (const c of await coachIdsOf(supabase, athleteId, trainee?.academy_coach_id ?? null)) members.add(c);
+  // Not all read: the ones that are known sit in it, and nobody is taken out over it.
+  const legacy: string | null = trainee?.academy_coach_id ?? null;
+  let coachesOk = true;
+  const coaches = await coachIdsOf(supabase, athleteId, legacy, { orThrow: true }).catch(() => { coachesOk = false; return legacy ? [legacy] : []; });
+  for (const c of coaches) members.add(c);
 
   // `academy_coach_id` points at athletes.id, unlike run-chat's `coach_id` which
   // points at coaches.id and needs resolving across two identity spaces by email.
@@ -123,7 +127,13 @@ export async function academyThreadRoster(
   for (const id of seat.ids) members.add(id);
 
   const traineeOk = !traineeErr || isSchemaMissing(traineeErr);
-  return { ids: [...members].filter(Boolean), complete: traineeOk && seat.complete };
+  return { ids: [...members].filter(Boolean), complete: traineeOk && coachesOk && seat.complete };
+}
+
+/** Stream's "there is no such channel" (code 16, DoesNotExistError): a definite no, so nothing was posted. */
+export function isMissingThread(err: unknown): boolean {
+  if ((err as { code?: unknown } | null)?.code === 16) return true;
+  return /does(n't| not) exist|can't find channel/i.test(errText(err));
 }
 
 /**
@@ -191,6 +201,23 @@ export async function syncAcademyThreadCoaches(
   const leaving = removed.filter((id) => id && !members.includes(id));
   if (leaving.length) await channel.removeMembers(leaving);
   return { members, removed: leaving };
+}
+
+/**
+ * The trainee left the academy: their coaches leave the conversation, by the rule above (another seat stays, and an
+ * incomplete roster takes nobody out). It opens nothing and adds nobody: no conversation yet is nothing to do.
+ * Throws on a Stream failure.
+ */
+export async function leaveAcademyThread(stream: StreamChat, supabase: SupabaseClient, athleteId: string, coaches: string[]): Promise<void> {
+  const roster = await academyThreadRoster(supabase, athleteId);
+  if (!roster.complete) throw new Error('academy thread: roster incomplete, nobody was taken out');
+  const leaving = coaches.filter((id) => id && !roster.ids.includes(id));
+  if (!leaving.length) return;
+  try {
+    await stream.channel(CHANNEL_TYPE, academyChannelId(athleteId)).removeMembers(leaving);
+  } catch (err) {
+    if (!isMissingThread(err)) throw err;
+  }
 }
 
 /**
@@ -370,16 +397,26 @@ export function academyDayWorkoutMessageId(athleteId: string, date: string): str
  * (`workout_date`, so the workout's own conversation shows it). Plain text, like the test
  * summary: a line the trainee reads and can answer, not a structure two screens render.
  *
+ * `onlyUpdate` (a quiet send): no thread is opened and no line is added; the line this day already has is edited.
+ *
  * NEVER throws: the plan row and the watch are the delivery; the thread is the courtesy.
  */
 export async function postAcademyDayWorkout(
   stream: StreamChat,
   supabase: SupabaseClient,
-  { athleteId, authorStreamId, date, text }: { athleteId: string; authorStreamId: string; date: string; text: string },
+  { athleteId, authorStreamId, date, text, onlyUpdate = false }: { athleteId: string; authorStreamId: string; date: string; text: string; onlyUpdate?: boolean },
 ): Promise<{ posted: boolean; updated: boolean; error?: string }> {
   try {
-    const { channel } = await ensureAcademyThread(stream, supabase, athleteId, authorStreamId);
     const payload = { id: academyDayWorkoutMessageId(athleteId, date), text, user_id: authorStreamId, workout_date: date } as Record<string, unknown>;
+    if (onlyUpdate) {
+      try {
+        await stream.updateMessage(payload as unknown as Parameters<typeof stream.updateMessage>[0], authorStreamId);
+        return { posted: true, updated: true };
+      } catch {
+        return { posted: false, updated: false };   // no line for this day yet: nothing to correct
+      }
+    }
+    const { channel } = await ensureAcademyThread(stream, supabase, athleteId, authorStreamId);
     try {
       await channel.sendMessage(payload);
       return { posted: true, updated: false };

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
+import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { APP_URL, COACH_ID } from '@/lib/constants';
@@ -21,21 +22,31 @@ import { notifyUserApproved, notifyRegistrationApproved } from '@/lib/email';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { notifyAthlete } from '@/lib/push';
 import { approvalCopy } from '@/lib/notifications/copy';
-import { groupDisplayName } from '@/lib/utils';
+import { recordPackChange } from '@/lib/groups/pack-history';
+import { groupDisplayName, israelToday } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
+import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
+import { isRejectReason, withoutReasonColumns } from '@/lib/signup-decisions';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 
 export const dynamic = 'force-dynamic';
+// The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
+export const maxDuration = 300;
 
 /**
  * POST /api/admin/registrations/approve
- * Body: { id, action?: 'approve' | 'reject', groupId?: string | null }
+ * Body: { id, action?: 'approve' | 'reject', groupId?: string | null, reasonCode?: RejectReason }
  *
  * Approving a signup_request (migration 083) is the moment the applicant becomes
  * an athlete: it creates the row, mints an invite token, and mails them the
  * /join/{token} link that asks for their name and watch. Rejecting only stamps
- * the request — no athlete row is created and no mail is sent, because "you were
- * turned down" is a conversation the coach has, not an automated email.
+ * the request: no athlete row is created, and nothing is mailed from here. With
+ * the switch for that mail on, cron/tick mails one answer after the undo time
+ * (lib/onboarding/declined-mail). `reasonCode` 'spam' or 'duplicate' = no mail; no
+ * code is an ordinary "no".
  *
  * `groupId` lets the approver set or correct the group in the same action as
  * approving, and it is REQUIRED: approving without a resolvable group is a 400
@@ -67,10 +78,14 @@ export async function POST(request: Request) {
       id?: string;
       action?: 'approve' | 'reject';
       groupId?: string | null;
+      reasonCode?: unknown;
     };
     const { id } = body;
     const action = body.action || 'approve';
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
+
+    const reason = action === 'reject' ? body.reasonCode ?? null : null;
+    if (reason !== null && !isRejectReason(reason)) return NextResponse.json({ error: 'bad-reason', code: 'bad-reason' }, { status: 400 });
 
     const supabase = createServerClient();
 
@@ -89,12 +104,18 @@ export async function POST(request: Request) {
     }
 
     if (action === 'reject') {
-      const { error } = await supabase
-        .from('signup_requests')
-        .update({ status: 'rejected', rejected_at: new Date().toISOString(), rejected_by: approverEmail || null })
-        .eq('id', id)
-        .eq('status', 'pending');
+      const patch = { status: 'rejected', rejected_at: new Date().toISOString(), rejected_by: approverEmail || null, ...(reason ? { decision_reason: reason } : {}) };
+      const decline = (values: Record<string, unknown>) => supabase.from('signup_requests').update(values).eq('id', id).eq('status', 'pending').select('id');
+      let { data: declined, error } = await decline(patch);
+      // Before migration 240: the decision stands without its reason (and then no mail goes out at all).
+      if (reason && isMissingColumn(error)) ({ data: declined, error } = await decline(withoutReasonColumns(patch)));
       if (error) throw error;
+      if (!declined?.length) {
+        // Somebody else decided between the read above and this write: their decision, not "declined".
+        const { data: now, error: nowError } = await supabase.from('signup_requests').select('status').eq('id', id).maybeSingle();
+        if (nowError) throw nowError;
+        return NextResponse.json({ ok: true, alreadyHandled: now?.status ?? 'missing' });
+      }
       return NextResponse.json({ ok: true, status: 'rejected' });
     }
 
@@ -182,11 +203,17 @@ export async function POST(request: Request) {
       })
       .eq('id', id)
       .eq('status', 'pending')
+      // The applicant may correct a waiting request (lib/onboarding/signup-correction): the account and
+      // the mail below use the address read above, so an address changed since then is not approved.
+      .eq('email', reqRow.email)
       .select('id')
       .maybeSingle();
     if (claimError) throw claimError;
     if (!claimed) {
       const { data: now } = await supabase.from('signup_requests').select('status').eq('id', id).maybeSingle();
+      if ((now as { status?: string } | null)?.status === 'pending') {
+        return NextResponse.json({ error: 'request-changed', message: 'הפרטים בבקשה השתנו עכשיו. כדאי לרענן ולבדוק אותה שוב.' }, { status: 409 });
+      }
       return NextResponse.json({ ok: true, alreadyHandled: (now as { status?: string } | null)?.status || 'approved' });
     }
     const unclaim = async () => {
@@ -227,10 +254,10 @@ export async function POST(request: Request) {
       const { data } = await supabase
         .from('athletes')
         // PRESENCE only (has_strava, migration 165): the OAuth credential is never read.
-        .select('id, name, strava_auth:has_strava')
+        .select('id, name, status, group_id, strava_auth:has_strava')
         .eq(column, value)
         .maybeSingle();
-      return (data || null) as { id: string; name: string | null; strava_auth: boolean | null } | null;
+      return (data || null) as { id: string; name: string | null; status?: string | null; group_id: string | null; strava_auth: boolean | null } | null;
     };
 
     let existing: Awaited<ReturnType<typeof readAthlete>> = null;
@@ -259,21 +286,36 @@ export async function POST(request: Request) {
       if (existing) {
         athleteId = existing.id;
         activated = !!existing.strava_auth;
-        const { error: athleteUpdateError } = await supabase
-          .from('athletes')
-          .update({
-            approved: true,
-            approved_at: nowIso,
-            approved_by: approverEmail || null,
-            invite_token: token,
-            group_id: groupId,
-            // Not written when they are NOT connected: an academy applicant adopted
-            // here still owes us a watch, and 'active' would end the onboarding
-            // before it started.
-            ...(activated ? { status: 'active' } : {}),
-          })
-          .eq('id', existing.id);
-        if (athleteUpdateError) throw athleteUpdateError;
+        const values = {
+          approved: true,
+          approved_at: nowIso,
+          approved_by: approverEmail || null,
+          invite_token: token,
+          group_id: groupId,
+          // Not written when they are NOT connected: an academy applicant adopted
+          // here still owes us a watch, and 'active' would end the onboarding
+          // before it started.
+          ...(activated ? { status: 'active', ...BACK_IN } : {}),
+          // Where only staff end a pause, this is staff ending it: the link must let them in.
+          ...(!activated && await keepsPause(supabase, existing.status) ? { status: 'invited' } : {}),
+        };
+        const row = (v: Record<string, unknown>) => supabase.from('athletes').update(v).eq('id', existing!.id);
+        // First on the condition that they are not approved yet, so that it is known whether this request let them in
+        // (/api/admin/approve may have, a moment ago). If not, the same write without the condition.
+        const letIn = await writeDated(values, (v) => row(v).or('approved.is.null,approved.eq.false').select('id'));
+        if (letIn.error) throw letIn.error;
+        const thisLetThemIn = !!letIn.data?.length;
+        if (!thisLetThemIn) {
+          const { error: athleteUpdateError } = await writeDated(values, (v) => row(v));
+          if (athleteUpdateError) throw athleteUpdateError;
+        }
+        // Removed once, approved again now: the link mailed below must let them in.
+        if (!activated && existing.status === 'removed') await reopenForInvite(supabase, { id: existing.id });
+        // Out or paused until now, and let back by a link they have not opened yet: nothing goes to their watch before they do.
+        const backByLink = !activated && (existing.status === 'removed' || 'status' in values);
+        if (thisLetThemIn && !backByLink) sendWaitingAfterApproval(existing.id);
+        // Best effort inside: a row that was not written never fails the approval.
+        await recordPackChange(supabase, { athleteId: existing.id, fromGroupId: existing.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'coach' });
       }
     } catch (athleteWriteError) {
       // The request must stay pending if the athlete write failed, so it can be tried again.
@@ -282,8 +324,15 @@ export async function POST(request: Request) {
     }
 
     // The request was closed by the claim above; the athlete it now belongs to goes on it.
+    // A row this approval took over (it existed already) is not this request's to sign in
+    // to from the status poll: the grant is marked used, so only sign-in by code gets in.
     if (athleteId) {
-      const { error: linkError } = await supabase.from('signup_requests').update({ athlete_id: athleteId }).eq('id', id);
+      const link = (patch: Record<string, unknown>) => supabase.from('signup_requests').update(patch).eq('id', id);
+      let { error: linkError } = await link({ athlete_id: athleteId, ...(existing ? { status_grant_used_at: nowIso } : {}) });
+      // Pre-189 there is no grant column (and no status secret, so no poll to mint on): link alone.
+      if (linkError && existing && (linkError.code === 'PGRST204' || linkError.code === '42703')) {
+        ({ error: linkError } = await link({ athlete_id: athleteId }));
+      }
       if (linkError) console.error('registration approve: athlete_id not linked:', linkError.message);
     }
 

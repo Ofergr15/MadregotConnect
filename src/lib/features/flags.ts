@@ -28,6 +28,12 @@ export const FEATURES = {
   personal_race_workout: { label: 'אימון אישי לשעון (מרוץ)', defaultEnabled: false },
   /** שיאים tab: weekly board, champions, squad comparison (design/records-prototype). */
   records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
+  /** TP §2 rank 8: GET /api/coach/week-km — per runner in the caller's staff scope, planned vs done km per plan week
+   *  (Sun–Sat, the roster's weekTarget / planKm rule). Resolved for the CALLER; off = 404. */
+  coach_week_km: { label: 'צוות: ק״מ מתוכנן מול ק״מ בפועל לכל רץ', defaultEnabled: true },
+  /** F-13: a routed staff alert finds people by every role they hold, "academy manager" can be chosen, and an academy
+   *  send that did not reach the watch raises the delivery alert too (lib/notifications/routing.ts). Club scope only. */
+  routed_alerts_all_roles: { label: 'התראות צוות: לפי כל התפקידים, וגם שליחות אקדמיה שנכשלו', defaultEnabled: false },
   /** A feed card ("🏆 שיא אישי חדש ב־5 ק״מ") when a sync breaks a PR — no time on it (lib/prs/new-record-alert.ts). */
   personal_record_feed: { label: 'כרטיס שיא אישי בפיד', defaultEnabled: false },
   /** Native השבוע in the בריאות grammar: structure bar, squad switch, week chart (design/week-health). */
@@ -58,15 +64,55 @@ export const FEATURES = {
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
   history: { label: 'היסטוריית אימונים', defaultEnabled: false },
+  /** TP §2 rank 2: GET /api/coach/workouts — every run of the runners in the caller's staff scope in a date range
+   *  (≤ 31 days), sortable, pack filter, paged; plan % is the feed ring's score. Resolved for the CALLER; off = 404. */
+  coach_workouts_table: { label: 'צוות: טבלת כל האימונים בטווח תאריכים', defaultEnabled: true },
   /** Q-192: the PWA feed's "reconnect Garmin" banner (components/GarminReauthBanner) for a member whose Garmin credential
    *  is flagged needs-reauth (`garmin_auth_failed_at`, set by the sync / wellness / history passes). Off = the flag is still
-   *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides. */
-  garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: false },
+   *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides.
+   *  R22 G1 (feedback 197/155): default ON. The banner was complete but never turned on, so members were not told. */
+  garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: true },
+  /** R134-04: a runner connected ANOTHER Garmin account → the coming workouts of the earlier one are marked as not on their
+   *  watch, and the send after a connect sends them again (lib/garmin/account-change.ts). Club scope only; unreadable = off.
+   *  Off = sends are as they always were; only the account mark and a "same account: yes/no/not known" log line are written.
+   *  Turn on only after one known account reconnected and the log said yes: if Garmin's account id changed at every
+   *  login, each ordinary reconnect would send the coming days twice. */
+  garmin_account_change: { label: 'חיבור חשבון גרמין אחר: לשלוח שוב את הימים הקרובים', defaultEnabled: false },
+  /** Who came to a practice: the newest mark by hand decides, a coach's or a pack leader's, on every screen that shows it, from the
+   *  day in lib/attendance/newest-mark-from.ts on (null = off, whatever this says). Earlier days stay as they are. Club scope: only
+   *  the club row counts. */
+  attendance_newest_mark: { label: 'נוכחות: כשמאמן ומוביל דבוקה סימנו אחרת, הסימון האחרון קובע', defaultEnabled: false },
+  /** Item 159: for a runner who has feedback_pain, the question after a run goes only for a workout the coach marked in the
+   *  plan (`important`), to whoever ran it, from 07:30 (lib/feedback/quality-hour.ts); never to an online trainee. While no
+   *  week has a mark, nobody it is on for is asked. Per runner; off = as before. */
+  feedback_quality_hour: { label: 'משוב: השאלה רק אחרי אימון שסומן בתוכנית, מ-7:30', defaultEnabled: false },
+  /** The switch "אימון חשוב" on a workout in the plan entry (`important`, lib/plans/marked-workout.ts), in place of the card of quality days.
+   *  For the WHOLE CLUB only: a club row makes the marks the one source of a marked week's quality days (07:30 push, photo folder;
+   *  lib/quality-session/marked-days.ts). Off = the card and the days as before. */
+  important_workout_mark: { label: 'תכנון: מתג "אימון חשוב" לכל אימון, במקום ימי האיכות', defaultEnabled: false },
+  /** Item 161: the staff's page with the numbers of a marked workout, per pack and level, and the marked days before it (GET /api/quality-summary).
+   *  Club coaches and managers only, checked on the server; decided for the caller. Off = 404. */
+  quality_summary_page: { label: 'אתר: סיכום אימונים חשובים לצוות', defaultEnabled: false },
+  /** Items 159-161: at 08:00, the morning after a day with a marked workout, one push saying how many ran and
+   *  answered, to the club's coaches and managers (lib/quality-session/morning-summary.ts). Decided for each RECEIVER, and only
+   *  for whom `quality_summary_page` is on too, the page it opens; off = nothing is sent. */
+  quality_morning_summary: { label: 'סיכום אימון חשוב לצוות, בבוקר שאחרי ב-8:00', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
+  /** TP §2 rank 1: GET /api/coach/compliance-grid — runners in the caller's staff scope × the last 7 and next 7 days,
+   *  each session coloured like the trainee board (complianceOf), grouped by pack. Resolved for the CALLER; off = 404. */
+  coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: true },
+  /** Only staff mark an injury and clear it; a runner marks a break, with dates. On only once the app that explains it is on phones (lib/athletes/away). */
+  injury_staff_only: { label: 'פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים', defaultEnabled: false },
+  /** TP §2 rank 3 (F-09): GET /api/coach/athlete/[id]/month — one club runner's month for staff, planned vs done per
+   *  day (the grid's colours), week totals and the runs to open. Staff scope only. Resolved for the CALLER; off = 404. */
+  coach_runner_month: { label: 'צוות: לוח חודשי של רץ — תוכנית מול ביצוע', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
+  /** TP §2 rank 6: GET /api/coach/alerts — no run in N days, next session not on the Garmin, sleep / resting HR out of
+   *  the runner's normal range (health only under /api/academy/body's rule). Staff scope, resolved for the CALLER; off = 404. */
+  coach_alerts: { label: 'צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה', defaultEnabled: true },
   /** ריצות משותפות: the השבוע chip and the feed strip. */
   run_together: { label: 'ריצות משותפות', defaultEnabled: false },
   /** "קובץ התוכנית" opens the list of every week's files (off: this week's files only). */
@@ -86,6 +132,11 @@ export const FEATURES = {
   /** S5 14.12 (owner rule "no AI for youth"): POST /api/run-chat/[chatId]/ai refuses a model turn (403 `youth_no_ai`) on a
    *  youth's run chat or for a youth caller, staff included. Club scope; a failed flag read counts as on (fails closed). */
   youth_no_ai: { label: 'נוער: בלי מאמן AI בצ׳אט הריצה', defaultEnabled: false },
+  /** The assistant in the run chat: POST /api/run-chat/[chatId]/ai (403 `run_chat_ai_off` when off, or when the switch
+   *  could not be read), and on the web the @aicoach button, its name in the "@" list and the call itself. Per caller, by
+   *  the normal rows; `youth_no_ai` still applies on top. Where `run_chat` is on for the
+   *  runner, an edited plan is read by an outside service only with this on (POST …/plan); off, by our own parser. Everything else works the same either way. */
+  run_chat_ai: { label: 'צ׳אט ריצה: מאמן AI (אתר ואפליקציה)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
@@ -99,6 +150,10 @@ export const FEATURES = {
    *  `apple_signin`, which stays the server route's switch (POST /api/auth/apple answers 404 while it is off). The app
    *  shows the button only when BOTH are on, so the button never taps into a 404. Public: read signed out. */
   native_apple_signin: { label: 'כפתור כניסה עם Apple (אפליקציה)', defaultEnabled: false },
+  /** 23.12 (item 98b): does Garmin take NEW connections from us right now. Off = the app says so before anybody tries, with a
+   *  quiet "try anyway"; on = the usual connect pages. A statement about Garmin, not a gate: no route reads it, and a
+   *  connected member is not affected. Turn on club-wide once a new connect succeeds. Public: read while waiting for approval. */
+  native_garmin_accepts_new: { label: 'גרמין מקבלת עכשיו חיבורים חדשים (אפליקציה)', defaultEnabled: false },
   /** תגים card on Profile (read-only GET /api/athletes/badges). */
   profile_badges: { label: 'כרטיס תגים בפרופיל', defaultEnabled: false },
   /** לוח המועדון: native club calendar (practices + events) with practice RSVP via POST /api/attendance. */
@@ -111,13 +166,13 @@ export const FEATURES = {
   academy_trainee: { label: 'בית מתאמן אקדמיה (אפליקציה)', defaultEnabled: false },
   // ── Native admin ops (coach shell).
   native_mgmt_entry_queue: { label: 'תור כניסה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: true },
   /** Includes the maintenance toggle (PUT /api/maintenance, canApprove): changes the app for everyone. */
-  native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: true },
   native_mgmt_push_health: { label: 'בריאות התראות (אפליקציה)', defaultEnabled: false },
   native_mgmt_data_check: { label: 'בדיקת נתונים (אפליקציה)', defaultEnabled: false },
   /** Staff numbers: מדרגות במספרים + נפח הצוות (club-numbers, coach/volume). */
-  native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: true },
   /** Native coach insights screen (staff). */
   native_mgmt_coach_insights: { label: 'תובנות מאמן (אפליקציה)', defaultEnabled: false },
   /** Native plan history screen (staff). */
@@ -172,7 +227,7 @@ export const FEATURES = {
   /** Native day / quality session for coaches. */
   native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', defaultEnabled: false },
   // ── Native management screens (coach shell, read-only), iOS native-mgmt-readonly.
-  native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: true },
   native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', defaultEnabled: false },
   native_mgmt_roles: { label: 'תפקידים וניתוב התראות (אפליקציה)', defaultEnabled: false },
   native_mgmt_scheduled: { label: 'התראות מתוזמנות (אפליקציה)', defaultEnabled: false },
@@ -229,6 +284,9 @@ export const FEATURES = {
    *  polyline flag, GPX file) — left out of the write, nothing already stored is deleted (lib/youth/no-gps-store.ts).
    *  Club scope; a failed flag read counts as on. */
   youth_no_gps_store: { label: 'נוער: הסנכרון לא שומר מיקום ומסלול', defaultEnabled: false },
+  /** The 5-minute sync also asks Strava about members who have both Garmin and Strava: one member every 10 minutes,
+   *  after the Strava-only ones (lib/strava/poll-both.ts). Club scope; a failed flag read counts as off. */
+  strava_poll_both: { label: 'סטרבה: בדיקה קבועה גם למי שמחובר גם לגרמין', defaultEnabled: false },
   /** b24 REH: native חזרה לפני שחרור (super user only; reads GET /api/whats-new, writes nothing). */
   native_mgmt_release_rehearsal: { label: 'חזרה לפני שחרור (אפליקציה)', defaultEnabled: false },
   native_review: { label: 'סקירה (אפליקציה, מתאמן)', defaultEnabled: false },
@@ -238,6 +296,12 @@ export const FEATURES = {
   run_detail_v2: { label: 'פרטי ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** b22 native onboarding after approval: welcome, setup checklist, resume card, paused / viewer gates (ios Onboarding). */
   native_onboarding_setup: { label: 'הצטרפות — צ׳קליסט הגדרה (אפליקציה)', defaultEnabled: false },
+  /** A few short cards after an approval, each opening a screen the app already has (W5). Shown once on the phone where the approval
+   *  landed, and only when that was after this went on; anybody can open it from the help screen. Opens no data. Off = nothing. */
+  native_first_guide: { label: 'הצטרפות: סיור קצר אחרי האישור, ונפתח שוב ממסך העזרה (אפליקציה)', defaultEnabled: false },
+  /** 27.12 (G-19): one card at the top of the feed and the week for what is still missing in a profile, in place of the app's six separate
+   *  ones. Nothing is sent to anybody. On: GET /api/onboarding adds `card` for that person (lib/onboarding/missing-card). Under 21: no card. */
+  native_completeness_card: { label: 'כרטיס אחד למה שחסר בפרופיל, במקום הכרטיסים הנפרדים (אפליקציה)', defaultEnabled: false },
   /** אימוני כוח: קליטה מ-Garmin/Strava, כרטיס פיד, פירוט סטים, "בוצע" (review-2026-11-20/strength/plan.md). */
   strength_training: { label: 'אימוני כוח', defaultEnabled: false },
   /** Drive photos v2 (night queue #101): mirror status for staff, each folder tied to its day's session,
@@ -268,6 +332,21 @@ export const FEATURES = {
   /** b24 UNR: "hasn't read" nudge — the moment's coach / the pack's leader pushes a reminder to who hasn't
    *  read, one per person per Israel day (migration 219). Off → POST /api/academy/read-nudge answers 404. */
   academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', defaultEnabled: false },
+  /** 24.12 (S79): the messages nobody sent: a test result that was not kept, a goal the coach changed, leaving a pack
+   *  (to the member), a goal race's time (to their coaches). Asked for that member. Off = none is sent. */
+  member_change_messages: { label: 'הודעות על שינויים: טסט שלא נשמר, מטרה שעודכנה, יציאה מדבוקה, תוצאת מרוץ למאמן', defaultEnabled: false },
+  /** A-04: a runner who asked to change pack hears once that it got a "no" (api/admin/group-change-requests). Asked for that
+   *  runner. Off = as before, nobody is told. */
+  pack_request_declined_push: { label: 'הודעה לרץ: הבקשה לעבור דבוקה לא אושרה', defaultEnabled: false },
+  /** Question 68: the club's weekly post, written on Saturday at noon, is updated once on Sunday morning with the whole week
+   *  (lib/week-story/club-post.ts). No message. Club scope only. */
+  club_week_post_sunday: { label: 'הפוסט השבועי של המועדון מתעדכן פעם אחת ביום ראשון בבוקר', defaultEnabled: false },
+  /** R9-06: a message to a trainee after the day of a missed session takes that session off the coach's feedback list
+   *  (lib/academy/queue.ts). Off = only a review does. Club scope only. */
+  academy_queue_message_counts: { label: 'אקדמיה: הודעה למי שפספס אימון מורידה מרשימת המשוב', defaultEnabled: false },
+  /** D-04 native: screen 7's week grid reads every trainee's board in one GET /api/academy/week-boards instead of
+   *  one api/academy/week-board per trainee (up to 40). Same boards, same gate; off → the per-trainee reads. */
+  native_week_boards_batch: { label: 'לוח שבוע אקדמיה בבקשה אחת (אפליקציה)', defaultEnabled: false },
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
   native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', defaultEnabled: false },
   /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
@@ -288,6 +367,10 @@ export const FEATURES = {
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', defaultEnabled: false },
   native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', defaultEnabled: false },
+  /** Feed v5 pack section (gaps 4-6, 22.12): GET /api/packs/:id/week-aggregate?week= — the caller's OWN pack's plan week,
+   *  pack-level numbers only (sessions + km planned/done, ran this week / today, 6-week km trend); null under 4 members.
+   *  Members of that pack + staff; others 403. Resolved for the caller; off = 404 feature_off. */
+  native_pack_week_aggregate: { label: 'הדבוקה שלי: תוכנית מול ביצוע בק״מ (אפליקציה)', defaultEnabled: false },
   native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', defaultEnabled: false },
   native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', defaultEnabled: false },
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
@@ -355,6 +438,12 @@ export const FEATURES = {
   /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
    *  instead of Sun–Sat. Club scope; off = unchanged. */
   club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
+  /** מדרגות במספרים, runners by age: four groups with a count, by the age on 1 January, instead of the list of ages, and none
+   *  of them when one has fewer than four people. Club scope only (the answer is the same for everyone who sees the screen); off = the list, as before. */
+  club_numbers_age_groups: { label: 'מדרגות במספרים: גילאים בקבוצות בלבד', defaultEnabled: false },
+  /** A run that arrived from both Garmin and Strava counts once in מדרגות במספרים and in the km of the club's week
+   *  (lib/club/runs-once.ts), by the rule the other screens have. Numbers people have seen go down. Club scope only; off = as before. */
+  club_runs_once: { label: 'מספרי המועדון: ריצה שהגיעה גם מגרמין וגם מסטרבה נספרת פעם אחת (כל המועדון)', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (round 16): pack cards with plan completion, the "שקטים 3+ ימים" list, a runner
    *  row → the athlete page. Reads GET /api/coach/roster only (requireStaff). */
@@ -396,6 +485,10 @@ export const FEATURES = {
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
   native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  /** n3 (22.12): on an iPhone, the mail-link pages (/open and /join/<token>) also offer "פתיחה באפליקציה" (madregot://),
+   *  for members who have the native app (TestFlight) when the universal link did not open it (Gmail's own browser,
+   *  or no associated domains in the build yet). Club scope, public (signed-out pages). Off = the pages as before. */
+  open_in_app_link: { label: 'קישורי מייל: כפתור פתיחה באפליקציה (אייפון)', defaultEnabled: false },
   /** Night 02.12 (native academy): action cards on the trainee's academy home — what to do next. Off = as before. */
   native_academy_action_cards: { label: 'אקדמיה: כרטיסי פעולה בבית (אפליקציה)', defaultEnabled: false },
   /** Night 02.12 (native academy): the "today" block on the trainee's academy home. Off = as before. */
@@ -451,6 +544,11 @@ export const FEATURES = {
   /** 03.12 (native, H11, PWA gap 26): the run-chat button on the feed card for the run's athlete or staff (opens the
    *  existing run chat, so `run_chat` must be on too). No new read. Off = no button. */
   native_feed_run_chat: { label: 'פיד: כפתור צ׳אט ריצה (אפליקציה)', defaultEnabled: false },
+  /** 21.12 feed v5 (native-private c2/feed-v5; Ofer approved 4-feed 21.12): the "פיד" header with the three segments
+   *  כולם / הדבוקה שלי / שלי, small date headers and the v9 run card (who, title, map, 3 stats, the plan verdict on the
+   *  viewer's own run only, masked under pace), no modules above the runs. Client-only switch over the reads the feed
+   *  already makes; no route change. Off = the feed exactly as before. */
+  native_feed_v5: { label: 'פיד v5: כותרת, פילוח וכרטיס ריצה חדש (אפליקציה)', defaultEnabled: false },
   /** 03.12 (native, H12, F2 gap 6): השבוע's default layout also shows tomorrow's team-day RSVP in the today / done /
    *  evening moments (GET/POST api/attendance). Off = only in the rest moment. */
   native_week_tomorrow_rsvp: { label: 'השבוע: אישור הגעה למחר בכל שעות היום (אפליקציה)', defaultEnabled: false },
@@ -519,6 +617,10 @@ export const FEATURES = {
   /** 04.12 (native, K11): a ring around the profile's week-km number — progress to this week's plan target (GET
    *  api/dashboard/weekly), in the member's group colour; no target = the plain number. Off = no ring. */
   native_profile_week_ring: { label: 'פרופיל: טבעת התקדמות ליעד השבועי (אפליקציה)', defaultEnabled: false },
+  /** R21 profile v5 parity (native-private c2/profile-1-1): the live "השבוע" strip, the "במדרגות מ-" line from /public
+   *  memberSince and the "עוד" block (the old profile's sections) at the end of סקירה. Client-only switch, no route change;
+   *  each section in the block keeps its own flag. Off = profile v5 exactly as before. */
+  native_profile_v5_more: { label: 'פרופיל v5: השבוע, תאריך הצטרפות ובלוק "עוד" (אפליקציה)', defaultEnabled: false },
   /** 04.12 (native, K12): ניהול › דבוקות ורצים — a weekly-km sparkline on every pack card (GET api/coach/volume?weeks=8)
    *  and a "הכי הרבה זמן בלי ריצה" hero over the quiet list (GET api/coach/quiet). Off = cards without a trend. */
   native_packs_sparkline: { label: 'ניהול: מגמת ק"מ לדבוקה והרץ השקט ביותר (אפליקציה)', defaultEnabled: false },
@@ -665,15 +767,17 @@ export const FEATURES = {
   /** d0112: workout sharing — the app's WorkoutShareStore loads and sends only while on (routes: PR #463). */
   native_workout_share: { label: 'שיתוף אימון עם חברי המועדון (אפליקציה)', defaultEnabled: false },
   /** r18 academy: one band for every selected trainee (POST /api/academy/members/bulk {action:'band'}, manager only). */
-  native_academy_bulk_band: { label: 'אקדמיה: שיוך דבוקה לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
+  native_academy_bulk_band: { label: 'אקדמיה: שיוך רמה לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
   /** r18 academy: "איך הרגשת?" on the trainee's own workout sheet, saved to POST /api/workout-feedback. */
   native_academy_feel: { label: 'אקדמיה: איך הרגשת? באימון של המתאמן (אפליקציה)', defaultEnabled: false },
   /** r18 academy: the pack-capacity stepper in academy settings (settings.packCapacity). */
-  native_academy_pack_capacity: { label: 'אקדמיה: קיבולת דבוקה בהגדרות (אפליקציה)', defaultEnabled: false },
+  native_academy_pack_capacity: { label: 'אקדמיה: קיבולת רמה בהגדרות (אפליקציה)', defaultEnabled: false },
   /** r18 academy: undo moving a club member in, the day of the move only ({action:'undoMove'}). */
   native_academy_undo_move: { label: 'אקדמיה: ביטול העברה של חבר מועדון (אפליקציה)', defaultEnabled: false },
   /** r18 academy: the conversation about one workout (threads/messages?workoutDate); sending also needs academy_chat_send. */
   native_academy_workout_talk: { label: 'אקדמיה: השיחה על האימון (אפליקציה)', defaultEnabled: false },
+  /** R20 academy 1.1: ניהול האקדמיה › "דוח שבועי" — GET /api/academy/weekly-report/preview (dry run, scope from the JWT). */
+  native_academy_weekly_report: { label: 'אקדמיה: הדוח השבועי באפליקציה (תצוגה בלבד)', defaultEnabled: false },
   /** T92: survey management as its own ניהול row (before: only inside תוכן). Admin-only (native_mgmt_*). */
   native_mgmt_surveys: { label: 'ניהול: סקרים (אפליקציה)', defaultEnabled: false },
   /** T75: the RSVP answers in the colour hybrid, one component for week, day, calendar and inbox. No request changes. */
@@ -691,14 +795,32 @@ export const FEATURES = {
   /** T122: every workout saved into weekly_plans is kept in `workout_library` (migration 406), and the staff read it
    *  through GET /api/workouts/library (type / distance / pack filters). Club scope. Off = nothing written, the route 404s. */
   workout_library: { label: 'ספריית אימונים', defaultEnabled: false },
+  /** 25.12 row 44: "שמירה לספר" in the planner's workout editor, POST /api/workouts/library (lib/workouts/library-save.ts). On for the
+   *  club or for the person, and only together with `workout_library`. Off = the route 404s and the app shows no button. */
+  workout_library_save: { label: 'ספריית אימונים: שמירת אימון לספר מתוך המתכנן', defaultEnabled: false },
   /** Roi 12.12 item 10: GET/POST /api/coach/packs/overview — every pack's week with the club pace notation, and a
    *  library workout (T122) pushed to one pack through POST /api/garmin/push-workouts. Club scope; off = 404. */
   coach_packs_overview: { label: 'ממשק מאמן: דבוקות ודחיפה מהספרייה', defaultEnabled: false },
+  /** P-45: a library workout sent to a pack leaves a delivery record on Garmin too, and the same workout sent again to the
+   *  same day replaces its first copy (lib/garmin/push-week.ts). It takes something off a watch, so the owner turns it on.
+   *  Club scope only; unreadable = off. Off = no record, and a second send goes beside the first, as before. */
+  pack_send_record: { label: 'אימון מהספרייה לדבוקה: שליחה חוזרת מחליפה את הקודמת בגרמין', defaultEnabled: false },
   /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
    *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
-  ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
+  ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למאמן, ואחרי יום למובילי הדבוקה', defaultEnabled: false },
+  /** Row 99 (owner, 25.12): a coach closes one question of "לא טופל" without writing an answer (POST
+   *  /api/academy/threads/unhandled/close). Nothing is sent; the trainee's next message is in the list again. Needs
+   *  `ask_coach_unhandled`. Club scope; off = 404, and what was closed is in the list again. */
+  ask_coach_close: { label: 'שאלות למאמן: סגירת שאלה בלי לכתוב תשובה', defaultEnabled: false },
+  /** Gap 7 (night review 22.12): GET /api/surveys/:id/by-pack — a poll's results per pack, counts only, packs under 4
+   *  members folded into one bucket. Staff only (requireStaff). Club scope; off = 404. lib/survey-by-pack.ts. */
+  survey_by_pack: { label: 'סקרים: תוצאות לפי דבוקה (צוות)', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** 159 (owner, 25.12): the pain answer of a run is read by the leader of the runner's own pack (packs 1-3, GET /api/packs/:id/pain-answers)
+   *  and by the coach paired with an academy or U21 trainee (lib/feedback/pain-answer-readers.ts). Resolved for the READER; only an admin
+   *  opens it. Health data: off until Patrick says. Off = nobody new, and the pushes as before. */
+  pain_answers_to_leaders: { label: 'תשובת הכאב אחרי ריצה: למוביל הדבוקה ולמאמן של המתאמן', defaultEnabled: false },
   /** Roi 12.12 item 17 (native r-sub3-page): GET /api/pack-page?slug= — one pack's page (name, coach, this plan week,
    *  members + best time from the club records). Any member; resolved per caller. Off = 404 feature_off. */
   native_pack_page: { label: 'עמוד דבוקה (Sub 3): שם, מאמן, השבוע וחברים עם שיא', defaultEnabled: false },
@@ -708,6 +830,10 @@ export const FEATURES = {
   /** Roi 12.12 item 18: GET /api/sponsors?placement=home|event — the sponsor card on the club home and an event page
    *  (table `sponsors`, migration 412). Member; per athlete, club scope for staff without a row. Off = 404. */
   native_sponsors: { label: 'חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע', defaultEnabled: false },
+  /** Question 35: before a workout goes to a watch, its day in the plan now is compared with it and a difference is written
+   *  down (`client_events`, kind 'watch_plan_diff'; codes and numbers, no person). The send is not touched. Whole club or
+   *  nothing: a row for one athlete does nothing. lib/watch/plan-diff.ts. */
+  watch_plan_diff_log: { label: 'שליחה לשעון: רישום כשהאימון שונה מהתוכנית', defaultEnabled: false },
   /** Set 12.12 B5: season change — GET/POST /api/season/next(/answer) (members: "continuing in your pack?" + the season
    *  that ends in numbers) and GET/PUT /api/admin/season/next + POST …/open (staff). Migration 413. Per athlete; off = 404. */
   native_season_change: { label: 'מעבר עונה: אישור דבוקה ופתיחת עונה', defaultEnabled: false },
@@ -715,6 +841,11 @@ export const FEATURES = {
    *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
    *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
   native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Item 165: the academy manager chooses each trainee's track (PUT /api/academy/online/track), and the members list says
+   *  who has none yet. The online home stays behind native_academy_online; the trainee can read their own track under their
+   *  name (auth/me `academyTrack`, app switch native_own_track). Off = the choice is hidden; with native_academy_online on, its
+   *  pane still reads and moves. */
+  academy_track_choice: { label: 'אקדמיה: בחירת מסלול לכל מתאמן, אקדמיה בדבוקות או אונליין (מנהל האקדמיה)', defaultEnabled: true },
   /** Native academy hub screen. */
   native_academy_hub: { label: 'מרכז האקדמיה (אפליקציה)', defaultEnabled: false },
   /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
@@ -769,6 +900,26 @@ export const FEATURES = {
    *  photos import) also writes one inbox row per member its push was addressed to, same kind (so the same category)
    *  as the push. Who receives it does not change. Club scope; off = push-only, as before. */
   notif_broadcast_inbox: { label: 'התראות: הודעות מועדון נשמרות גם בתיבת ההתראות', defaultEnabled: false },
+  /** A pain alert that a failed request left open (lib/feedback/pain-alert-ledger.ts) is finished by the 5-minute tick:
+   *  same people, same words, once, only from the last 24 hours (lib/feedback/pain-alert-job.ts). Club scope; off = only the
+   *  runner's next save of that run finishes it, as before.
+   *  KEEP THIS KEY, also when the job is always on: the iOS app reads that api/features/me names it (true or false) as the
+   *  sign of the server where "copy last week" gives the club's week only to who trains by it (copyLastWeek in
+   *  lib/plan-builder/server.ts, same release; app: FeatureDefaults.clubRuleMark). Without the key the app goes back to
+   *  the old words, which are wrong here. Pinned in __tests__/peopleTestAccounts.test.ts. */
+  notif_pain_alert_job: { label: 'התראת כאב שלא יצאה נשלחת לצוות מעצמה', defaultEnabled: false },
+  /** The "very hard run" and "please answer" alerts are kept like the pain alert (lib/feedback/hard-ask-alert.ts): one that a
+   *  failed request left open is finished by the runner's next save or by the 5-minute tick, once, to the same people. Club
+   *  scope; off = sent as before, and lost when the server fails after the save. */
+  notif_hard_ask_alert_retry: { label: 'התראות "קשה מאוד" ו"בקשת משוב" שלא יצאו נשלחות לצוות מעצמן', defaultEnabled: false },
+  /** S21: the coach's alert about a pain in an answer counts as "management" too (only muting both it and "messages from
+   *  my coach" stops it), waits for the end of the receiver's quiet hours instead of being dropped, and who is on both of the alert's lists
+   *  hears once (lib/feedback/pain-alert-management.ts). Nobody new hears. Club scope; off = sent as before. */
+  pain_alert_management: { label: 'התראת כאב למאמן: נחשבת ניהול המועדון, מחכה לבוקר ומגיעה פעם אחת', defaultEnabled: false },
+  /** What a locked phone shows for a pain, an injury, a pulse, a sleep, a debt or a sum: what kind of message it is, and where
+   *  the rest is. The inbox row keeps the full text, and the same people get both (lib/notifications/neutral-push.ts). Club
+   *  scope; off = the same full text on both, as before. */
+  push_neutral_text: { label: 'התראות: על מסך נעול בלי כאב, פציעה, דופק, שינה או סכומים. הפרטים במסך ההתראות', defaultEnabled: false },
   /** SC-2 (15.12 gaps): quiet hours HOLD a member's own plan_ready and training_before pushes until their window ends
    *  (the pain-report mechanism: a `quiet_deferred` row, re-sent by cron/notifications under the push's own category)
    *  instead of dropping them. The inbox row is written at send time as before. Club scope; off = dropped, as before. */
@@ -790,6 +941,9 @@ export const FEATURES = {
   /** 19.12 (owner: approved screens ship ON): the profile v5 screens in the app (design/screens-19-12/5-profile).
    *  Client-only switch; its server-backed blocks hide until their route answers. Migration 456 seeds the club row ON. */
   profile_v5: { label: 'פרופיל v5: חמש לשוניות (אפליקציה)', defaultEnabled: false },
+  /** Profile v5, a member's own place in their own pack: GET /api/athletes/:id/pack-rank (nobody named).
+   *  Club scope only, for the owner to turn on. Off, or unreadable = 404 and the app hides the tab. lib/profile/pack-standing-server.ts. */
+  pack_standing: { label: 'פרופיל v5: המקום שלי בדבוקה (שרת)', defaultEnabled: false },
   /** Q-222 part 3 (19.12 decision: ON for everyone): an error card's report carries a masked screenshot of the card.
    *  Client-only switch; off = the report goes without it. Migration 456 seeds the club row ON. */
   native_error_card_screenshot: { label: 'דיווח תקלה: צילום מסך מוסתר של כרטיס השגיאה (אפליקציה)', defaultEnabled: false },
@@ -803,6 +957,30 @@ export const FEATURES = {
    *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
    *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
   native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
+  // ── rel-46 (21.12): native keys from native-private c2/46-offline-pass, c2/46-staff-data-plan-exec and
+  //    c2/46-screens-8-12-core that had no row here (FeatureKeyParityTests.pendingServer). Client-only switches: no
+  //    route reads them; each screen uses routes that already exist with their own access rules. Off = as today.
+  /** 46 item 23: the feed, השבוע and the profile reload by themselves when the network comes back, and a refresh that
+   *  fails with an HTTP error keeps the saved content under the banner. Off = as before. */
+  native_offline_reconnect: { label: 'בלי רשת: רענון אוטומטי כשהרשת חוזרת (אפליקציה)', defaultEnabled: false },
+  /** rel-46, staff only: the race-day staff status (GET /api/race-live/{id}/preflight + /status). The event still needs
+   *  `race_live` on to have data. Off = no screen. */
+  native_race_day_staff: { label: 'יום מרוץ: מצב הצוות (אפליקציה)', defaultEnabled: false },
+  /** rel-46, admin only: the three club stories, their states and "pause all" (GET/PUT /api/admin/stories, which keeps
+   *  its own admin check). Off = no screen. */
+  native_stories_admin: { label: 'סיפורים: ניהול (אפליקציה)', defaultEnabled: false },
+  /** rel-46, admin only: the server's top error groups of the last 7 days (GET /api/admin/errors?days=7, its own admin
+   *  check). Off = no screen. */
+  native_server_errors: { label: 'שגיאות השרת (אפליקציה)', defaultEnabled: false },
+  /** rel-46: השבוע's run scores come from GET /api/plan-execution?ids= (the web's execution context); a run the server
+   *  does not name, and any failed read, keeps the on-device value. Off = no request, השבוע as before. */
+  native_plan_execution_server: { label: 'ביצוע מול תוכנית מהשרת (אפליקציה)', defaultEnabled: false },
+  /** Screen 8 · הצטרפות (not approved yet): the staff sign-ups pipeline over the existing approve routes. Off = as before. */
+  native_signups_pipeline: { label: 'הצטרפות: מסלול ההרשמות לצוות (אפליקציה)', defaultEnabled: false },
+  /** Screen 10 (not approved yet): teammate profile v2 — only what the server already sends a member. Off = as before. */
+  native_teammate_profile_v2: { label: 'פרופיל חבר v2 (אפליקציה)', defaultEnabled: false },
+  /** Screen 11 (not approved yet): social notifications built from the existing inbox items, no second read. Off = as before. */
+  native_social_notifications: { label: 'התראות חברתיות (אפליקציה)', defaultEnabled: false },
   /** T-17 (owner 14.12, N-6): the WCAG 2.1 contrast check on the staff colour pickers — today the pack-share card's
    *  background and line colours (quality session › "להחיל על N הדבוקות", components/share/PackShareFlow). Ratio
    *  against the text the colour carries and the colour it sits on, AA pass / fail (4.5:1 text, 3:1 large text + UI);
@@ -847,10 +1025,656 @@ export const FEATURES = {
   /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
    *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
   native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
+  // ── 22.12 (computer 2): the native keys still in FeatureKeyParityTests.pendingServer on native-private
+  //    c2/n3-lifecycle with no row here and none in an open server PR. All client-only switches: no route reads
+  //    them. Off until someone turns one on, except the three the app shows by default (owner 22.12): join requests v2,
+  //    pack requests and member lifecycle, where the row is the kill switch. Keys an open PR already adds (native_feed_v5 #1350,
+  //    native_academy_weekly_report #1321, native_pack_week_aggregate #1363, native_multi_role / native_ai_summaries /
+  //    native_white_papers #629) are left to those PRs.
+  /** Coherence map C: a strength exercise's video plays inside the app instead of opening the browser. Off = as before. */
+  native_inapp_video: { label: 'כוח: סרטוני תרגילים בתוך האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** Chat kit lanes 1-2: the pack chat draws with the shared bubble / list / composer. Same reads and writes. Off = the
+   *  pack chat as before. */
+  native_chat_kit: { label: 'צ׳אט דבוקה: בועות, רשימה ושורת כתיבה אחידות (אפליקציה)', defaultEnabled: false },
+  /** The look of the message bubbles in the app's chats. App only: same reads and writes. Off = the chats as before. */
+  native_chat_bubbles: { label: 'צ׳אט: מראה חדש לבועות ההודעות (אפליקציה)', defaultEnabled: false },
+  /** Screen 6 ניהול v4 parity: title row, root titles, unassigned card, pack disc, members search. Reads only what ניהול
+   *  already reads. Off = ניהול as before. */
+  native_mgmt_v4_parity: { label: 'ניהול v4: כותרות, כרטיס לא משובצים, דיסקית דבוקה וחיפוש חברים (אפליקציה)', defaultEnabled: true },
+  /** Lifecycle slice 1: the app side of the member lifecycle screens (left / paused / returned). The server routes gate on
+   *  their own flag, member_lifecycle (server PR #1366); this row only lets the app show its entry. Off = no entry. */
+  native_mgmt_lifecycle: { label: 'ניהול: מחזור חיי חבר — עזיבה, הפסקה וחזרה (אפליקציה)', defaultEnabled: true },
+  /** Staff only: members' own asks to change pack, approve / decline (GET/POST api/admin/group-change-requests, which
+   *  check staff themselves). On in the app by default (owner 22.12); false = the screen and its door are gone. */
+  native_pack_requests: { label: 'ניהול: בקשות מעבר דבוקה (אפליקציה)', defaultEnabled: true },
+  /** Staff only: the redesigned join-requests list (same people, reads and writes as the old one). On in the app by
+   *  default (owner 22.12); false = the old list. */
+  native_registrations_v2: { label: 'ניהול: בקשות הצטרפות — רשימה חדשה (אפליקציה)', defaultEnabled: true },
+  /** ACADEMY-FULL B5: screen 7 הזזת שבוע, the day-shift row (no route yet, Q-A3). Off = no row. */
+  native_academy_week_shift: { label: 'אקדמיה: הזזת שבוע — שורת הזזת ימים (אפליקציה)', defaultEnabled: false },
+  /** 25.12 owner (item 175): a trainee's watch beeps on pace only when they chose it themselves (lib/academy/pace-alerts.ts,
+   *  GET/POST /api/academy/me/pace-alerts); never asked = no beep, and the academy's setting is only a stop for all.
+   *  Off = no choice shown, and no beep. */
+  native_pace_alerts_pref: { label: 'אקדמיה: בחירת התראות קצב בשעון למתאמנים (אפליקציה)', defaultEnabled: false },
+  /** social-v1 T5: the after-workout sheet, who ran today by pack + a pack filter, from reads the feed already makes.
+   *  Off = no sheet. */
+  native_after_workout: { label: 'אחרי אימון: מי רץ היום לפי דבוקה (אפליקציה)', defaultEnabled: false },
+  /** social-v1 T8: the staff publish hub, doors into the existing composers (each keeps its own role check).
+   *  Off = the composers where they are. */
+  native_coach_publish: { label: 'צוות: מרכז פרסום — כניסה לעורכים הקיימים (אפליקציה)', defaultEnabled: false },
+  /** social-v1 T7: admin photo editing polish: undo toast, optimistic cover, tile cover, pin menu (same photo routes and
+   *  their admin checks). Off = photo editing as before. */
+  native_photo_admin: { label: 'תמונות: עריכת מנהלים — ביטול, תמונת שער והצמדה (אפליקציה)', defaultEnabled: false },
+  /** Monitoring step 1 (MONITORING-SPEC §5 #1): GET /api/academy/week-board rows carry the trainee's reported RPE
+   *  (`rpe`: self-report wins, else the run questionnaire) and the day's pain (`pain`: self-report + pain_reports opened
+   *  that day); GET /api/academy/coach-today adds the `rpeHigh` (RPE > 8 on 2+ days in 7) and `newPain` (an open, unseen
+   *  pain report) reasons. Resolved for the CALLER; on by default (owner 22.12) and only for the staff
+   *  of an academy trainee: their own coaches, the academy manager, an admin (monitoring-server.ts `monitoredTrainees`).
+   *  A club-only coach, a pack leader and a runner, the trainee included, get none of it. Off = none of these fields exist. */
+  academy_monitoring_v1: { label: 'אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן', defaultEnabled: true },
+  /** מדרגות web step 1 (Patrick 22.12): the desktop admin panel at /madregot-admin (workout table editor on the plan-builder
+   *  routes). Resolved for the CALLER and only for staff (lib/web-admin/gate.ts; GET /api/admin/web-admin/access answers 404
+   *  while off). Off = the panel does not open; every existing screen and route as before. */
+  web_admin: { label: 'מדרגות web: פאנל ניהול למחשב (צוות בלבד)', defaultEnabled: false },
+  /** Question 86: the panel's week table in place of the website's old planner (lib/web-admin/planner-door.ts). For staff who also
+   *  have `web_admin`, on a wide screen: /dashboard/plan/new opens the table on the same week, and the table gets what the old
+   *  page had and it did not (a week from its file or a photo, the check against the file, taking the week down). The old page
+   *  stays, and opens from the table. Off = both as before. */
+  web_plan_table: { label: 'האתר: טבלת השבוע במקום המתכנן הישן', defaultEnabled: false },
+  /** The weekly plan's send to a watch is tried again by itself after a clear Garmin 5xx, like after "too many requests"
+   *  (lib/plan-builder/server.ts). Never after a timeout. Asked for the runner it goes to; off = a failure that waits for a person. */
+  plan_push_down_retry: { label: 'תוכנית שבועית: שליחה חוזרת אוטומטית לשעון אחרי תקלה ב-Garmin', defaultEnabled: false },
+  /** A workout sent again to a Garmin watch: the new one is there before the earlier one goes, on every way a workout is sent
+   *  (lib/garmin/push-week.ts, lib/day-session/watch.ts). Asked for the runner it goes to; admin-only. Off = the earlier one goes first. */
+  watch_new_before_old: { label: 'שליחה לשעון Garmin: האימון החדש נכנס לפני שהקודם נמחק', defaultEnabled: false },
+  /** One row for each finished sign-in (lib/auth/sign-in-record.ts). Resolved for the person who signs in; admin-only. Off, or without the
+   *  table or the server's key = nothing is written and every sign-in is as before. */
+  signin_ledger: { label: 'כניסה: רישום של כל כניסה', defaultEnabled: false },
+  /** A remembered browser of somebody with a right in the club signs in again (auth/silent-session). Resolved for that person;
+   *  admin-only. Off = it opens a new session as before. */
+  staff_old_browser_refused: { label: 'כניסה: דפדפן שנזכר לא פותח חיבור חדש לצוות', defaultEnabled: false },
+  /** A new phone of somebody with a right in the club waits for an approval (lib/auth/phone-step.ts). Resolved for that person;
+   *  admin-only. Works only with `signin_ledger` on, and only when the server's setting STAFF_PHONE_STEP is `on`. Off = as before. */
+  staff_new_device_step: { label: 'כניסה: טלפון חדש של הצוות מחכה לאישור', defaultEnabled: false },
+  /** Row 77: a member stored with capital letters in the address signs in as that member (lib/auth/email-row.ts). Resolved for the
+   *  member found; admin-only. Off = exactly the stored letters, as before. */
+  signin_any_case: { label: 'כניסה: אותיות גדולות או קטנות במייל לא משנות', defaultEnabled: false },
+  /** Row 112: the answer that ends a removed person's session carries one line that says so (lib/auth/ended-line.ts). Resolved for
+   *  that person; admin-only. Off = the same answer without it. */
+  removed_reason_line: { label: 'כניסה: שורה שמסבירה למי שהוסרו למה יצאו מהחשבון', defaultEnabled: false },
+  /** R177: sign-in with a typed address: one answer for an address the club has and for one it does not have, before anything is looked
+   *  up, and one answer for every code that is not right (lib/auth/neutral-answer.ts, api/auth/email-code). The website then says "if
+   *  nothing comes, write to the staff". Only the club-wide row counts; admin-only. While it is on nobody is told that they asked for too
+   *  many codes, that a mail was not sent, or how many tries are left. Off = as before. */
+  signin_neutral_answer: { label: 'כניסה עם מייל: אותה תשובה לכל כתובת (לכל המועדון)', defaultEnabled: false },
+  /** R95: a member's own account deletion looks for an under-21 form only at an address of theirs that was proven by a mailed code
+   *  (lib/account/proven-address.ts). Asked for that member; admin-only. The proof is a recorded sign-in, so it finds something only for
+   *  people `signin_ledger` is on for. It only narrows what is erased. Off = at the address of the row and of the session, as before. */
+  self_delete_proven_address: { label: 'מחיקת חשבון: טופס נפרד מחפשים רק לפי כתובת מייל שאומתה', defaultEnabled: false },
+  /** R94: one line after an account was deleted: a form that was filled in separately may have stayed, and the staff can be asked to
+   *  remove it (lib/account/form-note.ts; the website: DeleteFormNote.tsx). The same for everybody, so it never says whether there is
+   *  one. Asked for that member; admin-only. Off = no line, as before. */
+  self_delete_form_note: { label: 'מחיקת חשבון: שורה על טופס שמולא בנפרד', defaultEnabled: false },
+  /** G-03: the staff hear once a day (09:00) how many deletions from the app are open for more than an hour, because they were cut off
+   *  (lib/account/left-open.ts). A number, no names. Only the club-wide row counts; admin-only: it sends a message. Off = nothing is sent. */
+  deletion_left_open_notice: { label: 'מחיקת חשבון: התראה לצוות על מחיקות שנקטעו (לכל המועדון)', defaultEnabled: false },
+  /** G-09: the club records table is answered as stored while it is 6 to 24 hours old, and is computed again after the answer, on one
+   *  server at a time (lib/prs/club-records-store.ts). A changed record still shows at once. Only the club-wide row counts; admin-only.
+   *  Off = whoever asks first waits for it, as before. */
+  club_records_serve_old: { label: 'שיאי המועדון: הטבלה השמורה מוצגת מיד ומתעדכנת ברקע (לכל המועדון)', defaultEnabled: false },
+  /** B17: when two rows of one person are joined, the Apple sign-in goes to the row that stays (lib/auth/merge-apple.ts). Asked for that
+   *  member; admin-only. Needs a database function that is run by hand; until then such a merge waits. Off = the merge as before. */
+  merge_moves_apple: { label: 'חיבור שני חשבונות: הכניסה עם Apple עוברת לחשבון שנשאר', defaultEnabled: false },
+  /** B16: a member who came in with Strava and has no mail address gives one, proven by a code first (lib/account/set-email.ts,
+   *  /api/me/email). Asked for that member; admin-only. Off = there is no such route. The app reads it to show the row in the settings.
+   *  Turning it off also ends the seven days in which Strava stays on the row of whoever added an address (lib/account/email-added.ts).
+   *  Needs `signin_ledger` on for the same people; without it the answer is "not available". */
+  member_set_email: { label: 'הגדרות: הוספת כתובת מייל עם קוד, למי שנכנסו עם Strava', defaultEnabled: false },
+  /** Row 113: after somebody left the academy, a send of the club's week takes their old coach's workout of the same day off the Garmin
+   *  account (lib/watch/left-academy.ts). It takes real workouts off a watch: ONE personal row, of one named account, and any wider row,
+   *  or a second person's, counts as off. Off = both workouts stay. */
+  watch_club_after_academy: { label: 'שליחה לשעון Garmin אחרי עזיבת האקדמיה: אימון המועדון במקום הקודם (לחשבון אחד בלבד)', defaultEnabled: false },
+  /** Row 174: a workout a coach cancelled from a week that was sent leaves the Garmin account at the coach's next send of that week
+   *  (lib/watch/cancelled-off.ts). It takes real workouts off a watch: ONE personal row, of one test account, and any wider row, or a
+   *  second person's, counts as off. Off = it stays, as before. */
+  watch_cancelled_off: { label: 'שליחה לשעון Garmin: אימון שבוטל יורד מהשעון (לחשבון אחד בלבד)', defaultEnabled: false },
+  /** Row 75 (25.12): somebody approved in the middle of a week gets the club week that went out already on their Garmin watch, from today on
+   *  (lib/watch/after-approval.ts). Asked for the runner approved; admin-only. Off = the week waits for "send to watch", as before. */
+  watch_send_after_approval: { label: 'שליחה לשעון Garmin: מי שאושר באמצע השבוע מקבל את השבוע מיד', defaultEnabled: false },
+  /** Row 131: a day that had a workout run and then another one added, moved or removed: which one was run goes by what was sent, not by its
+   *  place on the day alone (lib/watch/ran-sessions.ts). It changes what a send puts on a runner's watch and takes off it. Asked for the
+   *  runner; admin-only. Off = by its place, as before. */
+  watch_ran_by_content: { label: 'שליחה לשעון Garmin: אימון שכבר רצו לא נשלח שוב כשמשתנה הסדר באותו יום', defaultEnabled: false },
+  /** Rows 131 and 110: a second workout on a day, on the watch side. Asked for the coach: `mode: "add"` from the day screen beside the workout that is
+   *  there (academy/day-plan), and a day of two of which one never left (academy/dispatch). Asked for the runner: one of two that was
+   *  cancelled leaves the watch, only by the rules of `watch_cancelled_off` and with it on (lib/watch/cancelled-off.ts). Admin-only. Off = as before. */
+  watch_second_workout: { label: 'אימון שני באותו יום: הוספה ממסך היום, וטיפול בו בשעון (שרת)', defaultEnabled: false },
+  /** The app's own key for the same, screens only. */
+  native_second_workout_app: { label: 'אימון שני באותו יום: המסכים באפליקציה', defaultEnabled: false },
+  /** P-13: while a plan file is read, the days that are finished are kept on the reading and shown to the coach who sent it
+   *  (lib/plan-builder/server.ts, daysWhileReading). Names only, never final. Asked for that coach; off = nothing until the end. */
+  plan_days_while_reading: { label: 'בונה התוכנית: הימים שכבר נקראו, עוד לפני שהקריאה נגמרת (שרת)', defaultEnabled: false },
+  /** "כך זה ייראה בשעון" (drawing madregot-watch-preview, P-33 and P-34): what a send puts on a Garmin, shown before it is sent, and what
+   *  is different before it is sent again (POST /api/watch/preview, /api/watch/changes, academy/day-plan's dryRun; it only reads).
+   *  Also what the week's record keeps of a day taken out for everybody (garmin/push-workouts), so that it reaches them when put back.
+   *  Asked for the coach who sends. Off = those answer 404 or leave the fields out, the record is as before, and so is what the app asks. */
+  watch_send_preview: { label: 'לפני שליחה לשעון: תצוגה של מה שיישלח, ומה השתנה בשליחה חוזרת', defaultEnabled: false },
+  /** The server refuses to delete a week that is on a watch, a Podium round or order after "sent", and a badge that carries a
+   *  challenge (lib/deletes/sent.ts). Club scope: only the club row counts. Off = all of them are deleted, as before. */
+  delete_sent_refused: { label: 'מחיקה: השרת לא מוחק שבוע שנשלח לשעון, סבב או הזמנה שנשלחו לפודיום, ותג של אתגר', defaultEnabled: false },
+  /** Item 153 (Ofer, 24.12): "there is a plan for the week" once per runner and week. Published with no choice = the next round
+   *  hour; Saturday 18:00 for whoever has a plan for the coming week and was not told (lib/plan-builder/week-told.ts, called by
+   *  cron/tick). Club scope; off = every message as before, nothing recorded. */
+  saturday_plan_push: { label: 'הודעה על התוכנית לשבוע: פעם אחת לכל אחד, בשעה העגולה או בשבת ב-18:00', defaultEnabled: false },
+  /** Question 19: a week (the club's or a trainee's) timed for later that does not go out because somebody else changed it meanwhile: one
+   *  notification to the coach who timed it (lib/plan-builder/timed-stopped.ts). Asked for that coach; off = nothing is said. */
+  plan_timed_stopped_notice: { label: 'תכנון: שבוע מתוזמן שנעצר בגלל שינוי של מישהו אחר, הודעה למי שתזמן', defaultEnabled: false },
+  /** Item 99b: one push, ever, to an approved member who has no data source 24 h after approval (names no provider,
+   *  promises nothing). lib/data-sources/no-source-nudge.ts, called by cron/tick at 11:00. Club scope; off = nothing is sent. */
+  no_source_nudge: { label: 'תזכורת אחת למי שעוד לא חיבר מקור נתונים (24 שעות אחרי האישור)', defaultEnabled: false },
+  /** Q11 (25.12): GET/POST/PATCH /api/packs/:id/newcomers — the current leader of pack 1-3 sees who is new and sends one
+   *  welcome (inbox + push), and may ask to be told when somebody joins (cron/tick). Per leader; off = 404, nothing is sent. */
+  pack_leader_welcome: { label: 'מוביל דבוקה: חדשים בדבוקה וברכה בלחיצה', defaultEnabled: false },
+  // ── S33 (24.12): the iOS app's own kill switches (FeatureDefaults.on in Core/FeatureFlags.swift, app 2f18c3d8f). The app has
+  //    each of them ON when the server does not name it, so until this row existed nobody could turn one off. Default ON =
+  //    the app's own default, for every caller; no audience (DEFAULT_AUDIENCE), because the app has none: each screen
+  //    keeps its own role check. See APP_DEFAULT_ON below before changing a default here.
+  /** the trends screen; off = the numbers screen before it. */
+  native_mgmt_trends: { label: 'ניהול: מגמות (אפליקציה)', defaultEnabled: true },
+  /** the grouped tools under money and management; off = the list before it. */
+  native_mgmt_money_v5: { label: 'ניהול: כסף וניהול, כלים בקבוצות (אפליקציה)', defaultEnabled: true },
+  /** weather on the next workout; off = no weather there. */
+  native_weather_next: { label: 'מזג האוויר על האימון הבא (אפליקציה)', defaultEnabled: true },
+  /** the testers screen (TestFlight builds only); off = no entry. */
+  native_tester_screen: { label: 'מסך בדיקות, רק בגרסאות TestFlight (אפליקציה)', defaultEnabled: true },
+  /** management, academy as rows; off = the cards before it. */
+  native_academy_rows: { label: 'ניהול: האקדמיה כשורות (אפליקציה)', defaultEnabled: true },
+  /** one row for a person on a pack page and in members; off = the rows before it. */
+  native_person_rows: { label: 'ניהול: שורה אחת לכל אדם בדבוקה ובחברים (אפליקציה)', defaultEnabled: true },
+  /** academy coaches: watch state per day and a confirmed send; off = the send before it. */
+  native_academy_watch_flow: { label: 'אקדמיה: מצב השעון לכל יום ושליחה באישור (אפליקציה)', defaultEnabled: true },
+  /** the club plan builder asks before it saves over a week; off = no question. */
+  native_club_plan_guard: { label: 'תכנון: שאלה לפני שמירה על שבוע קיים (אפליקציה)', defaultEnabled: true },
+  /** one trainee's whole week, edited and sent at once; off = day by day. */
+  native_trainee_week_editor: { label: 'אקדמיה: עריכת שבוע שלם למתאמן אחד (אפליקציה)', defaultEnabled: true },
+  /** who is in a pack chat; off = no list. */
+  native_chat_people: { label: 'צ׳אט קבוצה: מי נמצא בשיחה (אפליקציה)', defaultEnabled: true },
+  /** all the chat's photos in one viewer; off = one photo at a time. */
+  native_chat_photo_gallery: { label: 'צ׳אט קבוצה: כל התמונות בגלריה אחת (אפליקציה)', defaultEnabled: true },
+  /** progress charts, for the trainee and their own coach; off = no charts. */
+  native_trainee_charts: { label: 'אקדמיה: גרפי ההתקדמות של המתאמן (אפליקציה)', defaultEnabled: true },
+  /** the hour of the trainee's own morning reminder; off = no choice. */
+  native_trainee_reminder_time: { label: 'אקדמיה: שעת התזכורת של הבוקר (אפליקציה)', defaultEnabled: true },
+  /** gallery albums per week and per event; off = one grid. */
+  native_photo_albums: { label: 'תמונות: אלבומים לפי שבוע ואירוע (אפליקציה)', defaultEnabled: true },
+  /** copy a week, the calendar and where people came from; off = without them. */
+  native_mgmt_design_rest: { label: 'ניהול: העתקת שבוע, יומן ומאיפה הגיעו (אפליקציה)', defaultEnabled: true },
+  /** Hebrew for whoever never picked a language; off = the phone's language, from the next launch. */
+  native_hebrew_default: { label: 'עברית למי שלא בחרו שפה (אפליקציה)', defaultEnabled: true },
+  /** a post's results and the photo folders; off = the list without them. */
+  native_content_desk: { label: 'תוכן: מה פורסם ותיקיות תמונות (אפליקציה)', defaultEnabled: true },
+  /** folded plan days and the plan on a run's page; off = long lists and no block. */
+  native_plan_fold: { label: 'תוכנית: ימים מקופלים, והתוכנית בעמוד הריצה (אפליקציה)', defaultEnabled: true },
+  /** a week or a post that may or may not be saved says so; off = the general texts. */
+  native_clear_answers: { label: 'תוכן ותכנון: תשובה ברורה כשלא ידוע אם נשמר (אפליקציה)', defaultEnabled: true },
+  /** the pages around a first Garmin / Strava connection; off = the pages before it. Pending members always have it. */
+  native_connect_v2: { label: 'חיבורים: הסבר לפני חיבור Garmin או Strava ואפשרות לדחות (אפליקציה)', defaultEnabled: true },
+  /** Garmin's own stylesheet on Garmin's own sign-in page; off = the page without it. */
+  native_garmin_page_style: { label: 'חיבורים: דף הכניסה של Garmin בעיצוב של Garmin (אפליקציה)', defaultEnabled: true },
+  /** Item 96: km are counted Sunday to Saturday, like the plan. Goes on for the whole club at once, only after the server
+   *  answers `week=plan`. Off (the app's own default) = Monday to Sunday. */
+  native_week_sun_sat: { label: 'ק״מ שבועי מיום ראשון עד שבת (אפליקציה)', defaultEnabled: false },
+  // The morning app of 24.12 (v40 1d0eaebbe, v36 459210b79, v47 8d979625e): six more it turns on by itself, and one it keeps off.
+  /** the academy managers' weekly summary, read only; off = no row. */
+  native_academy_manager_report: { label: 'אקדמיה: סיכום שבועי למנהלים (אפליקציה)', defaultEnabled: true },
+  /** academy-only staff are told that the club's week is read only for them; off = no card. */
+  native_academy_plan_note: { label: 'תכנון: הסבר לצוות האקדמיה על שבוע המועדון (אפליקציה)', defaultEnabled: true },
+  /** whose pain reports are on the screen, in words; off = the words before it. Who sees what is decided by the routes. */
+  native_pain_scope_words: { label: 'דיווחי כאב: של מי הדיווחים שבמסך (אפליקציה)', defaultEnabled: true },
+  /** the unhandled count at the top of the academy list; off = no row. Shows nothing without `ask_coach_unhandled`. */
+  native_unhandled_on_home: { label: 'אקדמיה: ״לא טופל״ בראש הרשימה (אפליקציה)', defaultEnabled: true },
+  /** a clap or a feedback that did not go waits on the phone and says so; off = it is taken back. */
+  native_waiting_to_send: { label: 'פיד: מה שלא נשלח מחכה בטלפון (אפליקציה)', defaultEnabled: true },
+  /** from a message to one's own trainee to the private conversation; off = no line. Needs `academy_chat_send` too. */
+  native_quiet_chat: { label: 'אקדמיה: מעבר מהודעה לשיחה הפרטית (אפליקציה)', defaultEnabled: true },
+  /** a pace suggestion in the heat, inside the weather sheet. OFF, in the app too, until the coach approves the numbers. */
+  native_weather_pace_hint: { label: 'מזג האוויר: הצעת קצב בחום (אפליקציה)', defaultEnabled: false },
+  /** how many of last week's runs still wait for the coach, on the feedback list (v58 eb1849b20); off = the list without it. */
+  native_queue_last_week: { label: 'משובים: ריצות מהשבוע שעבר שעוד מחכות (אפליקציה)', defaultEnabled: true },
+  /** a workout is taken out of the club week builder, or added to an empty day (v54 0a1c89745); off = the builder before it. */
+  native_plan_remove_workout: { label: 'תכנון: הסרה והוספה של אימון בשבוע המועדון (אפליקציה)', defaultEnabled: true },
+  /** the phone's bold-text setting reaches the app's own font, and day columns wrap at large text (v70 ecfe73c72); off = as before. */
+  native_bold_text: { label: 'תצוגה: טקסט מודגש לפי הגדרת הטלפון (אפליקציה)', defaultEnabled: true },
+  /** the runner's own runs in a week with no plan (v71 15271e049); off = the "no plan yet" card alone. */
+  native_own_runs_no_plan: { label: 'מקצועי: הריצות שלי בשבוע בלי תוכנית (אפליקציה)', defaultEnabled: true },
+  /** "…" on a step in the workout editor: move, remove, put back (app v75 9844e528a); off = steps can only be added. */
+  native_plan_step_edit: { label: 'תכנון: להזיז ולהסיר שלב בעריכת אימון (אפליקציה)', defaultEnabled: true },
+  /** the meeting point of a run together chosen on the map (app v87 16299ccf6); off = the club's spots only. */
+  native_run_map_point: { label: 'ריצה ביחד: בחירת נקודת מפגש על המפה (אפליקציה)', defaultEnabled: true },
+  /** a declined join request goes back to waiting, for ten minutes (R8-12, app v97 960b42f66); off = a decline stands. */
+  native_undo_decline: { label: 'הרשמות: ביטול דחייה עד עשר דקות אחריה (אפליקציה)', defaultEnabled: true },
+  /** the club builder asks before it replaces a per-pack week the website stored and nobody sent (app v102); off = it does not ask. */
+  native_ask_unsent_week: { label: 'תכנון: שאלה לפני החלפת שבוע שמור שלא נשלח (אפליקציה)', defaultEnabled: true },
+  /** "ביטול הפרסום" of a trainee's week, in the trainee's week editor (row 98). The workouts already on the watch stay there.
+   *  Off in the app too, until the owner opens it. */
+  native_trainee_take_back: { label: 'אקדמיה: ביטול פרסום של שבוע מתאמן (אפליקציה)', defaultEnabled: false },
+  /** a coach whose review meets another coach's newer one is asked before it replaces it; off = it replaces it, as before. */
+  native_review_newer: { label: 'אקדמיה: שאלה לפני שמשוב מחליף משוב של מאמן אחר (אפליקציה)', defaultEnabled: true },
+  /** both academy workouts of a day, each with its own result (app v100, server S54); off = one workout a day, as before. */
+  native_academy_same_day: { label: 'אקדמיה: שני אימונים ביום, ולכל אחד תוצאה משלו (אפליקציה)', defaultEnabled: true },
+  /** an app left open overnight reads the week, the top of the feed and the trainee's home again (app v118); off = as before. */
+  native_new_day_reread: { label: 'תצוגה: קריאה מחדש כשמתחיל יום חדש והאפליקציה פתוחה (אפליקציה)', defaultEnabled: true },
+  /** the tab bar opens on the account's last known tabs and changes only at a quiet moment (item 171 A); off = every tab
+   *  follows its own answer the moment it lands, as before. */
+  native_tabs_remembered: { label: 'תצוגה: סרגל הלשוניות נפתח כמו בפעם הקודמת (אפליקציה)', defaultEnabled: true },
+  /** a request to change pack that nobody answered yet is said after a restart too; off = only until the app closes. */
+  native_pack_request_waiting: { label: 'הפרטים שלי: בקשה לעבור דבוקה שעוד מחכה לתשובה (אפליקציה)', defaultEnabled: true },
+  /** the week's plan on the trainee's page in the academy segment, straight to the week page (item 145); off = the page as before. */
+  native_academy_trainee_week_row: { label: 'אקדמיה: התוכנית של השבוע בעמוד המתאמן (אפליקציה)', defaultEnabled: true },
+  /** "מחיקת הטיוטה" for a trainee's draft that was saved and not sent (item 168), only where the server says `mayDeleteDraft`.
+   *  Off = no button, and the route (DELETE plan-builder/weeks/:week/draft) refuses too, also when this is not read. */
+  native_coach_draft_delete: { label: 'אקדמיה: מחיקת טיוטה של שבוע מתאמן (אפליקציה)', defaultEnabled: true },
+  /** the limitation from the intake form on the trainee's week page, for whoever may read it already (app v178); off = no line and no read. */
+  native_trainee_limitation: { label: 'אקדמיה: המגבלה מהשאלון בעמוד השבוע של המתאמן (אפליקציה)', defaultEnabled: true },
+  /** "מי מגיע" names everybody who is coming, for a runner too (item 137); off = the sheet as before. */
+  native_who_is_coming_names: { label: 'אימון: השמות של כל מי שמגיע (אפליקציה)', defaultEnabled: true },
+  /** a test invitation whose times passed, or a set test whose day ended, says so (app v129); off = as before. */
+  native_test_invite_times: { label: 'אקדמיה: הזמנה לטסט שהמועדים שלה עברו אומרת את זה (אפליקציה)', defaultEnabled: true },
+  /** the start hour, the last day, the distances and the number of places in the event form (app v137); off = the form and what it sends as before. */
+  native_event_fields: { label: 'אירועים: שעה, יום אחרון, מרחקים ומספר מקומות בטופס האירוע (אפליקציה)', defaultEnabled: true },
+  /** the watches still hold an earlier plan, and the coach and the runner are told (app v139); off = as before. */
+  native_watch_earlier_plan: { label: 'תכנון: כשבשעונים עדיין הגרסה הקודמת, זה נאמר (אפליקציה)', defaultEnabled: true },
+  /** an academy manager moves an academy trainee between packs (RR-23), only while capabilities answer `packs.move`; off = no button. */
+  native_academy_pack_move: { label: 'אקדמיה: שינוי דבוקה של מתאמן בידי מנהל האקדמיה (אפליקציה)', defaultEnabled: true },
+  /** the packs in numbers, with no names, for an academy manager (RR-24), only while capabilities answer `packs.view`; off = no row. */
+  native_academy_packs_numbers: { label: 'אקדמיה: כל הדבוקות במספרים למנהל האקדמיה (אפליקציה)', defaultEnabled: true },
+  /** the academy's levels under the packs in the planning screen (item 135); off = the three packs alone. */
+  native_plan_academy_levels: { label: 'תכנון: רמות האקדמיה מתחת לדבוקות (אפליקציה)', defaultEnabled: true },
+  /** the feed's filter lists each academy level (item 136), once GET /api/groups sends `academyBands`; off = one אקדמיה row. */
+  native_feed_academy_levels: { label: 'פיד: סינון לפי רמה באקדמיה (אפליקציה)', defaultEnabled: true },
+  /** a day the coach wrote as a range is shown and judged as one (item 134, app v153); off = one number, as before. */
+  native_plan_range: { label: 'תכנון: יום שנכתב כטווח נמדד לפי שני הקצוות (אפליקציה)', defaultEnabled: true },
+  /** one workout to a person, a pack, an academy level or everyone, from one page (item 141b); off = no entry to it. Off here
+   * although newer builds have it on by themselves: builds before app d13834232 would open the older page. Opened later with a
+   * row, when the app version with d13834232 or newer is on phones. */
+  native_send_anyone: { label: 'תכנון: שליחת אימון לכל מי שבוחרים (אפליקציה)', defaultEnabled: false },
+  /** the coach's week overview on the staff home (app v69); off in the app too, until the owner picks a design. */
+  native_coach_week: { label: 'ניהול: תמונת השבוע של המאמן (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (W1): GET /api/coach/month-summary, the month of a pack, of the club's runners or of a coach's own trainees in numbers
+   *  and rule-based insights, and the app's screen for it. Resolved for the CALLER; off = 404 and no door. */
+  native_coach_month: { label: 'ניהול: סיכום חודשי למאמן (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (R160): the same page for one week (Sunday to Saturday), GET /api/coach/month-summary?week=, and the week/month choice at its
+   *  top in the app. Works without the month too. Resolved for the CALLER; off = 404 for a week and no choice. Sends nothing. */
+  native_coach_week_summary: { label: 'ניהול: סיכום שבועי למאמן (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (W2): GET /api/month-story, the runner's own month as data for a story. No screen reads it yet: its drawing comes first. */
+  runner_month_story: { label: 'סיפור החודש של הרץ: הנתונים בלבד, עדיין בלי מסך', defaultEnabled: false },
+  /** R168: GET /api/load-sleep, the caller's own last seven days against their usual, longest run and sleep. Off = 404. */
+  own_load_sleep: { label: 'פרופיל: עומס ושינה, הנתונים של כל אחד על עצמו', defaultEnabled: false },
+  /** R168: the card for it on the person's own profile (app). Draws nothing without `own_load_sleep`. */
+  native_own_load_sleep: { label: 'פרופיל: כרטיס עומס ושינה (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (R160): the app's row "הסיכום החודשי שלך" on the own profile and its five pages. Also needs `runner_month_story`: no answer
+   *  = no row. Reads the caller's own month only. Off = nothing. */
+  native_month_story: { label: 'פרופיל: הסיכום החודשי שלך, חמישה עמודים (אפליקציה)', defaultEnabled: false },
+  /** the app offers a move into or out of the academy to every staff member, not the managers only; off until the owner answers. */
+  native_academy_move_staff: { label: 'אקדמיה: העברה לאקדמיה והוצאה ממנה לכל הצוות (אפליקציה)', defaultEnabled: false },
+  /** what was sent for a day is an earlier version than the published one (app v152, server S95); off until a week was sent after S95. */
+  native_watch_older_version: { label: 'תכנון: אימון שנשלח בגרסה קודמת, זה נאמר (אפליקציה)', defaultEnabled: false },
+  /** one coach added to several trainees at once, for an academy manager; off in the app too. */
+  native_academy_coach_bulk: { label: 'אקדמיה: הוספת מאמן לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
+  /** a send the server left for later (`waiting: true`, PR 589) is said as one, so nobody sends it twice (app v180); off = the words as before. */
+  native_send_waiting: { label: 'התראות: שליחה שעוד מחכה, זה נאמר (אפליקציה)', defaultEnabled: true },
+  /** a repeating notification skips one week, beside stopping the series (app v180). Needs PUT /api/notifications `skip_week` of
+   * package 5; off in the app too until that is live, then a row opens it. */
+  native_notif_skip_week: { label: 'התראות: דילוג על שבוע אחד בהתראה חוזרת (אפליקציה)', defaultEnabled: false },
+  /** screens that failed to load read again by themselves when the connection is back; off = as before, only when the person asks. */
+  native_back_online_reads: { label: 'קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה)', defaultEnabled: true },
+  /** the card that connects a watch on the academy home, for somebody with no data source (item 151, app v249); off = no card. */
+  native_academy_connect_card: { label: 'אקדמיה: כרטיס חיבור שעון בבית האקדמיה (אפליקציה)', defaultEnabled: true },
+  /** עזרה ואודות without the "Powered by Strava" line at its end (item 157, app v250); off = the line is back. */
+  native_help_no_strava_line: { label: 'עזרה ואודות: בלי שורת Strava בתחתית (אפליקציה)', defaultEnabled: true },
+  /** no shoes anywhere in the app (item 157, owner 25.12), and no "replace your shoes" push while it is on (lib/shoes). The
+   * pairs, their km and the shoe on each run stay as they are. Off (a row) = the shoes and their alert are back. */
+  native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה', defaultEnabled: true },
+  /** the own track (pack, academy online or in the packs) under the name on the own profile (item 152, app v250); off = the pack alone. */
+  native_own_track: { label: 'פרופיל: המסלול שלי מתחת לשם (אפליקציה)', defaultEnabled: true },
+  /** the pack's button in "הדבוקות שלי" opens the one page "לשלוח אימון" (P-45); off = the pack's own sheet, as before. */
+  native_pack_one_door: { label: 'הדבוקות שלי: שליחת אימון לדבוקה מהדף "לשלוח אימון" (אפליקציה)', defaultEnabled: true },
+  /** the club's runs start at "מדרגות גורדון" (owner 25.12; app v288 ClubStart): said once where a club workout has no typed place, and
+   *  the forecast's default place. Off = no place is said and the forecast is of פארק הירקון, as before. */
+  native_gordon_start: { label: 'ריצות המועדון מתחילות במדרגות גורדון, אם המאמן לא כתב מקום אחר (אפליקציה)', defaultEnabled: true },
+  /** Item 162 (app v320): club coaches and admins change the words of the question after a run, and the runner's page reads them
+   *  (GET / PUT /api/feedback-question, which keeps its own gate). Open it together with `feedback_quality_hour`: only then does the push
+   *  use the words. Off = the built-in words and no edit page, as in the app. */
+  native_feedback_words: { label: 'השאלה אחרי ריצה: המאמנים משנים את המילים (אפליקציה)', defaultEnabled: false },
+  /** Item 153 (app v320): the published week as text to copy for WhatsApp. The app sends nothing, and it opens no data that the same account
+   *  cannot read today. OFF until one real paste was looked at. */
+  native_week_text: { label: 'בונה התוכנית: השבוע שפורסם כטקסט לוואטסאפ, להעתקה (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (app c2/connect-card-1): a member from age 21 with neither Garmin nor Strava has a card at the top of the feed: one sentence, the two
+   *  connect pages the app already has, and "not now" for a week on that phone. Nothing is sent. Needs `data_sources`; without
+   *  `native_garmin_accepts_new` it offers Strava only. */
+  native_connect_watch_card: { label: 'פיד: כרטיס חיבור למי שאין Garmin ואין Strava (אפליקציה)', defaultEnabled: false },
+  /** the app's strength library: exercises by body area, tags, and the video plays inside the app (app c2/v286-strength-library).
+   *  Off = the screens before it, where native_inapp_video decides how a video opens. */
+  native_strength_library: { label: 'ספריית הכוח: תרגילים לפי אזור, תוויות וסרטון בתוך האפליקציה', defaultEnabled: true },
+  /** Declining a join request in the app: five reasons to choose from (`reasonCode`, lib/signup-decisions). Off = the free words as before. */
+  native_decline_reasons: { label: 'דחיית בקשת הצטרפות: בחירת סיבה מרשימה (אפליקציה)', defaultEnabled: true },
+  /** R6-07 "ביטול האירוע": staff mark an event as cancelled and whoever is registered or waiting is told, once, after the number and the
+   *  words were shown. The route (api/events/:id/cancel) asks the same switch. It sends messages to people: OFF until the owner opens
+   *  it, and only when the new app version is on most phones: 46.25 and older show a cancelled event as on, with "אגיע". An event
+   *  that was cancelled stays marked when this is turned off again. */
+  native_event_cancel: { label: 'אירועים: ביטול אירוע עם הודעה למי שנרשם', defaultEnabled: false },
+  /** R48-01, the app's one-day session form: "לנסות על השעון שלי" puts the saved session, also one that is not published, on the
+   *  Garmin watch of whoever presses and of nobody else, named "ניסיון · …" (POST api/day-session/watch/try). It writes no
+   *  delivery, so no status counts it and the coach's own workout of that day stays. Off = the route is not there. */
+  native_watch_try_own: { label: 'אימון ליום אחד: לנסות על השעון שלי לפני שהמועדון רואה', defaultEnabled: false },
+  /** The app's club week builder: a plan file that left this phone is not sent again while the list of readings cannot be read, and the
+   *  push that a reading ended opens that reading (P-15, app v297). Off = it is sent again, and the push opens the first screen. */
+  native_plan_no_second_reading: { label: 'בונה התוכנית: קובץ שנשלח לא נקרא פעמיים, וההתראה פותחת את הקריאה (אפליקציה)', defaultEnabled: true },
+  /** One line in the same builder when the dates in the file, photo or text are of another week; it never stops anything (P-16, app
+   *  v297). Off = no line, and the dates are not read. */
+  native_plan_file_dates: { label: 'בונה התוכנית: שורה כשהתאריכים בקובץ הם של שבוע אחר (אפליקציה)', defaultEnabled: true },
+  /** The app's club week builder: the page itself with zoom beside what was read, a second photo that fills only the missing days, last
+   *  week's days before it is copied, and a workout from the library in "לשלוח אימון" (P-07, P-14, P-18, P-44, app v313). Off = as before. */
+  native_plan_reading: { label: 'בונה התוכנית: הדף עצמו ליד מה שנקרא, השלמת ימים מצילום נוסף ואימון מהספר (אפליקציה)', defaultEnabled: true },
+  /** A workout's page in the library: add it to a day of the club's week, for whoever has the library in the planner (P-46, app v297).
+   *  Off = the page as before. */
+  native_library_add_to_week: { label: 'ספריית האימונים: הוספת אימון ליום בתוכנית השבוע (אפליקציה)', defaultEnabled: true },
+  /** The app's side of plan_days_while_reading: the page of a reading lists the days that were read so far (P-13, app v311).
+   *  Needs it to have anything to show. OFF until its pictures were seen. */
+  native_plan_days_so_far: { label: 'בונה התוכנית: להציג את הימים שכבר נקראו בזמן הקריאה (אפליקציה)', defaultEnabled: false },
+  /** The same builder: the push that a reading ended opens the reading it names, and the same photo picked again joins its reading (P-15, PR 926). App only, no route reads it. Off = as before. */
+  native_plan_same_reading: { label: 'בונה התוכנית: ההתראה פותחת את הקריאה שלה, ואותו צילום לא נקרא שוב (אפליקציה)', defaultEnabled: false },
+  /** The same builder: a file, photo or text with the dates of one other week is asked about before its days go in (P-16, PR 927). App only, no route reads it. Works only with native_club_plan_guard. Off = as before. */
+  native_plan_file_week: { label: 'בונה התוכנית: לשאול לפני שמכניסים קובץ של שבוע אחר (אפליקציה)', defaultEnabled: false },
+  /** A run together's page: add it to the phone's own calendar (app v307). Off = no row. */
+  native_run_calendar: { label: 'רצים ביחד: הוספת ריצה ליומן של הטלפון (אפליקציה)', defaultEnabled: true },
+  /** Management, planning tools: the row that opens the daily summary's page, for whoever `quality_summary_page` is on for (app
+   *  v307). Off = no row; the page and its push are as before. */
+  native_daily_summary_row: { label: 'ניהול: שורת "סיכום יומי" בכלי התכנון (אפליקציה)', defaultEnabled: true },
+  /** The event editor: delete the event, after a question with the number of registrations (app v307). OFF by default, as in
+   *  the app: it deletes for good. Off = no button; DELETE
+   *  /api/events/:id keeps its own check. */
+  native_event_delete: { label: 'עריכת אירוע: מחיקת האירוע (אפליקציה)', defaultEnabled: false },
+  /** The photos page: the day's "publish by themselves" switch, for content level photos 3 (app v307). OFF by default, as in
+   *  the app: it sends to the whole club. Off = no switch in the app;
+   *  a day that was set to publish still does. */
+  native_photos_auto_publish: { label: 'תמונות: המתג "לפרסם לבד כשעולות תמונות" (אפליקציה)', defaultEnabled: false },
+  /** An event's page: add the event to the phone's own calendar. OFF until its pictures were seen. */
+  native_event_calendar: { label: 'אירועים: הוספת אירוע ליומן הטלפון (אפליקציה)', defaultEnabled: false },
+  /** The planner's workout editor: the step card, where every step of a repeat has its own type, amount, pace and note (row 43, app
+   *  v312). Off = the card as before. */
+  native_plan_step_card: { label: 'תכנון: כרטיס השלב בעריכת אימון (אפליקציה)', defaultEnabled: true },
+  /** The club's week built from the workout book and by hand, in the planner (row 44, app v312). The book itself stays with whoever has
+   *  `workout_library`. Off = the planner as before. */
+  native_plan_from_book: { label: 'תכנון: בניית השבוע מספר האימונים וביד (אפליקציה)', defaultEnabled: true },
+  /** The club tab in five sub-tabs: numbers, records, events, photos, benefits (item 154). OFF until the owner decides, as in the app. */
+  native_club_tabs: { label: 'לשונית המועדון: חמש לשוניות משנה (אפליקציה)', defaultEnabled: false },
+  /** The professional tab in four sub-tabs: plan, strength, nutrition, content (item 155). Needs native_pro_tab. OFF until the owner decides. */
+  native_pro_four_tabs: { label: 'הלשונית המקצועית: ארבע לשוניות משנה (אפליקציה)', defaultEnabled: false },
+  /** The professional management shows one group at a time: runners, teams, online, under-21 (items 158 + 143). It opens no data that the
+   *  same account cannot read today. OFF until the owner decides. */
+  native_mgmt_one_group: { label: 'ניהול: ניהול מקצועי מציג קבוצה אחת בכל פעם (אפליקציה)', defaultEnabled: false },
+  /** The feed's filter is one choice of three: the whole club, my pack, favorites (item 173, app c2/v317-feed-filter). Each part only narrows
+   *  the feed this account reads today. OFF until the owner decides, as in the app. */
+  native_feed_filter_simple: { label: 'הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה)', defaultEnabled: false },
+  /** R5: the feed narrowed to one academy level ("רמה N"), for STAFF only (lib/academy/feed-levels.ts): GET /api/groups `academyBands` and
+   *  GET /api/feed?squad=band:<id>. Resolved for the CALLER; a trainee gets nothing from it even when it is on for them. Off = no level is
+   *  listed and that filter is refused. In the app a level stands beside the three choices of native_feed_filter_simple too. */
+  native_feed_levels_staff: { label: 'הפיד: סינון לפי רמה באקדמיה, לצוות בלבד (אפליקציה)', defaultEnabled: false },
+  /** T-Tmy1jjfia: "התוכנית של השבוע" on the staff's runner card of an academy trainee, to the week page that ניהול › אקדמיה opens. The page
+   *  keeps its own check (own trainees, or a manager). Off = the card as before. */
+  native_runner_card_week_row: { label: 'ניהול: התוכנית של השבוע גם בכרטיס הרץ של מתאמן אקדמיה (אפליקציה)', defaultEnabled: false },
+  /** 'ניהול מועדון', the screen of registrations (madregot-club-management-25-12): GET /api/admin/club-management and …/people, and the app's
+   *  screen. Decided for the CALLER, admins only; what is inside still follows 'פניות' and who approves. Off = 404, and ניהול as before. */
+  native_mgmt_club_management: { label: 'ניהול: מסך ההרשמות של ניהול מועדון, בלי מספרים קטנים (אפליקציה)', defaultEnabled: false },
+  /** ניהול ← הרשאות ← מפה: who sees what and who is with whom, for admins only (rows 20 and 23, app v322, GET /api/admin/access/map).
+   *  Read only: it opens nothing to anybody. OFF until the owner decides; the route answers 404 while it is off. */
+  native_mgmt_access_map: { label: 'ניהול: מפת ההרשאות, מה רואים ומי עם מי (אפליקציה)', defaultEnabled: false },
+  /** ניהול › תוכן: publish, change and remove the photo card made from a link (row 157). OFF until the owner decides, as in the app. */
+  native_photo_link: { label: 'תוכן: קישור לתמונות מהאימון, לכרטיס בפיד (אפליקציה)', defaultEnabled: false },
+  /** The six points of the app's look (row 24). OFF until the owner decides, as in the app. */
+  native_look_six: { label: 'מראה: שש נקודות, כותרות, שיאים, רשימת הרצים, אקדמיה וריצה (אפליקציה)', defaultEnabled: false },
+  /** Item 156: the profile as one page, as drawn on 25.12. In the app it changes nothing without `profile_v5`. Off = the profile of before. */
+  native_profile_one_page: { label: 'פרופיל: עמוד אחד לפי השרטוט (אפליקציה)', defaultEnabled: false },
+  /** W3: the runs tab of the own profile as a log by weeks. In the app it changes nothing without `profile_v5`. Off = the month view alone. */
+  native_training_log: { label: 'פרופיל: יומן אימונים לפי שבועות (אפליקציה)', defaultEnabled: false },
+  /** Ticket X1: a run that matched a planned workout is quality / long / easy by the plan, not by its title and km (GET /api/activities?include=plan_kind). Off = as before, and the app does not ask. */
+  native_run_kind_from_plan: { label: 'פרופיל: סוג הריצה (איכות, ארוכה, קלה) לפי התוכנית (אפליקציה)', defaultEnabled: false },
+  /** R8: "בניית שבוע" saves the week it built as the draft of each trainee chosen (POST /api/plan-builder/weeks/:week/begin), never over a week that is there. Off = the server refuses, and the app has no such row. */
+  native_week_builder_save: { label: 'אקדמיה: "בניית שבוע" שומרת טיוטה לכל מתאמן שנבחר (אפליקציה)', defaultEnabled: false },
+  /** A post, cheer, survey or circle that an approver refused goes back to its writer with the reason, to correct and send
+   *  again (GET /api/admin/content/drafts/mine). Off = it is dropped, as before. Nothing new is sent to anybody. */
+  native_draft_returned: { label: 'תוכן שלא אושר חוזר לכותב עם הסיבה (אפליקציה)', defaultEnabled: false },
+  /** The academy's workout library in the app: a filter by who wrote the workout. Off = the list as before. */
+  native_library_author_filter: { label: 'אקדמיה: סינון ספר האימונים לפי מי שכתב (אפליקציה)', defaultEnabled: false },
+  /** P-44: in "לשלוח אימון" a workout from the book can be changed before it is sent; the book is not changed. App only, no route reads it. Works only with native_send_anyone. Off = as before. */
+  native_send_from_book: { label: 'לשלוח אימון: עריכת אימון מתוך הספר לפני השליחה (אפליקציה)', defaultEnabled: false },
+  /** P-45: a pack's send button opens "לשלוח אימון" itself with the pack chosen. App only, no route reads it. Keep OFF until that page can also send a second workout on a day that already has a club session. Works only with native_send_anyone. Off = the pack's own page. */
+  native_pack_send_one_page: { label: 'דבוקות: כפתור השליחה פותח את "לשלוח אימון" עם הדבוקה מסומנת (אפליקציה)', defaultEnabled: false },
+  /** An off switch: the app's week builder says when somebody else saved the week meanwhile (PUT /api/plan-builder/weeks/:week with `draftVersion`). App only, no route reads it. Off = as before. */
+  native_draft_version: { label: 'בניית שבוע: אזהרה כשמישהו אחר שמר את השבוע בינתיים (אפליקציה)', defaultEnabled: true },
+  /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
+  native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
+  /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
+   *  What a person on it sees still follows their role (lib/admin/inquiries-access.ts). No rows = closed for everyone. */
+  inquiries_access: { label: 'פניות: מי רואה את הרשימה (לפי אדם בלבד)', defaultEnabled: false },
+  /** a day's photo folder takes uploads until 15:00 the next day; from then its link is for viewing (lib/quality-session/folder-close.ts).
+   *  One switch for the club: only the club row counts. Off = the link stays as it was made.
+   *  Before it goes on: check that the parent folder's own link is not open for editing. A day's folder stays open through it. */
+  photo_folder_closes: { label: 'תיקיות התמונות: מ-15:00 למחרת הקישור לצפייה בלבד (כל המועדון; לפני שמדליקים: לבדוק את הקישור של תיקיית האב)', defaultEnabled: false },
+  /** who waits to be let in has no name, mail or picture on the staff's lists of people, but for whoever decides or is on 'פניות'
+   *  (lib/admin/not-let-in.ts). One switch for the club: only the club row counts. Off = as before; the owner's decision. */
+  waiting_names_guarded: { label: 'ממתינים לאישור: השם רק למי שמאשר (כל המועדון)', defaultEnabled: false },
+  /** question 94: one mail after a declined join request, once staff can no longer take the "no" back (lib/onboarding/declined-mail.ts).
+   *  Club scope. native_join_flow needs it: its screens promise the mail (FEATURE_NEEDS). */
+  signup_rejection_mail: { label: 'הרשמה: מייל גם כשהבקשה נדחית', defaultEnabled: false },
+  /** the new way in (task 16, app join flow): a code to any address, then the form with a birth date, one waiting screen on every phone
+   *  (api/public/join/*, api/onboarding/heard; lib/join-flow). Club scope, read signed out. Off = those routes answer 404 "off" and
+   *  today's sign-up is untouched. Counts as off while signup_rejection_mail is off. */
+  native_join_flow: { label: 'הרשמה חדשה: קוד לפני הטופס, תאריך לידה, מסך המתנה אחד (אפליקציה; רק יחד עם מייל הדחייה)', defaultEnabled: false },
+  /** question 93: only staff end a pause. Off = a paused member becomes active again by signing in, by the pack step or by the join link,
+   *  as before (lib/auth/pause.ts). Club scope: only the club row counts. */
+  pause_staff_only: { label: 'השהיה: רק הצוות מסיים אותה, לא כניסה לאפליקציה', defaultEnabled: false },
+  /** row 68: a run with no distance (a treadmill) of a session in km counts as done, with no percent and in no average, when it lasted at
+   *  least half of the session's time; a session carried by its minutes is judged by them (lib/academy/adherence.ts readNoKm). A shorter one
+   *  is read as before. Nothing is stored: past weeks are read this way too. Club scope: only the club row counts. */
+  run_no_distance_half_time: { label: 'תוכנית מול ביצוע: ריצה בלי מרחק (הליכון) נחשבת בוצעה, בלי אחוז, אם רצו לפחות חצי מהזמן (כל המועדון)', defaultEnabled: false },
+  /** item 149: a warm-up, a main part and a cool-down recorded apart are graded as one workout (lib/plan-execution/pieces.ts), for runs
+   *  from the day after it is turned on. The recordings stay as they are; the saved plan matches do change: the main part
+   *  is matched by the length of the whole, the short ones not at all. Club scope: only the club row counts. */
+  athlete_workout_pieces: { label: 'תוכנית מול ביצוע: אימון שהוקלט בכמה חלקים מקבל ציון אחד (כל המועדון)', defaultEnabled: false },
+  /** item 149: a workout done on another day of its week counts as done in the packs' percentages too, as it does everywhere else
+   *  (lib/club/pack-week.ts). Past weeks are counted again. Not to be turned on before lib/club/summary.ts drops a run's Strava copy. Club scope: only the club row counts. */
+  athlete_moved_workout_in_packs: { label: 'אחוזי הדבוקות: אימון שבוצע ביום אחר באותו שבוע נספר (כל המועדון)', defaultEnabled: false },
+  /** row 40: planned runs missed in a row, by one rule (lib/academy/missed-streak.ts): the groups at the top of "היום שלי", the card on
+   *  the academy home, the top of a trainee's page. Per caller. The 10:00 message to the trainee's own coaches also needs the academy
+   *  setting `missedStreak.on`, which is off too. Off = the old count, and nothing is ever sent. */
+  academy_missed_streak: { label: 'אקדמיה: אימונים ברצף שלא בוצעו, כרטיס והודעה למאמני האקדמיה', defaultEnabled: false },
+  /** row 41: 'פניות' as in the 25.12 drawing: the five steps, a call and a WhatsApp button on every row, the new card. Whoever is not on
+   *  the personal list (`inquiries_access`) gets nothing from it. On, a person on the list who does not approve requests can also call
+   *  and write: one number, on a tap (api/admin/leads/contact). Off = the old screen, and that route is a 404. */
+  native_inquiries_card: { label: 'פניות: השלבים, שיחה ו־WhatsApp מכל שורה, והכרטיס החדש', defaultEnabled: false },
+  /** Row 82: somebody who left the academy reads the old conversation with their coaches, and no longer writes in it
+   *  (api/academy/threads/messages). Club scope: only the club row counts. */
+  academy_left_read_only: { label: 'אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון)', defaultEnabled: false },
+  /** Row 84: a runner with no pack gets no club week on the watch when they send it themselves or reconnect, as when a week is published;
+   *  the answer asks them to choose a pack (lib/watch/needs-pack.ts). Club scope: only the club row counts. */
+  watch_week_needs_pack: { label: 'שליחה לשעון: בלי דבוקה אין שבוע מועדון, ומבקשים לבחור דבוקה (כל המועדון)', defaultEnabled: false },
+  /** Row 86: "members can find me" turned off counts in the search by name too, not only in the list of runners to follow
+   *  (lib/search/unlisted.ts). Staff still find them; a follower does not (the daily job makes everybody one). Club scope: only the club row counts. */
+  search_hides_unlisted: { label: 'חיפוש: מי שביקשו לא להופיע לא נמצאים גם בחיפוש לפי שם (כל המועדון)', defaultEnabled: false },
+  /** Row 106: a suggestion to slow a trainee's paces is made also when their heart rate rose; one to go faster still isn't
+   *  (lib/academy/coach-tools.ts checkKind). Only a coach's approval changes a plan. Club scope: only the club row counts. */
+  pace_slower_when_hr_rose: { label: 'הצעת קצב למאמנים: מציעים להאט גם כשהדופק עלה (כל המועדון)', defaultEnabled: false },
+  /** A day with two workouts told apart (lib/plans/second-workout-from.ts) keeps a report for each run (api/academy/self-report,
+   *  `perRun`). ONLY after the table takes two reports a day: before that a second one is always refused and the app would keep
+   *  asking for it. Off = one report a day, another run's is refused. Club scope: only the club row counts. */
+  academy_report_per_run: { label: 'אקדמיה: דיווח נפרד לכל ריצה ביום עם שני אימונים (כל המועדון)', defaultEnabled: false },
+  /** Row 104: "how many in the pack" is one number on the manager home, the club page, the packs overview, my packs and the
+   *  pace-band list: active and approved members (lib/packs/counted.ts). Counts only, never who a send goes to. Club scope. */
+  pack_count_one_rule: { label: 'מספר הרצים בדבוקה: אותו כלל בכל המסכים, חברי מועדון פעילים בלבד (כל המועדון)', defaultEnabled: false },
+  /** Row 152: a club week that went up without the watches, and the watches are added later: it goes to every pack's watches,
+   *  not only to the packs that changed (lib/plan-builder/server.ts firstWatchSend). Messages stay as they are. Club scope. */
+  week_watches_all_packs: { label: 'שבוע שפורסם בלי שעונים: כשמוסיפים את השעונים הוא נשלח לכל הדבוקות (כל המועדון)', defaultEnabled: false },
+  /** The line of a run as other members get it leaves out the areas where the runner's runs start and end (lib/privacy/hidden-areas.ts):
+   *  feed, feed item, run page, birthday story. A shared picture has it whoever makes it, by the runner's own areas
+   *  (lib/share/picture-route.ts): run card, week, year and birthday stories, pack stories. Needs the server setting ROUTE_AREA_KEY; without it, off for the maps whatever this says, and no line
+   *  at all on a shared picture.
+   *  When it goes on, raise FEED_SHAPE (lib/feed/feed-cache.ts) in the same release: it drops the pages browsers saved before.
+   *  Club scope: only the club row counts. */
+  route_area_cut: { label: 'מפת הריצה: בלי אזורי ההתחלה והסיום אצל שאר המועדון', defaultEnabled: false },
+  /** Row 90: Saturday's workout done on Sunday counts for Saturday: one day late, and only a run that carries the watch's own workout
+   *  (lib/plan-execution/day-late.ts). Works only from the day in plan-execution/grade-dates.ts; with no day there it is off. Club scope. */
+  athlete_saturday_run_on_sunday: { label: 'תוכנית מול ביצוע: אימון של שבת שבוצע ביום ראשון מהשעון נספר לשבת (כל המועדון)', defaultEnabled: false },
+  /** Row 115: the pace of every main part of a workout counts in the score, each by its length, not only the longest one's
+   *  (lib/plan-execution/main-parts.ts). New runs only, from the day in plan-execution/grade-dates.ts; with no day there it is off.
+   *  Goes on together with athlete_score_no_warmup. Club scope. */
+  athlete_score_all_main_parts: { label: 'תוכנית מול ביצוע: הציון לפי כל החלקים המרכזיים באימון, בריצות חדשות (כל המועדון)', defaultEnabled: false },
+  /** Row 180: the warm-up and the cool-down are not repetitions, so they are not in the score of the repetitions
+   *  (lib/plan-execution/score-rules.ts). New runs only, from the day in plan-execution/grade-dates.ts. Goes on together with
+   *  athlete_score_all_main_parts, before that day, so that a score changes once. Club scope. */
+  athlete_score_no_warmup: { label: 'תוכנית מול ביצוע: החימום והשחרור לא נספרים כחזרות בציון, בריצות חדשות (כל המועדון)', defaultEnabled: false },
+  /** A one-line workout is read by lib/academy/reader-new (one-line-reader.ts): "מנוחה 1:30 דק׳" is a minute and a half. Stays off until
+   *  the app version that has the same reading is on phones, so that a sentence is read in one way everywhere. Club scope. */
+  one_line_reader_new: { label: 'אימון במשפט אחד: הקריאה החדשה, רק אחרי שהגרסה של האפליקציה שקוראת אותו דבר אצל כולם (כל המועדון)', defaultEnabled: false },
+  /** X3: after a sync, the new run is matched to the plan first and "איך היה" is asked after it (lib/plans/match-then-ask), so the
+   *  question and its grade go by the workout the run was matched to. Nobody more is asked, and never twice. Off = asked first, as before. */
+  question_after_match: { label: 'שאלת "איך היה" אחרי ריצה: קודם ההתאמה לתוכנית, ואז השאלה', defaultEnabled: false },
+  /** Why a member left, cancelling it within 7 days, and the list of who left (lib/lifecycle; docs/contracts/member-lifecycle.md). Staff
+   *  only, and the reason only for admins and, about academy members, the academy manager. Needs the table member_lifecycle_events first:
+   *  without it nothing is recorded (503). Off = 404, and every other route answers and writes as before. */
+  member_lifecycle: { label: 'עזיבות: סיבה, ביטול עד 7 ימים ורשימת העוזבים (לצוות)', defaultEnabled: false },
+  /** A member who deletes their own account takes everything along: the places of the runs, health and free text, the copies of the
+   *  name, the pictures (lib/account/self-erase). The numbers of the runs stay with no name. Never for a deletion by staff. Club scope:
+   *  a row for one person goes with the person. Off = as before. */
+  self_delete_everything: { label: 'מחיקת חשבון מהאפליקציה: נמחק גם כל השאר (כל המועדון)', defaultEnabled: false },
+  /** R119: the club's health declaration at /health-declaration (lib/health-declaration, migration 466). Its text is only in
+   *  src/content/health-declaration.json; while that is a placeholder everything answers 404, whatever this says. Blocks nobody. */
+  health_declaration: { label: 'הצהרת בריאות לחברי המועדון (אתר)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
 export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
+
+/**
+ * S33: the switches the iOS app turns on BY ITSELF when this server does not name them. For these only a real row in
+ * `feature_enablements` may say off: when nothing could be read (no table, the athlete row did not load) the usual
+ * fail-closed `false` would take screens away that the person had a moment ago, and the app remembers it. It opens
+ * nothing: every screen and route keeps its own check.
+ */
+export const APP_DEFAULT_ON: readonly FeatureKey[] = [
+  'native_mgmt_trends',
+  'native_mgmt_money_v5',
+  'native_weather_next',
+  'native_tester_screen',
+  'native_academy_rows',
+  'native_person_rows',
+  'native_academy_watch_flow',
+  'native_club_plan_guard',
+  'native_trainee_week_editor',
+  'native_chat_people',
+  'native_chat_photo_gallery',
+  'native_trainee_charts',
+  'native_trainee_reminder_time',
+  'native_photo_albums',
+  'native_mgmt_design_rest',
+  'native_hebrew_default',
+  'native_content_desk',
+  'native_plan_fold',
+  'native_clear_answers',
+  'native_connect_v2',
+  'native_garmin_page_style',
+  'native_academy_manager_report',
+  'native_academy_plan_note',
+  'native_pain_scope_words',
+  'native_unhandled_on_home',
+  'native_waiting_to_send',
+  'native_quiet_chat',
+  'native_queue_last_week',
+  'native_plan_remove_workout',
+  'native_bold_text',
+  'native_own_runs_no_plan',
+  'native_plan_step_edit',
+  'native_run_map_point',
+  'native_undo_decline',
+  'native_ask_unsent_week',
+  'native_review_newer',
+  'native_academy_same_day',
+  'native_new_day_reread',
+  'native_tabs_remembered',
+  'native_pack_request_waiting',
+  'native_academy_trainee_week_row',
+  'native_coach_draft_delete',
+  'native_trainee_limitation',
+  'native_who_is_coming_names',
+  'native_test_invite_times',
+  'native_event_fields',
+  'native_watch_earlier_plan',
+  'native_academy_pack_move',
+  'native_academy_packs_numbers',
+  'native_plan_academy_levels',
+  'native_feed_academy_levels',
+  'native_plan_range',
+  'native_send_waiting',
+  'native_back_online_reads',
+  'native_academy_connect_card',
+  'native_help_no_strava_line',
+  'native_shoes_hidden',
+  'native_own_track',
+  'native_pack_one_door',
+  'native_gordon_start',
+  'native_strength_library',
+  'native_decline_reasons',
+  'native_plan_no_second_reading',
+  'native_plan_file_dates',
+  'native_plan_reading',
+  'native_library_add_to_week',
+  'native_run_calendar',
+  'native_daily_summary_row',
+  'native_plan_step_card',
+  'native_plan_from_book',
+  'native_draft_version',
+];
+
+/**
+ * T-13 (approved management and academy screens): who a default-ON staff switch reaches in GET /api/features/me.
+ * `defaultEnabled` alone answers `true` to every signed-in account, a runner included, and an app build from before the
+ * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
+ * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
+ * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ */
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
+export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
+  coach_compliance_grid: 'staff',
+  coach_workouts_table: 'staff',
+  coach_alerts: 'staff',
+  coach_week_km: 'staff',
+  academy_monitoring_v1: 'academy',
+  native_mgmt_v4_parity: 'staff',
+  native_mgmt_registrations: 'approver',
+  native_mgmt_onboarding_funnel: 'approver',
+  native_mgmt_numbers: 'admin',
+  native_mgmt_control_room: 'admin',
+};
+
+export interface AudienceCaller {
+  isStaff: boolean;
+  isSuperUser: boolean;
+  canApprove?: boolean;
+  role?: string | null;
+  roles?: string[] | null;
+}
+
+/** Does this key's default reach the caller? A key with no audience reaches everyone, as before. */
+export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean {
+  const audience = DEFAULT_AUDIENCE[feature];
+  if (!audience || c.isSuperUser) return true;
+  if (audience === 'staff') return c.isStaff;
+  if (audience === 'approver') return !!c.canApprove;
+  const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
+  return holds('admin');
+}
 
 export function isFeatureKey(v: unknown): v is FeatureKey {
   return typeof v === 'string' && (FEATURE_KEYS as string[]).includes(v);
@@ -861,10 +1685,16 @@ export function isFeatureKey(v: unknown): v is FeatureKey {
  * on the signed-out gateway, where there is no caller to resolve. Only a club-wide switch is ever
  * disclosed — never a per-athlete/squad/role row.
  */
-export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step', 'signin_magic', 'native_strava_signin', 'native_keyboard_forms'];
+export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step', 'signin_magic', 'native_strava_signin', 'native_keyboard_forms', 'open_in_app_link', 'native_garmin_accepts_new', 'native_u21_soon_hidden', 'signup_rejection_mail', 'native_join_flow'];
+
+/** A switch that counts as off while another is off. The rows of both must be read, or it is off. */
+export const FEATURE_NEEDS: Partial<Record<FeatureKey, FeatureKey>> = { native_join_flow: 'signup_rejection_mail' };
 
 /** The club-wide answer alone: only a `club` row counts; no row = the default (off). */
 export function resolveClubScope(feature: FeatureKey, rows: EnablementRow[]): boolean {
+  if (isPersonalFeature(feature)) return false;
+  const needs = FEATURE_NEEDS[feature];
+  if (needs && !resolveClubScope(needs, rows)) return false;
   const club = rows.find((r) => r.feature === feature && r.scope_type === 'club' && r.scope_id === CLUB_SCOPE_ID);
   return club ? !!club.enabled : FEATURES[feature].defaultEnabled;
 }
@@ -890,6 +1720,15 @@ export interface EnablementRow {
   enabled: boolean;
   set_by?: string | null;
   set_at?: string | null;
+}
+
+/**
+ * Keys that are a list of PEOPLE: only an `athlete` row counts. A squad, academy, role or club row is ignored on read
+ * (resolveFeature, resolveClubScope) and refused on write (mayToggle), so nobody is let in by belonging to something.
+ */
+export const PERSONAL_FEATURES: readonly FeatureKey[] = ['inquiries_access', 'watch_club_after_academy', 'watch_cancelled_off'];
+export function isPersonalFeature(feature: string | undefined): boolean {
+  return typeof feature === 'string' && (PERSONAL_FEATURES as readonly string[]).includes(feature);
 }
 
 /** What the resolver needs to know about the athlete. */
@@ -928,6 +1767,7 @@ export function resolveFeature(feature: FeatureKey, rows: EnablementRow[], a: At
   let best: EnablementRow | null = null;
   for (const r of rows) {
     if (r.feature !== feature || !isScopeType(r.scope_type) || !rowApplies(r, a)) continue;
+    if (r.scope_type !== 'athlete' && isPersonalFeature(feature)) continue;
     if (!best) { best = r; continue; }
     const d = SCOPE_RANK[r.scope_type] - SCOPE_RANK[best.scope_type];
     if (d < 0 || (d === 0 && best.enabled && !r.enabled)) best = r;
@@ -953,7 +1793,7 @@ export interface ToggleTarget {
   scopeId: string;
   /** For an athlete scope: the target's facts plus whether the caller coaches them. */
   athlete?: { isAcademy: boolean; coachedByCaller: boolean } | null;
-  /** The feature being written. Management-screen keys (`native_mgmt_*`) are admin-only — see isAdminOnlyFeature. */
+  /** The feature being written. Some are admin-only (`native_mgmt_*` and a few by name): see isAdminOnlyFeature. */
   feature?: string;
 }
 
@@ -961,9 +1801,37 @@ export interface ToggleTarget {
  * The ניהול screens' visibility keys. Turning one on never grants the power behind it (every route still checks
  * the caller's role), but it decides who sees management surfaces, so only an admin may write it: a coach must not
  * be able to switch a management screen on for a runner, or for another coach, from the graded-rollout editor.
+ *
+ * And ADMIN_ONLY_FEATURES by name: `native_week_sun_sat` moves which day a week of km begins on, so one runner switched
+ * by their coach would read other numbers than everybody else.
+ * `pain_answers_to_leaders` opens health data to its reader: no coach may open it for themselves.
+ * `inquiries_access` opens strangers' names.
+ * `watch_new_before_old` changes the order in which workouts are put on and taken off a runner's watch: tried on one watch first.
+ * `native_photo_link` and `native_look_six`: the same for a new screen and a new look.
+ * `watch_club_after_academy` and `watch_cancelled_off` take workouts off a runner's watch: one named account.
+ * `watch_ran_by_content` changes what a send puts on a runner's watch: tried on one watch first.
+ * `watch_second_workout` puts a second workout on a watch and takes one off, and `native_second_workout_app` opens its screens.
+ * `watch_send_after_approval` puts workouts on a watch with nobody holding the phone: the owner opens it.
+ * `native_club_tabs` and `native_pro_four_tabs`: the owner opens the new tabs, not a coach for their runners.
+ * `native_event_delete` deletes for good, `native_photos_auto_publish` sends to the whole club.
+ * `academy_missed_streak` opens the way to a message to coaches: the owner opens it.
+ * `native_inquiries_card` shows a phone number to people on the list who did not get it before.
+ * `member_change_messages`, `native_event_cancel`, `routed_alerts_all_roles` and `pack_request_declined_push` send messages to people: the owner opens them.
+ * `native_watch_try_own` puts a workout on a watch: the owner opens it.
+ * `signin_ledger`, `staff_old_browser_refused`, `staff_new_device_step`, `signin_any_case`, `removed_reason_line`, `member_set_email`, `merge_moves_apple` and `signin_neutral_answer` are about how people sign in.
+ * `self_delete_everything`, `self_delete_proven_address` and `self_delete_form_note` are about what is erased for good: the owner opens them.
+ * `deletion_left_open_notice` sends a message to the staff: the owner opens it.
+ * `delete_sent_refused`, `injury_staff_only`, `important_workout_mark`, `feedback_quality_hour`, `club_records_serve_old` and `member_lifecycle` are one rule for the whole club, not a coach's per runner.
+ * `pack_leader_welcome`, `saturday_plan_push`, `quality_morning_summary`, `pain_alert_management` and `signup_rejection_mail` change what people are sent: the owner opens them.
+ * `apple_signin`, `native_apple_signin` and `garmin_account_change` are about accounts, `run_chat_ai` about what an outside service reads.
+ * `photo_folder_closes` changes permissions in the club's Drive: the owner opens it.
+ * `health_declaration` asks members about their health: the owner opens it.
  */
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_cancelled_off', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple', 'self_delete_proven_address', 'self_delete_form_note', 'signin_neutral_answer', 'self_delete_everything', 'member_lifecycle', 'garmin_account_change', 'injury_staff_only', 'pain_alert_management', 'pack_leader_welcome', 'saturday_plan_push', 'quality_morning_summary', 'feedback_quality_hour', 'important_workout_mark', 'signup_rejection_mail', 'run_chat_ai', 'apple_signin', 'native_apple_signin', 'deletion_left_open_notice', 'club_records_serve_old', 'health_declaration'];
+/** Read by the server alone: /api/features/me names them only to whoever may manage switches. */
+export const SERVER_READ_FEATURES: readonly FeatureKey[] = ['signin_ledger', 'staff_old_browser_refused', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'merge_moves_apple', 'self_delete_proven_address', 'signin_neutral_answer'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
-  return typeof feature === 'string' && feature.startsWith('native_mgmt_');
+  return typeof feature === 'string' && (feature.startsWith('native_mgmt_') || (ADMIN_ONLY_FEATURES as readonly string[]).includes(feature));
 }
 
 const has = (c: ToggleCaller, role: string) => c.role === role || !!c.roles?.includes(role);
@@ -991,6 +1859,7 @@ export function allowedScopeTypes(c: ToggleCaller): ScopeType[] {
  * route derives `coachedByCaller` and `isAcademy` from the DB, not the request.
  */
 export function mayToggle(c: ToggleCaller, t: ToggleTarget): boolean {
+  if (t.scopeType !== 'athlete' && isPersonalFeature(t.feature)) return false; // nobody, the owner included
   // Owner 12.12: the whole club, and the owner's own row, are his alone — not every admin's.
   if (t.scopeType === 'club') return c.isSuperUser;
   if (t.scopeType === 'athlete' && c.athleteId && t.scopeId === c.athleteId) return c.isSuperUser;

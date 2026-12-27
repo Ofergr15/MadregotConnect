@@ -7,9 +7,11 @@ import { ONBOARDING_V2_FOR_ALL } from '@/lib/install/flag';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { signupRequestCopy } from '@/lib/notifications/copy';
 import { groupDisplayName } from '@/lib/utils';
-import { isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
+import { hasStar, isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { signupChannel } from '@/lib/onboarding/channel';
+import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
+import { isClosedAccount, mailClosedAccount } from '@/lib/onboarding/known-address-mail';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
 
 // Every submission writes a row and fires the approver mail, a staff push and a mail to
@@ -28,7 +30,8 @@ export const dynamic = 'force-dynamic';
  * Body: { email, groupId? }
  *
  * Answers { ok: true, state: 'member' | 'pending' | 'new' } so the form can say
- * plainly that an address is already registered — see the note on that below.
+ * plainly that an address is already registered — see the note on that below. A removed or
+ * disconnected member gets 'new' without a key, and the truth by mail.
  *
  * Writes a row to `signup_requests` (migration 083) and mails the approvers. Every
  * submission is recorded, including one from somebody who already has an account —
@@ -39,7 +42,9 @@ export const dynamic = 'force-dynamic';
  *
  * DELIBERATELY NOT SESSION-GATED — it runs before the person has any account at
  * all. What keeps it safe is that it can only ever insert into this one table, and
- * never rewrites a row already there: it proves nothing about the address it is given.
+ * never rewrites a row already there by its address: it proves nothing about the address it
+ * is given. The one row it may correct is the caller's own waiting request, named by the key
+ * they were handed for it (`request: { id, secret }`, lib/onboarding/signup-correction).
  */
 
 /**
@@ -92,7 +97,7 @@ async function recordMemberSubmission(
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown };
+    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; request?: unknown };
     const email = normaliseEmail(body.email || '');
     const ip = clientIp(request.headers);
     if (!allowFromIp(ip) || !allowSubmit(`${ip}|${email}`)) {
@@ -137,6 +142,30 @@ export async function POST(request: Request) {
       groupName = resolvedGroupId && group?.name ? groupDisplayName(group.name) : null;
     }
 
+    // ── Correcting their own waiting request ─────────────────────────────────
+    // Before anything that could open a second row: a key that does not fit ends here, it
+    // never falls through to a new request. Nobody is alerted or mailed again.
+    if (body.request !== undefined) {
+      const key = (body.request && typeof body.request === 'object' ? body.request : {}) as { id?: unknown; secret?: unknown };
+      const result = await correctPendingRequest(supabase as never, key, {
+        email,
+        // Sent as null or '' = "no pack". A pack that does not resolve keeps the one they chose.
+        ...(!('groupId' in body) || (groupId && !resolvedGroupId) ? {} : { group_id: resolvedGroupId }),
+        ...contact,
+        ...(typeof body.phone === 'string' && !body.phone.trim() ? { phone: null } : {}),
+        ...(intake ? { intake: intake as unknown as Record<string, unknown> } : {}),
+      });
+      if (result === 'updated') return NextResponse.json({ ok: true, state: 'pending', updated: true });
+      if (result === 'member') return NextResponse.json({ ok: true, state: 'member', updated: false });
+      if (result === 'invalid-email') return NextResponse.json({ error: 'invalid-email', code: 'invalid-email' }, { status: 400 });
+      if (result === 'not-found') return NextResponse.json({ error: 'not-found' }, { status: 404 });
+      if (result === 'too-many') {
+        return NextResponse.json({ error: 'too-many-corrections', message: 'תיקנת את הבקשה כמה פעמים בשעה האחרונה. אפשר לנסות שוב בעוד שעה.' }, { status: 429 });
+      }
+      if (result === 'proof-needed') return NextResponse.json({ error: 'proof-needed', code: 'proof-needed' }, { status: 409 });
+      return NextResponse.json({ error: result === 'decided' ? 'already-decided' : 'email-in-queue' }, { status: 409 });
+    }
+
     // ── The three outcomes, and they are now told apart ──────────────────────
     //
     // This used to answer an identical { ok: true } to all three, so that the
@@ -172,8 +201,8 @@ export async function POST(request: Request) {
     if (pending) {
       // Nothing is written. This route is public and proves nothing about the address,
       // so an update here let anybody rewrite another person's pending request (group,
-      // name, phone, intake) by typing their email. Corrections go through the coach
-      // (/dashboard/registrations) or, later, a flow that proves the address first.
+      // name, phone, intake) by typing their email. The person who sent it corrects it with
+      // their key (above); anybody else goes through the coach (/dashboard/registrations).
       return NextResponse.json({ ok: true, state: 'pending' });
     }
 
@@ -196,7 +225,7 @@ export async function POST(request: Request) {
     // is the identity here and a coach filter can only ever make the check miss.
     const { data: existingAthlete } = await supabase
       .from('athletes')
-      .select('id')
+      .select('id, name, status')
       .eq('email', email)
       .maybeSingle();
     if (existingAthlete) {
@@ -205,10 +234,23 @@ export async function POST(request: Request) {
         athleteId: existingAthlete.id,
         groupId: resolvedGroupId,
       });
+      // A removed or disconnected member is not told "you already have an account" (Ofer, question
+      // 96, sign-up task 9): the form ends as a new one and the truth goes to their inbox. Nothing
+      // is opened, and there is no `request` key, so no screen waits for an approval.
+      //  - Only when the mail was accepted, so it is awaited: without it "we will update you" would
+      //    be a dead end. 'member' then stays, its button leads to the email code, and asking for
+      //    one mails the same truth (api/auth/email-code, with its own limit).
+      //  - Not after Sign in with Apple: 'member' opens the app's page with that way in, while
+      //    'new' leaves the form and a line that a request was sent.
+      if (isClosedAccount(existingAthlete.status) && !body.appleIdentityToken
+        && await mailClosedAccount(supabase as never, email, existingAthlete)) {
+        return NextResponse.json({ ok: true, state: 'new' });
+      }
       return NextResponse.json({ ok: true, state: 'member' });
     }
 
-    // 3. New request.
+    // 3. New request. Only here: a member, or a request, that already has such an address got its answer above.
+    if (hasStar(email)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email' }, { status: 400 });
     const row = { email, group_id: resolvedGroupId, status: 'pending', source: 'public-form' };
     let { error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}), channel });
     // Migration 207 (channel) not pasted yet: the same insert without it, so the request is never lost to it.
@@ -239,10 +281,10 @@ export async function POST(request: Request) {
     // out exactly once — only to the submission that CREATED the row. A resubmission
     // ('pending' above) gets none, so typing somebody's address never yields theirs.
     // Missing column → no secret; the app then says "we'll email you" and doesn't poll.
+    const secret = newStatusSecret();
     let statusKey: { id: string; secret: string; createdAt: string | null } | null = null;
     if (!insertError && created?.id) {
       try {
-        const secret = newStatusSecret();
         const { data: stamped, error: stampError } = await supabase
           .from('signup_requests')
           .update({ status_secret_hash: hashStatusSecret(secret) })
@@ -259,7 +301,7 @@ export async function POST(request: Request) {
     // pre-migration-422 → nothing stored, the signup is exactly as before.
     if (!insertError && created?.id && body.appleIdentityToken) {
       const appleSub = await verifiedSignupAppleSub(body);
-      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub);
+      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub, hashStatusSecret(secret));
     }
 
     if (!insertError) {
@@ -287,9 +329,13 @@ export async function POST(request: Request) {
         .eq('status', 'pending');
       await notifyStaff({
         kind: 'signup_request',
+        approversOnly: true,
         // The entry queue — the one destination for "somebody is waiting", shared
-        // with the admin email and the home alert card.
-        url: '/dashboard/entry-queue?at=mine',
+        // with the admin email and the home alert card. `request=<id>` (this row)
+        // lets the iOS app focus the applicant; without an id the url is unchanged.
+        url: created?.id
+          ? `/dashboard/entry-queue?at=mine&request=${encodeURIComponent(created.id)}`
+          : '/dashboard/entry-queue?at=mine',
         // Per-email tag: two different people waiting are two different facts,
         // but the same person pressing submit twice must not stack.
         tag: `signup-request-${email}`,

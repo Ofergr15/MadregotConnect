@@ -12,7 +12,8 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => new Response(null, { status: 401 }),
 }));
 vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => null, maintenanceBlocks: () => false }));
-vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({ subscriptions: 0, delivered: 0 }) }));
+let told: () => Promise<{ subscriptions: number; delivered: number | null }> = async () => ({ subscriptions: 0, delivered: 0 });
+vi.mock('@/lib/push', () => ({ notifyAthlete: () => told() }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async () => ({ recipients: 0, sent: 0 }) }));
 vi.mock('@/lib/academy/trainee-coaches', () => ({ coachIdsOf: async () => [], coachIdsByTrainee: async () => new Map() }));
 vi.mock('@/lib/academy/thread-server', () => ({ academyManagerAthleteIds: async () => [] }));
@@ -76,6 +77,26 @@ describe('pain reports are never member-visible', () => {
     expect((await reply.POST(req('/api/pain-reports/p1/reply', { text: 'hi' }), p({ id: 'p1' }))).status).toBe(403);
     user = coach;
     expect((await one.GET(req('/api/pain-reports/p1'), p({ id: 'p1' }))).status).toBe(200);
+  });
+});
+
+describe('a staff reply says whether the runner was notified', () => {
+  it.each([
+    ['a device took it', async () => ({ subscriptions: 2, delivered: 1 }), true],
+    ['no device', async () => ({ subscriptions: 0, delivered: 0 }), false],
+    ['no device took it', async () => ({ subscriptions: 1, delivered: 0 }), false],
+    ['the send broke', async () => ({ subscriptions: 1, delivered: null }), null],
+    ['the call threw', async () => { throw new Error('x'); }, null],
+  ] as const)('%s', async (_name, send, notified) => {
+    user = coach;
+    told = send as typeof told;
+    const res = await reply.POST(req('/api/pain-reports/p1/reply', { text: ' hi ' }), p({ id: 'p1' }));
+    expect(res.status).toBe(200);   // saved, whatever happened to the notification
+    const answer = await res.json();
+    expect(answer.notified).toBe(notified);
+    expect(Object.keys(answer).sort()).toEqual(['message', 'notified']);
+    expect(answer.message).toMatchObject({ id: 'p1', body: 'hi', fromStaff: true });   // as before
+    expect(writes.some((w) => w.table === 'pain_report_messages')).toBe(true);
   });
 });
 

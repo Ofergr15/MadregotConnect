@@ -16,7 +16,7 @@ const SCHEMA = {
   athletes: ['id', 'academy_joined_on', 'academy_coach_id'],
   academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason', 'created_at'],
   academy_slots: ['id', 'athlete_id', 'active_to'],
-  academy_trainee_coaches: ['athlete_id', 'coach_id'],
+  academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
   academy_test_invitations: ['id', 'athlete_id', 'status', 'reminder_before_id', 'reminder_after_id', 'updated_at'],
   scheduled_notifications: ['id', 'status'],
 };
