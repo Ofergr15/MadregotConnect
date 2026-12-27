@@ -1398,6 +1398,20 @@ async function run(request: Request) {
     }
   }
 
+  // A result that has waited three days for an admin (club_result_approval, off): one reminder per result, at 10:00.
+  if (hour === 10) await stage('result approvals', async () => {
+    const tag = `resultApprovals:${israelToday(now)}`;
+    if ((await already(tag)) !== false) return;
+    const { remindAdmins } = await import('@/lib/result-approval/notify');
+    let count = 0;
+    const sent = await sendOnce(tag, async (started) => {
+      let told = 0;
+      count = await remindAdmins(supabase, now, async (opts) => (told = await tellStaff({ ...opts, onStart: () => { started(); opts.onStart?.(); } })));
+      return told;
+    });
+    if (sent) fired.push(`${tag} → ${count}`);
+  });
+
   // From 06:00, on every tick: a club post on the feed for each member whose birthday it is
   // (lib/feed/birthday.ts) — likes and comments reach them like on their own post. Every
   // tick, not once a day: a person's time can be moved later by hand (story_instances), and

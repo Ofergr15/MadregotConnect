@@ -15,6 +15,7 @@ const SCHEMA: Record<string, string[]> = {
   youth_health: ['athlete_id', 'notes'],
   youth_guardian_consent: ['id', 'athlete_id', 'guardian_phone'],
   youth_messages: ['id', 'athlete_id', 'body'],
+  result_approvals: ['id', 'athlete_id'],
 };
 const FORM = { first_name: 'Dana', guardian_name: 'Parent', guardian_phone: '052', flag_chest_pain: true, intake: { injuries: 'x' } };
 let users: Array<{ id: string; email: string }> = [];
@@ -125,6 +126,27 @@ describe.each(DOORS)('%s', (_door, press) => {
 
   it('stops with the person and their login still there when the form could not be erased', async () => {
     refuse('u21_registrations', { code: '57014', message: 'timeout' });
+    expect((await press()).status).toBe(500);
+    expect(db.tables.athletes.map((a) => a.id)).toEqual([ME, OTHER]);
+    expect(users).toHaveLength(1);
+  });
+});
+
+describe.each(DOORS)('%s: what was decided about their results (no key ties it to the person)', (door, press) => {
+  const left = () => db.tables.result_approvals.map((r) => r.athlete_id);
+  beforeEach(() => { db.tables.result_approvals.push({ id: 'r1', athlete_id: ME }, { id: 'r2', athlete_id: OTHER }); });
+  it('goes, only theirs', async () => {
+    expect((await press()).status).toBe(200);
+    expect(left()).toEqual([OTHER]);
+  });
+  it('the table is not there yet: the deletion is completed', async () => {
+    refuse('result_approvals', { code: 'PGRST205', message: 'no table' });
+    expect((await press()).status).toBe(200);
+    expect(db.tables.athletes.map((a) => a.id)).toEqual([OTHER]);
+  });
+  // The full purge names what stayed in its report, as for every table there.
+  it.skipIf(door === 'people/delete, full')('could not be erased: the person and their login stay, to be pressed again', async () => {
+    refuse('result_approvals', TIMEOUT);
     expect((await press()).status).toBe(500);
     expect(db.tables.athletes.map((a) => a.id)).toEqual([ME, OTHER]);
     expect(users).toHaveLength(1);

@@ -39,7 +39,7 @@ function fakeDb(rows: Row[]) {
   const noWeeks: Record<string, unknown> = { select: () => noWeeks, eq: () => noWeeks, in: () => noWeeks, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
   const from = (table?: string) => {
     if (table === 'athletes') return athletes;
-    if (table === 'weekly_plans') return noWeeks;
+    if (table === 'weekly_plans' || table === 'feature_enablements') return noWeeks; // no switch is on
     const filters: Array<(r: Row) => boolean> = [];
     let pendingUpdate: Record<string, unknown> | null = null;
     const q = {

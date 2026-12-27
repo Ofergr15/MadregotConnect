@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { formatTime } from '@/lib/academy/benchmark';
 import { cn } from '@/lib/utils';
+import { ApprovalMark } from '@/components/result-approvals/ApprovalMark';
+import type { PrApprovals } from '@/components/result-approvals/view';
 import {
   PR_DIST_KEYS,
   PR_RETURN_KEY,
@@ -61,6 +63,7 @@ export function PrRecordList({
   year,
   yearBests,
   ranks,
+  approvals,
   today,
 }: {
   athleteId: string;
@@ -70,6 +73,8 @@ export function PrRecordList({
   yearBests: Record<string, number | null> | undefined;
   /** Empty on a teammate's profile — the rank is only ever shown to its owner. */
   ranks: Record<string, { rank: number; of: number }>;
+  /** The owner's times that are not in the club table (item 135). Never passed for anybody else. */
+  approvals?: PrApprovals;
   /** Israel's calendar date, YYYY-MM-DD, for "last … ago". */
   today: string;
 }) {
@@ -121,6 +126,8 @@ export function PrRecordList({
         const manual = p.source === 'manual';
         const breaks = history?.[p.key] ?? [];
         const rank = ranks[p.key];
+        // The place is the PUBLIC result's: beside a waiting time it would read as that time's.
+        const approval = approvals?.[p.key];
         const thisYear = !!(year && p.date && p.date.startsWith(year));
         const yearBest = yearBests?.[p.key] ?? null;
         const last = breaks.length ? breaks[breaks.length - 1] : null;
@@ -129,7 +136,7 @@ export function PrRecordList({
           <div key={p.key} className="rounded-[14px] bg-page/50 px-3.5 pt-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-extrabold tracking-[.2px] text-brand-600">{label}</span>
-              {rank && (
+              {rank && !approval && (
                 // The pill is 24px; the ::after halo makes the tap 44 without
                 // moving anything, and nothing else sits within 10px of it.
                 <Link
@@ -170,6 +177,8 @@ export function PrRecordList({
                 </span>
               ) : null}
             </div>
+
+            <ApprovalMark approval={approval} rank={rank?.rank} className="mt-0.5" />
 
             {/* The run it was set on. A stated time has none, so the line is
                 inert: its date and where it came from, in the athlete's words. */}

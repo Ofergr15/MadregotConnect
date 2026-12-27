@@ -455,7 +455,16 @@ export interface BlockVerdict {
   /** Set when `plannedLengthM` was estimated through the target pace — the plan wrote
    *  (part of) this block in time, so its length in km is not a number the coach gave. */
   lengthEstimated?: boolean;
+  /**
+   * Only with `sayPlaced`, and only for a block found where the search had to stop to leave room for the blocks after it:
+   * true = with all the room it is found in the same place, so that is where it was run. A run done exactly as planned
+   * stops there too, and without this the run page cannot tell it from a block that was pushed early.
+   */
+  placed?: true;
 }
+
+/** How far apart two answers of the search may be and still be one place. */
+const SAME_PLACE_M = 100;
 
 export interface BlockReport {
   blocks: BlockVerdict[];
@@ -479,6 +488,8 @@ export function gradePlanBlocks(
   planned: PlannedSegment[],
   trace: Trace | null,
   paceSec = DEFAULT_TOLERANCES.paceSec,
+  /** Say `placed` too. The windows, the paces and the statuses are the same with it and without it. */
+  sayPlaced = false,
 ): BlockReport {
   const blocks = plannedBlocks(planned);
   const base = {
@@ -520,7 +531,8 @@ export function gradePlanBlocks(
     const onLaps = trace.source === 'laps';
     const minStart = onLaps ? Math.max(cursor, cursor + block.gapBeforeM - trace.resolutionM) : cursor;
     const plannedStart = onLaps ? cursor + block.gapBeforeM : cursor;
-    const maxStart = Math.max(minStart, Math.min(plannedStart + slack, total - remaining - block.lengthM));
+    const room = total - remaining - block.lengthM;
+    const maxStart = Math.max(minStart, Math.min(plannedStart + slack, room));
 
     // The band is widened by the tolerance so a block a second outside it is still
     // LOCATED here and reported as slightly slow, rather than the scan wandering to
@@ -561,6 +573,12 @@ export function gradePlanBlocks(
       }
     }
 
+    let placed = false;
+    if (sayPlaced && found && window === found && remaining > 0 && room < plannedStart + slack) {
+      const free = bestWindow(trace, block.lengthM, block.paceMin - paceSec, block.paceMax + paceSec, minStart, plannedStart + slack);
+      placed = !!free && Math.abs(free.startM - found.startM) <= SAME_PLACE_M;
+    }
+
     const actualPace = window?.pace ?? null;
     verdicts.push({
       index: block.index,
@@ -575,6 +593,7 @@ export function gradePlanBlocks(
       truncated,
       ...(inner ? { innerWindow: true } : {}),
       ...(block.lengthEstimated ? { lengthEstimated: true } : {}),
+      ...(placed ? { placed: true as const } : {}),
     });
     if (window) cursor = window.endM;
   }

@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { distanceOf, externalRunnerId, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
 import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { fetchAllRows, PAGE_SIZE } from '@/lib/supabase/paginate';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 
 // The DB half of אלופי המדרגות: approved official results (race_results, 163), and the
@@ -14,13 +14,15 @@ export const isMissing163 = (e: { code?: string; message?: string } | null | und
 
 interface Person { id: string; name: string | null; avatar_url: string | null; gender: string | null; group_id: string | null }
 
-async function people(db: Db, ids: string[]): Promise<Map<string, Person & { pack: number | null }>> {
+/** `onFailed`: the athletes were not read. The answer is then empty, which is not the same as nobody. */
+async function people(db: Db, ids: string[], onFailed?: () => void): Promise<Map<string, Person & { pack: number | null }>> {
   const out = new Map<string, Person & { pack: number | null }>();
   if (!ids.length) return out;
-  const [{ data: a }, { data: g }] = await Promise.all([
+  const [{ data: a, error }, { data: g }] = await Promise.all([
     db.from('athletes').select('id, name, avatar_url, gender, group_id').in('id', ids),
     db.from('groups').select('id, name'),
   ]);
+  if (error) onFailed?.();
   const packs = new Map(((g || []) as { id: string; name: string }[]).map((x) => [x.id, packNumber(x.name)]));
   for (const p of (a || []) as Person[]) out.set(p.id, { ...p, pack: p.group_id ? packs.get(p.group_id) ?? null : null });
   return out;
@@ -28,18 +30,26 @@ async function people(db: Db, ids: string[]): Promise<Map<string, Person & { pac
 
 export { externalRunnerId, isExternalRunnerId } from './table';
 
-/** Every approved result, with the person. `ready:false` before 163 is pasted. */
-export async function readResults(db: Db): Promise<{ ready: boolean; rows: ResultRow[] }> {
-  const { data, error } = await db.from('race_results').select('*')
-    .is('deleted_at', null).limit(5000);
+/** `meta`: what the approval rule asks about a result and no answer carries. */
+export interface ChampionsRead { ready: boolean; rows: ResultRow[]; meta?: Map<string, { activityId: string | null; createdAt: string | null; createdBy: string | null }>; /** False: people are missing from `rows` because they were not read. */ whole?: boolean; /** True: the database gave a full page, so there may be more. */ cut?: boolean }
+
+/** Every approved result, with the person. `ready:false` before 163 is pasted. `all`: page by page, past the 1,000 rows one read gives. */
+export async function readResults(db: Db, o: { all?: boolean } = {}): Promise<ChampionsRead> {
+  const { data, error } = o.all
+    ? await fetchAllRows<unknown>((from, to) => db.from('race_results').select('*').is('deleted_at', null).order('id').range(from, to)).then((rows) => ({ data: rows, error: null }))
+    : await db.from('race_results').select('*').is('deleted_at', null).limit(5000);
   if (error) {
     if (isMissing163(error)) return { ready: false, rows: [] };
     throw error;
   }
-  const raw = (data || []) as Array<{ id: string; athlete_id: string | null; runner_name?: string | null; runner_gender?: string | null; distance: ChampDistance; seconds: number; race_name: string | null; race_date: string }>;
-  const who = await people(db, [...new Set(raw.flatMap((r) => (r.athlete_id ? [r.athlete_id] : [])))]);
+  const raw = (data || []) as Array<{ id: string; athlete_id: string | null; runner_name?: string | null; runner_gender?: string | null; distance: ChampDistance; seconds: number; race_name: string | null; race_date: string; activity_id?: string | null; created_at?: string | null; created_by?: string | null }>;
+  let whole = true;
+  const who = await people(db, [...new Set(raw.flatMap((r) => (r.athlete_id ? [r.athlete_id] : [])))], () => { whole = false; });
   return {
     ready: true,
+    whole,
+    cut: !o.all && raw.length >= PAGE_SIZE,
+    meta: new Map(raw.map((r) => [r.id, { activityId: r.activity_id ?? null, createdAt: r.created_at ?? null, createdBy: r.created_by ?? null }])),
     rows: raw.flatMap((r) => {
       // A club runner who isn't in the app (408): named, no profile, one identity per name.
       if (!r.athlete_id) {

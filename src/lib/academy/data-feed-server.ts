@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { DATA_FEED_COLUMNS, DATA_FEED_COLUMNS_FALLBACK, canReceiveWatch, nightFeed, runFeed, type DataFeed, type FeedRow } from './data-feed';
+import { DATA_FEED_COLUMNS, DATA_FEED_COLUMNS_FALLBACK, canReceiveWatch, lastFeedSync, nightFeed, runFeed, type DataFeed, type FeedRow } from './data-feed';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -19,8 +19,8 @@ export async function loadAthleteFeeds(db: Db, athleteId: string, now: number = 
   return (await readAthleteFeeds(db, athleteId, now)).feeds;
 }
 
-/** The same, for a reader that must not say "nothing connected" of a read that failed. */
-export async function readAthleteFeeds(db: Db, athleteId: string, now: number = Date.now()): Promise<{ feeds: AthleteFeeds; unread: boolean }> {
+/** The same, for a reader that must not say "nothing connected" of a read that failed, with when data last arrived (`lastFeedSync`). */
+export async function readAthleteFeeds(db: Db, athleteId: string, now: number = Date.now()): Promise<{ feeds: AthleteFeeds; unread: boolean; lastSync: ReturnType<typeof lastFeedSync> }> {
   let unread = false;
   let row: FeedRow | null = null;
   try {
@@ -37,5 +37,5 @@ export async function readAthleteFeeds(db: Db, athleteId: string, now: number = 
     unread = true;
     row = null;
   }
-  return { feeds: { run: runFeed(row, now), night: nightFeed(row, now), canWatch: canReceiveWatch(row, now) }, unread };
+  return { feeds: { run: runFeed(row, now), night: nightFeed(row, now), canWatch: canReceiveWatch(row, now) }, unread, lastSync: lastFeedSync(row) };
 }

@@ -12,6 +12,7 @@ import { MANAGE_GROUPS, shownItems } from '@/lib/admin/manage-groups';
 import { useFeatures } from '@/lib/features/use-feature';
 import { findPlaces } from '@/lib/search/places';
 import { WeekSetupGlance } from '@/components/week-setup/WeekSetupGlance';
+import { ResultApprovalsRow } from '@/components/result-approvals/ResultApprovalsRow';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול — the admin's version (2026-10-20, mockups/admin-ia.html): seven rows
@@ -112,6 +113,7 @@ export function AdminManage() {
                 label={g.title} sublabel={shownItems(g, features).map((i) => i.label).join(', ')} href={`/dashboard/manage/${g.key}`} />
             ))}
             <InsetRow icon={Gauge} iconBg="bg-ink-400" label={t('place_controlRoom')} sublabel={t('controlRoom_sub')} href="/dashboard/control-room" />
+            <ResultApprovalsRow />
             <InsetRow icon={ShieldCheck} iconBg="bg-[#16A34A]" label={t('place_signupTests')} sublabel={t('signupTests_sub')} href="/dashboard/tests" />
           </InsetSection>
           {/* No "עוד" in the admin's bar: the member pages the admin uses too. */}

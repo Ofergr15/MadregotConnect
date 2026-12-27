@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { formatPace } from '@/components/activity/format';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
+import { MonitorOnlyToggle } from './MonitorOnlyToggle';
 import { TraineeSetupBanner } from './TraineeSetup';
 import { ZonesRow } from './ZoneRows';
 import type { TraineeHome } from '@/lib/academy/trainee-home';
@@ -83,6 +84,7 @@ export function TraineeHeader({ athleteId }: { athleteId: string }) {
       </section>
 
       {/* The coach's half of the details (TraineeSetup): nothing for anyone but their coaches. */}
+      <MonitorOnlyToggle athleteId={athleteId} />
       <TraineeSetupBanner athleteId={athleteId} />
 
       {goal && (

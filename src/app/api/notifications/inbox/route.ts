@@ -85,7 +85,7 @@ async function withRowActions(
   return applyRowActions(items, { kudosGiven, rsvpByKey, answeredIds });
 }
 
-type ClubPost = { id: string; body: string | null; occurred_at: string; group_id: string | null };
+type ClubPost = { id: string; body: string | null; occurred_at: string; group_id: string | null; post_kind?: string | null };
 
 /** How many of the caller's club posts the club tab shows. */
 const CLUB_POSTS_CAP = 20;
@@ -104,7 +104,7 @@ function clubPostsQuery(supabase: ReturnType<typeof createServerClient>, limit: 
   const weekAgo = new Date(Date.now() - CLUB_POSTS_DAYS * 86_400_000).toISOString();
   let q = supabase
     .from('feed_items')
-    .select('id, body, occurred_at, group_id')
+    .select('id, body, occurred_at, group_id, post_kind:payload->>kind')
     .eq('type', 'announcement')
     .is('deleted_at', null)
     .gte('occurred_at', weekAgo);

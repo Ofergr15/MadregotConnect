@@ -56,7 +56,7 @@ async function lookup(
     .maybeSingle();
   if (planError) throw planError;
   if (!weeklyPlan) return null;
-  if (isClubMatch(weeklyPlan, match.match_method) && !(await matchIsTheirs(supabase, [athleteId]))(athleteId, weeklyPlan, match.match_method)) return null;
+  if (isClubMatch(weeklyPlan, match.match_method) && !(await matchIsTheirs(supabase, [athleteId], [weeklyPlan]))(athleteId, weeklyPlan, match.match_method)) return null;
 
   const workout = selectPlan(weeklyPlan.parsed_workouts, match.group_number)?.workouts.find(
     (candidate: ParsedWorkout) => candidate.workoutKey === match.workout_key,

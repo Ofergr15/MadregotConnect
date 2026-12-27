@@ -36,7 +36,11 @@ vi.mock('@/lib/watch', async (orig) => ({
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
-    from: () => {
+    from: (table: string) => {
+      if (table === 'feature_enablements') { // no switch is on
+        const none: any = { select: () => none, in: () => none, eq: () => none, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
+        return none;
+      }
       const q: any = { select: () => q, in: () => q, eq: () => Object.assign(Promise.resolve({ data: h.athletes, error: null }), {
         maybeSingle: async () => ({ data: null, error: null }), // the plan's row
       }) };

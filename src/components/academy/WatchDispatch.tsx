@@ -116,7 +116,7 @@ export function DispatchList({
   onBuild,
   onChanged,
 }: {
-  report: DispatchReport & { roster?: RosterWithUnsent[] };
+  report: DispatchReport & { roster?: RosterWithUnsent[]; monitorUnread?: boolean };
   /** With it, every failure in the red box gets "לשלוח שוב". Absent in the audit harness. */
   weekStart?: string;
   /** With it, trainees with no plan this week are listed with "לבנות". */
@@ -130,7 +130,7 @@ export function DispatchList({
   // Trainees in scope whose own plan for the week holds nothing and who were never
   // pushed anything — the dispatch rows cannot show them, there is no slot to show.
   const pushed = new Set(rows.map(r => r.athleteId));
-  const missing = (report.roster ?? []).filter(r => r.planWorkouts === 0 && !pushed.has(r.athleteId));
+  const missing = (report.roster ?? []).filter(r => r.planWorkouts === 0 && !r.monitorOnly && !pushed.has(r.athleteId));
   const missingBox = onBuild && missing.length > 0 ? (
     <div className="rounded-card bg-card px-3.5 py-2">
       <p className="py-1 text-xs font-bold text-ink-700">
@@ -196,6 +196,19 @@ export function DispatchList({
       {savedUnknown && <p className="text-xs text-ink-700">{t('savedNotChecked')}</p>}
     </div>
   ) : null;
+  // Their plan is written outside the system: off the watch on purpose, so in no list above.
+  const monitorOnly = (report.roster ?? []).filter(r => r.monitorOnly);
+  const monitorBox = monitorOnly.length > 0 || report.monitorUnread ? (
+    <div className="rounded-card bg-card px-3.5 py-2.5">
+      {monitorOnly.length > 0 && (
+        <>
+          <p className="text-xs font-bold text-ink-700">{t('monitorOnly')}</p>
+          <p className="mt-0.5 text-xs text-ink-500" dir="auto">{monitorOnly.map(r => r.name).join(', ')}</p>
+        </>
+      )}
+      {report.monitorUnread && <p className="text-xs text-ink-700">{t('monitorUnread')}</p>}
+    </div>
+  ) : null;
   // The two boxes below split `needsAttention` by whose problem it is: `broken` is
   // ours to fix by re-pushing, `blind` is the athlete's to fix by reconnecting.
   // Both come out of the same pre-ordered list, so the boxes and the table can
@@ -213,6 +226,7 @@ export function DispatchList({
         {savedNotSentBox}
         {missingBox}
         {noGarminBox}
+        {monitorBox}
       </div>
     );
   }
@@ -288,6 +302,7 @@ export function DispatchList({
       {partNotSentBox}
       {missingBox}
       {noGarminBox}
+      {monitorBox}
 
       {blind.length > 0 && (
         // Its own box, in the setup-gap colour rather than the failure one. Said out

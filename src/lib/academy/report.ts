@@ -7,6 +7,7 @@ import { activityLocalDateStr, addDaysToDateStr, planWeekStartOf } from '@/lib/u
 import { packOn, readPackHistory, type PackHistoryRow } from '@/lib/groups/pack-history';
 import { packKeyReader, PacksNotRead } from '@/lib/plans/pack-key';
 import { noClubWeekFor, type NoClubWeek } from '@/lib/plans/club-week';
+import { planOutsideFrom, type PlanOutside } from '@/lib/watch/monitor-only';
 import { youthAthleteIds, type YouthRead } from '@/lib/youth/world';
 import { ParsedWorkout } from '@/lib/ai/types';
 import {
@@ -305,7 +306,7 @@ export async function computeAcademyWeekAdherence(opts: {
   // Wave two: the individual plans and the week's activities. Both need only the
   // roster, so neither has any reason to wait for the other. (`acts` is read
   // further down, where the actuals are folded in.)
-  const [indiv, acts, packHistory, youth] = await Promise.all([
+  const [indiv, acts, packHistory, youth, outside] = await Promise.all([
     supabase
       .from('weekly_plans')
       .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
@@ -332,9 +333,10 @@ export async function computeAcademyWeekAdherence(opts: {
     // The pack each trainee was in when this week started, not today's (migration 145).
     historyRead(supabase, athleteIds),
     youthAthleteIds(supabase),
+    planOutsideFrom(supabase, athleteIds),
   ]);
-  // Whose week the club's is not: an academy trainee with no group that week, a youth.
-  const noClub = noClubByHistory(athletes, packHistory, youth);
+  // Whose week the club's is not: an academy trainee with no group that week, a youth, whoever's plan is outside the system.
+  const noClub = noClubByHistory(athletes, packHistory, youth, outside);
   const groupNumberOf = (athlete: any): number =>
     packNumberOn(packs, { ...packHistory, rows: packHistory.rows.filter((r) => r.athlete_id === athlete.id) }, athlete.group_id, weekStart);
   /** The pack whose paces the watch's steps are read in. Packs not read: the first, for the steps' own paces are then kept. */
@@ -620,8 +622,8 @@ function historyOrThrow(history: HistoryRead): PackHistoryRow[] {
   return history.rows;
 }
 /** `noClubWeekFor`, asked only where a trainee has no week of their own: unread, neither the club's week nor "no plan" is an answer. */
-function noClubByHistory(athletes: Array<{ id: string; is_academy?: boolean | null; group_id?: string | null }>, history: HistoryRead, youth: YouthRead): NoClubWeek {
-  const answer = noClubWeekFor(athletes, history.rows, youth);
+function noClubByHistory(athletes: Array<{ id: string; is_academy?: boolean | null; group_id?: string | null }>, history: HistoryRead, youth: YouthRead, outside: PlanOutside): NoClubWeek {
+  const answer = noClubWeekFor(athletes, history.rows, youth, { outside });
   const academy = new Set(athletes.filter((a) => a.is_academy).map((a) => a.id));
   return (athleteId, weekStart) => {
     if (academy.has(athleteId)) historyOrThrow(history);
@@ -717,12 +719,13 @@ export async function computeAthleteWeekHistory(opts: {
 
   const supabase = createServerClient();
   const lateSince = await dayLateSince(supabase);
-  const [{ tolerances }, athRes, packs, packHistory, youth, sharedRes, indivRes, actsRes] = await Promise.all([
+  const [{ tolerances }, athRes, packs, packHistory, youth, outside, sharedRes, indivRes, actsRes] = await Promise.all([
     loadAcademySettings(),
     supabase.from('athletes').select('id, is_academy, group_id').eq('id', opts.athleteId).maybeSingle(),
     packsRead(supabase),
     historyRead(supabase, [opts.athleteId]),
     youthAthleteIds(supabase),
+    planOutsideFrom(supabase, [opts.athleteId]),
     supabase
       .from('weekly_plans')
       .select('id, week_start_date, parsed_workouts, created_at, status')
@@ -758,7 +761,7 @@ export async function computeAthleteWeekHistory(opts: {
   // Whose week the club's is needs the athlete.
   if (athRes.error && !isMissingColumn(athRes.error)) throw new PacksNotRead(athRes.error);
   const who = athRes.data as { id: string; is_academy?: boolean | null; group_id?: string | null } | null;
-  const noClub = noClubByHistory(who ? [who] : [], packHistory, youth);
+  const noClub = noClubByHistory(who ? [who] : [], packHistory, youth, outside);
 
   // Newest-first per week, individual over shared — the same precedence as the
   // single-week report (a re-pushed plan INSERTs a new row).

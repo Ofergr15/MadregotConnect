@@ -18,6 +18,9 @@
  * `laps[].wktStepIndex`: the watch's own step number, for the runner and staff only, and only on a
  * lap that has one. It means something only beside the watch's step list, which is theirs alone too
  * (`watchSteps` in /api/academy/segments). Never read it against our parsed plan.
+ *
+ * `kmSplits[].stopSec`: seconds stood still at the start of the kilometre (a rest between two parts), for the runner and staff
+ * only, and only from 10 seconds up. They are in the kilometre's pace, so that pace is not the part's.
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -90,8 +93,9 @@ export async function GET(request: Request) {
     const maxHr = Math.max(DEFAULT_MAX_HR, row.max_hr ?? 0);
     // Per-km and per-lap averages follow the same hidden stats: a split's or lap's
     // duration is its pace, so it goes with pace; distance stays.
-    const kmSplits = streamKmSplits(series).map((k) => ({
+    const kmSplits = streamKmSplits(series).map(({ stopSec, ...k }) => ({
       ...k,
+      ...(selfOrStaff && stopSec != null ? { stopSec } : {}),
       ...(hidePace ? { duration: null, pace: null } : {}),
       ...(hideHr ? { hr: null } : {}),
     }));

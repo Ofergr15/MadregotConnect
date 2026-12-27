@@ -96,10 +96,10 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads
 
 // academy_monitoring_v1 (lib/academy/monitoring.ts): off unless a test turns it on; the pain scope
 // (lib/feedback/pain.ts staffMaySeePain) is the trainee and their coach here.
-let monitoringOn = false;
+let monitoringOn = false, lastSyncOn = false;
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<typeof import('@/lib/features/server')>()),
-  isFeatureEnabled: async (key: string) => key === 'academy_monitoring_v1' && monitoringOn,
+  isFeatureEnabled: async (key: string) => (key === 'academy_monitoring_v1' && monitoringOn) || (key === 'coach_trainee_last_sync' && lastSyncOn),
 }));
 let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
 vi.mock('@/lib/feedback/pain-server', async (orig) => ({
@@ -158,6 +158,7 @@ const as = (athleteId: string, extra: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   monitoringOn = false;
+  lastSyncOn = false;
   seed();
   as(TRAINEE);
   thread = async () => [
@@ -679,5 +680,35 @@ describe('a break with days, at the top of the board', () => {
     painScope = was;
     expect(board).toMatchObject(days);
     expect(board).not.toHaveProperty('breakType');
+  });
+});
+
+describe('when data last arrived (`coach_trainee_last_sync`)', () => {
+  const at = '2026-10-01T05:10:00.000Z', older = '2026-09-20T05:10:00.000Z';
+  it('the coach reads it only while it is on, the trainee never', async () => {
+    Object.assign(db.tables.athletes[0], { garmin_auth: 'x', garmin_last_sync_at: at, strava_auth: 'y', strava_last_sync_at: older });
+    as(COACH);
+    expect(await (await get()).json()).not.toHaveProperty('lastSync');
+    lastSyncOn = true;
+    expect((await (await get()).json()).lastSync).toEqual({ provider: 'garmin', at });
+    as(TRAINEE);
+    expect(await (await get()).json()).not.toHaveProperty('lastSync');
+  });
+  it('a provider no longer connected does not count; nothing connected is null', async () => {
+    lastSyncOn = true;
+    as(COACH);
+    Object.assign(db.tables.athletes[0], { garmin_auth: null, garmin_last_sync_at: at, strava_auth: 'y', strava_last_sync_at: older });
+    expect((await (await get()).json()).lastSync).toEqual({ provider: 'strava', at: older });
+    Object.assign(db.tables.athletes[0], { strava_auth: null });
+    expect((await (await get()).json()).lastSync).toBeNull();
+  });
+  it('is said also in a week with no plan and no runs, beside the feed that stopped', async () => {
+    lastSyncOn = true;
+    as(COACH);
+    Object.assign(db.tables.athletes[0], { group_id: null, garmin_auth: 'x', garmin_last_sync_at: older, garmin_auth_failed_at: at });
+    const body = await (await GET(new Request(`http://x/api/academy/week-board?athleteId=${TRAINEE}`))).json();
+    expect(body.workouts).toEqual([]);
+    expect(body.lastSync).toEqual({ provider: 'garmin', at: older });
+    expect(body.feedGap).toMatchObject({ kind: 'failed', provider: 'garmin' });
   });
 });

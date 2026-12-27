@@ -58,6 +58,8 @@ export interface SendResult {
   status: 'sent' | 'saved' | 'skipped' | 'failed';
   reason?: string;
   detail?: string | null;
+  /** With 'failed' and 'push-failed': saved, and kept off the watch on purpose (lib/watch/monitor-only.ts). */
+  monitorOnly?: true;
   /** 'band' when the trainee has no test yet and was priced from their band. */
   paceBasis?: 'test' | 'band' | 'coach';
 }

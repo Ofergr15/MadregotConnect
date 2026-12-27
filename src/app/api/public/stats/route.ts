@@ -10,6 +10,8 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { isClosedAccount } from '@/lib/attendance/lineup';
+import { gateTest2000, TEST_2000 } from '@/lib/records/test2000';
+import { settleLater } from '@/lib/result-approval/tables';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -60,7 +62,7 @@ interface Stats {
  * for the landing page only. Top-3 test times only, with no names (the board with names is
  * members-only, GET /api/academy/benchmarks). Guarded so an unmigrated DB yields zeros.
  */
-type BenchRow = { athlete_id: string | null; time_seconds: number; test_name: string; status?: string | null; recorded_on: string | null };
+type BenchRow = { id: string; athlete_id: string | null; time_seconds: number; test_name: string; status?: string | null; recorded_on: string | null };
 
 export async function GET() {
   if (memo && memo.expires > Date.now()) {
@@ -84,7 +86,7 @@ export async function GET() {
     // The two halves have nothing to do with each other, so they wait together
     // rather than one after the other — the totals leg alone is several round
     // trips (one page of activities per 1000 rows).
-    const [totals, bench] = await Promise.all([
+    const [totals, benchRows, gate] = await Promise.all([
       (async () => {
         // Totals across activities SINCE the season start for the coach's athletes.
         const [{ data: ath, error: athError }, pending] = await Promise.all([
@@ -120,12 +122,18 @@ export async function GET() {
           .eq('coach_id', COACH_ID)
           .order('time_seconds', { ascending: true })
           .order('id', { ascending: true });   // a tie keeps one order between requests and caches
-        let { data, error } = await read('athlete_id, time_seconds, test_name, status, recorded_on');
-        if (error && isMissingColumn(error, 'status')) ({ data, error } = await read('athlete_id, time_seconds, test_name, recorded_on'));
+        let { data, error } = await read('id, athlete_id, time_seconds, test_name, status, recorded_on');
+        if (error && isMissingColumn(error, 'status')) ({ data, error } = await read('id, athlete_id, time_seconds, test_name, recorded_on'));
         if (error) return isMissingTable(error) ? [] : null;
         return (data || []) as unknown as BenchRow[];
       })(),
+      // `club_result_approval` (Ofer's, off by default): a 2000 m result that waits for an admin, or that an admin turned
+      // down, is not on the public page either. Not known which: no podium, and not cached (podiumFailed).
+      gateTest2000(supabase),
     ]);
+    settleLater(gate);
+    const bench = benchRows === null || gate.mode === 'unknown' ? null : gate.mode === 'off' ? benchRows
+      : benchRows.map((b) => (b.test_name === TEST_2000 ? { ...b, status: gate.statusOf(String(b.id)) ?? b.status } : b));
     // Who may stand on the public podium: decided before the top 3 are cut (podiumHidden).
     const hidden = bench && bench.length ? await podiumHidden(supabase, bench) : null;
     // Either read failed: the answer is sent without a podium, but neither memoised nor CDN-cached,

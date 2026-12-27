@@ -15,6 +15,8 @@ export function academyBulkDb(fail: (q: QueryLog & { payload: unknown }) => { me
       academy_test_invitations: ['id', 'athlete_id', 'status', 'reminder_before_id', 'reminder_after_id', 'updated_at'],
       scheduled_notifications: ['id', 'status'],
       academy_bands: ['id', 'name', 'active'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
+      feature_enablement_audit: ['feature', 'scope_type', 'scope_id', 'enabled', 'previous', 'set_by', 'set_by_name', 'set_at'],
     },
     fail,
   });

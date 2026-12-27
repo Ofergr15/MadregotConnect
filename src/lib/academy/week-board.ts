@@ -6,7 +6,7 @@ import type { Compliance, WeekTotals } from './compliance';
 import type { OffLine, PlannedRangeFields, RowExcuse } from './board';
 import type { TestState } from './test-state';
 import type { RowMarks } from './board-server';
-import type { DataFeed } from './data-feed';
+import type { DataFeed, FeedProvider } from './data-feed';
 import type { DayPain, DayRpe } from './monitoring';
 
 /** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
@@ -167,6 +167,8 @@ export interface WeekBoard extends AwayFields {
    * are arriving, or the week ended before the feed stopped.
    */
   feedGap?: Extract<DataFeed, { kind: 'failed' | 'stale' }> | null;
+  /** Staff only, while `coach_trainee_last_sync` is on: when the watch (or Strava) last answered, runs or not. null = never, or nothing is connected. */
+  lastSync?: { provider: FeedProvider; at: string } | null;
   /** athletes.academy_joined_on. */
   joinedOn?: string | null;
   canPlan: boolean;

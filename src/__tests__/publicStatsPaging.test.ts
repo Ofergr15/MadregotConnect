@@ -25,7 +25,7 @@ function activities() {
 }
 function simple(data: unknown) {
   const b: Record<string, unknown> = {};
-  for (const k of ['select', 'eq', 'order']) b[k] = () => b;
+  for (const k of ['select', 'eq', 'in', 'order']) b[k] = () => b;
   b.then = (res: (v: unknown) => void) => res({ data, error: null });
   return b;
 }
