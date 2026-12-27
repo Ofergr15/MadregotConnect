@@ -15,6 +15,15 @@ import { benchmarkBests, readRoster } from './server';
 
 type Db = ReturnType<typeof createServerClient>;
 
+/**
+ * A 2000 m result staff rejected that came back (restored, or corrected by its runner). Pending everywhere it leaves the server
+ * (`publicResultStatus`), but kept apart: with the approval rule on it waits for a coach even where the rule asks nobody
+ * (Ofer, 27.12), while a result that was never rejected follows the rule as before. No migration: `status` is free text.
+ */
+export const RECHECK = 'recheck';
+/** The status a reader is shown: RECHECK is a pending result like any other. */
+export const publicResultStatus = <T extends string | null | undefined>(s: T): T | 'pending' => (s === RECHECK ? 'pending' : s);
+
 /** The 2000 m test under `club_result_approval` (off: nothing here changes an answer). */
 
 export const TEST_2000 = '2000m';
@@ -25,6 +34,8 @@ export interface TestGate extends Gate {
   seconds: Map<string, number>;
   /** What the result counts as: approved, pending or rejected. Null: not covered. */
   statusOf: (id: string) => 'approved' | 'pending' | 'rejected' | null;
+  /** The rule holds it (waiting for an admin, or turned down): Ofer's flow decides it. A RECHECK result it doesn't hold is pending for a coach. */
+  heldByRule: (id: string) => boolean;
   /** Result id → whose it is, for those with an account. */
   owner: Map<string, string>;
 }
@@ -33,6 +44,7 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
   const seconds = new Map<string, number>();
   const owner = new Map<string, string>();
   const open: string[] = [];
+  const recheck = new Set<string>();
   const gate = await gateTable(db, 'test2000', async () => {
     const [tests, outside, former, pending, roster] = await Promise.all([
       fetchAllRows<TestRow>((from, to) => db.from('benchmark_results').select('id, athlete_id, athlete_name, time_seconds, recorded_on, status, created_at')
@@ -51,6 +63,7 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
         seconds.set(r.id, s);
         if (r.athlete_id) owner.set(r.id, r.athlete_id);
         if (unvetted) open.push(r.id);
+        if (r.status === RECHECK) recheck.add(r.id);
       }
       return {
         former: left,
@@ -68,8 +81,11 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
     statusOf: (id) => {
       const why = gate.held.get(testKey(id));
       if (!why && !seconds.has(id)) return null;
+      // Ofer (27.12): a result staff rejected and then got back waits for a coach, also where the rule asks nobody.
+      if (!why && recheck.has(id)) return 'pending';
       return why === 'waiting' ? 'pending' : why ?? 'approved';
     },
+    heldByRule: (id) => gate.held.has(testKey(id)),
     settle: async () => {
       await gate.settle();
       // Approved by an admin: its own status follows, so it stays approved also when the switch goes off. Never over a

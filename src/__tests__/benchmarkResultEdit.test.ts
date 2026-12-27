@@ -414,8 +414,11 @@ describe('a rejected result is kept, off the board, and can be undone (review of
   it('rejecting keeps the row as rejected; restore sends it back to the queue', async () => {
     expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 400 })).status).toBe(200);
     expect(row('mine')).toMatchObject({ status: 'rejected', time_seconds: 400 });
-    expect((await patch({ id: 'mine', action: 'restore' })).status).toBe(200);
-    expect(row('mine').status).toBe('pending');
+    const back = await patch({ id: 'mine', action: 'restore' });
+    expect(back.status).toBe(200);
+    // A 2000 m result comes back marked for a coach; every reader is shown 'pending'.
+    expect(row('mine').status).toBe('recheck');
+    expect(back.body.result.status).toBe('pending');
   });
   it('restore is only for a rejected result', async () => {
     const r = await patch({ id: 'short', action: 'restore' });
@@ -436,7 +439,7 @@ describe('a rejected result is kept, off the board, and can be undone (review of
     await edit('mine', { timeSeconds: 400 });
     expect(row('mine').status).toBe('rejected');
     await edit('mine', { timeSeconds: 400, recordedOn: '2026-12-20' });
-    expect(row('mine').status, 'a changed date is a correction').toBe('pending');
+    expect(row('mine').status, 'a changed date is a correction').toBe('recheck');
   });
   it('a runner reading their unvetted results by name gets only their own, not a namesake\'s', async () => {
     h.db.benchmark_results.push({ id: 'twin-r', coach_id: 'club', test_name: '2000m', athlete_name: 'Dor Levi', athlete_id: null, time_seconds: 500, status: 'rejected', submitted_by: null });
@@ -451,7 +454,9 @@ describe('a rejected result is kept, off the board, and can be undone (review of
     row('mine').status = 'rejected';
     h.caller = runner('a1');
     expect((await edit('mine', { timeSeconds: 405 })).status).toBe(200);
-    expect(row('mine')).toMatchObject({ status: 'pending', time_seconds: 405 });
+    const r = await edit('mine', { timeSeconds: 406 });
+    expect(row('mine')).toMatchObject({ status: 'recheck', time_seconds: 406 });
+    expect(r.body).toMatchObject({ pending: true, result: { status: 'pending' } });
     expect((await post({ athleteName: 'Dor Levi', submittedBy: 'a1', timeSeconds: 900 })).status).toBe(201);
   });
   it('staff editing a rejected result leave it rejected (approve is its own action)', async () => {

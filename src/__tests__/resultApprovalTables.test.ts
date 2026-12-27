@@ -395,7 +395,7 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
       expect(await onBoard()).not.toContain('open');
       as('coach', 'coach');
       expect((await read(decideTest(req('/x', 'PATCH', { id: 'open', action: 'restore' })))).status).toBe(200);
-      expect(statusOf('open')).toBe('pending');
+      expect(statusOf('open')).toBe('recheck');
     }
   });
   it('rejected while off, then the switch goes on: it stays rejected, is on no list, and nobody is asked about it', async () => {
@@ -413,7 +413,7 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     turn(true); await read(reads.board());
     as('coach', 'coach');
     expect((await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'restore' })))).status).toBe(200);
-    expect(statusOf('no')).toBe('pending');
+    expect(statusOf('no')).toBe('recheck');
     await read(reads.board());
     expect(waiting()).toContain('test:no');
     expect((await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'approve' })))).status).toBe(403);
@@ -451,7 +451,7 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
         const d = h.t.result_approvals.find((r) => r.result_key === 'test:t1')!; d.status = 'withdrawn';
         as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
       }
-      expect(statusOf('t1'), undo).toBe('pending');
+      expect(statusOf('t1'), undo).toBe('recheck');
       as('a2'); expect(await onBoardAs(), undo).not.toContain('t1');
       expect(waiting(), undo).toContain('test:t1');
     }
@@ -548,6 +548,43 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     await read(reads.board());
     expect(statusOf('t1')).toBe('pending');
     as('a2'); expect(await onBoardAs()).not.toContain('t1');
+  });
+  describe('with the switch on, a slow 2000 m result staff rejected waits for a coach when it comes back (Ofer, 27.12)', () => {
+    // Eleven faster men and the slow runner (a man too), so the slow time is outside every top 10 of the rule.
+    const fast = () => {
+      for (const id of [...Array.from({ length: 11 }, (_, i) => `f${i}`), 's1']) h.t.athletes.push({ ...h.t.athletes[0], id, name: id });
+      for (let i = 0; i < 11; i++) h.t.benchmark_results.push(test2k(`f${i}`, `f${i}`, 300 + i));
+    };
+    const queue = async () => { as('coach', 'coach'); return (await read(board(req('/api/academy/benchmarks?status=pending')))).json.results; };
+    for (const back of ['corrected', 'restored'] as const) {
+      it(`${back}: off the board, in the coach's queue as pending, nobody else asked; a coach's approval puts it back`, async () => {
+        fast(); h.t.benchmark_results.push(test2k('slow', 's1', 600));
+        turn(true); await read(reads.board());
+        as('coach', 'coach');
+        expect((await read(decideTest(req('/x', 'PATCH', { id: 'slow', action: 'reject', seenSeconds: 600 })))).status).toBe(200);
+        if (back === 'corrected') { as('s1'); await read(addTest(req('/x', 'POST', { id: 'slow', testName: '2000m', athleteName: 's1', timeSeconds: 600, notes: 'fixed' }))); }
+        else { as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'slow', action: 'restore' }))); }
+        expect(statusOf('slow')).toBe('recheck');
+        as('a1'); expect(await onBoardAs()).not.toContain('slow');
+        const q = await queue();
+        expect(q.find((r: Row) => r.id === 'slow')?.status).toBe('pending');
+        expect(waiting()).not.toContain('test:slow');
+        as('coach', 'coach');
+        expect((await read(decideTest(req('/x', 'PATCH', { id: 'slow', action: 'approve', seenSeconds: 600 })))).status).toBe(200);
+        expect(statusOf('slow')).toBe('approved');
+        as('a1'); expect(await onBoardAs()).toContain('slow');
+      });
+    }
+    it('a slow result nobody rejected behaves as before: the rule shows it', async () => {
+      fast(); h.t.benchmark_results.push(test2k('p', 's1', 650, { status: 'pending' }));
+      turn(true);
+      as('a1'); expect(await onBoardAs()).toContain('p');
+    });
+    it('the switch off: a result that came back is an ordinary pending result for a coach', async () => {
+      h.t.benchmark_results.push(test2k('slow', 'a3', 600, { status: 'recheck' }));
+      expect((await queue()).find((r: Row) => r.id === 'slow')?.status).toBe('pending');
+      as('a1'); expect(await onBoardAs()).not.toContain('slow');
+    });
   });
 });
 

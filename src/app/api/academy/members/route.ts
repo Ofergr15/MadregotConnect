@@ -24,6 +24,7 @@ import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } 
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
+import { RECHECK } from '@/lib/records/test2000';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -240,7 +241,7 @@ export async function GET(request: Request) {
         return null;
       }),
       supabase.from('benchmark_results').select('id', { count: 'exact', head: true })
-        .eq('coach_id', COACH_ID).eq('status', 'pending'),
+        .eq('coach_id', COACH_ID).in('status', ['pending', RECHECK]),
       supabase.from('weekly_plans').select('athlete_id, manual:parsed_workouts->manual').in('athlete_id', memberIds).eq('week_start_date', weekStart),
       supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds),
       planOutsideFrom(supabase, memberIds),

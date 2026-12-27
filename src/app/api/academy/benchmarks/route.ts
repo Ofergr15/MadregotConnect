@@ -9,7 +9,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { isAdminCaller } from '@/lib/auth/require-admin';
-import { gateTest2000, TEST_2000 } from '@/lib/records/test2000';
+import { gateTest2000, publicResultStatus, RECHECK, TEST_2000 } from '@/lib/records/test2000';
 import { testKey } from '@/lib/result-approval/rule';
 import { decideHeld, settleLater } from '@/lib/result-approval/tables';
 
@@ -173,14 +173,19 @@ export async function GET(request: Request) {
     if (gate.mode === 'on') {
       settleLater(gate);
       const isAdmin = isAdminCaller(verified.caller);
+      const isStaffViewer = verified.caller.isStaff || verified.caller.isSuperUser;
       const isOwn = (r: BoardRow) => (r.athlete_id ? r.athlete_id === verified.caller.athleteId : !!ownName && sameName(r.athlete_name, ownName));
       data = ((data || []) as BoardRow[]).flatMap((r) => {
         const now = r.test_name === TEST_2000 ? gate.statusOf(String(r.id)) : null;
         if (!now) return [r];
         if (now === 'rejected') ruleRejected.add(String(r.id));
-        return now === 'approved' || isAdmin || isOwn(r) ? [{ ...r, status: now }] : [];
+        // A rejected result that came back and that the rule doesn't hold waits for a coach: staff see it in the queue.
+        const forCoach = now === 'pending' && !gate.heldByRule(String(r.id)) && isStaffViewer;
+        return now === 'approved' || isAdmin || isOwn(r) || forCoach ? [{ ...r, status: now }] : [];
       }) as unknown as typeof data;
     }
+    // RECHECK leaves the server as what it is to every reader: a pending result.
+    data = ((data || []) as BoardRow[]).map((r) => (r.status === RECHECK ? { ...r, status: 'pending' } : r)) as unknown as typeof data;
 
     // Y6: the club board through the one visibility gate, before the ranks, so an adult's board has no
     // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
@@ -345,7 +350,8 @@ export async function POST(request: Request) {
       // A rejected result a runner corrects goes back to the queue: staff look at it again. Sent back
       // as it was, it stays rejected (a runner can't put it back in the queue unchanged).
       const dateChanged = (recordedOn || null) !== (existing.recorded_on || null);
-      if (asRunner && status === 'rejected' && (timeChanged || noteChanged || dateChanged)) status = 'pending';
+      // A 2000 m one comes back as RECHECK: with the approval rule on, a coach looks at it again too (Ofer, 27.12).
+      if (asRunner && status === 'rejected' && (timeChanged || noteChanged || dateChanged)) status = test === TEST_2000 ? RECHECK : 'pending';
       // The submitter may correct their own result, so it must not follow the row to another runner.
       // A new name nobody has is another runner too, also when no account was linked before.
       const handedOver = !asRunner && linkedId !== existing.submitted_by
@@ -378,7 +384,8 @@ export async function POST(request: Request) {
     // A 2000 m result going back to the queue: an earlier decision of Ofer's rule (an approval of the old note, or one a
     // reject missed) would otherwise keep it on the board approved, and settle would write 'approved' back over it.
     // Before the update: if the update then fails, the result waits for an admin (hidden, never approved).
-    if (test === TEST_2000 && existing && status === 'pending' && existing.status !== 'pending') {
+    const waits = (v: string | null | undefined) => v === 'pending' || v === RECHECK;
+    if (test === TEST_2000 && existing && waits(status) && !waits(existing.status)) {
       await withdrawRuleDecision(supabase, String(id), caller.athleteId);
     }
     if (id) {
@@ -386,7 +393,7 @@ export async function POST(request: Request) {
         .from('benchmark_results').update(row).eq('id', id).eq('coach_id', COACH_ID).select().single();
       if (error) throw error;
       const now = await afterEntry(supabase, caller, data, before?.seconds.get(String(id)) !== Number(timeSeconds));
-      return NextResponse.json({ result: now ? { ...data, status: now } : data, pending: (now ?? status) === 'pending' });
+      return NextResponse.json({ result: { ...data, status: now ?? publicResultStatus(data.status) }, pending: publicResultStatus(now ?? status) === 'pending' });
     }
     const { data, error } = await supabase.from('benchmark_results').insert(row).select().single();
     if (error) throw error;
@@ -433,7 +440,7 @@ async function afterEntry(supabase: ReturnType<typeof createServerClient>, calle
   let gate = await gateTest2000(supabase);
   if (gate.mode !== 'on') return null;
   const id = String(row.id);
-  if (typed && gate.statusOf(id) === 'pending' && isAdminCaller(caller) && row.athlete_id !== caller.athleteId
+  if (typed && gate.heldByRule(id) && gate.statusOf(id) === 'pending' && isAdminCaller(caller) && row.athlete_id !== caller.athleteId
     && (await decideHeld(supabase, gate, testKey(id), 'approve', caller.athleteId))) gate = await gateTest2000(supabase);
   settleLater(gate);
   return gate.mode === 'on' ? gate.statusOf(id) : null;
@@ -473,7 +480,7 @@ export async function PATCH(request: Request) {
     // Under `club_result_approval` a 2000 m result the rule holds is decided by an admin, Ofer's flow: a
     // rejection there is a decision about the result (result_approvals), nothing in this table changes.
     // Everything else (the switch off, another test, a result the rule doesn't hold) goes on below.
-    const held = gate.mode === 'on' ? gate.statusOf(String(id)) : null;
+    const held = gate.mode === 'on' && gate.heldByRule(String(id)) ? gate.statusOf(String(id)) : null;
     if (held && held !== 'approved') {
       if (!isAdminCaller(caller)) return NextResponse.json({ error: 'Admin access required', code: 'forbidden' }, { status: 403 });
       const { data: row, error } = await supabase.from('benchmark_results').select('athlete_id').eq('id', id).eq('coach_id', COACH_ID).maybeSingle();
@@ -520,11 +527,12 @@ export async function PATCH(request: Request) {
       if (was.test_name === TEST_2000) await withdrawRuleDecision(supabase, String(id), caller.athleteId);
       // Undo a rejection: the result waits for a decision again. Only a rejected result; no seenSeconds
       // check, since the status guard already refuses one the runner has corrected since (now pending).
-      const { data, error } = await supabase.from('benchmark_results').update({ status: 'pending' })
+      // A 2000 m result comes back as RECHECK: with the approval rule on, a coach approves it before it shows (Ofer, 27.12).
+      const { data, error } = await supabase.from('benchmark_results').update({ status: was.test_name === TEST_2000 ? RECHECK : 'pending' })
         .eq('id', id).eq('coach_id', COACH_ID).eq('status', 'rejected').select().maybeSingle();
       if (error) throw error;
       if (!data) return NextResponse.json({ error: NOT_REJECTED_HE, code: 'not_rejected' }, { status: 400 });
-      return NextResponse.json({ result: data });
+      return NextResponse.json({ result: { ...data, status: publicResultStatus(data.status) } });
     }
     // A rejected result is not approved straight away: it goes back to the queue first ('restore').
     let upd = supabase.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID).neq('status', 'rejected');
