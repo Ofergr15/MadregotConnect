@@ -21,7 +21,7 @@ const TOP_N = 3; // athlete self-submissions that would rank in the top-N need a
 // result that would be in the top 10 waits, and only an admin decides. Coaches see it neither on the board nor in the queue.
 const CHANGED_HE = 'התוצאה השתנתה או שכבר טופלה. אפשר לטעון מחדש ולבדוק.';
 const NOT_REJECTED_HE = 'התוצאה לא נדחתה, אין מה להחזיר.';
-const RULE_DECIDED_HE = 'על התוצאה הזאת החליט מנהל במסך אישור התוצאות, ושם אפשר לפתוח אותה מחדש.';
+const RULE_DECIDED_HE = 'התוצאה הזאת נמצאת במסך אישור התוצאות, ושם מחליטים עליה או פותחים אותה מחדש.';
 const unavailable = () => NextResponse.json({ error: 'Results are not available right now', code: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
 
 // Try to link a result to a registered athlete by exact (trimmed) name match.
