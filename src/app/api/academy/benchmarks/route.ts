@@ -198,8 +198,11 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { id, testName, athleteName, timeSeconds, notes, recordedOn, athleteId, submittedBy } = body;
-    if (!athleteName || timeSeconds == null) {
+    if (typeof athleteName !== 'string' || !athleteName.trim() || timeSeconds == null) {
       return NextResponse.json({ error: 'athleteName and timeSeconds are required' }, { status: 400 });
+    }
+    if (athleteName.length > 120 || (testName != null && (typeof testName !== 'string' || testName.length > 100))) {
+      return NextResponse.json({ error: 'athleteName or testName is not a short text', code: 'bad_request' }, { status: 400 });
     }
     const seconds = parseSeconds(timeSeconds);
     if (seconds === null) {
@@ -295,6 +298,11 @@ export async function POST(request: Request) {
         : { submitted_by: existing.submitted_by, submitted_at: existing.submitted_at };
     }
 
+    // A runner's correction keeps the name on the board; a result with none takes their own row's.
+    if (asRunner && !existing?.athlete_name?.trim()) {
+      const self = await ownAthlete(supabase, caller.athleteId);
+      if (self) boardName = self.name;
+    }
     const row: Record<string, any> = {
       coach_id: COACH_ID,
       test_name: test,
@@ -325,7 +333,7 @@ export async function POST(request: Request) {
 /** PATCH /api/academy/benchmarks — approve/reject a pending result. Body: { id, action }. */
 export async function PATCH(request: Request) {
   try {
-    const { id, action } = await request.json();
+    const { id, action, seenSeconds } = await request.json();
     if (!id || !['approve', 'reject'].includes(action)) {
       return NextResponse.json({ error: 'id and action (approve|reject) required' }, { status: 400 });
     }
@@ -339,15 +347,28 @@ export async function PATCH(request: Request) {
     // Only a result inside the caller's scope (launch BL9 / N8d).
     const refused = await refuseOutOfScope(supabase, caller, String(id));
     if (refused) return refused;
+    // The time staff were shown (optional, the web sends it): a runner may still change a pending
+    // result, and a decision is about the time that was seen. Changed since → 409, nothing done.
+    const seen = typeof seenSeconds === 'number' && Number.isFinite(seenSeconds) ? seenSeconds : null;
     if (action === 'reject') {
       // Rejecting deletes the result, a runner's pending correction of an approved one included.
-      const { error } = await supabase.from('benchmark_results').delete().eq('id', id).eq('coach_id', COACH_ID);
+      let del = supabase.from('benchmark_results').delete().eq('id', id).eq('coach_id', COACH_ID);
+      if (seen !== null) del = del.eq('time_seconds', seen);
+      const { data, error } = await del.select('id');
       if (error) throw error;
+      if (seen !== null && !(data || []).length) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
       return NextResponse.json({ success: true, rejected: true });
     }
-    const { data, error } = await supabase
-      .from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID).select().single();
+    let upd = supabase.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID);
+    if (seen !== null) upd = upd.eq('time_seconds', seen);
+    if (seen === null) {
+      const { data, error } = await upd.select().single();
+      if (error) throw error;
+      return NextResponse.json({ result: data });
+    }
+    const { data, error } = await upd.select().maybeSingle();
     if (error) throw error;
+    if (!data) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
     return NextResponse.json({ result: data });
   } catch (error: any) {
     console.error('Benchmarks PATCH error:', error);

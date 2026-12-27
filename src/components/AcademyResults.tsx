@@ -68,13 +68,14 @@ export function AcademyResults() {
 
   useEffect(() => { fetchResults(); }, [fetchResults]);
 
-  const moderate = async (id: string, action: 'approve' | 'reject') => {
+  // The time on screen goes with the decision: if the runner changed it meanwhile, nothing is done (409).
+  const moderate = async ({ id, time_seconds }: { id: string; time_seconds: number }, action: 'approve' | 'reject') => {
     setPending(prev => prev.filter(p => p.id !== id));
     setFailed(false);
     try {
       const res = await fetch('/api/academy/benchmarks', {
         method: 'PATCH', headers: await apiHeaders(true),
-        body: JSON.stringify({ id, action }),
+        body: JSON.stringify({ id, action, seenSeconds: Number(time_seconds) }),
       });
       if (!res.ok) setFailed(true);
     } catch { setFailed(true); }
@@ -153,7 +154,7 @@ export function AcademyResults() {
                   {p.notes && <div className="text-xs text-ink-400 truncate" dir="auto">{p.notes}</div>}
                 </div>
                 <span className="text-sm font-bold text-ink-700 tabular-nums">{formatTime(p.time_seconds)}</span>
-                <button onClick={() => moderate(p.id, 'approve')} className="p-2.5 rounded-lg text-accent-900 hover:bg-accent-600/15 min-h-[44px] min-w-[44px]" title={t('approve')}><Check className="h-4 w-4" /></button>
+                <button onClick={() => moderate(p, 'approve')} className="p-2.5 rounded-lg text-accent-900 hover:bg-accent-600/15 min-h-[44px] min-w-[44px]" title={t('approve')}><Check className="h-4 w-4" /></button>
                 <button onClick={() => setRejecting(p)} className="p-2.5 rounded-lg text-accent-red hover:bg-accent-red/15 min-h-[44px] min-w-[44px]" title={t('reject')}><X className="h-4 w-4" /></button>
               </div>
             ))}
@@ -261,7 +262,7 @@ export function AcademyResults() {
         description={rejecting ? t(rejecting.notes ? 'rejectAskNote' : 'rejectAsk', { time: formatTime(rejecting.time_seconds) }) : undefined}
         confirmLabel={t('reject')}
         cancelLabel={t('cancel')}
-        onConfirm={() => { if (rejecting) void moderate(rejecting.id, 'reject'); }}
+        onConfirm={() => { if (rejecting) void moderate(rejecting, 'reject'); }}
       />
     </div>
   );

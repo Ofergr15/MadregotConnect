@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
       const keep: Array<(r: Row) => boolean> = [];
-      let one = false; let patch: Row | null = null; let added: Row | null = null; let max = Infinity;
+      let one = false; let del = false; let patch: Row | null = null; let added: Row | null = null; let max = Infinity;
       let sortBy: [string, boolean] | null = null;
       const q: Record<string, unknown> = {};
       q.select = () => q;
@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({
       q.eq = (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; };
       q.ilike = (c: string, v: string) => { keep.push((r) => String(r[c]).toLowerCase() === v.toLowerCase()); return q; };
       q.update = (p: Row) => { patch = p; return q; };
+      q.delete = () => { del = true; return q; };
       q.insert = (r: Row) => { added = { id: 'new', ...r }; h.db[table].push(added); return q; };
       q.maybeSingle = () => { one = true; return q; };
       q.single = () => { one = true; return q; };
@@ -31,6 +32,7 @@ vi.mock('@/lib/supabase/server', () => ({
         if (sortBy) { const [c, asc] = sortBy; hit.sort((x, y) => (Number(x[c]) - Number(y[c])) * (asc ? 1 : -1)); }
         const rows = added ? [added] : hit.slice(0, max);
         if (patch) rows.forEach((r) => Object.assign(r, patch));
+        if (del) h.db[table] = h.db[table].filter((r) => !rows.includes(r));
         return Promise.resolve({ data: one ? rows[0] ?? null : rows, error: null }).then(ok);
       };
       return q;
@@ -340,5 +342,44 @@ describe('the top 3 rule, review round 2', () => {
       expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: t })).status, String(t)).toBe(400);
     }
     expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: ' 300 ' })).status).toBe(201);
+  });
+});
+
+describe('review round 3', () => {
+  const patch = async (body: Row) => {
+    const res = await PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify(body) }));
+    return { status: res.status, body: await res.json() };
+  };
+  const post = async (body: Row) => (await POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }))).status;
+
+  it('approving the time staff saw works; a time the runner changed since is 409 and stays pending', async () => {
+    expect((await patch({ id: 'mine', action: 'approve', seenSeconds: 400 })).status).toBe(200);
+    expect(row('mine').status).toBe('approved');
+    row('mine').status = 'pending';
+    h.caller = runner('a1');
+    await edit('mine', { timeSeconds: 310 });
+    h.caller = coach;
+    const r = await patch({ id: 'mine', action: 'approve', seenSeconds: 400 });
+    expect(r).toMatchObject({ status: 409, body: { code: 'changed' } });
+    expect(row('mine')).toMatchObject({ status: 'pending', time_seconds: 310 });
+  });
+  it('rejecting a time that changed since is 409 and deletes nothing', async () => {
+    row('mine').time_seconds = 310;
+    expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 400 })).status).toBe(409);
+    expect(row('mine')).toBeTruthy();
+    expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 310 })).status).toBe(200);
+    expect(h.db.benchmark_results.some((r) => r.id === 'mine')).toBe(false);
+  });
+  it('a name or test that is not short text is 400, not a server error', async () => {
+    expect(await post({ athleteName: 42, timeSeconds: 300 })).toBe(400);
+    expect(await post({ athleteName: { a: 1 }, timeSeconds: 300 })).toBe(400);
+    expect(await post({ athleteName: 'Noa Gal', testName: ['2000m'], timeSeconds: 300 })).toBe(400);
+    expect(await post({ athleteName: 'x'.repeat(121), timeSeconds: 300 })).toBe(400);
+  });
+  it('a runner correcting a result with no name on it puts the name from their own row', async () => {
+    row('short').athlete_name = '';
+    h.caller = runner('a2');
+    await edit('short', { athleteName: 'Someone Else', timeSeconds: 410 });
+    expect(row('short').athlete_name).toBe('Noa Gal');
   });
 });

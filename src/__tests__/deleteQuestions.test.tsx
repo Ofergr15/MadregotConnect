@@ -88,7 +88,7 @@ it.each([[null, 'rejectAsk'], ['with wind', 'rejectAskNote']])('a result a membe
   expect(question().includes('ההערה')).toBe(key === 'rejectAskNote');
   expect(sent).toEqual([]);
   await tap(/^yes:/);
-  expect(sent).toEqual([['PATCH', '/api/academy/benchmarks', { id: 'r', action: 'reject' }]]);
+  expect(sent).toEqual([['PATCH', '/api/academy/benchmarks', { id: 'r', action: 'reject', seenSeconds: 363 }]]);
 });
 
 it('undoing a payment mark says the amount goes', async () => {
