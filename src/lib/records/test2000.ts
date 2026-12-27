@@ -72,8 +72,9 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
     },
     settle: async () => {
       await gate.settle();
-      // Approved by an admin: its own status follows, so it stays approved also when the switch goes off.
-      if (approvedNow.length) await db.from('benchmark_results').update({ status: 'approved' }).in('id', approvedNow).eq('coach_id', COACH_ID).then(({ error }) => { if (error) console.error('[result-approval] test status not written', error.code); });
+      // Approved by an admin: its own status follows, so it stays approved also when the switch goes off. Never over a
+      // staff reject that landed after this read (settle runs later): a rejected result stays rejected.
+      if (approvedNow.length) await db.from('benchmark_results').update({ status: 'approved' }).in('id', approvedNow).eq('coach_id', COACH_ID).neq('status', 'rejected').then(({ error }) => { if (error) console.error('[result-approval] test status not written', error.code); });
     },
   };
 }

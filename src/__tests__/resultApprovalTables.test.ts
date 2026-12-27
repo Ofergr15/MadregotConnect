@@ -67,6 +67,7 @@ import { GET as champions } from '@/app/api/club/champions/route';
 import { GET as staffList, PATCH as editChampion, POST as addChampion } from '@/app/api/admin/champions/route';
 import { GET as records } from '@/app/api/club/records/route';
 import { GET as board, PATCH as decideTest, POST as addTest } from '@/app/api/academy/benchmarks/route';
+import { gateTest2000 } from '@/lib/records/test2000';
 
 const BEFORE = '2026-12-01T00:00:00Z'; const ON = '2026-12-27T09:00:00Z';
 const race = (id: string, who: string, seconds: number, more: Row = {}) => ({ id, athlete_id: who, distance: '10k', seconds, race_name: 'Race', race_date: '2026-12-20', activity_id: null, created_at: BEFORE, deleted_at: null, ...more });
@@ -520,6 +521,24 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
       turn(true);
       as('a2'); expect(await onBoardAs(), String(on)).toContain('t1');
     }
+  });
+  it('a staff reject that lands while an earlier read is still settling stays rejected', async () => {
+    turn(true); await read(reads.board());
+    h.t.benchmark_results.find((r) => r.id === 't1')!.status = 'pending';   // approved by the rule, its own status not written yet
+    const earlier = await gateTest2000(db as never);
+    as('coach', 'coach');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'reject' })))).status).toBe(200);
+    await earlier.settle();
+    expect(statusOf('t1')).toBe('rejected');
+  });
+  it('the Mac thread\'s check: a result stored as rejected counts as refused when the switch goes on, it is not asked about again', async () => {
+    h.t.benchmark_results.push(test2k('no', 'a3', 330, { status: 'rejected' }));   // the fastest time there
+    turn(true);
+    const gate = await gateTest2000(db as never);
+    expect(gate.statusOf('no')).toBeNull();
+    for (const r of Object.values(reads)) await read(r());
+    expect(waiting()).not.toContain('test:no');
+    expect(statusOf('no')).toBe('rejected');
   });
 });
 
