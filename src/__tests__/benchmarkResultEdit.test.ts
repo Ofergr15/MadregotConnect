@@ -391,6 +391,7 @@ describe('review round 3', () => {
   it('notes, date and ids must be what they say', async () => {
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, notes: 'x'.repeat(501) })).toBe(400);
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, recordedOn: 'yesterday' })).toBe(400);
+    expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, recordedOn: '2026-02-31' })).toBe(400);
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, athleteId: { id: 'a2' } })).toBe(400);
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, submittedBy: ['a2'] })).toBe(400);
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, notes: 'windy', recordedOn: '2026-12-20' })).toBe(201);

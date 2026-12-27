@@ -5,6 +5,7 @@ import { mayActFor, resolveVerifiedCaller, type VerifiedCaller } from '@/lib/aut
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { escapeLike } from '@/lib/db/like';
+import { isCalendarDate } from '@/lib/calendar-date';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
@@ -209,7 +210,7 @@ export async function POST(request: Request) {
     }
     const badText = (v: unknown, max: number) => v != null && v !== '' && (typeof v !== 'string' || v.length > max);
     if (badText(notes, 500) || badText(athleteId, 64) || badText(submittedBy, 64)
-      || (recordedOn != null && recordedOn !== '' && (typeof recordedOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(recordedOn)))) {
+      || (recordedOn != null && recordedOn !== '' && !isCalendarDate(recordedOn))) {
       return NextResponse.json({ error: 'notes, recordedOn, athleteId or submittedBy is not valid', code: 'bad_request' }, { status: 400 });
     }
     const seconds = parseSeconds(timeSeconds);
