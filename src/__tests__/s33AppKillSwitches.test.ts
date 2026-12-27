@@ -86,6 +86,7 @@ const ADDED_ON = [
   'native_plan_step_card',
   'native_plan_from_book',
   'native_draft_version',
+  'native_trainee_records',
 ] as const;
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];

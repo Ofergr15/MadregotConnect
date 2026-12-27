@@ -51,6 +51,8 @@ beforeEach(() => {
     academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
     academy_slots: ['id', 'athlete_id', 'active_to'],
     academy_test_invitations: ['id', 'athlete_id', 'status', 'reminder_before_id', 'reminder_after_id', 'updated_at'],
+    feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
+    feature_enablement_audit: ['feature', 'scope_type', 'scope_id', 'enabled', 'previous', 'set_by', 'set_by_name', 'set_at'],
   } });
   const person = (o: object) => ({ coach_id: COACH_ID, status: 'active', approved: true, role: 'runner', extra_roles: [], is_academy: false, is_core_runner: false, is_story_editor: false, academy_coach_id: null, ...o });
   db.tables.athletes.push(person({ id: 't1', name: 'Yoav', is_academy: true, academy_coach_id: 'dana' }), person({ id: 't2', name: 'Omer', is_academy: true, academy_coach_id: 't1' }), person({ id: 'plain', name: 'Plain' }));
@@ -139,5 +141,23 @@ describe('PUT /api/athletes', () => {
     expect((await viaAthletes()).status).toBe(500);
     expect(db.tables.academy_trainee_coaches).toHaveLength(2);
     expect(row()).toMatchObject({ is_academy: true, academy_coach_id: 'dana' });
+  });
+});
+
+describe('the mark "their plan is written outside" goes when they leave the academy', () => {
+  const mark = () => db.tables.feature_enablements.push({ feature: 'plan_kept_outside_person', scope_type: 'athlete', scope_id: 't1', enabled: true, set_by: 'dana', set_at: '2026-12-01T00:00:00Z' });
+  it.each([['the roles screen', () => viaRoles()], ['PUT /api/athletes', () => viaAthletes()]])('%s, and a mark that could not be taken off fails nothing', async (_n, leave) => {
+    mark();
+    fail = (q) => q.table === 'feature_enablements';
+    expect((await leave()).status).toBe(200);
+    gone();
+    expect(db.tables.feature_enablements[0].enabled).toBe(true);
+  });
+  it.each([['the roles screen', () => viaRoles()], ['PUT /api/athletes', () => viaAthletes()]])('%s: taken off, and only when they leave', async (_n, leave) => {
+    mark();
+    await viaAthletes({ isAcademy: undefined, status: 'paused' });
+    expect(db.tables.feature_enablements[0].enabled).toBe(true);
+    expect((await leave()).status).toBe(200);
+    expect(db.tables.feature_enablements[0].enabled).toBe(false);
   });
 });

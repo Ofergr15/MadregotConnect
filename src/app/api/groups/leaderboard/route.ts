@@ -11,7 +11,8 @@ import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { clubHiddenIds } from '@/lib/youth/world';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
-import { getActivityWeekStart, activityWeekStart, computeWeekStreak, israelDateAnchor } from '@/lib/utils';
+import { activityWeekStart, computeWeekStreak, israelDateAnchor, weekStartOn } from '@/lib/utils';
+import { DEFAULT_WEEK, PLAN_WEEK, weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
 import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -70,13 +71,13 @@ function monthStartIso(now: Date): string {
  * per two minutes, not once per open (measured 2026-10-20: 42 sequential page reads of
  * the club's run history, 14.6 s; the feed's pack strip and the weekly card both ask).
  */
-async function computeLeaderboard() {
+async function computeLeaderboard(choice: WeekChoice) {
   const supabase = createServerClient({ revalidateSeconds: 60 });
   // Israel's calendar day, not the server's UTC one — see israelDateAnchor.
   const now = israelDateAnchor();
   // Monday-based activity week (re-split from the plan week 2026-09-09), so the
-  // weekly km here is the same figure the athlete's watch reports.
-  const weekStart = getActivityWeekStart(now);
+  // weekly km here is the same figure the athlete's watch reports. `week=plan`: Sunday.
+  const weekStart = weekStartOn(now, choice.startDay);
 
   // The test-account ids don't depend on the roster: asked beside it (task 309).
   // Test accounts + U21 youth (migration 414): neither is on the shared club board.
@@ -103,7 +104,7 @@ async function computeLeaderboard() {
     return {
       leaderboard: [], leaderboardByStreak: [], leaderboardByRuns: [], leaderboardMonthly: [], leaderboardByEvents: [],
       groupLeaderboards: {}, weekStart, monthStart: monthStartIso(now),
-      groupDayKm: {}, lastWeek: emptyLastWeek(weekStart),
+      groupDayKm: {}, lastWeek: emptyLastWeek(weekStart), ...choice.echo,
     };
   }
 
@@ -177,7 +178,7 @@ async function computeLeaderboard() {
   for (const act of history) {
     if (!((act.distance ?? 0) > 0) || !isRunType(act.activity_type)) continue;
     const weeks = weeksByAthlete.get(act.athlete_id) || new Set<string>();
-    weeks.add(activityWeekStart(act.start_time));
+    weeks.add(activityWeekStart(act.start_time, choice.startDay));
     weeksByAthlete.set(act.athlete_id, weeks);
   }
   // This calendar month (Israel) through the shared year/month helper (task 256): the same
@@ -202,7 +203,7 @@ async function computeLeaderboard() {
       distanceKm: Math.round(stats.distance / 100) / 10,
       runs: stats.runs,
       durationMin: Math.round(stats.duration / 60),
-      weekStreak: weeks ? computeWeekStreak(weeks, now) : 0,
+      weekStreak: weeks ? computeWeekStreak(weeks, now, choice.startDay) : 0,
     };
   });
 
@@ -255,17 +256,20 @@ async function computeLeaderboard() {
 
   return {
     leaderboard, leaderboardByStreak, leaderboardByRuns, leaderboardMonthly, leaderboardByEvents,
-    groupLeaderboards, weekStart, monthStart, groupDayKm, lastWeek,
+    groupLeaderboards, weekStart, monthStart, groupDayKm, lastWeek, ...choice.echo,
   };
 }
 
-const cachedCompute = unstable_cache(computeLeaderboard, ['groups-leaderboard-v2'], { revalidate: 120 });
+// The board is shared by every member, so the week choice must be in the cache key: one key for
+// both would hand a Monday board to `week=plan`, or a Sunday board to an older build.
+const cachedMonday = unstable_cache(() => computeLeaderboard(DEFAULT_WEEK), ['groups-leaderboard-v2'], { revalidate: 120 });
+const cachedSunday = unstable_cache(() => computeLeaderboard(PLAN_WEEK), ['groups-leaderboard-v2', 'week-plan'], { revalidate: 120 });
 /** The cached answer; computed directly where there is no Next cache (tests, scripts). */
-async function cachedLeaderboard() {
+async function cachedLeaderboard(choice: WeekChoice) {
   try {
-    return await cachedCompute();
+    return await (choice.plan ? cachedSunday() : cachedMonday());
   } catch (err) {
-    if (err instanceof Error && /incrementalCache missing/.test(err.message)) return computeLeaderboard();
+    if (err instanceof Error && /incrementalCache missing/.test(err.message)) return computeLeaderboard(choice);
     throw err;
   }
 }
@@ -279,7 +283,7 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
 
-    const [board, testCaller] = await Promise.all([cachedLeaderboard(), isTestCaller(createServerClient({ revalidateSeconds: 60 }), caller)]);
+    const [board, testCaller] = await Promise.all([cachedLeaderboard(weekChoiceOf(request)), isTestCaller(createServerClient({ revalidateSeconds: 60 }), caller)]);
     // App Review (01.12): the cached board is real members only (test accounts are taken out
     // before the cache), so a test-account caller gets every ranking empty — never a real name.
     if (testCaller) {

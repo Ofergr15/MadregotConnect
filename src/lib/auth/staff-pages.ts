@@ -22,6 +22,7 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/content',
   '/dashboard/control-room',
   '/dashboard/move',
+  '/dashboard/result-approvals',
   '/dashboard/week',
   // Round 9's coaching screens (כלי צוות), all under one prefix.
   '/dashboard/staff',

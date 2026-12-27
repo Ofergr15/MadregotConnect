@@ -5,6 +5,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { israelToday } from '@/lib/utils';
 import { readResults, readSuggestions } from '@/lib/champions/server';
+import { gateChampions } from '@/lib/champions/approval';
+import { settleLater, tableMode } from '@/lib/result-approval/tables';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { CHAMP_DISTANCES, board, isExternalRunnerId, type ChampScope, type ChampSex } from '@/lib/champions/table';
 
@@ -31,7 +33,15 @@ export async function GET(request: Request) {
       ? Promise.resolve(db.from('race_results').select('activity_id').not('activity_id', 'is', null))
       : null;
     usedRead?.catch(() => {});
-    const { ready, rows: allRows } = await readResults(db);
+    // `club_result_approval` (off): a result that would enter a top 10 is not here until an admin approved it.
+    const modeRead = tableMode(db, 'champions');
+    const read = await readResults(db);
+    const { ready } = read;
+    const gate = await gateChampions(db, read, { readOnly: !!caller.viewingAsBy, mode: modeRead });
+    // Not known what may be shown: no list, and never the open one.
+    if (gate.mode === 'unknown') return NextResponse.json({ error: 'Champions are not available right now', code: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
+    settleLater(gate);
+    const allRows = gate.rows;
     // Test accounts (migration 201) stay off the boards for other members; staff keep them.
     const hiddenTest = (await visRead).hidden;
     // Opted out of the boards (migration 195): off the champions too, except to themselves (task 213).

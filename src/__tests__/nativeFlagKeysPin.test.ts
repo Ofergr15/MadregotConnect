@@ -23,6 +23,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
 // 22.12: + the 9 pending native keys of c2/n3-lifecycle (in-app video, chat kit, ניהול v4 parity, lifecycle, week shift,
 //        pace alerts choice, after workout, coach publish, photo admin).
+// 23.12 (item 96): + native_week_sun_sat.
 // 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
 // 22.12: + native_pack_week_aggregate (GET /api/packs/:id/week-aggregate, feed v5 pack section).
 // 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
@@ -403,11 +404,13 @@ const NATIVE_KEYS = [
   'native_send_from_book',
   'native_pack_send_one_page',
   'native_draft_version',
+  'native_trainee_records',
   'native_join_flow',
   'native_trainee_take_back',
   'native_draft_returned',
   'native_plan_same_reading',
   'native_plan_file_week',
+  'native_easy_week',
 ] as const;
 
 /** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
@@ -488,6 +491,9 @@ const DEFAULT_ON: readonly string[] = [
   'native_plan_step_card',
   'native_plan_from_book',
   'native_draft_version',
+  'native_trainee_records',
+  // On, but the app offers it only while `injury_staff_only` is on.
+  'native_easy_week',
 ];
 
 describe('native_* feature keys', () => {

@@ -15,6 +15,7 @@ import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { paceAtHr, type PaceRunInput } from '@/lib/fitness/pace-at-hr';
 import { addDaysToDateStr } from '@/lib/utils';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -40,14 +41,15 @@ async function twice<R extends { error: unknown }>(what: string, read: () => Pro
 // omitted server-side rather than hidden client-side. The member part of the
 // screen keeps using the existing member routes, unchanged. Everything here is
 // derived by existing engines — assessWeek (via computeRoster), fetchWeeklyVolume
-// (Monday weeks, generated axis) and lib/fitness/pace-at-hr (laps in 5-bpm bands).
+// (Monday weeks, Sunday weeks with `week=plan`; generated axis) and lib/fitness/pace-at-hr (laps in 5-bpm bands).
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const { id } = await params;
   try {
     const db = createServerClient();
-    const roster = await computeRoster(db, { onlyAthleteId: id, weeksBack: 4 });
+    const choice = weekChoiceOf(request);
+    const roster = await computeRoster(db, { onlyAthleteId: id, weeksBack: 4, startDay: choice.startDay });
     const runner = roster.runners[0];
     if (!runner) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     const today = roster.meta.today;
@@ -60,7 +62,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         .gte('created_at', `${addDaysToDateStr(today, -60)}T00:00:00Z`)
         .order('created_at', { ascending: false })
         .limit(50)),
-      fetchWeeklyVolume(db, { athleteIds: [id], weeks: 5, currentWeekStart: roster.meta.activityWeek }),
+      fetchWeeklyVolume(db, { athleteIds: [id], weeks: 5, currentWeekStart: roster.meta.activityWeek, startDay: choice.startDay }),
       fetchAllRows<PaceRunInput>((from, to) => db.from('athlete_activities')
         .select('id, start_time, activity_type, distance, duration, laps')
         .eq('athlete_id', id)
@@ -149,6 +151,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         ...(reports !== 'staff' ? { painReportsHidden: true } : { painReports, ...(painReports ? {} : { painReportsUnread: true }) }),
         feedbackRollout,
       },
+      ...choice.echo,
     });
   } catch (error: any) {
     console.error('[coach/athlete] failed:', error);

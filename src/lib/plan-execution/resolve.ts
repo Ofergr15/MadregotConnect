@@ -325,7 +325,7 @@ export async function resolveExecutionSummaries(
     const athleteOf = new Map(activities.map((row) => [row.id, row.athlete_id]));
     // Asked only for a match that hangs on it: a week before the rule is not failed by a pack history that was not read.
     const asked = matches.some((match) => isClubMatch(planOf.get(match.weekly_plan_id), match.match_method));
-    const theirs = asked ? await matchIsTheirs(supabase, activities.map((row) => row.athlete_id)) : () => true;
+    const theirs = asked ? await matchIsTheirs(supabase, activities.map((row) => row.athlete_id), planRows || []) : () => true;
     matches = matches.filter((match) => theirs(athleteOf.get(match.activity_id) ?? '', planOf.get(match.weekly_plan_id), match.match_method));
   }
 

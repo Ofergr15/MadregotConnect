@@ -9,7 +9,7 @@ import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { NOTHING_LEFT_TO_SEND } from '@/lib/plans/pack-copies';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
-import { KEPT_BY_RACE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
+import { KEPT_BY_RACE, MONITOR_ONLY, MONITOR_ONLY_MESSAGE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { notifyAthlete } from '@/lib/push';
 import { alertAcademyWatchFailed } from '@/lib/academy/watch-failed-alert';
@@ -106,6 +106,8 @@ export async function POST(request: Request) {
     // Every day of it has passed or was already run: nothing went, so it is not "sent". No `kept`: it was not a race.
     if (result.behind) return NextResponse.json({ error: RACE_KEEPS_DAY, message: result.ranUnclear?.length ? ranUnclearText(result.ranUnclear) : NOTHING_LEFT_TO_SEND.error, ...(result.ranUnclear?.length ? { days: result.ranUnclear, unclearDays: result.ranUnclear } : {}) }, { status: 409 });
     if (result.nothingSent) return NextResponse.json({ error: RACE_KEEPS_DAY, kept: KEPT_BY_RACE, message: RACE_KEEPS_DAY_MESSAGE }, { status: 409 });
+    // Marked "monitoring only": on purpose, so nobody is alerted.
+    if (result.monitorOnly) return NextResponse.json({ error: MONITOR_ONLY, message: MONITOR_ONLY_MESSAGE }, { status: 409 });
     if (result.status === 'failed') {
       await alertAcademyWatchFailed({ about: athleteId, failed: 1, total: 1 });
       // The same rule as push-workouts: tell the athlete only when it is theirs to fix,

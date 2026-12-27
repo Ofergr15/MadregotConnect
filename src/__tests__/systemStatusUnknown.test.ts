@@ -27,11 +27,13 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/analytics/posthog-server', () => ({ fetchAppOpens: async () => null }));
+vi.mock('@/lib/result-approval/notify', () => ({ waitingCount: async () => 7 }));
 let staff = true;
+let staffRole = 'admin';
 const user = { email: 'a@x.test', athleteEmail: null, athleteId: 'a1', role: 'admin', roles: ['admin'], isStaff: true, isSuperUser: false, canApprove: true, isCoreRunner: false };
 vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<object>()),
-  requireSession: async () => (user.athleteId === 'none' ? { ok: false, status: 401 } : { ok: true, user: { ...user, isStaff: staff, role: staff ? 'admin' : 'runner', roles: [] } }),
+  requireSession: async () => (user.athleteId === 'none' ? { ok: false, status: 401 } : { ok: true, user: { ...user, isStaff: staff, role: staff ? staffRole : 'runner', roles: [] } }),
 }));
 
 const { clearMaintenanceCache, maintenanceBlocks, readMaintenance } = await import('@/lib/maintenance');
@@ -47,6 +49,7 @@ beforeEach(() => {
   clearMaintenanceCache();
   asked.length = 0;
   staff = true;
+  staffRole = 'admin';
   user.athleteId = 'a1';
 });
 
@@ -124,6 +127,13 @@ describe('GET /api/admin/overview', () => {
     expect(JSON.stringify(await get())).toContain('"nextWeekPublished":false');
     answer = club(1);
     expect(JSON.stringify(await get())).toContain('"nextWeekPublished":true');
+  });
+
+  it('results that wait for an admin: the count for an admin, null for a coach (item 135)', async () => {
+    answer = base;
+    expect((await get()).attention.resultApprovals).toBe(7);
+    staffRole = 'coach';
+    expect((await get()).attention.resultApprovals).toBeNull();
   });
 
   it('staff only, as before', async () => {

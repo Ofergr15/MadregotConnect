@@ -37,7 +37,8 @@ export async function signOutEverywhere(): Promise<void> {
     // the network anyway.
   }
   try {
-    await getSupabase().auth.signOut();
+    // This browser only: without a scope Supabase ends every session of the account, the phone app's too.
+    await getSupabase().auth.signOut({ scope: 'local' });
   } catch {
     // A revoke that did not reach Supabase must not keep them here — the local
     // identity is what the shell reads, and that is cleared next.

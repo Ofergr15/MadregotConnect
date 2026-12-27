@@ -29,6 +29,7 @@ import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noClubWeekFor } from '@/lib/plans/club-week';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { youthAthleteIds } from '@/lib/youth/world';
@@ -161,10 +162,11 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   for (const p of opts.statuses?.length ? sharedRows : await givenPlans(db, sharedRows)) if (!sharedByWeek.has(p.week_start_date)) sharedByWeek.set(p.week_start_date, p);
 
   // start_time holds the athlete's local wall clock as UTC (activityLocalDateStr): read as written.
-  const [tolerancesFor, moves, youth, indivRows, actRows] = await Promise.all([
+  const [tolerancesFor, moves, youth, outside, indivRows, actRows] = await Promise.all([
     paceBandTolerancesFor(db, settings.tolerances, ids),
     loadPackMoves(db, ids),
     youthAthleteIds(db),
+    planOutsideFrom(db, ids),
     fetchAllRows<PlanRow>((a, b) => withStatuses(db
       .from('weekly_plans')
       .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
@@ -186,7 +188,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   // Whose the club's week is goes by the pack of that week: with the moves unread there is no answer.
   if (moves.error) throw moves.error;
   // The club's week is not an academy-only trainee's or a youth's (lib/plans/club-week.ts).
-  const noClub = noClubWeekFor(athletes, moves.rows, youth);
+  const noClub = noClubWeekFor(athletes, moves.rows, youth, { outside });
   const indivByKey = new Map<string, PlanRow>();
   // A week taken back, or a draft nobody was sent, is not theirs to miss (as computeRoster).
   // A trainee's race is a row beside the week their coach planned; for a club runner such a row is the week itself.

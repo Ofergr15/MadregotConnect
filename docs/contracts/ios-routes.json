@@ -4963,7 +4963,7 @@
       "method": "GET",
       "path": "/api/activities/stream",
       "response": {
-        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays. laps[].wktStepIndex: the watch's own step number (watchSteps[].index in academy.segments), only to the runner and staff and only on a lap that has one; an older server never sends it.",
+        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays. laps[].wktStepIndex: the watch's own step number (watchSteps[].index in academy.segments), only to the runner and staff and only on a lap that has one; an older server never sends it. kmSplits[].stopSec: seconds stood still at the start of the kilometre, from its first 50 m (10 and more; they are in its pace), only to the runner and staff.",
         "type": "object",
         "required": [
           "stream"
@@ -4987,7 +4987,15 @@
             "type": [
               "array",
               "null"
-            ]
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "stopSec": {
+                  "type": "number"
+                }
+              }
+            }
           },
           "laps": {
             "type": [

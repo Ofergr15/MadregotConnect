@@ -12,6 +12,8 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { internalErrorBody } from '@/lib/api-error';
 import { runPrivateFromCaller } from '@/lib/feed/private-run';
+import { readPrOverrides } from '@/lib/prs/overrides-store';
+import { publicView, readContext } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,14 +69,17 @@ export async function GET(
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
 
-    const excluded = await readPrExclusions(supabase, id);
-    const excludedFrom = [...(excluded.get(activityId) ?? [])]
+    const takenOut = await readPrExclusions(supabase, id);
+    const excludedFrom = [...(takenOut.get(activityId) ?? [])]
       .filter(k => k === ALL_BUCKETS || PR_BUCKETS.some(b => b.key === k));
     // A treadmill run never holds a record (pr-buckets.ts), and the page says why.
     const unmeasured = !!run.activity_type && UNMEASURED_RUN_TYPES.includes(run.activity_type);
     if (unmeasured) return NextResponse.json({ unmeasured, records: [], excludedFrom });
 
     const runs = await attachLapsForPrs(supabase, id, filterQualifyingRuns(acts));
+    // `club_result_approval` (off = null): a teammate is told of public results only.
+    const approval = mayActFor(caller, id) ? null : await readContext(supabase, id);
+    const excluded = approval ? publicView(approval, id, { runs, excluded: takenOut, overrides: await readPrOverrides(supabase, id) }).excluded : takenOut;
     const bests = computeDistanceBests(runs, { excluded });
     const records: RunRecord[] = [];
     for (const b of PR_BUCKETS) {

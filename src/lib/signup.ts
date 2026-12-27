@@ -23,6 +23,9 @@ export function isLikelyEmail(value: string | null | undefined): boolean {
 export const hasStar = (email: unknown): boolean => typeof email === 'string' && email.includes('*');
 export const STAR_HE = 'כתובת המייל לא תקינה: אי אפשר להשתמש בכוכבית (*).';
 
+/** The domain of the club's own invite links (api/athletes, `publicLink`): nobody has a mailbox there, so the public form refuses it. */
+export const isInviteLinkAddress = (email: string): boolean => normaliseEmail(email).endsWith('@invite.madregot.app');
+
 /** Lower/trim, so the pending-email unique index (which does not lower()) holds. */
 export function normaliseEmail(value: string): string {
   return value.toLowerCase().trim();

@@ -3,7 +3,7 @@ import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { loadNotConnectedIds } from '@/lib/academy/no-data-server';
-import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelDateAnchor, israelToday, MONDAY_WEEK, weekStartOn, type WeekStartDay } from '@/lib/utils';
 import { LAST_RUN_LOOKBACK_DAYS, lastRunDays, notRunThisWeek, type GroupFilter, type NotRunResult } from './not-run';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -13,8 +13,8 @@ type Db = ReturnType<typeof createServerClient>;
  * two can never name different people. Throws on any failed read: an empty list would
  * read as "everyone ran".
  */
-export async function loadNotRun(db: Db, filter: GroupFilter, now: Date = new Date()): Promise<NotRunResult> {
-  const weekStart = getActivityWeekStart(israelDateAnchor(now));
+export async function loadNotRun(db: Db, filter: GroupFilter, now: Date = new Date(), startDay: WeekStartDay = MONDAY_WEEK): Promise<NotRunResult> {
+  const weekStart = weekStartOn(israelDateAnchor(now), startDay);
   const weekEnd = addDaysToDateStr(weekStart, 7);
   const lookback = addDaysToDateStr(weekStart, -LAST_RUN_LOOKBACK_DAYS);
   const [members, groups, runs] = await Promise.all([

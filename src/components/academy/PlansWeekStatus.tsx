@@ -180,11 +180,12 @@ export function PlansWeekStatusView({
             />
           ))}
         </div>
-      ) : status.total > 0 ? (
+      ) : status.total > (status.monitorOnly?.length ?? 0) ? (
         <div className="rounded-card bg-card px-3.5 py-3">
           <p className="text-sm font-semibold text-accent-900">{t('allDelivered')}</p>
         </div>
       ) : null}
+      {status.monitorOnly && <p className="px-1 text-xs text-ink-500">{t('monitorOnly', { names: status.monitorOnly.join(', ') })}</p>}
     </div>
   );
 }

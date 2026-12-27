@@ -19,8 +19,8 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { joinedOn, plannedSince } from '@/lib/athletes/joined';
 import { COACH_ID } from '@/lib/constants';
 import {
-  activityLocalDateStr, activityWeekOfPlanWeek, addDaysToDateStr, getActivityWeekStart, israelDateAnchor,
-  israelToday, memberPackName, planWeekStartOf, resolveGroup, shiftWeekStart,
+  activityLocalDateStr, activityWeekOfPlanWeek, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, MONDAY_WEEK, SUNDAY_WEEK,
+  israelToday, memberPackName, planWeekStartOf, resolveGroup, shiftWeekStart, type WeekStartDay,
 } from '@/lib/utils';
 import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
 import { joinWeek, lapsTogether, piecesSince, type Pieces } from '@/lib/plan-execution/pieces';
@@ -35,6 +35,7 @@ import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noClubWeekFor } from '@/lib/plans/club-week';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { youthAthleteIds } from '@/lib/youth/world';
@@ -43,6 +44,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { coachWeeksFirst } from '@/lib/plans/scope-server';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
+import { isRunType } from '@/lib/activities/sport';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { flattenPlannedSteps } from '@/lib/academy/segments';
 import { gradePlanBlocks, traceFromLaps } from '@/lib/academy/execution';
@@ -61,6 +63,9 @@ import {
 
 type Db = ReturnType<typeof createServerClient>;
 
+/** filterQualifyingRuns' rule (`kmWeek`, `kmWeekPlan`) on the graded shape: a run, with distance and time. */
+export const isKmRun = (x: ActualActivity) => x.distance > 0 && x.duration > 0 && isRunType(x.activityType);
+
 // ── Contract ─────────────────────────────────────────────────────────────────
 
 export interface StripDay {
@@ -69,6 +74,8 @@ export interface StripDay {
   s: StripState;
   /** Km run that day (all runs), null when none. */
   km: number | null;
+  /** Only with `startDay` Sunday (`weekKind=plan`): the runs in `km`, no rides (isKmRun); null when none. */
+  runKm?: number | null;
   plannedKm: number;
   /** Both ends, only on a session the coach wrote as a range. */
   plannedKmMin?: number;
@@ -109,9 +116,15 @@ export interface RosterRunner {
   weekTargetMax?: number;
   /** Activity week (Monday) km — equals fetchWeeklyVolume for that week. */
   kmWeek: number;
+  /** Only with `startDay` Sunday (`weekKind=plan`): Sunday to Saturday km, runs only, by kmWeek's own filter. `planKm` also counts rides. */
+  kmWeekPlan?: number;
   strip: StripDay[];
   missedRun: number;
   lastRun: string | null;
+  /** Only with `startDay` Sunday (`weekKind=plan`): the latest day with a run (isKmRun); `lastRun` counts any activity.
+   *  null = no run in the days read, NOT "never": from the first graded plan week (BAND_WEEKS weeks, this one included;
+   *  `weeksBack` on the runner page) up to today. The real last date of a runner gone longer is coach/quiet's. */
+  lastRunDay?: string | null;
   offBand: BandFlag | null;
   slowBand: BandFlag | null;
   pain: { date: string; detail: string | null; where: string | null; rpe: number | null; repeat: boolean } | null;
@@ -264,7 +277,9 @@ const scorePct = (sessions: Parameters<typeof averageScore>[0]): number | null =
 
 export async function computeRoster(
   db: Db,
-  opts: { week?: string | null; now?: Date; onlyAthleteId?: string | null; weeksBack?: number } = {},
+  opts: { week?: string | null; now?: Date; onlyAthleteId?: string | null; weeksBack?: number;
+    /** SUNDAY_WEEK (`weekKind=plan`): the km week IS the plan week. Default: the Monday activity week. */
+    startDay?: WeekStartDay } = {},
 ): Promise<RosterPayload> {
   const realToday = israelToday(opts.now);
   const currentPlanWeek = planWeekStartOf(realToday);
@@ -274,7 +289,8 @@ export async function computeRoster(
   const today = isCurrent ? realToday : planWeek < currentPlanWeek ? addDaysToDateStr(planWeek, 6) : addDaysToDateStr(planWeek, -1);
   // The Monday week the coach is standing in — on a Sunday that is the week
   // closing tonight, not the Monday inside the new plan week.
-  const activityWeek = isCurrent ? getActivityWeekStart(israelDateAnchor(opts.now)) : activityWeekOfPlanWeek(planWeek);
+  const startDay = opts.startDay ?? MONDAY_WEEK;
+  const activityWeek = startDay === SUNDAY_WEEK ? planWeek : isCurrent ? getActivityWeekStart(israelDateAnchor(opts.now)) : activityWeekOfPlanWeek(planWeek);
   const bandWeeks = Array.from({ length: BAND_WEEKS }, (_, i) => shiftWeekStart(planWeek, i - (BAND_WEEKS - 1)));
   // The weeks graded: at least the rule window, more for the runner page's accuracy bars.
   const nGraded = Math.max(BAND_WEEKS, opts.weeksBack ?? BAND_WEEKS);
@@ -306,11 +322,11 @@ export async function computeRoster(
   const athletes = athleteRows.filter(isRosterMember).filter((a) => !opts.onlyAthleteId || a.id === opts.onlyAthleteId);
   const ids = athletes.map((a) => a.id);
   // The pace band per member while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
-  const [tolerancesFor, moves, youth] = await Promise.all([paceBandTolerancesFor(db, tolerances, ids), loadPackMoves(db, ids), youthAthleteIds(db)]);
+  const [tolerancesFor, moves, youth, outside] = await Promise.all([paceBandTolerancesFor(db, tolerances, ids), loadPackMoves(db, ids), youthAthleteIds(db), planOutsideFrom(db, ids)]);
   // Whose the club's week is goes by the pack of that week: with the moves unread there is no answer.
   if (moves.error) throw moves.error;
   // The club's week is not an academy-only trainee's or a youth's (lib/plans/club-week.ts): no own week, no plan.
-  const noClub = noClubWeekFor(athletes, moves.rows, youth);
+  const noClub = noClubWeekFor(athletes, moves.rows, youth, { outside });
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
 
   const sharedByWeek = new Map<string, PlanRow>();
@@ -342,7 +358,7 @@ export async function computeRoster(
       .gte('created_at', `${addDaysToDateStr(today, -35)}T00:00:00Z`)
       .order('created_at', { ascending: false })
       .range(a, b)).catch(() => []),
-    fetchWeeklyVolume(db, { athleteIds: ids, weeks: 1, currentWeekStart: activityWeek }),
+    fetchWeeklyVolume(db, { athleteIds: ids, weeks: 1, currentWeekStart: activityWeek, startDay }),
   ]) : [[] as PlanRow[], [] as ActivityRow[], [] as FeedbackRow[], { weeks: [activityWeek], byAthlete: new Map() }];
 
   const indivByKey = new Map<string, PlanRow>();
@@ -487,11 +503,13 @@ export async function computeRoster(
       const w = prescribed.find((x) => x.date === date) ?? null;
       const dayActs = acts.filter((x) => x.date === date && x.distance > 0);
       const km = dayActs.length ? r1(dayActs.reduce((t, x) => t + x.distance, 0)) : null;
+      const dayRuns = dayActs.filter(isKmRun);
       return {
         dow, date,
         // With no grade a run is a run: "partial" would be one.
         s: stripCell({ date, today, planned: w && cur.noGrade && w.completed ? { completed: true, score: 1 } : w, ran: dayActs.length > 0, joined }),
         km,
+        ...(startDay === SUNDAY_WEEK ? { runKm: dayRuns.length ? r1(dayRuns.reduce((t, x) => t + x.distance, 0)) : null } : {}),
         plannedKm: w ? Math.round(midKm(w.planned) * 10) / 10 : 0,
         ...(w?.planned.distanceWritten ? { plannedKmMin: r1(w.planned.distanceMin), plannedKmMax: r1(w.planned.distanceMax) } : {}),
         name: w?.name ?? null,
@@ -564,9 +582,11 @@ export async function computeRoster(
       weekTargetMax: r1(weekEnds.max),
       weekTarget: Math.round(prescribed.reduce((t, w) => t + midKm(w.planned), 0) * 10) / 10,
       kmWeek: r1(volume.byAthlete.get(a.id)?.[0]?.meters ?? 0),
+      ...(startDay === SUNDAY_WEEK ? { kmWeekPlan: r1(volume.byAthlete.get(a.id)?.[0]?.meters ?? 0) } : {}),
       strip,
       missedRun,
       lastRun: acts.map((x) => x.date).filter((d) => d <= today).sort().pop() ?? null,
+      ...(startDay === SUNDAY_WEEK ? { lastRunDay: acts.filter((x) => x.date <= today && isKmRun(x)).map((x) => x.date).sort().pop() ?? null } : {}),
       offBand: easyTooFast(easy),
       slowBand: qualityTooSlow(quality),
       pain,
