@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * a failed read shows no podium at all.
  */
 type Row = Record<string, unknown>;
-const h = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, failTable: null as string | null, missingCol: null as string | null }));
+const h = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, failTable: null as string | null, missingCol: null as string | null, failEq: null as string | null, failCol: null as string | null, failRoster: false }));
 
 function fakeDb() {
   return {
@@ -14,11 +14,14 @@ function fakeDb() {
       let rows = [...(h.tables[table] || [])];
       const has = (r: Row, k: string) => Object.prototype.hasOwnProperty.call(r, k);
       const b: Record<string, unknown> = {};
-      const fail = () => h.failTable === table;
+      const fail = () => h.failTable === table
+        || (table === 'athletes' && h.failRoster && cols === 'id' && eqs.includes('coach_id'))
+        || (table === 'athletes' && ((!!h.failEq && eqs.includes(h.failEq)) || (!!h.failCol && cols.includes(h.failCol))));
       let cols = '';
       b.select = (c: string) => { cols = c || ''; return b; };
       b.order = () => b;
-      b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
+      const eqs: string[] = [];
+      b.eq = (k: string, v: unknown) => { eqs.push(k); rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
       b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => v.includes(r[k])); return b; };
       b.gte = () => b;
       b.range = (a: number, z: number) => { rows = rows.slice(a, z + 1); return b; };
@@ -47,6 +50,9 @@ async function stats() {
 beforeEach(() => {
   h.failTable = null;
   h.missingCol = null;
+  h.failEq = null;
+  h.failCol = null;
+  h.failRoster = false;
   h.tables = {
     athletes: [
       athlete(A(1)), athlete(A(2)), athlete(A(3)), athlete(A(4)),
@@ -108,5 +114,48 @@ describe('GET /api/public/stats podium', () => {
     (h.tables.athletes.find((a) => a.id === A(1)) as Row).approved = false;
     h.tables.benchmark_results.push(result(A(9), 390));
     expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([401, 402, 403]);
+  });
+
+  it('a failed read of the runners waiting for approval does not put one on it (that read fails open)', async () => {
+    (h.tables.athletes.find((a) => a.id === A(1)) as Row).approved = false;
+    h.failEq = 'approved';
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([401, 402, 403]);
+  });
+  for (const [what, set] of [
+    ['the youth list', () => { h.failEq = 'is_youth'; }],
+    ['the test accounts', () => { h.failEq = 'is_test_account'; }],
+    ['the podium\'s own read of the club', () => { h.failCol = 'default_hidden_fields'; }],
+  ] as const) {
+    it(`a failed read of ${what} alone shows no podium, uncached`, async () => {
+      set();
+      vi.resetModules();
+      const { GET } = await import('@/app/api/public/stats/route');
+      const res = await GET();
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expect(((await res.json()) as { topResults: unknown[] }).topResults).toEqual([]);
+    });
+  }
+  it('a removed or deleted account is not on it', async () => {
+    (h.tables.athletes.find((a) => a.id === A(1)) as Row).status = 'removed';
+    (h.tables.athletes.find((a) => a.id === A(2)) as Row).email = `deleted+${A(2)}@invalid`;
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([402, 403]);
+  });
+  it('every 2000m runner hidden: another test, or nothing, never a hidden runner', async () => {
+    for (const a of h.tables.athletes) a.leaderboard_opt_out = true;
+    (h.tables.athletes.find((a) => a.id === A(1)) as Row).leaderboard_opt_out = false;
+    h.tables.benchmark_results = h.tables.benchmark_results.filter((r) => r.athlete_id !== A(1));
+    h.tables.benchmark_results.push({ ...result(A(1), 1200), test_name: '5000m' });
+    const body = await stats() as unknown as { topResults: Array<{ timeSeconds: number; test: string }> };
+    expect(body.topResults).toEqual([{ name: '', timeSeconds: 1200, test: '5000m' }]);
+    (h.tables.athletes.find((a) => a.id === A(1)) as Row).leaderboard_opt_out = true;
+    expect((await stats()).topResults).toEqual([]);
+  });
+  it('a failed read of the club roster for the totals is not cached as a club of zero', async () => {
+    vi.resetModules();
+    const { GET } = await import('@/app/api/public/stats/route');
+    h.failRoster = true;
+    expect((await GET()).headers.get('Cache-Control')).toBe('no-store');
+    h.failRoster = false;
+    expect((await GET()).headers.get('Cache-Control')).not.toBe('no-store');
   });
 });
