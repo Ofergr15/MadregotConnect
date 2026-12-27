@@ -9,6 +9,7 @@ import { lastClosedWindow } from '@/lib/week-story/summary';
 import { loadWeekSummary } from '@/lib/week-story/server';
 import { loadWeekCompare } from '@/lib/week-story/compare-server';
 import { buildWeekCard } from '@/lib/week-story/ios-card';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { errorBody, internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ export const dynamic = 'force-dynamic';
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 
 /**
- * GET /api/week-story/card[?weekStart=YYYY-MM-DD (a Monday)&athleteId=]  → { card } | { card: null }
+ * GET /api/week-story/card[?weekStart=YYYY-MM-DD (a Monday)&week=plan&athleteId=]  → { card } | { card: null }
  *
  * The one read behind the iOS weekly-summary card (task 222): km, runs, vs plan, best of the week,
  * the group comparison and the 4-week trend, for one ACTIVITY week (Monday–Sunday). Built only from
@@ -29,19 +30,21 @@ export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const q = new URL(request.url).searchParams;
+  // `week=plan`: a Sunday–Saturday week, so `weekStart` must then be a Sunday (400 otherwise).
+  const choice = weekChoiceOf(request);
   const staff = caller.isStaff || caller.isSuperUser || hasRole(caller, 'admin');
   const athleteId = (staff && q.get('athleteId')) || caller.athleteId;
-  if (!athleteId) return NextResponse.json({ card: null }, { headers: PRIVATE });
+  if (!athleteId) return NextResponse.json({ card: null, ...choice.echo }, { headers: PRIVATE });
 
   const raw = q.get('weekStart');
   let weekStart: string;
   if (raw) {
-    if (!isCalendarDate(raw) || new Date(`${raw}T12:00:00Z`).getUTCDay() !== 1) {
-      return NextResponse.json(errorBody(400, 'weekStart must be a Monday (YYYY-MM-DD)'), { status: 400, headers: PRIVATE });
+    if (!isCalendarDate(raw) || new Date(`${raw}T12:00:00Z`).getUTCDay() !== choice.startDay) {
+      return NextResponse.json(errorBody(400, choice.plan ? 'weekStart must be a Sunday (YYYY-MM-DD) with week=plan' : 'weekStart must be a Monday (YYYY-MM-DD)'), { status: 400, headers: PRIVATE });
     }
     weekStart = raw;
   } else {
-    weekStart = lastClosedWindow(israelToday(), israelNow().hour).weekStart;
+    weekStart = lastClosedWindow(israelToday(), israelNow().hour, choice.startDay).weekStart;
   }
   if (weekStart > israelToday()) return NextResponse.json(errorBody(400, 'future week'), { status: 400, headers: PRIVATE });
 
@@ -56,8 +59,8 @@ export async function GET(request: Request) {
         return null;
       }),
     ]);
-    if (!summary) return NextResponse.json({ card: null }, { headers: PRIVATE });
-    return NextResponse.json({ card: buildWeekCard(summary, compare) }, { headers: PRIVATE });
+    if (!summary) return NextResponse.json({ card: null, ...choice.echo }, { headers: PRIVATE });
+    return NextResponse.json({ card: buildWeekCard(summary, compare), ...choice.echo }, { headers: PRIVATE });
   } catch (err) {
     console.error('GET /api/week-story/card failed:', err);
     return NextResponse.json(internalErrorBody(), { status: 500, headers: PRIVATE });

@@ -137,24 +137,27 @@ export function activityWeekOfPlanWeek(planWeekStart: string): string {
  * early in a new week before you've run — stopping at the first gap.
  *
  * `weekKeys` is the set of activity-week keys (YYYY-MM-DD Mondays) that have
- * ≥1 qualifying run. Shared by the personal momentum card (one athlete) and
+ * ≥1 qualifying run, or Sundays when `startDay` is SUNDAY_WEEK (`week=plan`): keys and
+ * `startDay` must be the same week, or nothing matches and the streak reads 0. Shared by the personal momentum card (one athlete) and
  * the streak leaderboard (many athletes) so streak math is defined ONCE — see
  * /api/athletes/summary and /api/groups/leaderboard.
  */
-export function computeWeekStreak(weekKeys: Set<string>, now: Date = new Date()): number {
+export function computeWeekStreak(
+  weekKeys: Set<string>, now: Date = new Date(), startDay: WeekStartDay = MONDAY_WEEK,
+): number {
   let streak = 0;
   // Anchored to Israel's calendar date at local noon, not the raw instant: the
   // week helpers below read local date parts, so on Vercel's UTC clock a bare
   // `new Date()` answers for the UTC date — which is still YESTERDAY between
   // 00:00 and 03:00 Israel, and on a Monday that's a whole week off.
   let cursor = israelDateAnchor(now);
-  const thisWeekKey = getActivityWeekStart(cursor);
+  const thisWeekKey = weekStartOn(cursor, startDay);
   // Step back from the ANCHOR, not from `now`: between 00:00 and 03:00 Israel on a
   // Monday the raw instant is still Sunday in UTC, so `now − 7 d` fell in the week
   // BEFORE last and the streak skipped last week (two runs in a row read as 1).
   if (!weekKeys.has(thisWeekKey)) cursor = new Date(cursor.getTime() - 7 * 86400_000);
   for (let i = 0; i < 260; i++) { // cap ~5 years
-    const key = getActivityWeekStart(cursor);
+    const key = weekStartOn(cursor, startDay);
     if (weekKeys.has(key)) { streak++; cursor = new Date(cursor.getTime() - 7 * 86400_000); }
     else break;
   }

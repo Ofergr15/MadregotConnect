@@ -4,6 +4,7 @@ import { isAcademyManager, visibleTraineeIds } from '@/lib/academy/pairing-serve
 import { createServerClient } from '@/lib/supabase/server';
 import { availableViews, resolveHubView } from '@/lib/academy/hub';
 import { readHub } from '@/lib/academy/hub-server';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic';
  * Trainee → themself only. Coach → staff, scoped to `visibleTraineeIds` (their pairs).
  * Manager → isAcademyManager, everyone. Asking wider than you hold returns the narrower
  * view you DO hold (narrow, don't 403). A non-academy member gets 403.
+ * `week=plan`: `me.weeklyKm` counts Sunday to Saturday.
  */
 export async function GET(request: Request) {
   try {
@@ -35,8 +37,9 @@ export async function GET(request: Request) {
       const narrowed = new Request(`http://x/?scope=coach`);
       scope = await visibleTraineeIds(caller, narrowed, { orThrow: true });
     }
-    const payload = await readHub({ view, views: availableViews(hc), callerId: caller.athleteId, scope });
-    return NextResponse.json(payload);
+    const choice = weekChoiceOf(request);
+    const payload = await readHub({ view, views: availableViews(hc), callerId: caller.athleteId, scope, startDay: choice.startDay });
+    return NextResponse.json({ ...payload, ...choice.echo });
   } catch (error: any) {
     console.error('academy hub failed', error);
     return NextResponse.json(internalErrorBody('academy hub failed'), { status: 500 });

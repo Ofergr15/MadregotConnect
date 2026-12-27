@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
-import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { currentWeekStartFor, weekChoiceOf } from '@/lib/week-choice';
 import { weeklyBoard, isOnBoard, squadStandings, SHOW_SQUAD_STANDINGS, type BoardMetric } from '@/lib/records/board';
 import { readRoster, myPrivacy } from '@/lib/records/server';
 import { recordsGate } from '@/lib/records/gate';
@@ -28,12 +29,15 @@ export const dynamic = 'force-dynamic';
  * Week only (b23): `dayKm[7]` — the board's km per day (same group + opt-out filter), Monday first — and `myDayKm[7]`
  * for the verified caller (never a caller-supplied id). `weekOffset=-1` reads last
  * activity week instead, so the screen can fall back when this week is still empty.
+ *
+ * `week=plan`: the week is Sunday to Saturday and the day columns start on Sunday.
  */
 export async function GET(request: Request) {
   try {
     const { out, caller } = await recordsGate(request);
     if (out) return out;
     const params = new URL(request.url).searchParams;
+    const choice = weekChoiceOf(request);
     const metric: BoardMetric = params.get('metric') === 'time' ? 'time' : 'km';
     const period = parseBoardPeriod(params.get('period'));
     const group = parseBoardGroup(params.get('group'));
@@ -58,11 +62,12 @@ export async function GET(request: Request) {
         ...weeklyBoard(ranked, totals, caller.athleteId, metric),
         squads: null,
         privacy,
+        ...choice.echo,
       });
     }
 
     const weekOffset = parseWeekOffset(params.get('weekOffset'));
-    const weekStart = addDaysToDateStr(getActivityWeekStart(israelDateAnchor()), 7 * weekOffset);
+    const weekStart = addDaysToDateStr(currentWeekStartFor(choice.startDay), 7 * weekOffset);
     const rosterIds = roster.map((p) => p.id);
     const dayRowsP = rosterIds.length
       ? fetchAllRows<DayKmRow>((from, to) => db
@@ -74,7 +79,7 @@ export async function GET(request: Request) {
         .order('id')
         .range(from, to) as never)
       : Promise.resolve([] as DayKmRow[]);
-    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: rosterIds, weeks: 1, currentWeekStart: weekStart });
+    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: rosterIds, weeks: 1, currentWeekStart: weekStart, startDay: choice.startDay });
     const totals = new Map([...byAthlete].map(([id, w]) => [id, w[0] ?? { meters: 0, seconds: 0, runs: 0 }]));
     const board = weeklyBoard(ranked, totals, caller.athleteId, metric);
     const weekEnd = addDaysToDateStr(weekStart, 6);
@@ -99,6 +104,7 @@ export async function GET(request: Request) {
       ...board,
       squads: SHOW_SQUAD_STANDINGS ? squadStandings(roster, totals) : null,
       privacy,
+      ...choice.echo,
     });
   } catch (err: any) {
     console.error('records/weekly error:', err);

@@ -10,7 +10,7 @@
 import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import { breakFields, breakOf, settled, type BreakType } from '@/lib/athletes/away';
 import { createServerClient } from '@/lib/supabase/server';
-import { israelDateAnchor, israelToday, planWeekStartOf, shiftWeekStart, getActivityWeekStart } from '@/lib/utils';
+import { israelDateAnchor, israelToday, MONDAY_WEEK, planWeekStartOf, shiftWeekStart, weekStartOn, type WeekStartDay } from '@/lib/utils';
 import { coachIdsByTrainee } from './trainee-coaches';
 import { monthKey } from '@/lib/finance/summary';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
@@ -129,6 +129,8 @@ type Part = ReturnType<typeof optionalParts>;
 
 export async function readHub(opts: {
   view: HubView; views: HubView[]; callerId: string | null; scope: Set<string> | null; now?: Date;
+  /** SUNDAY_WEEK (`week=plan`): `me.weeklyKm` on Sunday weeks, and every week off Israel's date. */
+  startDay?: WeekStartDay;
 }): Promise<HubPayload> {
   const supabase: Db = createServerClient();
   const now = opts.now ?? new Date();
@@ -241,13 +243,14 @@ export async function readHub(opts: {
     if (retention) payload.retention = retention;
   }
 
-  if (opts.view === 'trainee' && opts.callerId) payload.me = await readSelf(supabase, part, opts.callerId, inView[0], trainees[0], reports, coachFb, words.get(opts.callerId)?.staffAt ?? null, plans, now, weekStart);
+  if (opts.view === 'trainee' && opts.callerId) payload.me = await readSelf(supabase, part, opts.callerId, inView[0], trainees[0], reports, coachFb, words.get(opts.callerId)?.staffAt ?? null, plans, now, weekStart, opts.startDay ?? MONDAY_WEEK);
   if (missing.length) payload.missing = missing;
   return payload;
 }
 
 async function readSelf(
   supabase: Db, part: Part, id: string, row: any, t: HubTrainee | undefined, reports: any[], coachFb: any[], staffTypedAt: string | null, plans: any[], now: Date, weekStart: string,
+  startDay: WeekStartDay,
 ): Promise<TraineeSelf> {
   const coachId = t?.coachIds[0] ?? null;
   const coach = coachId ? await part('coach', () => read<any>(supabase.from('athletes').select('id, name').eq('id', coachId).maybeSingle(), null)) : null;
@@ -263,7 +266,7 @@ async function readSelf(
   const benchmarks = ((await part('benchmarks', () => read<any[]>(supabase.from('benchmark_results').select('recorded_on, time_seconds, test_name').eq('athlete_id', id).order('recorded_on'), []))) ?? [])
     .filter((b) => /2000/.test(String(b.test_name || ''))).map((b) => ({ date: b.recorded_on, seconds: Number(b.time_seconds) }));
   const weeklyKm = (await part('weeklyKm', async () => {
-    const v = await fetchWeeklyVolume(supabase, { athleteIds: [id], weeks: 12, currentWeekStart: getActivityWeekStart(israelDateAnchor(now)) });
+    const v = await fetchWeeklyVolume(supabase, { athleteIds: [id], weeks: 12, currentWeekStart: weekStartOn(israelDateAnchor(now), startDay), startDay });
     return (v.byAthlete.get(id) || []).map((w) => ({ weekStart: w.weekStart, km: Math.round(w.meters / 100) / 10 }));
   })) ?? [];
   return {

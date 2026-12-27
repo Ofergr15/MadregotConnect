@@ -4,7 +4,8 @@
  *
  * Two week anchors, on purpose (CLAUDE.md): adherence, attendance, pain and "new"
  * are PLAN weeks (Sunday); km is the ACTIVITY week (Monday) and comes from
- * fetchWeeklyVolume, never weekly_km_snapshots.
+ * fetchWeeklyVolume, never weekly_km_snapshots. With `startDay` Sunday (`week=plan`)
+ * the km are the plan week's too.
  *
  * Exposure (owner, 2026-12-18): pain-report reporter names are built only for a
  * staff viewer. A runner's payload carries counts; `painReports.reporters` is
@@ -15,8 +16,8 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { newestMarks, packDay } from '@/lib/attendance/newest-mark';
 import { COACH_ID } from '@/lib/constants';
 import {
-  activityLocalDateStr, activityWeekStart, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday,
-  planWeekStartOf, resolveGroup, shiftWeekStart,
+  activityLocalDateStr, activityWeekStart, addDaysToDateStr, israelDateAnchor, israelToday,
+  MONDAY_WEEK, planWeekStartOf, resolveGroup, shiftWeekStart, weekStartOn, type WeekStartDay,
 } from '@/lib/utils';
 import type { ActualActivity } from '@/lib/academy/adherence';
 import { loadShownPacks } from '@/lib/academy/book-server';
@@ -106,10 +107,10 @@ interface AttRow { pack_id: string; session_date: string; athlete_id: string; st
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((100 * n) / d) : null);
 
-export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = new Date()): Promise<ClubSummary> {
+export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = new Date(), startDay: WeekStartDay = MONDAY_WEEK): Promise<ClubSummary> {
   const today = israelToday(now);
   const planWeek = planWeekStartOf(today);
-  const activityWeek = getActivityWeekStart(israelDateAnchor(now));
+  const activityWeek = weekStartOn(israelDateAnchor(now), startDay);
   const weeks = Array.from({ length: HISTORY_WEEKS + 1 }, (_, i) => shiftWeekStart(planWeek, i - HISTORY_WEEKS));
   const from = weeks[0];
   const to = addDaysToDateStr(planWeek, 6);
@@ -142,7 +143,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source')
       .in('athlete_id', ids).gte('start_time', `${from}T00:00:00Z`).lte('start_time', `${to}T23:59:59Z`)
       .order('id').range(a, b)) : Promise.resolve([] as ActRow[]),
-    fetchWeeklyVolume(db, { athleteIds: ids, weeks: 2, currentWeekStart: activityWeek }),
+    fetchWeeklyVolume(db, { athleteIds: ids, weeks: 2, currentWeekStart: activityWeek, startDay }),
     ids.length ? fetchAllRows<PainRow>((a, b) => db.from('pain_reports')
       .select('id, athlete_id, area, created_at, status')
       .in('athlete_id', ids).gte('created_at', `${addDaysToDateStr(from, -1)}T00:00:00Z`).neq('status', 'withdrawn')
@@ -209,7 +210,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     return den ? Math.round(num / den) : null;
   });
 
-  // ── Km, per activity week (Monday) ─────────────────────────────────────────
+  // ── Km, per activity week (Monday; the plan week's Sunday with `week=plan`) ──
   // `club_runs_once`: the weekly sums hold every recording, so the second one of a run is taken off again.
   if (runsOnce) {
     // Only what the database summed (migration 206: no type, or one of the listed): a run it left out is not taken off.
@@ -217,7 +218,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     const second = twinIds(counted);
     for (const r of counted) {
       if (!second.has(r.id)) continue;
-      const bucket = volume.byAthlete.get(r.athlete_id)?.[volume.weeks.indexOf(activityWeekStart(r.start_time))];
+      const bucket = volume.byAthlete.get(r.athlete_id)?.[volume.weeks.indexOf(activityWeekStart(r.start_time, startDay))];
       if (bucket) { bucket.meters = Math.max(0, bucket.meters - Number(r.distance)); bucket.runs = Math.max(0, bucket.runs - 1); }
     }
   }

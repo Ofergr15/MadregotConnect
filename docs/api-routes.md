@@ -83,7 +83,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/segments` | GET | mayActFor, resolveVerifiedCaller | dyn | The athlete_activities columns this route selects (executed_workout only on the first try). |
 | `/api/academy/self-report` | GET,POST | resolveVerifiedCaller | dyn | GET /api/academy/self-report?from=YYYY-MM-DD&to=YYYY-MM-DD → { reports: SelfReport[] } The native trainee home's prefill (b22 academy-pac… |
 | `/api/academy/settings` | GET,PUT | requireAcademyManager, requireStaffCaller | dyn | Said instead of the defaults (R3-13): whoever sees the defaults here saves them over the club's own. |
-| `/api/academy/stats` | GET | requireStaffCaller | dyn | GET /api/academy/stats Per-academy-athlete + team totals of REAL completed activity: workouts (runs), km, and time — both this (Sunday-ba… |
+| `/api/academy/stats` | GET | requireStaffCaller | dyn | GET /api/academy/stats Per-academy-athlete + team totals of REAL completed activity: workouts (runs), km, and time — both this activity w… |
 | `/api/academy/summary` | GET | requireAcademyManager | dyn | Trainees nobody is responsible for. |
 | `/api/academy/test-analysis` | GET,POST | resolveVerifiedCaller | dyn | The test analysis — funnel step 8. |
 | `/api/academy/test-analysis/send` | POST | resolveVerifiedCaller | dyn | POST /api/academy/test-analysis/send — tell the trainee what their test meant. |
@@ -207,7 +207,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/native-min-version` | GET,PUT | resolveVerifiedCaller | dyn | Numeric, part by part; missing parts are 0. |
 | `/api/admin/needs-you` | GET | requireStaffCaller | dyn | GET /api/admin/needs-you — the counts behind "מה חדש?"'s "דורש אותך" (2026-10-20): join requests waiting for a decision (and how long the… |
 | `/api/admin/no-source` | GET | requireStaffCaller | dyn | GET /api/admin/no-source — staff-only. |
-| `/api/admin/not-run/message` | POST | requireStaffCaller | dyn | POST /api/admin/not-run/message { text, group?: packId / 'none' } The DRY RUN of "send a message to whoever hasn't run this week": the sa… |
+| `/api/admin/not-run/message` | POST | requireStaffCaller | dyn | POST /api/admin/not-run/message[?week=plan] { text, group?: packId / 'none' } The DRY RUN of "send a message to whoever hasn't run this w… |
 | `/api/admin/not-run` | GET | requireStaffCaller | dyn | GET /api/admin/not-run?group=<packId/none> — "מי עוד לא רץ": active members with no run this activity week (Monday, the watch's week), pe… |
 | `/api/admin/notifications/image` | POST | requireApprover | dyn |  |
 | `/api/admin/notifications` | GET,PUT | requireAdmin, resolveVerifiedCaller | dyn cached | The notifications control surface — Control Room → התראות. |
@@ -1144,8 +1144,8 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
-| `/api/week-story/card` | GET | resolveVerifiedCaller | dyn | GET /api/week-story/card[?weekStart=YYYY-MM-DD (a Monday)&athleteId=] → { card } / { card: null } The one read behind the iOS weekly-summ… |
-| `/api/week-story/compare` | GET | resolveVerifiedCaller | dyn | GET /api/week-story/compare[?weekStart=YYYY-MM-DD (a Monday)&athleteId=] → { compare } / { compare: null } The weekly summary's compariso… |
+| `/api/week-story/card` | GET | resolveVerifiedCaller | dyn | GET /api/week-story/card[?weekStart=YYYY-MM-DD (a Monday)&week=plan&athleteId=] → { card } / { card: null } The one read behind the iOS w… |
+| `/api/week-story/compare` | GET | resolveVerifiedCaller | dyn | GET /api/week-story/compare[?weekStart=YYYY-MM-DD (a Monday)&week=plan&athleteId=] → { compare } / { compare: null } The weekly summary's… |
 | `/api/week-story` | GET,PATCH | resolveVerifiedCaller | dyn | GET /api/week-story[?athleteId=&at=YYYY-MM-DD] The caller's "השבוע שלך" while it is open (Saturday 12:00 → Sunday 20:00, Israel), or { st… |
 
 ## week-summary

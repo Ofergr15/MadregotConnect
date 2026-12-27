@@ -134,6 +134,9 @@ async function readOrphanRequests(
     }));
 }
 
+/** Not let in yet: a no, or no answer at all on a row that was only invited. Any other row with no answer is in, as it always was. */
+const undecided = (a: Record<string, unknown>): boolean => a.approved === false || (a.approved === null && a.status === 'invited');
+
 /** One auth account, keyed by lowercased email: "did they ever try to log in". */
 interface AuthFacts {
   createdAt: string | null;
@@ -263,7 +266,7 @@ export async function GET(request: Request) {
     const seesContacts = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin') || hasRole(caller, 'academy_manager');
 
     // The address a Strava sign-in left counts as theirs: its own is synthetic.
-    const waitsUnseen = (a: Record<string, unknown>) => a.approved === false && !isRemoved(a as { status?: string | null })
+    const waitsUnseen = (a: Record<string, unknown>) => undecided(a) && !isRemoved(a as { status?: string | null })
       && !seesWaiting({ athleteId: a.id as string, email: realEmail(a.email as string | null) ?? notifyEmails.get(a.id as string) ?? null });
     const seenRoster = decides ? roster : roster.filter((_, i) => !waitsUnseen(athletes[i]));
 
@@ -288,8 +291,8 @@ export async function GET(request: Request) {
       });
       // `approved` defaults TRUE when the column isn't there: the club predates the
       // approval gate, and reading a missing column as "nobody is approved" would
-      // paint all 28 members as pending.
-      const approved = a.approved === undefined ? true : a.approved !== false;
+      // paint all 28 members as pending. An empty one on an 'invited' row is nobody's yes: that person waits.
+      const approved = !undecided(a);
       const blocked = isBlockedByMaintenance({ id, email }, state);
       const lastSeenAt = (a.last_seen_at as string) || null;
       const hasWatch = !!a.garmin_auth || !!a.strava_auth;

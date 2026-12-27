@@ -21,11 +21,12 @@ import {
   computeLikeForLikeTrend,
   pickWeek,
 } from '@/lib/athletes/profile-stats';
-import { activityWeekOfPlanWeek, israelDateAnchor, israelToday, weekStartOn } from '@/lib/utils';
+import { activityWeekOfPlanWeek, israelDateAnchor, israelToday, planWeekStartOf, weekStartOn } from '@/lib/utils';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { planBreakdownFor } from '@/lib/week-story/server';
 import { weekTargetRange } from '@/lib/plans/week-target';
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { buildLast7Report, withWellness } from '@/lib/reports/last-7-days';
 import { buildPlanWeek, israelWallNow } from '@/lib/athletes/plan-week';
 import { readWellnessNights } from '@/lib/wellness/read';
@@ -104,7 +105,10 @@ export async function GET(
     // week at Saturday 20:00 Israel (`getDisplayWeekStart`), so after that the profile's plan km
     // and /api/dashboard/weekly name the same week. Drafts only for a staff reader, as there —
     // and not in the owner's `?as=member` preview, which is the member's projection.
-    const planWeekStart = getDisplayWeekStart(new Date());
+    // With `week=plan` the plan does NOT roll: the km beside it are this Sunday's until midnight, so
+    // the next week's plan on Saturday evening would read "60 of 40" (planWeekStartOf, Israel's date).
+    const choice = weekChoiceOf(request);
+    const planWeekStart = choice.plan ? planWeekStartOf() : getDisplayWeekStart(new Date());
     const planReaderIsStaff = (!!caller.isStaff || !!caller.isSuperUser) && searchParams.get('as') !== 'member';
     const planRead = planBreakdownFor(supabase as never, id, planWeekStart, { isStaff: planReaderIsStaff }).catch(() => null);
     const maskedEarly = searchParams.get('as') === 'member' || !mayActFor(caller, id);
@@ -137,7 +141,7 @@ export async function GET(
     // `?week=plan` (the academy's screens, 2026-10-19): the plan's Sunday→Saturday week, so
     // the ten weeks agree with the week card above them (buildPlanWeek). The runner's own
     // profile leaves it off and keeps their own week setting.
-    const startDay: typeof ownStartDay = new URL(request.url).searchParams.get('week') === 'plan' ? (0 as typeof ownStartDay) : ownStartDay;
+    const startDay: typeof ownStartDay = choice.plan ? choice.startDay : ownStartDay;
     if (pending) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     // Runs only (lib/activities/sport.ts): every table, record and recent-runs row below is built from these.
     const acts = allActs.filter(isRunRow);
@@ -153,7 +157,8 @@ export async function GET(
 
     // b23 profile "plan line": what the plan asks of THIS clock week. The plan week is
     // Sunday-anchored (getDisplayWeekStart, rolled at Saturday 20:00), the km beside it is the Monday activity week
-    // inside it (activityWeekOfPlanWeek) — CLAUDE.md "two anchors". Prescribed sessions,
+    // inside it (activityWeekOfPlanWeek) — CLAUDE.md "two anchors"; with `week=plan` both are this
+    // Sunday's week, with no roll. Prescribed sessions,
     // short end (weekTargetRange.min); null with no plan, never 0.
     const planBreakdown = await planRead;
     const planTarget = planBreakdown ? weekTargetRange({ ...planBreakdown, hasPlan: true }) : null;
@@ -343,6 +348,7 @@ export async function GET(
       // reconcile is the original complaint; two legal windows with no label on
       // either would just move it.
       weekStartDay: startDay,
+      ...choice.echo,
       thisWeek: pickWeek(weeksOut, currentWeekStart),
       // This week so far against the same slice of last week — not against last
       // week's total, which reads as a collapse every Monday.
@@ -355,7 +361,7 @@ export async function GET(
       // long end with the offered sessions — the same pair as /api/dashboard/weekly `weekTarget`.
       planKm: planTarget ? planTarget.min : null,
       planKmMax: planTarget ? planTarget.max : null,
-      planKmWeek: { planWeekStart, activityWeekStart: activityWeekOfPlanWeek(planWeekStart) },
+      planKmWeek: { planWeekStart, activityWeekStart: choice.plan ? planWeekStart : activityWeekOfPlanWeek(planWeekStart) },
       // Last night's sleep and resting HR, for the home's strip — the athlete's own only
       // (health data, #69), and only a night the watch actually reported (today's date).
       lastNight: (() => {
