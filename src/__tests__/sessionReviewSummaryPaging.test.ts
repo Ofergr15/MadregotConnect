@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from 'vitest';
+
+/**
+ * The staff summary reads every review in its range, not the first thousand (a select stops at 1000
+ * rows and reports that as success; lib/supabase/paginate.ts).
+ */
+
+vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async () => ({ name: 'Intervals', type: 'interval' }) }));
+vi.mock('@/lib/attendance/real-server', () => ({ sessionsBetween: async () => [], presenceBetween: async () => ({}) }));
+
+const TUE = '2026-12-15';
+const TOTAL = 1005;
+const reviewRows = Array.from({ length: TOTAL }, (_, i) => ({
+  athlete_id: `a${i}`, kind: 'session', review_date: TUE, rpe: 7, comment: null, answers: {}, anonymous: true,
+  created_at: 'x', updated_at: null,
+}));
+
+/** A chainable stand-in: `range` pages session_reviews the way PostgREST would, capped at 1000. */
+function fakeDb() {
+  const ranges: Array<[number, number]> = [];
+  const from = (table: string) => {
+    let range: [number, number] | null = null;
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'gte', 'lte', 'lt', 'in', 'order', 'like', 'not', 'limit']) q[m] = () => q;
+    q.range = (a: number, b: number) => { range = [a, b]; ranges.push(range); return q; };
+    q.then = (resolve: (v: unknown) => void) => {
+      if (table !== 'session_reviews') return resolve({ data: [], error: null });
+      const [a, b] = range ?? [0, 999];
+      resolve({ data: reviewRows.slice(a, Math.min(b + 1, a + 1000)), error: null });
+    };
+    return q;
+  };
+  return { db: { from }, ranges };
+}
+
+describe('summariesBetween', () => {
+  it('counts every review past the first thousand', async () => {
+    const { summariesBetween } = await import('@/lib/session-review/server');
+    const { db, ranges } = fakeDb();
+    const out = await summariesBetween(db as never, TUE, TUE, TUE);
+    expect(out.sessions).toHaveLength(1);
+    expect(out.sessions[0].answered).toBe(TOTAL);
+    expect(ranges.length).toBeGreaterThan(1);
+  });
+});
