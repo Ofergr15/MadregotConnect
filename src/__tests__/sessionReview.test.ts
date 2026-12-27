@@ -196,6 +196,8 @@ vi.mock('@/lib/features/server', () => ({
 
 const reviewable = vi.fn((_d: string) => true);
 const participants = vi.fn(() => new Set(['me']));
+const unread = vi.fn(() => false);
+const strictCalls: boolean[] = [];
 const existing = vi.fn((): StoredReview | null => null);
 const saved: unknown[] = [];
 const summaries = vi.fn();
@@ -206,7 +208,11 @@ const allQs = vi.fn((): StoredQuestion[] | null => null);
 const watchRpe = vi.fn((): number | null => 7);
 vi.mock('@/lib/session-review/server', () => ({
   targetOn: async (_db: unknown, kind: string, date: string) => ({ kind, date, workout: kind === 'session' ? { name: 'Intervals' } : null, reviewable: reviewable(date) }),
-  whoCanReview: async () => ({ ids: participants(), facts: new Map(), names: new Map() }),
+  whoCanReview: async (_db: unknown, _k: string, _d: string, _t: string, strict?: boolean) => {
+    strictCalls.push(!!strict);
+    if (unread()) throw new Error('unread');
+    return { ids: participants(), facts: new Map(), names: new Map() };
+  },
   myReview: async () => existing(),
   myGarminRpe: async () => watchRpe(),
   activeQuestionsFor: async () => activeQs().map((q) => ({ id: q.id, kind: q.kind, reviewDate: q.review_date, question: q.question, options: q.options })),
@@ -332,6 +338,17 @@ describe('POST /api/session-review', () => {
     saved.length = 0;
     expect((await POST(req('/api/session-review', 'POST', { date: today, rpe: 6, answers: { free: '' } }))).status).toBe(200);
     expect(saved[0]).toMatchObject({ answers: { q1: 1 } });
+  });
+
+  it('answers 500, not "did not take part", when who took part cannot be read', async () => {
+    unread.mockReturnValue(true);
+    strictCalls.length = 0;
+    const { GET, POST } = await import('@/app/api/session-review/route');
+    expect((await GET(req('/api/session-review'))).status).toBe(500);
+    expect((await POST(req('/api/session-review', 'POST', body()))).status).toBe(500);
+    expect(saved).toEqual([]);
+    expect(strictCalls).toEqual([true, true]);
+    unread.mockReturnValue(false);
   });
 
   it('refuses a body that names another athlete', async () => {
