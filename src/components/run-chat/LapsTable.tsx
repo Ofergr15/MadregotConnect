@@ -29,9 +29,12 @@ type LoadState =
 
 // Stream re-mounts message components while scrolling; one fetch per activity
 // per page is plenty.
-const lapsCache = new Map<string, Promise<StravaLap[]>>();
+const lapsCache = new Map<string, Promise<{ laps: StravaLap[]; run: RunStats | null }>>();
 
-function fetchLaps(activityId: string, token: string): Promise<StravaLap[]> {
+/** The run's average pace and heart rate, as this viewer may see them. */
+export type RunStats = { pace: string | null; average_hr: number | null };
+
+function fetchLaps(activityId: string, token: string): Promise<{ laps: StravaLap[]; run: RunStats | null }> {
   const cached = lapsCache.get(activityId);
   if (cached) return cached;
   const request = fetch(`/api/run-chat/laps?activityId=${encodeURIComponent(activityId)}`, {
@@ -39,8 +42,8 @@ function fetchLaps(activityId: string, token: string): Promise<StravaLap[]> {
   })
     .then(async (response) => {
       if (!response.ok) throw new Error(`laps ${response.status}`);
-      const body = (await response.json()) as { laps?: StravaLap[] };
-      return Array.isArray(body.laps) ? body.laps : [];
+      const body = (await response.json()) as { laps?: StravaLap[]; run?: RunStats };
+      return { laps: Array.isArray(body.laps) ? body.laps : [], run: body.run ?? null };
     })
     .catch((error) => {
       lapsCache.delete(activityId);
@@ -326,7 +329,7 @@ export function LapsTableView({ laps }: { laps: StravaLap[] }) {
  * signed-in user; renders `fallback` (the static PNG) when there is no
  * session or the request fails.
  */
-export function LapsTable({ activityId, fallback }: { activityId: string; fallback?: React.ReactNode }) {
+export function LapsTable({ activityId, fallback, onRun }: { activityId: string; fallback?: React.ReactNode; onRun?: (run: RunStats | null) => void }) {
   const session = useRunChatSession();
   const token = session?.supabaseToken;
   const [state, setState] = useState<LoadState>({ status: 'loading' });
@@ -336,8 +339,10 @@ export function LapsTable({ activityId, fallback }: { activityId: string; fallba
     let cancelled = false;
     setState({ status: 'loading' });
     fetchLaps(activityId, token)
-      .then((laps) => {
-        if (!cancelled) setState({ status: 'ready', laps });
+      .then(({ laps, run }) => {
+        if (cancelled) return;
+        setState({ status: 'ready', laps });
+        onRun?.(run);
       })
       .catch(() => {
         if (!cancelled) setState({ status: 'error' });
@@ -345,7 +350,7 @@ export function LapsTable({ activityId, fallback }: { activityId: string; fallba
     return () => {
       cancelled = true;
     };
-  }, [activityId, token]);
+  }, [activityId, token, onRun]);
 
   if (!token || state.status === 'error') return <>{fallback ?? null}</>;
   if (state.status === 'loading') return <LapsSkeleton />;

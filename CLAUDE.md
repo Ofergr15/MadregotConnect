@@ -815,11 +815,11 @@ Recorded exposure change, **2026-12-12** (T120, `ask_coach_unhandled`, club scop
 (computed from Stream, `awaitingReply`; no column, no migration). New staff read
 `GET /api/academy/threads/unhandled` (`requireStaffCaller`; a manager sees the academy, a coach
 only their own trainees; 404 while off) — it returns trainee names, the wait and the newest
-message's text. New push to a runner: after `ASK_COACH_LEADER_REMINDER_HOURS` (12,
-`lib/academy/ask-coach-unhandled.ts`) the `cron/tick` reminds the **leader of that trainee's own
-pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<id>:<askedAt>`):
-the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
-`src/__tests__/askCoachUnhandled.test.ts`.
+message's text. The evening reminder (`cron/tick`, owner decision 26.12) reaches only the trainee's **own
+coaches**, after the staff-set hours (12 by default, `lib/academy/ask-coach-unhandled.ts`), and a day later, on a later
+evening, the **leaders of that trainee's own pack**; with no coach, the leaders first. Never a manager or an admin. Once per
+person and question (ledger tag `askCoachUnhandled:<person>:<trainee>:<askedAt>`): a leader, who is a runner, gets the name and
+the hours only, **never the text**. Pinned by `src/__tests__/askCoachUnhandledSteps.test.ts` and `askCoachUnhandled.test.ts`.
 
 Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
 trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the
@@ -962,6 +962,8 @@ like an academy-only trainee — their own `weekly_plans` rows (academy or not) 
 day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
 target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
 Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+**The run chat's assistant** (flag `run_chat_ai`, **default off**, resolved per caller; a failed read counts as off): `POST /api/run-chat/[chatId]/ai` answers 403
+`run_chat_ai_off` right after `canAccessChat`, and the web shows no AI button or "@" suggestion. Pinned by `src/__tests__/runChatAssistantSwitch.test.ts`.
 **No AI for youth** (owner rule 14.12, a narrowing; flag `youth_no_ai`, club scope, **default off**; a failed flag read counts as on): `POST /api/run-chat/[chatId]/ai` refuses a model turn (403
 `youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
 claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).

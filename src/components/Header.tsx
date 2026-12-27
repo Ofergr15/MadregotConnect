@@ -21,7 +21,7 @@ import { useShoesShown, withoutShoeAlerts } from '@/lib/features/use-shoes-shown
 import { isViewingPerson, openViewAsChooser } from '@/lib/view-as-person';
 import { RoleSwitcher, useRoleViews, ViewBadge, ViewMenuRow, ViewSwitchToast } from '@/components/RoleSwitcher';
 import { RoleWelcome } from '@/components/RoleWelcome';
-import { InsetSection, InsetRow, Sheet, Spinner } from '@/components/ui';
+import { InsetSection, InsetRow, LoadError, PartialNote, Sheet, Spinner } from '@/components/ui';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { AthleteLink } from '@/components/AthleteLink';
 import { SetupPill } from '@/components/onboarding/SetupPill';
@@ -108,7 +108,9 @@ export function Header() {
   // uses, so opening it paints from this fetch. (The app-icon badge set by push still counts
   // notifications; it is the OS's number, not this one.)
   const inboxKey = athleteId ? `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}` : null;
-  const { data: inboxData, isLoading: inboxLoading } = useApi<{ items?: HistoryItem[] }>(inboxKey);
+  const { data: inboxData, error: inboxError, isLoading: inboxLoading, mutate: reloadInbox } = useApi<{ items?: HistoryItem[] }>(inboxKey);
+  // Not read is not "nothing new".
+  const inboxFailed = !!inboxError && !inboxData;
   const shoesShown = useShoesShown();
   const rawInbox = useMemo(() => inboxData?.items && withoutShoeAlerts(inboxData.items, shoesShown), [inboxData, shoesShown]);
   const unreadRows = useMemo(() => (rawInbox ? visibleUnread(rawInbox, readCleared(athleteId || '')) : []), [rawInbox, athleteId]);
@@ -471,10 +473,13 @@ export function Header() {
               <Sheet open={showNotifications} onOpenChange={setShowNotifications} title={th('notifications')}>
                 {loadingInbox ? (
                   <div className="flex justify-center py-6"><Spinner size={20} /></div>
+                ) : empty && inboxFailed ? (
+                  <LoadError onRetry={() => { void reloadInbox(); }} className="py-6" />
                 ) : empty ? (
                   <p className="text-xs text-ink-400 text-center py-6">{th('nothingNew')}</p>
                 ) : (
                   <div className="space-y-1 pb-2">
+                    {inboxFailed && <PartialNote onRetry={() => { void reloadInbox(); }} />}
                     {/* Staff: pending benchmark approvals. */}
                     {pendingResults.length > 0 && (
                       <>

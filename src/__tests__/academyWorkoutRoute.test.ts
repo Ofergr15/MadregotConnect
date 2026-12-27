@@ -106,7 +106,7 @@ describe('the request', () => {
 describe('the answer', () => {
   it('grades the plan week the day falls in, for that athlete only, with the detail kept', async () => {
     await get('athleteId=a1&date=2026-10-05');
-    expect(computeAcademyWeekAdherence).toHaveBeenCalledWith({ weekStart: '2026-10-04', onlyAthleteId: 'a1', keepDetail: true });
+    expect(computeAcademyWeekAdherence).toHaveBeenCalledWith({ weekStart: '2026-10-04', onlyAthleteId: 'a1', keepDetail: true, showSecond: true });
   });
 
   it('is the sheet, with the coach\'s note and the run\'s own clock', async () => {

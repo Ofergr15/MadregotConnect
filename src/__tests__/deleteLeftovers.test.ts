@@ -193,6 +193,48 @@ describe('self-delete', () => {
     expect(logins()).toEqual(['u-dana', 'u-strava', 'u-gil']);
   });
 
+  // The login is gone and the row is anonymous by then: stopping there leaves somebody half removed.
+  describe('the day they left cannot be read', () => {
+    /** Only the read of the day fails; every other read of the row answers. */
+    const dayUnread = () => {
+      const from = db.client.from.bind(db.client);
+      let asked = 0;
+      (db.client as any).from = (name: string) => {
+        const q = from(name) as any;
+        if (name !== 'athletes') return q;
+        const real = q.select.bind(q);
+        q.select = (...a: unknown[]) => {
+          if (a[0] !== 'status, removed_at') return real(...a);
+          asked++;
+          return { eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }) }) };
+        };
+        return q;
+      };
+      return () => asked;
+    };
+
+    it('in their own deletion → they are out, with today as the day', async () => {
+      const asked = dayUnread();
+      const from = Date.now();
+      expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+      expect(asked()).toBe(1);
+      expect(row()!.status).toBe('removed');
+      expect(Date.parse(String(row()!.removed_at))).toBeGreaterThanOrEqual(from);
+      expect(logins()).toEqual(['u-gil']);
+    });
+
+    it('when staff remove them → nothing is written, and it says so', async () => {
+      const asked = dayUnread();
+      const before = JSON.stringify(t());
+      const { POST } = await import('@/app/api/admin/people/delete/route');
+      const res = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ athleteId: ME, mode: 'soft' }) }));
+      expect(res.status).toBe(500);
+      expect(asked()).toBe(1);
+      expect(JSON.stringify(t())).toBe(before);
+      expect(logins()).toEqual(['u-dana', 'u-strava', 'u-gil']);
+    });
+  });
+
   it('a copy that cannot be blanked: tried twice, still deleted, and the nightly job finds it', async () => {
     failing('benchmark_results', 'update', 2);
     expect((await selfDelete()).ok).toBe(true);

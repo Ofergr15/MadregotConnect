@@ -99,8 +99,9 @@ export function withoutOwnRows<T extends { athlete_id?: string | null; parsed_wo
  * A youth reads like an academy-only trainee: their own week or nothing (youthPlanReader).
  * Not known whether they are a youth: it THROWS YouthNotRead, unless they are academy-only anyway. The
  * route then answers an error and the phone keeps its saved week; "no plan" would replace it.
+ * `onUnread` is told when a "club member" is only the fallback of a failed read.
  */
-export async function academyOnlyReader(athleteId: string | null | undefined): Promise<boolean> {
+export async function academyOnlyReader(athleteId: string | null | undefined, onUnread?: () => void): Promise<boolean> {
   if (!athleteId) return false;
   const youth = youthPlanReader(athleteId);
   try {
@@ -111,11 +112,13 @@ export async function academyOnlyReader(athleteId: string | null | undefined): P
     if (isYouth) return true;
     if (!error && isAcademyOnly(data as { is_academy?: boolean | null; group_id?: string | null } | null)) return true;
     if (isYouth === null) throw new YouthNotRead();
+    if (error) onUnread?.();
     return false;
   } catch (err) {
     if (err instanceof YouthNotRead) throw err;
     const isYouth = await youth;
     if (isYouth === null) throw new YouthNotRead();
+    if (!isYouth) onUnread?.();
     return isYouth;
   }
 }

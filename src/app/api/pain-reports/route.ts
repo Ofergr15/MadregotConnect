@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { parsePainInput } from '@/lib/feedback/pain';
@@ -75,6 +76,8 @@ export async function GET(request: Request) {
 
     const target = searchParams.get('athleteId') || caller.athleteId;
     if (!target) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    // "View as": the same answer as for somebody who has no pain screen.
+    if (viewingOwnOf(caller, target)) return NextResponse.json({ enabled: false, items: [] });
     const access = await callerMaySeePain(db, caller, target);
     if (!access) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     if (access === 'owner' && !(await isFeatureEnabled('feedback_pain', target, db))) {

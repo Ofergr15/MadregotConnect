@@ -8,40 +8,56 @@
  * (CLAUDE.md, "Week starts — TWO anchors"). So the km here are Monday–Sunday, and only the
  * plan share is read against the plan week — the one that contains that Monday.
  *
+ * `week=plan` (owner, 23.12.2026) asks for the same card on Sunday–Saturday. The window then starts
+ * on a Sunday, which IS its plan week, and everything below reads the order from `weekStart`.
+ *
  * Everything in this file is pure; `loadWeekSummary` (server.ts) feeds it.
  */
+import { MONDAY_WEEK, SUNDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 import { addDays, highlightOf, type Highlight, type WeekNumbers } from './model';
 
 export interface SummaryWindow {
-  /** Monday, YYYY-MM-DD. */
+  /** Monday (Sunday with `week=plan`), YYYY-MM-DD. */
   weekStart: string;
-  /** The Sunday that closes it. */
+  /** The Sunday (Saturday) that closes it. */
   weekEnd: string;
 }
 
 /**
  * The week the card is about while it is shown: from Sunday 19:00 (the recap push) through
  * the end of Monday, Israel time. Outside that, null — the card is gone until next Sunday.
+ * A Sunday week closes a day earlier, so its card shows from Saturday 19:00 through Sunday.
  */
-export function summaryWindow(today: string, hour: number): SummaryWindow | null {
+export function summaryWindow(today: string, hour: number, startDay: WeekStartDay = MONDAY_WEEK): SummaryWindow | null {
   const wd = new Date(`${today}T12:00:00Z`).getUTCDay();
+  if (startDay === SUNDAY_WEEK) {
+    if (wd === 6 && hour >= 19) return { weekStart: addDays(today, -6), weekEnd: today };
+    if (wd === 0) return { weekStart: addDays(today, -7), weekEnd: addDays(today, -1) };
+    return null;
+  }
   if (wd === 0 && hour >= 19) return { weekStart: addDays(today, -6), weekEnd: today };
   if (wd === 1) return { weekStart: addDays(today, -7), weekEnd: addDays(today, -1) };
   return null;
 }
 
 /** The last activity week that has closed by `today` (for previews outside the window). */
-export function lastClosedWindow(today: string, hour: number): SummaryWindow {
-  const open = summaryWindow(today, hour);
+export function lastClosedWindow(today: string, hour: number, startDay: WeekStartDay = MONDAY_WEEK): SummaryWindow {
+  const open = summaryWindow(today, hour, startDay);
   if (open) return open;
   const wd = new Date(`${today}T12:00:00Z`).getUTCDay();
+  if (startDay === SUNDAY_WEEK) {
+    const saturday = addDays(today, -(wd + 1));   // on a Saturday before 19:00: the previous one
+    return { weekStart: addDays(saturday, -6), weekEnd: saturday };
+  }
   const sunday = addDays(today, -wd);   // today on a Sunday before 19:00 → the previous Sunday below
   const end = wd === 0 ? addDays(today, -7) : sunday;
   return { weekStart: addDays(end, -6), weekEnd: end };
 }
 
-/** The plan week (Sunday) that contains the activity week's Monday. */
-export const planWeekOfSummary = (w: SummaryWindow) => addDays(w.weekStart, -1);
+const startsOnSunday = (w: SummaryWindow) => new Date(`${w.weekStart}T12:00:00Z`).getUTCDay() === 0;
+
+/** The plan week (Sunday) that contains the activity week's Monday; a Sunday week is its own plan week. */
+export const planWeekOfSummary = (w: SummaryWindow) => (startsOnSunday(w) ? w.weekStart : addDays(w.weekStart, -1));
 
 export interface SummaryRun {
   day: string;
@@ -85,7 +101,7 @@ export interface WeekSummary {
   /** The plan week the share is read against. */
   planWeek: string;
   numbers: WeekNumbers;
-  /** Per day, MONDAY first (unlike WeekNumbers.dayKm in the story, which is Sunday first). */
+  /** Per day from `weekStart`: MONDAY first (unlike WeekNumbers.dayKm, always Sunday first), Sunday first with `week=plan`. */
   dayKm: number[];
   /** Average pace over the week, seconds per km, or null. */
   paceSeconds: number | null;
@@ -169,7 +185,7 @@ export function buildWeekSummary(opts: {
     runs: mine.length,
     seconds,
     // WeekNumbers.dayKm is Sunday-first by contract; the summary's own Monday-first copy is `dayKm`.
-    dayKm: [dayKm[6], ...dayKm.slice(0, 6)],
+    dayKm: startsOnSunday(w) ? dayKm : [dayKm[6], ...dayKm.slice(0, 6)],
     lastWeekKm: lastKm > 0 ? lastKm : null,
     planShare: hasPlan ? Math.min(1.5, plan!.km / plan!.plannedKm) : null,
     sessionsDone: hasPlan && plan!.sessionsPlanned ? plan!.sessionsDone : null,

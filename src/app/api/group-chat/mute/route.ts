@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter, rosterUnsure } from '@/lib/group-chat/logic';
+import { hasPackChat } from '@/lib/group-chat/switch';
 import {
   muteUntil, parseMuteDuration, setMuted, unmigrated, unmigratedResponse, writeChatSetting,
 } from '@/lib/group-chat/mutes';
@@ -24,6 +25,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 }) };
   if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 }) };
   const db = createServerClient();
+  if (!(await hasPackChat(db, caller.athleteId))) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
   const roster = await groupChatMembers(db, groupId);
   if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
   if (rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`); // not known is not a no
@@ -92,12 +94,9 @@ export async function PUT(request: Request) {
     if (!groupId || typeof body?.muted !== 'boolean') {
       return NextResponse.json({ error: 'groupId and muted required', code: 'bad_request' }, { status: 400 });
     }
-    const db = createServerClient();
-    const roster = await groupChatMembers(db, groupId);
-    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
-    if (rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`);
-    if (!mayEnter(caller, roster.ids)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
-    const r = await setMuted(db, caller.athleteId, groupId, body.muted);
+    const g = await gate(caller, groupId);
+    if (g.error) return g.error;
+    const r = await setMuted(g.db, g.athleteId, groupId, body.muted);
     if (r === 'unavailable') return NextResponse.json({ error: 'mute not available yet', code: 'unavailable' }, { status: 503 });
     if (r === 'failed') return NextResponse.json(internalErrorBody(), { status: 500 });
     return NextResponse.json({ ok: true, muted: body.muted });

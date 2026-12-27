@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { INSTALL_KEY } from '@/lib/auth/install-key';
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { getSupabase } from '@/lib/supabase/client';
@@ -35,6 +36,7 @@ const RESEND_SECONDS = 30;
 
 export default function WelcomePage() {
   const router = useRouter();
+  const tCode = useTranslations('emailCodeSheet');
   // On a computer nothing was installed: no "installed 🎉", no install step.
   const computer = useIsComputer();
   const [standalone, setStandalone] = useState(false);
@@ -45,6 +47,8 @@ export default function WelcomePage() {
   // The unknown-link sign-in: the address typed here.
   const [typedEmail, setTypedEmail] = useState('');
   const [sent, setSent] = useState(false);
+  // The server gives one answer for every typed address (`signin_neutral_answer`).
+  const [neutral, setNeutral] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +118,8 @@ export default function WelcomePage() {
       if (res.status === 429) throw new Error('נשלחו כבר כמה קודים. נסו שוב בעוד רבע שעה.');
       if (res.status === 400) throw new Error('הכתובת לא נראית תקינה.');
       if (!res.ok) throw new Error('לא הצלחנו לשלוח. נסו שוב.');
+      const said = (await res.json().catch(() => null)) as { neutral?: boolean } | null;
+      setNeutral(said?.neutral === true);
       setSent(true); setCode(''); setCooldown(RESEND_SECONDS);
     } catch (err) { setError(err instanceof Error ? err.message : 'משהו השתבש'); } finally { setBusy(false); }
   };
@@ -190,11 +196,19 @@ export default function WelcomePage() {
         >
           <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
           <JourneyCard className="text-center">
-            <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
-              שלחנו קוד אל <bdi dir="ltr" className="font-bold">{to}</bdi>
-            </p>
-            {/* The route answers the same for an address it does not know; say so. */}
-            {unknown && <p className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>אם הכתובת רשומה במועדון, הקוד כבר בדרך</p>}
+            {unknown && neutral ? (
+              <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
+                {tCode.rich('neutral', { email: to, bdi: (chunks) => <bdi dir="ltr" className="font-bold">{chunks}</bdi> })}
+              </p>
+            ) : (
+              <>
+                <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
+                  שלחנו קוד אל <bdi dir="ltr" className="font-bold">{to}</bdi>
+                </p>
+                {/* The route answers the same for an address it does not know; say so. */}
+                {unknown && <p className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>אם הכתובת רשומה במועדון, הקוד כבר בדרך</p>}
+              </>
+            )}
             {tip && <p className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>{tip}</p>}
             <input
               ref={codeRef}

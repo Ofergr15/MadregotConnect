@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
  * An unmigrated table is not a failure: it means nobody left yet.
  */
 const report = vi.fn();
+vi.mock('@/lib/group-chat/switch', () => ({ hasPackChat: async () => true, havePackChat: async (_db: unknown, ids: string[]) => new Set(ids), withPackChat: async (_db: unknown, roster: unknown) => roster })); // on for everybody; packChatDoors.test.ts holds the switch
 vi.mock('@/lib/sentry/report-route-error', () => ({ reportRouteError: (...a: unknown[]) => report(...a) }));
 vi.mock('@/lib/athletes/test-caller-scope', () => ({ callerVisibility: async () => ({ scope: null }) }));
 vi.mock('@/lib/group-chat/server', () => ({ groupChatMembers: async () => ({ ids: ['me', 'other'], complete: true }) }));

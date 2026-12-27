@@ -4,6 +4,7 @@ import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
+import { readersShownTo } from '@/lib/chat-receipts';
 import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import {
   claimPainAlert, dropPainAlert, feedbackAlertId, owePainAlert, painAlertId, waitForPainAlert, type PainAlertClaim, type PainTo,
@@ -13,6 +14,7 @@ import { dropHardAskRecords, forgetTakenBack, hardAskAlertOn, newRest, saysOf } 
 import { feedbackWithoutPain } from '@/lib/feedback/pain-view';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { parseFeedbackInput } from '@/lib/feedback-scales';
 import { UUID_RE } from '@/lib/activities/activity-id';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -333,6 +335,8 @@ export async function GET(request: Request) {
           coachReplyAt: r.coach_reply_at ?? null,
           createdAt: r.created_at,
         };
+        // "View as": the runner of this row is the viewed person, and the answers to them are theirs.
+        if (viewingOwnOf(caller, r.athlete_id)) Object.assign(item, { messages: [], coachReply: null, coachReplyAt: null });
         return sees(r.athlete_id, r.created_at) ? item : feedbackWithoutPain(item);
       });
 
@@ -436,6 +440,9 @@ export async function GET(request: Request) {
       if (withReply.data) {
         // The coach's name, never the address the row is signed with.
         const { coach_reply_by, created_at, ...row } = withReply.data as Record<string, unknown>;
+        // When the runner opened the coach's answer: theirs to show or not.
+        if (row.reply_seen_at && readCaller.athleteId !== athleteId
+          && !(await readersShownTo(supabase, readCaller.athleteId, [athleteId])).has(athleteId)) delete row.reply_seen_at;
         return {
           row: { ...row, coach_reply_name: await coachReplyName(supabase, { coach_reply: row.coach_reply, coach_reply_by }) },
           at: (created_at as string | null) ?? null,
@@ -468,6 +475,11 @@ export async function GET(request: Request) {
         ...existing, pain: null, pain_detail: null, painHidden: true,
         ...(hadPain ? { comment: null, ...('coach_reply' in existing ? { coach_reply: null, coach_reply_name: null } : {}) } : {}),
       };
+    }
+
+    // "View as" the runner: the coach's answer to them is a message to them.
+    if (existing && 'coach_reply' in existing && viewingOwnOf(readCaller, athleteId)) {
+      existing = { ...existing, coach_reply: null, coach_reply_name: null, coach_reply_at: null, reply_seen_at: null };
     }
 
     return NextResponse.json({

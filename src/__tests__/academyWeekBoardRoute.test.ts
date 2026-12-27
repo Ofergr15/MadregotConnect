@@ -66,8 +66,10 @@ const ROWS = [
   adherenceRow({ date: TUE, name: 'קל 6 ק״מ', plannedM: 6000, actualM: null }),
   adherenceRow({ date: THU, name: 'ערב - אופציה', plannedM: 5000, actualM: null, optional: true }),
 ];
+/** What the engine answers: the club's rows, unless a test says otherwise. */
+let engineRows: unknown[] = ROWS, engineLoose: unknown[] | null = null;
 vi.mock('@/lib/academy/report', () => ({
-  computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: ROWS } }] }),
+  computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: engineRows, ...(engineLoose ? { unmatched: engineLoose } : {}) } }] }),
 }));
 let ownWorkouts: Array<{ dayOfWeek: number; name: string; steps: unknown[] }> = [], weekDown = false;
 let thresholdSec: number | null = 252;
@@ -114,11 +116,11 @@ const SCHEMA: Record<string, string[]> = {
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
   athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
+  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
   weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
-  academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level'],
+  academy_trainee_reports: ['athlete_id', 'workout_date', 'activity_id', 'rpe', 'pain', 'pain_area', 'pain_level'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
   academy_workout_feedback: ['athlete_id', 'workout_date'],
   activity_loads: ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'],
@@ -462,6 +464,19 @@ describe('the v2 week', () => {
     expect(body.restDays).toEqual([addDays(SUN, 3), addDays(SUN, 5), addDays(SUN, 6)].map(date => ({ date, rest: true })));
   });
 
+  it('no week of their own: a run that two of the club\'s workouts took, and that is in the engine\'s own list too, is there once', async () => {
+    const taken = { id: RUN_MON, date: MON, distance: 6200, duration: 3100, movingDuration: 3000 };
+    const own = uid();
+    try {
+      db.tables.athletes[0].group_id = null;
+      engineRows = [ROWS[1], { ...ROWS[1], date: TUE, actual: taken }, ROWS[2]];
+      engineLoose = [{ id: own, date: THU, distance: 4000, duration: 1200, movingDuration: null }, taken];
+      const body = await (await get()).json();
+      expect(body.workouts).toEqual([]);
+      expect(body.unplanned.map((u: { activityId: string; date: string; distanceM: number }) => [u.activityId, u.date, u.distanceM])).toEqual([[RUN_MON, MON, 6200], [own, THU, 4000]]);
+      expect(body.totals).toMatchObject({ doneKm: 10.2, plannedKm: 0, plannedCount: 0, doneCount: 0 });
+    } finally { engineRows = ROWS; engineLoose = null; }
+  });
   it('an academy-only trainee (no club group) never gets the club week as theirs', async () => {
     db.tables.athletes.find(a => a.id === TRAINEE)!.group_id = null;
     const body = await (await get()).json();

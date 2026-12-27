@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
+let unread = '';
 const mails: Array<Record<string, unknown>> = [];
 
 function query(table: string) {
@@ -30,7 +31,7 @@ function query(table: string) {
       });
       return upd;
     },
-    then: (resolve: (v: unknown) => void) => resolve(head ? { count: rows().length, error: null } : { data: rows(), error: null }),
+    then: (resolve: (v: unknown) => void) => resolve(table === unread ? { data: null, count: null, error: { message: 'TimeoutError: x' } } : head ? { count: rows().length, error: null } : { data: rows(), error: null }),
   });
   return api;
 }
@@ -42,7 +43,7 @@ vi.mock('@/lib/email', () => ({ notifyRegistrationApproved: vi.fn(async (m: Reco
 const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
 
 beforeEach(() => {
-  mails.length = 0;
+  mails.length = 0; unread = '';
   tables = {
     athletes: [{ id: 'y1', email: 'yoav01233@gmail.com', name: 'Yoav Shachaf', status: 'invited', approved: true, approved_at: null, approved_by: null, invite_token: 'tok-yoav', group_id: 'g2', first_seen_at: null, strava_auth: null }],
     signup_requests: [{ id: 'r1', email: 'Yoav01233@gmail.com', status: 'pending', athlete_id: null }],
@@ -74,6 +75,27 @@ describe('an approval another door left half done', () => {
     const r = await syncApprovedJoiner({ athleteId: 'y1', approverEmail: null, approverIsSuperUser: false });
     expect(r).toMatchObject({ closedRequests: 0, emailed: false });
     expect(mails).toHaveLength(0);
+  });
+
+  it('whether they were mailed before was not read: no mail, and staff are told; approving again sends it once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    tables.signup_requests = [];
+    unread = 'email_log';
+    const go = () => syncApprovedJoiner({ athleteId: 'y1', approverEmail: null, approverIsSuperUser: false });
+    expect(await go()).toMatchObject({ emailed: false, emailReason: 'failed' });
+    expect(mails).toHaveLength(0);
+    unread = '';
+    expect(await go()).toMatchObject({ emailed: true, emailReason: null });
+    expect(mails).toHaveLength(1);
+    // The mail is logged by the sender, which is stood in for here.
+    tables.email_log = [{ template: 'registration_approved', athlete_id: 'y1' }];
+    await go();
+    expect(mails).toHaveLength(1);
+  });
+
+  it('news (an open request) is mailed also then: there is nothing before it', async () => {
+    unread = 'email_log';
+    expect(await syncApprovedJoiner({ athleteId: 'y1', approverEmail: null, approverIsSuperUser: false })).toMatchObject({ closedRequests: 1, emailed: true });
   });
 
   it('leaves somebody not approved alone', async () => {

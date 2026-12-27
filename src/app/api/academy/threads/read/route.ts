@@ -32,6 +32,8 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
+    // Somebody looking at the app as another person has not read anything for them.
+    if (caller.viewingAsBy) return NextResponse.json({ error: 'not while viewing as', code: 'view_as_read_only' }, { status: 403, headers: NO_STORE });
     if (!caller.athleteId) {
       return NextResponse.json({ error: 'no athlete identity' }, { status: 403, headers: NO_STORE });
     }

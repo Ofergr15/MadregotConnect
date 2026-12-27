@@ -141,6 +141,15 @@ describe('gap 2 — POST /api/public/signup/status is keyed by the secret alone'
     for (let i = 0; i < 32; i++) last = (await ask({ id: ID, secret: SECRET })).status;
     expect(last).toBe(429);
   });
+
+  it('many people on one shared address do not use up each other\'s checks, and the address still has a limit', async () => {
+    const from = async (n: number) => (await status(new Request('https://x.test/api/public/signup/status', {
+      method: 'POST', headers: { 'x-forwarded-for': '10.9.9.9' },
+      body: JSON.stringify({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, secret: SECRET }),
+    }))).status;
+    for (let i = 0; i < 300; i++) expect(await from(i)).not.toBe(429);
+    expect(await from(301)).toBe(429);
+  });
 });
 
 describe('the secret and the phrasing', () => {

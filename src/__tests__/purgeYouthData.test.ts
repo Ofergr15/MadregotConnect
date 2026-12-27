@@ -16,7 +16,7 @@ const SCHEMA: Record<string, string[]> = {
   youth_guardian_consent: ['id', 'athlete_id', 'guardian_phone'],
   youth_messages: ['id', 'athlete_id', 'body'],
 };
-const FORM = { guardian_name: 'Parent', guardian_phone: '052', flag_chest_pain: true, intake: { injuries: 'x' } };
+const FORM = { first_name: 'Dana', guardian_name: 'Parent', guardian_phone: '052', flag_chest_pain: true, intake: { injuries: 'x' } };
 let users: Array<{ id: string; email: string }> = [];
 let db = createMemoryDb({ schema: SCHEMA });
 const caller = { athleteId: 'boss', email: 'boss@example.test', isStaff: true, isSuperUser: true, canApprove: true, role: 'admin', roles: ['admin'] };
@@ -133,7 +133,7 @@ describe.each(DOORS)('%s', (_door, press) => {
 
 /** Two children on a parent's address: the deleted one is Dana Cohen, born 2008-03-01. */
 describe.each(DOORS)('%s: one address on more than one form', (_door, press) => {
-  const form = (id: string, first: string, last: string, birth: string, email = 'dana@example.test') => ({ id, email, first_name: first, last_name: last, birth_date: birth, ...FORM });
+  const form = (id: string, first: string, last: string, birth: string, email = 'dana@example.test') => ({ ...FORM, id, email, first_name: first, last_name: last, birth_date: birth });
   const seed = (person: object, ...rows: object[]) => {
     Object.assign(db.tables.athletes[0], { name: 'Dana', birth_date: '2008-03-01', ...person });
     db.tables.u21_registrations.length = 0;
@@ -155,8 +155,11 @@ describe.each(DOORS)('%s: one address on more than one form', (_door, press) => 
 
   it('the same child twice: both go', () => { seed({}, mine, again); return goes([]); });
   it('one form, born on another day than the account (a parent with their own account): stops', () => { seed({ birth_date: '1975-01-01' }, mine); return stops(); });
-  it('one form, another name but the same birth date (Hebrew and Latin letters): goes', () => { seed({}, form('he', 'דנה', 'כהן', '2008-03-01')); return goes([]); });
-  it('one form, and no birth date on the account: goes', () => { seed({ birth_date: null }, mine); return goes([]); });
+  it('one form, the same birth date, another first name (a twin): stops', () => { seed({}, form('twin', 'Noa', '', '2008-03-01')); return stops(); });
+  it('one form, the same birth date, the name in other letters: not guessed', () => { seed({}, form('he', 'דנה', 'כהן', '2008-03-01')); return stops(); });
+  it('one form, the same birth date and first name, another last name: goes', () => { seed({}, form('last', 'Dana', 'Levi', '2008-03-01')); return goes([]); });
+  it('one form, and no birth date on the account, the same name: goes', () => { seed({ birth_date: null }, mine); return goes([]); });
+  it('one form, no birth date on the account and another name (a parent who never wrote their own): stops', () => { seed({ birth_date: null }, { ...mine, first_name: 'Gal' }); return stops(); });
 
   it('another account has the address in other capitals: stops', () => {
     seed({}, mine);

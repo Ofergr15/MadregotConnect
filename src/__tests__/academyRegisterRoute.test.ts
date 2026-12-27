@@ -14,6 +14,7 @@ const notify = vi.fn();
 const received = vi.fn();
 const recordCard = vi.fn();
 const staffPush = vi.fn();
+let pushHangs = false;
 
 vi.mock('@/lib/email', () => ({
   notifyAdminNewAcademyRegistration: (u: unknown) => notify(u),
@@ -21,7 +22,7 @@ vi.mock('@/lib/email', () => ({
 }));
 // The staff push — the one way into the installed app on an iPhone (a mail link opens Safari).
 vi.mock('@/lib/notifications/staff', () => ({
-  notifyStaff: (o: unknown) => { staffPush(o); return Promise.resolve({ recipients: 1, sent: 1 }); },
+  notifyStaff: (o: unknown) => { staffPush(o); return pushHangs ? new Promise(() => {}) : Promise.resolve({ recipients: 1, sent: 1 }); },
   academyManagerIds: () => Promise.resolve(['mgr-1']),
 }));
 // The funnel card is its own module with its own tests (academyIntake.test.ts); here it
@@ -180,5 +181,46 @@ describe('the academy door during maintenance', () => {
     const he = o.copy('he');
     expect(he.title).toBe('🎓 מועמדות חדשה לאקדמיה');
     expect(he.body).toMatch(/^Daniel Levi · גיל \d+ · רק און ליין$/);
+  });
+});
+
+describe('the notices of one form, side by side', () => {
+  const HANGS = () => new Promise(() => {});
+  /** Outside a request the notices are waited for, so the answer comes when the last of them ended or ran out of time. */
+  const submit = async (ms: number) => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let answered = 0;
+      const start = Date.now();
+      const res = post({ email: 'New@Example.com' }).then((r) => { answered = Date.now() - start; return r; });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const early = [notify, received, staffPush].map((f) => f.mock.calls.length);
+      await vi.advanceTimersByTimeAsync(ms);
+      return { status: (await res).status, answered, early, said: log.mock.calls.map((c) => String(c[0])) };
+    } finally { log.mockRestore(); vi.useRealTimers(); }
+  };
+
+  it.each([['staff mail', notify], ['receipt mail', received], ['staff push', staffPush]] as const)('%s hangs: the others went at once, and it is called not known', async (what, one) => {
+    if (one === staffPush) pushHangs = true; else one.mockImplementation(HANGS);
+    const r = await submit(60_000);
+    pushHangs = false;
+    expect(r.early).toEqual([1, 1, 1]);
+    expect(r.status).toBe(200);
+    expect(r.answered).toBe(45_000);
+    expect(r.said).toEqual([`Academy register: ${what}: no answer in 45000 ms, not known whether it went`]);
+    // Not sent again.
+    expect([notify, received, staffPush].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  it('two hang: they do not add up', async () => {
+    notify.mockImplementation(HANGS); received.mockImplementation(HANGS);
+    expect((await submit(60_000)).answered).toBe(45_000);
+  });
+
+  it('one that fails is called failed, and the others go', async () => {
+    notify.mockRejectedValue(new Error('no'));
+    const r = await submit(10);
+    expect([r.early, r.said]).toEqual([[1, 1, 1], ['Academy register: staff mail failed:']]);
   });
 });

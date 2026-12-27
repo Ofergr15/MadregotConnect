@@ -7,6 +7,7 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
 import { publishedForRunner } from '@/lib/plans/published-week';
 import { clubWeekRuleOn, withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
 import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
+import { ownDayWorkouts, workoutKeysOf } from '@/lib/plans/run-workout';
 import { buildWeekBreakdown, extractWorkouts } from '@/lib/plans/workout-parsing';
 import { normalizeAvailability, sessionKind } from '@/lib/coach/attention';
 import {
@@ -18,8 +19,8 @@ type Db = SupabaseClient<any, any, any>;
 
 const LONG_NAME = /ארוכ|long/i;
 
-/** The plan's kind for one date — the athlete's own academy week wins (lib/plans/scope); a youth, or a trainee with no pack when the week started, has only their own. A week nobody was given is none; not read, it throws. */
-export async function plannedKindForDate(db: Db, dateStr: string, athleteId: string): Promise<PlannedKind | null> {
+/** The plan's kind for one date — the athlete's own academy week wins (lib/plans/scope); a youth, or a trainee with no pack when the week started, has only their own. A week nobody was given is none; not read, it throws. `runId`: on a day with two workouts told apart, the kind of the one this run was matched to; without a match, of the day. */
+export async function plannedKindForDate(db: Db, dateStr: string, athleteId: string, runId?: string): Promise<PlannedKind | null> {
   const weekStart = getPlanWeekStart(new Date(`${dateStr}T12:00:00`));
   const [{ data: rowsRaw, error }, ownCounts, youth] = await Promise.all([
     db.from('weekly_plans').select('id, week_start_date, parsed_workouts, status, athlete_id, created_at').eq('coach_id', COACH_ID)
@@ -34,9 +35,13 @@ export async function plannedKindForDate(db: Db, dateStr: string, athleteId: str
   const plan = pickPlan(await publishedForRunner(db, theirs, athleteId), athleteId);
   if (!plan?.parsed_workouts) return null;
   const dow = new Date(`${dateStr}T12:00:00`).getDay();
-  const workouts = extractWorkouts(plan.parsed_workouts).filter((w) => w.dayOfWeek === dow);
-  if (!workouts.length) return null;
-  const day = buildWeekBreakdown(plan.parsed_workouts).dailyDistances.find((d) => d.dayOfWeek === dow);
+  const ofDay = extractWorkouts(plan.parsed_workouts).filter((w) => w.dayOfWeek === dow);
+  if (!ofDay.length) return null;
+  const apart = runId ? ownDayWorkouts(plan, dateStr) : null;
+  const key = apart && (await workoutKeysOf(db, [runId!])).get(runId!);
+  const its = key ? apart?.sessions.find((parts) => parts.some((w) => w.workoutKey === key)) : undefined;
+  const workouts = its ?? ofDay;
+  const day = buildWeekBreakdown(apart && its ? apart.weekWith(its) : plan.parsed_workouts).dailyDistances.find((d) => d.dayOfWeek === dow);
   const km = day?.requiredMax ?? day?.max ?? 0; // km
   const kinds = workouts.map(sessionKind);
   const kind = kinds.includes('quality') ? 'quality' : kinds.includes('easy') ? 'easy' : 'other';
@@ -65,7 +70,7 @@ export async function promptHistory(db: Db, athleteId: string, opts: { orThrow?:
  */
 export async function evaluateFeedbackPrompt(
   db: Db,
-  opts: { athleteId: string; activityId: string; dateStr: string; distanceKm: number; now?: Date },
+  opts: { athleteId: string; activityId: string; /** Its athlete_activities id, which the plan match is kept by. */ runId?: string; dateStr: string; distanceKm: number; now?: Date },
 ): Promise<PromptDecision | null> {
   const now = opts.now ?? new Date();
   const { data: existing, error: exErr } = await db.from('feedback_prompts').select('id')
@@ -73,7 +78,7 @@ export async function evaluateFeedbackPrompt(
   if (exErr || existing) return null;
   const [{ data: a }, kind, history] = await Promise.all([
     db.from('athletes').select('availability').eq('id', opts.athleteId).maybeSingle(),
-    plannedKindForDate(db, opts.dateStr, opts.athleteId).catch((err) => { noteSwallowed('feedback.plan', err); return null; }),
+    plannedKindForDate(db, opts.dateStr, opts.athleteId, opts.runId).catch((err) => { noteSwallowed('feedback.plan', err); return null; }),
     promptHistory(db, opts.athleteId),
   ]);
   // A break with days ends by itself. Not read: as it is stored.

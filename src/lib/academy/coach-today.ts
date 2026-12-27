@@ -8,6 +8,7 @@
  * that need the coach come first.
  */
 
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import type { AthleteAdherence, WorkoutAdherenceRow } from './report';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { plannedEndsMetres } from './planned-ends';
@@ -28,6 +29,8 @@ export interface BoardToday extends PlannedRangeFields {
   /** Plan-vs-execution accuracy 0..100, when graded. */
   score: number | null;
   direction: string | null;
+  /** The day's other workouts, each done by its own run (report.ts `sameDay`). */
+  sameDay?: Array<{ name: string; plannedM: number; state: 'done' | 'notyet'; workoutKey?: string; actual: { distanceM: number } | null; score: number | null; optional?: true }>;
 }
 
 export type Reason =
@@ -48,8 +51,11 @@ export interface BoardTrainee {
   tomorrow: ({ name: string; plannedM: number } & PlannedRangeFields) | null;
   /** The last seven days, oldest first, today last. */
   strip: Array<{ date: string; state: DayState }>;
-  /** `plannedMin` / `plannedMax`: the ends of `planned`, apart only when a session was written as a range. */
-  weekKm: { done: number; planned: number; plannedMin?: number; plannedMax?: number };
+  /**
+   * `plannedMin` / `plannedMax`: the ends of `planned`, apart only when a session was written as a range.
+   * `all`: with the days' second workouts, when there are any.
+   */
+  weekKm: { done: number; planned: number; plannedMin?: number; plannedMax?: number; all?: { done: number; planned: number } };
   lastFeel: { feel: number | null; difficulty: number | null } | null;
   reasons: Reason[];
   /** No week written for them this week, and the club's is not theirs (report.ts `noPlan`): not a rest day. */
@@ -115,11 +121,12 @@ export function buildCoachBoard(input: {
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(today, i - 6));
 
   // Every planned workout of every trainee, by athlete, across the weeks given.
-  const byAthlete = new Map<string, { name: string; rows: WorkoutAdherenceRow[] }>();
+  const byAthlete = new Map<string, { name: string; rows: WorkoutAdherenceRow[]; more: WorkoutAdherenceRow[] }>();
   input.reports.forEach((report) => {
     for (const a of report) {
-      const entry = byAthlete.get(a.athleteId) ?? { name: a.name, rows: [] };
+      const entry = byAthlete.get(a.athleteId) ?? { name: a.name, rows: [], more: [] };
       entry.rows.push(...a.week.workouts);
+      entry.more.push(...(a.week.sameDay ?? []));
       byAthlete.set(a.athleteId, entry);
     }
   });
@@ -136,7 +143,7 @@ export function buildCoachBoard(input: {
 
   const thisWeek = new Map((input.reports[0] ?? []).map((a) => [a.athleteId, a]));
 
-  for (const [athleteId, { name, rows }] of byAthlete) {
+  for (const [athleteId, { name, rows, more }] of byAthlete) {
     const planned = rows.filter(isPlanned);
     const onDay = (d: string) => planned.filter((w) => w.date === d);
 
@@ -175,6 +182,19 @@ export function buildCoachBoard(input: {
       }
       : { name: '', plannedM: 0, paceMin: null, paceMax: null, state: 'rest', actual: null, score: null, direction: null };
 
+    const second = more.filter((w) => w.date === today);
+    if (second.length) {
+      t.sameDay = second.map((w) => ({
+        name: w.name,
+        plannedM: mid(w),
+        state: w.completed ? 'done' : 'notyet',
+        workoutKey: w.planned.workoutKey,
+        actual: w.actual ? { distanceM: w.actual.distance } : null,
+        score: w.execution?.score ?? null,
+        ...(w.planned.optional ? { optional: true as const } : {}),
+      }));
+    }
+
     const next = onDay(tomorrow)[0];
 
     // Missed in a row, counting back from yesterday — rest days don't break a streak; the day they came back stops it.
@@ -202,6 +222,14 @@ export function buildCoachBoard(input: {
       plannedMin: Math.round(ends.min / 100) / 10,
       plannedMax: Math.round(ends.max / 100) / 10,
     };
+
+    const weekMore = more.filter((w) => tellsWorkoutsApart(w.date) && w.date >= weekStart && w.date <= weekEnd);
+    if (weekMore.length) {
+      Object.assign(weekKm, { all: {
+        done: Math.round((weekKm.done * 1000 + weekMore.reduce((s, w) => s + (w.actual?.distance ?? 0), 0)) / 100) / 10,
+        planned: Math.round((weekKm.planned * 1000 + weekMore.filter((w) => isPlanned(w) && !w.notJudged).reduce((s, w) => s + mid(w), 0)) / 100) / 10,
+      } });
+    }
 
     const fb = fbByAthlete.get(athleteId) ?? [];
     const reasons: Reason[] = [];

@@ -31,7 +31,8 @@ export async function GET(request: Request) {
   const t0 = performance.now();
   // The enablement rows (two halves) and the athlete, side by side — was two reads per key, in series.
   let unread = !caller.athleteId;
-  const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db, () => { unread = true; }) : null;
+  let readFailed = false;
+  const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db, (failed) => { unread = true; readFailed = failed; }) : null;
   const dbMs = performance.now() - t0;
   const features: Record<string, boolean> = {};
   // A staff switch that is on by DEFAULT is on only for the people its screen is for (DEFAULT_AUDIENCE); a row decides as is.
@@ -51,7 +52,10 @@ export async function GET(request: Request) {
   // Per caller with no Vary: any max-age lets iOS URLCache / a browser hand the previous
   // user's flags to the next one on a shared iPad (QA 24.11 Q24-1). Same as me/capabilities.
   const body = manage.length > 0 ? { features, manage, catalog: featureCatalog() } : { features, manage };
-  return NextResponse.json(body, {
+  // A failed read is an error by its status: the app keeps the switches it has saved, where a 200 with everything off took
+  // their place, and the staff's screens with them. The same fallback is in the body for the website, which has none saved.
+  return NextResponse.json(readFailed ? { error: 'The switches could not be read', code: 'unavailable', ...body } : body, {
+    status: readFailed ? 503 : 200,
     headers: { 'Cache-Control': 'private, no-store', 'Server-Timing': `db;dur=${dbMs.toFixed(1)}` },
   });
 }

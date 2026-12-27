@@ -17,9 +17,10 @@ import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import { cn } from '@/lib/utils';
 import { enterSends } from '@/lib/chat/composer-enter';
 import { ReactionBar } from './ReactionBar';
-import { ReadAvatarRow, ReceiptButton, WhoReadSheet } from './Receipts';
+import { ReadAvatarRow, ReceiptButton, SentMark, WhoReadSheet } from './Receipts';
 import {
-  RECEIPT_EVENTS, deliveryReported, readAvatars, receiptStates, snapshotReceipts, whoRead, type MemberMapLike, type ReadMapLike,
+  RECEIPT_EVENTS, allowedReceipts, deliveryReported, readAvatars, receiptStates, snapshotReceipts, whoRead, type MemberMapLike, type ReadMapLike,
+  type ReceiptFacts,
 } from '@/lib/group-chat/receipts';
 
 /**
@@ -32,6 +33,8 @@ export interface GroupChatThreadProps {
   groupId: string;
   channelId: string;
   viewerId: string | null;
+  /** Who may be shown as having read (`receipts` of POST /api/group-chat); none = one tick, nobody's name. */
+  receipts?: ReceiptFacts | null;
   /** Painted inside a bubble, above its text (photo messages). */
   renderExtra?: (line: ThreadLine) => ReactNode;
 
@@ -43,7 +46,7 @@ export interface GroupChatThreadProps {
 
 export function GroupChatThread(props: GroupChatThreadProps) {
   const { tokenData, groupId, channelId, viewerId, renderExtra, composerExtra } = props;
-  const { onLines } = props;
+  const { onLines, receipts: facts } = props;
   const t = useTranslations('groupChat');
   const client = useConnectedStreamClient(tokenData);
   const [lines, setLines] = useState<ThreadLine[] | null>(null);
@@ -94,9 +97,10 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
   useEffect(() => { if (lines) onLines?.(lines); }, [lines, onLines]);
 
-  const receiptCtx = useMemo(() => ({ viewerId, ...receiptState }), [viewerId, receiptState]);
-  const ticks = useMemo(() => (receiptsOn && lines ? receiptStates(lines, receiptCtx) : null), [receiptsOn, lines, receiptCtx]);
-  const avatars = useMemo(() => (receiptsOn && lines ? readAvatars(lines, receiptCtx) : null), [receiptsOn, lines, receiptCtx]);
+  const allowed = useMemo(() => (receiptsOn ? allowedReceipts(receiptState, facts, viewerId) : null), [receiptsOn, receiptState, facts, viewerId]);
+  const receiptCtx = useMemo(() => ({ viewerId, read: allowed?.read, members: allowed?.members }), [viewerId, allowed]);
+  const ticks = useMemo(() => (allowed && lines ? receiptStates(lines, receiptCtx) : null), [allowed, lines, receiptCtx]);
+  const avatars = useMemo(() => (allowed && lines ? readAvatars(lines, receiptCtx) : null), [allowed, lines, receiptCtx]);
   const infoLine = infoFor ? lines?.find((l) => l.id === infoFor) : undefined;
 
   const send = async () => {
@@ -143,14 +147,15 @@ export function GroupChatThread(props: GroupChatThreadProps) {
             <div className="flex items-center gap-1 px-1">
               <small className="text-[11px] text-ink-400">{lastAtLabel(l.at)}</small>
               {ticks?.get(l.id) && <ReceiptButton state={ticks.get(l.id)!} onOpen={() => setInfoFor(l.id)} />}
+              {receiptsOn && !allowed && l.mine && <SentMark />}
             </div>
             {avatars?.get(l.id) && <ReadAvatarRow avatars={avatars.get(l.id)!} mine={l.mine} />}
           </li>
         ))}
       </ol>
       <div ref={end} />
-      {receiptsOn && infoLine && (
-        <WhoReadSheet info={whoRead(infoLine, receiptCtx)} deliveryKnown={deliveryReported(receiptState.read)} onClose={() => setInfoFor(null)} />
+      {allowed && infoLine && (
+        <WhoReadSheet info={whoRead(infoLine, receiptCtx)} deliveryKnown={deliveryReported(allowed.read)} onClose={() => setInfoFor(null)} />
       )}
       {sendFail && <p role="alert" className="text-sm font-bold text-accent-red-ink">{t('sendFail')}</p>}
       <form className="sticky bottom-0 flex items-end gap-2 rounded-2xl bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>

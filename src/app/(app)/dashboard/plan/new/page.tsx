@@ -2,10 +2,12 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
+import { PLAN_FILE_TYPES, PlanFileError, askPlanReader, planFileBody, planFileProblem, planFileType, reportPlanFile } from '@/lib/plans/plan-file';
 import { useLeaveWarning } from '@/lib/plans/leave-warning';
 import { useClubList } from '@/lib/plans/club-list';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
+import { WatchNotes } from '@/components/WatchNotes';
 import {
   Upload,
   FileText,
@@ -42,10 +44,12 @@ import { WeekView } from '@/components/WeekView';
 import { QualityDayChip, QualityDaysCard, useQualityDays } from './QualityDays';
 import { ImportantWorkouts, keepMark } from './ImportantWorkouts';
 import { withPresetMarks } from '@/lib/plans/preset-marks';
+import { placeInDay } from '@/lib/plans/session-label';
 import { loadFeatures, useFeatureState } from '@/lib/features/use-feature';
 import { PlanVerifyCard } from './PlanVerifyCard';
 import { PlanNamesCard } from './PlanNamesCard';
 import { useApi } from '@/lib/api';
+import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
 import { slotKey, watchSentCopy, workoutLine } from '@/lib/notifications/watch-push-copy';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
 import { WatchPreview } from '@/components/WatchPreview';
@@ -124,6 +128,7 @@ interface PushResultItem {
   athleteName: string;
   status: 'success' | 'failed';
   error?: string;
+  oldStays?: unknown; code?: string; days?: string[]; takenOff?: { days?: string[] };
 }
 
 interface MatchReviewData {
@@ -206,6 +211,7 @@ export default function WeeklyPlannerPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const t = useTranslations('planner');
+  const tFile = useTranslations('planner.file');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const tSend = useTranslations('watchSend'); // the question before a send, as in the one-day send
   const superUser = useIsSuperUser();
@@ -360,6 +366,7 @@ export default function WeeklyPlannerPage() {
   const [notifyLines, setNotifyLines] = useState<Record<string, string>>({});
   const [editingLine, setEditingLine] = useState<string | null>(null);
   const [pushResults, setPushResults] = useState<PushResultItem[] | null>(null);
+  const [watchSaid, setWatchSaid] = useState<PushResultItem[]>([]); // what the last send says beside "sent"
   // Which group is expanded in the "All Athletes" tab to reveal its members.
   const [expandedAllGroup, setExpandedAllGroup] = useState<string | null>(null);
 
@@ -602,19 +609,27 @@ export default function WeeklyPlannerPage() {
   // Shared by file-input, drag-drop, and clipboard paste — the three ways a
   // plan image/PDF can arrive.
   const acceptFile = useCallback((file: File) => {
+    const wrong = planFileProblem(file);
+    if (wrong) {
+      reportPlanFile('planner', wrong, file);
+      setError(tFile(wrong));
+      return;
+    }
+    setError(null);
     setImageFile(file);
-    if (file.type === 'application/pdf') {
+    if (planFileType(file) === 'application/pdf') {
       setImagePreview('pdf');
     } else {
       const reader = new FileReader();
       reader.onload = () => setImagePreview(reader.result as string);
       reader.readAsDataURL(file);
     }
-  }, []);
+  }, [tFile]);
 
   const handleImageUpload = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
+      e.target.value = ''; // the same file can be chosen again
       if (!file) return;
       acceptFile(file);
     },
@@ -624,10 +639,7 @@ export default function WeeklyPlannerPage() {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    if (file.type.startsWith('image/') || file.type === 'application/pdf') {
-      acceptFile(file);
-    }
+    if (file) acceptFile(file);
   }, [acceptFile]);
 
   // The textarea's own placeholder says "Paste your plan" — a screenshot
@@ -706,6 +718,18 @@ export default function WeeklyPlannerPage() {
     setError(null);
   }, []);
 
+  /** What the coach is told, always with a way on. An error of the code itself is in English: it is reported, not shown. */
+  const whyNotRead = (err: unknown, file: File | null, read: boolean): string => {
+    if (err instanceof Error && !(err instanceof PlanFileError) && err.name === 'Error') return err.message; // our own sentence
+    if (read && !(err instanceof PlanFileError)) { // it broke on the way to the store
+      reportClientFetchError('/api/plans', err instanceof DOMException && err.name === 'AbortError' ? 'timeout' : 0);
+      return t('errors.failedToSaveDraft');
+    }
+    const why = err instanceof PlanFileError ? err.why : err instanceof DOMException && err.name === 'AbortError' ? 'slow' : 'failed';
+    reportPlanFile('planner', why, file, err instanceof PlanFileError ? err.status : undefined);
+    return why === 'noProgram' ? t('errors.noProgramFile', { week: weekLabel }) : tFile(why);
+  };
+
   /** This page saw no plan, and somebody sent one meanwhile: nothing was saved. Show theirs and say so. */
   const stopIfSent = async (res: Response) => {
     if (res.status !== 409) return;
@@ -733,6 +757,7 @@ export default function WeeklyPlannerPage() {
     const controller = new AbortController();
     parseAbortRef.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), PARSE_TIMEOUT_MS);
+    let read = false;
 
     // Another week is on the screen by now: this one is saved, and not drawn there.
     const here = () => onScreen.current.week === weekStartDate;
@@ -752,63 +777,28 @@ export default function WeeklyPlannerPage() {
         if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
         if (mustAsk(found)) return;
       }
-      const body: Record<string, string> = {};
+      const body: Record<string, string> = { week_start_date: weekStartDate };
 
-      if (imageFile) {
-        const base64 = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const result = reader.result as string;
-            resolve(result.split(',')[1]);
-          };
-          reader.readAsDataURL(imageFile);
-        });
-        body.image = base64;
-        body.imageMediaType = imageFile.type;
-      }
+      if (imageFile) Object.assign(body, await planFileBody(imageFile));
 
       if (inputText.trim()) {
         body.text = inputText;
       }
 
-      const res = yes?.read ? new Response(JSON.stringify(yes.read)) : await fetch('/api/parse-workout', {
+      const wasRead = yes?.read ?? await askPlanReader('/api/parse-workout', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify(body),
         signal: controller.signal,
       });
 
-      // On a serverless timeout/crash Vercel returns an HTML/text error page,
-      // not JSON — so read the body as text and parse defensively. Blindly
-      // calling res.json() there throws "Unexpected token 'A'..." and hides the
-      // real problem (the AI parse taking too long).
-      const raw = await res.text();
-      let parsedBody: any = null;
-      try {
-        parsedBody = raw ? JSON.parse(raw) : null;
-      } catch {
-        // non-JSON body (platform error page)
-      }
-
-      if (!res.ok) {
-        if (parsedBody?.error) throw new Error(parsedBody.error);
-        if (res.status === 504) {
-          throw new Error(t('errors.parsingTimedOut'));
-        }
-        if (res.status === 413) throw new Error(t('errors.fileTooLarge'));   // the platform's own answer, with no body
-        throw new Error(t('errors.failedToParseServer', { status: res.status }));
-      }
-
-      if (!parsedBody) {
-        throw new Error(t('errors.unexpectedResponse'));
-      }
-
-      const data: ParsedWeeklyPlan = await withMarks(parsedBody);
+      const data: ParsedWeeklyPlan = await withMarks(wasRead);
       const grouped = splitIntoGroups(data);
+      read = true;
       const found = await planNow(controller.signal);
       if (!here() && (found === undefined || (found && found.id !== yes?.id))) throw new Error(t('errors.weekMoved', { week: weekLabel }));
       if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
-      if (mustAsk(found, parsedBody)) return;
+      if (mustAsk(found, wasRead)) return;
       if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
       const heldId = yes?.id ?? savedPlanId;
       const stored = heldId ? saves.hold(heldId, grouped) : null;
@@ -857,8 +847,7 @@ export default function WeeklyPlannerPage() {
       const wasManualCancel = manualCancelRef.current;
       manualCancelRef.current = false;
       if (!wasManualCancel) {
-        const isAbort = err instanceof DOMException && err.name === 'AbortError';
-        setError(isAbort ? t('errors.parsingTimedOut') : err instanceof Error ? err.message : t('errors.unexpectedError'));
+        setError(whyNotRead(err, imageFile, read));
       }
     } finally {
       clearTimeout(timeoutId);
@@ -918,6 +907,7 @@ export default function WeeklyPlannerPage() {
     const controller = new AbortController();
     parseAbortRef.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), PARSE_TIMEOUT_MS);
+    let read = false;
 
     try {
       const waits = readWaits.current?.week === weekStartDate ? readWaits.current.read : null;
@@ -928,35 +918,16 @@ export default function WeeklyPlannerPage() {
         if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
         if (found) { askOver(found); return; }
       }
-      const res = waits ? new Response(JSON.stringify(waits)) : await fetch('/api/plans/sync-from-program', {
+      const wasRead: ParsedWeeklyPlan & { dateRange?: string | null } = waits ?? await askPlanReader('/api/plans/sync-from-program', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({ week_start_date: weekStartDate }),
         signal: controller.signal,
       });
 
-      const raw = await res.text();
-      let parsedBody: any = null;
-      try {
-        parsedBody = raw ? JSON.parse(raw) : null;
-      } catch {
-        // non-JSON (platform error page)
-      }
-
-      if (!res.ok) {
-        if (parsedBody?.code === 'no_program') throw new Error(t('errors.noProgramFile', { week: weekLabel })); // the server's sentence is in English
-        if (parsedBody?.error) throw new Error(parsedBody.error);
-        if (res.status === 504) {
-          throw new Error(t('errors.parsingTimedOutProgram'));
-        }
-        throw new Error(t('errors.failedToSyncServer', { status: res.status }));
-      }
-      if (!parsedBody) {
-        throw new Error(t('errors.unexpectedResponse'));
-      }
-
-      const data: ParsedWeeklyPlan = await withMarks(parsedBody);
+      const data: ParsedWeeklyPlan = await withMarks(wasRead);
       const grouped = splitIntoGroups(data);
+      read = true;
       // Asked again after each wait: the read takes minutes, and the page works meanwhile.
       const here = () => onScreen.current.week === weekStartDate;
       if (currentPlan && !here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
@@ -966,7 +937,7 @@ export default function WeeklyPlannerPage() {
         if (found !== null && !here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
         if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
         if (found) {
-          readWaits.current = { week: weekStartDate, read: parsedBody };
+          readWaits.current = { week: weekStartDate, read: wasRead };
           askOver(found);
           return;
         }
@@ -1012,7 +983,7 @@ export default function WeeklyPlannerPage() {
           body: JSON.stringify({
             coach_id: HARDCODED_COACH_ID,
             week_start_date: weekStartDate,
-            original_input: `Synced from program (${parsedBody.dateRange || weekLabel})`,
+            original_input: `Synced from program (${wasRead.dateRange || weekLabel})`,
             parsed_workouts: grouped,
             status: 'draft',
             ifWeekExists: 'refuseSent',
@@ -1038,14 +1009,7 @@ export default function WeeklyPlannerPage() {
       const wasManualCancel = manualCancelRef.current;
       manualCancelRef.current = false;
       if (!wasManualCancel) {
-        const isAbort = err instanceof DOMException && err.name === 'AbortError';
-        setError(
-          isAbort
-            ? t('errors.parsingTimedOutProgram')
-            : err instanceof Error
-              ? err.message
-              : t('errors.failedToSyncProgram')
-        );
+        setError(whyNotRead(err, null, read));
       }
     } finally {
       clearTimeout(timeoutId);
@@ -1479,6 +1443,8 @@ export default function WeeklyPlannerPage() {
       const data = await res.json().catch(() => null);
       if (gotNoAnswer(res, data)) throw new Error(tDoubt('noAnswer'));
       results.push(...(data.results || []));
+      const said: PushResultItem[] = data.results || [];
+      setWatchSaid((was) => [...was.filter((x) => !said.some((r) => r.athleteId === x.athleteId)), ...said]);
       takenBackRef.current = data.takenBack === true;
     };
 
@@ -1533,7 +1499,7 @@ export default function WeeklyPlannerPage() {
     if (!savedPlanId || !(plansOverride ?? groupedPlans)) return;
     setPushing(true);
     setError(null);
-    setPushResults(null);
+    setPushResults(null); setWatchSaid([]);
 
     try {
       if (targetAthletes.length === 0) {
@@ -1594,7 +1560,7 @@ export default function WeeklyPlannerPage() {
     const stale = new Set(watchChanges.staleAthletes);
     const people = activeAthletes.filter((a) => stale.has(a.id) && a.hasGarmin);
     if (!people.length) { setError(t('errors.nobodyToUpdate')); return; }
-    setPushing(true); setError(null); setPushResults(null); setTrackOpen(true); setShowPush(true);
+    setPushing(true); setError(null); setPushResults(null); setWatchSaid([]); setTrackOpen(true); setShowPush(true);
     try {
       // Each runner only the days they were named for: another day may have been left out for them on purpose.
       const byDays = new Map<string, Athlete[]>();
@@ -2026,7 +1992,7 @@ export default function WeeklyPlannerPage() {
                 <input
                   id="file-upload-input"
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept={PLAN_FILE_TYPES.join(',')}
                   onChange={handleImageUpload}
                   className="hidden"
                 />
@@ -2475,7 +2441,7 @@ export default function WeeklyPlannerPage() {
                                   if (!matchedWorkout) return match.workout_key;
                                   return `${DAY_LABELS[matchedWorkout.dayOfWeek]} · ${
                                     matchedWorkout.partCount && matchedWorkout.partCount > 1
-                                      ? `${t('partLabel', { index: matchedWorkout.partIndex ?? 0, count: matchedWorkout.partCount })} · `
+                                      ? `${t('partLabel', { index: placeInDay(matchedWorkout, matchReview?.workouts), count: matchedWorkout.partCount })} · `
                                       : ''
                                   }${matchedWorkout.name}`;
                                 })()
@@ -2519,7 +2485,7 @@ export default function WeeklyPlannerPage() {
                   key={workout.workoutKey}
                   label={`${DAY_LABELS[workout.dayOfWeek]}${
                     workout.partCount && workout.partCount > 1
-                      ? ` · ${t('partLabel', { index: workout.partIndex ?? 0, count: workout.partCount })}`
+                      ? ` · ${t('partLabel', { index: placeInDay(workout, matchReview?.workouts), count: workout.partCount })}`
                       : ''
                   } · ${workout.name}`}
                   onClick={() => { setMatchPickerActivityId(null); void setManualMatch(activity.id, workout.workoutKey ?? null); }}
@@ -2590,7 +2556,7 @@ export default function WeeklyPlannerPage() {
       {/* Push Modal */}
       <Sheet
         open={showPush}
-        onOpenChange={(o) => { if (!o) { setShowPush(false); setPushResults(null); setTrackOpen(false); setError(null); } }}
+        onOpenChange={(o) => { if (!o) { setShowPush(false); setPushResults(null); setWatchSaid([]); setTrackOpen(false); setError(null); } }}
         title={t('pushToAthletes')}
       >
             {(pushing || pushResults || trackOpen) && savedPlanId ? (
@@ -2598,6 +2564,7 @@ export default function WeeklyPlannerPage() {
               // live while it runs and any time after from the week's "בשעונים" row.
               <div className="space-y-3 pt-2">
                 {error && <ErrorBanner message={error} className="p-3" />}
+                <WatchNotes results={watchSaid} />
                 {watch.data ? (
                   <PlanWatchTrack data={watch.data} pushing={pushing} busy={pushing} onRetry={retryIds} />
                 ) : watch.error ? (
@@ -2606,10 +2573,10 @@ export default function WeeklyPlannerPage() {
                   <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-ink-400" /></div>
                 )}
                 <div className="flex items-center justify-between gap-3 border-t border-page pt-3">
-                  <Button variant="ghost" onClick={() => { setPushResults(null); setTrackOpen(false); setRecipients(NOBODY); setAskingSend(false); }} disabled={pushing}>
+                  <Button variant="ghost" onClick={() => { setPushResults(null); setWatchSaid([]); setTrackOpen(false); setRecipients(NOBODY); setAskingSend(false); }} disabled={pushing}>
                     ⌚ {t('watchSendMore')}
                   </Button>
-                  <Button onClick={() => { setShowPush(false); setPushResults(null); setTrackOpen(false); }}>
+                  <Button onClick={() => { setShowPush(false); setPushResults(null); setWatchSaid([]); setTrackOpen(false); }}>
                     {t('done')}
                   </Button>
                 </div>
@@ -2705,7 +2672,7 @@ export default function WeeklyPlannerPage() {
                             <span className="min-w-0 flex-1 text-2xs text-ink-700 leading-5" dir="auto">
                               {w.name?.trim() || t('unnamedWorkout')}
                               {(w.partCount ?? 1) > 1 && (
-                                <span className="text-ink-400"> · {w.partIndex ?? 1}/{w.partCount}</span>
+                                <span className="text-ink-400"> · {placeInDay(w as ParsedWorkout, pushSource as ParsedWorkout[])}/{w.partCount}</span>
                               )}
                             </span>
                           </li>
@@ -2718,7 +2685,7 @@ export default function WeeklyPlannerPage() {
                     <WatchPreview
                       sessions={sessionsToSend as ParsedWorkout[]}
                       grouped={groupedPlans}
-                      dayLabel={(w) => `${DAY_LABELS[w.dayOfWeek]}${(w.partCount ?? 1) > 1 ? ` · ${w.partIndex ?? 1}/${w.partCount}` : ''}`}
+                      dayLabel={(w) => `${DAY_LABELS[w.dayOfWeek]}${(w.partCount ?? 1) > 1 ? ` · ${placeInDay(w, pushSource as ParsedWorkout[])}/${w.partCount}` : ''}`}
                       onEdit={parsedPlan ? (w) => {
                         const idx = pushSource.indexOf(w);
                         if (idx >= 0 && parsedPlan.workouts[idx]) setPreviewEditIdx(idx);

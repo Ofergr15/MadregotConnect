@@ -6,7 +6,8 @@ import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 import { periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
-import { getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
+import { israelToday } from '@/lib/utils';
+import { currentWeekStartFor, weekChoiceOf } from '@/lib/week-choice';
 import { clubRecordHistory, monthlyChampions } from '@/lib/records/board';
 import { readRoster } from '@/lib/records/server';
 import { recordsGate } from '@/lib/records/gate';
@@ -36,6 +37,7 @@ function monthBounds(month: string) {
  * row), new club record. No "most km". Member + `records_tab`; opt-out wins
  * nothing, hidden pace wins no record award (lib/records/board.ts). Computed per
  * request (two months of rows + the cached records snapshot) — no job, no table.
+ * `week=plan`: the streak counts Sunday to Saturday weeks; the month awards don't change.
  */
 export async function GET(request: Request) {
   try {
@@ -59,7 +61,8 @@ export async function GET(request: Request) {
     const monthKm = toKm(periodTotalsByAthlete(rows, { month }));
     const prevMonthKm = toKm(periodTotalsByAthlete(rows, { month: prev.slice(0, 7) }));
 
-    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ids, weeks: STREAK_WEEKS + 1, currentWeekStart: getActivityWeekStart(israelDateAnchor()) });
+    const choice = weekChoiceOf(request);
+    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ids, weeks: STREAK_WEEKS + 1, currentWeekStart: currentWeekStartFor(choice.startDay), startDay: choice.startDay });
     const weeksHit = new Map([...byAthlete].map(([id, w]) => [id, w.slice(0, -1).map((b) => b.runs >= STREAK_TARGET_RUNS)]));
 
     const { snapshot } = await getClubRecords(db, { readOnly: !!caller.viewingAsBy });
@@ -70,7 +73,7 @@ export async function GET(request: Request) {
         .map((h) => ({ athleteId: h.athleteId, bucketKey, seconds: h.seconds, date: h.date })));
 
     const champions = monthlyChampions({ people: roster, monthKm, prevMonthKm, weeksHit, monthRecordBreaks });
-    return NextResponse.json({ enabled: true, month, ...champions });
+    return NextResponse.json({ enabled: true, month, ...champions, ...choice.echo });
   } catch (err: unknown) {
     // The log gets the real error; the caller a fixed message, never Supabase's text (T111).
     console.error('records/champions error:', err);

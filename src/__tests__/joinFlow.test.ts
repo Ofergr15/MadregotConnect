@@ -656,7 +656,7 @@ const READERS = [
   'lib/account/leftovers.ts',
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',
-  'lib/join-flow/requests.ts',
+  'lib/join-flow/requests.ts', 'lib/lifecycle/sources.ts',
   'lib/onboarding/signup-correction.ts',
 ];
 
