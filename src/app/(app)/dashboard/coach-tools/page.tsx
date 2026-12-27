@@ -8,6 +8,7 @@ import { useTranslations } from 'next-intl';
 import { Calendar, Clock, Layers, GraduationCap, BarChart3, CalendarDays, Settings, Users, FileClock, Layout, MessageSquare, Bell, Award, Trophy, ShoppingBag, Gift, DoorOpen, Wrench, ChevronLeft, History, Gauge, ShieldCheck, Images, Sparkles, UserCog, Zap, CalendarPlus, UserCheck, CalendarCheck, Footprints } from 'lucide-react';
 import { InsetSection, InsetRow, Skeleton } from '@/components/ui';
 import { StoreRow } from '@/components/podium/StoreAdminSection';
+import { ResultApprovalsRow } from '@/components/result-approvals/ResultApprovalsRow';
 import { flowGroup, type EntryQueueMember } from '@/lib/admin/entry-queue';
 import { getSupabase } from '@/lib/supabase/client';
 import { isViewingPerson } from '@/lib/view-as-person';
@@ -260,6 +261,7 @@ function CoachToolsClassic() {
           sublabel={t('controlRoomSub')}
           href="/dashboard/control-room"
         />
+        <ResultApprovalsRow />
         <InsetRow icon={BarChart3} iconBg="bg-ink-900" label={t('clubNumbers')} sublabel={t('clubNumbersSub')} href="/dashboard/numbers" />
       </InsetSection>}
 

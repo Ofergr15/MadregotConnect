@@ -19,7 +19,7 @@
  *    the trainee is never counted under "עוד אין תוכנית".
  */
 
-import { DAYS_NOT_READ_ERROR, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
+import { DAYS_NOT_READ_ERROR, MONITOR_ONLY, MONITOR_ONLY_MESSAGE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
 import type { ConnectionState } from '../providers/health';
 import type { DispatchReport, DispatchRow } from './dispatch';
 
@@ -37,6 +37,8 @@ export interface DispatchRosterEntry {
    * `planWorkouts` above 0 is a week of rest, which cannot be "not sent". null (or absent) = could not read.
    */
   sendableWorkouts?: number | null;
+  /** Marked "monitoring only" (lib/watch/monitor-only.ts): their week stays off the watch on purpose, so it is not undelivered. */
+  monitorOnly?: true;
 }
 
 /** `{ workouts: [...] }` (an academy plan) or the club's grouped shape — the count either way. */
@@ -74,6 +76,8 @@ export interface PlanWeekStatus {
   noPlan: number;
   /** Not delivered first, then no plan; by name inside each. */
   needs: WeekStatusRow[];
+  /** Names of those whose plan is written outside the system: off the watch on purpose, in none of the tiles for it. Absent: nobody. */
+  monitorOnly?: string[];
 }
 
 /** What a trainee needs to know about themselves beyond the roster, all optional. */
@@ -149,6 +153,8 @@ export function buildPlanWeekStatus(
     }
 
     if (entry.planWorkouts === 0 && rows.length === 0) {
+      // Their plan is written outside the system: named below, and not a week somebody has to write.
+      if (entry.monitorOnly) continue;
       const isNew = !!extra?.academyJoinedOn && daysBetween(extra.academyJoinedOn, opts.weekStart) <= NEW_DAYS;
       noPlan.push({
         athleteId: entry.athleteId,
@@ -181,12 +187,14 @@ export function buildPlanWeekStatus(
   }
 
   const byName = (a: WeekStatusRow, b: WeekStatusRow) => a.name.localeCompare(b.name);
+  const monitorOnly = roster.filter(r => r.monitorOnly).map(r => r.name).sort((a, b) => a.localeCompare(b));
   return {
     total: roster.length,
     delivered,
     undelivered: undelivered.length,
     noPlan: noPlan.length,
     needs: [...undelivered.sort(byName), ...noPlan.sort(byName)],
+    ...(monitorOnly.length ? { monitorOnly } : {}),
   };
 }
 
@@ -199,6 +207,7 @@ export function resendErrorText(code: string | null | undefined, said?: string |
     case 'Not your trainee': return 'לא המתאמן שלך';
     case RACE_KEEPS_DAY: return said || RACE_KEEPS_DAY_MESSAGE;
     case SEND_RUNNING: return SEND_RUNNING_MESSAGE;
+    case MONITOR_ONLY: return MONITOR_ONLY_MESSAGE;
     default: return 'השליחה נכשלה';
   }
 }

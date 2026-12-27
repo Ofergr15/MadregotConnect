@@ -31,6 +31,7 @@ import { buildLast7Report, withWellness } from '@/lib/reports/last-7-days';
 import { buildPlanWeek, israelWallNow } from '@/lib/athletes/plan-week';
 import { readWellnessNights } from '@/lib/wellness/read';
 import { privateActivityIds } from '@/lib/feed/private-run';
+import { publicView, readContext } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
 
@@ -114,6 +115,8 @@ export async function GET(
     const maskedEarly = searchParams.get('as') === 'member' || !mayActFor(caller, id);
     const hidesPaceRead = maskedEarly ? athleteHidesPace(supabase, id) : Promise.resolve(false);
     hidesPaceRead.catch(() => {});
+    // `club_result_approval` (off = null): a teammate gets the public results only. Never rejects.
+    const approvalRead = maskedEarly ? readContext(supabase, id) : null;
     const reads = Promise.all([
       hiddenFromCaller(supabase, caller, id),
       fetchAllRows<RunActivityRow>((from, to) =>
@@ -177,7 +180,9 @@ export async function GET(
     // as "no corrections" — see overrides-store.ts.
     // And the runs they took out of their records (migration 146): out of the record,
     // its history, this year's best — the same run everywhere, or it reappears.
-    const prs = recordBests(prRuns, { excluded: prExclusions, overrides: prOverrides });
+    const approval = await approvalRead;
+    const shown = approval ? publicView(approval, id, { runs: prRuns, excluded: prExclusions, overrides: prOverrides }) : { excluded: prExclusions, overrides: prOverrides };
+    const prs = recordBests(prRuns, { excluded: shown.excluded, overrides: shown.overrides });
     // Each record's history, off the same runs and the same per-run arithmetic, so
     // its last break IS the record above. A bucket the athlete took down (hidden)
     // keeps no history either: hiding a record that the timeline still drew would
@@ -200,7 +205,7 @@ export async function GET(
     const recentWide = buildRecentRuns(acts, runLimit + 10);
     const planWeekAll = planWeekBuilt;
     const last7All = buildLast7Report(acts, israelToday());
-    const historyAll = computeRecordHistory(prRuns, prExclusions);
+    const historyAll = computeRecordHistory(prRuns, shown.excluded);
     let privateIds = new Set<string>();
     if (masked) {
       const ids = [...new Set([
@@ -334,7 +339,7 @@ export async function GET(
     // from teammates and from their own `?as=member` preview: a record is pace at a
     // coarser grain (2026-11-23). Fails closed — lib/records/pace-privacy.ts.
     const recordsHidden = masked && await hidesPaceRead;
-    const prYearBests = yearBests(prRuns, prYear, prExclusions);
+    const prYearBests = yearBests(prRuns, prYear, shown.excluded);
 
     return NextResponse.json({
       ...buildAllTimeTotals(acts),

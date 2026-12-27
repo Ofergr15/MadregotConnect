@@ -57,6 +57,44 @@ describe('a removal that fails halfway', () => {
     expect(pushes).toEqual([{ to: 'dana', kind: 'academy_trainee_removed' }, { to: 'guy', kind: 'academy_trainee_removed' }]);
   });
 
+  describe('the mark "their plan is written outside" (lib/watch/monitor-only.ts)', () => {
+    const mark = (id: string) => db.tables.feature_enablements.push({ feature: 'plan_kept_outside_person', scope_type: 'athlete', scope_id: id, enabled: true, set_by: 'dana', set_at: '2026-12-01T00:00:00Z' });
+    const on = () => db.tables.feature_enablements.map((r) => [r.scope_id, r.enabled]);
+    it('goes with the removal, theirs alone, and it is written who took it off', async () => {
+      mark('t1'); mark('other');
+      expect(await remove()).toMatchObject({ ok: true });
+      expect(on()).toEqual([['t1', false], ['other', true]]);
+      expect(db.tables.feature_enablement_audit).toMatchObject([{ scope_id: 't1', enabled: false, previous: true, set_by: 'left-academy' }]);
+    });
+    it('stays while the removal failed', async () => {
+      mark('t1');
+      fail = STEPS[4][1];
+      expect(await remove()).toMatchObject({ ok: false });
+      expect(on()).toEqual([['t1', true]]);
+    });
+    it('could not be taken off: the removal stands', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mark('t1');
+      fail = (q) => q.table === 'feature_enablements';
+      expect(await remove()).toEqual({ athleteId: 't1', ok: true });
+      clean();
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
+    it('goes with an undone move-in too', async () => {
+      const bulk = async (o: object) => (await (await runBulk(parseBulk({ athleteIds: ['plain'], ...o }) as never, bulkManager as never)).json()).results[0];
+      expect(await bulk({ action: 'add', existing: true, coachIds: ['dana'] })).toMatchObject({ ok: true });
+      mark('plain');
+      expect(await bulk({ action: 'undoMove' })).toMatchObject({ ok: true });
+      expect(on()).toEqual([['plain', false]]);
+    });
+    it('nobody is marked: nothing is written', async () => {
+      await remove();
+      expect(db.tables.feature_enablements).toEqual([]);
+      expect(db.tables.feature_enablement_audit).toEqual([]);
+    });
+  });
+
   it('nothing failed: as before', async () => {
     expect(await remove()).toEqual({ athleteId: 't1', ok: true });
     clean();

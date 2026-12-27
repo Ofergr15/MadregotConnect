@@ -14,6 +14,7 @@ import { isManualPlan, YouthNotRead, youthReaders } from '@/lib/plans/scope-serv
 import { personalDates } from '@/lib/plans/personal-week';
 import { chooseOwnPlan, weeksByHandOf } from './own-plan';
 import { needsPack } from './needs-pack';
+import { markStops, monitorOnlyOf } from './monitor-only';
 import { ownRestDays } from './own-rest-days';
 import { notPackSend } from './pack-row';
 import { movedFrom, onEarlierOnly } from './session-day';
@@ -167,6 +168,8 @@ async function publishedSessions(db: Db, dates: string[], orThrow = false): Prom
 }
 
 export interface MissingForRunner extends MissingOnWatch {
+  /** Marked "monitoring only" (monitor-only.ts): nothing is to go to their watch, so nothing is expected on it and nothing is missing. */
+  monitorOnly?: true;
   /** The dates of a week written for this runner: their session is that week's, not a one-day one. */
   ownDates: string[];
 }
@@ -189,7 +192,7 @@ export async function missingForAthletes(
   if (!athletes.length) return out;
   const ids = athletes.map((a) => a.id);
   // None of these depends on another: together (the feed's watch card waited for them one after the other).
-  const [{ split, failed, clubSent }, { data, error: rowsError }, youth, restDays] = await Promise.all([
+  const [{ split, failed, clubSent }, { data, error: rowsError }, youth, restDays, marked] = await Promise.all([
     weekPlans(db, weekStart, ids, opts.orThrow),
     db.from('workout_deliveries')
       .select('athlete_id, plan_id, workout_date, workout_key, status, error_message, workout_data, created_at')
@@ -199,6 +202,8 @@ export async function missingForAthletes(
     // null = not read: no week is known to be anybody's then (own-plan.ts).
     youthReaders(),
     ownRestDays(db, ids, weekStart, { orThrow: opts.orThrow }),
+    // Not read throws, always: a reconnect would send what is "missing".
+    monitorOnlyOf(db, ids),
   ]);
   // A library workout sent to the pack is beside the day's own: neither delivered nor failed for it.
   const rows = ((data || []) as Row[]).filter(notPackSend);
@@ -230,6 +235,10 @@ export async function missingForAthletes(
     const rests = restDays.get(a.id);
     // Not read: nothing is known to be missing, and the club's week does not stand in for it.
     const { plan, kind, ownOnly } = chooseOwnPlan(a, youth ? youth.has(a.id) : null, split, failed);
+    if (marked.has(a.id) && markStops(kind === 'academy' || kind === 'manual' ? 'personal' : 'club')) {
+      out.set(a.id, { expected: [], missing: [], reason: null, fixable: false, ownDates: [], monitorOnly: true });
+      continue;
+    }
     // A club week that was not sent expects nothing, whatever its days; nor does one that can't go to them before they choose a pack.
     noPackNoWeek ??= clubSent && !a.group_id && kind === 'club' ? await needsPack(db, a, kind) : null;
     const waitsForPack = noPackNoWeek === true && !a.group_id && kind === 'club';

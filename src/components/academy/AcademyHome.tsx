@@ -351,7 +351,7 @@ function CoachPlansRow({ members, coaches }: {
 }) {
   const th = useTranslations('academyHome');
   const rows = coaches.map((c) => {
-    const mine = members.filter((m) => (m.academyCoachIds ?? []).includes(c.coachId as string));
+    const mine = members.filter((m) => !m.planOutside && (m.academyCoachIds ?? []).includes(c.coachId as string));
     return { id: c.coachId as string, name: (c.coachName ?? '').split(' ')[0], total: mine.length, written: mine.filter((m) => m.hasPersonalPlan).length };
   }).filter((r) => r.total > 0);
   if (!rows.length) return null;

@@ -33,6 +33,7 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/records` | `records` | Records tab |  |
 | `/dashboard/my-week` | `weekSummaryEditor` | The runner's own week summary (?summary=edit) |  |
 | `/dashboard/entry-queue` | `entryQueue` | Staff: entry queue (optionally ?athlete= on a group_change_request: who asked) |  |
+| `/dashboard/result-approvals` | `resultApprovals` | Admins: results waiting for approval |  |
 | `/dashboard/onboarding-funnel` | `onboardingFunnel` | Staff: joining funnel (?stage=) |  |
 | `/dashboard/feedback` | `runnerFeedback` | Staff: runner feedback |  |
 | `/dashboard/workout-feedback` | `workoutFeedback` | Post-workout feedback (optionally ?feedback=<id>) |  |

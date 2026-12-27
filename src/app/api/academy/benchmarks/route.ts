@@ -1,16 +1,24 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { mayActFor, resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { escapeLike } from '@/lib/db/like';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { isAdminCaller } from '@/lib/auth/require-admin';
+import { gateTest2000, TEST_2000 } from '@/lib/records/test2000';
+import { testKey } from '@/lib/result-approval/rule';
+import { decideHeld, settleLater } from '@/lib/result-approval/tables';
 
 export const dynamic = 'force-dynamic';
 
 const TOP_N = 3; // athlete self-submissions that would rank in the top-N need approval.
+
+// With `club_result_approval` (off) the 2000 m follows the club's rule instead (lib/records/test2000): whoever enters it, a
+// result that would be in the top 10 waits, and only an admin decides. Coaches see it neither on the board nor in the queue.
+const unavailable = () => NextResponse.json({ error: 'Results are not available right now', code: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
 
 // Try to link a result to a registered athlete by exact (trimmed) name match.
 async function resolveAthleteId(supabase: any, name: string): Promise<string | null> {
@@ -25,6 +33,8 @@ async function resolveAthleteId(supabase: any, name: string): Promise<string | n
 
 const sameName = (a: string | null | undefined, b: string | null | undefined) =>
   (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+
+interface BoardRow { id: string; test_name: string; athlete_id: string | null; athlete_name: string | null; status: string | null }
 
 interface ExistingResult {
   athlete_id: string | null;
@@ -65,6 +75,7 @@ export async function GET(request: Request) {
     // The unvetted queue is scoped like every club-wide staff list (launch BL9 / N8d): an
     // academy coach sees their own trainees' results, a manager the academy's.
     let scope: Set<string> | null = null;
+    let ownName: string | null = null;
     if (status !== 'approved') {
       const { caller } = verified;
       if (caller.isStaff && !caller.isSuperUser) scope = await staffAthleteScope(supabase, caller, { orThrow: true });
@@ -75,6 +86,7 @@ export async function GET(request: Request) {
             .from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
           const own = String((me as { name?: string | null } | null)?.name || '').trim().toLowerCase();
           self = !!own && own === name.trim().toLowerCase();
+          if (self) ownName = own;
         }
         if (!self) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
       }
@@ -86,6 +98,7 @@ export async function GET(request: Request) {
       .order('time_seconds', { ascending: true });
     if (test) q = q.eq('test_name', test);
 
+    const gateRead = gateTest2000(supabase, { readOnly: !!verified.caller.viewingAsBy });
     let { data, error } = await q;
     // No table yet is an empty board; a board that could not be read is an error, not an empty one.
     if (isMissingTable(error)) return NextResponse.json({ tests: [], results: [] });
@@ -99,6 +112,18 @@ export async function GET(request: Request) {
         .order('time_seconds', { ascending: true });
       if (retry.error) throw retry.error;
       data = (retry.data || []).map((r: any) => ({ ...r, status: 'approved' }));
+    }
+    const gate = await gateRead;
+    if (gate.mode === 'unknown') return unavailable();
+    if (gate.mode === 'on') {
+      settleLater(gate);
+      const isAdmin = isAdminCaller(verified.caller);
+      const isOwn = (r: BoardRow) => (r.athlete_id ? r.athlete_id === verified.caller.athleteId : !!ownName && sameName(r.athlete_name, ownName));
+      data = ((data || []) as BoardRow[]).flatMap((r) => {
+        const now = r.test_name === TEST_2000 ? gate.statusOf(String(r.id)) : null;
+        if (!now) return [r];
+        return now === 'approved' || isAdmin || isOwn(r) ? [{ ...r, status: now }] : [];
+      }) as unknown as typeof data;
     }
 
     // Y6: the club board through the one visibility gate, before the ranks, so an adult's board has no
@@ -118,7 +143,9 @@ export async function GET(request: Request) {
     });
 
     let results = ranked;
-    if (status !== 'all') results = results.filter((r) => r.status === status);
+    // The runner's own that an admin turned down stays with their results, with no place.
+    const mine = (r: Pick<BoardRow, 'status' | 'athlete_id'>) => status === 'approved' && r.status === 'rejected' && !!athleteId && r.athlete_id === verified.caller.athleteId;
+    if (status !== 'all') results = results.filter((r) => r.status === status || mine(r));
     // Approved rows are the public board; only what is not approved is narrowed.
     if (scope) results = results.filter((r) => r.status === 'approved' || (!!r.athlete_id && scope!.has(r.athlete_id)));
     if (athleteId) results = results.filter((r) => r.athlete_id === athleteId);
@@ -242,19 +269,38 @@ export async function POST(request: Request) {
       ...submission,
     };
 
+    // Read before an edit: what stood there when the switch went on is approved at the time it had then.
+    const before = test === TEST_2000 && id ? await gateTest2000(supabase) : null;
     if (id) {
       const { data, error } = await supabase
         .from('benchmark_results').update(row).eq('id', id).eq('coach_id', COACH_ID).select().single();
       if (error) throw error;
-      return NextResponse.json({ result: data, pending: status === 'pending' });
+      const now = await afterEntry(supabase, caller, data, before?.seconds.get(String(id)) !== Number(timeSeconds));
+      return NextResponse.json({ result: now ? { ...data, status: now } : data, pending: (now ?? status) === 'pending' });
     }
     const { data, error } = await supabase.from('benchmark_results').insert(row).select().single();
     if (error) throw error;
-    return NextResponse.json({ result: data, pending: status === 'pending' }, { status: 201 });
+    const now = await afterEntry(supabase, caller, data, true);
+    return NextResponse.json({ result: now ? { ...data, status: now } : data, pending: (now ?? status) === 'pending' }, { status: 201 });
   } catch (error: any) {
     console.error('Benchmarks POST error:', error);
     return NextResponse.json(internalErrorBody('Failed to save result'), { status: 500 });
   }
+}
+
+/**
+ * A 2000 m time was entered or corrected. Under the approval rule: an admin's word about somebody else's time is the approval,
+ * the rest is asked about. Returns what it counts as now; null when the rule does not cover it, or could not be asked.
+ */
+async function afterEntry(supabase: ReturnType<typeof createServerClient>, caller: VerifiedCaller, row: BoardRow | null, typed: boolean): Promise<string | null> {
+  if (!row || row.test_name !== TEST_2000) return null;
+  let gate = await gateTest2000(supabase);
+  if (gate.mode !== 'on') return null;
+  const id = String(row.id);
+  if (typed && gate.statusOf(id) === 'pending' && isAdminCaller(caller) && row.athlete_id !== caller.athleteId
+    && (await decideHeld(supabase, gate, testKey(id), 'approve', caller.athleteId))) gate = await gateTest2000(supabase);
+  settleLater(gate);
+  return gate.mode === 'on' ? gate.statusOf(id) : null;
 }
 
 /** PATCH /api/academy/benchmarks — approve/reject a pending result. Body: { id, action }. */
@@ -274,6 +320,22 @@ export async function PATCH(request: Request) {
     // Only a result inside the caller's scope (launch BL9 / N8d).
     const refused = await refuseOutOfScope(supabase, caller, String(id));
     if (refused) return refused;
+    const gate = await gateTest2000(supabase);
+    if (gate.mode === 'unknown') return unavailable();
+    const held = gate.mode === 'on' ? gate.statusOf(String(id)) : null;
+    if (held && held !== 'approved') {
+      if (!isAdminCaller(caller)) return NextResponse.json({ error: 'Admin access required', code: 'forbidden' }, { status: 403 });
+      const { data: row, error } = await supabase.from('benchmark_results').select('athlete_id').eq('id', id).eq('coach_id', COACH_ID).maybeSingle();
+      if (error) throw error;
+      // Nobody decides about their own result here; the list of waiting results knows whether there is another admin.
+      if (row?.athlete_id && row.athlete_id === caller.athleteId) return NextResponse.json({ error: 'Your own result', code: 'own_result' }, { status: 403 });
+      // 400 and not 409: the installed apps show the sentence of a 400, and read every 409 here as a name that is taken.
+      if (held === 'rejected' || !(await decideHeld(supabase, gate, testKey(String(id)), action, caller.athleteId))) {
+        return NextResponse.json({ error: 'התוצאה השתנתה או שכבר טופלה. אפשר לטעון מחדש ולבדוק.', code: 'changed' }, { status: 400 });
+      }
+      // Turned down is a decision and not a deletion: the time stays the runner's own.
+      if (action === 'reject') return NextResponse.json({ success: true, rejected: true });
+    }
     if (action === 'reject') {
       const { error } = await supabase.from('benchmark_results').delete().eq('id', id).eq('coach_id', COACH_ID);
       if (error) throw error;

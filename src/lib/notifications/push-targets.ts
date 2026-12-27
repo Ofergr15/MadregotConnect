@@ -23,7 +23,7 @@ export const NATIVE_TARGET_KINDS = [
   'academy', 'program', 'inbox', 'pushApprovals', 'store', 'records', 'entryQueue', 'runnerFeedback',
   'workoutFeedback', 'qualitySession', 'pushHealth', 'photos', 'weekSetup', 'settings', 'review',
   'content', 'groupChat', 'coachPain', 'painReport', 'painCheckin',
-  'academyTrainee', 'workoutShares', 'weekSummaryEditor', 'podium', 'podiumAdmin', 'onboardingFunnel', 'dailySummary',
+  'academyTrainee', 'workoutShares', 'weekSummaryEditor', 'podium', 'podiumAdmin', 'onboardingFunnel', 'dailySummary', 'resultApprovals',
   'sessionReview', 'sessionReviews',
 ] as const;
 export type NativeTargetKind = (typeof NATIVE_TARGET_KINDS)[number];
@@ -59,6 +59,7 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/records', kind: 'records', screen: 'Records tab' },
   { pattern: '/dashboard/my-week', kind: 'weekSummaryEditor', screen: "The runner's own week summary (?summary=edit)" },
   { pattern: '/dashboard/entry-queue', kind: 'entryQueue', screen: 'Staff: entry queue' },
+  { pattern: '/dashboard/result-approvals', kind: 'resultApprovals', screen: 'Admins: results waiting for approval' },
   { pattern: '/dashboard/onboarding-funnel', kind: 'onboardingFunnel', screen: 'Staff: joining funnel (?stage=)' },
   { pattern: '/dashboard/feedback', kind: 'runnerFeedback', screen: 'Staff: runner feedback' },
   { pattern: '/dashboard/workout-feedback', kind: 'workoutFeedback', screen: 'Post-workout feedback (optionally ?feedback=<id>)' },

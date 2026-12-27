@@ -43,7 +43,7 @@ export function distanceOf(meters: number | null | undefined): ChampDistance | n
 }
 
 export const isWoman = (g: string | null) => /^(f|female|woman|נקבה|אישה)$/i.test((g || '').trim());
-const isMan = (g: string | null) => /^(m|male|man|זכר|גבר)$/i.test((g || '').trim());
+export const isMan = (g: string | null) => /^(m|male|man|זכר|גבר)$/i.test((g || '').trim());
 
 /**
  * One board: each person's best result in the slice, fastest first; a tie goes to

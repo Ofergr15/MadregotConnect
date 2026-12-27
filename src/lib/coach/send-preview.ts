@@ -10,6 +10,7 @@ import { readDaySession } from '@/lib/day-session/server';
 import { daySessionTargets } from '@/lib/day-session/watch';
 import { keptOwnDay, type KeptOwn } from '@/lib/day-session/own-day';
 import { approvedForWatch } from '@/lib/watch/approved';
+import { monitorOnlyOf } from '@/lib/watch/monitor-only';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachesTrainee, mergeCoachLinks, TRAINEE_COACHES_TABLE } from '@/lib/academy/trainee-coaches';
 import { loadThresholdSources, loadTrainees, loadTraineeWeeks } from '@/lib/academy/book-server';
@@ -43,7 +44,7 @@ type Db = ReturnType<typeof createServerClient>;
 export const PREVIEW_KINDS = ['person', 'pack', 'level', 'everyone'] as const;
 export type PreviewKind = (typeof PREVIEW_KINDS)[number];
 
-export type NothingReason = 'no_watch' | 'not_approved' | 'has_workout' | 'no_test';
+export type NothingReason = 'no_watch' | 'not_approved' | 'has_workout' | 'no_test' | 'monitor_only';
 type Via = 'club' | 'academy';
 
 export interface SendPreview {
@@ -57,6 +58,8 @@ export interface SendPreview {
   /** No watch: a club send skips them, an academy one saves the day in their app. */
   withoutGarmin: number;
   notApproved: number;
+  /** Of `withoutGarmin` too, which the installed apps count: marked "monitoring only", so nothing goes to their watch. Absent: nobody. */
+  monitorOnly?: number;
   hasWorkout: number;
   noTest: number;
   /** Trainees of other coaches in this target. Not in `people`, not sent to, not named. */
@@ -66,7 +69,7 @@ export interface SendPreview {
    * `replaces`: the one trainee picked already has a workout that day, and the send replaces it.
    * `restDay`: their coach wrote a rest day there. The send does not count it as taken, and it goes.
    */
-  gets: Array<{ athleteId: string; name: string; via: Via; watch: 'garmin' | 'apple' | null; replaces?: true; restDay?: true }>;
+  gets: Array<{ athleteId: string; name: string; via: Via; watch: 'garmin' | 'apple' | null; replaces?: true; restDay?: true; monitorOnly?: true }>;
   nothing: Array<{ athleteId: string; name: string; via: Via; reason: NothingReason }>;
   /**
    * Of the club half of `gets`, still counted there: whose day their own coach filled, so the club send leaves their
@@ -134,11 +137,12 @@ async function academyPart(db: Db, people: Row[], date: string, primaryId: strin
   if (!people.length) return out;
   const ids = people.map((p) => p.id);
   const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const [trainees, thresholds, weeks, approved] = await Promise.all([
+  const [trainees, thresholds, weeks, approved, marked] = await Promise.all([
     loadTrainees(db, ids, { orThrow: true }),
     loadThresholdSources(db, ids, { orThrow: true }),
     loadTraineeWeeks(db, ids, planWeekStartOf(date), { orThrow: true, skipTakenBack: true }),
     approvedForWatch(db, ids, { orThrow: true }),
+    monitorOnlyOf(db, ids),
   ]);
   // Before the academy's columns exist loadTrainees answers with nobody, which would only make the number small.
   if (trainees.length !== ids.length) throw new Error(`read ${trainees.length} of ${ids.length} trainees`);
@@ -151,7 +155,7 @@ async function academyPart(db: Db, people: Row[], date: string, primaryId: strin
       const week = weeks[d.id]?.workouts ?? [];
       const replaces = hasWorkoutOn(week, dayOfWeek);
       const restDay = !replaces && week.some((w) => w?.dayOfWeek === dayOfWeek);
-      out.gets.push({ ...who, watch: byId.get(d.id)?.hasGarmin ? 'garmin' : null, ...(replaces ? { replaces: true as const } : {}), ...(restDay ? { restDay: true as const } : {}) });
+      out.gets.push({ ...who, watch: byId.get(d.id)?.hasGarmin && !marked.has(d.id) ? 'garmin' : null, ...(marked.has(d.id) ? { monitorOnly: true as const } : {}), ...(replaces ? { replaces: true as const } : {}), ...(restDay ? { restDay: true as const } : {}) });
     } else if (d.reason !== 'not-academy') out.nothing.push({ ...who, reason: d.reason === 'no-test' ? 'no_test' : 'has_workout' });
   }
   return out;
@@ -217,12 +221,14 @@ export async function sendPreview(
   const nothing = parts.flatMap((p) => p.nothing).sort(byName);
   const why = (reason: NothingReason) => nothing.filter((p) => p.reason === reason).length;
   const withWatch = gets.filter((p) => p.watch).length;
+  const monitorOnly = why('monitor_only') + gets.filter((p) => p.monitorOnly).length;
   return {
     kind, id, name, date,
     people: gets.length + nothing.length,
     withWatch,
-    withoutGarmin: gets.length - withWatch + why('no_watch'),
+    withoutGarmin: gets.length - withWatch + why('no_watch') + why('monitor_only'),
     notApproved: why('not_approved'),
+    ...(monitorOnly ? { monitorOnly } : {}),
     hasWorkout: why('has_workout'),
     noTest: why('no_test'),
     notYours,

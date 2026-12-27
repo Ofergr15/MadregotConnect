@@ -18,6 +18,7 @@ vi.mock('@/lib/supabase/server', () => ({
       q.select = () => q; q.order = () => q;
       q.limit = (n: number) => { max = n; return q; };
       q.eq = (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; };
+      q.in = (c: string, v: unknown[]) => { keep.push((r) => v.includes(r[c])); return q; };
       q.ilike = (c: string, v: string) => { keep.push((r) => String(r[c]).toLowerCase() === v.toLowerCase()); return q; };
       q.update = (p: Row) => { patch = p; return q; };
       q.insert = (r: Row) => { added = { id: 'new', ...r }; h.db[table].push(added); return q; };
@@ -25,7 +26,7 @@ vi.mock('@/lib/supabase/server', () => ({
       q.single = () => { one = true; return q; };
       q.then = (ok: (v: unknown) => unknown) => {
         if (h.failRead && table === 'benchmark_results' && !patch && !added) return Promise.resolve({ data: null, error: { message: 'timeout' } }).then(ok);
-        const rows = added ? [added] : h.db[table].filter((r) => keep.every((k) => k(r))).slice(0, max);
+        const rows = added ? [added] : (h.db[table] ?? []).filter((r) => keep.every((k) => k(r))).slice(0, max);
         if (patch) rows.forEach((r) => Object.assign(r, patch));
         return Promise.resolve({ data: one ? rows[0] ?? null : rows, error: null }).then(ok);
       };

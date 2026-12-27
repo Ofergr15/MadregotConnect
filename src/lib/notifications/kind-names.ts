@@ -96,6 +96,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   annual_story: '🎉 סיכום שנתי',
   core_welcome: '⭐ הצטרפות לגרעין',
   champions_pending: '🏆 הזמנות פודיום',
+  result_approval: '🏅 תוצאה ממתינה לאישור',
   // Account, packs, money and running the club.
   approval: '🎉 ההרשמה אושרה',
   'account-linked': '✅ חשבון חובר',

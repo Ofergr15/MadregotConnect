@@ -16,7 +16,9 @@ import { RunsBrowser } from '@/components/profile/RunsBrowser';
 import { ProfileActivityFeed } from '@/components/profile/ProfileActivityFeed';
 import { useIsSuperUser } from '@/lib/impersonation';
 import { PrRecordList, type PrBreak } from '@/components/profile/PrRecordList';
+import { approvalsOf, ranksOfShownTimes, type PrApproval, type PrApprovals } from '@/components/result-approvals/view';
 import { PR_RETURN_KEY } from '@/components/profile/pr-format';
+import { useFeatureKnown } from '@/lib/features/use-feature';
 import { profileClubRanks, type ClubRecordBucket } from '@/lib/prs/club-records';
 import { PaceAtHrCard } from '@/components/profile/PaceAtHrCard';
 
@@ -188,7 +190,13 @@ export function AthleteProfileBody({
   const { data: board } = useApi<{ buckets?: ClubRecordBucket[] }>(
     owner && section === 'prs' ? '/api/club/records?view=buckets' : null,
   );
-  const ranks = profileClubRanks(board?.buckets, athleteId, owner);
+  // Which of the owner's times are not in the club table yet (item 135). Only this route says it, and it is asked only while
+  // the switch is on. Off: every place as before. Not known yet: as a mark that was not read.
+  const approvalOn = useFeatureKnown('club_result_approval');
+  const { data: own, mutate: refreshOwn } = useApi<{ distanceBests?: Array<{ key: string; approval?: PrApproval | null }> }>(
+    approvalOn && owner && section === 'prs' && athleteId ? `/api/athletes/prs?athleteId=${encodeURIComponent(athleteId)}` : null,
+  );
+  const ranks = ranksOfShownTimes(profileClubRanks(board?.buckets, athleteId, owner), approvalOn === false || !!own, stats?.prs ?? [], board?.buckets, athleteId);
 
   return (
     <div className="space-y-5">
@@ -252,6 +260,7 @@ export function AthleteProfileBody({
             year={stats?.prYear}
             yearBests={stats?.prYearBests}
             ranks={ranks}
+            approvals={owner && approvalOn ? approvalsOf(own?.distanceBests) : undefined}
             onEdit={owner ? () => setEditingPrs(true) : undefined}
           />
           {/* The badges under the records: both are "what I've done" (Ofer, 2026-10-17). */}
@@ -271,7 +280,7 @@ export function AthleteProfileBody({
           onOpenChange={setEditingPrs}
           athleteId={athleteId}
           prs={stats?.prs || []}
-          onSaved={() => refreshStats()}
+          onSaved={() => { void refreshOwn(); return refreshStats(); }}
         />
       )}
     </div>
@@ -556,13 +565,14 @@ export function TenWeekChart({
  * an academy trainee's page for their coach and manager (AthleteProgress). One section so
  * the three cannot drift. `onEdit` only on the owner's profile, where the edit sheet lives.
  */
-export function PrSection({ athleteId, prs, history, year, yearBests, ranks, onEdit }: {
+export function PrSection({ athleteId, prs, history, year, yearBests, ranks, approvals, onEdit }: {
   athleteId: string;
   prs: Pr[];
   history?: Record<string, PrBreak[]>;
   year?: string;
   yearBests?: Record<string, number | null>;
   ranks?: ReturnType<typeof profileClubRanks>;
+  approvals?: PrApprovals;
   onEdit?: () => void;
 }) {
   const t = useTranslations('profile');
@@ -605,6 +615,7 @@ export function PrSection({ athleteId, prs, history, year, yearBests, ranks, onE
             year={year}
             yearBests={yearBests}
             ranks={ranks ?? {}}
+            approvals={approvals}
             today={israelToday()}
           />
         )}

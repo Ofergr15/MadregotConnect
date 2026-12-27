@@ -17,6 +17,7 @@ import { daySessionWatchCopy, watchSyncCopy } from '@/lib/notifications/catalog'
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { SEND_RUNNING_ERROR, withSendLock } from '@/lib/watch/send-lock';
 import { approvedForWatch } from '@/lib/watch/approved';
+import { markStops, monitorOnlyOf, monitorStop } from '@/lib/watch/monitor-only';
 import { ranDeliveries } from '@/lib/watch/ran';
 import { newBeforeOld, REPLACED_LATER } from '@/lib/watch/new-first';
 import { notPackSend, PACK_KEYS } from '@/lib/watch/pack-row';
@@ -111,7 +112,7 @@ export function isSuperseded(rows: Array<Pick<Row, 'id' | 'workout_data' | 'crea
 // ── The send ───────────────────────────────────────────────────────────────────────────
 
 /** Why the send leaves somebody out. */
-export type LeftOut = 'not_approved' | 'no_watch';
+export type LeftOut = 'not_approved' | 'no_watch' | 'monitor_only';
 
 /**
  * WHO a day-session send reaches, of the people asked for: active, let into the club, with a watch to
@@ -130,14 +131,16 @@ export async function daySessionTargets(db: Db, athleteIds: string[], opts: { or
   // Asked here as well as at the delivery itself: `deliver` takes the earlier copy off the
   // watch first, so a refusal (or an approval read that failed) must come before that.
   const approved = await approvedForWatch(db, active.map((a) => a.id), opts);
-  const found = active.filter((a) => approved.has(a.id));
+  // Marked "monitoring only" (lib/watch/monitor-only.ts). Not read throws, whatever `orThrow` says: nobody is sent to on a guess.
+  const marked = markStops('club') ? await monitorOnlyOf(db, active.map((a) => a.id)) : new Set<string>();
+  const found = active.filter((a) => approved.has(a.id) && !marked.has(a.id));
   const appleIds = await appleCandidates(db, found as never, opts);
   const reached = (a: Athlete) => !!a.garmin_auth || appleIds.has(a.id);
   return {
     athletes: found.filter(reached),
     appleIds,
-    left: active.filter((a) => !approved.has(a.id) || !reached(a))
-      .map((a) => ({ id: a.id, name: a.name || '', reason: approved.has(a.id) ? 'no_watch' : 'not_approved' })),
+    left: active.filter((a) => !approved.has(a.id) || marked.has(a.id) || !reached(a))
+      .map((a) => ({ id: a.id, name: a.name || '', reason: !approved.has(a.id) ? 'not_approved' : marked.has(a.id) ? 'monitor_only' : 'no_watch' })),
   };
 }
 
@@ -242,6 +245,9 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       const provider = resolveWatchProvider(athlete as never, appleIds);
       // Taking the earlier copy off is part of the send, so the day is held around both.
       const out = await withSendLock(db, athlete.id, [s.date], async (): Promise<PushResult | null> => {
+      // Marked since the runners were queued: asked before the earlier copy goes, for the mark takes nothing off a watch.
+      const stop = await monitorStop(db, athlete.id, null);
+      if (stop) return 'monitorOnly' in stop ? null : { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', ...stop };
       // The earlier copy of this session off this watch, and its rows, first. Read now, not when the
       // runners were queued: another send may have finished in between, and its copy is the earlier one.
       const read = await tryRows(db, s.date, [athlete.id], { oursDo: true });

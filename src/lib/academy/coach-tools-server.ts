@@ -380,6 +380,8 @@ export interface WeekWriteResult {
   message?: string;
   days?: string[];
   unclearDays?: string[];
+  /** With 'saved': the trainee is marked "monitoring only" (lib/watch/monitor-only.ts), so nothing went to the watch. */
+  monitorOnly?: true;
 }
 
 /**
@@ -431,6 +433,8 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
   // A race written for them keeps every day of this send, or every day is behind: saved, and nothing went to the watch.
   const unclear = stayedAnswer({ ranUnclear: push.ranUnclear, sentDates: push.sentDates });
   if (push.nothingSent) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved', ...unclear };
+  // Nothing is owed to the watch either: a pace update does not come back to it.
+  if (push.monitorOnly) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved', monitorOnly: true };
   if (push.status === 'success') {
     const others = saved.stored.workouts.some(w => !days.has(w.dayOfWeek));
     await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');

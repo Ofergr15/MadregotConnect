@@ -19,6 +19,8 @@ interface WatchState {
   onWatch: string[];
   /** Absent from a server older than this bundle: then a date in onWatch reads as 'sent'. */
   days?: Record<string, WatchDay>;
+  /** Their plan is written outside the system: nothing of ours goes to this watch (lib/watch/monitor-only.ts). */
+  monitorOnly?: boolean;
 }
 
 const GARMIN_CALENDAR = 'https://connect.garmin.com/modern/calendar';
@@ -124,6 +126,9 @@ export function WatchStatus({ date }: { date: string }) {
       </>
     );
   }
+
+  // Their coach writes the plan outside the system: nothing of ours goes to this watch, and nothing went wrong.
+  if (data.monitorOnly) return <span className="inline-flex min-h-[44px] items-center px-3 text-xs font-bold text-ink-500">{t('monitorOnly')}</span>;
 
   const button = (
     <button

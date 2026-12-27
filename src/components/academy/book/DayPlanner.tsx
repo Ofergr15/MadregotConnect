@@ -161,7 +161,7 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
       // Saved, on the watch or not: the day holds this workout now, and another send replaces that.
       if (result && (result.status === 'sent' || result.status === 'saved' || result.reason === 'push-failed')) seen.current = [String(body?.workout?.name ?? d.name).trim()];
       if (!res.ok || !result || result.status === 'skipped' || result.status === 'failed') {
-        setSendError(result?.reason === 'push-failed' ? t('error.push') : t('error.send'));
+        setSendError(result?.monitorOnly ? t('error.monitorOnly') : result?.reason === 'push-failed' ? t('error.push') : t('error.send'));
         // A failed push still saved the plan; the send screen says which.
         if (result?.status === 'failed' && result.reason === 'push-failed') {
           setPrimary(result);

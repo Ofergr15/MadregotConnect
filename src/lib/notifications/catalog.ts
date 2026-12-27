@@ -139,6 +139,10 @@ export const PUSH_CATALOG = {
   'academy.readNudge.pack.body': { he: 'כדאי להציץ לפני האימון הבא.', en: 'Worth a look before your next session.' },
 
   // ── Staff crons (cron/tick, quality-session/server.ts) ───────────────────
+  'result.approval.title': { he: '🏅 תוצאה ממתינה לאישור', en: '🏅 A result is waiting for approval' },
+  'result.approval.one': { he: 'תוצאה של {name} ממתינה לאישור', en: 'A result of {name} is waiting for approval' },
+  'result.approval.noName': { he: 'תוצאה חדשה ממתינה לאישור', en: 'A new result is waiting for approval' },
+  'result.approval.many': { he: '{count} תוצאות ממתינות לאישור', en: '{count} results are waiting for approval' },
   'champions.pending.title': { he: '🏆 אלופי המדרגות', en: '🏆 Stair champions' },
   'champions.pending.one': { he: 'תוצאה אחת מחכה לאישור שלך', en: 'One result is waiting for your approval' },
   'champions.pending.many': { he: '{count} תוצאות מחכות לאישור שלך', en: '{count} results are waiting for your approval' },
@@ -411,6 +415,19 @@ export function academyReadNudgeCopy(locale: unknown, p: { coachName: string | n
   return p.context === 'moment'
     ? { title: msg(locale, 'academy.readNudge.moment.title', { coach }), body: msg(locale, 'academy.readNudge.moment.body') }
     : { title: msg(locale, 'academy.readNudge.pack.title', { coach }), body: msg(locale, 'academy.readNudge.pack.body') };
+}
+
+/** result_approval — to the admins, when a new result would enter a top 10. No time and no place in it. */
+export function resultApprovalCopy(locale: unknown, p: { name: string | null | undefined }): PushCopy {
+  return { title: msg(locale, 'result.approval.title'), body: p.name ? msg(locale, 'result.approval.one', { name: p.name }) : msg(locale, 'result.approval.noName') };
+}
+/** result_approval — several at once. */
+export function resultApprovalManyCopy(locale: unknown, p: { count: number }): PushCopy {
+  return { title: msg(locale, 'result.approval.title'), body: msg(locale, 'result.approval.many', p) };
+}
+/** result_approval — once, three days after a result began to wait. */
+export function resultApprovalReminderCopy(locale: unknown, p: { count: number }): PushCopy {
+  return p.count === 1 ? resultApprovalCopy(locale, { name: null }) : resultApprovalManyCopy(locale, p);
 }
 
 /** champions_pending — 20:00 cron, to staff. */

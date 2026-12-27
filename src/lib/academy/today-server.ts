@@ -5,6 +5,7 @@ import { planRowsFilter } from '@/lib/plans/scope';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { clubWeekMatters, noClubWeekFor } from '@/lib/plans/club-week';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { readPackHistory } from '@/lib/groups/pack-history';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -99,8 +100,8 @@ export async function loadTraineeToday(
   const days = [-1, 0, 1, 2].map(k => shiftDate(today, k));
   const weekStarts = [...new Set(days.map(d => planWeekStartOf(d)))];
   // Whose the club's week is not: beside the reads below, and asked only when a club week may be their day.
-  const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase)])
-    .then(([history, youth]) => noClubWeekFor([me], history, youth, { everyWeek: true }));
+  const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase), planOutsideFrom(supabase as never, [athleteId])])
+    .then(([history, youth, outside]) => noClubWeekFor([me], history, youth, { everyWeek: true, outside }));
   noClubRead.catch(() => {});
 
   const [

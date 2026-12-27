@@ -13,6 +13,7 @@ import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
 import { splitGivenPlans, weeksNotRead } from '@/lib/plans/given-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { noClubWeekFor } from '@/lib/plans/club-week';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { readPackHistory } from '@/lib/groups/pack-history';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { loadShownPacks } from './book-server';
@@ -189,8 +190,8 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
     // Whose week the club's is not: a youth, and a trainee with no pack when it started (club-week.ts, as the home).
     // One read for everyone due, only when there is a club week. null = not read.
     const notTheirs = split.given.some(r => !r.athlete_id) || split.unread.some(r => !r.athlete_id)
-      ? await Promise.all([readPackHistory(db as never, ids, { orThrow: true }), youthAthleteIds(db)])
-        .then(([history, youth]) => noClubWeekFor(due.map(d => ({ id: d.id, is_academy: true, group_id: d.groupId })), history, youth, { everyWeek: true }))
+      ? await Promise.all([readPackHistory(db as never, ids, { orThrow: true }), youthAthleteIds(db), planOutsideFrom(db as never, ids)])
+        .then(([history, youth, outside]) => noClubWeekFor(due.map(d => ({ id: d.id, is_academy: true, group_id: d.groupId })), history, youth, { everyWeek: true, outside }))
         .catch((err: unknown) => { console.error("[morning-reminder] whose week the club's is was not read:", err); return null; })
       : () => false;
     const sentAlready = new Set((ledgerRes.data || []).map((r: any) => String(r.url)));

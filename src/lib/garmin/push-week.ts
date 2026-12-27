@@ -24,6 +24,7 @@ import { ranDeliveries, wasRun } from '@/lib/watch/ran';
 import { heldForAnother, isHeld, ranSessions } from '@/lib/watch/ran-sessions';
 import { notePlanDiff, type WatchSender } from '@/lib/watch/plan-diff';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '@/lib/watch/approved';
+import { monitorStop } from '@/lib/watch/monitor-only';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '@/lib/watch/session-day';
 import { isPackKey, notPackSend } from '@/lib/watch/pack-row';
@@ -85,6 +86,8 @@ export interface PushResult {
    * down; for a try that may not go beside an earlier copy (`neverBeside` with `newFirst`), Garmin would not take that copy off.
    */
   again?: true;
+  /** With 'failed': on purpose. The trainee is marked "monitoring only" (lib/watch/monitor-only.ts): nothing was written or deleted, and it is no failure to report. */
+  monitorOnly?: true;
   /** With 'failed' and `newFirst`: when this send began, or the one it goes on with. Not with `busy`: nothing began. */
   began?: string;
 }
@@ -326,6 +329,8 @@ async function send({
     if (!(await mayReceiveWorkouts(supabase, athlete.id))) {
       return { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: NOT_APPROVED_ERROR };
     }
+    const stop = await monitorStop(supabase, athlete.id, planId);
+    if (stop) return { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', ...stop };
 
     newFirst = newFirstGiven ?? await newBeforeOld(supabase, athlete.id);
 

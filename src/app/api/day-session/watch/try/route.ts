@@ -8,6 +8,7 @@ import { reasonText } from '@/lib/day-session/watch-status';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { firstOpenDay } from '@/lib/watch/local-day';
+import { MONITOR_NOT_READ_MESSAGE, MONITOR_ONLY_MESSAGE } from '@/lib/watch/send-words';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -19,6 +20,8 @@ const REFUSED: Record<TryRefused['code'], [number, string]> = {
   no_watch: [409, 'אין שעון גרמין מחובר לחשבון שלך'],
   apple_watch: [409, 'ניסיון על השעון אפשרי כרגע רק עם שעון גרמין'],
   not_approved: [409, 'אי אפשר לשלוח לשעון שלך: החשבון עוד לא אושר'],
+  monitor_only: [409, MONITOR_ONLY_MESSAGE],
+  monitor_unread: [503, MONITOR_NOT_READ_MESSAGE],
   busy: [409, 'שליחה קודמת של הניסיון עוד לא הסתיימה. אפשר לנסות שוב בעוד רגע.'],
 };
 

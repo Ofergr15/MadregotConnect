@@ -5,6 +5,8 @@ import { youthAthleteIds } from '@/lib/youth/world';
 import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
+import { gateTest2000, TEST_2000 } from '@/lib/records/test2000';
+import { settleLater } from '@/lib/result-approval/tables';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -70,13 +72,14 @@ export async function GET() {
   };
 
   let ok = false;
+  let whole = true; // false: the names were left out because it is not known which of them may be shown
   try {
     const supabase = createServerClient();
 
     // The two halves have nothing to do with each other, so they wait together
     // rather than one after the other — the totals leg alone is several round
     // trips (one page of activities per 1000 rows).
-    const [totals, bench] = await Promise.all([
+    const [totals, benchRows, gate] = await Promise.all([
       (async () => {
         // Totals across activities SINCE the season start for the coach's athletes.
         const [{ data: ath }, pending] = await Promise.all([
@@ -103,11 +106,17 @@ export async function GET() {
       // Top-3 approved 2000m (or the first available test), with the test date.
       supabase
         .from('benchmark_results')
-        .select('athlete_name, athlete_id, time_seconds, test_name, status, recorded_on')
+        .select('id, athlete_name, athlete_id, time_seconds, test_name, status, recorded_on')
         .eq('coach_id', COACH_ID)
         .order('time_seconds', { ascending: true })
         .then(({ data }) => data),
+      // `club_result_approval` (off): a result that waits for an admin is not on the public page either.
+      gateTest2000(supabase),
     ]);
+    settleLater(gate);
+    whole = gate.mode !== 'unknown';
+    const bench = gate.mode === 'off' ? benchRows : gate.mode === 'unknown' ? []
+      : benchRows?.map((b) => (b.test_name === TEST_2000 ? { ...b, status: gate.statusOf(String(b.id)) ?? b.status } : b));
     // Y6: a U21 youth's name is never on the public page. A failed youth read names nobody.
     const youth = await youthAthleteIds(supabase);
 
@@ -133,8 +142,8 @@ export async function GET() {
   // Only a read that actually completed. The catch above leaves `out` as the
   // all-zeros object, and memoising THAT would keep the landing page showing a
   // club with no runners for five minutes after one blip.
-  if (ok) memo = { body: out, expires: Date.now() + MEMO_TTL_MS };
+  if (ok && whole) memo = { body: out, expires: Date.now() + MEMO_TTL_MS };
   return NextResponse.json(out, {
-    headers: { 'Cache-Control': ok ? CDN_CACHE : 'no-store' },
+    headers: { 'Cache-Control': ok && whole ? CDN_CACHE : 'no-store' },
   });
 }

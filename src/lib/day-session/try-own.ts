@@ -11,6 +11,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import type { createServerClient } from '@/lib/supabase/server';
 import { appleCandidates, resolveWatchProvider } from '@/lib/watch';
 import { approvedForWatch } from '@/lib/watch/approved';
+import { monitorStop } from '@/lib/watch/monitor-only';
 import { withSendLock } from '@/lib/watch/send-lock';
 import { readSetting, writeSetting } from '@/lib/week-setup/server';
 import type { DaySession } from './model';
@@ -38,7 +39,7 @@ export type TryWatch = 'garmin' | 'apple' | 'none';
 
 /** Why nothing was put on the watch, before anything was. */
 export class TryRefused extends Error {
-  constructor(readonly code: 'no_watch' | 'apple_watch' | 'not_approved' | 'busy') { super(code); this.name = 'TryRefused'; }
+  constructor(readonly code: 'no_watch' | 'apple_watch' | 'not_approved' | 'monitor_only' | 'monitor_unread' | 'busy') { super(code); this.name = 'TryRefused'; }
 }
 
 const stored = async (db: Db, athleteId: string) => {
@@ -99,6 +100,9 @@ export async function tryOnOwnWatch(db: Db, s: DaySession, athleteId: string): P
   if (!me || watch === 'none') throw new TryRefused('no_watch');
   if (watch === 'apple') throw new TryRefused('apple_watch');
   if (!(await approvedForWatch(db, [athleteId], { orThrow: true })).has(athleteId)) throw new TryRefused('not_approved');
+  // Marked "monitoring only": nothing of ours on this watch, a trial of their own too.
+  const stop = await monitorStop(db, athleteId, null, true);
+  if (stop) throw new TryRefused('monitorOnly' in stop ? 'monitor_only' : 'monitor_unread');
   // Built first: what cannot be built must not reach the account in part.
   const workouts = await build(db, s, me);
   if (!workouts.length) throw new Error('the session has no steps to send');

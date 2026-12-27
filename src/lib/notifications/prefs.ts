@@ -296,6 +296,8 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   // Staff-only: champions waiting for approval (cron/tick), the plan builder's lock request and
   // parse result (lib/plan-builder/server.ts), and the week set-up being done (lib/week-setup).
   champions_pending: 'management',
+  // A result that would enter a top 10 waits for an admin (lib/result-approval/notify.ts): role admin only.
+  result_approval: 'management',
   plan_lock_release: 'management',
   plan_parse_done: 'management',
   plan_parse_failed: 'management',
