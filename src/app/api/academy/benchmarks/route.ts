@@ -435,7 +435,8 @@ async function withdrawRuleDecision(supabase: ReturnType<typeof createServerClie
 
 /**
  * A 2000 m time was entered or corrected. Under the approval rule: an admin's word about somebody else's time is the approval,
- * the rest is asked about. Returns what it counts as now; null when the rule does not cover it, or could not be asked.
+ * the rest is asked about. A slow result that came back from a rejection (RECHECK) is not held by the rule, so an admin's
+ * typed correction leaves it waiting for a coach's approve like any staff edit; a held one is approved here. Returns what it counts as now; null when the rule does not cover it, or could not be asked.
  */
 async function afterEntry(supabase: ReturnType<typeof createServerClient>, caller: VerifiedCaller, row: BoardRow | null, typed: boolean): Promise<string | null> {
   if (!row || row.test_name !== TEST_2000) return null;

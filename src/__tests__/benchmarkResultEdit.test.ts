@@ -459,6 +459,11 @@ describe('a rejected result is kept, off the board, and can be undone (review of
     expect(r.body).toMatchObject({ pending: true, result: { status: 'pending' } });
     expect((await post({ athleteName: 'Dor Levi', submittedBy: 'a1', timeSeconds: 900 })).status).toBe(201);
   });
+  it('a result that came back, moved by staff to another test, is an ordinary pending result there', async () => {
+    row('mine').status = 'recheck';
+    await edit('mine', { testName: '5000m', timeSeconds: 1200 });
+    expect(row('mine')).toMatchObject({ test_name: '5000m', status: 'pending' });
+  });
   it('staff editing a rejected result leave it rejected (approve is its own action)', async () => {
     row('mine').status = 'rejected';
     await edit('mine', { timeSeconds: 405 });
