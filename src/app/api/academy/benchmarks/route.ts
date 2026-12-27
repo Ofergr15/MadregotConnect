@@ -511,13 +511,13 @@ export async function PATCH(request: Request) {
     }
     if (action === 'restore') {
       // Only a rejected result: checked first, so a restore sent for any other result withdraws nothing.
-      const { data: was, error: wasErr } = await supabase.from('benchmark_results').select('id')
+      const { data: was, error: wasErr } = await supabase.from('benchmark_results').select('id, test_name')
         .eq('id', id).eq('coach_id', COACH_ID).eq('status', 'rejected').maybeSingle();
       if (wasErr) throw wasErr;
       if (!was) return NextResponse.json({ error: NOT_REJECTED_HE, code: 'not_rejected' }, { status: 400 });
       // A missed withdrawal at the reject is caught here, before the result is anybody's to approve again.
       // Safe while the row is still rejected: a rejected result is on none of the rule's tables.
-      await withdrawRuleDecision(supabase, String(id), caller.athleteId);
+      if (was.test_name === TEST_2000) await withdrawRuleDecision(supabase, String(id), caller.athleteId);
       // Undo a rejection: the result waits for a decision again. Only a rejected result; no seenSeconds
       // check, since the status guard already refuses one the runner has corrected since (now pending).
       const { data, error } = await supabase.from('benchmark_results').update({ status: 'pending' })
