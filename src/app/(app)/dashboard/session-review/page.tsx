@@ -186,7 +186,8 @@ function ReviewForm() {
       </div>
 
       {closed && <p className="text-center text-sm font-bold text-ink-500">{t('closed')}</p>}
-      {failed && <p className="text-center text-sm font-bold text-accent-red">{failed === 'named' ? t('anonymousLocked') : t('saveFailed')}</p>}
+      {/* Once the named answer has loaded, the switch's own line says it; no second red one. */}
+      {failed && !(failed === 'named' && lockedNamed) && <p className="text-center text-sm font-bold text-accent-red">{failed === 'named' ? t('anonymousLocked') : t('saveFailed')}</p>}
       <Button className="w-full" size="lg" disabled={disabled || !ready} onClick={submit}>
         {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : data.review ? t('update') : t('send')}
       </Button>
