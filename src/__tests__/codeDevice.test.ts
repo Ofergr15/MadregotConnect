@@ -13,7 +13,7 @@ import { createMemoryDb } from './helpers/memory-db';
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const A = 'owner@example.com';
 const flags = vi.hoisted(() => ({ flow: false }));
-const mailed = vi.hoisted(() => ({ codes: [] as string[] }));
+const mailed = vi.hoisted(() => ({ codes: [] as string[], closed: 0 }));
 let seq = 0;
 const make = () => createMemoryDb({
   schema: {
@@ -32,7 +32,7 @@ vi.mock('@/lib/auth/neutral-answer', async (orig) => ({ ...(await orig<Any>()), 
 vi.mock('@/lib/join-flow/http', async (orig) => ({ ...(await orig<Any>()), joinFlowOnWithin: async () => flags.flow }));
 vi.mock('@/lib/email', () => ({
   notifyLoginCode: async ({ code }: { code: string }) => { mailed.codes.push(code); return { ok: true }; },
-  notifyAccountClosed: async () => ({ ok: true }),
+  notifyAccountClosed: async () => { mailed.closed++; return { ok: true }; },
 }));
 vi.mock('@/lib/auth/member-session', () => ({ mintMemberSession: async () => ({ ok: true, body: { ok: true, athleteId: 'a1' } }) }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
@@ -56,6 +56,7 @@ beforeEach(() => {
   db = make();
   db.tables.athletes.push({ id: 'a1', email: A, name: 'Owner', group_id: null, status: 'active', approved: true, role: 'runner', is_academy: false });
   mailed.codes = [];
+  mailed.closed = 0;
   vi.useFakeTimers({ toFake: ['Date'] });
   now = Date.parse('2026-12-28T08:00:00Z');
   vi.setSystemTime(now);
@@ -202,5 +203,86 @@ describe('the sign-up flow\'s check of a code (lib/join-flow/codes)', () => {
     expect(db.tables.login_codes[0].attempts).toBe(0);
     expect(await mayTryCode(db.client as never, A, OWNER_DEVICE)).toBe('yes');
     expect((await matchCode(db.client as never, A, '424242', OWNER_DEVICE)).answer).toBe('right');
+  });
+});
+
+describe('the day of tries, and what else holds', () => {
+  const wrongFor = (code: string) => (code === '000000' ? '111111' : '000000');
+  it('with the sign-up flow on too, the newest mail works on a device that asked earlier', async () => {
+    flags.flow = true;
+    await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+    later(60_000);
+    await call({ action: 'send', email: A }, '198.51.100.7');
+    expect((await call({ action: 'verify', email: A, code: mailed.codes.at(-1), device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+  });
+  for (const flow of [false, true]) {
+    it(`many tries at once on one code count only the tries they took (sign-up flow ${flow ? 'on' : 'off'})`, async () => {
+      flags.flow = flow;
+      const other = 'burst-device-0123456789abcdefgh';
+      await call({ action: 'send', email: A, device: other }, '203.0.113.9');
+      const wrong = wrongFor(mailed.codes.at(-1)!);
+      await Promise.all(Array.from({ length: 200 }, (_, i) => call({ action: 'verify', email: A, code: wrong, device: other }, `203.0.${i % 4}.9`)));
+      const counted = db.tables.onboarding_events.filter((r: Any) => r.step === 'code_day_try').length;
+      expect(counted).toBeLessThanOrEqual(5);
+      // The owner, on a browser that never signed in here, still gets in.
+      later(60_000);
+      await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+      expect((await call({ action: 'verify', email: A, code: mailed.codes.at(-1), device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+    });
+  }
+  it('past the ceiling of tries, a browser that signed in here before still gets in; another is told the day\'s limit', async () => {
+    flags.flow = false;
+    const { DAY_LIMITS } = await import('@/lib/auth/day-limits');
+    const perCode = 5;
+    for (let n = 0; n < DAY_LIMITS.try.ceiling / perCode; n++) {
+      const dev = `ceiling-device-${n}-0123456789abcdef`;
+      await call({ action: 'send', email: A, device: dev }, `10.20.${n}.1`);
+      const wrong = wrongFor(mailed.codes.at(-1)!);
+      for (let i = 0; i < perCode; i++) await call({ action: 'verify', email: A, code: wrong, device: dev }, `10.20.${n}.1`);
+      later(60_000);
+    }
+    const known = `${DEVICE_COOKIE}=${signDeviceToken(A)}`;
+    await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7', known);
+    const code = mailed.codes.at(-1)!;
+    const elsewhere = await call({ action: 'verify', email: A, code: wrongFor(code), device: OWNER_DEVICE }, '198.51.100.8');
+    expect([elsewhere.status, (await elsewhere.json()).code]).toEqual([429, 'day_limit']);
+    expect((await call({ action: 'verify', email: A, code, device: OWNER_DEVICE }, '198.51.100.7', known)).status).toBe(200);
+  });
+  it('a closed account\'s notice the day refuses leaves no row and sends nothing', async () => {
+    flags.flow = false;
+    db.tables.athletes[0].status = 'removed';
+    for (let i = 0; i < 12; i++) { later(16 * 60_000); expect((await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200); }
+    expect(mailed.closed).toBe(10);
+    expect(db.tables.login_codes.filter((r: Any) => Date.parse(r.created_at) > now - 15 * 60_000)).toHaveLength(0);
+  });
+  it('when the day cannot be counted, tries over every device are bounded and told the quarter hour\'s limit', async () => {
+    flags.flow = false;
+    const devs = Array.from({ length: 6 }, (_, i) => `uncounted-device-${i}-0123456789ab`);
+    for (const [i, d] of devs.entries()) await call({ action: 'send', email: A, device: d }, `10.30.${i}.1`);
+    const real = db.client.from.bind(db.client);
+    (db.client as Any).from = (t: string) => {
+      if (t === 'onboarding_events') return { insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { code: '57014' } }) }) }), delete: () => ({ eq: async () => ({ error: null }) }) };
+      return real(t);
+    };
+    try {
+      let quarter = 0;
+      let compared = 0;
+      for (let round = 0; round < 6; round++) for (const d of devs) {
+        const res = await call({ action: 'verify', email: A, code: '999999', device: d }, '10.30.9.1');
+        const body = await res.json();
+        if (res.status === 429) { quarter++; expect(body.code).toBeUndefined(); }
+        if (body.error === 'wrong-code') compared++;
+      }
+      // Each try still takes its own device's try; only 15 in the quarter hour reach a comparison.
+      expect(compared).toBeLessThanOrEqual(15);
+      expect(quarter).toBeGreaterThan(0);
+    } finally { (db.client as Any).from = real; }
+  });
+  it('the web screens send the device key with every request for a code and every try', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['src/components/auth/EmailCodeSheet.tsx', 'src/app/welcome/page.tsx']) {
+      expect(readFileSync(f, 'utf8'), f).toMatch(/device: codeDeviceKey\(\)/);
+      expect(readFileSync(f, 'utf8'), f).toMatch(/'day_limit'/);
+    }
   });
 });

@@ -23,8 +23,9 @@ const handle = joinRoute('public/join/verify', async (db, body, request) => {
   const device = deviceKey(body.device);
   if (!email || normaliseCode(body.code).length !== 6) return refuse('bad-code', 401);
   if ((await mayTryCode(db, email, device)) !== 'yes') return refuse('bad-code', 401);
-  if (!(await withinDay(db, 'try', 'join', email, clientIp(request.headers), { signedInBefore: signedInHereBefore(request, email) }))) return refuse('bad-code', 401);
-  const checked = email ? await matchCode(db, email, body.code, device) : null;
+  // The day's tries are asked only of a try that took one of this device's own tries (matchCode).
+  const day = () => withinDay(db, 'try', 'join', email, clientIp(request.headers), { signedInBefore: signedInHereBefore(request, email) });
+  const checked = email ? await matchCode(db, email, body.code, device, day) : null;
   if (!email || checked?.answer !== 'right') return refuse('bad-code', 401);
   const standing = await standingOf(db, email);
   const spent = await takeCode(db, email, checked.id);

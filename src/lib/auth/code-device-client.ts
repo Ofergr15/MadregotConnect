@@ -12,14 +12,20 @@ function make(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+const KEY = /^[A-Za-z0-9_-]{22,128}$/;
+
+/** Kept in localStorage; where that is refused (some private modes), in sessionStorage, so a reload keeps it; else for
+ * this page only. */
 export function codeDeviceKey(): string {
-  try {
-    const kept = localStorage.getItem(STORE);
-    if (kept && /^[A-Za-z0-9_-]{22,128}$/.test(kept)) return kept;
-    const made = make();
-    localStorage.setItem(STORE, made);
-    return made;
-  } catch {
-    return (inMemory ??= make());
+  for (const store of [() => localStorage, () => sessionStorage]) {
+    try {
+      const s = store();
+      const kept = s.getItem(STORE);
+      if (kept && KEY.test(kept)) return kept;
+      const made = inMemory ?? make();
+      s.setItem(STORE, made);
+      return (inMemory = made);
+    } catch { /* the next store */ }
   }
+  return (inMemory ??= make());
 }

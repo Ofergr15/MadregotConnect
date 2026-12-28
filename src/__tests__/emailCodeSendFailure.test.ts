@@ -30,6 +30,7 @@ vi.mock('@/lib/supabase/server', () => ({
         order: () => chain,
         limit: () => chain,
         delete: () => { del = true; return chain; },
+        update: () => chain,
         // A code row is kept only if it is among the first of its quarter hour (read back after the write).
         insert: (row: Record<string, unknown>) => { made = { table, id: `r${inserted.length}`, created_at: new Date().toISOString(), ...row }; inserted.push(made); return chain; },
         single: () => Promise.resolve({ data: made ? { id: made.id } : null, error: null }),

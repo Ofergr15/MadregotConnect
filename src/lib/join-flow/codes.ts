@@ -47,7 +47,8 @@ const QUARTER_MS = 15 * 60_000;
  * An older live code counts, as in today's sign-in. Throws when it cannot read or write.
  */
 export async function checkCode(db: SupabaseClient, email: string, typed: unknown, device: string | null = null): Promise<'right' | 'wrong' | 'used-up'> {
-  return (await matchCode(db, email, typed, device)).answer;
+  const { answer } = await matchCode(db, email, typed, device);
+  return answer === 'held' ? 'wrong' : answer;
 }
 
 /**
@@ -69,7 +70,8 @@ export async function mayTryCode(db: SupabaseClient, email: string, device: stri
 }
 
 /** The same check, with the row of the code that was right. */
-export async function matchCode(db: SupabaseClient, email: string, typed: unknown, device: string | null = null): Promise<{ answer: 'right'; id: string } | { answer: 'wrong' | 'used-up' }> {
+export async function matchCode(db: SupabaseClient, email: string, typed: unknown, device: string | null = null,
+  mayCompare?: () => Promise<boolean>): Promise<{ answer: 'right'; id: string } | { answer: 'wrong' | 'used-up' | 'held' }> {
   const code = normaliseCode(typed);
   if (code.length !== 6) return { answer: 'wrong' };
   // Every code made in the last quarter of an hour: it expires CODE_TTL_MS after it was made.
@@ -92,6 +94,8 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
     return !!mine?.length;
   }));
   if (!charged.some(Boolean)) return { answer: 'wrong' };
+  // Asked only of a try that took one of this device's own tries (the day's count, lib/auth/day-limits). No = 'held'.
+  if (mayCompare && !(await mayCompare())) return { answer: 'held' };
   // Charged to this device's own codes only, and compared with those and with the address's newest live code.
   const newest = all.find((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now());
   const compared = [...live.filter((_, i) => charged[i]), ...(newest && !mine(newest.code_hash) ? [newest] : [])];
