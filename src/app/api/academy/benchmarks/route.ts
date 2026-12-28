@@ -392,7 +392,7 @@ export async function POST(request: Request) {
     const before = test === TEST_2000 && id ? await gateTest2000(supabase) : null;
     // A 2000 m result going back to the queue: an earlier decision of Ofer's rule (an approval of the old note, or one a
     // reject missed) would otherwise keep it on the board approved, and settle would write 'approved' back over it.
-    // Before the update: if the update then fails, the result waits for an admin (hidden, never approved).
+    // Before the update: if the update then fails or is refused below, the result waits for an admin (hidden, never approved).
     const waits = (v: string | null | undefined) => v === 'pending' || v === RECHECK;
     // A result that came back and is changed again: an admin's approval was of the time before, so it is asked about anew.
     const changedAgain = existing?.status === RECHECK && (Number(timeSeconds) !== Number(existing.time_seconds)

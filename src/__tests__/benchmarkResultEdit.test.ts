@@ -330,6 +330,13 @@ describe('the top 3 rule, review round 2', () => {
     // 368 is 5th of everyone, but 3rd of what a member sees (350, 360, 370).
     expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 368 })).body.pending).toBe(true);
   });
+  it('a result with no account counts for a member and not for a closed-world runner (whose board leaves it out)', async () => {
+    h.db.athletes.push({ id: 'y2', coach_id: 'club', name: 'Young Two', is_youth: true });
+    h.db.benchmark_results.push(top('f1', 350), top('f2', 360), top('g1', 365), top('f3', 370));
+    h.caller = runner('a2');
+    // A member sees the guest row: 368 is 4th, no approval needed.
+    expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 368 })).body.pending).toBe(false);
+  });
   it('a runner sending another test with a time that is top 3 there: the result stays on its own test, decided by that board', async () => {
     h.db.benchmark_results.push(
       top('f1', 350), top('f2', 360), top('f3', 370),
