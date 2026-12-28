@@ -33,7 +33,10 @@ export const STEP_ASKED = 'join_code_asked';
 export const STEP_UNKNOWN = 'join_code_unknown';
 export const STEP_HALF = 'join_code_half';
 /** Rows that only count. The nightly job deletes them after two days (lib/retention/policy). */
-export const LIMIT_STEPS = [STEP_ASKED, STEP_UNKNOWN, STEP_HALF] as const;
+/** Counted per day by lib/auth/day-limits (named here so the nightly job deletes them with the rest). */
+export const STEP_DAY_SEND = 'code_day_send';
+export const STEP_DAY_TRY = 'code_day_try';
+export const LIMIT_STEPS = [STEP_ASKED, STEP_UNKNOWN, STEP_HALF, STEP_DAY_SEND, STEP_DAY_TRY] as const;
 
 /** A keyed hash: the counting rows never hold an address or a network. Throws without a key. */
 export function keyed(label: string, value: string): string {

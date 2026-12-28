@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { mintMemberSession } from '@/lib/auth/member-session';
+import { clientIp } from '@/lib/academy/intake';
+import { withinDay } from '@/lib/auth/day-limits';
 import { matchCode, putCodeBack, takeCode } from '@/lib/join-flow/codes';
 import { answer, joinRoute, refuse } from '@/lib/join-flow/http';
 import { standingOf, waitingBody } from '@/lib/join-flow/person';
@@ -12,6 +14,8 @@ export const dynamic = 'force-dynamic';
 
 const handle = joinRoute('public/join/verify', async (db, body, request) => {
   const email = normaliseEmail(typeof body.email === 'string' ? body.email : '');
+  // The day's tries, per address and network (lib/auth/day-limits), for any address alike.
+  if (email && !(await withinDay(db, 'try', 'join', email, clientIp(request.headers)))) return refuse('too-many', 429);
   const checked = email ? await matchCode(db, email, body.code) : null;
   if (!email || checked?.answer !== 'right') return refuse('bad-code', 401);
   const standing = await standingOf(db, email);

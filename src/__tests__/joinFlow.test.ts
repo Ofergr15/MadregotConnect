@@ -27,6 +27,12 @@ const clash = (q: Any): boolean => q.table === 'signup_requests' && !!q.payload?
   && db.tables.signup_requests.some((r) => r.status === 'pending' && r.email === q.payload.email && !q.filters.includes(`id=eq.${r.id}`));
 let db = make();
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => db.client.from(t) }) }));
+// The day's count (lib/auth/day-limits) is real here, except where a test is about the quarter of an hour alone.
+const dayCount = vi.hoisted(() => ({ skip: false }));
+vi.mock('@/lib/auth/day-limits', async (orig) => {
+  const real = await orig<Any>();
+  return { ...real, withinDay: (...a: Any[]) => (dayCount.skip ? Promise.resolve(true) : real.withinDay(...a)) };
+});
 const jobs: Array<Promise<unknown>> = [];
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (f: () => Promise<unknown>) => { jobs.push(f()); } }));
 const sent = vi.hoisted(() => [] as Array<Any>);
@@ -300,7 +306,7 @@ describe('today\'s email code next to the new flow', () => {
     expect(await typed(codeOf(NOA))).toMatchObject({ status: 401, json: { error: 'expired' } });
   });
   it.each([['a code at a time', 1], ['all codes first', 99]])('on: both routes together allow 30 guesses in a quarter of an hour at most: %s', async (_n, batch) => {
-    person(NOA); compared.n = 0;
+    person(NOA); compared.n = 0; dayCount.skip = true;
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const guess = async () => { for (let i = 0; i < 12; i++) await Promise.all([typed(wrong()), call('verify', { email: NOA, code: wrong() }), typed(wrong())]); };
@@ -327,7 +333,14 @@ describe('today\'s email code next to the new flow', () => {
       vi.setSystemTime(Date.now() + 16 * 60_000); ip = '10.78.1.1';
       await call('code', { email: NOA });
       expect((await call('verify', { email: NOA, code: codeOf(NOA) })).json.state).toBe('member');
-    } finally { vi.useRealTimers(); }
+    } finally { vi.useRealTimers(); dayCount.skip = false; }
+  });
+  it('on: after a day of wrong codes from many networks, the owner on a network of their own still gets a code and signs in', async () => {
+    person(NOA);
+    for (let n = 0; n < 70; n++) { ip = `10.79.${n}.1`; await call('verify', { email: NOA, code: wrong() }); }
+    ip = '10.80.0.1';
+    await call('code', { email: NOA });
+    expect((await call('verify', { email: NOA, code: codeOf(NOA) })).json.state).toBe('member');
   });
 });
 

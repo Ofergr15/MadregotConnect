@@ -3,7 +3,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
-import { CODE_TTL_MS, DAILY_MAX_ATTEMPTS, DAILY_MAX_SENDS, DAY_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { withinDay } from '@/lib/auth/day-limits';
+import { clientIp } from '@/lib/academy/intake';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
@@ -77,25 +79,6 @@ function maskEmail(email: string): string {
   return `${user.slice(0, 1)}•••@${domain}`;
 }
 
-/**
- * This address's codes of the last day: how many were mailed and how many tries they took.
- * Only real codes count: the placeholder rows (a closed account's notice, the reviewer door's
- * failures) are stored already expired and with their tries used, and are not someone's guesses.
- * Zero on a read that fails, so a bad read never locks a member out; the per-code limits still hold.
- */
-async function lastDay(supabase: Db, email: string): Promise<{ sends: number; attempts: number }> {
-  try {
-    const { data, error } = await supabase.from('login_codes').select('attempts, created_at, expires_at')
-      .eq('email', email).gte('created_at', new Date(Date.now() - DAY_MS).toISOString());
-    if (error || !Array.isArray(data)) return { sends: 0, attempts: 0 };
-    const real = (data as Array<{ attempts?: number | null; created_at?: string | null; expires_at?: string | null }>)
-      .filter((r) => Date.parse(r.expires_at ?? '') - Date.parse(r.created_at ?? '') > 60_000);
-    return { sends: real.length, attempts: real.reduce((n, r) => n + (Number(r.attempts) || 0), 0) };
-  } catch {
-    return { sends: 0, attempts: 0 };
-  }
-}
-
 /** Makes a code and mails it, for a member. */
 async function sendCode(supabase: Db, email: string, request: Request): Promise<Response> {
   const member = await memberFor(supabase, email);
@@ -120,8 +103,10 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
   const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
   const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
   if ((count ?? 0) >= MAX_SENDS) return NextResponse.json({ error: 'too-many' }, { status: 429 });
-  const day = await lastDay(supabase, email);
-  if (day.sends >= DAILY_MAX_SENDS || day.attempts >= DAILY_MAX_ATTEMPTS) return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
+  // The day's mails, per address and network (lib/auth/day-limits).
+  if (!(await withinDay(supabase as never, 'send', 'email-code', email, clientIp(request.headers)))) {
+    return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
+  }
   // Gap 1: dev project + seeded test address only (lib/auth/dev-login). Never prod.
   const code = devFixedCodeFor(email) ?? newCode();
   const hash = hashCode(email, code);
@@ -171,7 +156,8 @@ async function putCodeBack(supabase: Db, code: SpentCode): Promise<void> {
 async function verifyCode(supabase: Db, email: string, typed: unknown, request: Request): Promise<Response> {
   const code = normaliseCode(typed);
   if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
-  if ((await lastDay(supabase, email)).attempts >= DAILY_MAX_ATTEMPTS) {
+  // The day's tries, per address and network (lib/auth/day-limits), for any address alike.
+  if (!(await withinDay(supabase as never, 'try', 'email-code', email, clientIp(request.headers)))) {
     return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
   }
   // Read next to the code, not before it, and given up on after a moment: then it is as if off.

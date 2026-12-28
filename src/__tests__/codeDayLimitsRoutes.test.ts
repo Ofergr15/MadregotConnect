@@ -1,0 +1,37 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/** The join routes ask the day's count (lib/auth/day-limits) before a code is mailed or compared. Synthetic addresses only. */
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const day = vi.hoisted(() => ({ ok: true, asked: [] as Array<[string, string]> }));
+vi.mock('@/lib/auth/day-limits', async (orig) => ({ ...(await orig<object>()), withinDay: async (_d: unknown, kind: string, route: string) => { day.asked.push([kind, route]); return day.ok; } }));
+const code = vi.hoisted(() => ({ matched: 0, mailed: 0 }));
+vi.mock('@/lib/join-flow/codes', async (orig) => ({ ...(await orig<object>()), matchCode: async () => { code.matched++; return { answer: 'wrong' }; }, mailCode: async () => { code.mailed++; } }));
+vi.mock('@/lib/join-flow/limits', async (orig) => ({ ...(await orig<object>()), mayAsk: async () => true }));
+vi.mock('@/lib/join-flow/http', async (orig) => ({ ...(await orig<Any>()), joinRoute: (_n: string, f: Any) => async (req: Request) => f({} as never, await req.json(), req) }));
+vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (f: () => unknown) => { f(); } }));
+
+const A = 'owner@example.com';
+const post = (path: string, body: Any) => new Request(`http://x${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const { POST: verify } = await import('@/app/api/public/join/verify/route');
+const { POST: ask } = await import('@/app/api/public/join/code/route');
+beforeEach(() => { day.ok = true; day.asked = []; code.matched = 0; code.mailed = 0; });
+
+describe('the join routes and the day of an address', () => {
+  it('a typed code is compared only within the day', async () => {
+    expect((await verify(post('/api/public/join/verify', { email: A, code: '123456' }))).status).toBe(401);
+    expect(code.matched).toBe(1);
+    day.ok = false;
+    expect((await verify(post('/api/public/join/verify', { email: A, code: '123456' }))).status).toBe(429);
+    expect(code.matched).toBe(1);
+    expect(day.asked).toEqual([['try', 'join'], ['try', 'join']]);
+  });
+  it('a code is mailed only within the day', async () => {
+    expect((await ask(post('/api/public/join/code', { email: A }))).status).toBe(200);
+    expect(code.mailed).toBe(1);
+    day.ok = false;
+    expect((await ask(post('/api/public/join/code', { email: A }))).status).toBe(429);
+    expect(code.mailed).toBe(1);
+    expect(day.asked).toEqual([['send', 'join'], ['send', 'join']]);
+  });
+});

@@ -39,6 +39,8 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 const notifyLoginCode = vi.fn();
+// The day's count is its own test (codeDayLimits.test.ts); here a send is within the day.
+vi.mock('@/lib/auth/day-limits', async (orig) => ({ ...(await orig<object>()), withinDay: async () => true }));
 const notifyAccountClosed = vi.fn();
 vi.mock('@/lib/email', () => ({
   notifyLoginCode: (...a: unknown[]) => notifyLoginCode(...a),

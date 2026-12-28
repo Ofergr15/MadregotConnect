@@ -62,9 +62,11 @@ vi.mock('@/lib/auth/member-session', () => ({
 }));
 vi.mock('@/lib/email', () => ({ notifyLoginCode: vi.fn(), notifyAccountClosed: vi.fn() }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: vi.fn(), deviceFromUa: () => 'test' }));
+const day = vi.hoisted(() => ({ ok: true, asked: [] as Array<[string, string]> }));
+vi.mock('@/lib/auth/day-limits', async (orig) => ({ ...(await orig<object>()), withinDay: async (_d: unknown, kind: string, route: string) => { day.asked.push([kind, route]); return day.ok; } }));
 
 import { POST } from '@/app/api/auth/email-code/route';
-import { DAILY_MAX_ATTEMPTS, DAILY_MAX_SENDS, hashCode, MAX_ATTEMPTS } from '@/lib/auth/email-code';
+import { hashCode, MAX_ATTEMPTS } from '@/lib/auth/email-code';
 
 const verify = (code: string) => POST(new Request('http://x/api/auth/email-code', {
   method: 'POST', headers: { 'content-type': 'application/json' },
@@ -77,7 +79,7 @@ const row = (id: string, code: string, createdAgo: number, over: Partial<Row> = 
 });
 
 beforeAll(() => { process.env.ENCRYPTION_KEY = 'k'.repeat(40); });
-beforeEach(() => { minted.mockClear(); });
+beforeEach(() => { minted.mockClear(); day.ok = true; day.asked = []; });
 
 describe('email-code verify after a resend', () => {
   it('the code from the FIRST mail still signs in once a second one was sent', async () => {
@@ -109,24 +111,24 @@ describe('email-code verify after a resend', () => {
   });
 });
 
-describe('an address over a day, across every code', () => {
+describe('the day of an address (lib/auth/day-limits)', () => {
   const send = () => POST(new Request('http://x/api/auth/email-code', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'send', email: EMAIL }),
   }));
-  it(`takes at most ${DAILY_MAX_ATTEMPTS} tries, even with a fresh code and the right digits`, async () => {
-    const used = Array.from({ length: DAILY_MAX_ATTEMPTS / MAX_ATTEMPTS }, (_, i) => row(`u${i}`, '111111', (i + 1) * 1_200_000, { attempts: MAX_ATTEMPTS }));
-    rows = [...used, row('new', '444444', 10_000)];
+  it('a code typed past the day is refused, also the right one', async () => {
+    rows = [row('new', '444444', 10_000)];
+    day.ok = false;
     expect((await verify('444444')).status).toBe(429);
     expect(minted).not.toHaveBeenCalled();
+    expect(day.asked).toEqual([['try', 'email-code']]);
   });
-  it('counts only the last day', async () => {
-    const old = Array.from({ length: DAILY_MAX_ATTEMPTS / MAX_ATTEMPTS }, (_, i) => row(`o${i}`, '111111', 25 * 3_600_000 + i * 60_000, { attempts: MAX_ATTEMPTS }));
-    rows = [...old, row('new', '444444', 10_000)];
-    expect((await verify('444444')).status).toBe(200);
-  });
-  it(`is mailed at most ${DAILY_MAX_SENDS} codes`, async () => {
-    rows = Array.from({ length: DAILY_MAX_SENDS }, (_, i) => row(`s${i}`, '111111', (i + 1) * 3_600_000));
+  it('no code is mailed past the day', async () => {
+    rows = [];
+    day.ok = false;
     expect((await send()).status).toBe(429);
+    expect(rows).toHaveLength(0);
+    expect(day.asked).toEqual([['send', 'email-code']]);
   });
 });
+
