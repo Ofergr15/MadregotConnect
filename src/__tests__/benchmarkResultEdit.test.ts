@@ -336,6 +336,9 @@ describe('the top 3 rule, review round 2', () => {
     h.caller = runner('a2');
     // A member sees the guest row: 368 is 4th, no approval needed.
     expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 368 })).body.pending).toBe(false);
+    // A youth sees only their own results, so the same time is 1st on their board and waits.
+    h.caller = runner('y2');
+    expect((await post({ athleteName: 'Young Two', submittedBy: 'y2', timeSeconds: 368 })).body.pending).toBe(true);
   });
   it('a runner sending another test with a time that is top 3 there: the result stays on its own test, decided by that board', async () => {
     h.db.benchmark_results.push(
