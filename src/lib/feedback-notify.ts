@@ -4,6 +4,7 @@ import { notifyAthlete } from '@/lib/push';
 import { reviewResolvedCopy } from '@/lib/notifications/copy';
 import { isDeletionLine } from '@/lib/account/request-line';
 import { firedTags } from '@/lib/cron/tick-batch';
+import { tickLedger } from '@/lib/cron/tick-ledger';
 
 /**
  * Telling a reporter their report was closed — tied to the STATE, not to the act
@@ -90,7 +91,7 @@ export type ResolvedNotifyResult = 'sent' | 'already' | 'no-reporter' | 'not-a-r
 /**
  * Tell one report's author it was closed, at most once ever.
  *
- * Throws when the ledger can't be read or the send fails, and writes no ledger row
+ * Throws when the ledger can't be read or written, or the send fails before anything left, and leaves no ledger row
  * then, so a later pass retries. Callers must catch: the status is already saved,
  * and a push problem must not turn that into a failure.
  */
@@ -100,7 +101,8 @@ export async function notifyReportResolved(
 ): Promise<ResolvedNotifyResult> {
   // Pre-session reports and staff-filed ones have no author; there is nobody to
   // notify, and that is not an error.
-  if (!report.athlete_id) return 'no-reporter';
+  const athleteId = report.athlete_id;
+  if (!athleteId) return 'no-reporter';
   if (isDeletionLine(report)) return 'not-a-report';
 
   const tag = reviewResolvedLedgerTag(report.id);
@@ -114,8 +116,20 @@ export async function notifyReportResolved(
   if (ledgerError) throw new Error(`review_resolved ledger read failed: ${ledgerError.message}`);
   if ((count || 0) > 0) return 'already';
 
-  await notifyAthlete({
-    athleteId: report.athlete_id,
+  // The row is written BEFORE the send, by an id made of the report: the route and the cron pass at one moment tell once, and
+  // a run cut while it sends is not followed by a second message. It stays even when the athlete has no push subscription,
+  // because `notifyAthlete` still leaves them an inbox row. Given back only when it threw before anything left. Not written,
+  // or given back: the cron pass tries again every five minutes, for RESOLVED_RECONCILE_WINDOW_HOURS after the report closed.
+  let writeError: unknown = null;
+  const ledger = tickLedger(supabase, (step, err) => { writeError ??= err; console.error(`[feedback] ${step}`, errorCode(err)); },
+    { kind: REVIEW_RESOLVED_KIND, title_he: 'review resolved', audience_type: 'athlete', audience_id: athleteId });
+  const claimed = await ledger.claim(tag);
+  if (claimed === 'taken') return 'already';
+  if (claimed === 'failed') throw new Error(`review_resolved ledger not written: ${errorCode(writeError)}`);
+
+  await ledger.sendClaimed(tag, (started) => notifyAthlete({
+    onStart: started,
+    athleteId,
     kind: REVIEW_RESOLVED_KIND,
     actorAthleteId: null,
     url: '/dashboard/review',
@@ -128,21 +142,7 @@ export async function notifyReportResolved(
       fixedInVersion: report.fixed_in_version ?? null,
       ticketNo: report.ticket_no ?? null,
     }),
-  });
-
-  // After the send, not before: a ledger row written first would silently eat the
-  // notification if `notifyAthlete` threw, and this is a message that gets one
-  // chance. Written even when the athlete has no push subscription, because
-  // `notifyAthlete` still leaves them an inbox row — which is the half of the
-  // report that asked for the notification to show up inside the app.
-  await supabase.from('scheduled_notifications').insert({
-    kind: REVIEW_RESOLVED_KIND,
-    title_he: 'review resolved', body_he: tag,
-    audience_type: 'athlete', audience_id: report.athlete_id,
-    schedule_type: 'now',
-    status: 'sent', last_sent_at: new Date().toISOString(), sent_count: 1,
-    url: `#ledger:${tag}`,
-  });
+  }), () => 1);
 
   return 'sent';
 }

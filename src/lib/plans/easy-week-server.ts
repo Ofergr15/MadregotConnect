@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { isUnder21 } from '@/lib/athletes/injury-right';
 import { COACH_ID } from '@/lib/constants';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -35,7 +36,7 @@ interface Row { id: string; week_start_date: string; parsed_workouts: unknown; s
 
 /** Refused with nothing changed, and why. */
 export class EasyWeekRefused extends Error {
-  constructor(readonly code: 'already_on' | 'not_on' | 'has_personal' | 'watch_busy' | 'watch_not_cleared' | 'busy') { super(code); this.name = 'EasyWeekRefused'; }
+  constructor(readonly code: 'already_on' | 'not_on' | 'has_personal' | 'watch_busy' | 'watch_not_cleared' | 'busy' | 'week_closed') { super(code); this.name = 'EasyWeekRefused'; }
 }
 
 /** The weeks could not be put back after a failure: the easy week goes on holding, for nothing may go to the watch by mistake. */
@@ -80,10 +81,10 @@ async function ownRows(db: Db, athleteId: string, from: string): Promise<Row[]> 
   return orThrow(await db.from('weekly_plans').select('id, week_start_date, parsed_workouts, status').eq('coach_id', COACH_ID).eq('athlete_id', athleteId)
     .gte('week_start_date', from).order('created_at', { ascending: false })) as Row[];
 }
-const weekOf = (r: Row) => String(r.week_start_date).slice(0, 10);
-const isEasy = (r: Row) => isManualPlan(r) && !!infoOf(r.parsed_workouts);
+const weekOf = (r: Pick<Row, 'week_start_date'>) => String(r.week_start_date).slice(0, 10);
+const isEasy = (r: Pick<Row, 'parsed_workouts'>) => isManualPlan(r) && !!infoOf(r.parsed_workouts);
 /** Something staff wrote for this runner stands in that week from `start` on: a race, a workout of their own. Never written over. */
-const staffWrote = (r: Row, start: string) => isManualPlan(r) && (!isEasy(r) || staffDays(r.parsed_workouts, weekOf(r)).some((d) => d >= start));
+export const staffWrote = (r: Pick<Row, 'week_start_date' | 'parsed_workouts'> & Partial<Row>, start: string) => isManualPlan(r) && (!isEasy(r) || staffDays(r.parsed_workouts, weekOf(r)).some((d) => d >= start));
 
 /** The state row and its line in the log. A line that was not written is only logged: the state itself is what keeps a workout off a watch. */
 async function writeMark(db: Db, athleteId: string, on: boolean, by: string | null, at: string): Promise<void> {
@@ -220,6 +221,36 @@ async function extend(db: Db, o: { athleteId: string; weeks: number; days?: Easy
   const first = next > tomorrow ? next : tomorrow;
   await writeWeeks(db, o.athleteId, first, o.weeks, { days, from: info?.from ?? first, checkOn: checkDay(first, o.weeks) });
   return sendAhead(db, o.athleteId);
+}
+
+/**
+ * ONE GIVEN WEEK of one runner, this one or the next, for the staff page of several (injured-pack-server.ts). Whoever is not on an easy week is put on
+ * one from that week on; for whoever is, that week is written, over their easy week of it when there is one. This week: from tomorrow. The same runs
+ * as they have = nothing is written and nothing is sent (`changed` false), so the same press again goes on from where it stopped.
+ */
+export const putEasyWeek = (db: Db, o: Parameters<typeof put>[1]): Promise<{ changed: boolean; watch: WatchSaid | null }> => oneAtATime(db, o.athleteId, () => put(db, o));
+
+async function put(db: Db, o: { athleteId: string; week: string; days: EasyDays; by: string | null }): Promise<{ changed: boolean; watch: WatchSaid | null }> {
+  const today = israelToday();
+  const now = planWeekStartOf(today);
+  const next = addDaysToDateStr(now, 7);
+  const tomorrow = addDaysToDateStr(today, 1);
+  const first = o.week > tomorrow ? o.week : tomorrow;
+  const end = addDaysToDateStr(o.week, 6);
+  if ((o.week !== now && o.week !== next) || first > end) throw new EasyWeekRefused('week_closed');
+  const mark = (await easyMarks(db, [o.athleteId], { sure: true })).get(o.athleteId);
+  if (!mark?.on) return { changed: true, watch: await start(db, { athleteId: o.athleteId, days: o.days, start: o.week === next ? 'next_week' : 'tomorrow', weeks: 1, by: o.by }) };
+  // They begin after that week: until then the pack's workouts are theirs.
+  if (mark.heldFrom && mark.heldFrom > end) throw new EasyWeekRefused('week_closed');
+  // Of this easy week, and not of one that ended before it.
+  const mine = (await ownRows(db, o.athleteId, '2000-01-01')).filter((r) => isEasy(r) && !isReturned(r.parsed_workouts) && (!mark.heldFrom || infoOf(r.parsed_workouts)!.checkOn >= mark.heldFrom));
+  const there = mine.find((r) => weekOf(r) === o.week);
+  if (there && isDeepStrictEqual(infoOf(there.parsed_workouts)!.days, o.days)) return { changed: false, watch: null };
+  const infos = mine.map((r) => infoOf(r.parsed_workouts)!);
+  const from = infos.map((i) => i.from).sort()[0] ?? first;
+  const checkOn = [...infos.map((i) => i.checkOn), checkDay(first, 1)].sort().at(-1)!;
+  await writeWeeks(db, o.athleteId, first, 1, { days: o.days, from, checkOn });
+  return { changed: true, watch: await sendAhead(db, o.athleteId) };
 }
 
 interface Sent { superseded_at?: string | null; id: string; plan_id: string | null; workout_date: string; workout_key: string | null; garmin_workout_id: string | null; provider?: string | null; status: string | null; error_message?: string | null }

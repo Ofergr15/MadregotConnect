@@ -1,5 +1,6 @@
 import { errorCode } from '@/lib/errors/swallowed';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { removedBackInRefusal } from '@/lib/admin/member-status';
 import { createServerClient } from '@/lib/supabase/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { notifyAcademyExistingForm, notifyAcademyMoveIn } from '@/lib/email';
@@ -109,6 +110,8 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   } else {
     if (!card.accepted_at) return { status: 409, body: { error: 'not_accepted' } };
     if (!athlete?.invite_token) return { status: 409, body: { error: 'no_join_token' } };
+    const refused = athlete.status === 'removed' && await removedBackInRefusal(supabase, caller, { id: athlete.id });
+    if (refused) return { status: 403, body: refused };
   }
 
   // The double-tap guard, and the "it already went out" note.

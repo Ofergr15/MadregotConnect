@@ -29,7 +29,7 @@ describe('notify me when the plan is published (plan_ready)', () => {
   // `/today` and `/coach/plan` were known to neither the web nor the app, so every
   // plan-builder push opened a 404 on the web and the home screen in the app.
   it('every plan push opens a real screen on both clients', async () => {
-    for (const url of [PLAN_RUNNER_URL, PLAN_STAFF_URL, `${PLAN_STAFF_URL}?job=1`]) {
+    for (const url of [PLAN_RUNNER_URL, '/dashboard/program?week=2026-11-22', PLAN_STAFF_URL, `${PLAN_STAFF_URL}?job=1`]) {
       expect(isValidPushUrl(url), url).toBe(true);
       expect(matchPushTarget(url)?.nativeOnly, url).toBeFalsy();
     }

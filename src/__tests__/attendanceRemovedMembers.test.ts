@@ -7,7 +7,7 @@ const db = createMemoryDb({
     athletes: ['id', 'name', 'avatar_url', 'group_id', 'onboarding_status', 'approved', 'status', 'is_academy', 'academy_track', 'is_youth', 'role', 'extra_roles'],
     groups: ['id', 'name'],
     workout_attendance: ['athlete_id', 'week_start_date', 'day_of_week', 'attending', 'group_label'],
-    athlete_activities: ['athlete_id', 'activity_type', 'start_time'],
+    athlete_activities: ['athlete_id', 'activity_type', 'start_time', 'start_lat', 'start_lng'],
   },
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));

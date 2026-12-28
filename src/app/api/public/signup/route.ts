@@ -356,25 +356,32 @@ export async function POST(request: Request) {
       // doesn't live in their inbox learned about a person waiting at the door
       // whenever they next happened to open the registrations tab. Carries the
       // pending total so a burst reads as one queue rather than N pings.
-      const { count } = await supabase
-        .from('signup_requests')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'pending');
-      await notifyStaff({
-        kind: 'signup_request',
-        approversOnly: true,
-        // The entry queue — the one destination for "somebody is waiting", shared
-        // with the admin email and the home alert card. `request=<id>` (this row)
-        // lets the iOS app focus the applicant; without an id the url is unchanged.
-        url: created?.id
-          ? `/dashboard/entry-queue?at=mine&request=${encodeURIComponent(created.id)}`
-          : '/dashboard/entry-queue?at=mine',
-        // Per-email tag: two different people waiting are two different facts,
-        // but the same person pressing submit twice must not stack.
-        tag: `signup-request-${email}`,
-        category: 'management',
-        copy: (locale) => signupRequestCopy(locale, { name: who, pending: count ?? 1 }),
-      });
+      // The request is saved: a notice that fails is logged, and the answer below stays the same, key included. The row waits
+      // in the entry queue all the same, and the reminder of everybody who waits (lib/onboarding/pending-reminder) names it.
+      try {
+        const { count } = await supabase
+          .from('signup_requests')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending');
+        const told = await notifyStaff({
+          kind: 'signup_request',
+          approversOnly: true,
+          // The entry queue — the one destination for "somebody is waiting", shared
+          // with the admin email and the home alert card. `request=<id>` (this row)
+          // lets the iOS app focus the applicant; without an id the url is unchanged.
+          url: created?.id
+            ? `/dashboard/entry-queue?at=mine&request=${encodeURIComponent(created.id)}`
+            : '/dashboard/entry-queue?at=mine',
+          // Per-email tag: two different people waiting are two different facts,
+          // but the same person pressing submit twice must not stack.
+          tag: `signup-request-${email}`,
+          category: 'management',
+          copy: (locale) => signupRequestCopy(locale, { name: who, pending: count ?? 1 }),
+        });
+        if (told?.failed) console.error('A new signup request is saved, but its push may not have reached every approver');
+      } catch (pushErr) {
+        console.error('Failed to push a new signup request to the approvers:', errorCode(pushErr));
+      }
     }
 
     // The applicant's own "we got it" mail: from the app in its own words, behind `signup_received_mail_app`; from the web, v2 only,

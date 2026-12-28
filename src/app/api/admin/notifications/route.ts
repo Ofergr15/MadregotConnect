@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { pushReach } from '@/lib/push';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isStaffRole } from '@/lib/constants';
 import { CATEGORIES, mergeWithDefaults, isKindMuted, type SavedPrefs } from '@/lib/notifications/prefs';
@@ -74,24 +74,19 @@ export async function GET(request: Request) {
     // F-13: with its switch on, a person is listed under every role they hold, as a send finds them.
     const everyRole = await alertsByEveryRole(supabase);
     const offered = rolesOffered(everyRole);
-    const [matrix, athletesResult, subs] = await Promise.all([
+    const [matrix, athletesResult] = await Promise.all([
       routingMatrix(supabase, undefined, everyRole),
       supabase.from('athletes').select(`id, name, email, role, ${everyRole ? 'extra_roles, ' : ''}notification_prefs`).order('name'),
-      // One row per registered device. Counted rather than listed: the endpoint
-      // itself is a credential and must never leave the server.
-      // Paged: past 1000 devices the cut ones would read as "0 מכשירים" for real people.
-      fetchAllRows<{ athlete_id: string }>((from, to) => supabase
-        .from('push_subscriptions').select('athlete_id').order('id').range(from, to))
-        .catch((err: unknown) => { console.error('[admin/notifications] devices read failed:', errorCode(err)); return []; }),
     ]);
     if (athletesResult.error) throw athletesResult.error;
 
-    const devices = new Map<string, number>();
-    for (const s of subs) {
-      devices.set(s.athlete_id, (devices.get(s.athlete_id) ?? 0) + 1);
-    }
-
     const athletes = (athletesResult.data || []) as unknown as AthleteRow[];
+    // How many devices a send reaches for each, browsers and the iPhone app (S93). Counts only:
+    // an endpoint or a token is a credential and never leaves lib/push. The phones need a
+    // number here, so an unread answer is still 0, as before.
+    const reach = await pushReach(athletes.map((a) => a.id));
+    if (!reach) console.error('[admin/notifications] devices read failed');
+    const devices = { get: (id: string) => reach?.get(id)?.devices };
     const byRole = new Map<string, AthleteRow[]>();
     const newly = everyRole ? await openToNewMessage(supabase, athletes.filter((a) => a.extra_roles?.length).map((a) => a.id)) : null;
     for (const a of athletes) {

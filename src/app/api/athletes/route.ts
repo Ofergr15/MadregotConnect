@@ -24,7 +24,7 @@ import { athleteWriteError, denyAthleteWrite } from '@/lib/auth/athlete-write-sc
 import { groupChangeDate } from '@/lib/groups/pending-change';
 import { personEdit, refuseClubOnly } from '@/lib/groups/pack-manage-right';
 import { notifyPackScheduled } from '@/lib/groups/pack-move';
-import { auditSaturday, writePackMove } from '@/lib/groups/write-pack-move';
+import { saveSaturday, writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { notifyMembershipChange } from '@/lib/academy/membership-notify';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
@@ -306,6 +306,9 @@ export async function POST(request: Request) {
 // on /dashboard/profile. Athletes are limited to their own row and to `groupId`;
 // `status` (activate/suspend) and `isAcademy` stay staff-only, or anyone could
 // reinstate a suspended account or grant themselves academy access.
+/** Somebody else changed their pack since it was read: nothing was written. As approving a request (/api/admin/group-change-requests). */
+const movedMeanwhile = () => NextResponse.json({ error: 'moved-meanwhile', code: 'conflict' }, { status: 409 });
+
 export async function PUT(request: Request) {
   try {
     const auth = await requireSession(request);
@@ -335,23 +338,25 @@ export async function PUT(request: Request) {
       const groupId = body.pendingGroupId || null;
       // It goes into the filter below as text.
       if (groupId && !/^[\w-]+$/.test(String(groupId))) return NextResponse.json({ error: 'Unknown pack' }, { status: 400 });
-      const { refused, clubPack } = await personEdit(supabase, auth.user, id, { toGroupId: groupId, cancels: !groupId });
-      if (refused) return NextResponse.json(refused.body, { status: refused.status });
+      const edit = await personEdit(supabase, auth.user, id, { toGroupId: groupId, cancels: !groupId });
+      if (edit.refused) return NextResponse.json(edit.refused.body, { status: edit.refused.status });
       const from = groupId ? groupChangeDate(israelToday()) : null;
-      if (clubPack) {
-        const unrecorded = await auditSaturday(supabase, { athleteId: id, toGroupId: groupId, from, byAthleteId: auth.user.athleteId, byEmail: auth.user.email || null });
-        if (unrecorded) throw unrecorded;
-      }
+      // An academy manager and a club member: the change and its audit row, and only from the pack the right was asked for.
+      const saved = edit.clubPack
+        ? await saveSaturday(supabase, { athleteId: id, toGroupId: groupId, day: from, from: edit.from, byAthleteId: auth.user.athleteId, byEmail: auth.user.email || null })
+        : null;
+      if (saved?.state === 'failed') throw saved.error;
+      if (saved?.state === 'meanwhile') return movedMeanwhile();
       // The same move sent again (a retry, a second tap) writes nothing and tells nobody. It is one UPDATE
       // that matches only while this move is not waiting yet: of two at once, the database lets one match.
-      const write = supabase
+      const write = () => supabase
         .from('athletes')
         .update({ pending_group_id: groupId, pending_group_from: from })
         .eq('id', id)
         .eq('coach_id', DEMO_COACH_ID);
-      const { data: written, error } = await (groupId
-        ? write.or(`pending_group_id.is.null,pending_group_id.neq.${groupId},pending_group_from.is.null`)
-        : write).select('id');
+      const { data: written, error } = saved ? { data: saved.state === 'saved' ? [{ id }] : [], error: null } : await (groupId
+        ? write().or(`pending_group_id.is.null,pending_group_id.neq.${groupId},pending_group_from.is.null`)
+        : write()).select('id');
       if (error) throw error;
       if (groupId && !written?.length) {
         const { data: now, error: nowError } = await supabase
@@ -387,11 +392,12 @@ export async function PUT(request: Request) {
 
     // The academy's staff: the pack and the status of academy people, and nobody of the club into the academy (`pack_manage_right`).
     let clubPack = false;
+    let onlyFrom: string | null = null;
     if (auth.user.isStaff) {
       const asked = { ...(groupId !== undefined ? { toGroupId: groupId || null } : {}), status: !!status, academy: isAcademy !== undefined };
-      const { refused, clubPack: byPack } = await personEdit(supabase, auth.user, id, asked);
-      clubPack = byPack;
-      if (refused) return NextResponse.json(refused.body, { status: refused.status });
+      const edit = await personEdit(supabase, auth.user, id, asked);
+      if (edit.refused) return NextResponse.json(edit.refused.body, { status: edit.refused.status });
+      if (edit.clubPack) [clubPack, onlyFrom] = [true, edit.from];
     }
 
     // The other way back into the club: same rule as the restore button (entry-queue/remove).
@@ -464,10 +470,10 @@ export async function PUT(request: Request) {
     if (isAcademy !== undefined) updates.is_academy = isAcademy;
 
     // A new pack brings its history row, the watch check and the member's push with it.
-    const { row: athlete, error } = await writeDated<{ row: Record<string, unknown> | null; error: unknown }>(updates, (values) => groupId !== undefined
+    const { row: athlete, error, meanwhile } = await writeDated<{ row: Record<string, unknown> | null; error: unknown; meanwhile?: true }>(updates, (values) => groupId !== undefined
       ? writePackMove(supabase, {
           athleteId: id, toGroupId: groupId, byAthleteId: auth.user.athleteId, columns: WRITTEN_COLUMNS, alsoWrite: values,
-          ...(clubPack ? { audited: { email: auth.user.email || null } } : {}),
+          ...(clubPack ? { audited: { email: auth.user.email || null }, onlyFrom } : {}),
         })
       : supabase
           .from('athletes')
@@ -479,6 +485,7 @@ export async function PUT(request: Request) {
           .then(({ data, error }) => ({ row: data as unknown as Record<string, unknown> | null, error })));
 
     if (error) throw error;
+    if (meanwhile) return movedMeanwhile();
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
     const nobodyLeft = statusOf && await keepSomebody(supabase, auth.user, id, statusOf, status);

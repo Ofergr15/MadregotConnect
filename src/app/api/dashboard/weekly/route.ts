@@ -1,3 +1,4 @@
+import { firstPublishedAt } from '@/lib/plans/first-published';
 import { withoutDraftsFor } from '@/lib/plans/scope';
 import { israelToday, shiftWeekStart } from '@/lib/utils';
 import { withServerTiming } from '@/lib/perf/server-timing';
@@ -141,6 +142,7 @@ async function handleGET(request: Request) {
     const prevPlan = uniquePlans.find(p => p.week_start_date === previousWeekStartStr);
     // Who wrote the displayed week's plan (X4): a staff author from the plan-builder versions, else null.
     const planCoachRead = planCoachFor(supabase as never, currentPlan?.id);
+    const publishedRead = currentPlan?.status === 'pushed' ? firstPublishedAt(supabase as never, currentPlan) : Promise.resolve(null);
     // Switch native_today_screen: did the reader's own today change since it was published (lib/plans/today-change.ts). Not while an
     // admin views somebody, and not on a day whose workout is a one-day session, which is not of this plan.
     const today = israelToday(now);
@@ -227,7 +229,7 @@ async function handleGET(request: Request) {
       trainingDays,
       // Lets the dashboard hero card show a "new workouts" badge for a
       // couple of days after the plan first went out.
-      publishedAt: currentPlan?.status === 'pushed' ? currentPlan.created_at : null,
+      publishedAt: await publishedRead,
       // The coach who wrote this week's plan, `{ id, name }` — null when there is no plan, no
       // recorded author, or the author is not staff (lib/plans/plan-coach.ts). Additive.
       planCoach: await planCoachRead,

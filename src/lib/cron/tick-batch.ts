@@ -1,5 +1,6 @@
 import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
+import { pushReach } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
 /**
@@ -93,8 +94,17 @@ export async function answeredByEvent(db: Db, eventIds: string[]): Promise<Map<s
   return out;
 }
 
-/** The athletes among `athleteIds` with at least one web-push subscription. */
-export async function athletesWithPush(db: Db, athleteIds: string[]): Promise<Set<string>> {
+/**
+ * The athletes among `athleteIds` a push can reach: with at least one web-push subscription,
+ * and with `iphone` also those who have only the iPhone app. The setup snapshot picks push or
+ * mail by this, so `iphone` sends to people who get nothing today: it is on only behind its
+ * own switch (SNAPSHOT_IPHONE_KEY in the tick), which is the owner's to turn on.
+ */
+export async function athletesWithPush(db: Db, athleteIds: string[], { iphone = false }: { iphone?: boolean } = {}): Promise<Set<string>> {
+  if (iphone && athleteIds.length) {
+    const reach = await pushReach(athleteIds);
+    if (reach) return new Set(reach.keys());
+  }
   const rows = await readIn<{ athlete_id: string }>('push subscriptions', athleteIds, (chunk, from, to) => db
     .from('push_subscriptions')
     .select('athlete_id')

@@ -67,6 +67,8 @@ const NEVER_PERSIST = [
   /\/api\/admin\/send-approvals/,
   // Who uses the app, by name: the super user's alone.
   /\/api\/admin\/usage/,
+  // The U21 contact requests: names and phones of minors, for admins alone.
+  /\/api\/u21\/contact/,
   // The file library: names of club files, for admins alone.
   /\/api\/admin\/files/,
   // What sponsors give: an admin's list, and one member's own part of it.

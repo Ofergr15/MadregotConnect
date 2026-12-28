@@ -6,6 +6,7 @@ import { errorCode } from '@/lib/errors/swallowed';
 import { chatReportsGoToList } from '@/lib/moderation/list-switch';
 import { feedbackLeftOut, withoutMyReporters } from '@/lib/moderation/reporter';
 import { easyDue } from '@/lib/plans/easy-week-server';
+import { injuredPackOpen } from '@/lib/plans/injured-pack-server';
 import { easyInUse } from '@/lib/watch/easy-hold';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -20,6 +21,9 @@ export const dynamic = 'force-dynamic';
  *
  * `easyDue` (only when there are any): club runners on an easy week whose day to look again has come and nobody decided,
  * for whoever may mark a club runner's injury. Nothing is sent about it; it is only shown here.
+ *
+ * `injuredPack` (item 158, only with `injured_pack` on for the caller and only when there is something to say): this week began, and so many club runners on
+ * an easy week have no runs in it. A number and the week, no names. `injuredPackUnknown`: it could not be read.
  *
  * `joinUnknown` / `reportsUnknown` / `easyUnknown` (only when true; the last only where easy weeks are in use): that count could not be read, and the number beside it
  * is not one. The numbers stay numbers, because the apps already out there read them so.
@@ -41,7 +45,7 @@ async function needsYou(request: Request) {
   const fresh = db.from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'new');
   // Chat reports used to be rows of the feedback queue, and were in this number: with the list they stay in it.
   const toList = await chatReportsGoToList(db);
-  const [reqs, reports, content, pairs, filed, easy] = await Promise.all([
+  const [reqs, reports, content, pairs, filed, easy, pack] = await Promise.all([
     db.from('signup_requests').select('id, created_at, athlete_id').eq('status', 'pending').neq('source', 'club-backfill').order('created_at'),
     isAdminCaller(caller) ? fresh : fresh.or(NOT_DELETION), // as in the list they open
     toList ? db.from('content_reports').select('id', { count: 'exact', head: true }).eq('status', 'open') : null,
@@ -50,6 +54,7 @@ async function needsYou(request: Request) {
     feedbackLeftOut(db, caller),
     easyDue(db, { athleteId: caller.athleteId ?? null, isSuperUser: !!caller.isSuperUser, roles: caller.roles ?? (caller.role ? [caller.role] : []) })
       .catch(async (err) => { console.error('[admin/needs-you] easy weeks not read:', errorCode(err)); return (await easyInUse(db)) ? null : []; }),
+    injuredPackOpen(db, caller).catch((err) => { console.error('[admin/needs-you] the week of the easy weeks\' page not read:', errorCode(err)); return 'unread' as const; }),
   ]);
   const two = (pairs?.data ?? []) as Array<{ target_type: string; target_id: string; author_athlete_id: string | null }>;
   const leftOut = two.length - (await withoutMyReporters(db, caller, two)).length;
@@ -69,6 +74,7 @@ async function needsYou(request: Request) {
     join: waiting.length, joinOldestDays: oldestDays, reports: Math.max(0, (reports.count ?? 0) - filed.new) + (contentError ? 0 : Math.max(0, (content?.count ?? 0) - leftOut)),
     ...(joinError ? { joinUnknown: true } : {}), ...(reports.error || contentError ? { reportsUnknown: true } : {}),
     ...(easy?.length ? { easyDue: easy } : {}), ...(easy ? {} : { easyUnknown: true }),
+    ...(pack === 'unread' ? { injuredPackUnknown: true } : pack ? { injuredPack: pack } : {}),
     // It can name a runner: kept by no cache on the way, nor by the browser.
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

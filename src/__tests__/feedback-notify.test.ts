@@ -32,6 +32,7 @@ function fakeDb(opts: {
   missing?: string[];
   feedbackError?: DbError;
   ledgerReadError?: DbError;
+  ledgerWriteError?: DbError;
 } = {}) {
   const tables: Record<string, Row[]> = {
     feedback: opts.feedback ?? [],
@@ -42,8 +43,11 @@ function fakeDb(opts: {
 
   const from = (table: string) => {
     const filters: ((r: Row) => boolean)[] = [];
+    /** An update or a delete, run over the rows the filters leave. */
+    let change: ((rows: Row[]) => void) | null = null;
     let columns: string[] = [];
     const run = () => {
+      if (change) { change(tables[table].filter((r) => filters.every((f) => f(r)))); return { data: null, count: null, error: null }; }
       if (table === 'scheduled_notifications') ledgerReads.n += 1;
       if (table === 'scheduled_notifications' && opts.ledgerReadError) {
         return { data: null, count: null, error: opts.ledgerReadError };
@@ -77,7 +81,14 @@ function fakeDb(opts: {
         filters.push((r) => typeof r[col] === 'string' && (r[col] as string) >= v);
         return query;
       },
-      insert(row: Row) { tables[table].push(row); return Promise.resolve({ error: null }); },
+      insert(row: Row) {
+        if (opts.ledgerWriteError) return Promise.resolve({ error: opts.ledgerWriteError });
+        if (tables[table].some((r) => r.id && r.id === row.id)) return Promise.resolve({ error: { code: '23505', message: 'duplicate key' } });
+        tables[table].push(row);
+        return Promise.resolve({ error: null });
+      },
+      update(values: Row) { change = (rows) => { for (const r of rows) Object.assign(r, values); }; return query; },
+      delete() { change = (rows) => { for (const r of rows) tables[table].splice(tables[table].indexOf(r), 1); }; return query; },
       then(ok: (v: ReturnType<typeof run>) => unknown, fail?: (e: unknown) => unknown) {
         return Promise.resolve().then(run).then(ok, fail);
       },
@@ -178,6 +189,52 @@ describe('notifyReportResolved', () => {
     await expect(notifyReportResolved(db, report())).rejects.toThrow('push down');
     expect(ledger).toHaveLength(0);
     expect(await notifyReportResolved(db, report())).toBe('sent');
+  });
+
+  it('the row is there, with its mark, before the send; afterwards it reads as before', async () => {
+    const { db, ledger } = fakeDb();
+    let during: Row | null = null;
+    notifyAthlete.mockImplementationOnce(async () => { during = { ...ledger[0] }; });
+    await notifyReportResolved(db, report());
+    expect(during).toMatchObject({ url: '#ledger:review-resolved-r1', sent_count: 0, body_en: expect.any(String) });
+    expect(ledger).toEqual([expect.objectContaining({ title_he: 'review resolved', body_he: 'review-resolved-r1', sent_count: 1, body_en: null })]);
+  });
+
+  it('cut between the send and the record: neither the route nor a pass tells them again', async () => {
+    const { db } = fakeDb({ feedback: [closed('r1')] });
+    notifyAthlete.mockImplementationOnce(() => new Promise(() => {}));
+    void notifyReportResolved(db, report());
+    await vi.waitFor(() => expect(notifyAthlete).toHaveBeenCalledTimes(1));
+    expect(await notifyReportResolved(db, report())).toBe('already');
+    expect((await reconcileResolvedReports(db, NOW)).sent).toBe(0);
+    expect(notifyAthlete).toHaveBeenCalledTimes(1);
+  });
+
+  it('the route and a pass at one moment: told once', async () => {
+    const { db, ledger } = fakeDb({ feedback: [closed('r1')] });
+    const [one, pass] = await Promise.all([notifyReportResolved(db, report()), reconcileResolvedReports(db, NOW)]);
+    expect((one === 'sent' ? 1 : 0) + pass.sent).toBe(1);
+    expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    expect(ledger).toHaveLength(1);
+  });
+
+  it('the row could not be written by the route: not told now, and the next pass tells them once', async () => {
+    const opts: Parameters<typeof fakeDb>[0] = { feedback: [closed('r1')], ledgerWriteError: { code: '57014', message: 'timeout' } };
+    const { db } = fakeDb(opts);
+    await expect(notifyReportResolved(db, report())).rejects.toThrow(/ledger not written: 57014/);
+    expect(notifyAthlete).not.toHaveBeenCalled();
+    delete opts!.ledgerWriteError;
+    expect((await reconcileResolvedReports(db, NOW)).ids).toEqual(['r1']);
+    expect((await reconcileResolvedReports(db, NOW)).ids).toEqual([]);
+    expect(notifyAthlete).toHaveBeenCalledTimes(1);
+  });
+
+  it('the send threw after something left: not told again', async () => {
+    const { db, ledger } = fakeDb({ feedback: [closed('r1')] });
+    notifyAthlete.mockImplementationOnce(async (o: { onStart: () => void }) => { o.onStart(); throw new Error('down'); });
+    await expect(notifyReportResolved(db, report())).rejects.toThrow('down');
+    expect(ledger).toHaveLength(1);
+    expect((await reconcileResolvedReports(db, NOW)).sent).toBe(0);
   });
 
   it('does not send when the ledger cannot be read', async () => {

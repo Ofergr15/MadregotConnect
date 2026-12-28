@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (719 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (728 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -20,7 +20,7 @@ the counts in this file are current.
   queries, not as caller identity.
 - Cron routes authenticate with `Bearer CRON_SECRET`; the Watch/device routes with a device token
   (`requireDevice`); photo routes with `verifyRequest` (same JWT check).
-- 55 routes are intentionally reachable without a session; each is listed below with why.
+- 56 routes are intentionally reachable without a session; each is listed below with why.
 
 Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → staff/admin;
 `/api/academy/**` → academy manager / paired coach / the trainee (self-or-staff);
@@ -80,7 +80,8 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/auth/reviewer` | login | App Review sign-in (owner decision 01.12). **404 unless `REVIEWER_LOGIN_EMAIL` names exactly one address** (and before `REVIEWER_LOGIN_UNTIL`, if set); never a privileged `lib/constants` address. Signs in only that address, compared in constant time; any other address gets the same 401 as a wrong password. Password = the Supabase Auth password the owner set on that auth user, checked with the password grant (throwaway session revoked). Row must be approved, active, `is_test_account = true`, role `runner`, no extra roles, not super user — else 403. Lockout persisted in `login_codes` (5 fails / IP / 15 min, 20 / hour overall; wrong-address tries don't count) + per-instance IP limit. Never creates an account; session via `mintMemberSession`; no `mc_device` cookie; one `[auth/reviewer]` audit line per try (no password, no address). `GET` → `{ available: true }` / 404 |
 | `/api/auth/silent-session` | login | re-mints a session for a browser holding the mc_device HMAC from a real login |
 | `/api/admin/login` | login | shared admin password + best-effort throttle (see owner question in the PR) |
-| `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only |
+| `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only. While `u21_contact_only` is on it is the same as `/api/u21/contact` and takes no other body |
+| `/api/u21/contact` | public-form | U21 as manual contact, default OFF (`u21_contact_only`, 404), honeypot + rate limit; keeps one row to be phoned and creates nothing else. Says it was received only when the row is there |
 | `/api/strava/webhook` | webhook | Strava push target; Strava signs nothing, so there is no session or signature. GET echoes the challenge only for our `STRAVA_WEBHOOK_VERIFY_TOKEN`. **POST is open today**: it answers differently for a member's `owner_id` (a membership oracle) and can start a sync. Fix in open PRs #386 (identical response) and #284 (subscription_id check + dedupe) |
 | `/api/webhooks/resend` | webhook-signed | Resend delivery events; svix HMAC signature checked against `RESEND_WEBHOOK_SECRET` (401 on mismatch, 503 when unset) |
 | `/api/sentry/alert-hook` | webhook-signed | Sentry alert webhook (Q-108); `Sentry-Hook-Signature` HMAC-SHA256 of the raw body checked against `SENTRY_WEBHOOK_SECRET` in constant time (401 on mismatch or when unset). Pushes ONLY to the owner (recipient fixed server-side via `pushToOwner`), generic text with the issue short id, max 1 per issue per 10 min |
@@ -144,6 +145,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/monitor-only` | GET, PUT | requireTraineeAccess | verified |
 | `/api/academy/month` | GET | requireCallerForAthlete | verified |
 | `/api/academy/my-races` | DELETE,GET,PATCH,POST | gate, resolveVerifiedCaller | verified |
+| `/api/academy/programme/publish` | POST | programmeGate | verified |
+| `/api/academy/programme` | DELETE,GET,POST,PUT | programmeGate | verified |
 | `/api/academy/online/goals/[id]` | DELETE,PATCH | onlineGate, mayManageGoals | verified |
 | `/api/academy/online/goals` | GET,POST | onlineGate, mayManageGoals | verified |
 | `/api/academy/online/me` | GET | onlineGate | verified |
@@ -293,6 +296,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/overview` | GET | requireStaff | verified |
 | `/api/admin/pack-move` | POST | requireStaffCaller | verified |
 | `/api/admin/pack-people` | GET | requireStaffCaller | verified |
+| `/api/admin/packs-both/goal` | PUT | requireStaffCaller | verified |
+| `/api/admin/packs-both` | GET | requireStaffCaller | verified |
+| `/api/admin/packs-both/watch` | GET,POST | requireStaffCaller | verified |
 | `/api/admin/partner-orders` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/people/delete` | POST | requireStaffCaller | verified |
 | `/api/admin/people/finish-deletion` | GET,POST | requireStaffCaller | verified |
@@ -779,6 +785,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/sponsors` | GET | resolveVerifiedCaller | verified |
 | `/api/staff/attention` | GET | resolveVerifiedCaller | verified |
 | `/api/staff/easy-week` | GET,POST | resolveVerifiedCaller | verified |
+| `/api/staff/injured-pack` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/staff/personal-workout` | POST | requireSession | verified |
 | `/api/store/orders` | GET,POST | notifyStaff, requireCallerForAthlete | verified |
 | `/api/store/products` | GET | - | allowlisted |
@@ -798,6 +805,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/surveys/open` | GET | resolveVerifiedCaller | verified |
 | `/api/tours/switch` | GET,PUT | requireSession | verified |
 | `/api/tours` | GET,POST | requireAthlete | verified |
+| `/api/u21/contact` | POST | - | allowlisted |
+| `/api/u21/contact/requests` | GET | u21ContactGate, resolveVerifiedCaller | verified |
+| `/api/u21/contact/requests/[id]` | DELETE,PATCH | u21ContactGate, resolveVerifiedCaller | verified |
 | `/api/u21/register` | POST | - | allowlisted |
 | `/api/u21/registrations` | GET | resolveVerifiedCaller | verified |
 | `/api/version` | GET | - | allowlisted |

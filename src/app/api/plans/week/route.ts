@@ -1,3 +1,4 @@
+import { firstPublishedAt } from '@/lib/plans/first-published';
 import { youthHidesTarget } from '@/lib/youth/world';
 import { withoutDraftsFor } from '@/lib/plans/scope';
 import { NextRequest, NextResponse } from 'next/server';
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
     const [{ data: rowsRaw, error: rowsError }, ownCounts, whoseRead, daySessionsAll, laneRead, whoseYouth, ownFrom] = await Promise.all([
       supabase
         .from('weekly_plans')
-        .select('parsed_workouts, status, created_at, athlete_id')
+        .select('id, parsed_workouts, status, created_at, athlete_id')
         .eq('coach_id', COACH_ID)
         .or(planRowsFilter(whose))
         .eq('week_start_date', weekStart),
@@ -142,7 +143,8 @@ export async function GET(req: NextRequest) {
     // Lets the frontend show a "New" badge for a couple of days after the
     // plan first went out — not athlete-specific (no per-athlete read state
     // exists), but a reasonable proxy since a coach typically pushes once.
-    return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt: plan.status === 'pushed' ? plan.created_at : null, lane, ownPlan: !!plan.athlete_id, ...breakdown });
+    const publishedAt = plan.status === 'pushed' ? await firstPublishedAt(supabase, plan) : null;
+    return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt, lane, ownPlan: !!plan.athlete_id, ...breakdown });
   } catch (error) {
     console.error('Plan week error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch week plan' }, { status: 500 });

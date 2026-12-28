@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { jobView } from '@/lib/plan-builder/server';
+import { ACADEMY_PROGRAMME_STAGE, jobView } from '@/lib/plan-builder/server';
 import { fail, staff } from '@/lib/plan-builder/route-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,8 @@ export async function GET(req: NextRequest, { params }: P) {
     const { id } = await params;
     const { data, error } = await createServerClient().from('plan_parse_jobs').select('*').eq('id', id).maybeSingle();
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
-    if (!data) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    // A coach's draft for their academy trainees is that coach's alone (api/academy/programme).
+    if (!data || data.stage === ACADEMY_PROGRAMME_STAGE) return NextResponse.json({ error: 'not found' }, { status: 404 });
     return NextResponse.json(jobView(data, Date.now(), me));
   } catch (e) { return fail(e, 'parse job read failed'); }
 }

@@ -4,6 +4,7 @@
 // here is narrow on purpose: these feed leader screens, and a leader is a runner (see
 // leader-safe.ts) — no activity column beyond start time and distance is ever selected.
 
+import { firstPublishedAt } from '@/lib/plans/first-published';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { newestMarks, coachDays, packDay, type NewestMarks } from '@/lib/attendance/newest-mark';
 import { addDaysToDateStr, israelToday, planWeekStartOf, resolveGroup } from '@/lib/utils';
@@ -122,11 +123,11 @@ export async function savedPractice(db: Db, date: string, packId: string): Promi
 
 /** When the pack's current week plan was published — for "read the plan". Null = none is out. `strict`: a failed read throws. */
 export async function planPublishedAt(db: Db, date: string, opts: { strict?: boolean } = {}): Promise<string | null> {
-  const { data, error } = await db.from('weekly_plans').select('created_at')
+  const { data, error } = await db.from('weekly_plans').select('id, created_at')
     .is('athlete_id', null).eq('week_start_date', planWeekStartOf(date)).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false }).limit(1);
   if (opts.strict && error) throw error;
-  return data?.[0]?.created_at ?? null;
+  return data?.[0] ? firstPublishedAt(db, data[0], opts) : null;
 }
 
 /** A number of days, 'none' = read, and there is no run on record, null = not known because a read failed. */

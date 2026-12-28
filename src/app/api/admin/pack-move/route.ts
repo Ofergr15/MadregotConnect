@@ -5,8 +5,10 @@ import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { inAcademyNow, packMoveRight } from '@/lib/groups/pack-move-right';
 import { refuseClubPerson } from '@/lib/groups/pack-manage-right';
+import { packsBothOn } from '@/lib/groups/packs-both';
 import { afterPackMove, hearsLeftPack, previewWatchEffect } from '@/lib/groups/pack-move';
-import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove, type MoveRpcResult } from '@/lib/groups/pack-move-api';
+import { movePack } from '@/lib/groups/write-pack-move';
+import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove } from '@/lib/groups/pack-move-api';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +24,8 @@ export const dynamic = 'force-dynamic';
  * (lib/groups/pack-move.ts previewWatchEffect), whether a Saturday change of the member's
  * own is cancelled, and that the runner is told. `dryRun: true` stops there: nothing written.
  *
+ * `tellRunner: false` (only while `packs_both` is on for the caller, else 409 `tell_choice_off` and nothing moves): no message to the runner.
+ *
  * The move itself is one transaction (move_athlete_group, migration 326): group_id, the pack
  * history row and the audit row together or not at all. Without the function: 409, never a
  * half move. The watch check and the push run after the response, as PUT /api/athletes does.
@@ -36,6 +40,8 @@ export async function POST(request: Request) {
   if ('error' in body) return NextResponse.json({ error: body.error, code: 'bad_request' }, { status: 400 });
 
   const db = createServerClient();
+  // Never a move that writes to somebody after the coach asked it not to.
+  if (body.untold && !(await packsBothOn(db, caller.athleteId))) return NextResponse.json({ error: 'The message cannot be left out', code: 'tell_choice_off' }, { status: 409 });
   try {
     const [{ data: athlete, error: aErr }, { data: groups, error: gErr }] = await Promise.all([
       db.from('athletes').select('id, name, status, approved, is_academy, group_id, pending_group_id, pending_group_from').eq('id', body.athleteId).eq('coach_id', COACH_ID).maybeSingle(),
@@ -64,6 +70,7 @@ export async function POST(request: Request) {
     });
     // The coach is told who hears about it: also somebody who leaves their pack for no other, once that message is on.
     if (!body.toGroupId) summary.notifiesRunner = await hearsLeftPack(db, body.athleteId, athlete.status);
+    if (body.untold) summary.notifiesRunner = false;
     if (body.dryRun) return NextResponse.json({ dryRun: true, moved: false, ...summary });
 
     if (right === 'academy') {
@@ -73,20 +80,20 @@ export async function POST(request: Request) {
       const refusedNow = await refuseClub(now);
       if (refusedNow) return refusedNow;
     }
-    const { data, error } = await db.rpc('move_athlete_group', {
-      p_athlete_id: body.athleteId, p_to_group_id: body.toGroupId, p_coach_id: COACH_ID, p_from_date: fromDate,
-      p_by_athlete_id: caller.athleteId, p_by_email: caller.email || null, p_reason: body.reason,
+    const { result, error, meanwhile } = await movePack(db, {
+      athleteId: body.athleteId, toGroupId: body.toGroupId, fromDate, byAthleteId: caller.athleteId, byEmail: caller.email || null, reason: body.reason,
+      ...(right === 'academy' && !inAcademyNow(athlete) ? { onlyFrom: fromGroupId } : {}),
     });
+    if (meanwhile) return NextResponse.json({ error: 'moved-meanwhile', code: 'conflict' }, { status: 409 });
     if (isMissingMoveFunction(error)) return NextResponse.json({ error: MIGRATION_326, message: MIGRATION_326_TEXT, code: 'conflict' }, { status: 409 });
     if (error) throw error;
-    const result = data as MoveRpcResult | null;
     if (!result || result.status === 'not_found') return NextResponse.json({ error: 'Athlete not in this club', code: 'not_found' }, { status: 404 });
     // Somebody else moved them between the read and the lock: nothing written, say so.
     if (result.status === 'unchanged') return NextResponse.json({ error: 'Already in this pack', code: 'conflict' }, { status: 409 });
 
     const move = {
       athleteId: body.athleteId, fromGroupId: result.from_group_id ?? null, toGroupId: body.toGroupId, fromDate,
-      by: 'coach' as const, byAthleteId: caller.athleteId, historyWritten: true,
+      by: 'coach' as const, byAthleteId: caller.athleteId, historyWritten: true, ...(body.untold ? { untold: true } : {}),
     };
     after(() => afterPackMove(db, move));
     return NextResponse.json({ dryRun: false, moved: true, moveId: result.move_id ?? null, ...summary });

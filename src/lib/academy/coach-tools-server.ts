@@ -367,6 +367,8 @@ export interface WeekWrite {
   enteredBy: string | null;
   /** A week that was taken back is an empty one here (writeIndividualWeek). */
   takenBackIsEmpty?: { hadWeek: boolean };
+  /** Only when they have no week yet (writeIndividualWeek). */
+  firstBy?: string;
 }
 
 export interface WeekWriteResult {
@@ -403,7 +405,7 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
   // Through the plan builder, the only plan writer (owner decision 2026-11-22): it writes the
   // trainee's row and records it as that trainee's published version.
   // A re-price with nothing to send leaves an existing row's status as it was.
-  const saved = await writeIndividualWeek(supabase, { athleteId: write.athleteId, weekStart: write.weekStart, parsed, status, setStatusOnUpdate: sentDays.size > 0, enteredBy: write.enteredBy, from: write.from, ifChanged: opts.ifChanged ?? 'stop', takenBackIsEmpty: write.takenBackIsEmpty });
+  const saved = await writeIndividualWeek(supabase, { athleteId: write.athleteId, weekStart: write.weekStart, parsed, status, setStatusOnUpdate: sentDays.size > 0, enteredBy: write.enteredBy, from: write.from, ifChanged: opts.ifChanged ?? 'stop', takenBackIsEmpty: write.takenBackIsEmpty, ...(write.firstBy ? { firstBy: write.firstBy } : {}) });
   if (saved.error || !saved.planId) {
     return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'save', detail: saved.error ?? null, ...(saved.changed ? { changed: saved.changed, weekVersion: saved.weekVersion } : {}) };
   }

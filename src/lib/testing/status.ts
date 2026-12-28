@@ -5,6 +5,7 @@
  * the client so the readiness script can run it outside Next.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { pushReach } from '@/lib/push';
 import { FLOWS, TEST_EMAILS, editDistance, orderStates, type FlowId, type StepStatus } from './flows';
 
 type Row = Record<string, any>;
@@ -32,7 +33,7 @@ async function factsFor(db: SupabaseClient, email: string) {
   const ath = first(athletes);
   const typo = near.find((r) => r.email && editDistance(String(r.email).toLowerCase(), email) <= 3) || null;
   const [subs, tests, coachRows, coachPushes] = ath ? await Promise.all([
-    rows(db, 'push_subscriptions', 'id', (q) => q.eq('athlete_id', ath.id)),
+    pushReach([ath.id], { anyStatus: true }).then((r) => (r?.has(ath.id) ? [{ id: ath.id }] : [])),
     rows(db, 'academy_tests', 'protocol, status, created_at', (q) => q.eq('athlete_id', ath.id)),
     rows(db, 'academy_trainee_coaches', 'coach_id', (q) => q.eq('athlete_id', ath.id)),
     rows(db, 'scheduled_notifications', 'kind, audience_id, url, created_at', (q) => q.like('url', `%${ath.id}%`)),

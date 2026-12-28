@@ -4,7 +4,7 @@ import { TASK_LABEL_KEY } from '@/components/onboarding/task-meta';
 import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { mailNotSentKey, reminderWent, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
 import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
 import { ApproveRefused } from '@/components/admin/ApproveRefused';
@@ -19,7 +19,7 @@ import { israelDateOf } from '@/lib/reports/last-7-days';
 import { PackMoveToast, PackSwitchSheet, laneOf, usePackMove, type PackGroup } from '@/components/packs/PackSwitch';
 import { personMatches } from '@/lib/search/match';
 import {
-  faceSignals, isStaffPerson, isWaitingPerson, setupLine, wallAreas, wallSections,
+  faceSignals, isStaffPerson, isWaitingPerson, noPushSplit, setupLine, wallAreas, wallSections,
   type FaceSignals, type Person, type Signal,
 } from '@/lib/admin/people';
 
@@ -80,7 +80,7 @@ function PeopleWall() {
   const areas = useMemo(() => wallAreas(
     groups.map((g) => ({ id: g.id, name: g.name })),
     (n, name) => (laneOf(name) ? t('packN', { n: laneOf(name) }) : t('packN', { n })),
-    { academy: t('area_academy'), core: t('area_core'), staff: t('area_staff'), waiting: t('area_waiting'), noPack: t('area_noPack') },
+    { academy: t('area_academy'), core: t('area_core'), staff: t('area_staff'), waiting: t('area_waiting'), noPack: t('area_noPack'), noPush: t('filter_noPush') },
   ), [groups, t]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -170,6 +170,7 @@ function PeopleWall() {
               <h2 className="text-[19px] font-extrabold text-ink-700">{a.label}</h2>
               <span className="text-sm text-ink-400">{list.length}</span>
             </div>
+            {a.key === 'noPush' && <p className="-mt-1 mb-2 px-1 text-[13px] text-ink-400">{t('noPushSplit', noPushSplit(list, today))}</p>}
             <div className="grid grid-cols-3 gap-x-2.5 gap-y-3.5">
               {list.map((p) => {
                 const s = faceSignals(p, today);
@@ -363,6 +364,7 @@ function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone
   const [confirm, setConfirm] = useState<'pause' | 'remove' | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const locale = useLocale();
   const [refused, setRefused] = useState<string | null>(null);
   const call = async (key: string, url: string, method: string, body: Record<string, string>) => {
     setBusy(key); setRefused(null);
@@ -374,8 +376,8 @@ function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone
         onDone();
         return;
       }
-      const answer = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-      setRefused(answer.code && answer.error ? answer.error : t('actFailed'));
+      const answer = (await res.json().catch(() => ({}))) as { error?: string; messageEn?: string; code?: string };
+      setRefused(answer.code && answer.error ? (locale === 'en' && answer.messageEn) || answer.error : t('actFailed'));
     } catch { setRefused(t('actFailed')); } finally { setBusy(null); setConfirm(null); }
   };
   const paused = p.status === 'paused';

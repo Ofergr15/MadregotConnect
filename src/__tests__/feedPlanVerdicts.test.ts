@@ -164,7 +164,7 @@ function stubClub(over: { shared?: unknown[]; indiv?: unknown[]; athletes?: unkn
       // The individual query filters by athlete_id; the shared one by `is`.
       const isIndividual = op.calls.some(([m, a]) => m === 'in' && a[0] === 'athlete_id');
       return {
-        data: (isIndividual ? over.indiv : over.shared) ?? (isIndividual ? [] : [{
+        data: (isIndividual ? over.indiv?.map((r) => ({ status: 'pushed', ...(r as object) })) : over.shared) ?? (isIndividual ? [] : [{
           week_start_date: '2026-09-06',
           parsed_workouts: { workouts: [steadyRun(3)] },
           created_at: '2026-09-05T00:00:00Z',
@@ -507,8 +507,11 @@ describe('loadFeedPlanVerdicts', () => {
     expect(club.length).toBeGreaterThan(0);
     for (const op of club) expect(op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1]).toEqual(['pushed', 'partial']);
     const draft = { week_start_date: '2026-09-06', athlete_id: FAST, status: 'draft', parsed_workouts: { workouts: [steadyRun(3)] }, created_at: '2026-09-06T00:00:00Z' };
-    stubClub({ shared: [], indiv: [draft] });
-    expect((await load([run('a', FAST, 282)])).size).toBe(0);
+    // Only a sent row counts: one with no status is not known to be sent.
+    for (const status of ['draft', null]) {
+      stubClub({ shared: [], indiv: [{ ...draft, status }] });
+      expect((await load([run('a', FAST, 282)])).size).toBe(0);
+    }
   });
 
   it('a race that staff wrote is what the run of its day is graded by, and only for that runner', async () => {

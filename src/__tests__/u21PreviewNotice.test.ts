@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { DATE_HINT, TEST_PREVIEW_NOTE } from '@/lib/u21/intake';
 
-// The /u21 layout wraps every step (track, form, done) and the admin list, so the
+// U21Frame wraps every step of the long form (track, form, done) and the admin list, so the
 // synthetic-data notice can't be skipped by any screen in this preview.
 describe('/u21 test-preview notice', () => {
   it('says synthetic details only, no real personal or health details', () => {
@@ -11,10 +11,12 @@ describe('/u21 test-preview notice', () => {
     expect(TEST_PREVIEW_NOTE).toContain('אישיים');
     expect(TEST_PREVIEW_NOTE).toContain('רפואיים');
   });
-  it('is rendered unconditionally by the /u21 layout', () => {
-    const src = readFileSync(join(process.cwd(), 'src/app/u21/layout.tsx'), 'utf8');
+  it('is rendered unconditionally around the long form and the admin list', () => {
+    const src = readFileSync(join(process.cwd(), 'src/app/u21/U21Frame.tsx'), 'utf8');
     expect(src).toContain('{TEST_PREVIEW_NOTE}');
     expect(src).not.toMatch(/&&\s*\(?\s*<p[^>]*u21-test-preview-notice/);
+    expect(readFileSync(join(process.cwd(), 'src/app/u21/page.tsx'), 'utf8')).toContain('<U21Frame><U21LongForm /></U21Frame>');
+    expect(readFileSync(join(process.cwd(), 'src/app/u21/admin/page.tsx'), 'utf8')).toContain('<U21Frame>');
   });
 });
 
@@ -30,7 +32,7 @@ describe('/u21 date hint', () => {
 
 describe('/u21 draft copy is gone', () => {
   it('no screen renders the old draft note', () => {
-    for (const f of ['src/app/u21/page.tsx', 'src/app/u21/admin/page.tsx', 'src/lib/u21/intake.ts']) {
+    for (const f of ['src/app/u21/U21LongForm.tsx', 'src/app/u21/admin/page.tsx', 'src/lib/u21/intake.ts']) {
       const src = readFileSync(join(process.cwd(), f), 'utf8');
       expect(src).not.toContain('DRAFT_NOTE');
       expect(src).not.toContain('טיוטה - ממתין לאישור');

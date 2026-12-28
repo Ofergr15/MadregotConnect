@@ -11,10 +11,11 @@ const SCHEMA = {
   athlete_activities: ['id', 'athlete_id', 'activity_type', 'start_time', 'distance', 'duration', 'calories', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'],
   app_settings: ['key', 'value', 'updated_at'],
-  scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+  scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'audience_type', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
 };
 let broken = '';
-const newDb = () => createMemoryDb({ schema: SCHEMA, fail: (q) => (q.op === 'select' && q.table === broken ? { message: 'TimeoutError: The operation was aborted due to timeout' } : null) });
+let brokenOp = 'select';
+const newDb = () => createMemoryDb({ schema: SCHEMA, unique: { scheduled_notifications: [['id']] }, fail: (q) => (q.op === brokenOp && q.table === broken ? { message: 'TimeoutError: The operation was aborted due to timeout' } : null) });
 let db = newDb();
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), COACH_ID: 'club' }));
@@ -22,9 +23,12 @@ let flagRows: Array<{ feature: string; scope_type: string; scope_id: string; ena
 vi.mock('@/lib/features/server', () => ({ enablementRows: async () => flagRows }));
 const sent: Array<{ athleteId: string; url: string; kind: string; body: string }> = [];
 const categories: Array<string | undefined> = [];
+/** Runs as the send begins. */
+let hook: (onStart: () => void) => unknown = () => {};
 vi.mock('@/lib/push', () => ({
   localesForAthletes: async () => new Map(),
-  notifyAthlete: async (o: { athleteId: string; url: string; kind: string; category?: string; copy: (l: string) => { body: string } }) => {
+  notifyAthlete: async (o: { athleteId: string; url: string; kind: string; category?: string; onStart: () => void; copy: (l: string) => { body: string } }) => {
+    await hook(o.onStart);
     categories.push(o.category);
     sent.push({ athleteId: o.athleteId, url: o.url, kind: o.kind, body: o.copy('he').body });
     return { subscriptions: 1, delivered: 1 };
@@ -38,7 +42,7 @@ const SAT_0955 = new Date('2026-12-12T07:55:00Z');
 const SUN_1905 = new Date('2026-12-13T17:05:00Z');
 
 beforeEach(() => {
-  broken = ''; db = newDb();
+  broken = ''; brokenOp = 'select'; hook = () => {}; db = newDb();
   sent.length = 0;
   categories.length = 0;
   flagRows = [{ feature: 'native_week_summary', scope_type: 'athlete', scope_id: A, enabled: true },
@@ -90,6 +94,55 @@ describe('runWeekSummaryPushes', () => {
     await runWeekSummaryPushes(db.client as never, SAT_1005);
     await runWeekSummaryPushes(db.client as never, SAT_1005);
     expect(sent.map((s) => s.athleteId)).toEqual([A, C]);
+  });
+
+  describe('the ledger row comes before the push', () => {
+    const LATER = new Date('2026-12-12T08:10:00Z');
+    const go = (at = SAT_1005) => runWeekSummaryPushes(db.client as never, at).then((r) => r.outcomes.map((o) => o.result));
+    const rows = () => db.tables.scheduled_notifications;
+    beforeEach(() => { db.tables.app_settings.push({ key: 'week_summary_push', value: 'on' }); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+    it('it is there when the push goes, and reads as before afterwards', async () => {
+      let during = 0;
+      hook = () => { during = rows().length; };
+      expect(await go()).toEqual(['sent']);
+      expect(during).toBe(1);
+      expect(rows()).toEqual([expect.objectContaining({ kind: 'training_before', title_he: 'reminder', audience_type: 'all', status: 'sent', sent_count: 1, body_en: null })]);
+    });
+    it('cut between the push and the record: the next tick does not send it again', async () => {
+      let begun = 0;
+      hook = () => { begun += 1; return new Promise(() => {}); };
+      void go();
+      await vi.waitFor(() => expect(begun).toBe(1));
+      expect(await go(LATER)).toEqual(['already']);
+      expect(begun).toBe(1);
+    });
+    it('two ticks at once: one push, one row', async () => {
+      expect((await Promise.all([go(), go()])).flat().sort()).toEqual(['already', 'sent']);
+      expect(sent).toHaveLength(1);
+      expect(rows()).toHaveLength(1);
+    });
+    it('the row could not be written: not sent, and the next tick sends once', async () => {
+      broken = 'scheduled_notifications'; brokenOp = 'insert';
+      expect(await go()).toEqual(['failed']);
+      expect(sent).toEqual([]);
+      broken = '';
+      expect(await go(LATER)).toEqual(['sent']);
+      expect(await go(LATER)).toEqual(['already']);
+      expect(sent).toHaveLength(1);
+    });
+    it.each([['before anything left: given back, and the next tick sends', false, 'sent'], ['after something left: not again', true, 'already']])('the send threw %s', async (_n, left, next) => {
+      hook = (onStart) => { if (left) onStart(); throw new Error('down'); };
+      expect(await go()).toEqual(['failed']);
+      hook = () => {};
+      expect(await go(LATER)).toEqual([next]);
+    });
+    it('a row of before this rule, with an id of its own: still told', async () => {
+      await go();
+      rows()[0].id = 'another';
+      expect(await go(LATER)).toEqual(['already']);
+      expect(sent).toHaveLength(1);
+    });
   });
 
   it('live: the Mon–Sun runner on Sunday at their own 19:00', async () => {

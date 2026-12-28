@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { iphoneSignIns } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { readIn } from '@/lib/cron/tick-batch';
@@ -151,12 +152,20 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date(), mark
 
   const ids = [...cohort.values()].map((c) => c.ath?.id).filter((x): x is string => !!x);
   // By id, a hundred at a time: the whole cohort in one address was too long before it was too many rows.
-  const devices = await readIn<{ athlete_id: string; created_at: string; user_agent: string | null }>('joiners devices', ids, (chunk, from, to) =>
-    db.from('push_subscriptions').select('athlete_id, created_at, user_agent').in('athlete_id', chunk).order('created_at').order('id').range(from, to), { orThrow: true })
-    .catch((error: unknown) => orThrow<{ athlete_id: string; created_at: string; user_agent: string | null }>({ rows: [], error }));
+  const [devices, phones] = await Promise.all([
+    readIn<{ athlete_id: string; created_at: string; user_agent: string | null }>('joiners devices', ids, (chunk, from, to) =>
+      db.from('push_subscriptions').select('athlete_id, created_at, user_agent').in('athlete_id', chunk).order('created_at').order('id').range(from, to), { orThrow: true })
+      .catch((error: unknown) => orThrow<{ athlete_id: string; created_at: string; user_agent: string | null }>({ rows: [], error })),
+    iphoneSignIns(ids),
+  ]);
   const pushBy = new Map<string, Array<{ at: string; device: string | null }>>();
   for (const p of devices) {
     pushBy.set(p.athlete_id, [...(pushBy.get(p.athlete_id) ?? []), { at: p.created_at, device: deviceFromUa(p.user_agent) }]);
+  }
+
+  // The iPhone app counts too (S93); the earliest device first, as the timeline takes the first.
+  for (const p of phones) {
+    pushBy.set(p.athlete_id, [...(pushBy.get(p.athlete_id) ?? []), { at: p.created_at, device: 'iphone' }].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)));
   }
 
   const sentFor = (who: { athleteId?: string | null; requestId?: string | null; candidateId?: string | null; emails: string[] }): SentItem[] => {

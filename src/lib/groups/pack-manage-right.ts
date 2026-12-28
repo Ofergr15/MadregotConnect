@@ -161,6 +161,10 @@ export async function refuseClubPerson(db: Db, c: ManageCaller, athleteId: strin
 }
 
 interface PersonAsk { toGroupId?: string | null; cancels?: boolean; status?: boolean; academy?: boolean }
+/** `from` = the pack a `clubPack` change was allowed from: it is written only while they are still in it. */
+type PersonAnswer = { refused: Refusal; clubPack: false } | { refused: null; clubPack: true; from: string | null };
+const refuse = (refused: Refusal): PersonAnswer => ({ refused, clubPack: false });
+const clubPackAnswer = (refused: Refusal, p: Person): PersonAnswer => (refused ? refuse(refused) : { refused: null, clubPack: true, from: p.group_id });
 
 /**
  * A write on somebody's row by the staff. `toGroupId` undefined = the pack is not touched, null = out of their pack (with
@@ -174,36 +178,35 @@ interface PersonAsk { toGroupId?: string | null; cancels?: boolean; status?: boo
  */
 export async function personEdit(
   db: Db, c: ManageCaller, athleteId: string, ask: PersonAsk,
-): Promise<{ refused: Refusal; clubPack: boolean }> {
-  const answer = (refused: Refusal, clubPack = false) => ({ refused, clubPack });
+): Promise<PersonAnswer> {
   // Somebody's own pack is their own business, as for every member.
   const pack = ask.toGroupId !== undefined && c.athleteId !== athleteId;
-  if ((!pack && !ask.status && !ask.academy) || managesAll(c)) return answer(null);
-  if (!(await packManageOn(db))) return pack ? clubPackEdit(db, c, athleteId, ask) : answer(null);
+  if ((!pack && !ask.status && !ask.academy) || managesAll(c)) return refuse(null);
+  if (!(await packManageOn(db))) return pack ? clubPackEdit(db, c, athleteId, ask) : refuse(null);
   const right = await packManageRight(db, c);
-  if (right === 'none') return answer(NOT_ALLOWED());
+  if (right === 'none') return refuse(NOT_ALLOWED());
   const p = await readPerson(db, athleteId);
-  if (!p) return answer(no('Athlete not in this club', 'not_found'));
-  if (isAcademyPerson(p)) return answer(null);
-  if (ask.status || (pack && right !== 'academy_and_packs')) return answer(NOT_ACADEMY());
+  if (!p) return refuse(no('Athlete not in this club', 'not_found'));
+  if (isAcademyPerson(p)) return refuse(null);
+  if (ask.status || (pack && right !== 'academy_and_packs')) return refuse(NOT_ACADEMY());
   // Else: first into the academy, and then everything the academy may do to its own.
-  if (ask.academy) return answer(NOT_ALLOWED());
+  if (ask.academy) return refuse(NOT_ALLOWED());
   const refused = await refuseClubMove(db, p, ask.toGroupId ?? null, ask.cancels);
-  return answer(refused, !refused);
+  return clubPackAnswer(refused, p);
 }
 
 async function clubPackEdit(
   db: Db, c: ManageCaller, athleteId: string, ask: PersonAsk,
-): Promise<{ refused: Refusal; clubPack: boolean }> {
+): Promise<PersonAnswer> {
   const on = await managesClubPacks(db, c);
   if (on === null) throw new Error('academy_manages_club_packs was not read');
   const p = on ? await readPerson(db, athleteId) : null;
   // Off, nobody by that id (the write says so), or somebody of the academy: as before.
-  if (!p || isAcademyPerson(p)) return { refused: null, clubPack: false };
+  if (!p || isAcademyPerson(p)) return refuse(null);
   // The pack of somebody who waits is chosen while they are let in: that is the approver's own right, not this one.
-  if (p.approved === false && c.canApprove) return { refused: null, clubPack: false };
+  if (p.approved === false && c.canApprove) return refuse(null);
   const refused = ask.status || ask.academy ? NOT_ALLOWED() : await refuseClubMove(db, p, ask.toGroupId ?? null, ask.cancels);
-  return { refused, clubPack: !refused };
+  return clubPackAnswer(refused, p);
 }
 
 /** The goal line of a pack: one line, as an academy pack's (PATCH /api/academy/bands). */

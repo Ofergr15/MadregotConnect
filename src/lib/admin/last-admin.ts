@@ -3,7 +3,10 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 type Db = ReturnType<typeof createServerClient>;
 
-export const LAST_ADMIN = { error: 'The last admin cannot be removed.', code: 'last_admin' } as const;
+export const LAST_ADMIN = {
+  error: 'אי אפשר להשאיר את המועדון בלי מנהל. קודם נותנים את התפקיד לעוד מישהו.',
+  messageEn: 'The club cannot be left without an admin. Give the role to somebody else first.', code: 'last_admin',
+} as const;
 
 /**
  * Does somebody besides this person hold the admin role, as their role or beside it, on an account that can sign in today?

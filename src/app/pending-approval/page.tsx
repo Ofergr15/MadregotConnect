@@ -13,6 +13,7 @@ import {
   JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker,
 } from '@/components/onboarding/journey-ui';
 import { ApprovalEmailSent, ApprovalEmailStep, useApprovalContact } from '@/components/onboarding/ApprovalEmailStep';
+import { SignupPendingWords } from '@/components/onboarding/SignupPendingWords';
 import { ViewAsBanner } from '@/components/ViewAsBanner';
 import { useViewAsReadOnly } from '@/lib/view-as-person';
 
@@ -187,6 +188,7 @@ function PendingApproval() {
             t('approvalWatching')
           )}
         </p>
+        {!lettingIn && <SignupPendingWords />}
 
         {/* The push offer lives in the page, above the watch row, so it covers
             nothing; it renders nothing once this device is subscribed. */}

@@ -175,6 +175,8 @@ describe('limits and failures', () => {
 
   it('a week the clock publishes (cron/tick, 60 s) is left for the next sync', async () => {
     const v = { id: 'v1', week_start: W, athlete_id: A, version: 1, body: week(), state: 'scheduled', source: {}, plan_id: null, publish_at: '2026-09-30T09:59:00Z', publish_opts: { push: false, notify: false }, published_at: null, created_by: null };
+    // A trainee's week goes only while they are in the academy (lib/plan-builder/timed-may.ts).
+    Object.assign(db.tables.athletes.find((a) => a.id === A)!, { status: 'active', is_academy: true });
     db.tables.weekly_plan_versions = [v];
     await runScheduledPlanPublishes(db.client, new Date());
     expect(db.tables.weekly_plans).toMatchObject([{ athlete_id: A, status: 'pushed' }]);

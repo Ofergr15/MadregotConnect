@@ -372,7 +372,7 @@ const DAY_RE = new RegExp(
   String.raw`(?<![\u0590-\u05FFa-z])(?:יום[ \t]+)?(${DAY_NAMES})(?![\u0590-\u05FFa-z])${DAY_DATE}[ \t]*(?:[-–—:][ \t]*|\r?\n+)`
   + String.raw`|^[ \t]*(?:יום[ \t]+)?(${DAY_NAMES})(?![\u0590-\u05FFa-z])${DAY_DATE}[ \t,]+(?=\S)(?!(?:ק["״']?מ|קמ|קילומטר|דק|סטים|סדרות))`, 'gim');
 
-function readDays(text: string): { days: { day: number; content: string }[]; before: string } {
+export function readDays(text: string): { days: { day: number; content: string }[]; before: string } {
   const found = [...text.matchAll(DAY_RE)];
   return {
     days: found.map((m, i) => ({
@@ -391,7 +391,7 @@ export function splitIntoDays(text: string, now: Date = new Date()): { day: numb
   return [{ day: israelNow(now).weekday, content: text.trim() }];
 }
 
-const REST_DAY_RE = /^(?:יום\s+)?(?:מנוחה|חופש|rest(?:\s+day)?|off)(?:\s+(?:מוחלטת|מלאה))?[.!]?$/i;
+export const REST_DAY_RE = /^(?:יום\s+)?(?:מנוחה|חופש|rest(?:\s+day)?|off)(?:\s+(?:מוחלטת|מלאה))?[.!]?$/i;
 
 /** 200, 400 and 800 seconds with a pace: `validateAndFixStep` takes them for the track distances unless the note says a time. */
 const sayTime = (s: WorkoutStep): WorkoutStep => ({

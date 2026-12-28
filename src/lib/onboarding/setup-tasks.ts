@@ -47,7 +47,7 @@ export interface SetupInput {
   tightsSize: string | null;
   socksSize: string | null;
   shoeSize: string | null;
-  /** Rows in push_subscriptions for this athlete. */
+  /** Devices a push can go to: browsers and the iPhone app (lib/push pushReach). */
   pushSubscriptions: number;
   groupName: string | null;
   hasActiveShoe: boolean;

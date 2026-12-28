@@ -263,7 +263,7 @@ async function handleGET(request: Request) {
     // A failed read is an error, never "no week of their own" graded against the club's.
     const ownStored = planRowsOrThrow(indiv);
     const race = staffRaces(ownStored.map((r) => ({ ...r, athlete_id: athleteId, week_start_date: weekStart }))).get(raceKey(athleteId, weekStart));
-    const ownRows = ownStored.filter((r) => !r.status || (PLAN_STATUSES as readonly string[]).includes(r.status));
+    const ownRows = ownStored.filter((r) => (PLAN_STATUSES as readonly string[]).includes(r.status ?? ''));
     const fromOwnPlan = ownRows.length > 0;
     if (ownRows.length) {
       planBlob = ownRows[0].parsed_workouts;

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
 import { authError, requireSession } from '@/lib/auth-session';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
+import { removedBackInRefusal } from '@/lib/admin/member-status';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import { notifyUserApproved, notifyAdminUserApproved, notifyAcademyApproved } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
@@ -77,6 +78,10 @@ export async function POST(req: NextRequest) {
     if (!athlete) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
+
+    // Approved before or not: both ways below bring a removed row back.
+    const notByThem = await removedBackInRefusal(supabase, auth.user, { id: athlete.id });
+    if (notByThem) return NextResponse.json(notByThem, { status: 403 });
 
     // The row holds another address or name than the one on the approver's list: nobody is approved.
     if (!athlete.approved && typeof shownMark === 'string' && shownMark) {

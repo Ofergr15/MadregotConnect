@@ -30,6 +30,8 @@ export const dynamic = 'force-dynamic';
  * counts what the push service accepted, and Apple accepts sends to endpoints
  * that reach nothing, so sent=1 confirmed=0 is the exact signature of the ghost
  * subscription this whole path exists to catch.
+ *
+ * `iphones` is how many of `total` are the iPhone app: 0 says that whatever was sent went to browsers only (NG-11).
  */
 export async function POST(request: Request) {
   try {
@@ -45,7 +47,7 @@ export async function POST(request: Request) {
 
     const subs = await subscriptionsForAthletes([athleteId]);
     if (subs.length === 0) {
-      return NextResponse.json({ sent: 0, total: 0, confirmed: 0 });
+      return NextResponse.json({ sent: 0, total: 0, confirmed: 0, iphones: 0 });
     }
 
     // Snapshot the receipt timestamps BEFORE sending, so "confirmed" means a
@@ -101,7 +103,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ sent, total: subs.length, confirmed });
+    return NextResponse.json({ sent, total: subs.length, confirmed, iphones: subs.filter((s) => !!s.apns_token).length });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
   }

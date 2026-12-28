@@ -436,7 +436,7 @@ export async function loadFeedPlanVerdicts(
     const ownRows = planRowsOrThrow(indivRes);
     const races = staffRaces(ownRows);
     for (const p of ownRows) {
-      if (p.status && !(PLAN_STATUSES as readonly string[]).includes(p.status)) continue;
+      if (!(PLAN_STATUSES as readonly string[]).includes(p.status ?? '')) continue;
       const key = `${p.athlete_id}|${p.week_start_date}`;
       if (!indivByKey.has(key)) indivByKey.set(key, p.parsed_workouts);
     }

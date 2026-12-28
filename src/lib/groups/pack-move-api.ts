@@ -11,7 +11,7 @@ export const REASON_MAX = 300;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface MoveBody { athleteId: string; toGroupId: string | null; dryRun: boolean; reason: string | null }
+export interface MoveBody { athleteId: string; toGroupId: string | null; dryRun: boolean; reason: string | null; /** `tellRunner: false`: the coach chose not to write to them (item 160). */ untold?: true }
 
 export function readMoveBody(raw: unknown): MoveBody | { error: string } {
   if (!raw || typeof raw !== 'object') return { error: 'invalid body' };
@@ -20,9 +20,10 @@ export function readMoveBody(raw: unknown): MoveBody | { error: string } {
   if (!('toGroupId' in b)) return { error: 'toGroupId is required (null = no pack)' };
   if (b.toGroupId !== null && (typeof b.toGroupId !== 'string' || !UUID_RE.test(b.toGroupId))) return { error: 'toGroupId must be a pack id or null' };
   if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') return { error: 'dryRun must be a boolean' };
+  if (b.tellRunner !== undefined && typeof b.tellRunner !== 'boolean') return { error: 'tellRunner must be a boolean' };
   const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
   if (reason.length > REASON_MAX) return { error: `reason is limited to ${REASON_MAX} characters` };
-  return { athleteId: b.athleteId, toGroupId: (b.toGroupId as string | null), dryRun: b.dryRun === true, reason: reason || null };
+  return { athleteId: b.athleteId, toGroupId: (b.toGroupId as string | null), dryRun: b.dryRun === true, reason: reason || null, ...(b.tellRunner === false ? { untold: true as const } : {}) };
 }
 
 /** What the function returns (migration 326). */

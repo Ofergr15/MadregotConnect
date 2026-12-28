@@ -1,4 +1,4 @@
-import { APP_URL, APPROVER_EMAILS } from '@/lib/constants';
+import { APP_URL } from '@/lib/constants';
 import { SETUP_GATE_FOR_ALL } from '@/lib/setup/flag';
 import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
@@ -8,6 +8,7 @@ import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
 import { dayKey } from './day-key';
 import { renderAcademyFormReceived } from './academy-form-received';
+import { signupMailRecipients } from '@/lib/notifications/signup-mail';
 import { newApplicantSubject, renderAcademyNewApplicant } from './academy-new-applicant';
 
 /**
@@ -167,6 +168,9 @@ export async function notifyAdminUserApproved(
 // given an email address cannot use. They have no name and no watch connected, so
 // what they need is /join/{token} — the flow that asks for both.
 
+/** The routing screen says that nobody hears of a new request (only with `signup_mail_follows_routing` on). */
+const ROUTED_TO_NOBODY: SendResult = { ok: false, status: 'skipped', code: 'routed-to-nobody', reason: 'בהגדרות ההתראות לא נבחר מי מקבל בקשות הרשמה.', logId: null };
+
 /**
  * The escalated "still waiting" mail to every approver (pending-reminder, evening):
  * only once somebody has waited past two days, and the push alone did not do it.
@@ -175,10 +179,12 @@ export async function notifyAdminUserApproved(
 export async function notifyAdminPendingDigest(p: { names: Array<string | null>; count: number; oldestDays: number; day: string }): Promise<SendResult> {
   const waited = p.count > 1 ? `ההמתנה הארוכה ביותר: ${p.oldestDays} ימים.` : `ההמתנה: ${p.oldestDays} ימים.`;
   const named = p.names.map((n) => (n || '').trim()).filter(Boolean);
+  const to = await signupMailRecipients();
+  if (!to.length) return ROUTED_TO_NOBODY;
   return sendEmail({
     template: 'admin_pending_digest',
     idempotencyKey: dayKey('pending-digest', p.day),
-    to: APPROVER_EMAILS,
+    to,
     subject: p.count > 1 ? `⏳ ${p.count} מחכים לאישור, הכי הרבה ${p.oldestDays} ימים` : `⏳ בקשה אחת מחכה לאישור ${p.oldestDays} ימים`,
     html: renderEmail({
       signoff: false,
@@ -215,12 +221,14 @@ export async function notifyAdminNewSignupRequest(req: {
   // and nobody has ever seen it. Say plainly that there isn't one instead.
   const address = req.email.toLowerCase().trim().endsWith('.local') ? null : req.email;
   const who = (req.name || '').trim() || address || 'כניסה עם Strava, בלי שם';
+  const to = await signupMailRecipients();
+  if (!to.length) return ROUTED_TO_NOBODY;
   return sendEmail({
     template: 'admin_new_signup_request',
     signupRequestId: req.signupRequestId ?? null,
     // The approver list, not just ADMIN_EMAIL: whoever is nearest their phone should
-    // be able to let a new runner in.
-    to: APPROVER_EMAILS,
+    // be able to let a new runner in. Who that is: lib/notifications/signup-mail.
+    to,
     subject: `🏃 הצטרפות חדשה מחכה לאישור: ${who}`,
     html: renderEmail({
       signoff: false,

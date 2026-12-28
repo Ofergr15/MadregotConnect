@@ -64,8 +64,8 @@ beforeEach(() => {
     workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'error_message', 'created_at', 'provider_plan_id', 'device_confirmed_at'],
     feedback_prompts: ['id', 'athlete_id', 'activity_id', 'planned_kind', 'mode', 'pushed', 'pushed_on', 'held', 'answered_at', 'dismissed_at', 'created_at'],
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id'],
-    scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
-  }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] }, maxRows: 1000 });
+    scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+  }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']], scheduled_notifications: [['id']] }, maxRows: 1000 });
   db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false, birth_date: '1990-01-01' });
   db.week(WEEK, 'pushed', PLAN());
   for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockClear().mockImplementation(() => {});
@@ -148,6 +148,67 @@ describe('when', () => {
     forget();
     await synced('2027-01-05', '09:00', TUE);
     expect(asked()).toEqual([]);
+  });
+});
+
+describe('the row of the day comes before the push', () => {
+  const rows = () => db.tables.scheduled_notifications;
+  /** The next writes of the row fail; `saved`: the row was written and only the answer was lost. */
+  const noWrites = (saved = false) => {
+    const from = db.client.from.bind(db.client);
+    return vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      if (t !== 'scheduled_notifications') return q;
+      const insert = q.insert.bind(q);
+      q.insert = ((r: object) => Promise.resolve(saved ? insert(r) : null).then(() => ({ error: { code: '57014', message: 'timeout' } }))) as never;
+      return q;
+    }) as never);
+  };
+  it('it is there, with its mark, when the push goes; afterwards the mark is gone', async () => {
+    ran(TUE, '05:30', 10);
+    const during: unknown[] = [];
+    h.told.mockImplementationOnce(async () => { during.push(...rows().map((r) => ({ ...r }))); });
+    await synced(TUE, '09:00');
+    expect(during).toEqual([expect.objectContaining({ kind: 'post_workout_prompt_ledger', body_en: expect.any(String) })]);
+    expect(rows()).toEqual([expect.objectContaining({ audience_id: ME, title_he: 'ledger', sent_count: 1, body_en: null })]);
+  });
+  it('cut between the push and the record: nothing more that day, also for another marked run', async () => {
+    ran(TUE, '05:30', 10);
+    h.told.mockImplementationOnce(() => new Promise<never>(() => {}));
+    void synced(TUE, '09:00');
+    await vi.waitFor(() => expect(h.told).toHaveBeenCalledTimes(1));
+    db.tables.feedback_prompts.length = 0;
+    await synced(TUE, '09:30'); await tick(TUE, '09:35');
+    expect(asked()).toHaveLength(1);
+  });
+  it.each([['was not written', false], ['was written and the answer lost', true]])('the row %s: not asked, the run waits, and the next round asks once', async (_n, saved) => {
+    const run = ran(TUE, '05:30', 10);
+    const down = noWrites(saved);
+    await synced(TUE, '09:00');
+    expect(asked()).toEqual([]);
+    expect(rows()).toEqual([]);
+    expect(prompts()).toEqual([['1', null, 'none', false, 'quality_hour']]);
+    down.mockRestore();
+    await tick(TUE, '09:05'); await tick(TUE, '09:10'); await synced(TUE, '09:20');
+    expect(asked()).toEqual([run]);
+    expect(prompts()).toEqual([['1', 'quality', 'card', true, null]]);
+  });
+  it('the row not written, and an answer given before the next round: no question', async () => {
+    ran(TUE, '05:30', 10);
+    const down = noWrites();
+    await synced(TUE, '09:00');
+    down.mockRestore();
+    db.tables.workout_feedback.push({ id: 'f', athlete_id: ME, garmin_activity_id: n });
+    await tick(TUE, '09:05');
+    expect(asked()).toEqual([]);
+  });
+  it.each([['before anything left: the row is given back', false, 0], ['after something left: the row stays', true, 1]])('the push threw %s, and this run is not asked about again', async (_n, left, kept) => {
+    ran(TUE, '05:30', 10);
+    h.told.mockImplementationOnce(async (o) => { if (left) (o as unknown as { onStart: () => void }).onStart(); throw new Error('down'); });
+    await synced(TUE, '09:00');
+    expect(rows()).toHaveLength(kept);
+    await tick(TUE, '09:05'); await synced(TUE, '09:20');
+    expect(asked()).toHaveLength(1);
   });
 });
 

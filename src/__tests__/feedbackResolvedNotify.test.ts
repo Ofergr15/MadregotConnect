@@ -37,21 +37,23 @@ describe('review_resolved ledger', () => {
   });
 
   it('uses the #ledger: convention the inbox already hides', () => {
-    // notifyReportResolved stores `url: '#ledger:<tag>'`; GET /api/notifications/
+    // The shared ledger stores `url: '#ledger:<tag>'`; GET /api/notifications/
     // inbox filters those out. A ledger row that reached the inbox would show a
     // member an internal sentinel.
-    expect(read('lib/feedback-notify.ts')).toMatch(/url: `#ledger:\$\{tag\}`/);
+    expect(read('lib/feedback-notify.ts')).toMatch(/tickLedger\(/);
+    expect(read('lib/cron/tick-ledger.ts')).toMatch(/url: `#ledger:\$\{tag\}`/);
     expect(read('app/api/notifications/inbox/route.ts')).toMatch(/#ledger:%/);
   });
 
-  it('writes the ledger AFTER the send, not before', () => {
-    // A ledger row written first would swallow the notification entirely if the
-    // send threw — and this message gets exactly one chance.
+  it('takes the ledger row BEFORE the send, and through the ledger that gives it back', () => {
+    // Written after, a stop between the two told them twice. A send that throws before anything left does not
+    // swallow the message: sendClaimed gives the row back (feedback-notify.test.ts runs both).
     const src = read('lib/feedback-notify.ts');
-    const sendAt = src.indexOf('await notifyAthlete(');
-    const ledgerAt = src.indexOf("from('scheduled_notifications').insert(");
-    expect(sendAt).toBeGreaterThan(-1);
-    expect(ledgerAt).toBeGreaterThan(sendAt);
+    const claimAt = src.indexOf('await ledger.claim(tag)');
+    const sendAt = src.indexOf('await ledger.sendClaimed(tag, (started) => notifyAthlete(');
+    expect(claimAt).toBeGreaterThan(-1);
+    expect(sendAt).toBeGreaterThan(claimAt);
+    expect(src).not.toContain('.insert(');
   });
 
   it('stays mutable-by-nobody: no category, so no preference can silence it', () => {

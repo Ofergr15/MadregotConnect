@@ -6,6 +6,7 @@
 // Drawn with the journey's one look (components/onboarding/journey-ui); the
 // waiting screen for a signed-in member (/pending-approval) is the same screen.
 
+import { SignupPendingWords } from '@/components/onboarding/SignupPendingWords';
 import { useIsComputer } from '@/lib/install/use-computer';
 import {
   JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard, PrimaryButton,
@@ -67,6 +68,7 @@ export function RegisterReceived({ state, email, name }: { state: 'new' | 'pendi
           <bdi dir="ltr" className="font-bold" style={{ color: JOURNEY.ink }}>{email}</bdi>
         </NextCard>
       )}
+      <SignupPendingWords />
       <JourneyCard>
         <JourneyRow icon="⌚" title="יש שעון ריצה או Strava?" sub="מחברים אחרי האישור, בלחיצה" />
         {/* The approval mail is opened on the phone, where the install takes a minute. */}

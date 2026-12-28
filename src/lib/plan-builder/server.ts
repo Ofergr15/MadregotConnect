@@ -38,11 +38,14 @@ import { SEND_LOCK_TTL_SEC } from '@/lib/watch/send-lock';
 import { lastPartsOf, ranNumbers, usedPartsOf } from './last-parts';
 import { freeCopiedParts } from './copied-parts';
 import { CLUB, WeekBusy, WeekChanged, holdWeeks, inWeekTurn, storedWeekVersion, workoutsOf } from '@/lib/plans/week-guard';
+import { withFirstBy } from '@/lib/plans/first-by';
 import { prepWeekFor } from './prep';
 import { daysAlike, daysApart, joinDraft, olderPageDays, toldOf, weekVersionOf, withoutCleared } from './week-version';
 import { GARMIN_DOWN, classifyPushError, nextRetryAt, reasonCode, sinceOf, withSince, withoutSince, NOTHING_NEW, sentNoWorkout, withNoWorkout } from './push-status';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { withTimeout } from '@/lib/with-timeout';
+import { programWeekUrl } from '@/lib/academy/member-links';
+import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { clubSwitchOn } from '@/lib/features/club-switch';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH, NOW_SEND_BUDGET_SEC, PUBLISH_DEFERRED_WARN_MIN, PUSH_DOWN_MAX_ATTEMPTS, PUSH_READ_TRIES, HAND_TAKE_SEC, TIMED_TAKE_SEC } from './constants';
 import { shiftPaces } from './schedule';
@@ -58,6 +61,12 @@ import { errorCode, noteSwallowed, swallow } from '@/lib/errors/swallowed';
  * the web and fell to the home screen in the app.
  */
 export const PLAN_RUNNER_URL = '/dashboard';
+/**
+ * WG-09: a week that is not on the home screen yet (Saturday's 18:00 publish, before the 20:00 turn) opens as itself: the home
+ * still shows the week that is closing. The app reads `week` for these two kinds and shows the reader their own week, a trainee
+ * too; `planPushedUrl`'s academy link is not used, because without the app's academy home it opens the notifications.
+ */
+const planOutUrl = (week: string, now = new Date()) => (week.slice(0, 10) > getDisplayWeekStart(now) ? programWeekUrl(week.slice(0, 10)) : PLAN_RUNNER_URL);
 export const PLAN_STAFF_URL = '/dashboard/week';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -87,6 +96,7 @@ export interface VersionRow {
     /** The withdrawn week a write put away for its own days, and when: its days were not taken out by somebody. */ cleared?: { week: string; at: string };
     /** A timed week: who timed it, and for which hour (`publish_at`). They are told when it does not go out (./timed-stopped.ts). */ timedBy?: string; timedFor?: string;
     /** A save took this hour off the week, and nobody timed it again: said on the deadline card while it is a draft (./deadline.ts). */ lostHour?: string;
+    /** The hour it did not go out at because its trainee was not in the academy then, and who timed it (./timed-may.ts). Until it is saved or timed again. */ left?: { at: string; by?: string };
     /** When a timed publish took this version (takeTimed). Without `published_at` it did not finish. */ clockAt?: string;
     /** The same for a week a person published (claimDraft). */ takenAt?: string;
     /** A person's publish of this draft was cut (giveBackHand): nobody was told or sent it. Until the next publish takes it. */ cutAt?: string } | null;
@@ -106,6 +116,8 @@ const kindOf = (input: ParseInput) => (input.imageBase64 ? (input.imageMediaType
 /** A reading runs inside its request (300 s, parse-jobs/route.ts). One that is open for longer was cut and will not end. */
 const READING_ENDS_MS = 6 * 60_000;
 const OPEN = ['queued', 'running'];
+/** A draft of lib/academy/programme: not listed or opened as a reading of the week. */
+export const ACADEMY_PROGRAMME_STAGE = 'academy_programme';
 /**
  * For how long the same file is given the reading that has it. Shorter than READING_ENDS_MS: the app stops waiting after 5
  * minutes, and its "try again" must not meet a dead one. A reading starts right after the reply, so one that is still
@@ -147,7 +159,8 @@ export async function listParseJobs(db: Db, weekStart: string, by: string) {
   const rows = check(await db.from('plan_parse_jobs').select('id, status, stage, input_kind, started_at, finished_at, created_at')
     .eq('created_by', by).eq('week_start', weekStart).neq('status', 'cancelled').gte('created_at', since(READINGS_KEPT_MS))
     .order('created_at', { ascending: false }).limit(20)) as any[];
-  return rows.filter((r) => !OPEN.includes(r.status) || Date.parse(r.created_at) > Date.now() - READING_ENDS_MS).map((r) => {
+  // One programme for the academy (item 156) is a row of this table too, and not a reading of this week.
+  return rows.filter((r) => r.stage !== ACADEMY_PROGRAMME_STAGE).filter((r) => !OPEN.includes(r.status) || Date.parse(r.created_at) > Date.now() - READING_ENDS_MS).map((r) => {
     const { id, status, stage, inputKind, elapsedSec } = jobView(r);
     return { id, status, stage, inputKind, elapsedSec, createdAt: new Date(r.created_at).toISOString() };
   });
@@ -459,7 +472,7 @@ async function stopOlderPage(db: Db, draft: VersionRow, who: string, body: Parse
 const both = (a: number[], b: number[]) => [...new Set([...a, ...b])].sort();
 
 /** Without who timed it: a draft that waits for no hour. */
-const untimed = (source: VersionRow['source']) => Object.fromEntries(Object.entries(source ?? {}).filter(([k]) => k !== 'timedBy' && k !== 'timedFor'));
+const untimed = (source: VersionRow['source']) => Object.fromEntries(Object.entries(source ?? {}).filter(([k]) => k !== 'timedBy' && k !== 'timedFor' && k !== 'left'));
 /** A timed week `v` that does not go out because of somebody else's change: what tells the coach who timed it, or null. Never stops a save or a run. */
 async function stoppedTimed(db: Db, v: VersionRow, savedBy: string | null): Promise<(() => Promise<void>) | null> {
   if (v.state !== 'scheduled' || !v.source?.timedBy || v.source.timedBy === savedBy) return null;
@@ -778,8 +791,11 @@ export async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who
   }
   const packOf = await clubPackOf(db);
   return rows
-    .map((a) => ({ ...a, pack: packOf(a.group_id), groupNo: (resolveGroup(a.groups?.name).index + 1) as GroupNo | 0 }))
+    .map((a) => ({ ...a, pack: packOf(a.group_id) }))
     .filter((a) => a.pack !== null)
+    // A pack whose name says no number is the one its goal says, as for the paces it gets: with 0 its runners were left out of
+    // every change that is for some of the packs (WG-16).
+    .map((a) => ({ ...a, groupNo: ((resolveGroup(a.groups?.name).index + 1) || Number(String(a.pack).slice(-1))) as GroupNo | 0 }))
     .filter((a) => !groups || (a.groupNo && groups.includes(a.groupNo)));
 }
 
@@ -1279,7 +1295,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
     const hear = targets.filter((a) => (first ? updateNow.has(a.id) : theirs(a.id)));
     if (first) toldNow += hear.length;
     const went = !hear.length ? [] : await notifyAthletes(hear.map((a): NotifyAthleteOptions => ({
-      athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: PLAN_RUNNER_URL, ...(who ? {} : { about: v.week_start.slice(0, 10) }), ...(asks ? { tells: { marks: toldMarks } } : {}),
+      athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: changes ? PLAN_RUNNER_URL : planOutUrl(v.week_start), ...(who ? {} : { about: v.week_start.slice(0, 10) }), ...(asks ? { tells: { marks: toldMarks } } : {}),
       copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own }),
     })));
     justTold = new Set(hear.filter((_, i) => heardIt(went?.[i])).map((a) => a.id as string));
@@ -1808,11 +1824,11 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
     const { data: still, error: stillErr } = await (rev ? q.eq('source->>rev', rev) : q.is('source->>rev', null)).maybeSingle();
     if (stillErr) console.error('[plan-builder] scheduled week not read again', v.id, stillErr.code ?? '');
     if (!still) continue;
-    // Item 145: a trainee's week, only while they are in the academy and whoever timed it is still their coach (./timed-may.ts).
+    // A trainee's week, only while they are in the academy; item 145: and whoever timed it is still their coach (./timed-may.ts).
     const goes = await (await import('./timed-may')).timedStillGoes(db, v);
     if (goes === 'unread') { fired.push('planPublishDeferred'); continue; }
-    if (goes === 'no') {
-      const back = db.from('weekly_plan_versions').update({ state: 'draft', publish_at: null, source: { ...untimed(v.source), ...(v.publish_at ? { lostHour: v.publish_at } : {}) } }).eq('id', v.id).eq('state', 'scheduled')
+    if (goes === 'no' || goes === 'left') {
+      const back = db.from('weekly_plan_versions').update({ state: 'draft', publish_at: null, source: { ...untimed(v.source), ...(v.publish_at ? { lostHour: v.publish_at, ...(goes === 'left' ? { left: { at: v.publish_at, ...(v.source?.timedBy ? { by: v.source.timedBy } : {}) } } : {}) } : {}) } }).eq('id', v.id).eq('state', 'scheduled')
         .eq('publish_at', v.publish_at); // timed anew since it was read: that hour stands
       const { error: notBack } = await (rev ? back.eq('source->>rev', rev) : back.is('source->>rev', null));
       if (notBack) console.error('[plan-builder] a timed week that may not go is not a draft again', v.id, notBack.code ?? '');
@@ -1928,6 +1944,11 @@ export interface IndividualWrite {
    * A row that holds other workouts than those taken back is not one (takenBackIds): its days are kept.
    */
   takenBackIsEmpty?: { hadWeek: boolean };
+  /**
+   * A first week: any week they have by now stops it (`changed`), also one with the very same days. One that was taken back is none (needs
+   * `takenBackIsEmpty`). This id of whoever writes it is kept on the row (lib/plans/first-by), so they know their own week when the answer was lost.
+   */
+  firstBy?: string;
 }
 export interface IndividualWritten {
   planId: string | null; error: string | null;
@@ -1944,7 +1965,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
   const turn = await inWeekTurn(db, w.athleteId, w.weekStart, async () => {
     let row: Awaited<ReturnType<typeof traineeRowOf>> = null, back = false, staysBack = false;
     try {
-      if (w.from || !w.planId || w.takenBackIsEmpty) row = await traineeRowOf(db, w.weekStart, w.athleteId);
+      if (w.from || !w.planId || w.takenBackIsEmpty || w.firstBy) row = await traineeRowOf(db, w.weekStart, w.athleteId);
       const isBack = async () => row?.status === 'draft' && (await takenBackIds(db, [{ ...row, week_start_date: w.weekStart, athlete_id: w.athleteId }])).size > 0;
       if (w.takenBackIsEmpty) back = await isBack();
       // A re-price: the withdrawn week in new paces is still the withdrawn week. Not known: it counts as a coach's.
@@ -1953,6 +1974,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
     catch (e) { return { stop: not((e as Error)?.message ?? 'read failed') }; }
     const existing = w.planId ?? row?.id ?? null;
     let parsed = w.parsed;
+    if (w.firstBy && row && !back) return { stop: not('week_changed', { changed: asWritten(row).map((x) => x.dayOfWeek), weekVersion: storedWeekVersion(row.parsed_workouts) }) };
     // First: a mark that is kept is no change of the week.
     if (row && row.id === existing && !back) parsed = carryMark(row.parsed_workouts, parsed);
     if (w.from && row && row.id === existing && !(back && !w.takenBackIsEmpty?.hadWeek)) {
@@ -1962,15 +1984,21 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
       if (stop.length) return { stop: not('week_changed', { changed: stop, weekVersion: back ? '' : storedWeekVersion(row.parsed_workouts) }) };
       if (kept.length) parsed = normalizeParsedWorkouts({ ...parsed, workouts: withDays(parsed.workouts, now, kept) });
     }
+    let note: string | null = null;
+    if (w.firstBy) {
+      const was = existing ? await db.from('weekly_plans').select('original_input').eq('id', existing).single() : { data: { original_input: '[built in-app]' }, error: null };
+      if (was.error) return { stop: not('read failed') };
+      note = withFirstBy((was.data as { original_input: string | null }).original_input, w.firstBy);
+    }
     // Before its days go: a draft begun on them must know why they are gone (draftOnWeekNow). Not written = nothing is saved.
     if (back && row) {
       try { await noteTakenBack(db, w.weekStart, w.athleteId, { cleared: { week: storedWeekVersion(row.parsed_workouts), at: new Date().toISOString() } }); }
       catch (e) { return { stop: not((e as Error)?.message ?? 'save failed') }; }
     }
     const saved = existing
-      ? await db.from('weekly_plans').update({ parsed_workouts: parsed, ...(w.setStatusOnUpdate === false && !back ? {} : { status: w.status }) }).eq('athlete_id', w.athleteId).eq('id', existing).select('id').single()
+      ? await db.from('weekly_plans').update({ parsed_workouts: parsed, ...(w.setStatusOnUpdate === false && !back ? {} : { status: w.status }), ...(note ? { original_input: note } : {}) }).eq('athlete_id', w.athleteId).eq('id', existing).select('id').single()
       : await db.from('weekly_plans').insert({
-        coach_id: COACH_ID, week_start_date: w.weekStart, original_input: '[built in-app]',
+        coach_id: COACH_ID, week_start_date: w.weekStart, original_input: note ?? '[built in-app]',
         parsed_workouts: parsed, status: w.status, athlete_id: w.athleteId,
       }).select('id').single();
     if (staysBack && !saved.error) {
@@ -2126,7 +2154,7 @@ async function askedForPlanReady(db: Db, ids: string[], told?: Set<string>): Pro
 export async function notifyPlanReady(db: Db, week: string, ids: string[], told?: Set<string>) {
   const want = await askedForPlanReady(db, ids, told);
   await notifyAthletes(want.map((athleteId): NotifyAthleteOptions => ({
-    athleteId, kind: 'plan_ready', category: 'plan_ready', url: PLAN_RUNNER_URL,
+    athleteId, kind: 'plan_ready', category: 'plan_ready', url: planOutUrl(week),
     copy: (locale) => planReadyCopy(locale, { week }),
   })));
   return want.length;

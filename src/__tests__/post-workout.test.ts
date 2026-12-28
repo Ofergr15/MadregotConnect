@@ -73,7 +73,7 @@ beforeEach(() => {
       athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
       feed_items: ['id', 'activity_id', 'author_athlete_id', 'visibility', 'deleted_at'],
       feedback_prompts: ['athlete_id', 'activity_id', 'pushed', 'answered_at', 'dismissed_at'],
-      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
     },
     unique: { scheduled_notifications: [['id']] },
   });
@@ -307,6 +307,17 @@ describe('notifyMainWorkoutFeedback', () => {
     warn.mockRestore();
     expect(ledger()).toEqual([]);
     await prompt();
+    expect(ledger()).toHaveLength(1);
+  });
+
+  it('a push that threw after something left is recorded: the next sync does not send again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    addRun('run-a', '06:00', 10, 50);
+    notifyAthlete.mockImplementationOnce(async (o: { onStart: () => void }) => { o.onStart(); throw new Error('down'); });
+    await prompt();
+    await prompt();
+    warn.mockRestore();
+    expect(notifyAthlete).toHaveBeenCalledTimes(1);
     expect(ledger()).toHaveLength(1);
   });
 

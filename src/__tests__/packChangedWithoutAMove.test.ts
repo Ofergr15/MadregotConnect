@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({ historyDown: false }));
 const mem = createMemoryDb({
   schema: {
     athletes: ['id', 'name', 'email', 'group_id', 'status', 'approved', 'approved_at', 'approved_by', 'removed_at', 'invite_token', 'onboarding_status', 'week_start_day',
-      'garmin_auth', 'strava_auth', 'coach_id', 'is_test_account', 'is_academy'],
+      'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'strava_auth', 'coach_id', 'is_test_account', 'is_academy'],
     groups: ['id', 'name', 'coach_id', 'pace_profile'],
     athlete_pack_history: ['id', 'athlete_id', 'group_id', 'from_date', 'created_at', 'changed_by'],
     signup_requests: ['id', 'email', 'full_name', 'phone', 'status', 'group_id', 'athlete_id', 'invite_token', 'approved_at', 'approved_by', 'source', 'notify_email', 'status_grant_used_at', 'created_at', 'intake', 'requested_at'],

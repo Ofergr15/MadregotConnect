@@ -214,7 +214,7 @@ export async function updateFeedItem(id: string, patch: UpdateFeedItemInput) {
  * Falls back to the original file if anything about the canvas path fails (e.g. a HEIC
  * the browser can't decode) — the server accepts both.
  */
-async function downscale(file: File, maxEdge = 1600, quality = 0.82): Promise<{ blob: Blob; w: number | null; h: number | null }> {
+export async function downscale(file: File, maxEdge = 1600, quality = 0.82): Promise<{ blob: Blob; w: number | null; h: number | null }> {
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
@@ -226,6 +226,10 @@ async function downscale(file: File, maxEdge = 1600, quality = 0.82): Promise<{ 
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) return { blob: file, w: bitmap.width, h: bitmap.height };
+    // JPEG has no transparency: without a fill, a browser paints a transparent
+    // PNG's background black. White matches the server's own flatten.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
     ctx.drawImage(bitmap, 0, 0, w, h);
     bitmap.close?.();
 
@@ -236,6 +240,14 @@ async function downscale(file: File, maxEdge = 1600, quality = 0.82): Promise<{ 
   } catch {
     return { blob: file, w: null, h: null };
   }
+}
+
+/** What the profile page shows when a photo upload fails. A refusal from the hosting
+ *  platform (a body too big to pass on) is a 413 with no JSON, so only the status is read. */
+export function avatarUploadFailure(status: number, code?: string): 'photoTooLarge' | 'photoFormat' | 'photo' {
+  if (status === 413) return 'photoTooLarge';
+  if (status === 415 && code === 'photo_format') return 'photoFormat';
+  return 'photo';
 }
 
 export async function uploadMedia(file: File): Promise<FeedMedia> {

@@ -379,6 +379,8 @@
     "workoutCount": "{count, plural, =1 {one workout} other {# workouts}}"
   },
   "academyRegister": {
+    "tooMany": "Too many attempts. Try again in a minute, your details stay in the form.",
+    "sendFailed": "Your application wasn't sent. You can try again.",
     "phoneInvalid": "That phone number doesn't look right. You can also leave it empty.",
     "phoneOptional": "optional"
   },
@@ -1192,6 +1194,8 @@
     "notificationRouting": "Management alerts",
     "notificationRoutingHint": "Who receives a bug report, pain flag or sign-up",
     "usage": "App and website usage",
+    "u21Contact": "U21: details left",
+    "u21ContactHint": "Who is waiting for a call",
     "usageHint": "Who opened it, when, and which version",
     "dataCheck": "Trainee data check",
     "dataCheckHint": "What each trainee has and will see",
@@ -3196,6 +3200,8 @@
     "pendingNextLabel": "Up next",
     "pendingNextTitle": "The coach approves",
     "pendingNextBody": "Usually within a day. The moment you are approved, this screen takes you in by itself.",
+    "pendingCodeAfterApproval": "The sign-in code works only after the request is approved.",
+    "pendingNoMailIfDeclined": "If the request is not approved, no email is sent about it.",
     "pendingWatchTitle": "Have a running watch or Strava?",
     "pendingWatchSub": "Connect it after approval, in one tap",
     "pendingNotYou": "Not your account?",
@@ -3891,7 +3897,9 @@
       "title": "Fitness · pace at the same heart rate"
     },
     "versionLine": "Madregot · version {version}",
-    "whatsNewLink": "What's new"
+    "whatsNewLink": "What's new",
+    "photoTooLarge": "This photo is too large. Please pick a smaller one.",
+    "photoFormat": "This photo format can't be used. Please pick a JPEG or PNG photo."
   },
   "profileBest": {
     "title": "Your Best",
@@ -6436,6 +6444,7 @@
     "pushDeadShort": "notifications not arriving",
     "filter_browser": "Browser only",
     "filter_noPush": "No notifications",
+    "noPushSplit": "No device: {noDevice} · Stopped arriving: {stopped}",
     "openedAs": "Opens Madregot",
     "openedApp": "App",
     "openedBrowser": "Browser",
@@ -14236,6 +14245,7 @@
       "statusPublishedWithDraft": "Published, with an unpublished draft",
       "statusScheduled": "Scheduled to publish {at}",
       "statusLate": "Was scheduled for {at} and not published. Publish it now or set a new time.",
+      "statusTraineeLeft": "Was scheduled for {at} and not published: the trainee was not in the academy then.",
       "cols": {
         "day": "Day",
         "name": "Session",
@@ -15968,5 +15978,91 @@
     "rowNameTaken": "The name is taken in the book: <b>{name}</b>",
     "rowNameTakenUnnamed": "The name is taken in the book",
     "rowUnknown": "It isn't known if this workout was saved. You can check in the book."
+  },
+  "u21Contact": {
+    "trackWho": "For trainees preparing for the army, a service year or a pre-army academy, or during their military service, who are looking for professional personal guidance",
+    "trackPlan": "A personal training plan built around your goals",
+    "trackCoach": "Personal guidance by a professional coach",
+    "trackClub": "Professional support from Madregot",
+    "manual": "Leave your details and the staff will contact you. At this stage there is no access to the app",
+    "notOpen": "U21 sign-up is not open yet. For details, talk to a coach.",
+    "leaveDetails": "Leave details",
+    "title": "How can we reach you?",
+    "subtitle": "U21 · The staff call and explain about the group",
+    "fullName": "Full name",
+    "birthDate": "Date of birth",
+    "phone": "Mobile",
+    "phoneHint": "The staff will call this number",
+    "parentPhone": "A parent's mobile",
+    "parentPhoneHint": "Required under 18",
+    "under16": "Sign-up is open from age 16. You can write to the staff.",
+    "writeToStaff": "Write to the staff",
+    "error": {
+      "fullName": {
+        "required": "Full name is missing",
+        "invalid": "The name should be 2 to 80 characters long"
+      },
+      "birthDate": {
+        "required": "Date of birth is missing",
+        "invalid": "This date is not valid"
+      },
+      "phone": {
+        "required": "Mobile is missing",
+        "invalid": "This number is not valid"
+      },
+      "parentPhone": {
+        "required": "A parent's mobile is missing. Required under 18",
+        "invalid": "The parent's number is not valid"
+      }
+    },
+    "send": "Send details",
+    "sending": "Sending…",
+    "sendAgain": "Send again",
+    "failure": {
+      "offline": "No internet connection. Your details were not sent. They stay here, and you can send them when you are back online.",
+      "no_answer": "No answer from the server. Your details stay here. You can send again, and no second request will be opened.",
+      "too_many": "Too many tries. Your details were not sent. They stay here, and you can try again later.",
+      "closed": "U21 sign-up is closed right now. Your details were not sent.",
+      "not_sent": "Your details were not sent. They stay here, and you can send again."
+    },
+    "sentTitle": "The staff have your details",
+    "sentBody": "We will contact you by phone. There is nothing more you need to do.",
+    "sentTrack": "The track you asked for",
+    "close": "Close"
+  },
+  "u21ContactStaff": {
+    "title": "U21: details left",
+    "what": "Call, and mark it here. No mark opens an account. A request is kept until it is erased.",
+    "status": {
+      "open": "Waiting for a call",
+      "contacted": "Contacted",
+      "not_relevant": "Not relevant"
+    },
+    "mark": {
+      "open": "Open again",
+      "contacted": "Contacted",
+      "not_relevant": "Not relevant"
+    },
+    "phase": {
+      "closed": "This page is for club admins only.",
+      "not_set_up": "The list is not set up on the server yet.",
+      "failed": "The list did not load."
+    },
+    "switchedOff": "Leaving details for U21 is off. You can still read and erase what was left.",
+    "retry": "Try again",
+    "empty": "No requests here.",
+    "bornAge": "Born {date} · age {age}",
+    "sentAt": "Sent {at}",
+    "markedAt": "Marked {at}",
+    "phone": "Mobile",
+    "parentPhone": "A parent's mobile",
+    "erase": "Erase",
+    "eraseTitle": "Erase this request?",
+    "eraseWhat": "The name, the phones and the date of birth are erased and cannot be brought back.",
+    "keep": "Keep it",
+    "more": "The first 500 requests are shown. There are more.",
+    "markFailed": "The mark was not saved. You can try again.",
+    "eraseFailed": "The request was not erased. You can try again.",
+    "alreadyOpen": "The same details are already waiting in another request."
   }
 }

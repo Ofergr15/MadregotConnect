@@ -186,3 +186,38 @@ describe('PUT /api/admin/users and an admin beside another role', () => {
     expect(JSON.parse(db.tables.app_settings[0].value as string)).toHaveLength(1);
   });
 });
+
+describe('PUT /api/admin/users: the role goes back only while the row holds everything the save wrote', () => {
+  /** Nobody else is admin right after the save; `also` happens to the row at the same moment. */
+  const lastAfterTheSave = (also: Record<string, unknown>) => {
+    const from = db.client.from.bind(db.client);
+    let saved = false;
+    return vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      if (t === 'athletes' && saved) { Object.assign(row('admin-b'), { status: 'paused' }); Object.assign(row('target'), also); also = {}; }
+      const update = q.update.bind(q);
+      q.update = (values: object) => { saved = true; return update(values); };
+      return q;
+    }) as never);
+  };
+  beforeEach(() => { as('admin', { email: 'granter@example.test' }); Object.assign(row('target'), { role: 'coach', extra_roles: ['academy_manager', 'admin'] }); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  it('nothing else changed: back as it was', async () => {
+    const spy = lastAfterTheSave({});
+    try { expect(await setRole('target@example.test', 'runner')).toEqual({ status: 400, code: 'last_admin' }); } finally { spy.mockRestore(); }
+    expect(row('target')).toMatchObject({ role: 'coach', extra_roles: ['academy_manager', 'admin'] });
+  });
+  it('the other roles were changed since: that change stays, and the answer is not "saved"', async () => {
+    const spy = lastAfterTheSave({ extra_roles: ['academy_coach'] });
+    try { expect((await setRole('target@example.test', 'runner')).status).toBe(500); } finally { spy.mockRestore(); }
+    expect(row('target')).toMatchObject({ role: 'runner', extra_roles: ['academy_coach'] });
+  });
+});
+
+it('why the last one stays is said in Hebrew and in English', async () => {
+  superUser();
+  for (const id of ['admin-b', 'super-b']) {
+    const said = (await (await PUT(req({ id, status: 'paused' }))).json()) as { error: string; messageEn: string };
+    expect(said.error).toMatch(/^[א-ת ,.]+$/);
+    expect(said.messageEn).toMatch(/^[A-Z][A-Za-z ,.]+$/);
+  }
+});

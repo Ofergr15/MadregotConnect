@@ -23,6 +23,7 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/control-room',
   '/dashboard/move',
   '/dashboard/usage',
+  '/dashboard/u21-contact',
   '/dashboard/result-approvals',
   '/dashboard/files',
   '/dashboard/sponsors',

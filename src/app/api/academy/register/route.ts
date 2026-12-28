@@ -406,7 +406,9 @@ export async function POST(request: Request) {
       ({ data: inserted, error } = await supabase.from('athletes').insert(row).select('id').single());
       if (inserted) athleteId = inserted.id;
     }
-    // If some columns don't exist yet (unmigrated), retry with the minimal set.
+    // Only a column that isn't there yet (unmigrated) is a reason to try again with the minimal set, as in public/signup.
+    // Any other error ends here: the form says it was not sent, and what was typed stays in it.
+    if (error && !isMissingColumn(error)) throw error;
     if (error) {
       const minimal = { coach_id: COACH_ID, name: fullName, email: normEmail, status: 'invited', invite_token: token };
       if (existing) {

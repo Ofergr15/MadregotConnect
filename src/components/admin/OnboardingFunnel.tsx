@@ -264,7 +264,7 @@ function PersonRow({ p, stageName, dur, onChanged }: { p: JourneyPerson; stageNa
       } else {
         const why = await res.json().catch(() => null);
         if (res.status === 409 && why?.error === 'request-changed') { setChanged(true); onChanged(); }
-        else if (url === '/api/admin/approve') setRefused(approveRefusal(res.status, why));
+        else if (url === '/api/admin/approve' || res.status === 403) setRefused(approveRefusal(res.status, why));
       }
       setResult(res.ok ? 'ok' : 'fail');
     } catch { setResult('fail'); }

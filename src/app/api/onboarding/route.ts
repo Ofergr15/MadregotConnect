@@ -1,6 +1,7 @@
 import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { pushReach } from '@/lib/push';
 import { authError, requireSession } from '@/lib/auth-session';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import { phoneAppState } from '@/lib/onboarding/phone-app';
@@ -65,14 +66,12 @@ export async function GET(request: Request) {
     // push count rides along with the row and the phone-app state with the group.
     // `.then` is what sends it: a query builder goes out only when awaited, and
     // this one is awaited after the row (lab 2026-10-16 caught it still in series).
-    const pushRead = supabase
-      .from('push_subscriptions')
-      .select('id', { count: 'exact', head: true })
-      .eq('athlete_id', auth.user.athleteId)
-      .then((r) => r);
+    // A browser or the iPhone app (S93). null = the read failed.
+    const athleteId = auth.user.athleteId;
+    const pushRead = pushReach([athleteId], { anyStatus: true }).then((r) => r && (r.get(athleteId)?.devices ?? 0));
     // The phone-app state needs only the push count, so it starts as soon as that lands —
     // alongside the row, not after it (one wave fewer on this every-screen read).
-    const phoneRead = pushRead.then((r) => phoneAppState(auth.user.athleteId!, r.count ?? 0, new URL(request.url).origin));
+    const phoneRead = pushRead.then((n) => phoneAppState(athleteId, n ?? 0, new URL(request.url).origin));
 
     // `native_completeness_card` (off): sent now, beside the row. Never throws.
     const cardRead = missingCard(supabase, { ...auth.user, athleteId: auth.user.athleteId });
@@ -106,8 +105,9 @@ export async function GET(request: Request) {
 
     const athlete = row as Record<string, unknown>;
 
-    // head:true + count → the server counts, no rows come back over the wire.
-    const { count: pushCount } = await pushRead;
+    // Not read is not "notifications off": no checklist this time, rather than a wrong task in it.
+    const pushCount = await pushRead;
+    if (pushCount === null) throw new Error('push devices could not be read');
 
     // Separate read rather than a nested select: the FK alias for groups differs
     // between environments here, and a bad embed fails the whole request.
@@ -135,7 +135,7 @@ export async function GET(request: Request) {
       shirtSize: (athlete.shirt_size as string) || null,
       ...kitSizeSetupInput(athlete),
       shoeSize: (athlete.shoe_size as string) || null,
-      pushSubscriptions: pushCount ?? 0,
+      pushSubscriptions: pushCount,
       groupName,
       hasActiveShoe: !!athlete.active_shoe_id,
     }, {

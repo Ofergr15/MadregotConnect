@@ -6,7 +6,7 @@ import { NextRequest } from 'next/server';
 import { createMemoryDb } from './helpers/memory-db';
 
 const schema: Record<string, string[]> = {
-  athletes: ['id', 'name', 'email', 'approved', 'approved_at', 'approved_by', 'is_academy', 'garmin_auth', 'invite_token', 'group_id', 'first_seen_at', 'strava_auth', 'status'],
+  athletes: ['id', 'name', 'email', 'approved', 'approved_at', 'approved_by', 'is_academy', 'garmin_auth', 'invite_token', 'group_id', 'first_seen_at', 'strava_auth', 'status', 'role', 'extra_roles', 'is_super_user'],
   signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email', 'created_at'],
   email_log: ['id', 'template', 'athlete_id', 'status', 'error_code', 'created_at'],
   groups: ['id', 'name'],

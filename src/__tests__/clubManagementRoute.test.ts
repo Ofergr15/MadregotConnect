@@ -47,7 +47,7 @@ beforeEach(() => {
       athletes: ['id', 'name', 'email', 'phone', 'approved', 'last_seen_at', 'created_at', 'garmin_auth', 'strava_auth', 'is_youth', 'is_academy', 'birth_date', 'academy_track', 'group_id', 'role', 'extra_roles', 'status'],
       signup_requests: ['id', 'email', 'status', 'source', 'created_at', 'athlete_id', 'full_name', 'intake'],
       u21_registrations: ['id', 'track', 'first_name', 'last_name', 'email', 'phone', 'status', 'red_flag', 'created_at'],
-      push_subscriptions: ['id', 'athlete_id'],
+      push_subscriptions: ['id', 'athlete_id', 'endpoint', 'p256dh', 'auth'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'goal', 'source', 'athlete_id', 'archived_at', 'archived_reason', 'created_at', 'invited_at', 'accepted_at', 'intake'],
       academy_candidate_events: ['id', 'candidate_id', 'stage', 'occurred_at'],
     },

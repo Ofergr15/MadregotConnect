@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
 import { notifyAthlete, localesForAthletes } from '@/lib/push';
+import { tickLedger } from '@/lib/cron/tick-ledger';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { israelNow, israelToday } from '@/lib/utils';
 import { readClubDefault, loadMeSummary } from './server';
@@ -96,6 +97,7 @@ export async function runWeekSummaryPushes(db: Db, now: Date = new Date()): Prom
   const done = new Set((ledger || []).map((r) => String((r as { url: string }).url)));
   const locales = await localesForAthletes(due.map((d) => d.athleteId)).catch(() => new Map());
 
+  const once = tickLedger(db as never, (step, err) => console.error(`[week-summary] ${step}`, errorCode(err)));
   const outcomes: WeekSummaryOutcome[] = [];
   let sent = 0;
   for (const { athleteId, w } of due) {
@@ -108,16 +110,16 @@ export async function runWeekSummaryPushes(db: Db, now: Date = new Date()): Prom
       const locale = locales.get(athleteId) === 'en' ? 'en' : 'he';
       const copy = pushCopy(locale, summary);
       if (!live) { outcomes.push({ ...base, result: 'dry', body: copy.body }); continue; }
-      const res = await notifyAthlete({
+      // The ledger is written BEFORE the send, so of two ticks at once one sends, and one cut while it sends is not followed by
+      // a second push. Not written = not sent now: the next tick tries again, to the end of the day. It stays whether or not a
+      // device took it: the inbox row exists either way, and a runner with no subscription should not be retried all day.
+      const claimed = await once.claim(tag);
+      if (claimed !== 'mine') { outcomes.push({ ...base, result: claimed === 'taken' ? 'already' : 'failed' }); continue; }
+      const res = await once.sendClaimed(tag, (started) => notifyAthlete({
+        onStart: started,
         athleteId, kind: PUSH_KIND, category: 'week_summary', url: editorUrl(w.weekStart), tag: `week-summary-${w.weekEnd}`,
         copy: (l) => pushCopy(l === 'en' ? 'en' : 'he', summary),
-      });
-      // The ledger is written whether or not a device took it: the inbox row exists either way,
-      // and a runner with no subscription should not be retried every five minutes all day.
-      await db.from('scheduled_notifications').insert({
-        kind: LEDGER_KIND, title_he: 'reminder', body_he: tag, audience_type: 'all', schedule_type: 'now',
-        status: 'sent', last_sent_at: new Date().toISOString(), sent_count: res.delivered ?? 0, url: ledgerUrl(tag),
-      });
+      }), (r) => r.delivered ?? 0);
       if (res.subscriptions === 0) outcomes.push({ ...base, result: 'unreachable' });
       else { outcomes.push({ ...base, result: 'sent' }); sent++; }
     } catch (err) {

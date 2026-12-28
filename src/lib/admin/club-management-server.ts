@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { pushReach } from '@/lib/push';
 import type { SessionUser } from '@/lib/auth-session';
 import { EXISTING_SOURCE, type CandidateEvent } from '@/lib/academy/funnel';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
@@ -79,11 +80,10 @@ export async function loadClubPeople(db: Db, want: { stages: boolean }, now = ne
   const stages = want.stages
     ? Promise.all([
       readMaintenance(),
-      readAll(db, 'push_subscriptions', 'athlete_id'),
       readAll(db, 'academy_candidate_events', 'candidate_id, stage, occurred_at'),
     ]).catch((err: unknown) => { noteSwallowed('club-management.stages', err); return null; })
     : null;
-  const [requests, accounts, cards, u21Rows, youth, staged] = await Promise.all([
+  const [requests, accounts, cards, u21Rows, youth, stagesRead] = await Promise.all([
     readAll(db, 'signup_requests', `${REQ}, full_name, intake`, `${REQ}, full_name`, REQ),
     readAll(db, 'athletes', `${ATH}, birth_date, academy_track`, `${ATH}, birth_date`, ATH),
     readAll(db, 'academy_candidates', `${CARD}, invited_at, accepted_at, intake`, `${CARD}, invited_at, accepted_at`, CARD),
@@ -93,13 +93,15 @@ export async function loadClubPeople(db: Db, want: { stages: boolean }, now = ne
   ]);
   if (youth.failed) throw new NotRead('who is under 21');
 
-  const [maintenance, subs, eventRows] = staged ?? [null, [] as Row[], [] as Row[]];
-  const pushed = new Set(subs.map((r) => r.athlete_id as string));
+  // A browser or the iPhone app (S93), also for somebody who is not active yet. Not read = the stages were not read.
+  const pushed = stagesRead ? await pushReach(accounts.map((a) => a.id as string), { anyStatus: true }) : null;
+  const staged = pushed ? stagesRead : null;
+  const [maintenance, eventRows] = staged ?? [null, [] as Row[]];
   const athletes: AthleteFacts[] = accounts.map((a) => ({
     id: a.id as string, email: s(a.email), name: s(a.name), phone: null,
     approved: a.approved === undefined ? true : a.approved !== false,
     blocked: !!maintenance && isBlockedByMaintenance({ id: a.id as string, email: s(a.email) }, maintenance),
-    lastSeenAt: s(a.last_seen_at), hasWatch: !!a.garmin_auth || !!a.strava_auth, hasPush: pushed.has(a.id as string),
+    lastSeenAt: s(a.last_seen_at), hasWatch: !!a.garmin_auth || !!a.strava_auth, hasPush: !!pushed?.has(a.id as string),
   }));
   const signups: SignupLeadInput[] = requests.filter((r) => r.source !== 'club-backfill').map((r) => ({
     id: r.id as string, email: s(r.email), fullName: s(r.full_name), phone: null, status: String(r.status ?? 'pending'),

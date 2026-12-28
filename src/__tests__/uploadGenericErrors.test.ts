@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   requireStaff: async () => null,
 }));
 vi.mock('sharp', () => {
-  const chain = { rotate: () => chain, resize: () => chain, webp: () => chain, toBuffer: async () => Buffer.from([1, 2, 3]) };
+  const chain = { rotate: () => chain, resize: () => chain, flatten: () => chain, webp: () => chain, jpeg: () => chain, metadata: async () => ({ format: 'jpeg' }), toBuffer: async () => Buffer.from([1, 2, 3]) };
   return { default: () => chain };
 });
 
@@ -47,7 +47,7 @@ describe('POST /api/athletes/avatar errors', () => {
     const res = await avatar.POST(avatarReq());
     expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body).toEqual({ error: 'Upload failed, please try again' });
+    expect(body).toEqual({ error: 'Upload failed, please try again', code: 'internal' });
     expect(JSON.stringify(body)).not.toContain('row-level');
     const said = log.mock.calls.flat().join(' ');
     expect(said).toContain('StorageApiError 403');
@@ -61,7 +61,7 @@ describe('POST /api/athletes/avatar errors', () => {
     const res = await avatar.POST(avatarReq());
     expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body).toEqual({ error: 'Upload failed, please try again' });
+    expect(body).toEqual({ error: 'Upload failed, please try again', code: 'internal' });
     const said = log.mock.calls.flat().map(String).join(' ');
     expect(said).toContain('ECONNREFUSED');
     expect(said).not.toContain('10.0.0.7');

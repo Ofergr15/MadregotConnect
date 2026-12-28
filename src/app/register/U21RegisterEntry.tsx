@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { TEST_PREVIEW_NOTE, U21_TRACKS } from '@/lib/u21/intake';
 import { u21EntryHref } from '@/lib/u21/entry';
 import { cn } from '@/lib/utils';
+import { U21ContactCard } from '@/components/u21/U21ContactCard';
 
 /**
  * The U21 section at the bottom of the registration page (/register), per
@@ -23,13 +24,13 @@ import { cn } from '@/lib/utils';
  * Default OFF (gated rollout): renders only when the club-wide server flag `u21_entry` is on,
  * read signed-out from GET /api/features/public. Unknown / error = off, so nothing flashes.
  */
-export function useU21EntryOn(): boolean {
-  const [on, setOn] = useState(false);
+export function useU21EntryOn(): { entry: boolean; contact: boolean } {
+  const [on, setOn] = useState({ entry: false, contact: false });
   useEffect(() => {
     let live = true;
     fetch('/api/features/public', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((j) => { if (live) setOn(j?.features?.u21_entry === true); })
+      .then((j) => { if (live) setOn({ entry: j?.features?.u21_entry === true, contact: j?.features?.u21_contact_only === true }); })
       .catch(() => {});
     return () => { live = false; };
   }, []);
@@ -38,7 +39,9 @@ export function useU21EntryOn(): boolean {
 
 export function U21RegisterEntry({ className }: { className?: string }) {
   const on = useU21EntryOn();
-  if (!on) return null;
+  // `u21_contact_only` goes first: the short form, and a phone call. The long form is closed while it is on.
+  if (on.contact) return <U21ContactCard className={className} />;
+  if (!on.entry) return null;
   return (
     <section dir="rtl" lang="he" aria-label="מאמן אישי U21" className={cn('px-5 py-10', className)}>
       <div className="mx-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-sm" data-testid="u21-register-entry">

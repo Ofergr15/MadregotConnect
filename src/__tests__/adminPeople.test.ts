@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterCounts, matchesFilter, personState, type Person } from '@/lib/admin/people';
+import { filterCounts, matchesFilter, noPushSplit, personState, wallAreas, wallSections, type Person } from '@/lib/admin/people';
 import { challengePhase } from '@/lib/admin/content';
 
 // The admin's People list (#71 phase 2): one pill per row, most actionable first,
@@ -56,6 +56,25 @@ describe('filters', () => {
     const waitingTab = p({ approved: false, openedAs: 'browser', pushDead: true });
     const c = filterCounts([tab, dead, waitingTab, base], TODAY);
     expect([c.browser, c.noPush]).toEqual([1, 1]);
+  });
+
+  // NG-04: the members who get nothing at all were the ones it left out.
+  it('no notifications = no device at all, or stopped; the two are counted apart', () => {
+    const none = p({ id: 'none', pushDevices: 0 });
+    const dead = p({ id: 'dead', pushDead: true });
+    const waitingNone = p({ id: 'w', approved: false, pushDevices: 0 });
+    const paused = p({ id: 'pa', status: 'paused', pushDevices: 0 });
+    const list = [none, dead, waitingNone, paused, base];
+    expect(filterCounts(list, TODAY).noPush).toBe(2);
+    expect(noPushSplit(list, TODAY)).toEqual({ noDevice: 1, stopped: 1 });
+  });
+
+  it('is a filter on the wall, and gives nobody a second face in "all"', () => {
+    const labels = { academy: 'a', core: 'c', staff: 's', waiting: 'w', noPack: 'n', noPush: 'x' };
+    const areas = wallAreas([], (n) => String(n), labels);
+    const list = [p({ id: 'none', pushDevices: 0 }), base];
+    expect(wallSections(list, areas, 'noPush').flatMap((s) => s.people.map((x) => x.id))).toEqual(['none']);
+    expect(wallSections(list, areas, 'all').flatMap((s) => s.people)).toHaveLength(2);
   });
 });
 

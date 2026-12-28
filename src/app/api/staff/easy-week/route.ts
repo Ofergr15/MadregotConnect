@@ -4,6 +4,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { errorCode } from '@/lib/errors/swallowed';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { MOST_WEEKS, readDays } from '@/lib/plans/easy-week';
+import { EASY_REFUSED } from '@/lib/plans/easy-week-refused';
 import { EasyWeekRefused, easyWeekState, extendEasyWeek, returnToPack, sendEasyWeeks, startEasyWeek, type WatchSaid } from '@/lib/plans/easy-week-server';
 import { createServerClient } from '@/lib/supabase/server';
 import { EASY_SWITCH, EasyNotRead, onEasyWeek } from '@/lib/watch/easy-hold';
@@ -30,15 +31,6 @@ const say = (status: number, body: object): Response => NextResponse.json(body, 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Db = ReturnType<typeof createServerClient>;
 
-const REFUSED: Record<EasyWeekRefused['code'], [number, string]> = {
-  already_on: [409, 'כבר יש שבוע קל.'],
-  not_on: [409, 'אין עכשיו שבוע קל.'],
-  has_personal: [409, 'כבר כתוב שם אימון אישי, והוא לא נמחק מכאן. אפשר לבחור התחלה אחרת או מספר שבועות אחר.'],
-  watch_busy: [409, 'שליחה אחרת לשעון עוד לא הסתיימה. אפשר לנסות שוב בעוד רגע.'],
-  busy: [409, 'פעולה אחרת על השבוע הקל עוד לא הסתיימה. אפשר לנסות שוב בעוד רגע.'],
-  watch_not_cleared: [502, 'הריצות הקלות עוד בשעון, כי Garmin לא ענה. החזרה לא נעשתה, ואפשר לנסות שוב.'],
-};
-
 async function open(request: Request, athleteId: string): Promise<{ stop: Response } | { stop?: undefined; db: Db; caller: VerifiedCaller; offered: boolean }> {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { stop: denied };
@@ -57,7 +49,7 @@ async function open(request: Request, athleteId: string): Promise<{ stop: Respon
 }
 
 const failed = (what: string, err: unknown): Response => {
-  if (err instanceof EasyWeekRefused) return say(REFUSED[err.code][0], { error: err.code, message: REFUSED[err.code][1] });
+  if (err instanceof EasyWeekRefused) return say(EASY_REFUSED[err.code][0], { error: err.code, message: EASY_REFUSED[err.code][1] });
   console.error(`[staff/easy-week] ${what} failed:`, errorCode(err));
   return err instanceof EasyNotRead ? say(503, { error: 'Failed to read', code: 'not_read' }) : say(500, { error: 'failed', code: 'internal' });
 };

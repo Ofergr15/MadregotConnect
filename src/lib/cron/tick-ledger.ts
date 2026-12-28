@@ -23,6 +23,8 @@ export interface TickLedger {
   already: (tag: string) => Promise<boolean | null>;
   /** Take it for this run. false = do not send: another run has it, or the row could not be written. */
   claimFired: (tag: string) => Promise<boolean>;
+  /** The same, and why not: `taken` = another run has it; `failed` = the row could not be written, so the next run may try. */
+  claim: (tag: string) => Promise<'mine' | 'taken' | 'failed'>;
   /** Give back what this run took and did not start to send. */
   releaseFired: (tag: string) => Promise<void>;
   /** Done, with this count: after a claim of this run, or for a message that is not needed today. */
@@ -32,15 +34,25 @@ export interface TickLedger {
    * unless it called `started` (right before the first message leaves): then some may have it, and it stays taken.
    */
   sendOnce: (tag: string, send: (started: () => void) => Promise<number>) => Promise<number | null>;
+  /** The second half of `sendOnce`, for a caller that took the tag with `claim`: send, then mark with `count` of the answer. */
+  sendClaimed: <T>(tag: string, send: (started: () => void) => Promise<T>, count: (answer: T) => number) => Promise<T>;
 }
 
 const TABLE = 'scheduled_notifications';
 
-/** How a ledger's rows look. The tick's own is the default; two other checks keep the kind they always had. */
-export interface LedgerRows { kind: string; title_he: string; audience_type: 'all' | 'athlete' }
+/** How a ledger's rows look. The tick's own is the default; the others keep the kind they always had. */
+export interface LedgerRows {
+  kind: string; title_he: string; audience_type: 'all' | 'athlete';
+  /** Whom the row is about, for a ledger of one person. */
+  audience_id?: string;
+  /** The row's id, when other code writes the same row by another rule. Default: made of `tick:` and the tag. */
+  idOf?: (tag: string) => string;
+}
 const TICK_ROWS: LedgerRows = { kind: 'training_before', title_he: 'reminder', audience_type: 'all' };
 export const SYNC_CHECK_ROWS: LedgerRows = { kind: 'sync_stalled', title_he: 'sync check', audience_type: 'all' };
 export const WORKOUT_WATCH_ROWS: LedgerRows = { kind: 'workout_detected', title_he: 'workout detected', audience_type: 'athlete' };
+/** The kinds of the senders to one person that keep a ledger of their own: morning-reminder-server, feedback-notify, post-workout. */
+const PERSONAL_KINDS = ['academy_morning_ledger', 'review_resolved', 'post_workout_prompt_ledger'];
 
 /** Is this tag in the ledger; null = could not be read. */
 export async function readTickLedger(db: Db, tag: string, kind = TICK_ROWS.kind): Promise<boolean | null> {
@@ -55,14 +67,14 @@ export async function readTickLedger(db: Db, tag: string, kind = TICK_ROWS.kind)
 export function tickLedger(db: Db, fail: (step: string, err: unknown) => void, rows: LedgerRows = TICK_ROWS): TickLedger {
   /** What this run holds: the mark that tells its own row from another run's. */
   const mine = new Map<string, string>();
-  const idOf = (tag: string) => ledgerId(`tick:${tag}`);
+  const idOf = rows.idOf ?? ((tag: string) => ledgerId(`tick:${tag}`));
 
   const insert = async (tag: string, count: number, body_en: string | null): Promise<{ code?: string; message?: string } | null> => {
     try {
       const { error } = await db.from(TABLE).insert({
         id: idOf(tag), kind: rows.kind,
         title_he: rows.title_he, body_he: tag, body_en,
-        audience_type: rows.audience_type, schedule_type: 'now',
+        audience_type: rows.audience_type, ...(rows.audience_id ? { audience_id: rows.audience_id } : {}), schedule_type: 'now',
         status: 'sent', last_sent_at: new Date().toISOString(), sent_count: count,
         url: `#ledger:${tag}`,
       });
@@ -86,15 +98,16 @@ export function tickLedger(db: Db, fail: (step: string, err: unknown) => void, r
       if (sent === null) fail(`ledger not read: ${tag}`, new Error('waits for the next run'));
       return sent;
     },
-    async claimFired(tag) {
+    claimFired: async (tag) => (await ledger.claim(tag)) === 'mine',
+    async claim(tag) {
       const token = randomUUID();
       const error = await insert(tag, 0, token);
-      if (!error) { mine.set(tag, token); return true; }
-      if (error.code === '23505') return false; // another run has it
+      if (!error) { mine.set(tag, token); return 'mine'; }
+      if (error.code === '23505') return 'taken'; // another run has it
       fail(`ledger not written, nothing sent: ${tag}`, error);
       // A write that timed out may still have been saved. Left there, it would stop the message for good.
       if (!(await remove(tag, token))) fail(`ledger not cleaned up: ${tag}`, new Error('if the row was saved after all, it was not sent and will not be'));
-      return false;
+      return 'failed';
     },
     async releaseFired(tag) {
       const token = mine.get(tag);
@@ -118,15 +131,14 @@ export function tickLedger(db: Db, fail: (step: string, err: unknown) => void, r
       }
     },
     async sendOnce(tag, send) {
-      if (!(await ledger.claimFired(tag))) return null;
+      return (await ledger.claimFired(tag)) ? ledger.sendClaimed(tag, send, (count) => count) : null;
+    },
+    async sendClaimed(tag, send, count) {
       let started = false;
-      let count: number;
-      try { count = await send(() => { started = true; }); } catch (err) {
-        if (!started) await ledger.releaseFired(tag);
-        throw err;
-      }
-      await ledger.markFired(tag, count);
-      return count;
+      return Promise.resolve().then(() => send(() => { started = true; })).then(
+        (answer) => ledger.markFired(tag, count(answer)).then(() => answer),
+        async (err) => { if (!started) await ledger.releaseFired(tag); throw err; },
+      );
     },
   };
   return ledger;
@@ -148,7 +160,7 @@ const UNFINISHED_LOOK_BACK_MS = 7 * 86_400_000;
 export async function reportUnfinished(db: Db, now: Date, fail: (step: string, err: unknown) => void): Promise<void> {
   try {
     const { data } = await db.from(TABLE).select('id, url, body_en')
-      .in('kind', [TICK_ROWS.kind, SYNC_CHECK_ROWS.kind, WORKOUT_WATCH_ROWS.kind]).eq('status', 'sent')
+      .in('kind', [TICK_ROWS.kind, SYNC_CHECK_ROWS.kind, WORKOUT_WATCH_ROWS.kind, ...PERSONAL_KINDS]).eq('status', 'sent')
       .like('url', '#ledger:%').not('body_en', 'is', null)
       .lt('last_sent_at', new Date(now.getTime() - UNFINISHED_AFTER_MS).toISOString())
       .gte('last_sent_at', new Date(now.getTime() - UNFINISHED_LOOK_BACK_MS).toISOString())

@@ -84,7 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
       if (Date.parse(publishAt) > Date.now()) {
         const scheduled = { state: 'scheduled' as const, publish_at: publishAt, publish_opts: opts };
         // The week keeps who timed it, for the case that somebody else's change stops it (lib/plan-builder/timed-stopped.ts).
-        const source = { ...draft.source, cutAt: undefined, timedBy: me, timedFor: new Date(publishAt).toISOString() };
+        const source = { ...draft.source, cutAt: undefined, left: undefined, timedBy: me, timedFor: new Date(publishAt).toISOString() };
         if (draftVersion !== null) await claimDraft(db, draft, draftVersion, { ...scheduled, source });
         else {
           // Only while it is still a draft: the clock may have taken it since, and the runners may see it by now.

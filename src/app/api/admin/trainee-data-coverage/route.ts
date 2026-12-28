@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { pushReach } from '@/lib/push';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
@@ -133,11 +134,11 @@ export async function GET(request: Request) {
     const since180 = shiftDate(today, -MAX_HR_DAYS);
     const since30 = shiftDate(today, -(RANGE_DAYS - 1));
     const bandIds = [...new Set(members.map(m => m.academy_band_id).filter(Boolean))];
-    const [bandsRes, subsRes, plansRes, acts42, acts180, nights30] = await Promise.all([
+    const [bandsRes, reach, plansRes, acts42, acts180, nights30] = await Promise.all([
       bandIds.length
         ? supabase.from('academy_bands').select('id, band_number, name').in('id', bandIds)
         : Promise.resolve({ data: [], error: null }),
-      supabase.from('push_subscriptions').select('athlete_id').in('athlete_id', ids),
+      pushReach(ids),   // browsers and the iPhone app (S93); unread is 0, as before
       supabase.from('weekly_plans').select('week_start_date, athlete_id, status, created_at')
         .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).order('created_at', { ascending: true }),
       // Only the second lap/split (two or more = laps, lapsWhy's rule), never the arrays.
@@ -155,8 +156,6 @@ export async function GET(request: Request) {
         .order('date', { ascending: true }).order('athlete_id', { ascending: true }).range(from, to)),
     ]);
     const bands = new Map((((bandsRes.error ? [] : bandsRes.data) || []) as BandRow[]).map((b) => [String(b.id), b]));
-    const subs = new Map<string, number>();
-    for (const s of ((subsRes.error ? [] : subsRes.data) || []) as Array<{ athlete_id: string }>) subs.set(String(s.athlete_id), (subs.get(String(s.athlete_id)) ?? 0) + 1);
     const planRows = ((plansRes.error ? [] : plansRes.data) || []) as PlanRow[];
     const by = <T extends { athlete_id: unknown }>(rows: T[]) => {
       const m = new Map<string, T[]>();
@@ -207,7 +206,7 @@ export async function GET(request: Request) {
             .map(n => n.date).sort().pop() ?? null,
         },
         planThisWeek: plan,
-        pushSubscriptions: subs.get(id) ?? 0,
+        pushSubscriptions: reach?.get(id)?.devices ?? 0,
         reminder: {
           enabled: pref.enabled,
           time: pref.time,

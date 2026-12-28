@@ -13,7 +13,8 @@ export type PeopleFilter = 'all' | 'waiting' | 'setup' | 'noWatch' | 'silent' | 
 
 // 'browser': opens Madregot in a browser tab, not the installed app — on iOS that
 // means no notifications, so these are the members to send the install guide.
-// 'noPush': has devices, but none shows notifications (lib/push-health, #108).
+// 'noPush': gets no notifications: no device at all, a browser or the iPhone app (NG-04), or
+// browsers that stopped showing them (lib/push-health, #108).
 export const PEOPLE_FILTERS: PeopleFilter[] = ['all', 'waiting', 'setup', 'noWatch', 'silent', 'browser', 'noPush'];
 
 /** Same window as the home tile "no run in 7 days", so the two numbers agree. */
@@ -120,8 +121,15 @@ export function matchesFilter(p: Person, filter: PeopleFilter, today: string): b
     case 'noWatch': return live && !p.source;
     case 'silent': return live && isSilent(p, today);
     case 'browser': return live && p.openedAs === 'browser';
-    case 'noPush': return live && !!p.pushDead;
+    case 'noPush': return live && (p.pushDevices === 0 || !!p.pushDead);
   }
+}
+
+/** The two kinds of 'noPush' apart: never turned on (or signed out), and stopped arriving. */
+export function noPushSplit(people: Person[], today: string): { noDevice: number; stopped: number } {
+  const list = people.filter((p) => matchesFilter(p, 'noPush', today));
+  const noDevice = list.filter((p) => p.pushDevices === 0).length;
+  return { noDevice, stopped: list.length - noDevice };
 }
 
 export function filterCounts(people: Person[], today: string): Record<PeopleFilter, number> {
@@ -178,9 +186,10 @@ export interface WallArea { key: string; label: string; test: (p: Person) => boo
  * The areas, in the order the filter row and the sections show them: each pack,
  * the academy, הגרעין, the staff, who is waiting, and who has no pack. A person
  * can be in several (a coach who is also in pack 2); the sections of "all" show
- * each person once, in the first area that holds them.
+ * each person once, in the first area that holds them. Last, across all of them, who gets no
+ * notifications: a filter only, since everybody already has a section above it.
  */
-export function wallAreas(groups: WallGroup[], packLabel: (n: number, name: string) => string, labels: { academy: string; core: string; staff: string; waiting: string; noPack: string }): WallArea[] {
+export function wallAreas(groups: WallGroup[], packLabel: (n: number, name: string) => string, labels: { academy: string; core: string; staff: string; waiting: string; noPack: string; noPush?: string }): WallArea[] {
   return [
     ...groups.map((g, i) => ({ key: `pack:${g.id}`, label: packLabel(i + 1, g.name), test: (p: Person) => p.groupId === g.id && !isWaitingPerson(p) })),
     { key: 'academy', label: labels.academy, test: (p: Person) => !!p.isAcademy },
@@ -191,6 +200,7 @@ export function wallAreas(groups: WallGroup[], packLabel: (n: number, name: stri
       key: 'noPack', label: labels.noPack,
       test: (p: Person) => !isWaitingPerson(p) && !p.isAcademy && !isStaffPerson(p) && !groups.some((g) => g.id === p.groupId),
     },
+    ...(labels.noPush ? [{ key: 'noPush', label: labels.noPush, test: (p: Person) => matchesFilter(p, 'noPush', '') }] : []),
   ];
 }
 

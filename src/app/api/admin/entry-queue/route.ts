@@ -4,7 +4,7 @@ import { intakeLines } from '@/lib/join/intake';
 import { joinFlowOn } from '@/lib/join-flow/http';
 import { leftAddresses, staffJoiner } from '@/lib/join-flow/joiner';
 import { createServerClient } from '@/lib/supabase/server';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { pushReach } from '@/lib/push';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { decidesOnPeople, waitingNames } from '@/lib/admin/inquiries-access';
 import { OPEN, waitingView } from '@/lib/admin/not-let-in';
@@ -250,15 +250,13 @@ export async function GET(request: Request) {
       return (rows || []) as Array<Record<string, unknown>>;
     })();
     const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
-    const [state, everybody, { data: groups, error: groupsError }, subs, { data: left, error: leftError }, authFacts, { orphans: orphanRequests, onRows, joinFlow }] = await Promise.all([
+    const [state, everybody, { data: groups, error: groupsError }, reach, { data: left, error: leftError }, authFacts, { orphans: orphanRequests, onRows, joinFlow }] = await Promise.all([
       readMaintenance(),
       athletesP,
       // Group names and push counts in one round trip each, not one per member.
       supabase.from('groups').select('id, name'),
-      // Paged: a member whose only device fell past row 1000 would read as "no notifications".
-      fetchAllRows<{ athlete_id: string }>((from, to) => supabase
-        .from('push_subscriptions').select('athlete_id').order('id').range(from, to))
-        .catch((err: unknown) => { console.error('[admin/entry-queue] devices read failed:', errorCode(err)); return []; }),
+      // Browsers and the iPhone app (S93), read in parts so nobody falls past row 1000.
+      athletesP.then((list) => pushReach(list.map((a) => a.id as string), { anyStatus: true }), () => null),
       // The address each waiting Strava sign-in left (migration 140): how the approval
       // will reach them, shown on their card. Missing column = nobody has one.
       supabase.from('signup_requests').select('athlete_id, notify_email')
@@ -276,7 +274,9 @@ export async function GET(request: Request) {
       .catch((err: unknown) => { console.error('[admin/entry-queue] who waits was not read:', errorCode(err)); return () => 'gone' as const; });
     const athletes = everybody.filter((a) => !early(a) || view(a.id as string) !== 'gone');
     const groupName = new Map((groups || []).map((g: { id: string; name: string }) => [g.id, g.name]));
-    const pushed = new Set(subs.map((s) => s.athlete_id));
+    // The phones read this as yes or no, so an unread answer is still "no" here, as before.
+    if (!reach) console.error('[admin/entry-queue] devices read failed');
+    const pushed = reach ?? new Map();
     const strava = leftAddresses(left as Array<{ notify_email: string }> | null);
     const notifyEmails = new Map<string, string>();
     for (const r of (left || []) as Array<{ athlete_id: string; notify_email: string }>) notifyEmails.set(r.athlete_id, r.notify_email);

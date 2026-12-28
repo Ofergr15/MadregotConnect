@@ -56,7 +56,7 @@ export interface EntryQueueMember {
   /** Credentials present — NOT `data_source`, which is set for all 28 members. */
   hasGarmin: boolean;
   hasStrava: boolean;
-  /** Rows in push_subscriptions: whether they can be told anything. */
+  /** A browser subscription or the iPhone app: whether they can be told anything. */
   hasPush: boolean;
   /**
    * Came in through the academy form (`athletes.is_academy`). An unapproved one is

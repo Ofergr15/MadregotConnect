@@ -16,11 +16,12 @@ import { publishedForRunner } from '@/lib/plans/published-week';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { featureKnown } from '@/lib/features/server';
 import { evaluateFeedbackPrompt } from '@/lib/feedback/prompts-server';
-import { qualityRunToAsk, waitForQuestion } from '@/lib/feedback/quality-hour';
+import { askAgain, qualityRunToAsk, waitForQuestion } from '@/lib/feedback/quality-hour';
 import { customQuestion } from '@/lib/feedback/question-store';
 import { MATCH_FIRST_MS } from '@/lib/plans/match-then-ask';
 import { withTimeout } from '@/lib/with-timeout';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { tickLedger } from '@/lib/cron/tick-ledger';
 import { ledgerId } from '@/lib/feedback/pain-alert-ledger';
 import { isRunType } from '@/lib/activities/sport';
 
@@ -271,11 +272,11 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       if (!decision?.push) return;
     }
     const execution = await gradeForPush(main.id, until);
-    // Without the question no run was taken: only the ledger says that they were told, and it is written after the push.
+    // Without the question no run was taken, so nothing is lost: the next sync asks.
     if (!asks && Date.now() >= until) return;
 
     // The day's row, by an id made of the runner and the day: the primary key lets one sync have it. Written before the push, so
-    // of two at once one asks. A run of `feedback_quality_hour` was taken already, so there it is written after, as it was.
+    // of two at once one asks.
     const row = {
       id: ledgerId(tag),
       kind: 'post_workout_prompt_ledger',
@@ -294,8 +295,18 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       if (error?.code === '23505') return; // another sync is asking, or the first try was written after all: not asked twice
       if (error) throw error; // not known whether it is written: not asked, rather than twice
     }
+    // The same row by the same id for a run of `feedback_quality_hour`, which was taken already. Not written: not asked now, and
+    // the run waits again for the job, five minutes later. It has a mark until the push is done, so a run that was cut is told of.
+    const once = tickLedger(supabase, (step, err) => noteSwallowed(`post-workout.ledger ${step}`, err),
+      { kind: row.kind, title_he: row.title_he, audience_type: 'athlete', audience_id: opts.athleteId, idOf: ledgerId });
+    if (byMark) {
+      const claimed = await once.claim(tag);
+      if (claimed === 'failed') await askAgain(supabase, opts.athleteId, main);
+      if (claimed !== 'mine') return;
+    }
 
-    const send = async () => notifyAthlete({
+    const send = async (onStart: () => void) => notifyAthlete({
+      onStart,
       athleteId: opts.athleteId,
       kind: 'post_workout_prompt',
       copy: (locale) => postWorkoutPromptCopy(locale, {
@@ -312,13 +323,15 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       tag: `post-workout-${main.garmin_activity_id}`,
       category: 'workouts',
     });
-    try { await send(); } catch (err) {
+    // Thrown before anything left, the row is given back here too. The run stays taken, as it was: its card is what is left of it.
+    if (byMark) { await once.sendClaimed(tag, send, () => 1); return; }
+    let started = false;
+    try { await send(() => { started = true; }); } catch (err) {
       // It did not go out: without the question the next sync of the day tries again. A run it was asked for (`feedback_pain`) is not
       // chosen again, so nothing more is sent for it: its card in the feed and the week is what is left.
-      if (!byMark) await supabase.from('scheduled_notifications').delete().eq('id', row.id);
+      if (!started) await supabase.from('scheduled_notifications').delete().eq('id', row.id);
       throw err;
     }
-    if (byMark) await supabase.from('scheduled_notifications').insert(row);
   } catch (err) { noteSwallowed('post-workout', err); /* best-effort — never break the sync call that triggered this */ }
 }
 

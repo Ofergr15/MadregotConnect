@@ -2,6 +2,7 @@
 
 import { useApi } from '@/lib/api';
 import { U21_TRACKS } from '@/lib/u21/intake';
+import { U21Frame } from '../U21Frame';
 
 interface Row {
   id: string; first_name: string; last_name: string; age_band: string; track: string;
@@ -16,7 +17,7 @@ const STATUS: Record<string, string> = {
 export default function U21AdminPage() {
   const { data, error, isLoading } = useApi<{ data: Row[]; ready: boolean }>('/api/u21/registrations');
   return (
-    <div>
+    <U21Frame>
       <h1 className="mb-1 text-2xl font-bold">הרשמות U21</h1>
       <p className="mb-4 text-xs text-amber-800">דגל אינו החלטה — רק סימון לבדיקה.</p>
       {isLoading && <p>טוען…</p>}
@@ -47,7 +48,7 @@ export default function U21AdminPage() {
           </table>
         </div>
       )}
-    </div>
+    </U21Frame>
   );
 }
 

@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**698 enablement keys**: 226 server-gated, 15 read only by web UI, 0 read only on the native branch, **457 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**707 enablement keys**: 231 server-gated, 15 read only by web UI, 0 read only on the native branch, **461 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -116,17 +116,20 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `quality_morning_summary` | סיכום אימון חשוב לצוות, בבוקר שאחרי ב-8:00 | off |  admin-only | `lib/quality-session/morning-summary.ts` | `components/quality-summary/DailySummary.tsx` | `app/api/cron/tick/route.ts` | — | server-gated |
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
 | `coach_compliance_grid` | צוות: טבלת עמידה בתוכנית לכל הדבוקות | on |  | `app/api/coach/compliance-grid/route.ts` | — | — | — | server-gated |
-| `injury_staff_only` | פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים | off |  admin-only | `lib/athletes/away-server.ts`, `lib/athletes/injury-list.ts` | — | `app/api/athletes/[id]/availability/route.ts`, `app/api/pain-reports/route.ts` +1 | — | server-gated |
+| `injury_staff_only` | פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים | off |  admin-only | `lib/athletes/away-server.ts`, `lib/athletes/injury-list.ts`, `lib/plans/injured-pack-server.ts` | — | `app/api/athletes/[id]/availability/route.ts`, `app/api/pain-reports/route.ts` +1 | — | server-gated |
 | `native_easy_week` | שבוע קל למתאמן אקדמיה פצוע (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
-| `easy_week_club` | שבוע קל למי שחוזר מפציעה, במועדון (שרת ואפליקציה) | off |  admin-only | — | — | `app/api/staff/easy-week/route.ts`, `lib/packs/leader-status.ts` +2 | — | catalog-only |
+| `easy_week_club` | שבוע קל למי שחוזר מפציעה, במועדון (שרת ואפליקציה) | off |  admin-only | — | — | `app/api/staff/easy-week/route.ts`, `lib/packs/leader-status.ts` +3 | — | catalog-only |
 | `easy_week_club_person` | מי נמצא עכשיו בשבוע קל (נקבע בעמוד של כל אחד) | off |  admin-only | — | — | `lib/watch/easy-hold.ts` | — | catalog-only |
+| `injured_pack` | דבוקת פצועים: עמוד לצוות המועדון עם שבוע קל לכמה רצים יחד (שרת) | off |  admin-only | — | — | `app/api/admin/needs-you/route.ts`, `app/api/easy-week/route.ts` +3 | — | catalog-only |
+| `native_injured_pack` | דבוקת פצועים: העמוד לצוות והשורה לרצים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `coach_runner_month` | צוות: לוח חודשי של רץ — תוכנית מול ביצוע | off |  | `app/api/coach/athlete/[id]/month/route.ts` | — | — | — | server-gated |
 | `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +50 | — | catalog-only |
 | `coach_alerts` | צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה | on |  | `app/api/coach/alerts/route.ts` | — | — | — | server-gated |
 | `run_together` | ריצות משותפות | off |  | — | — | `lib/dev-seed/review-demo.ts` | — | catalog-only |
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
-| `u21_entry` | הרשמה ל-U21 (מאמן אישי) | off | yes | `lib/u21/flag.ts`, `lib/youth/world.ts` | `app/register/U21RegisterEntry.tsx` | — | — | server-gated |
+| `u21_entry` | הרשמה ל-U21 (מאמן אישי) | off | yes | `lib/u21/flag.ts`, `lib/youth/world.ts` | `app/register/U21RegisterEntry.tsx` | `app/api/u21/register/route.ts`, `app/u21/U21Frame.tsx` +2 | — | server-gated |
+| `u21_contact_only` | U21: השארת פרטים והצוות מתקשר, בלי חשבון (לכל המועדון) | off | yes admin-only | `lib/u21/contact-server.ts` | `components/admin/AdminControlRoom.tsx` | `app/api/u21/contact/route.ts`, `app/api/u21/register/route.ts` +5 | — | server-gated |
 | `youth_no_weather_point` | נוער: בלי שליחת נקודת ההתחלה לשירות מזג האוויר | off |  | `app/api/activities/analysis/route.ts`, `lib/youth/no-weather-point.ts` | — | — | — | server-gated |
 | `youth_u21` | U21: אפליקציית הנוער (מעטפת נוער) | off |  | `app/api/youth/messages/route.ts`, `app/api/youth/registrations/[id]/approve/route.ts`, `app/api/youth/registrations/[id]/hold/route.ts` +4 | — | `lib/youth/messages-server.ts` | — | server-gated |
 | `youth_no_ai` | נוער: בלי מאמן AI בצ׳אט הריצה | off |  | `app/api/run-chat/[chatId]/ai/route.ts`, `lib/youth/flag-guard.ts`, `lib/youth/no-ai.ts` | — | `lib/ai-coach/service.ts` | — | server-gated |
@@ -139,7 +142,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `profile_badges` | כרטיס תגים בפרופיל | off |  | — | — | — | — | catalog-only |
 | `calendar` | לוח המועדון | off |  | — | — | `app/(app)/dashboard/calendar/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +8 | — | catalog-only |
 | `native_mgmt_attendance` | נוכחות באימונים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
-| `academy_coach` | לשונית מאמן אקדמיה (אפליקציה) | off |  | — | — | `app/(app)/dashboard/academy/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +52 | — | catalog-only |
+| `academy_coach` | לשונית מאמן אקדמיה (אפליקציה) | off |  | — | — | `app/(app)/dashboard/academy/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +53 | — | catalog-only |
 | `academy_trainee` | בית מתאמן אקדמיה (אפליקציה) | off |  | — | — | `lib/packs/leader-status.ts` | — | catalog-only |
 | `native_mgmt_entry_queue` | תור כניסה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_onboarding_funnel` | משפך הצטרפות (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
@@ -427,6 +430,9 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `book_club_to_trainee` | ספר האימונים: אימון של המועדון נכנס לשבוע של מתאמן אחד בקצבים שלו | off |  admin-only | `lib/academy/club-fit-server.ts` | — | `app/api/academy/day-plan/club-fit/route.ts`, `app/api/academy/day-plan/route.ts` +1 | — | server-gated |
 | `pack_manage_right` | מי מנהל את הדבוקות של המועדון: הרשאה אחת בשם | off |  admin-only | `lib/groups/pack-manage-right.ts` | — | `app/api/admin/pack-people/route.ts`, `app/api/athletes/route.ts` +3 | — | server-gated |
 | `academy_manages_club_packs` | מי מנהל את הדבוקות של המועדון: גם מנהל האקדמיה, בדבוקות 1-3 | on |  admin-only | `lib/groups/pack-manage-right.ts` | — | `app/api/admin/pack-move/route.ts`, `app/api/admin/pack-people/route.ts` +1 | — | server-gated |
+| `packs_both` | הדבוקות והרמות במקום אחד: הרשימה, המטרה לצוות והעברה בלי הודעה | off |  admin-only | `lib/groups/packs-both.ts` | — | `app/api/admin/pack-move/route.ts`, `app/api/admin/packs-both/goal/route.ts` +3 | — | server-gated |
+| `native_packs_both` | ניהול: הדבוקות והרמות במסך אחד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `academy_sees_club_injured` | הדבוקות והרמות: ניהול האקדמיה רואה את שמות הפצועים של המועדון | off |  admin-only | `lib/groups/packs-both.ts` | — | — | — | server-gated |
 | `coach_packs_overview` | ממשק מאמן: דבוקות ודחיפה מהספרייה | off |  | `app/api/coach/packs/overview/route.ts`, `lib/coach/packs-overview.ts` | — | — | — | server-gated |
 | `pack_send_record` | אימון מהספרייה לדבוקה: שליחה חוזרת מחליפה את הקודמת בגרמין | off |  | `lib/garmin/pack-send.ts` | — | `app/api/garmin/push-workouts/route.ts`, `lib/garmin/push-week.ts` | — | server-gated |
 | `ask_coach_unhandled` | שאלות למאמן שלא טופלו + תזכורת למאמן, ואחרי יום למובילי הדבוקה | off |  | `lib/academy/ask-coach-unhandled-server.ts` | — | `app/api/academy/threads/unhandled/close/route.ts`, `app/api/academy/threads/unhandled/route.ts` +4 | — | server-gated |
@@ -522,6 +528,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `plan_push_down_retry` | תוכנית שבועית: שליחה חוזרת אוטומטית לשעון אחרי תקלה ב-Garmin | off |  | `lib/plan-builder/server.ts` | — | — | — | server-gated |
 | `watch_new_before_old` | שליחה לשעון Garmin: האימון החדש נכנס לפני שהקודם נמחק | off |  admin-only | `lib/watch/new-first.ts` | — | `lib/day-session/watch.ts`, `lib/garmin/push-week.ts` +1 | — | server-gated |
 | `watch_sent_date` | מילים: אימון שנשלח לגרמין נאמר עם יום השליחה, ולא "בשעון" | off |  | `app/api/academy/week-board/route.ts`, `lib/academy/sent-date.ts` | `app/(app)/dashboard/plan/new/page.tsx` | `lib/academy/day-cards.ts`, `lib/academy/today-server.ts` +3 | — | server-gated |
+| `academy_one_programme` | אקדמיה: תוכנית אחת לכל הרמות, רמה אחרי רמה, ופרסום אחד | off |  admin-only | `lib/academy/programme/route-gate.ts` | — | `app/api/academy/programme/route.ts` | — | server-gated |
 | `watch_changed_days_only` | שליחה לשעון Garmin: תיקון בשבוע של מתאמן שולח רק את הימים שהשתנו | off |  admin-only | `lib/plan-builder/server.ts` | — | `app/api/plan-builder/weeks/[week]/route.ts`, `lib/garmin/push-week.ts` | — | server-gated |
 | `academy_resend_apple` | אקדמיה: שליחת השבוע השמור גם ל-Apple Watch | off |  admin-only | `app/api/academy/dispatch/resend/route.ts`, `app/api/academy/members/route.ts` | — | `lib/academy/members.ts` | — | server-gated |
 | `resend_published_only` | אקדמיה: שליחה חוזרת לשעון רק של שבוע שפורסם | off |  admin-only | `app/api/academy/dispatch/resend/route.ts`, `app/api/academy/dispatch/route.ts`, `lib/watch/send-preview-server.ts` | — | `app/api/watch/preview/route.ts`, `lib/watch/send-words.ts` | — | server-gated |
@@ -737,9 +744,11 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `inquiries_access` | פניות: מי רואה את הרשימה (לפי אדם בלבד) | off |  admin-only | `lib/admin/inquiries-access.ts` | — | `app/api/admin/leads/contact/route.ts`, `app/api/admin/leads/route.ts` +2 | — | server-gated |
 | `photo_folder_closes` | תיקיות התמונות: מ-15:00 למחרת הקישור לצפייה בלבד (כל המועדון; לפני שמדליקים: לבדוק את הקישור של תיקיית האב) | off |  admin-only | `lib/quality-session/folder-close.ts` | — | `app/api/cron/tick/route.ts`, `lib/week-setup/server.ts` | — | server-gated |
 | `waiting_names_guarded` | ממתינים לאישור: השם רק למי שמאשר (כל המועדון) | off |  admin-only | `lib/admin/not-let-in.ts` | — | `app/api/groups/route.ts` | — | server-gated |
-| `signup_rejection_mail` | הרשמה: מייל גם כשהבקשה נדחית | off | yes admin-only | `app/api/features/[feature]/enablements/route.ts`, `lib/onboarding/declined-mail.ts` | — | `lib/auth/one-account.ts`, `lib/join-flow/http.ts` | — | server-gated |
+| `signup_rejection_mail` | הרשמה: מייל גם כשהבקשה נדחית | off | yes admin-only | `app/api/features/[feature]/enablements/route.ts`, `lib/onboarding/declined-mail.ts` | — | `components/onboarding/SignupPendingWords.tsx`, `lib/auth/one-account.ts` +1 | — | server-gated |
 | `signup_received_mail_app` | הרשמה: מייל ״קיבלנו״ גם למי ששולח בקשה מהאפליקציה (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | `app/api/public/signup/route.ts`, `lib/join-flow/requests.ts` | — | server-gated |
 | `signup_approved_mail_app` | הרשמה: מייל האישור למי ששלח מהאפליקציה, בלי הוראות התקנה (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | — | — | server-gated |
+| `signup_pending_words` | הרשמה באתר: שתי שורות הסבר במסך ההמתנה (לכל המועדון) | off | yes admin-only | — | — | `components/onboarding/SignupPendingWords.tsx` | — | catalog-only |
+| `signup_mail_follows_routing` | הרשמה: המייל על בקשה חדשה נשלח למי שנבחר במסך ההתראות (לכל המועדון) | off |  admin-only | `lib/notifications/signup-mail.ts` | — | `lib/email/index.ts` | — | server-gated |
 | `native_join_mail_check` | הרשמה באפליקציה: שאלה על טעות הקלדה בכתובת המייל | off | yes admin-only | — | — | — | — | catalog-only |
 | `native_join_flow` | הרשמה חדשה: קוד לפני הטופס, תאריך לידה, מסך המתנה אחד (אפליקציה; רק יחד עם מייל הדחייה) | off | yes | `lib/join-flow/http.ts` | — | `lib/auth/one-account.ts`, `lib/join-flow/account.ts` | — | server-gated |
 | `pause_staff_only` | השהיה: רק הצוות מסיים אותה, לא כניסה לאפליקציה | off |  | `lib/auth/pause.ts` | — | — | — | server-gated |

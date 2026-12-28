@@ -160,8 +160,8 @@ const EXISTING_STEPS: typeof FULL_STEPS = [
 // parts until all three are chosen ("-03-" is month only).
 const MONTHS_HE = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const pad2 = (n: number) => String(n).padStart(2, '0');
-/** What the form says when the server's reply cannot be read: it can be sent again. */
-const RETRY_MESSAGE = 'ההרשמה נכשלה, אפשר לנסות שוב';
+/** An error whose words are ours, so they may be shown. Any other (the browser's "Failed to fetch") is said as a failed send. */
+class Said extends Error {}
 
 function isWholeDate(v: unknown): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? ''));
@@ -458,16 +458,18 @@ export default function AcademyRegisterPage() {
       // A reply that is not JSON (a gateway or timeout page) is said in the form's words: the
       // browser's own parser message ("Unexpected token '<'…") told the applicant nothing.
       const data = await res.json().catch(() => null);
-      if (data?.code === 'bad-phone') throw new Error(t('phoneInvalid'));
-      if (!res.ok || !data) throw new Error(data?.message || data?.error || RETRY_MESSAGE);
+      if (data?.code === 'bad-phone') throw new Said(t('phoneInvalid'));
+      // `message` is written for the applicant; `error` is English, for the log.
+      if (res.status === 429) throw new Said(t('tooMany'));
+      if (!res.ok || !data) throw new Said(data?.message || t('sendFailed'));
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
       if (data.alreadyIn) setAlreadyIn(true);
       setMailed(data.mailed === true);
       ok = true;
       setDone(true);
-    } catch (err: any) {
-      setError(err?.message || RETRY_MESSAGE);
+    } catch (err) {
+      setError(err instanceof Said ? err.message : t('sendFailed'));
     } finally {
       // A success keeps the lock: the form is done, there is nothing left to send.
       if (!ok) inFlight.current = false;

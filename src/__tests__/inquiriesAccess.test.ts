@@ -55,7 +55,7 @@ beforeEach(() => {
       signup_requests: ['id', 'email', 'status', 'source', 'created_at', 'athlete_id', 'full_name', 'phone', 'channel', 'decision_note', 'decided_by_id', 'notify_email'],
       u21_registrations: ['id', 'track', 'first_name', 'last_name', 'email', 'phone', 'status', 'red_flag', 'created_at'],
       email_log: ['id', 'template', 'subject', 'status', 'recipients', 'athlete_id', 'signup_request_id', 'candidate_id', 'created_at'],
-      push_subscriptions: ['id', 'athlete_id'],
+      push_subscriptions: ['id', 'athlete_id', 'endpoint', 'p256dh', 'auth'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'goal', 'source', 'athlete_id', 'archived_at', 'archived_reason', 'created_at', 'invited_at', 'accepted_at'],
       academy_candidate_events: ['id', 'candidate_id', 'stage', 'occurred_at'],
       onboarding_events: ['id', 'athlete_id', 'signup_request_id', 'step', 'meta', 'created_at'],

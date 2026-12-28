@@ -4,7 +4,6 @@ import { markedTracks, trackMemberIds } from '@/lib/academy/track-audience-serve
 import type { AcademyTrack } from '@/lib/academy/online';
 import { onlineApart } from '@/lib/academy/online-apart';
 import { PeopleNotRead } from '@/lib/notifications/people-not-read';
-import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { readAllRows } from '@/lib/supabase/paginate';
 import { byParts, inChunks } from '@/lib/supabase/by-parts';
 import { randomUUID } from 'crypto';
@@ -15,6 +14,7 @@ import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { sameWorldRecipients } from '@/lib/youth/world';
 import { isClosedRow } from '@/lib/auth/closed-row';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, HELD_KINDS, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { SHOE_ALERT_KIND, shoesHiddenFor } from '@/lib/notifications/shoe-alerts';
@@ -1033,7 +1033,7 @@ export async function subscriptionsForAthletes(athleteIds: string[], opts: { orT
  * `unread` = how many people were in a read that failed. `partly` = one kind of device was read for some of the people
  * and not for others, which only a list longer than one read can have.
  */
-async function readPushDevices(athleteIds: string[]): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown; unread: number; partly: boolean }> {
+async function readPushDevices(athleteIds: string[], anyStatus = false): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown; unread: number; partly: boolean }> {
   if (athleteIds.length === 0) return { devices: [], failed: false, unread: 0, partly: false };
   const supabase = createServerClient();
   // Each person once, so that nobody is in two reads and gets a push twice.
@@ -1049,8 +1049,9 @@ async function readPushDevices(athleteIds: string[]): Promise<{ devices: SubRow[
   const seen = new Set<string>();
   const phones = ios.flatMap((p) => p.devices).filter((d) => !seen.has(d.apns_token!) && !!seen.add(d.apns_token!)); // one token = one phone
   const some = (parts: Array<{ failed: boolean }>) => parts.some((p) => p.failed) && !parts.every((p) => p.failed);
+  const all = [...web.flatMap((p) => p.devices), ...phones];
   return {
-    devices: await filterBlockedRecipients([...web.flatMap((p) => p.devices), ...phones]),
+    devices: anyStatus ? all : await filterBlockedRecipients(all),
     failed: [...web, ...ios].some((p) => p.failed),
     error: [...web, ...ios].map((p) => p.error).find((e) => e && !isSchemaMissing(e)),
     unread: chunks.reduce((n, chunk, i) => n + (web[i].failed || ios[i].failed ? chunk.length : 0), 0),
@@ -1066,10 +1067,13 @@ export interface PushReach { devices: number; iphone: boolean }
  * counted only push_subscriptions called a member with just the iPhone app "notifications off").
  * One entry per person; nobody in the map = no device. null = could not be read, after a second
  * try: not known, never "off". No token, endpoint or device id leaves here.
+ *
+ * `anyStatus` asks a different question, "did they turn notifications on": it keeps members a
+ * send skips because they are not active yet. For the setup steps and the way in.
  */
-export async function pushReach(athleteIds: string[]): Promise<Map<string, PushReach> | null> {
+export async function pushReach(athleteIds: string[], { anyStatus = false }: { anyStatus?: boolean } = {}): Promise<Map<string, PushReach> | null> {
   const chunks = inChunks([...new Set(athleteIds)]);
-  const read = (chunk: string[]) => readPushDevices(chunk).catch(() => ({ devices: [] as SubRow[], failed: true }));
+  const read = (chunk: string[]) => readPushDevices(chunk, anyStatus).catch(() => ({ devices: [] as SubRow[], failed: true }));
   const parts = await Promise.all(chunks.map(async (chunk) => {
     const first = await read(chunk);
     return first.failed ? read(chunk) : first;
@@ -1083,6 +1087,24 @@ export async function pushReach(athleteIds: string[]): Promise<Map<string, PushR
   return out;
 }
 
+/** Which iPhones count: signed in (not revoked) and holding a push token. */
+const livePhones = (athleteIds: string[], columns: string) => createServerClient()
+  .from('athlete_devices')
+  .select(columns)
+  .in('athlete_id', athleteIds)
+  .is('revoked_at', null)
+  .not('apns_token', 'is', null);
+
+/** When each of these members' live iPhones signed in, for the joiners' timeline. A failed read is nobody. */
+export async function iphoneSignIns(athleteIds: string[]): Promise<Array<{ athlete_id: string; created_at: string }>> {
+  if (athleteIds.length === 0 || !apnsConfig()) return [];
+  const parts = await Promise.all(inChunks([...new Set(athleteIds)]).map((chunk) => livePhones(chunk, 'athlete_id, created_at').order('created_at')));
+  return parts.flatMap(({ data, error }) => {
+    if (error) console.error('[push] iPhone sign-ins read failed:', errorCode(error));
+    return (data ?? []) as unknown as Array<{ athlete_id: string; created_at: string }>;
+  });
+}
+
 /**
  * The athletes' live iOS devices with an APNs token, as SubRows. Empty when APNs
  * isn't configured (env vars absent) or the read fails (`failed`) — never throws.
@@ -1090,16 +1112,13 @@ export async function pushReach(athleteIds: string[]): Promise<Map<string, PushR
 async function apnsDevicesForAthletes(athleteIds: string[]): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown }> {
   if (athleteIds.length === 0 || !apnsConfig()) return { devices: [], failed: false };
   try {
-    const { data, error } = await createServerClient()
-      .from('athlete_devices')
-      .select('id, athlete_id, apns_token')
-      .in('athlete_id', athleteIds)
-      .is('revoked_at', null)
-      .not('apns_token', 'is', null);
+    const { data, error } = await livePhones(athleteIds, 'id, athlete_id, apns_token');
+    // No table yet (migration 138) is nobody with the iPhone app, not a failed read.
+    if (isSchemaMissing(error)) return { devices: [], failed: false };
     if (error || !data) return { devices: [], failed: true, error };
     const seen = new Set<string>();
     const out: SubRow[] = [];
-    for (const d of data as Array<{ id: string; athlete_id: string; apns_token: string | null }>) {
+    for (const d of data as unknown as Array<{ id: string; athlete_id: string; apns_token: string | null }>) {
       if (!d.apns_token || seen.has(d.apns_token)) continue; // one token = one phone
       seen.add(d.apns_token);
       out.push({ id: d.id, endpoint: 'apns', p256dh: '', auth: '', athlete_id: d.athlete_id, apns_token: d.apns_token });
@@ -1500,6 +1519,8 @@ interface NotifyAthleteBase {
   tells?: Tells;
   /** Item 142: each of these has words of its own. The owner is asked once about all of them, under this kind's name and with these words, which name nobody's workout. */
   askAs?: { kind: string; copy: (locale: NotificationLocale) => { title: string; body: string } };
+  /** Called right before anything leaves, a push or the inbox row: a throw before it means that this person got nothing. */
+  onStart?: () => void;
 }
 
 /**
@@ -1568,7 +1589,7 @@ export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<Prom
 }
 
 function heldOne(opts: NotifyAthleteOptions): { part: HeldPart; text: Parameters<typeof holdParts>[3][number] } {
-  const { copy, pushCopy, title: _t, body: _b, locale: _l, groupSend: _g, sendKey: _k, askAs, ...o } = opts;
+  const { copy, pushCopy, title: _t, body: _b, locale: _l, groupSend: _g, sendKey: _k, onStart: _s, askAs, ...o } = opts;
   const words = (l: NotificationLocale) => (copy ? copy(l) : { title: opts.title as string, body: opts.body as string });
   const he = words('he'), en = words('en');
   const other = (l: NotificationLocale, w: { title: string; body: string }) => { const p = pushCopy?.(l); return p && (p.title !== w.title || p.body !== w.body) ? { title: p.title, body: p.body } : undefined; };
@@ -1654,7 +1675,7 @@ async function sendToOne(opts: NotifyAthleteOptions, neutral?: boolean): Promise
         ...(opts.orCategory ? { orCategory: opts.orCategory } : {}),
         ...(opts.icon ? { icon: opts.icon } : {}),
         ...(opts.holdOverQuiet ? { holdOverQuiet: opts.holdOverQuiet } : {}),
-      }));
+      }, ...(opts.onStart ? [opts.onStart] as const : [] as const)));
     } else {
       // No subscription at all: the row below is inbox-only by definition, and
       // saying so beats recording a phantom delivery.
@@ -1663,6 +1684,7 @@ async function sendToOne(opts: NotifyAthleteOptions, neutral?: boolean): Promise
     }
   } catch (err) { noteSwallowed('push.notifyAthlete', err); /* push is best-effort — leave byAthlete undefined (unknown) */ }
 
+  opts.onStart?.();
   const stored = await persistNotifications([{
     athleteId: opts.athleteId,
     kind: opts.kind,

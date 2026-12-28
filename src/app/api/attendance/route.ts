@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
+import { inIsrael } from '@/lib/events/schedule';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { ACTION_TOKEN_HEADER, rsvpScope, verifyActionToken } from '@/lib/auth/action-token';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -162,13 +163,16 @@ export async function GET(request: Request) {
 
         const { data: acts, error: actErr } = await supabase
           .from('athlete_activities')
-          .select('athlete_id')
+          .select('athlete_id, start_lat, start_lng')
           .in('athlete_id', goingIds)
           .in('activity_type', PR_RUN_TYPES)
           .gte('start_time', `${dateStr}T00:00:00`)
           .lt('start_time', `${nextDateStr}T00:00:00`);
         if (actErr) throw actErr;
-        for (const a of (acts || []) as Array<{ athlete_id: string }>) confirmedIds.add(a.athlete_id);
+        // A run that began abroad is not the practice. With no start point (a treadmill, a youth) it counts, as before.
+        for (const a of (acts || []) as Array<{ athlete_id: string; start_lat: number | string | null; start_lng: number | string | null }>) {
+          if (a.start_lat == null || a.start_lng == null || inIsrael(Number(a.start_lat), Number(a.start_lng))) confirmedIds.add(a.athlete_id);
+        }
       }
 
       const rows = ((athletes || []) as unknown as RosterAthleteDbRow[])

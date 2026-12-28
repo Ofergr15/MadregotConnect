@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { assertU21ServerEnv } from '@/lib/u21/env-guard';
 import { u21EntryOn } from '@/lib/u21/flag';
+import { contactClosed, contactErr, contactErrorCode, u21ContactSwitch } from '@/lib/u21/contact-server';
+import { submitU21Contact } from '@/lib/u21/contact-submit';
 import { clientIp, createRateLimiter, isBotSubmit } from '@/lib/academy/intake';
 import {
   U21_MAX_PER_EMAIL_PER_HOUR, isMissingDedupeColumn, isDedupeConflict, recentSubmits, serializeByKey, u21DedupeKey,
@@ -22,8 +24,19 @@ export async function POST(request: Request) {
     // Before rate limit, auth or any DB access: refuse a missing or inconsistent Supabase env (lib/u21/env-guard.ts).
     const guard = assertU21ServerEnv();
     if (guard.denied) return guard.denied;
+    // `u21_contact_only`: the short form and a phone call, whatever `u21_entry` says. The long form's body is refused (400 `unknown_field`).
+    const db = createServerClient();
+    const contact = await u21ContactSwitch(db);
+    // Not read = closed: it may be on, and then the long form takes nobody.
+    if (contact === 'unread') return contactClosed(contact) as Response;
+    if (contact === 'on') {
+      return await submitU21Contact(request, db).catch((error: unknown) => {
+        console.error('[u21/contact] failed:', contactErrorCode(error));
+        return contactErr(500, 'not_saved');
+      });
+    }
     // Default OFF: the club-wide u21_entry switch (Settings → feature flags) opens the submit.
-    if (!(await u21EntryOn(createServerClient()))) return NextResponse.json({ error: 'Not available' }, { status: 404 });
+    if (!(await u21EntryOn(db))) return NextResponse.json({ error: 'Not available' }, { status: 404 });
     if (!allowFromIp(clientIp(request.headers))) {
       return NextResponse.json({ error: 'Too many attempts' }, { status: 429 });
     }

@@ -4,6 +4,7 @@ import { saveDraft, watchSendDays, weekState, readLock } from '@/lib/plan-builde
 import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { notKnownOfWeek } from '@/lib/plan-builder/week-told';
 import { waitingAt } from '@/lib/plan-builder/week-told-clock';
+import { notSentAt, refusedWith } from '@/lib/plan-builder/timed-may';
 import { DRAFT_NOT_SAVED, DraftChanged, mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { isWeekVersion } from '@/lib/plan-builder/week-version';
 import { lockView } from '@/lib/plan-builder/lock';
@@ -47,21 +48,24 @@ type P = { params: Promise<{ week: string }> };
  * nobody was told and nothing was sent: publish it again. Within minutes it is the `draft` again, with 'cut' until it is published.
  * `lastParts` { date: n } = the highest part number a workout of that day ever had, over everybody in a club week: a new one takes the
  * next (lib/plan-builder/last-parts). Not there = nothing went out yet, or it could not be read.
+ * `notSentAt` (ISO): this trainee's week was timed for that hour and did not go out, because they were not in the academy then. It stays a draft
+ * until somebody publishes or times it. While they are still out it comes with the 403, for who runs the academy and for the coach who timed it.
  * A workout that was saved with no day of the week comes on a day of its own, `dayUnsure: true` and its question in its name
  * (lib/plans/bad-day): it is saved like every week, and published once the coach chose its day and took the question out of its name.
  */
 export async function GET(req: NextRequest, { params }: P) {
   const { denied, me, caller, who } = await gate(req);
-  if (denied) return denied;
   const { week } = await params;
   const bad = badWeek(week);
+  if (denied) return bad ? denied : refusedWith(denied, week, who, caller);
   if (bad) return bad;
   try {
     const db = createServerClient();
     const [state, announceAt, approval, sendDays] = await Promise.all([weekState(db, week, me, who), waitingAt(db, week, who), messageApproval(!!who), watchSendDays(db, week, who)]);
     const notKnown = announceAt === undefined ? 0 : await notKnownOfWeek(db, week, who);
+    const missed = who ? notSentAt(state.draft) : null;
     return NextResponse.json({
-      ...state, ...(notKnown ? { messageNotKnown: notKnown } : {}), ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, ...approval, ...(sendDays ? { watchSendDays: sendDays } : {}),
+      ...state, ...(missed ? { notSentAt: missed } : {}), ...(notKnown ? { messageNotKnown: notKnown } : {}), ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, ...approval, ...(sendDays ? { watchSendDays: sendDays } : {}),
       // The version is of the week as it is stored.
       published: openable(state.published), draft: state.draft && openable(withDraftVersion(state.draft)),
       ...(caller.viewingAsBy ? {} : mayDeleteDraft(who, state.draft)), ...(who && tellsWorkoutsApart(week) ? { countsAllSessions: true } : {}),

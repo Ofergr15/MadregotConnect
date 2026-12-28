@@ -51,6 +51,12 @@ const BOXES: { tz: string; lat: [number, number]; lng: [number, number] }[] = [
   { tz: SPAIN_TZ, lat: [36.0, 43.9], lng: [-9.4, 4.4] },
 ];
 
+/** Is this point in Israel? The same coarse box as above. */
+export const inIsrael = (lat: number, lng: number): boolean => {
+  const r = resolveZone({ lat, lng });
+  return r.tz === HOME_TZ && r.source === 'venue';
+};
+
 export function resolveZone(row: ScheduleInput): { tz: string; source: ZoneSource } {
   if (isIanaZone(row.time_zone)) return { tz: row.time_zone, source: 'event' };
   const { lat, lng } = row;

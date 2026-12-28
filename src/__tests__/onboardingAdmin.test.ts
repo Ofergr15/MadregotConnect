@@ -16,10 +16,10 @@ vi.mock('@/lib/supabase/server', () => ({
     from(table: string) {
       reads.push(table);
       const chain: Record<string, unknown> = {
-        select: () => chain, eq: () => chain,
+        select: () => chain, eq: () => chain, in: () => chain, is: () => chain, not: () => chain,
         single: () => Promise.resolve({ data: { id: 'a1' }, error: null }),
         maybeSingle: () => Promise.resolve({ data: null, error: null }),
-        then: (r: (v: unknown) => unknown) => Promise.resolve({ count: 0, error: null }).then(r),
+        then: (r: (v: unknown) => unknown) => Promise.resolve({ data: [], count: 0, error: null }).then(r),
       };
       return chain;
     },

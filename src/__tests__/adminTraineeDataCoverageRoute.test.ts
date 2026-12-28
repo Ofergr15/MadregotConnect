@@ -67,7 +67,7 @@ const SCHEMA: Record<string, string[]> = {
   academy_candidates: ['id', 'athlete_id'],
   academy_characterizations: ['candidate_id', 'goal_type', 'target_race', 'target_race_date'],
   academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile'],
-  push_subscriptions: ['id', 'athlete_id'],
+  push_subscriptions: ['id', 'athlete_id', 'endpoint', 'p256dh', 'auth'],
 };
 
 const pace = (sec: number) => ({ targetType: 'pace', targetPaceMinPerKm: sec, targetPaceMaxPerKm: sec });

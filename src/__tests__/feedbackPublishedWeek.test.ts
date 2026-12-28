@@ -29,7 +29,7 @@ beforeEach(() => {
   db = clubWeeksDb({
     athletes: ['id', 'group_id'], feed_items: ['id', 'activity_id', 'deleted_at'],
     athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
-    scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+    scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   });
   db.tables.athletes.push({ id: ME, group_id: 'g1' });
   db.tables.athlete_activities.push(

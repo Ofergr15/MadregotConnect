@@ -72,7 +72,7 @@ describe('the question after a run', () => {
       activity_plan_matches: ['activity_id', 'workout_key', 'weekly_plan_id'],
       feed_items: ['id', 'activity_id', 'deleted_at'],
       day_sessions: ['session_date', 'start_time', 'place', 'title', 'pack_paces', 'published_at', 'quality'],
-      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
     } });
     mem.tables.athletes.push({ id: ME, is_academy: false, group_id: 'g' });
     mem.tables.weekly_plans.push({ id: 'p1', coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: WEEK, created_at: '2027-01-09', parsed_workouts: { workouts: TWO } });
@@ -176,7 +176,7 @@ describe('a run of a day of two that was matched to neither', () => {
     expect(await card()).toBe('Easy evening');
   });
   it('a trainee\'s own week: by neither from its own start day on, and by the first before it', async () => {
-    own = [{ id: 'p2', athlete_id: ME, week_start_date: WEEK, created_at: '2027-01-09', parsed_workouts: { workouts: TWO } }];
+    own = [{ id: 'p2', athlete_id: ME, status: 'pushed', week_start_date: WEEK, created_at: '2027-01-09', parsed_workouts: { workouts: TWO } }];
     for (const from of [null, '2027-01-17']) {
       start.from = from; start.club = WEEK;
       expect((await page()).verdict).toMatchObject({ workoutName: 'Intervals' });

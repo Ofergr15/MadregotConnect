@@ -6,6 +6,7 @@ import { notifyRegistrationApproved } from '@/lib/email';
 import { appApprovalMail } from '@/lib/onboarding/app-mail';
 import { groupDisplayName } from '@/lib/utils';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { type PROTECTED, removedBackInRefusal } from './member-status';
 
 // The join-link resend (the approval mail again, for a request that is ALREADY approved), moved out of
 // POST /api/admin/registrations/resend so POST /api/admin/joiners/remind sends the very same mail.
@@ -13,7 +14,8 @@ import { reopenForInvite } from '@/lib/auth/account-inactive';
 
 export type ResendResult =
   | { found: false; approved?: undefined }
-  | { found: true; approved: false }
+  /** `refused`: a removed row that runs the club, and the caller is not a super user. Nothing was written or mailed. */
+  | { found: true; approved: false; refused?: typeof PROTECTED }
   | { found: true; approved: true; emailed: boolean; emailReason?: string; joinUrl: string };
 
 export async function resendJoinLink(
@@ -37,6 +39,11 @@ export async function resendJoinLink(
     const { data: who, error: whoError } = await (reqRow.athlete_id ? q.eq('id', reqRow.athlete_id) : q.eq('email', reqRow.email)).maybeSingle();
     if (whoError) throw whoError;
     if ((who as { status?: string | null } | null)?.status === 'removed') return { found: true, approved: false };
+  }
+
+  if (reopen) {
+    const refused = await removedBackInRefusal(supabase, { isSuperUser: superUser }, reqRow.athlete_id ? { id: reqRow.athlete_id } : { email: reqRow.email });
+    if (refused) return { found: true, approved: false, refused };
   }
 
   // A row approved before the token was stamped on the request has none, and a

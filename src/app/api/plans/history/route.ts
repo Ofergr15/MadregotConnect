@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withoutFirstBy } from '@/lib/plans/first-by';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -143,7 +144,7 @@ export async function GET(req: NextRequest) {
       }));
 
       return NextResponse.json({
-        plan,
+        plan: { ...plan, original_input: withoutFirstBy(plan.original_input) },
         deliveries: formattedDeliveries,
         ...PAST_DAYS_STAY,
       });

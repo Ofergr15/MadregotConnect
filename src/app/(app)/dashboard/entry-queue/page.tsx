@@ -173,6 +173,7 @@ export default function EntryQueuePage() {
   // was already open. Two different facts, and the admin has to be able to tell.
   const [letInResult, setLetInResult] = useState<Record<string, 'released' | 'approved' | 'failed' | null>>({});
   // Refused with a reason.
+  const [orphanRefused, setOrphanRefused] = useState<Record<string, ApproveRefusal | null>>({});
   const [letInRefused, setLetInRefused] = useState<Record<string, ApproveRefusal | null>>({});
   // Let in, but the mail that says so did not go: whoever approved is the only one who can tell them.
   const [letInMailFailed, setLetInMailFailed] = useState<Record<string, MailNotSentKey | null>>({});
@@ -376,7 +377,9 @@ export default function EntryQueuePage() {
         body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId, ...(req.email ? { shownEmail: req.email } : {}), ...(member ? { release: true } : {}) } : { id: req.id, action, ...reasonField(reason) }),
       });
       // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
-      const body = res.ok ? await res.json().catch(() => ({})) : {};
+      const answer = await res.json().catch(() => ({}));
+      const body = res.ok ? answer : {};
+      setOrphanRefused((prev) => ({ ...prev, [req.id]: res.status === 403 ? approveRefusal(res.status, answer) : null }));
       const decided = res.status === 409 ? 'changed' : !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
       setOrphanMail((prev) => ({ ...prev, [req.id]: requestMail(body) }));
       setOrphanResult((prev) => ({ ...prev, [req.id]: decided === 'approved' || decided === 'rejected' || decided === 'changed' ? decided : 'failed' }));
@@ -485,7 +488,7 @@ export default function EntryQueuePage() {
               ? t('orphanRejected')
               : orphanResult[r.id] === 'changed'
                 ? t('requestChanged')
-                : t('resultFailed')}
+                : orphanRefused[r.id] ? <ApproveRefused refusal={orphanRefused[r.id]!} /> : t('resultFailed')}
         </p>
       )}
     </>

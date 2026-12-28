@@ -1746,6 +1746,12 @@ async function run(request: Request) {
 // ═════════════════════════════════════════════════════════════════════════════
 
 const SNAPSHOT_SETTING_KEY = 'setup_snapshot';
+/**
+ * S93, off unless the row says exactly 'on'. On: a new member with only the iPhone app counts as
+ * having push, so they get the push instead of the mail, or instead of nothing when there is no
+ * real address. That is a wider send, so the owner turns it on, separately from the snapshot.
+ */
+const SNAPSHOT_IPHONE_KEY = 'setup_snapshot_iphone';
 
 /** Same list the nudge route reads, and for the same reason — see SETUP_COLUMNS there. */
 const SNAPSHOT_SETUP_COLUMNS =
@@ -1809,8 +1815,12 @@ async function runSetupSnapshots(
     && snapshotDue({ firstSeenAt: r.first_seen_at ?? null }, now.getTime()));
   // Who has push and who was already told: one read each for everybody in the window.
   const ids = candidates.map((c) => c.id);
+  const { data: iphoneRow } = ids.length
+    ? await supabase.from('app_settings').select('value').eq('key', SNAPSHOT_IPHONE_KEY).maybeSingle()
+    : { data: null };
+  const iphone = String((iphoneRow as { value?: string | null } | null)?.value ?? '').trim().toLowerCase() === 'on';
   const [withPush, alreadyTold] = await Promise.all([
-    athletesWithPush(supabase, ids),
+    athletesWithPush(supabase, ids, { iphone }),
     firedTags(supabase, ids.map(snapshotLedgerTag), 'setup_snapshot'),
   ]);
   const outcomes: SnapshotOutcome[] = [];

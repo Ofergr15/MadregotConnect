@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { sendJson } from './completion/shared';
+import { approveRefusal } from '@/lib/academy/approve-refusal';
 
 /**
  * A move-in mail that did not go out (email_log: refused / failed / bounced / skipped), on
@@ -24,7 +25,8 @@ export function InviteMailFailed({ cardId, kind, error, onResent }: {
       if (r.emailed) await onResent?.();
     } catch (e) {
       const status = (e as { status?: number }).status;
-      setMsg({ ok: status === 429, text: status === 429 ? t('tooSoon') : t('resendFailed') });
+      const said = approveRefusal(status ?? 0, (e as { data?: unknown }).data);
+      setMsg({ ok: status === 429, text: status === 429 ? t('tooSoon') : said?.kind === 'said' ? said.text : t('resendFailed') });
     } finally {
       setBusy(false);
     }

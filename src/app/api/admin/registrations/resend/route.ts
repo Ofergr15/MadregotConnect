@@ -34,6 +34,7 @@ export async function POST(request: Request) {
 
     const r = await resendJoinLink(createServerClient(), id, !!auth.user.isSuperUser);
     if (!r.found) return NextResponse.json({ error: 'Registration not found' }, { status: 404 });
+    if (!r.approved && r.refused) return NextResponse.json(r.refused, { status: 403 });
     if (!r.approved) return NextResponse.json({ error: 'not-approved' }, { status: 400 });
 
     // ok:true either way, and the link ALWAYS rides back. A refusal here is not the

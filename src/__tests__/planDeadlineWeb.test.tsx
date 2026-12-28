@@ -111,6 +111,14 @@ describe('the week table', () => {
     fireEvent.click(screen.getByRole('button', { name: w.timeIt }));
     await waitFor(() => expect(sent).toEqual([{ mode: 'scheduled', now: false, publishAt: '2027-01-02T18:00:00.000Z' }]));
   });
+  it.each([['back in the academy', 200], ['still out of it', 403]])('a week that did not go out because the trainee was not there says so: %s', async (_n, status) => {
+    h.on = false;
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(status === 403 ? { error: 'not an academy trainee', code: 'not_academy', notSentAt: SAT18 }
+      : { week: '2027-01-03', published: null, notSentAt: SAT18, draft: { id: 'v', version: 1, state: 'draft', publish_at: null, body: { workouts: [] } }, push: null, audience: { runners: 1, garmin: 0, academy: 1 } }, { status })));
+    open();
+    expect((await screen.findByText(/ולא פורסם, כי המתאמן לא היה אז באקדמיה/)).textContent).toContain('18:00');
+    expect(document.body.textContent).not.toContain('not an academy trainee');
+  });
   it('off: the page and the request as before', async () => {
     h.on = false; open();
     fireEvent.click(await screen.findByRole('button', { name: w.publishScheduled }));

@@ -53,7 +53,7 @@ describe('wording is placeholder-marked (pending the lawyer)', () => {
   it('the approval sentence says so, and the page shows it', () => {
     expect(GUARDIAN_WORDING_PLACEHOLDER).toBe(true);
     expect(GUARDIAN_APPROVAL_TEXT).toMatch(/נוסח זמני/);
-    const page = readFileSync(join(__dirname, '..', 'app', 'u21', 'page.tsx'), 'utf8');
+    const page = readFileSync(join(__dirname, '..', 'app', 'u21', 'U21LongForm.tsx'), 'utf8');
     expect(page).toContain('GUARDIAN_APPROVAL_TEXT');
     const doc = readFileSync(join(__dirname, '..', '..', 'docs', 'contracts', 'u21-fields.md'), 'utf8');
     expect(doc).toContain(GUARDIAN_APPROVAL_TEXT);
@@ -70,6 +70,8 @@ vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', fakeJwt({ role: 'service_role', ref: REF
 vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', fakeJwt({ role: 'anon', ref: REF }));
 const inserted: Record<string, unknown>[] = [];
 vi.mock('@/lib/u21/flag', () => ({ u21EntryOn: async () => true }));
+// `u21_contact_only` was read and is off (not read = closed: u21Contact.test.ts).
+vi.mock('@/lib/features/server', async (original) => ({ ...(await original<typeof import('@/lib/features/server')>()), readClubEnablementRows: async () => ({ rows: [], failed: false }) }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => ({

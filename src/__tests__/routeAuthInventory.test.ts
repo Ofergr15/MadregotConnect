@@ -73,6 +73,7 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ['auth/silent-session', 'login'],
   ['admin/login', 'login'],
   ['u21/register', 'public-form'],
+  ['u21/contact', 'public-form'],
   // These five looked gated only because a gate's name sat in a comment or a
   // string. None of them calls a session gate; each guards itself another way.
   ['strava/webhook', 'webhook'],

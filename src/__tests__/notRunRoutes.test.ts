@@ -75,7 +75,7 @@ beforeEach(() => {
   log.length = 0;
   requireStaffCaller.mockReset().mockResolvedValue(coach);
   tables = {
-    athletes: { data: [{ id: 'a', name: 'Avi', group_id: G1, role: 'runner', notification_prefs: null }, { id: 'b', name: 'Bat', group_id: G1, role: 'runner', notification_prefs: { coach: false } }, { id: 'c', name: 'Chen', group_id: G2, role: 'runner', notification_prefs: null }], error: null },
+    athletes: { data: [{ id: 'a', name: 'Avi', group_id: G1, role: 'runner', status: 'active', notification_prefs: null }, { id: 'b', name: 'Bat', group_id: G1, role: 'runner', status: 'active', notification_prefs: { coach: false } }, { id: 'c', name: 'Chen', group_id: G2, role: 'runner', status: 'active', notification_prefs: null }], error: null },
     groups: { data: groups, error: null },
     athlete_activities: { data: [{ athlete_id: 'c', start_time: `${monday}T06:00:00+00:00` }, { athlete_id: 'a', start_time: `${addDaysToDateStr(monday, -3)}T06:00:00+00:00` }], error: null },
     push_subscriptions: { data: [{ athlete_id: 'a' }, { athlete_id: 'b' }], error: null },

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { pushReach } from '@/lib/push';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
@@ -25,13 +26,14 @@ export async function GET(request: Request) {
   // One wave: the row and the push count together (this runs on every screen — the gate
   // and lib/setup/use-cohort both ask). `garmin_auth:has_garmin` reads the presence
   // column (migration 165), not the encrypted credential.
-  const [{ data, error }, { count }] = await Promise.all([
+  const [{ data, error }, reach] = await Promise.all([
     db.from('athletes')
       .select(`created_at, garmin_auth:has_garmin, strava_auth:has_strava, birth_date, shoe_size, ${kit}, height_cm, weight_kg, notification_prefs`)
       .eq('id', caller.athleteId).maybeSingle(),
-    db.from('push_subscriptions').select('id', { count: 'exact', head: true }).eq('athlete_id', caller.athleteId),
+    pushReach([caller.athleteId], { anyStatus: true }),   // a browser or the iPhone app (S93)
   ]);
-  if (error || !data) return NextResponse.json({ applicable: false });
+  // Devices not read: the step is not known to be missing, so nothing is asked for now.
+  if (error || !data || !reach) return NextResponse.json({ applicable: false });
   const row = data as unknown as Record<string, unknown>;
   const fresh = SETUP_GATE_FOR_ALL && String(row.created_at || '') >= SETUP_GATE_SINCE;
   if (!fresh && !preview) return NextResponse.json({ applicable: false });
@@ -47,7 +49,7 @@ export async function GET(request: Request) {
     // "Continue in the browser" on the install step — per account, because an iPhone's
     // home-screen app and its Safari tab do not share storage. Not "installed".
     browserChosen: typeof setup.browserAt === 'string' && !!setup.browserAt,
-    push: (count ?? 0) > 0,
+    push: reach.has(caller.athleteId),
     birthDate: (row.birth_date as string) || null,
     heightCm: row.height_cm == null ? null : Number(row.height_cm),
     weightKg: row.weight_kg == null ? null : Number(row.weight_kg),

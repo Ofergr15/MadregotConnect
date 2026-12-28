@@ -29,6 +29,8 @@ vi.mock('@/lib/plans/second-workout-from', () => ({
 }));
 const notifyAthlete = vi.fn(async (_opts: any) => {});
 let subscriptions = 1;
+/** Writes of this kind to the ledger's table fail. */
+let ledgerDown: null | 'insert' | 'update' = null;
 // Who has no device, whether the device read fails, and every device read asked (Sentry WEB-6).
 let noDevice = new Set<string>();
 let devicesFail = false;
@@ -62,7 +64,7 @@ const SCHEMA: Record<string, string[]> = {
   activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
   app_settings: ['key', 'value'],
   workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
-  scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+  scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'title_en', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
   feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
@@ -98,7 +100,7 @@ function plan(athleteId: string | null, workouts: unknown[], opts: { status?: st
 const ON = { morningReminder: { enabled: true, time: '06:00' } };
 
 function seed(opts: { prefs?: unknown; maxRows?: number } = {}) {
-  db = createMemoryDb({ maxRows: opts.maxRows, schema: SCHEMA, defaults: { scheduled_notifications: () => ({ id: uid() }) } });
+  db = createMemoryDb({ maxRows: opts.maxRows, schema: SCHEMA, defaults: { scheduled_notifications: () => ({ id: uid() }) }, unique: { scheduled_notifications: [['id']] }, fail: (q) => (ledgerDown && q.table === 'scheduled_notifications' && q.op === ledgerDown ? { code: '57014', message: 'timeout' } : null) });
   // No boards were drawn: a draft with no images is not a sent week (given-plan.ts).
   Object.assign(db.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
   db.tables.groups.push(...[[uid(), 'A', 'SUB 2:30'], [GROUP, 'Group B 2:30-2:45', 'SUB 2:35'], [uid(), 'C', 'SUB 2:45']].map(([id, name, marathonGoal]) => ({ id, name, coach_id: COACH_ID, pace_profile: { marathonGoal } })));
@@ -115,6 +117,7 @@ function seed(opts: { prefs?: unknown; maxRows?: number } = {}) {
 }
 
 beforeEach(() => {
+  ledgerDown = null;
   noDevice = new Set();
   devicesFail = false;
   deviceReads.length = 0;
@@ -650,6 +653,67 @@ describe('dispatchMorningReminders', () => {
       } finally {
         log.mockRestore();
       }
+    });
+  });
+
+  describe('the ledger row comes before the push', () => {
+    const NEXT = '2026-10-13T03:05:00Z';
+    const rows = () => db.tables.scheduled_notifications.filter((n) => n.kind === LEDGER_KIND);
+    beforeEach(() => { seed(); plan(SHAHAR, [FIVE_BY_ONE]); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => { vi.mocked(console.error).mockRestore(); });
+
+    it('it is there, with its mark, when the push goes; afterwards the mark is gone and it reads as before', async () => {
+      const during: unknown[] = [];
+      notifyAthlete.mockImplementationOnce(async () => { during.push(...rows().map((r) => ({ ...r }))); });
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(1);
+      expect(during).toEqual([expect.objectContaining({ url: `#ledger:academy-morning:${SHAHAR}:${TODAY}`, sent_count: 0, body_en: expect.any(String) })]);
+      expect(rows()).toEqual([expect.objectContaining({ audience_type: 'athlete', audience_id: SHAHAR, status: 'sent', sent_count: 1, title_he: 'ledger', body_he: `academy-morning:${SHAHAR}:${TODAY}`, body_en: null })]);
+    });
+    it('cut between the push and the record: the next tick does not send it again', async () => {
+      // Cut: the run never comes back from the send.
+      notifyAthlete.mockImplementationOnce(() => new Promise<never>(() => {}));
+      void dispatchMorningReminders(db.client as never, SIX_AM);
+      await vi.waitFor(() => expect(notifyAthlete).toHaveBeenCalledTimes(1));
+      expect(await dispatchMorningReminders(db.client as never, NEXT)).toMatchObject({ sent: 0, skipped: { sent: 1 } });
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+      // Said once, for whoever looks at the job: it is not sent again.
+      const { reportUnfinished } = await import('@/lib/cron/tick-ledger');
+      const said: string[] = [];
+      for (let i = 0; i < 2; i++) await reportUnfinished(db.client as never, new Date(Date.now() + 10 * 60_000), (step) => { said.push(step); });
+      expect(said).toEqual([`claimed and never finished: academy-morning:${SHAHAR}:${TODAY}`]);
+    });
+    it('sent, and the count could not be written: not again', async () => {
+      ledgerDown = 'update';
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(1);
+      ledgerDown = null;
+      expect((await dispatchMorningReminders(db.client as never, NEXT)).sent).toBe(0);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    });
+    it('two ticks at once: one push, one row', async () => {
+      const both = await Promise.all([dispatchMorningReminders(db.client as never, SIX_AM), dispatchMorningReminders(db.client as never, SIX_AM)]);
+      expect(both.map((r) => r.sent).sort()).toEqual([0, 1]);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+      expect(rows()).toHaveLength(1);
+    });
+    it('the row could not be written: nobody is sent to, and the next tick sends once', async () => {
+      ledgerDown = 'insert';
+      expect(await dispatchMorningReminders(db.client as never, SIX_AM)).toMatchObject({ sent: 0, skipped: { unread: 1 } });
+      expect(notifyAthlete).not.toHaveBeenCalled();
+      ledgerDown = null;
+      expect((await dispatchMorningReminders(db.client as never, NEXT)).sent).toBe(1);
+      expect((await dispatchMorningReminders(db.client as never, NEXT)).sent).toBe(0);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    });
+    it.each([['before anything left: given back, and the next tick sends', false, 1], ['after something left: not again', true, 0]])('the send threw %s', async (_n, left, again) => {
+      notifyAthlete.mockImplementationOnce(async (o) => { if (left) o.onStart(); throw new Error('down'); });
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(0);
+      expect(rows()).toHaveLength(left ? 1 : 0);
+      expect((await dispatchMorningReminders(db.client as never, NEXT)).sent).toBe(again);
+    });
+    it('a row of before this rule, with an id of its own: still told', async () => {
+      db.tables.scheduled_notifications.push({ id: uid(), kind: LEDGER_KIND, status: 'sent', url: `#ledger:academy-morning:${SHAHAR}:${TODAY}` });
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(0);
+      expect(notifyAthlete).not.toHaveBeenCalled();
     });
   });
 

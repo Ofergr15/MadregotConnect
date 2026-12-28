@@ -8,10 +8,10 @@ import { COACH_ID } from '@/lib/constants';
 type Note = { athleteId: string; kind: string; url: string; copy: (l: string) => { title: string; body: string } };
 let db: ReturnType<typeof createMemoryDb>;
 let broken: (q: { table: string; op: string; filters: string[] }) => boolean = () => false;
-const h = vi.hoisted(() => ({ notes: [] as unknown[], lost: false, caller: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ notes: [] as unknown[], watch: [] as unknown[], lost: false, caller: {} as Record<string, unknown> }));
 const notes = () => h.notes as Note[];
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async () => ({ status: 'success' }) }));
+vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: unknown) => { h.watch.push(o); return { status: 'success' }; } }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (n: unknown) => { if (h.lost) return { subscriptions: 0, delivered: 0, lost: true }; h.notes.push(n); return { subscriptions: 1, delivered: 1 }; }, notifyAthletes: async () => [] }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [], ROUTED_KIND_KEYS: new Set() }));
@@ -20,7 +20,7 @@ vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => un
 /** Null = the switch send_approval_gate was not read. */
 const gate = vi.hoisted(() => ({ on: false as boolean | null }));
 vi.mock('@/lib/notifications/send-approval-switch', () => ({ readApprovalSwitch: async () => gate.on }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: h.caller }) }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: h.caller }), resolveVerifiedCaller: async () => ({ denied: null, caller: h.caller }) }));
 
 const S = await import('@/lib/plan-builder/server');
 const D = await import('@/lib/plan-builder/deadline');
@@ -30,6 +30,7 @@ const route = await import('@/app/api/plan-builder/deadline/route');
 const publishRoute = await import('@/app/api/plan-builder/weeks/[week]/publish/route');
 const weekRoute = await import('@/app/api/plan-builder/weeks/[week]/route');
 const config = await import('@/app/api/plan-builder/config/route');
+const { clearYouthCache } = await import('@/lib/youth/world');
 const { planDeadlineCopy } = await import('@/lib/notifications/catalog');
 
 const W = '2027-01-03';
@@ -48,7 +49,7 @@ const push = (iso: string) => { at(iso); return runPlanDeadlinePush(db.client, n
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(FRI12) });
-  h.notes.length = 0; h.lost = false; failed.length = 0; broken = () => false;
+  h.notes.length = 0; h.watch.length = 0; h.lost = false; failed.length = 0; clearYouthCache(); broken = () => false;
   db = createMemoryDb({
     schema: {
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
@@ -330,6 +331,70 @@ describe('the hour', () => {
     });
     it('the switch off: as before', async () => {
       await timed(); flag(false); who(T1).academy_coach_id = 'ben'; await clock(); expect(mine().state).toBe('published');
+    });
+    describe.each([['off', false], ['on', true]])('who left, with the switch %s', (_s, on) => {
+      const page = async () => { const r = await weekRoute.GET(new NextRequest(`http://x?athleteId=${T1}`), P); return { status: r.status, json: await r.json() }; };
+      const removed = () => { who(T1).status = 'removed'; };
+      /** As the undo leaves the row (undoMoveOf). */
+      const undone = () => { Object.assign(who(T1), { is_academy: false, academy_coach_id: null }); };
+      it.each([['removed from the club', removed], ['disconnected', () => { who(T1).status = 'disconnected'; }], ['no such person any more', () => { db.tables.athletes = db.tables.athletes.filter((a) => a.id !== T1); }], ['the move into the academy was undone', undone]])('%s: nothing goes, nobody is told, and coming back does not send it', async (_n, change) => {
+        await timed(); flag(on); change();
+        expect(await clock()).toEqual(['planPublishStopped']);
+        expect(mine()).toMatchObject({ state: 'draft', publish_at: null, source: { lostHour: SAT18, left: { at: SAT18, by: 'ann' } } });
+        expect([out(), notes(), db.tables.plan_push_status ?? []]).toEqual([0, [], []]);
+        if (!who(T1)) trainee(T1, 'ann');
+        Object.assign(who(T1), { status: 'active', is_academy: true, academy_coach_id: 'ann' });
+        await clock(); expect(mine().state).toBe('draft'); expect(out()).toBe(0);
+        // The week page says it, until the week is saved again.
+        expect(await page()).toMatchObject({ status: 200, json: { notSentAt: SAT18, draft: { state: 'draft' } } });
+        await S.saveDraft(db.client, W, plan('אחר'), 'ann', T1);
+        expect('notSentAt' in (await page()).json).toBe(false);
+      });
+      it('while they are out: the refusal says the hour to the coach who timed it and to a manager, to no other coach, and nothing of the week', async () => {
+        await timed(); flag(on); undone(); await clock();
+        const says = async (id: string, role: string) => { as(id, role); return page(); };
+        for (const [id, role] of [['ann', 'academy_coach'], ['head', 'academy_manager']]) {
+          const r = await says(id, role);
+          expect([id, r.status, r.json.notSentAt, 'draft' in r.json]).toEqual([id, 403, SAT18, false]);
+        }
+        const other = await says('ben', 'academy_coach');
+        expect([other.status, 'notSentAt' in other.json]).toEqual([403, false]);
+        as('ann', 'runner', { isStaff: false });
+        expect('notSentAt' in (await page()).json).toBe(false);
+      });
+      it('the trainee was not read: not sent and not cancelled, and the next run asks again', async () => {
+        await timed(); flag(on);
+        broken = (q) => q.table === 'athletes';
+        expect(await clock()).toEqual(['planPublishDeferred']);
+        expect(mine()).toMatchObject({ state: 'scheduled', publish_at: SAT18, source: { timedBy: 'ann' } }); expect(out()).toBe(0);
+        broken = () => false; undone(); await clock();
+        expect(mine().state).toBe('draft'); expect(out()).toBe(0);
+      });
+      it.each(['paused', 'invited', 'inactive', null, 'something new'])('%s and in the academy did not leave: as before, and nobody is sent or told', async (status) => {
+        await timed(); flag(on); who(T1).status = status; await clock();
+        // Off: published at its hour. On: a draft that lost its hour. Never "was not in the academy".
+        expect([mine().state, out()]).toEqual(on ? ['draft', 0] : ['published', 1]);
+        expect(mine().source.left).toBeUndefined();
+        expect([notes(), h.watch, (db.tables.plan_push_status ?? []).filter((r) => r.athlete_id === T1)]).toEqual([[], [], []]);
+      });
+      it('whether they left was not read: it keeps its hour', async () => {
+        await timed(); flag(on); who(T1).status = 'removed';
+        broken = (q) => q.table === 'athletes' && !q.filters.some((f) => f.includes('status'));
+        expect(await clock()).toEqual(['planPublishDeferred']);
+        expect(mine()).toMatchObject({ state: 'scheduled', publish_at: SAT18 });
+      });
+      it('a trainee who is there: it goes', async () => {
+        await timed(); flag(on); await clock();
+        expect(mine().state).toBe('published'); expect(out()).toBe(1);
+      });
+    });
+    it('the switch off: an under-21 who is not in the academy, as before', async () => {
+      await timed(); flag(false); Object.assign(who(T1), { is_youth: true, is_academy: false });
+      await clock(); expect(mine().state).toBe('published');
+    });
+    it('another coach now, the switch on: a draft, and not "was not in the academy"', async () => {
+      await timed(); who(T1).academy_coach_id = 'ben'; await clock();
+      expect(mine().source.left).toBeUndefined();
     });
   });
   it('not asked for (the app says that the timing is cancelled), emptied, a day in question, or off: a draft again', async () => {

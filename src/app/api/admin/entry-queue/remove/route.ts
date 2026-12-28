@@ -4,7 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { clearMaintenanceCache, readMaintenance } from '@/lib/maintenance';
 import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
-import { keepSomebody, runsTheClub, STATUS_PROTECTED } from '@/lib/admin/member-status';
+import { backInRefusal, keepSomebody, ROLE_FIRST, runsTheClub } from '@/lib/admin/member-status';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
@@ -82,9 +82,8 @@ export async function POST(request: Request) {
     }
 
     // Bringing one of those back gives the powers back with it: the same rule as for every status on such a row.
-    if (restoring && runsTheClub(athlete) && !caller.isSuperUser) {
-      return NextResponse.json({ error: STATUS_PROTECTED, code: 'protected' }, { status: 403 });
-    }
+    const notByThem = restoring && backInRefusal(caller, athlete);
+    if (notByThem) return NextResponse.json(notByThem, { status: 403 });
 
     // A deleted account is not a removed one: the person, their history's name and their login are gone.
     // Its row can look alive again (a Strava sign-in writes a name on it), so the address decides.
@@ -105,7 +104,7 @@ export async function POST(request: Request) {
     if (error) throw error;
     // Given a role that runs the club between the read and the write: they stay.
     if (!restoring && written?.length && await keepSomebody(supabase, caller, athleteId, athlete, REMOVED_STATUS)) {
-      return NextResponse.json({ error: 'Cannot remove an admin', code: 'protected' }, { status: 400 });
+      return NextResponse.json({ error: ROLE_FIRST, code: 'role_first' }, { status: 400 });
     }
     // Out of the club, or back in it: an easy week does not go on from before.
     if (written?.length) await (await easyWeekEnds(supabase, athlete.id, caller.athleteId))();

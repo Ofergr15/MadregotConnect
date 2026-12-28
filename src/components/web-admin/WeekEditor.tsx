@@ -50,11 +50,13 @@ interface WeekState {
   messageApproval?: MessageApproval;
   /** For how many it is not known whether the message about this week reached them. */
   messageNotKnown?: number;
+  /** Timed for this hour, and the trainee was not in the academy then: it did not go out. */
+  notSentAt?: string;
 }
 type Publish = 'scheduled' | 'now';
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 /** What the plan-builder routes answer: their own fields, plus the error shape (lib/plan-builder/route-helpers.ts). */
-type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean; messageApproval?: MessageApproval };
+type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean; notSentAt?: string; messageApproval?: MessageApproval };
 
 /** Which save of the week this is: another one means that somebody saved, timed or published it since. */
 const saveOf = (s: WeekState | null) => JSON.stringify([s?.draft?.draftVersion ?? s?.draft?.id ?? null, s?.draft?.state ?? null, s?.draft?.publish_at ?? null, s?.published?.id ?? null]);
@@ -149,6 +151,7 @@ export function WeekEditor() {
   now.current = { open: base + qs, quiet: !dirty && !reading && !busy, save: saveOf(data) };
 
   const errText = useCallback((r: { status: number; json: Json }) => {
+    if (r.status === 403 && r.json?.notSentAt) return t('statusTraineeLeft', { at: ilTime(r.json.notSentAt) });
     if (r.json?.code === 'no_athlete') return t('noAthleteRow');
     if (r.json?.code === 'migration_pending') return t('migrationPending');
     if (r.status === 409 && r.json?.lock) return t('lockedBy', { name: r.json.lock.editorName || t('someone') });
@@ -320,7 +323,7 @@ export function WeekEditor() {
       readFrom.current = null;
       takenDown.current = null;
       const saved = r.json?.draft as Version | undefined;
-      lastSave.current = saved ? { ...seen!, draft: saved } : null;
+      lastSave.current = saved ? { ...seen!, draft: saved, notSentAt: undefined } : null;
       if (lastSave.current) setData(lastSave.current);
       setConflict(null);
       notStored.current = false;
@@ -534,6 +537,7 @@ export function WeekEditor() {
     if (!data) return '';
     const d = data.draft;
     if (d?.state === 'scheduled' && d.publish_at) return t(d.late ? 'statusLate' : 'statusScheduled', { at: ilTime(d.publish_at) });
+    if (d && data.notSentAt) return t('statusTraineeLeft', { at: ilTime(data.notSentAt) });
     if (d && data.published) return t('statusPublishedWithDraft');
     if (d) return t('statusDraft', { version: d.version });
     if (data.published) return t('statusPublished');

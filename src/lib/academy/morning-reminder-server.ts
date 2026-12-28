@@ -31,6 +31,7 @@ import {
 import { notPackSend } from '@/lib/watch/pack-row';
 import { mayBeOf } from '@/lib/watch/session-day';
 import { errorCode } from '@/lib/errors/swallowed';
+import { tickLedger } from '@/lib/cron/tick-ledger';
 
 type Db = SupabaseClient<any, any, any>;
 
@@ -319,7 +320,14 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         // not be counted as sent (the tick used to report a send that reached nobody).
         if (!(await hasDevice(person.id))) { skip('noSubscription'); continue; }
 
-        const delivery = await notifyAthlete({
+        // Written BEFORE the send, by an id made of the trainee and the day: of two ticks at once one sends, and a tick cut
+        // while it sends is not followed by a second push. Not written = not sent now; the next tick of the window tries again.
+        const tag = url.slice('#ledger:'.length);
+        const ledger = tickLedger(db as never, (step, err) => console.error(`[morning-reminder] ${step}`, errorCode(err)), { kind: LEDGER_KIND, title_he: 'ledger', audience_type: 'athlete', audience_id: person.id });
+        const claimed = await ledger.claim(tag);
+        if (claimed !== 'mine') { skip(claimed === 'taken' ? 'sent' : 'unread'); continue; }
+        const delivery = await ledger.sendClaimed(tag, (started) => notifyAthlete({
+          onStart: started,
           athleteId: person.id,
           kind: 'academy_morning',
           category: 'workouts',
@@ -335,19 +343,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           pushCopy: saysBody(decision.lines) ? locale => renderReminder(withoutBody(decision.lines), locale) : undefined,
           // The language from the row read above, not one more read per person (notifyAthlete's).
           locale: localeFromPrefs(person.prefs as Record<string, unknown> | null),
-        });
-        // Written right after the send, so an overlapping tick that read the ledger before
-        // this row existed is the only way to a second push — and the tag folds that one
-        // into the first on the lock screen.
-        const { error: ledgerErr } = await db.from('scheduled_notifications').insert({
-          kind: LEDGER_KIND,
-          title_he: 'ledger', body_he: url.slice('#ledger:'.length),
-          audience_type: 'athlete', audience_id: person.id,
-          schedule_type: 'now', status: 'sent',
-          last_sent_at: new Date().toISOString(), sent_count: 1,
-          url,
-        });
-        if (ledgerErr) console.error('[morning-reminder] ledger write failed:', errorCode(ledgerErr));
+        }), () => 1);
         sentAlready.add(url);
         if (delivery.delivered === 0) skip('notDelivered');
         else result.sent += 1;

@@ -43,7 +43,7 @@ vi.mock('@/lib/email', async (orig) => {
     return { ok: true };
   } : real[k]]));
 });
-vi.mock('@/lib/push', () => ({ notifyAthlete: async () => { out.push('push'); } }));
+vi.mock('@/lib/push', () => ({ iphoneSignIns: async () => [], notifyAthlete: async () => { out.push('push'); } }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async () => { out.push('staff-push'); }, academyManagerIds: async () => [] }));
 vi.mock('@/lib/follows/club-sync', () => ({ syncClubFollows: async () => { out.push('follows'); } }));
 vi.mock('@/lib/athletes/test-accounts', () => ({ isTestAccount: async () => false, testOnlyGroupIds: async () => new Set() }));
@@ -460,5 +460,94 @@ describe('a removed person fills in the academy form again: it reaches staff, no
     is({ status: 'invited', approved: false, onboarding_status: 'academy_pending' }); card(imported);
     expect((await submit()).body).toMatchObject({ letIn: true });
     expect(me()).toMatchObject({ status: 'active', approved: true });
+  });
+});
+
+describe('who may bring back a removed row that runs the club: the same rule at every door', () => {
+  const approver = { ...staff, isSuperUser: false };
+  const post = async (path: string, body: object) => {
+    const POST = {
+      '/requests': async () => (await import('@/app/api/admin/registrations/approve/route')).POST, '/member': async () => (await import('@/app/api/admin/approve/route')).POST,
+      '/resend': async () => (await import('@/app/api/admin/registrations/resend/route')).POST, '/decide': async () => (await import('@/app/api/admin/join-requests/[id]/decision/route')).POST,
+      '/academy': async () => (b: Request) => b.json().then(async () => { const r = await (await import('@/lib/academy/invite-email')).resendInviteMail(db.client as never, caller as never, 'card-1', 'install' as never); return Response.json(r.body, { status: r.status }); }),
+    }[path]!;
+    return answer(await ((await POST()) as (r: Request, x?: unknown) => Promise<Response>)(req(path, body), { params: Promise.resolve({ id: 'req-1' }) }));
+  };
+  const askApprove = () => post('/requests', { id: 'req-1', groupId: GROUP });
+  const DOORS: Array<[string, () => void, () => Promise<{ status: number; body: Record<string, unknown> }>]> = [
+    ['a request, found by the address', () => request(), askApprove],
+    ['a request on the account', () => request({ athlete_id: ME, email: 'other@example.test' }), askApprove],
+    ['a request whose account is gone, found by the address', () => request({ athlete_id: uid() }), askApprove],
+    ['a request, with Strava connected', () => { is({ strava_auth: 'x' }); request({ athlete_id: ME }); }, askApprove],
+    ['a request, from the join requests', () => request(), () => post('/decide', { action: 'approve', groupId: GROUP })],
+    ['the member, waiting for approval', () => is({ approved: false, group_id: GROUP }), () => post('/member', { athleteId: ME })],
+    ['the member, approved before, with an open request', () => request(), () => post('/member', { athleteId: ME })],
+    ['the link again, by the account', () => request({ status: 'approved', athlete_id: ME }), () => post('/resend', { id: 'req-1' })],
+    ['the link again, by the address', () => request({ status: 'approved' }), () => post('/resend', { id: 'req-1' })],
+    ['the academy install mail again', () => card({ accepted_at: '2026-12-01T00:00:00Z' }), () => post('/academy', {})],
+  ];
+  const RUNS: Array<[string, object]> = [['admin', { role: 'admin' }], ['admin beside another role', { role: 'coach', extra_roles: ['admin'] }], ['super user', { is_super_user: true }]];
+  /** The read that says what the row holds does not answer. */
+  const unread = () => {
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t as never) as { select: (c: string) => unknown };
+      const select = q.select.bind(q);
+      q.select = (c) => (t === 'athletes' && c?.includes('is_super_user') ? { eq: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) } : select(c));
+      return q;
+    }) as never);
+  };
+
+  describe.each(DOORS)('%s', (_n, set, go) => {
+    it.each(RUNS)('%s: refused with the reason, nothing written, no mail', async (_k, over) => {
+      caller = approver; set(); is(over);
+      const before = JSON.stringify(db.tables);
+      const r = await go();
+      expect(r).toMatchObject({ status: 403, body: { code: 'protected', message: expect.stringContaining('מחשבון ההרשאות הראשי'), messageEn: expect.stringContaining('super user') } });
+      expect(JSON.stringify(db.tables)).toBe(before);
+      expect(out).toEqual([]);
+    });
+    it('a super user brings them back', async () => {
+      caller = staff; set(); is({ role: 'admin' });
+      expect((await go()).status).toBe(200);
+      expect(['active', 'invited']).toContain(me().status);
+    });
+    it.each([['a member', {}], ['a coach', { role: 'coach' }], ['academy staff', { role: 'academy_coach', extra_roles: ['academy_manager'] }]])('%s: anybody who may approve, as before', async (_k, over) => {
+      caller = approver; set(); is(over);
+      expect((await go()).status).toBe(200);
+      expect(['active', 'invited']).toContain(me().status);
+      expect(out.length).toBeGreaterThan(0);
+    });
+    it('not removed: as before, also a row that runs the club', async () => {
+      caller = approver; set(); is({ role: 'admin', status: 'active' });
+      expect((await go()).status).toBe(200);
+      expect(me().status).not.toBe('removed');
+    });
+    it('not read: refused, nothing written, no mail', async () => {
+      caller = approver; set();
+      const before = JSON.stringify(db.tables);
+      unread();
+      let status = 500;
+      try { status = (await go()).status; } catch { /* the route above this one answers 500 */ }
+      expect(status).toBe(500);
+      expect(JSON.stringify(db.tables)).toBe(before);
+      expect(out).toEqual([]);
+    });
+  });
+
+  it('the shared step after an approval keeps the rule by itself', async () => {
+    const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
+    const go = (approverIsSuperUser: boolean) => syncApprovedJoiner({ athleteId: ME, approverEmail: 'coach@example.test', approverIsSuperUser });
+    request(); is({ role: 'admin' });
+    const before = JSON.stringify(db.tables);
+    expect(await go(false)).toMatchObject({ closedRequests: 0, emailed: false, refused: { code: 'protected' } });
+    is({ role: 'runner' }); unread();
+    expect(await go(false)).toMatchObject({ closedRequests: 0, emailed: false, emailReason: 'failed' });
+    vi.mocked(db.client.from).mockRestore();
+    is({ role: 'admin' });
+    expect(JSON.stringify(db.tables)).toBe(before);
+    expect(out).toEqual([]);
+    expect(await go(true)).toMatchObject({ closedRequests: 1, emailed: true });
+    expect(me().status).toBe('invited');
   });
 });

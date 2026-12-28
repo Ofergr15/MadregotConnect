@@ -80,3 +80,16 @@ describe('notifyAthletes — one language read per fan-out', () => {
     expect(NOTIFY_FANOUT_CONCURRENCY).toBe(10);
   });
 });
+
+describe('onStart — before anything leaves', () => {
+  it('called before the inbox row is written, and not when the words could not be made', async () => {
+    const before: number[] = [];
+    await notifyAthlete({ ...opts('a1'), onStart: () => { before.push(h.rows.length); } });
+    expect(before[0]).toBe(0);
+    expect(h.rows).toHaveLength(1);
+    const started = vi.fn();
+    await expect(notifyAthlete({ ...opts('a1'), copy: () => { throw new Error('no words'); }, onStart: started })).rejects.toThrow('no words');
+    expect(started).not.toHaveBeenCalled();
+    expect(h.rows).toHaveLength(1);
+  });
+});

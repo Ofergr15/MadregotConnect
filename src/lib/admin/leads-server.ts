@@ -5,6 +5,7 @@
 // look like nobody, and may be the part that says who is under 21.
 
 import type { createServerClient } from '@/lib/supabase/server';
+import { pushReach } from '@/lib/push';
 import { inquiryFor, isYouthInquiry, youthKeys, type InquiriesAccess } from '@/lib/admin/inquiries-access';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
@@ -80,7 +81,7 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
     }
   };
   const REQ = 'id, email, status, source, created_at, athlete_id';
-  const [maintenance, reqRows, athRows, subs, candRows, candEvRows, u21Rows, youth, emailRows, eventRows, touchRows] = await Promise.all([
+  const [maintenance, reqRows, athRows, candRows, candEvRows, u21Rows, youth, emailRows, eventRows, touchRows] = await Promise.all([
     readMaintenance(),
     mayMiss('signup', readAll(db, 'signup_requests',
       `${REQ}, full_name, phone, channel, decision_note, decided_by_id, notify_email`,
@@ -91,7 +92,6 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
     readAll(db, 'athletes',
       'id, name, email, phone, approved, last_seen_at, garmin_auth:has_garmin, strava_auth:has_strava',
       'id, name, email, phone, garmin_auth:has_garmin, strava_auth:has_strava'),
-    readAll(db, 'push_subscriptions', 'athlete_id'),
     mayMiss('academy', readAll(db, 'academy_candidates',
       'id, name, email, phone, goal, source, athlete_id, archived_at, archived_reason, created_at, invited_at, accepted_at',
       'id, name, email, phone, goal, source, athlete_id, archived_at, archived_reason, created_at')),
@@ -105,7 +105,9 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
   ]);
   if (youth?.failed) throw new NotRead('who is under 21');
 
-  const pushed = new Set(subs.map((r) => r.athlete_id as string));
+  // A browser or the iPhone app (S93), also for somebody who is not active yet.
+  const pushed = await pushReach(athRows.map((a) => a.id as string), { anyStatus: true });
+  if (!pushed) throw new NotRead('push devices');
   const athletes: AthleteFacts[] = athRows.map((a) => ({
     id: a.id as string,
     email: s(a.email),

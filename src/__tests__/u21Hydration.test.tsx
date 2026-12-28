@@ -13,7 +13,7 @@ import { act, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { hydrateRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import U21Page from '@/app/u21/page';
+import { U21LongForm as U21Page } from '@/app/u21/U21LongForm';
 
 afterEach(() => { document.body.innerHTML = ''; window.history.pushState({}, '', '/u21'); vi.restoreAllMocks(); });
 

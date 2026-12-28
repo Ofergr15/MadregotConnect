@@ -66,6 +66,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   range() { return this; }
   single() { return this; }
   eq(c: string, v: unknown) { this.where.push([c, v]); return this; }
+  in() { return this; } // the push devices, and no table of them here has a row
   maybeSingle() { this.one = true; return this; }
   insert(row: Row) { this.row = { id: 'touch-1', ...row }; inserted.push(this.row); return this; }
   then<T1, T2>(ok?: ((v: { data: unknown; error: unknown }) => T1 | PromiseLike<T1>) | null, bad?: ((e: unknown) => T2 | PromiseLike<T2>) | null) {

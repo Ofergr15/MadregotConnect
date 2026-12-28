@@ -8,7 +8,7 @@ const COLUMNS = [
   'created_at', 'context', 'resolved_at', 'fixed_in_version', 'fix_branch', 'fix_commit', 'triaged_by', 'triaged_at', 'triage_note', 'duplicate_of',
   'verified_at', 'archived_at', 'source', 'detector', 'evidence', 'affected_count', 'signal_strength', 'first_seen_version', 'finding_key', 'ticket_no', 'image_url',
 ];
-const schema: Record<string, string[]> = { feedback: [...COLUMNS], scheduled_notifications: ['id', 'kind', 'url', 'status'] };
+const schema: Record<string, string[]> = { feedback: [...COLUMNS], scheduled_notifications: ['id', 'kind', 'url', 'status', 'title_he', 'body_he', 'body_en', 'audience_type', 'audience_id', 'schedule_type', 'last_sent_at', 'sent_count'] };
 let db = createMemoryDb({ schema });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 let caller: Record<string, unknown>;

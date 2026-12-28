@@ -113,10 +113,11 @@ export async function POST(req: NextRequest) {
 
     // Staff for somebody else: as PUT /api/athletes (`pack_manage_right`). It may also make them active, so with no pack it is a status.
     let clubPack = false;
+    let onlyFrom: string | null = null;
     if (!ownsAddress && caller.athleteId !== athlete.id) {
-      const { refused, clubPack: byPack } = await personEdit(supabase, caller, athlete.id, groupId ? { toGroupId: groupId } : { status: true });
-      clubPack = byPack;
-      if (refused) return NextResponse.json(refused.body, { status: refused.status });
+      const edit = await personEdit(supabase, caller, athlete.id, groupId ? { toGroupId: groupId } : { status: true });
+      if (edit.refused) return NextResponse.json(edit.refused.body, { status: edit.refused.status });
+      if (edit.clubPack) [clubPack, onlyFrom] = [true, edit.from];
     }
 
     // Onboarding must NOT self-activate. A public sign-up only becomes 'active'
@@ -148,10 +149,11 @@ export async function POST(req: NextRequest) {
       if ('refused' in moved) return moved.refused;
       updated = moved.row;
     } else if (clubPack) {
-      const { row, error: moveError } = await writePackMove(supabase, {
-        athleteId: athlete.id, toGroupId: groupId, byAthleteId: caller.athleteId, columns: COLUMNS, audited: { email: caller.email || null },
+      const { row, error: moveError, meanwhile } = await writePackMove(supabase, {
+        athleteId: athlete.id, toGroupId: groupId, byAthleteId: caller.athleteId, columns: COLUMNS, audited: { email: caller.email || null }, onlyFrom,
       });
       if (moveError) return NextResponse.json({ error: 'Failed to update', code: 'internal' }, { status: 500 });
+      if (meanwhile) return NextResponse.json({ error: 'moved-meanwhile', code: 'conflict' }, { status: 409 });
       if (!row) return accountNotActiveResponse(); // gone since the read
       updated = row;
     } else {

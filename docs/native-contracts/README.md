@@ -31,6 +31,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |
 | pack leader: who is new, and the welcome (Q11, 25.12) | this PR | `packs-newcomers.md` | `pack_leader_welcome` |
 | who may manage the club's packs, and a pack's goal line (160, 168, 28.12, staff) | this PR | `packs-manage.md` | `pack_manage_right`, `academy_manages_club_packs` |
+| packs 1-3 and the academy's levels on one page, the staff's goal line, a move without a message, the watch after a move (160, 28.12, staff) | this PR | `packs-both.md` | `packs_both`, `academy_sees_club_injured` (app: `native_packs_both`) |
 | pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
 | pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |

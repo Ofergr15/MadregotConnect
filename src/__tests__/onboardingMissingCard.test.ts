@@ -94,7 +94,7 @@ describe('GET /api/onboarding, card', () => {
   it('says an iPhone that shares Health, runs, and a request that waits', async () => {
     rows = { watch_devices: [], athlete_activities: [{ id: 'r1' }], group_change_requests: [{ id: 'q1' }] };
     expect((await get()).card).toMatchObject({ runs: true, pack: 'requested' });
-    const devices = reads.find((r) => r.filters.some((f) => f[0] === 'in' && f[1] === 'athlete_id'))!.table;
+    const devices = reads.find((r) => r.table !== 'push_subscriptions' && r.filters.some((f) => f[0] === 'in' && f[1] === 'athlete_id'))!.table;
     rows = { [devices]: [{ athlete_id: ME, health_authorized: true, scheduler_authorized: false }] };
     expect((await get()).card).toMatchObject({ source: { appleHealth: true }, runs: false, pack: 'none' });
   });

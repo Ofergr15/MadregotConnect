@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
-import { computeMutedAthleteIds } from '@/lib/push';
+import { computeMutedAthleteIds, pushReach } from '@/lib/push';
 import { coachMessageCopy } from '@/lib/notifications/copy';
 import {
   BULK_DRY_RUNS_PER_HOUR, BULK_TEXT_MAX, MIGRATION_325, MIGRATION_325_TEXT, isMissingTable, planBulkMessage, readGroupFilter,
@@ -58,20 +58,17 @@ export async function POST(request: Request) {
     // Nothing connected: nobody knows whether they ran, so "you haven't run" is not for them (the page lists them apart).
     const people = list.groups.flatMap((g) => g.people).filter((p) => !p.notConnected);
     const ids = people.map((p) => p.id);
-    const [prefs, subs, devices, sender] = ids.length
+    const [prefs, reach, sender] = ids.length
       ? await Promise.all([
         db.from('athletes').select('id, role, notification_prefs').in('id', ids),
-        db.from('push_subscriptions').select('athlete_id').in('athlete_id', ids),
-        db.from('athlete_devices').select('athlete_id').in('athlete_id', ids),
+        // The same devices a send would use: no signed-out iPhone and none without a token (S93).
+        pushReach(ids),
         caller.athleteId ? db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle() : Promise.resolve({ data: null, error: null }),
       ])
-      : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: null, error: null }];
-    if (prefs.error || subs.error) throw prefs.error ?? subs.error;
-    const withDevice = new Set([
-      ...((subs.data ?? []) as Array<{ athlete_id: string }>).map((s) => s.athlete_id),
-      // A missing native-device table only means nobody has the native app yet.
-      ...(devices.error ? [] : ((devices.data ?? []) as Array<{ athlete_id: string }>).map((d) => d.athlete_id)),
-    ]);
+      : [{ data: [], error: null }, new Map(), { data: null, error: null }];
+    if (prefs.error) throw prefs.error;
+    if (!reach) throw new Error('push devices could not be read');
+    const withDevice = new Set<string>(reach.keys());
     const muted = computeMutedAthleteIds((prefs.data ?? []) as Array<{ id: string; role?: string | null; notification_prefs?: Record<string, boolean> | null }>, 'coach');
     const plan = planBulkMessage(ids, withDevice, muted);
     const senderName = (sender.data as { name?: string | null } | null)?.name ?? null;

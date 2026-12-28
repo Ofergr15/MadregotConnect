@@ -11,7 +11,7 @@
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import U21Page from '@/app/u21/page';
+import { U21LongForm as U21Page } from '@/app/u21/U21LongForm';
 
 afterEach(() => { cleanup(); window.history.pushState({}, '', '/u21'); vi.restoreAllMocks(); });
 

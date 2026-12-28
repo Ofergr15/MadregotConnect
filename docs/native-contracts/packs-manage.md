@@ -40,12 +40,13 @@ The table is for `pack_manage_right` on. While it is off, these routes ask for a
 A club person is put into the academy by an admin or a club coach on this route. No screen of the website or the app sends `isAcademy` here. The academy's own way in, `POST /api/academy/members/bulk` `add`, is not part of this right and did not change: whoever is brought in there is an academy person from then on.
 
 When an academy manager moves a **club** person:
-- there is an audit row in `athlete_group_moves` (who, whom, from, to, when), written with the move by the database function `move_athlete_group`: both or neither. A change for Saturday is a row with that day and `reason` 'scheduled', and taking it back is one with 'scheduled change cancelled'. No row, no change: 500 (409 `migration-326` on pack-move).
-- two at once: one after the other, each recorded from the pack it really found.
+- there is an audit row in `athlete_group_moves` (who, whom, from, to, when), written with the move by the database function `move_athlete_group`: both or neither.
+- a change for Saturday is a row with that day and `reason` 'scheduled', and taking it back is one with 'scheduled change cancelled'. The row is written first, as 'saturday-unconfirmed', and confirmed when the change is saved. So a row that stays 'saturday-unconfirmed' says that nobody knows it was saved. Trying again, or two taps at once, use the same row. No row, no change: 500 (409 `migration-326` on pack-move).
+- the move is made only from the pack it was allowed from. Somebody else changed it meanwhile: 409 `{ "error": "moved-meanwhile", "code": "conflict" }` on every one of these routes, they are where the other one put them, and nobody is told.
 - the answers of `PUT /api/athletes` and `update-group` have no `email` key (no answer had a phone). For an academy person, and for an admin or a club coach, the answer is as before.
 - `update-group` writes the pack alone: a pause stays, and `weekStartDay` is not read. For everybody else it may make the person active, as before.
 
-Refusals are 403 with a `code`: `between_packs_only` (out of every pack, or somebody who is in none; it depends on the pack alone), `packs_manage_required`, `not_in_academy` (a club person), `not_found` (nobody by that id in the club). Nothing is written.
+Refusals are 403 with a `code`: `between_packs_only` (out of every pack, or somebody who is in none; it depends on the pack alone), `packs_manage_required`, `not_in_academy` (a club person), `not_found` (nobody by that id in the club). Nothing is written. Approving a request answers an academy manager with this right **400**, `request_not_allowed` or `between_packs_only`, when it is this member they may not move: the apps say of a 403 there that the account may not decide requests at all.
 If the switch cannot be read, a write by the academy's staff answers 500 and writes nothing. Admins and club coaches are not asked.
 
 Never by the second switch: an admin or a super user (by the row, or by an address that carries such powers), taking somebody out of every pack, adding somebody who is in none, a new or deleted pack, a pack's name, paces or marathon goal, leaders, the club's week, pain or health of club people, a club person's status, and club people who are not surely 21 or more.

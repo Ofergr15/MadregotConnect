@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { accountOfRequest, forgetDeclinedPassword } from '@/lib/join-flow/account';
 import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
+import { removedBackInRefusal } from '@/lib/admin/member-status';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { APP_URL, COACH_ID } from '@/lib/constants';
@@ -185,6 +186,10 @@ export async function POST(request: Request) {
 
     const groupId: string = group.id;
     const groupName: string | null = group.name ? groupDisplayName(group.name) : null;
+
+    // The account this would let in, found as below, before the request is claimed.
+    const notByThem = await removedBackInRefusal(supabase, auth.user, { id: reqRow.athlete_id, email: reqRow.email });
+    if (notByThem) return NextResponse.json(notByThem, { status: 403 });
 
     const token = randomBytes(16).toString('hex');
     const nowIso = new Date().toISOString();

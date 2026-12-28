@@ -97,5 +97,7 @@ it('the rule', () => {
   expect(approveRefusal(409, { message: said })).toEqual({ kind: 'said', text: said });
   expect(approveRefusal(400, { message: said })).toBeNull();
   expect(approveRefusal(409, { code: 'email_mismatch' })).toEqual({ kind: 'twoAddresses' });
+  expect(approveRefusal(403, { code: 'protected', message: said })).toEqual({ kind: 'said', text: said });
+  expect(approveRefusal(403, { message: said })).toBeNull();
   for (const a of [null, {}, { message: 'duplicate key' }, { message: 'רשום a@example.test' }, { message: 'א'.repeat(201) }]) expect(approveRefusal(409, a)).toBeNull();
 });

@@ -240,7 +240,11 @@ export async function PUT(request: Request) {
     if (updateError) throw updateError;
     if (takesAdmin) {
       const putBack = async () => {
-        const write = () => supabase.from('athletes').update(besides ? { role: athlete.role, extra_roles: held } : { role: athlete.role }).eq('id', athlete.id).eq('role', role).select('id');
+        // Only while the row still holds everything this save wrote, the roles beside the main one too.
+        const write = () => {
+          const q = supabase.from('athletes').update(besides ? { role: athlete.role, extra_roles: held } : { role: athlete.role }).eq('id', athlete.id).eq('role', role);
+          return (besides ? q.eq('extra_roles', `{${besides.join(',')}}`) : q).select('id');
+        };
         let res = await write();
         if (res.error) res = await write();
         // No row: it does not hold what this save wrote any more, so nothing was put back.

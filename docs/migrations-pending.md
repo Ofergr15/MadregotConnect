@@ -137,3 +137,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 467 | `supabase/migrations/467_member_passwords.sql` | post-launch/f-signin-pwd | `member_passwords` (scrambled, scrypt), `member_password_tries` (keyed hashes, for the limits) | **Not applied.** No order with other files. One step, with a way back in the file. Before it: the routes answer 503 `unavailable`, and a deletion skips the table |
 | none yet | `supabase/drafts/member_password_links.NOT-RUN.sql` | post-launch/signin-v2-srv | `member_password_links` (who sent a link for a password, for whom, when, used or not; keyed hashes) | **A draft without a number; not applied**, so not in `expected-schema.json`. **After 467.** Switch `staff_password_reset`, off. Before it: the routes answer 503 `unavailable`, and a deletion skips the table |
+
+## U21 as manual contact only (switch `u21_contact_only`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| none yet | `supabase/drafts/u21_contact_requests.NOT-RUN.sql` | post-launch/u21-contact-srv | `u21_contact_requests` (name, phone, birth date, a parent's phone under 18, status and its times) | **A draft without a number; not applied**, so not in `expected-schema.json`. Before it: a send answers 503 `unavailable` and says it was not sent, and the staff list says it is not set up. Service role only (RLS on, no policies). |

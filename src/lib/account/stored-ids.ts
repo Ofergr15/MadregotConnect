@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { DRAFT_KEY, draftWithout } from '@/lib/plans/injured-pack';
 
 /**
  * Rows that are kept under a person's id in tables with no `athlete_id` column, so neither the copies (./leftovers) nor
@@ -15,6 +16,9 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
  *   app_settings  askclosed:<person>                     their question to the coach that was closed unanswered: the row goes
  *   app_settings  norunhandled:<person>                  their days without a run are being handled: the row goes
  *   app_settings  norunhandled:<somebody else>           they are who handles it (`by`): only their id comes out
+ *   app_settings  injured_pack:<person>                  they wait for an easy week (lib/plans/injured-pack): the row goes
+ *   app_settings  injured_pack:<somebody else>           they put them there (`by`): only their id comes out
+ *   app_settings  injured_pack_draft                     a week of their own in that draft: only they come out of it, `by` too
  *   app_settings  chats_closed:<person>                  the chats they were taken out of when they were removed: the row goes
  *   app_settings  report_said:<person>:<report>:<by>     what they wrote, kept with a report of it: the row goes
  *   app_settings  report_said:<somebody>:<report>:<person>   they reported it: the row goes only when the report itself is gone
@@ -50,13 +54,15 @@ export function isTheirSetting(key: string, id: string): boolean {
   return partsOf(key, 'packwelcome', 3)?.[2] === id || join?.[1] === id || join?.[3] === id
     || partsOf(key, 'birthday_year', 3)?.[1] === id || partsOf(key, 'connectnudge', 2)?.[1] === id || partsOf(key, 'connectfail', 3)?.[2] === id
     || partsOf(key, 'watch_try', 2)?.[1] === id || partsOf(key, 'askclosed', 2)?.[1] === id
-    || partsOf(key, 'norunhandled', 2)?.[1] === id
+    || partsOf(key, 'norunhandled', 2)?.[1] === id || partsOf(key, 'injured_pack', 2)?.[1] === id
     || partsOf(key, 'chats_closed', 2)?.[1] === id || partsOf(key, 'report_said', 4)?.[1] === id;
 }
 
 /** A row that stays, without their id in `by`. Null = it is not in there. */
 export function withoutTheirId(s: Setting, id: string): string | null {
-  if (s.key !== 'feedback_question' && !partsOf(s.key, 'packwelcome', 3) && !partsOf(s.key, 'event_cancelled', 2) && !partsOf(s.key, 'norunhandled', 2)) return null;
+  if (s.key === DRAFT_KEY) return draftWithout(s.value, id);
+  if (s.key !== 'feedback_question' && !partsOf(s.key, 'packwelcome', 3) && !partsOf(s.key, 'event_cancelled', 2) && !partsOf(s.key, 'norunhandled', 2)
+    && !partsOf(s.key, 'injured_pack', 2)) return null;
   let v: Record<string, unknown> | null = null;
   try { v = JSON.parse(s.value ?? '') as Record<string, unknown>; } catch { return null; }
   if (!v || typeof v !== 'object' || v.by !== id) return null;
@@ -92,7 +98,7 @@ export async function eraseStoredIds(db: SupabaseClient, person: string, opts: {
   };
   const settings = (what: string, ...like: Array<[column: 'key' | 'value', pattern: string]>) => read<Setting>(what, (from, to) =>
     like.reduce((q, [column, pattern]) => q.like(column, pattern), db.from('app_settings').select('key, value, updated_at')).order('key').range(from, to));
-  const [welcomed, joins, birthdays, nudges, connects, tries, asks, closed, said, reported, sentBy, question, cancels, noRun, noRunBy, told, own, codes] = await Promise.all([
+  const [welcomed, joins, birthdays, nudges, connects, tries, asks, closed, said, reported, sentBy, question, cancels, noRun, noRunBy, easyWaits, easyWaitsBy, easyDraft, told, own, codes] = await Promise.all([
     settings('app_settings packwelcome', ['key', `packwelcome:%:${athleteId}`]),
     settings('app_settings packjoin', ['key', 'packjoin:%'], ['key', `%:${athleteId}%`]),
     settings('app_settings birthday_year', ['key', `birthday_year:${athleteId}:%`]),
@@ -108,6 +114,9 @@ export async function eraseStoredIds(db: SupabaseClient, person: string, opts: {
     settings('app_settings event_cancelled by', ['key', 'event_cancelled:%'], ['value', `%${athleteId}%`]),
     settings('app_settings norunhandled', ['key', `norunhandled:${athleteId}`]),
     settings('app_settings norunhandled by', ['key', 'norunhandled:%'], ['value', `%${athleteId}%`]),
+    settings('app_settings injured_pack', ['key', `injured_pack:${athleteId}`]),
+    settings('app_settings injured_pack by', ['key', 'injured_pack:%'], ['value', `%${athleteId}%`]),
+    settings('app_settings injured_pack_draft', ['key', DRAFT_KEY], ['value', `%${athleteId}%`]),
     read<{ id: string }>('scheduled_notifications', (from, to) => db.from('scheduled_notifications').select('id').eq('kind', 'plan_told').eq('audience_type', 'athlete').eq('audience_id', athleteId).order('id').range(from, to)),
     read<{ id: string }>('feature_enablements', (from, to) => db.from('feature_enablements').select('id').eq('scope_type', 'athlete').eq('scope_id', athleteId).order('id').range(from, to)),
     read<{ id: string }>('login_codes', (from, to) => db.from('login_codes').select('id').like('email', `set-email:${athleteId}:%`).order('id').range(from, to)),
@@ -122,8 +131,8 @@ export async function eraseStoredIds(db: SupabaseClient, person: string, opts: {
   if (out.failed.length) return out;
   const orphans = theirs.filter((t) => !still.has(t.report)).map((t) => t.key);
 
-  const keys = [...new Set([...welcomed, ...joins, ...birthdays, ...nudges, ...connects, ...tries, ...asks, ...closed, ...noRun, ...said].map((s) => s.key).filter((k) => isTheirSetting(k, athleteId)).concat(orphans))];
-  const blank = [...sentBy, ...question, ...cancels, ...noRunBy].flatMap((s) => {
+  const keys = [...new Set([...welcomed, ...joins, ...birthdays, ...nudges, ...connects, ...tries, ...asks, ...closed, ...noRun, ...easyWaits, ...said].map((s) => s.key).filter((k) => isTheirSetting(k, athleteId)).concat(orphans))];
+  const blank = [...sentBy, ...question, ...cancels, ...noRunBy, ...easyWaitsBy, ...easyDraft].flatMap((s) => {
     const value = isTheirSetting(s.key, athleteId) ? null : withoutTheirId(s, athleteId);
     return value === null ? [] : [{ ...s, to: value }];
   });
@@ -153,7 +162,7 @@ export async function eraseStoredIds(db: SupabaseClient, person: string, opts: {
   // Only while it is what was read: a save made meanwhile is not overwritten. The question by its time, as its own save
   // does it: its words are too long for an address.
   for (const s of blank) {
-    const [column, was] = s.key === 'feedback_question' ? ['updated_at', s.updated_at as string] : ['value', s.value as string];
+    const [column, was] = s.key === 'feedback_question' || s.key === DRAFT_KEY ? ['updated_at', s.updated_at as string] : ['value', s.value as string];
     await run('app_settings (by)', 1, () => db.from('app_settings').update({ value: s.to }).eq('key', s.key).eq(column, was));
   }
   if (told.length) await run('scheduled_notifications (plan_told)', told.length, () => db.from('scheduled_notifications').delete().eq('kind', 'plan_told').eq('audience_type', 'athlete').eq('audience_id', athleteId));

@@ -119,6 +119,13 @@ async function take(db: Db, athleteId: string, run: Run, row: Record<string, unk
 export const waitForQuestion = (db: Db, athleteId: string, run: Run) =>
   take(db, athleteId, run, { planned_kind: null, mode: 'none', pushed: false, pushed_on: null, held: WAITS });
 
+/** A run that was taken and is not asked about now, for the row of the day could not be written: it waits again, unless it was answered. */
+export async function askAgain(db: Db, athleteId: string, run: Run): Promise<void> {
+  const { error } = await db.from('feedback_prompts').update({ planned_kind: null, mode: 'none', pushed: false, pushed_on: null, held: WAITS })
+    .eq('athlete_id', athleteId).eq('activity_id', String(run.garmin_activity_id)).eq('pushed', true).is('held', null).is('answered_at', null).is('dismissed_at', null);
+  if (error) noteSwallowed('feedback.quality-hour.again', error); // its card is what is left of it
+}
+
 /** Did they say how it was already, by themselves? An answer taken back is one too. */
 async function answered(db: Db, athleteId: string, run: Run): Promise<boolean> {
   const { data, error } = await db.from('workout_feedback').select('id').eq('athlete_id', athleteId).in('garmin_activity_id', feedbackKeysOf(run)).limit(1);

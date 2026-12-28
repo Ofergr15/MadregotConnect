@@ -12,7 +12,7 @@ import { splitIntoGroups } from '@/lib/ai/splitGroups';
 type Sent = { who: string; paceTarget: boolean; steps: Array<{ targetPaceMinPerKm?: number; notes?: string; groupPaces?: unknown }> };
 const sent: Sent[] = [];
 const told: string[] = [];
-const notes: Array<{ athleteId: string; kind: string }> = [];
+const notes: Array<{ athleteId: string; kind: string; url?: string }> = [];
 /** What a message did, by runner. None = it arrived on their phone. */
 const did: Record<string, object> = {};
 let db: ReturnType<typeof createMemoryDb>;
@@ -21,7 +21,7 @@ vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlet
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 // The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
 vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
-vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string; kind: string }>) => { told.push(...l.map((x) => x.athleteId)); notes.push(...l); return l.map((x) => ({ status: 'fulfilled', value: did[x.athleteId] ?? { subscriptions: 1, delivered: 1 } })); } }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string; kind: string; url?: string }>) => { told.push(...l.map((x) => x.athleteId)); notes.push(...l); return l.map((x) => ({ status: 'fulfilled', value: did[x.athleteId] ?? { subscriptions: 1, delivered: 1 } })); } }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
 vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
@@ -192,6 +192,34 @@ describe('who the club week reaches', () => {
     expect(notes.map((n) => `${n.kind} ${n.athleteId}`).sort()).toEqual([P1, P2, P3, NOWATCH].map((id) => `plan_ready ${id}`).sort());
   });
 
+  // WG-09. The home screen turns to the coming week on Saturday 20:00 (winter: 18:00Z); the app opens `week` as itself.
+  it.each([
+    ['Saturday 18:05: the new week, not the closing one', '2026-12-26T16:05:00Z', '/dashboard/program?week=2026-12-27'],
+    ['Saturday 19:59: the same', '2026-12-26T17:59:00Z', '/dashboard/program?week=2026-12-27'],
+    ['Saturday 20:00: it is on the home screen', '2026-12-26T18:00:00Z', '/dashboard'],
+    ['Sunday morning: as before', '2026-12-27T06:00:00Z', '/dashboard'],
+    ['in the middle of its own week: as before', '2026-12-30T10:00:00Z', '/dashboard'],
+    ['in the middle of the week before: the new week', '2026-12-23T10:00:00Z', '/dashboard/program?week=2026-12-27'],
+  ])('the message of a published week opens it. %s', async (_, now, url) => {
+    vi.setSystemTime(new Date(now));
+    db.tables.athletes.find((a) => a.id === P2)!.notification_prefs = { plan_ready: true, program: false };
+    did[P3] = { subscriptions: 1, delivered: 0 };
+    await publish();
+    await S.publishVersion(db.client, await S.saveDraft(db.client, W, FLAT, 'coach', ACAD), S.defaultOpts({ notify: true }), 'coach');
+    const links = (kind: string) => notes.filter((n) => n.kind === kind).map((n) => `${n.athleteId} ${n.url}`);
+    expect(links('plan_published')).toEqual(expect.arrayContaining([P1, P2, P3, NOWATCH, ACAD].map((id) => `${id} ${url}`)));
+    expect(links('plan_ready').length).toBeGreaterThan(0);
+    expect(notes.every((n) => n.url === url)).toBe(true);
+  });
+
+  it('a changed week keeps the home screen: the app has no page of a week for that message', async () => {
+    vi.setSystemTime(new Date('2026-12-26T16:05:00Z'));
+    await publish(); notes.length = 0;
+    await publish(JSON.parse(JSON.stringify(FLAT).replace('"durationValue":600', '"durationValue":900')));
+    expect(notes.filter((n) => n.kind === 'plan_changed').map((n) => n.url)).toContain('/dashboard');
+    expect(notes.every((n) => n.kind !== 'plan_changed' || n.url === '/dashboard')).toBe(true);
+  });
+
   it('the confirm shows the same numbers', async () => {
     const { audience } = await (await weekRoute.GET(new Request('http://x/w') as never, { params: Promise.resolve({ week: W }) })).json();
     expect(audience).toEqual({ runners: 4, garmin: 3, academy: 1 });
@@ -212,6 +240,12 @@ describe('who the club week reaches', () => {
     const first = Object.fromEntries(sent.map((x) => [x.who, x.steps[0].targetPaceMinPerKm]));
     expect(first).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
     expect(sent.every((x) => !x.paceTarget && x.steps[0].groupPaces)).toBe(true);
+  });
+
+  it("a pack whose name has no number gets its own paces, by its goal (WG-16)", async () => {
+    db.tables.groups.find((x) => x.id === 'g2')!.name = 'המהירים';
+    await publish();
+    expect(sent.find((x) => x.who === P2)!.steps[0].targetPaceMinPerKm).toBe(265);
   });
 
   it("a trainee's own week still reaches them, as written, with alarms", async () => {

@@ -150,3 +150,63 @@ it('Hebrew', async () => {
   w.delivery('a', club([run(4, 'א')], [rest(4)]), 4);
   expect(await told('he')).toBe('ללא עדכון בשעון: יום חמישי. האימונים של הדבוקה החדשה מופיעים באפליקציה.');
 });
+
+describe('moved back while the first move is still being sent', () => {
+  const P = FakeGarminClient.prototype;
+  const NAMES = ['דבוקה 1', 'דבוקה 2', 'דבוקה 3'];
+  const three = () => {
+    const [group1, group2, group3] = NAMES.map((n, i) => ({ workouts: [run(4, n, 8000 - i * 1000), run(5, n, 8000 - i * 1000)] }));
+    const id = w.plan(null, [], '', {}, { group1, group2, group3 });
+    w.delivery('a', id, 4); w.delivery('a', id, 5);
+  };
+  /** What each send creates, in order. `during`: once, while the first workout is being created. */
+  const watchSends = (during?: (n: number) => Promise<void>) => {
+    const real = P.createWorkout; const made: string[] = [];
+    vi.spyOn(P, 'createWorkout').mockImplementation(async function (this: FakeGarminClient, x: unknown) {
+      made.push((x as { workoutName: string }).workoutName); await during?.(made.length); return real.call(this, x);
+    });
+    return made;
+  };
+  const to = async (fromGroupId: string, toGroupId: string) => { w.tables.athletes[0].group_id = toGroupId; await afterPackMove(db(), { ...move, fromGroupId, toGroupId, by: 'coach' }); };
+
+  it('the ordinary move makes the sends it made before: each day once, for the new pack', async () => {
+    three(); const made = watchSends();
+    await to('g1', 'g2');
+    expect([made, garmin.creates]).toEqual([['דבוקה 2', 'דבוקה 2'], 2]);
+    expect(onAccount()).toEqual([`${THU} דבוקה 2`, `${FRI} דבוקה 2`]);
+    expect((notify.mock.calls[0][0] as { copy: (l: string) => { body: string } }).copy('en').body).toMatch(/^This week's remaining workouts were updated/);
+  });
+  it('the undo: its own send is refused, and the days go again for the pack they are in, once', async () => {
+    three(); const made = watchSends(async (n) => { if (n === 1) await to('g2', 'g1'); });
+    await to('g1', 'g2');
+    expect(made).toEqual(['דבוקה 2', 'דבוקה 2', 'דבוקה 1', 'דבוקה 1']);
+    expect(onAccount()).toEqual([`${THU} דבוקה 1`, `${FRI} דבוקה 1`]);
+  });
+  it('moved on during the send to a pack that differs on one more day: that day goes too, though the first send had no need of it', async () => {
+    const pack = (thu: number, fri: number, n: string) => ({ workouts: [run(4, n, thu), run(5, n, fri)] });
+    const id = w.plan(null, [], '', {}, { group1: pack(8000, 8000, NAMES[0]), group2: pack(7000, 8000, NAMES[1]), group3: pack(6000, 6000, NAMES[2]) });
+    w.delivery('a', id, 4); w.delivery('a', id, 5);
+    const made = watchSends(async (n) => { if (n === 1) await to('g2', 'g3'); });
+    await to('g1', 'g2');
+    expect(made).toEqual(['דבוקה 2', 'דבוקה 3', 'דבוקה 3']);
+    expect(onAccount()).toEqual([`${THU} דבוקה 3`, `${FRI} דבוקה 3`]);
+  });
+  it('moved once more during that second send: no third one', async () => {
+    three(); const made = watchSends(async (n) => { if (n === 1) await to('g2', 'g1'); if (n === 3) w.tables.athletes[0].group_id = 'g3'; });
+    await to('g1', 'g2');
+    expect(made).toHaveLength(4);
+  });
+  it('the pack is not read after the send: as before', async () => {
+    three(); const made = watchSends();
+    const from = w.client.from;
+    w.client.from = (t: string) => {
+      const q = from(t); if (t !== 'athletes') return q;
+      const { select } = q;
+      q.select = (...a: never[]) => { const r = select.apply(q, a); if (String(a[0]) === 'group_id' && made.length) q.maybeSingle = async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) as never; return r; };
+      return q;
+    };
+    await to('g1', 'g2');
+    expect(made).toEqual(['דבוקה 2', 'דבוקה 2']);
+    expect(onAccount()).toEqual([`${THU} דבוקה 2`, `${FRI} דבוקה 2`]);
+  });
+});

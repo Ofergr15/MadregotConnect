@@ -93,7 +93,8 @@ const fakeDb = { from: (t: string) => new Q(t) };
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 const sendPush = vi.fn();
-vi.mock('@/lib/push', () => ({ sendPush: (...a: unknown[]) => sendPush(...a), notifyAthlete: (...a: unknown[]) => sendPush(...a), resolveAudience: (...a: unknown[]) => sendPush(...a) }));
+let reachUnread = 0; // how many of the next device reads fail
+vi.mock('@/lib/push', () => ({ sendPush: (...a: unknown[]) => sendPush(...a), notifyAthlete: (...a: unknown[]) => sendPush(...a), resolveAudience: (...a: unknown[]) => sendPush(...a), pushReach: async (ids: string[]) => reachUnread-- > 0 ? null : new Map(ids.map((id) => [id, { devices: 1, iphone: true }])) }));
 const requireStaffCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: (r: Request) => requireStaffCaller(r) }));
 
@@ -105,7 +106,6 @@ beforeEach(() => {
     'scheduled_composer_items:select': { data: [due], error: null },
     'scheduled_composer_items:update': { data: [{ id: 'i1' }], error: null },
     athletes: { data: [{ id: 'a' }, { id: 'b' }], error: null },
-    push_subscriptions: { data: null, error: null, count: 3 },
   };
 });
 
@@ -113,30 +113,31 @@ describe('dryRunDueComposerItems', () => {
   it('records the due occurrence, moves it a week on, and sends nothing', async () => {
     const { dryRunDueComposerItems } = await import('@/lib/scheduled-composer/server');
     const r = await dryRunDueComposerItems(fakeDb as never, new Date('2026-11-29T05:00:30Z'));
-    expect(r).toMatchObject({ due: 1, sent: 0, recorded: [{ id: 'i1', occurrenceAt: due.next_run_at, audience: 2, pushDevices: 3, nextRunAt: '2026-12-06T05:00:00.000Z' }] });
+    expect(r).toMatchObject({ due: 1, sent: 0, recorded: [{ id: 'i1', occurrenceAt: due.next_run_at, audience: 2, pushDevices: 2, nextRunAt: '2026-12-06T05:00:00.000Z' }] });
     const claim = ops.find((o) => o.op === 'update')!;
     expect(claim.filters).toEqual(['id=i1', `next_run_at=${due.next_run_at}`]);   // conditional: one tick wins
     expect(ops.find((o) => o.op === 'upsert')?.arg).toMatchObject({ item_id: 'i1', occurrence_at: due.next_run_at, audience_count: 2 });
     expect(sendPush).not.toHaveBeenCalled();
   });
-  it.each(['athletes', 'push_subscriptions'])('%s not read: not "0 people", the row stays due, and the rows after it are still recorded', async (table) => {
+  it.each(['athletes', 'their devices'])('%s not read: not "0 people", the row stays due, and the rows after it are still recorded', async (table) => {
     const { dryRunDueComposerItems } = await import('@/lib/scheduled-composer/server');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const good = tables[table];
+    reachUnread = table === 'their devices' ? 1 : 0;
     tables['scheduled_composer_items:select'] = { data: [due, { ...due, id: 'i2' }], error: null };
     let reads = 0;
     const db = { from: (t: string) => { if (t === table) tables[table] = reads++ ? good : { data: null, error: { code: '57014', message: 'timeout' } }; return new Q(t); } };
     const r = await dryRunDueComposerItems(db as never, new Date('2026-11-29T05:00:30Z'));
     log.mockRestore();
-    expect(r).toMatchObject({ due: 2, notRead: ['i1'], recorded: [{ id: 'i2', audience: 2, pushDevices: 3 }], sent: 0 });
+    expect(r).toMatchObject({ due: 2, notRead: ['i1'], recorded: [{ id: 'i2', audience: 2, pushDevices: 2 }], sent: 0 });
     expect(ops.filter((o) => o.op === 'update').map((o) => o.filters[0])).toEqual(['id=i2']);
     expect(sendPush).not.toHaveBeenCalled();
   });
-  it('several hundred people: their devices are counted a hundred people at a time', async () => {
+  it('several hundred people: whoever a push reaches is counted, all of them', async () => {
     const { dryRunDueComposerItems } = await import('@/lib/scheduled-composer/server');
     tables.athletes = { data: Array.from({ length: 250 }, (_, i) => ({ id: `a${i}` })), error: null };
     const r = await dryRunDueComposerItems(fakeDb as never, new Date('2026-11-29T05:00:30Z'));
-    expect(r.recorded).toMatchObject([{ audience: 250, pushDevices: 9 }]);
+    expect(r.recorded).toMatchObject([{ audience: 250, pushDevices: 250 }]);
   });
   it('another tick already claimed it: nothing recorded', async () => {
     tables['scheduled_composer_items:update'] = { data: [], error: null };

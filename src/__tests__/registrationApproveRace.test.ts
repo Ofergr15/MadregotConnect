@@ -28,7 +28,7 @@ const approve = () => POST(new Request('https://example.test/api/admin/registrat
   body: JSON.stringify({ id: 'req-1', action: 'approve', groupId: 'g1' }),
 }));
 
-const ATHLETE_COLS = ['id', 'coach_id', 'name', 'email', 'status', 'invite_token', 'approved', 'approved_at', 'approved_by', 'group_id', 'strava_auth'];
+const ATHLETE_COLS = ['id', 'coach_id', 'name', 'email', 'status', 'invite_token', 'approved', 'approved_at', 'approved_by', 'group_id', 'strava_auth', 'role', 'extra_roles', 'is_super_user'];
 
 let reasonCols = ['decision_reason', 'decision_note'];
 function seed(athleteCols = ATHLETE_COLS) {

@@ -640,7 +640,7 @@ describe('the switch is off', () => {
     expect(r).not.toHaveProperty('announceAt');
     expect(told('plan_published')).toEqual(PACKS);
     expect(told('plan_ready')).toEqual([]); // p1 asked for it too, and has just been told by the message above
-    expect(notes()[0]).toMatchObject({ url: '/dashboard' });
+    expect(notes()[0]).toMatchObject({ url: '/dashboard/program?week=2026-12-27' }); // Thursday: the week is not on the home screen yet
     expect(await T.mayTellOf(db.client, W, 'p1', 'watch', { today: '2026-12-24', news: false, plan: 'club' })).toBe(true);
     const n = notes().length;
     expect(await tick('2026-12-24T15:01:00Z')).toEqual([]);

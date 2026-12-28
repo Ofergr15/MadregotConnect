@@ -1,6 +1,7 @@
 import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { pushReach } from '@/lib/push';
 import { surveyAudienceIds } from '@/lib/surveys';
 import { fromRow, isMissingComposerTable, nextOccurrence, type ComposerRow } from './model';
 
@@ -19,15 +20,11 @@ export interface DryRunReport {
   sent: 0;
 }
 
-/** How many devices these people have. A long list of ids does not fit in one request. */
-async function countDevices(db: Db, ids: string[]): Promise<number> {
-  let n = 0;
-  for (let i = 0; i < ids.length; i += 100) {
-    const { count, error } = await db.from('push_subscriptions').select('id', { count: 'exact', head: true }).in('athlete_id', ids.slice(i, i + 100));
-    if (error) throw new PeopleNotRead('their devices', error);
-    n += count ?? 0;
-  }
-  return n;
+/** How many of these people a push reaches, a browser or the iPhone app: the preview's number (S83, S93). */
+async function countReached(ids: string[]): Promise<number> {
+  const reach = await pushReach(ids);
+  if (!reach) throw new PeopleNotRead('their devices', null);
+  return reach.size;
 }
 
 /**
@@ -56,7 +53,7 @@ export async function dryRunDueComposerItems(db: Db, now: Date = new Date()): Pr
     let ids: string[], pushDevices: number;
     try {
       ids = await surveyAudienceIds(db, item.audienceType, item.audienceId, { orThrow: true });
-      pushDevices = item.push ? await countDevices(db, ids) : 0;
+      pushDevices = item.push ? await countReached(ids) : 0;
     } catch (e) {
       if (!isPeopleNotRead(e)) throw e;
       console.error('[scheduled-composer] who it is for was not read, left for the next tick:', row.id, errorCode(e));

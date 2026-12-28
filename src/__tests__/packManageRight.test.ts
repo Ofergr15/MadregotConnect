@@ -11,7 +11,7 @@ import { COACH_ID } from '@/lib/constants';
 type Row = Record<string, any>;
 vi.setConfig({ testTimeout: 30_000 });
 let db: ReturnType<typeof createMemoryDb>;
-const h = vi.hoisted(() => ({ user: {} as Record<string, any>, broken: '' as string, onPreview: null as null | (() => void) }));
+const h = vi.hoisted(() => ({ user: {} as Record<string, any>, broken: '' as string, onPreview: null as null | (() => void), onQuery: null as null | ((q: Record<string, any>) => boolean | void), onMove: null as null | (() => void) }));
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<object>()), requireSession: async () => ({ ok: true, user: h.user }) }));
@@ -47,7 +47,7 @@ const turn = (feature: string, scope: Row = { scope_type: 'club', scope_id: '*' 
 const close = (feature: string) => turn(feature, undefined, false);
 
 beforeEach(async () => {
-  Object.assign(h, { broken: '', onPreview: null });
+  Object.assign(h, { broken: '', onPreview: null, onQuery: null, onMove: null });
   vi.resetModules();
   db = createMemoryDb({
     schema: {
@@ -64,7 +64,8 @@ beforeEach(async () => {
       athlete_group_moves: ['id', 'athlete_id', 'from_group_id', 'to_group_id', 'from_date', 'moved_by_athlete_id', 'moved_by_email', 'reason', 'cancelled_pending_group_id', 'created_at'],
     },
     defaults: { athletes: () => ({ id: uid() }), groups: () => ({ id: uid() }), athlete_group_moves: () => ({ id: uid() }) },
-    fail: (q) => (h.broken && (q.table === h.broken || (h.broken === 'ages' && q.columns === 'id, is_youth, role, extra_roles, birth_date')) ? { code: '57014', message: 'canceled' } : null),
+    unique: { athlete_group_moves: [['id']] },
+    fail: (q) => (h.onQuery?.(q) || h.broken && (q.table === h.broken || (h.broken === 'ages' && q.columns === 'id, is_youth, role, extra_roles, birth_date')) ? { code: '57014', message: 'canceled' } : null),
   });
   const pack = (gid: string, name: string, n: number) => db.tables.groups.push({ id: gid, coach_id: COACH_ID, name, created_at: `2026-01-0${n}`, pace_profile: { offsetSeconds: n * 10, level: 'medium', marathonGoal: `SUB 2:${n}0` } });
   pack(G1, 'Group 1', 1); pack(G2, 'Group 2', 2); pack(G3, 'Group 3', 3); pack(OTHER, 'Trail', 4);
@@ -79,11 +80,13 @@ beforeEach(async () => {
   // What the function of migration 326 does, as far as these tests look.
   db.client.rpc = async (_f: string, a: Row) => {
     if (h.broken === 'move') return { data: null, error: { code: 'PGRST202', message: 'no function' } };
+    const now = h.onMove; h.onMove = null; now?.();
     const p = row(a.p_athlete_id); const from = p.group_id;
     if (from === a.p_to_group_id) return { data: { status: 'unchanged', from_group_id: from }, error: null };
     moves().push({ id: uid(), athlete_id: p.id, from_group_id: from, to_group_id: a.p_to_group_id, from_date: a.p_from_date, moved_by_athlete_id: a.p_by_athlete_id, moved_by_email: a.p_by_email, reason: a.p_reason, cancelled_pending_group_id: p.pending_group_id });
+    const waited = p.pending_group_id;
     Object.assign(p, { group_id: a.p_to_group_id, pending_group_id: null, pending_group_from: null });
-    return { data: { status: 'moved', from_group_id: from, to_group_id: a.p_to_group_id, move_id: 'mv' }, error: null };
+    return { data: { status: 'moved', cancelled_pending_group_id: waited, from_group_id: from, to_group_id: a.p_to_group_id, move_id: 'mv' }, error: null };
   };
 });
 
@@ -305,8 +308,9 @@ describe('academy_manages_club_packs', () => {
         out.push((await put({ id: pid, groupId: to })).status, (await put({ id: pid, pendingGroupId: to })).status, (await ask('pack-move', 'POST', { athleteId: pid, toGroupId: to })).status);
         if (to) out.push((await ask('pack-move', 'POST', { athleteId: pid, toGroupId: to, dryRun: true })).status, (await ask('update-group', 'POST', { email: row(pid).email, groupId: to })).status);
       }
+      // Of a request: this one, not the account.
       db.tables.group_change_requests.splice(0, 9, { id: 'r1', athlete_id: pid, from_group_id: from, to_group_id: G2, status: 'pending' });
-      out.push((await ask('requests', 'POST', { id: 'r1', decision: 'approve' })).status);
+      expect((await ask('requests', 'POST', { id: 'r1', decision: 'approve' })).status).toBe(400);
       expect(JSON.stringify(row(pid))).toBe(before);
       expect(db.tables.group_change_requests[0].status).toBe('pending');
     }
@@ -392,9 +396,10 @@ describe('academy_manages_club_packs by itself, as it comes: no row at all', () 
     const said = [
       await put({ id: MEMBER, groupId: null }), await put({ id: MEMBER, groupId: '' }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: null }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: null, dryRun: true }),
       await put({ id: LOOSE, groupId: G2 }), await put({ id: LOOSE, pendingGroupId: G2 }), await ask('pack-move', 'POST', { athleteId: LOOSE, toGroupId: G2 }),
-      await ask('update-group', 'POST', { email: '9@example.test', groupId: G2 }), await approve(),
+      await ask('update-group', 'POST', { email: '9@example.test', groupId: G2 }),
     ];
     for (const r of said) expect(r).toMatchObject({ status: 403, body: { code: 'between_packs_only' } });
+    expect(await approve()).toMatchObject({ status: 400, body: { code: 'between_packs_only' } });
     expect(JSON.stringify([row(MEMBER), row(LOOSE)])).toBe(before);
     expect([moves(), db.tables.group_change_requests[0].status]).toEqual([[], 'pending']);
     // An academy person: as before, both ways.
@@ -414,16 +419,96 @@ describe('academy_manages_club_packs by itself, as it comes: no row at all', () 
     expect(moves()).toHaveLength(4);
   });
 
-  it('two at once: one after the other, each from the pack it really found; the same one twice is one move', async () => {
+  it('two at once: the first one stands and the other hears that they were moved meanwhile; the same one twice is one move', async () => {
     const both = await Promise.all([put({ id: MEMBER, groupId: G2 }), put({ id: MEMBER, groupId: G3 })]);
-    expect(both.map((r) => r.status)).toEqual([200, 200]);
-    expect(moves()).toHaveLength(2);
-    expect(moves()[1].from_group_id).toBe(moves()[0].to_group_id);
-    expect(row(MEMBER).group_id).toBe(moves()[1].to_group_id);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(row(MEMBER).group_id).toBe(both[0].status === 200 ? G2 : G3);
+    moves().reduce((from, m) => { expect(m.from_group_id).toBe(from); return m.to_group_id; }, G1); // every step is on record
     moves().length = 0; row(MEMBER).group_id = G1;
     const same = await Promise.all([1, 2].map(() => ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })));
     expect(same.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(moves()).toHaveLength(1);
+  });
+
+  const MEANWHILE = { status: 409, body: { error: 'moved-meanwhile', code: 'conflict' } };
+  const everyMove: Array<[string, () => Promise<{ status: number; body: Row }>]> = [
+    ['the older screens', () => put({ id: MEMBER, groupId: G2 })], ['update-group', () => ask('update-group', 'POST', { email: '1@example.test', groupId: G2 })],
+    ['a request', async () => { request(MEMBER, G2); return approve(); }], ['the runner\'s card', () => ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })],
+  ];
+  it.each(everyMove)('an admin puts them in another group at that very moment: they stay there, and what waited for Saturday stays too (%s)', async (_w, move) => {
+    Object.assign(row(MEMBER), { pending_group_id: G3, pending_group_from: '2099-01-03' });
+    h.onMove = () => { row(MEMBER).group_id = OTHER; };
+    expect(await move()).toEqual(MEANWHILE);
+    expect(row(MEMBER)).toMatchObject({ group_id: OTHER, pending_group_id: G3, pending_group_from: '2099-01-03' });
+    expect(moves()).toMatchObject([{ from_group_id: OTHER, to_group_id: G2 }, { from_group_id: G2, to_group_id: OTHER, reason: 'moved meanwhile, put back' }]);
+    if (_w === 'a request') expect(db.tables.group_change_requests[0].status).toBe('pending');
+  });
+
+  it.each(everyMove)('and just before it: nothing is written at all (%s)', async (_w, move) => {
+    // The last read before the move is the one that asks for the pack and for what waits.
+    h.onQuery = (q) => { if (q.table === 'athletes' && q.columns === 'group_id, pending_group_id, pending_group_from') row(MEMBER).group_id = OTHER; };
+    expect(await move()).toEqual(MEANWHILE);
+    expect([row(MEMBER).group_id, moves()]).toEqual([OTHER, []]);
+  });
+
+  it('they cannot be put back: a failure, and the move that stands is on record', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.onMove = () => { row(MEMBER).group_id = OTHER; };
+    const rpc = db.client.rpc;
+    let n = 0;
+    db.client.rpc = async (f: string, a: Row) => (++n === 2 ? { data: null, error: { code: '57014', message: 'canceled' } } : rpc(f, a));
+    expect((await put({ id: MEMBER, groupId: G2 })).status).toBe(500);
+    expect(row(MEMBER).group_id).toBe(G2);
+    expect(moves()).toMatchObject([{ from_group_id: OTHER, to_group_id: G2 }]);
+    vi.restoreAllMocks();
+  });
+
+  const breaks = (table: string, op: string) => { h.onQuery = (q) => q.table === table && q.op === op; };
+  it.each([[G2, 'scheduled'], [null, 'scheduled change cancelled']])('a Saturday change (to %s) whose write fails is on record as unconfirmed, and trying again is the same row', async (to, reason) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    if (!to) Object.assign(row(MEMBER), { pending_group_id: G3, pending_group_from: '2099-01-03' });
+    const before = JSON.stringify(row(MEMBER));
+    breaks('athletes', 'update');
+    for (let i = 0; i < 2; i++) expect((await put({ id: MEMBER, pendingGroupId: to })).status).toBe(500);
+    expect(JSON.stringify(row(MEMBER))).toBe(before);
+    expect(moves().map((m) => m.reason)).toEqual(['saturday-unconfirmed']);
+    h.onQuery = null;
+    expect((await put({ id: MEMBER, pendingGroupId: to })).status).toBe(200);
+    expect([row(MEMBER).pending_group_id, moves().map((m) => m.reason)]).toEqual([to, [reason]]);
+    vi.restoreAllMocks();
+  });
+
+  it('the record that cannot be confirmed: the change is saved, and its row is there', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    breaks('athlete_group_moves', 'update');
+    expect((await put({ id: MEMBER, pendingGroupId: G2 })).status).toBe(200);
+    expect([row(MEMBER).pending_group_id, moves().map((m) => m.reason)]).toEqual([G2, ['saturday-unconfirmed']]);
+    vi.restoreAllMocks();
+  });
+
+  it('two Saturday taps at the same instant are one row; two different ones: one is saved, the other hears it; again after an undo is a new row', async () => {
+    const same = await Promise.all([1, 2].map(() => put({ id: MEMBER, pendingGroupId: G2 })));
+    expect(same.map((r) => r.status)).toEqual([200, 200]);
+    expect(same.filter((r) => r.body.alreadyWaiting)).toHaveLength(1);
+    expect(moves().map((m) => m.reason)).toEqual(['scheduled']);
+    const undone = await Promise.all([1, 2].map(() => put({ id: MEMBER, pendingGroupId: null })));
+    expect(undone.map((r) => r.body)).toEqual([{ pendingGroup: null }, { pendingGroup: null }]);
+    expect(moves().map((m) => m.reason)).toEqual(['scheduled', 'scheduled change cancelled']);
+    moves().forEach((m, i) => { m.created_at = `2026-01-0${i + 1}`; });
+    await put({ id: MEMBER, pendingGroupId: G2 });
+    expect(moves().map((m) => m.reason)).toEqual(['scheduled', 'scheduled change cancelled', 'scheduled']);
+    await put({ id: MEMBER, pendingGroupId: null });
+    moves().length = 0;
+    const two = await Promise.all([G2, G3].map((to) => put({ id: MEMBER, pendingGroupId: to })));
+    expect(two.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(moves().map((m) => m.reason).sort()).toEqual(['saturday-unconfirmed', 'scheduled']);
+    expect(moves().find((m) => m.reason === 'scheduled')!.to_group_id).toBe(row(MEMBER).pending_group_id);
+  });
+
+  it('a Saturday change is not saved for somebody an admin has just put in another group', async () => {
+    h.onQuery = (q) => { if (q.table === 'athletes' && q.op === 'update') row(MEMBER).group_id = OTHER; };
+    expect(await put({ id: MEMBER, pendingGroupId: G2 })).toEqual(MEANWHILE);
+    expect([row(MEMBER).pending_group_id, moves().map((m) => m.reason)]).toEqual([null, ['saturday-unconfirmed']]);
   });
 
   it('no audit row, no change: the function that is missing, and the table that refuses', async () => {
@@ -452,9 +537,12 @@ describe('academy_manages_club_packs by itself, as it comes: no row at all', () 
     const said = [
       await put({ id: MEMBER, groupId: G2 }), await put({ id: MEMBER, pendingGroupId: G2 }), await put({ id: MEMBER, pendingGroupId: null }),
       await ask('update-group', 'POST', { email: row(MEMBER).email, groupId: G2 }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 }),
-      await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2, dryRun: true }), await approve(),
+      await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2, dryRun: true }),
     ];
     expect(said.map((r) => r.status)).toEqual(said.map(() => 403));
+    // This request, not the account: apps say of a 403 that the account may not decide requests.
+    expect(await approve()).toEqual({ status: 400, body: { error: 'This request is not yours to approve', code: 'request_not_allowed' } });
+    expect(db.tables.group_change_requests[0].status).toBe('pending');
     expect(new Set(said.map((r) => r.body.code))).toEqual(new Set(['packs_manage_required', 'not_in_academy']));
     expect(JSON.stringify(said.map((r) => r.body))).not.toMatch(/birth|under|super|youth/i);
     expect(JSON.stringify(row(MEMBER))).toBe(before);

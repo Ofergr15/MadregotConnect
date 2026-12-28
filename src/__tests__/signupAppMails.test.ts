@@ -11,7 +11,7 @@ let broken = '';
 const make = () => createMemoryDb({
   schema: {
     signup_requests: ['id', 'email', 'status', 'source', 'group_id', 'full_name', 'phone', 'intake', 'channel', 'status_secret_hash', 'status_grant_used_at', 'notify_email', 'apple_sub', 'athlete_id', 'invite_token', 'approved_at', 'approved_by', 'created_at'],
-    athletes: ['id', 'coach_id', 'name', 'email', 'status', 'invite_token', 'approved', 'approved_at', 'approved_by', 'group_id', 'strava_auth', 'apple_sub', 'is_academy'],
+    athletes: ['id', 'coach_id', 'name', 'email', 'status', 'invite_token', 'approved', 'approved_at', 'approved_by', 'group_id', 'strava_auth', 'apple_sub', 'is_academy', 'role', 'extra_roles', 'is_super_user'],
     groups: ['id', 'name', 'coach_id'],
     onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'platform', 'standalone', 'app_version', 'channel', 'meta', 'created_at'],
     feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],

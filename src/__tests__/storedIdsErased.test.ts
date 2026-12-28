@@ -109,6 +109,23 @@ describe('eraseStoredIds', () => {
     expect(valueOf(`norunhandled:${NEAR}`)).toEqual({ v: 1, run: '2026-12-20', by: null, at: AT });
   });
 
+  it('whoever they put on the list for an easy week still waits, without their id', async () => {
+    const row = (by: string) => JSON.stringify({ v: 1, at: AT, by });
+    setting(`injured_pack:${NEAR}`, row(ME)); setting(`injured_pack:${NEAR2}`, row(NEAR)); setting(`injured_pack:${ME}`, row(NEAR));
+    const r = await eraseStoredIds(c(), ME);
+    expect(r).toEqual({ found: 2, removed: { app_settings: 1, 'app_settings (by)': 1 }, failed: [] });
+    expect(valueOf(`injured_pack:${NEAR}`)).toEqual({ v: 1, at: AT, by: null });
+    expect(valueOf(`injured_pack:${NEAR2}`)).toEqual({ v: 1, at: AT, by: NEAR });
+    expect(keys()).toEqual([`injured_pack:${NEAR}`, `injured_pack:${NEAR2}`].sort());
+  });
+
+  it('the draft of the easy week they wrote stays, without their id', async () => {
+    const draft = { v: 1, id: 'd1', week: '2026-12-27', days: { 1: 30, 3: 30, 5: 40 }, own: {}, by: ME, at: AT, put: [NEAR], told: [NEAR] };
+    setting('injured_pack_draft', JSON.stringify(draft));
+    await eraseStoredIds(c(), ME);
+    expect(valueOf('injured_pack_draft')).toEqual({ ...draft, by: null });
+  });
+
   it('a save made between the read and the write is not overwritten', async () => {
     const key = welcomeKey(PACK, NEAR);
     setting(key, welcome(ME));
@@ -124,7 +141,7 @@ describe('eraseStoredIds', () => {
   });
 
   it.each([
-    ['app_settings', 'packwelcome:%:'], ['app_settings', 'packjoin:%'], ['app_settings', 'birthday_year'], ['app_settings', 'connectnudge'], ['app_settings', 'connectfail'], ['app_settings', 'value='], ['app_settings', 'feedback_question'], ['app_settings', 'watch_try'], ['app_settings', 'askclosed'], ['app_settings', 'norunhandled'], ['app_settings', 'event_cancelled'],
+    ['app_settings', 'packwelcome:%:'], ['app_settings', 'packjoin:%'], ['app_settings', 'birthday_year'], ['app_settings', 'connectnudge'], ['app_settings', 'connectfail'], ['app_settings', 'value='], ['app_settings', 'feedback_question'], ['app_settings', 'watch_try'], ['app_settings', 'askclosed'], ['app_settings', 'norunhandled'], ['app_settings', 'injured_pack:%'], ['app_settings', 'event_cancelled'],
     ['scheduled_notifications', ''], ['feature_enablements', ''],
   ])('one read that fails (%s %s) = nothing at all is deleted, and it says so', async (table, filter) => {
     fill();

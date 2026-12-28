@@ -18,6 +18,8 @@ stubEnv();
 let inserted: Record<string, unknown>[] = [];
 let u21FlagOn = true; // the club-wide u21_entry switch (lib/u21/flag)
 vi.mock('@/lib/u21/flag', () => ({ u21EntryOn: async () => u21FlagOn }));
+// `u21_contact_only` was read and is off (not read = closed: u21Contact.test.ts).
+vi.mock('@/lib/features/server', async (original) => ({ ...(await original<typeof import('@/lib/features/server')>()), readClubEnablementRows: async () => ({ rows: [], failed: false }) }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => ({

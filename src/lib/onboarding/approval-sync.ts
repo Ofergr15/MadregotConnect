@@ -11,6 +11,7 @@ import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { groupDisplayName } from '@/lib/utils';
 import { recordOnbEvent } from '@/lib/onboarding/events';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { type PROTECTED, removedBackInRefusal } from '@/lib/admin/member-status';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 interface OpenRequest { id: string; created_at?: string | null }
@@ -38,6 +39,8 @@ export interface SyncResult {
   emailed: boolean;
   /** Why no mail: already signed in, no real address, or the send failed. */
   emailReason: 'signed-in' | 'no-address' | 'failed' | null;
+  /** A removed row that runs the club, and the approver is not a super user: nothing was written or mailed. */
+  refused?: typeof PROTECTED;
 }
 
 
@@ -92,6 +95,15 @@ export async function syncApprovedJoiner(input: {
       created_at?: string | null; first_seen_at: string | null; strava_auth: boolean | null;
     } | null;
     if (!athlete || athlete.approved === false) return out;
+    if (athlete.status === 'removed') {
+      let refused: typeof PROTECTED | null = null;
+      try { refused = await removedBackInRefusal(db, { isSuperUser: input.approverIsSuperUser }, { id: athlete.id }); } catch (err) {
+        // Not read: nobody is brought back, and staff are told that no mail went.
+        if (!input.noEmail) out.emailReason = 'failed';
+        throw err;
+      }
+      if (refused) return { ...out, refused };
+    }
     const nowIso = new Date().toISOString();
     const email = (athlete.email || '').toLowerCase().trim();
     const realEmail = !!email && !isSyntheticAuthEmail(email);

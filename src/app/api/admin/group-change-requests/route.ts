@@ -10,7 +10,7 @@ import { packRequestDeclinedCopy } from '@/lib/notifications/copy';
 import { openToNewMessage } from '@/lib/notifications/new-message';
 import { notifyAthlete } from '@/lib/push';
 import { inAcademyNow, packMoveRight, type PackMoveRight } from '@/lib/groups/pack-move-right';
-import { refuseClubPerson, type ManageCaller } from '@/lib/groups/pack-manage-right';
+import { managesClubPacks, refuseClubPerson, type ManageCaller } from '@/lib/groups/pack-manage-right';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +25,8 @@ export const dynamic = 'force-dynamic';
  * Staff-gated from the verified JWT. Approving is a move like any other
  * (lib/groups/write-pack-move.ts): history, chats, watch, and the pack_moved push. So it takes the right to make one by hand
  * (pack-move-right.ts, as POST /api/admin/pack-move): 403 'staff_required', or 'not_in_academy' for an academy manager and
- * somebody outside the academy. The other staff still read the list and decline.
+ * somebody outside the academy; 400 'request_not_allowed' or 'between_packs_only' for an academy manager who moves club people and
+ * may not move this one. The other staff still read the list and decline.
  * `approveNotifies` tells the app so. Declining tells the runner once, while `pack_request_declined_push` is on (off by
  * default: nobody is told); never somebody under 21 or waiting for approval.
  */
@@ -133,16 +134,22 @@ async function approve(supabase: Db, id: string, decidedBy: string | null, right
   if (!member.data || member.data.status === 'removed' || member.data.status === 'inactive') return conflict('member-gone');
   const clubPack = right === 'academy' && !inAcademyNow(member.data);
   const refused = clubPack ? await refuseClubPerson(supabase, caller, athleteId, toGroupId, 'Only people in the academy can be moved') : null;
+  // This member alone, not the account: 400, because the apps say of every 403 here that the account may not decide requests at all.
+  if (refused && await managesClubPacks(supabase, caller)) {
+    return [refused.body.code === 'between_packs_only' ? refused.body : { error: 'This request is not yours to approve', code: 'request_not_allowed' }, { status: 400 }];
+  }
   if (refused) return [refused.body, { status: refused.status }];
 
   // From the pack they are in now, which a move by hand may have changed since they asked.
   // Already in the pack they asked for: nothing moves, and a Saturday change is still cancelled.
-  const { row, error, moved } = await writePackMove(supabase, {
+  const { row, error, moved, meanwhile } = await writePackMove(supabase, {
     athleteId, toGroupId, byAthleteId: decidedBy, columns: 'id',
-    ...(clubPack ? { audited: { email: caller.email || null } } : { onlyFrom: (member.data.group_id as string | null) ?? null }),
+    onlyFrom: (member.data.group_id as string | null) ?? null,
+    ...(clubPack ? { audited: { email: caller.email || null } } : {}),
     skipWatch: member.data.approved === false,
   });
   if (error) throw error;
+  if (meanwhile) return conflict('moved-meanwhile');
   if (!row) {
     // Moved between the read and the write: by the other approve, or by hand to somewhere else.
     const now = await readMember();
