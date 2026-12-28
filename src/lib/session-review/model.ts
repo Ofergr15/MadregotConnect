@@ -52,6 +52,14 @@ export const COMMENT_MAX = 500;
 
 /** Admin questions: at most this many on one review, so it stays quick to answer. */
 export const MAX_QUESTIONS = 3;
+/**
+ * Staff see the answers sent without a name only once a review has at least this many (Ori 28.12:
+ * "wait for 4"). Below it they are left out of everything staff read about that review — the list,
+ * the count, the RPE average and spread, and the extra questions — so that nobody can work out by
+ * elimination who sent one. From it on they show with no name, no id and no time, after the named
+ * answers and in an order that says nothing about when they came.
+ */
+export const ANONYMOUS_MIN = 4;
 export const QUESTION_MAX = 200;
 export const OPTION_MAX = 60;
 export const MIN_OPTIONS = 2;
@@ -292,20 +300,21 @@ export interface StoredReview {
   updated_at: string | null;
 }
 
-/** One answer as staff see it. An anonymous one carries no id and no name — not even to the owner. */
+/** One answer as staff see it. An anonymous one carries no id, no name and no time — not even to the owner. */
 export interface StaffReview {
   name: string | null;
   athleteId: string | null;
   rpe: number;
   comment: string | null;
   answers: ExtraAnswers;
-  at: string;
+  /** When it was last saved; null for an anonymous answer. */
+  at: string | null;
 }
 
 export interface QuestionResult extends ReviewQuestion {
   /** Per option, how many chose it (choice questions); null for free text. */
   counts: number[] | null;
-  /** The free-text answers, newest first, with no name (free text only). */
+  /** The free-text answers with no name (free text only): the named answers' first, as the list orders them. */
   texts: string[];
 }
 
@@ -318,6 +327,7 @@ export interface ReviewSummary {
   workout: string | null;
   /** How many could answer (null when it could not be worked out). */
   participants: number | null;
+  /** Answers staff can read: anonymous ones count only once there are ANONYMOUS_MIN of them. */
   answered: number;
   /** Means, one decimal; null with no answer. */
   averageRpe: number | null;
@@ -335,7 +345,7 @@ export function toStaffReview(r: StoredReview, names: Map<string, string>): Staf
     rpe: r.rpe,
     comment: r.comment,
     answers: r.answers ?? {},
-    at: r.updated_at ?? r.created_at,
+    at: named ? r.updated_at ?? r.created_at : null,
   };
 }
 
@@ -345,12 +355,21 @@ export function summarize(
   kind: ReviewKind, date: string, workout: string | null, participants: number | null,
   rows: StoredReview[], names: Map<string, string>, questions: ReviewQuestion[] = [],
 ): ReviewSummary {
+  const anonymous = rows.filter((r) => r.anonymous);
+  // Fewer than ANONYMOUS_MIN without a name: none of them reaches staff, in any figure.
+  const shown = [...rows.filter((r) => !r.anonymous), ...(anonymous.length >= ANONYMOUS_MIN ? anonymous : [])];
   const rpeCounts = RPE_VALUES.map(() => 0);
-  for (const r of rows) if (r.rpe >= 1 && r.rpe <= 10) rpeCounts[r.rpe - 1] += 1;
-  const reviews = rows
-    .map((r) => toStaffReview(r, names))
-    // Comments first, then the newest: the words are what a coach reads.
-    .sort((a, b) => Number(!!b.comment) - Number(!!a.comment) || b.at.localeCompare(a.at));
+  for (const r of shown) if (r.rpe >= 1 && r.rpe <= 10) rpeCounts[r.rpe - 1] += 1;
+  const staff = shown.map((r) => toStaffReview(r, names));
+  const reviews = [
+    // Named: comments first, then the newest; the words are what a coach reads.
+    ...staff.filter((r) => r.athleteId != null)
+      .sort((a, b) => Number(!!b.comment) - Number(!!a.comment) || (b.at ?? '').localeCompare(a.at ?? '')),
+    // Without a name: after them, ordered by what they say, never by when they came.
+    ...staff.filter((r) => r.athleteId == null)
+      .sort((a, b) => Number(!!b.comment) - Number(!!a.comment) || a.rpe - b.rpe
+        || (a.comment ?? '').localeCompare(b.comment ?? '') || JSON.stringify(a.answers).localeCompare(JSON.stringify(b.answers))),
+  ];
   const results: QuestionResult[] = questions.map((q) => {
     const given = reviews.map((r) => r.answers[q.id]).filter((v) => v !== undefined);
     return {
@@ -365,8 +384,8 @@ export function summarize(
     endDate: kind === 'week' ? weekEnd(date) : null,
     workout,
     participants,
-    answered: rows.length,
-    averageRpe: mean(rows.map((r) => r.rpe)),
+    answered: shown.length,
+    averageRpe: mean(shown.map((r) => r.rpe)),
     rpeCounts,
     questions: results,
     reviews,

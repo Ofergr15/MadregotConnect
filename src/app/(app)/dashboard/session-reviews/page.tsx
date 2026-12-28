@@ -11,7 +11,7 @@ import { Button, SkeletonList } from '@/components/ui';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useViewAsReadOnly } from '@/lib/view-as-person';
-import { MAX_OPTIONS, QUESTION_MAX, type ReviewKind, type ReviewQuestion, type ReviewSummary } from '@/lib/session-review/model';
+import { ANONYMOUS_MIN, MAX_OPTIONS, QUESTION_MAX, type ReviewKind, type ReviewQuestion, type ReviewSummary } from '@/lib/session-review/model';
 
 const card = 'rounded-[20px] bg-card p-4 shadow-sm';
 
@@ -26,6 +26,7 @@ export default function SessionReviewsPage() {
     <div className="mx-auto max-w-2xl px-4 pb-10 pt-4">
       <h1 className="flex items-center gap-2 text-2xl font-black text-ink-900"><ClipboardList className="h-6 w-6 text-brand-600" /> {t('staffTitle')}</h1>
       <p className="mt-0.5 text-[13px] font-semibold text-ink-400">{t('staffSubtitle')}</p>
+      <p className="mt-0.5 text-[13px] font-semibold text-ink-400">{t('anonymousRule', { min: ANONYMOUS_MIN })}</p>
       <div className="mt-3 grid grid-cols-2 gap-2" role="tablist">
         {(['session', 'week'] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}

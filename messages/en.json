@@ -14127,7 +14127,7 @@
     "commentQuestion": "Anything to tell the coaches? (optional)",
     "commentPlaceholder": "What worked, what didn't",
     "anonymous": "Send without my name",
-    "anonymousHint": "The coaches see the answer without knowing it's yours",
+    "anonymousHint": "The coaches see answers sent without a name only once at least {min} people send theirs that way, and never who sent them",
     "send": "Send",
     "update": "Update",
     "thanks": "Thanks! Your feedback is saved",
@@ -14175,6 +14175,7 @@
     "tooManyQuestions": "This review already has 3 questions. Remove one to add another",
     "rpeFromWatch": "What you entered on your watch after the run. You can change it",
     "rpeFromWatchWeek": "Based on what you entered on your watch this week. You can change it",
-    "unnamedMember": "No name on their profile"
+    "unnamedMember": "No name on their profile",
+    "anonymousRule": "Answers sent without a name show here once at least {min} people answer that way, with no name and no time"
   }
 }

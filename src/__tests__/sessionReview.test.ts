@@ -82,25 +82,40 @@ describe('model', () => {
     expect(parseReview({ kind: 'month', date: SUN, rpe: 5 }).ok).toBe(false);
   });
 
-  it('an anonymous answer reaches staff with no name and no id, its extra answers included', () => {
-    const row = (id: string, anonymous: boolean, rpe: number, comment: string | null, answers = {}): StoredReview => ({
+  it('staff see answers without a name only once there are 4, with no name, id or time, after the named ones', () => {
+    const row = (id: string, anonymous: boolean, rpe: number, comment: string | null, answers = {}, at = '10:00'): StoredReview => ({
       athlete_id: id, kind: 'session', review_date: TUE, rpe, comment, answers, anonymous,
-      created_at: `${TUE}T10:00:00Z`, updated_at: null,
+      created_at: `${TUE}T${at}:00Z`, updated_at: null,
     });
     const qs = [{ id: 'q1', kind: 'session' as const, reviewDate: null, question: 'Q?', options: ['Yes', 'No'] },
       { id: 'q2', kind: 'session' as const, reviewDate: null, question: 'Why?', options: null }];
-    const s = summarize('session', TUE, 'Intervals', 12,
-      [row('a', false, 8, null, { q1: 0 }), row('b', true, 5, 'too long', { q1: 1, q2: 'legs' })],
-      new Map([['a', 'Dana'], ['b', 'Secret']]), qs);
-    expect(s.answered).toBe(2);
-    expect(s.averageRpe).toBe(6.5);
-    expect(s.rpeCounts[7]).toBe(1);
-    expect(s.questions[0].counts).toEqual([1, 1]);
-    expect(s.questions[1].texts).toEqual(['legs']);
-    expect(s.reviews[0]).toMatchObject({ name: null, athleteId: null, comment: 'too long' });
-    expect(s.reviews[1]).toMatchObject({ name: 'Dana', athleteId: 'a' });
-    expect(JSON.stringify(s)).not.toContain('Secret');
-    expect(JSON.stringify(s)).not.toContain('"b"');
+    const names = new Map([['a', 'Dana'], ['b', 'Secret'], ['c', 'Secret'], ['d', 'Secret'], ['e', 'Secret']]);
+    const named = row('a', false, 8, null, { q1: 0 });
+
+    // Three without a name: none of them reaches staff, in any figure.
+    const few = summarize('session', TUE, 'Intervals', 12, [named,
+      row('b', true, 5, 'too long', { q1: 1, q2: 'legs' }), row('c', true, 3, null), row('d', true, 9, null)], names, qs);
+    expect(few).toMatchObject({ answered: 1, averageRpe: 8 });
+    expect(few.rpeCounts.reduce((x, y) => x + y, 0)).toBe(1);
+    expect(few.questions[0].counts).toEqual([1, 0]);
+    expect(few.questions[1].texts).toEqual([]);
+    expect(few.reviews).toHaveLength(1);
+    expect(JSON.stringify(few)).not.toContain('too long');
+
+    // Four: they show, after the named answer, by what they say and never by when they came.
+    const enough = summarize('session', TUE, 'Intervals', 12, [named,
+      row('b', true, 5, 'too long', { q1: 1, q2: 'legs' }, '11:00'), row('c', true, 3, null, {}, '09:00'),
+      row('d', true, 9, null, {}, '12:00'), row('e', true, 4, 'fine', {}, '08:00')], names, qs);
+    expect(enough).toMatchObject({ answered: 5, averageRpe: 5.8 });
+    expect(enough.questions[0].counts).toEqual([1, 1]);
+    expect(enough.questions[1].texts).toEqual(['legs']);
+    expect(enough.reviews[0]).toMatchObject({ name: 'Dana', athleteId: 'a' });
+    expect(enough.reviews.slice(1).map((r) => [r.rpe, r.comment])).toEqual([[4, 'fine'], [5, 'too long'], [3, null], [9, null]]);
+    expect(enough.reviews.slice(1).every((r) => r.name === null && r.athleteId === null && r.at === null)).toBe(true);
+    for (const s of [few, enough]) {
+      expect(JSON.stringify(s)).not.toContain('Secret');
+      expect(JSON.stringify(s)).not.toMatch(/"[bcde]"/);
+    }
   });
 
   it('admin questions: a review carries those for its kind and date, written before it closed, at most 3', () => {

@@ -68,7 +68,11 @@ Default: the last 4 weeks. At most 56 days. Newest first; one with no answers is
 }], "weeks": [ "…same shape, kind week, endDate the Saturday…" ] }
 ```
 
-An answer sent with `anonymous: true` has `name` and `athleteId` null for every caller, the owner included.
+An answer sent with `anonymous: true` has `name`, `athleteId` and `at` null for every caller, the owner included.
+Staff see anonymous answers only once a review has at least 4 of them (`ANONYMOUS_MIN`). Below that they are left out
+of everything about that review: `reviews`, `answered`, `averageRpe`, `rpeCounts` and the questions' `counts` / `texts`.
+From 4 on they come after the named answers, ordered by what they say, never by time. Show the rule to staff and to
+the runner who picks "without my name".
 
 ## /api/session-review/questions — the admin's own questions
 

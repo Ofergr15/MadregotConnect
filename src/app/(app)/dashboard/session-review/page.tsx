@@ -14,7 +14,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useViewAsReadOnly } from '@/lib/view-as-person';
 import {
-  COMMENT_MAX, RPE_VALUES, TEXT_ANSWER_MAX, type ExtraAnswers, type ReviewKind, type ReviewQuestion,
+  ANONYMOUS_MIN, COMMENT_MAX, RPE_VALUES, TEXT_ANSWER_MAX, type ExtraAnswers, type ReviewKind, type ReviewQuestion,
 } from '@/lib/session-review/model';
 
 interface ReviewData {
@@ -164,7 +164,7 @@ function ReviewForm() {
       <div className={cn(card, 'flex items-center justify-between gap-3')}>
         <div>
           <p className="text-sm font-extrabold text-ink-900">{t('anonymous')}</p>
-          <p className="text-xs text-ink-500">{t('anonymousHint')}</p>
+          <p className="text-xs text-ink-500">{t('anonymousHint', { min: ANONYMOUS_MIN })}</p>
         </div>
         <Switch checked={anonymous} onChange={setAnonymous} disabled={disabled} ariaLabel={t('anonymous')} />
       </div>
