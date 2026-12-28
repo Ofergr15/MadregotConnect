@@ -3,8 +3,9 @@ import { israelToday } from '@/lib/utils';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { computeAcademyWeekAdherence } from '@/lib/academy/report';
-import { boardRow, monthDates, monthDays, monthSummary, type MonthBoardPayload } from '@/lib/academy/board';
+import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from '@/lib/academy/report';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { boardRow, monthDates, monthDays, monthSummary, type MonthBoardPayload, type MonthOther } from '@/lib/academy/board';
 import { loadRaceDate } from '@/lib/academy/load-server';
 import { weekStartOf } from '@/lib/academy/pmc';
 import { shiftDate } from '@/lib/academy/load';
@@ -54,7 +55,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const noDataP = loadNoDataIds(supabase, [athleteId], today);
     const [reports, raceDate, thresholds, me, feeds] = await Promise.all([
-      Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true }))),
+      Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }))),
       loadRaceDate(supabase, athleteId),
       // The sizes only; a failure here grades on the adherence row's own estimate.
       loadThresholds(supabase, [athleteId]).catch(() => ({} as Record<string, number | null>)),
@@ -73,23 +74,33 @@ export async function GET(request: Request) {
       ? loadPlanBasis(supabase, athleteId, weekStart, thresholdSec).catch(() => null)
       : Promise.resolve(null))));
 
-    const sessions = reports
-      .flatMap((r, i) => (r.athletes[0]?.week.workouts ?? []).map(row => ({ row: bases[i]?.packsUnclear ? rowWithoutPackPaces(row) : row, basis: bases[i] })))
+    const readRows = (list: (r: (typeof reports)[number]) => WorkoutAdherenceRow[]) => reports
+      .flatMap((r, i) => list(r).map(row => ({ row: bases[i]?.packsUnclear ? rowWithoutPackPaces(row) : row, basis: bases[i] })))
       .filter(({ row }) => row.date.startsWith(month))
       .map(({ row, basis }) => {
+        const optional = !!row.detail?.workout.optional;
         const referenceSec = basis?.referenceSec ?? thresholdSec ?? DISPLAY_REFERENCE;
         const graded = boardRow(row, today, sessionSize(row.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
-          optional: !!row.detail?.workout.optional, joinedOn, feedLostOn,
+          optional, joinedOn, feedLostOn,
         });
-        return { date: row.date, color: graded.compliance.color, actualM: graded.actualM, excuse: graded.excuse };
+        return { date: row.date, name: row.name, color: graded.compliance.color, actualM: graded.actualM, excuse: graded.excuse, optional, notJudged: !!row.notJudged };
       });
+    const sessions = readRows((r) => r.athletes[0]?.week.workouts ?? []);
+    // The days' other workouts (same-day.ts): under their day, each with its own colour. Their km are in `unplanned`, as every run no row claimed.
+    const others = readRows((r) => r.athletes[0]?.week.sameDay ?? []).filter((s) => s.excuse !== 'beforeJoin').map((s): MonthOther => ({
+      date: s.date, name: s.name, color: s.notJudged ? 'grey' : s.color,
+      ...(s.optional ? { optional: true as const } : {}), ...(s.notJudged ? { notJudged: true as const } : {}),
+    }));
     const unplanned = reports.flatMap(r => (r.athletes[0]?.week.unmatched ?? []).map(a => ({ date: a.date, distanceM: a.distance || 0 })));
     const days = monthDays({ month, today, sessions, unplanned, raceDate });
     const body: MonthBoardPayload = {
       month,
       today,
-      days: days.map(({ date, color, race, today: isToday }) => ({ date, color, race, today: isToday })),
-      summary: monthSummary(days),
+      days: days.map(({ date, color, race, today: isToday }) => {
+        const sameDay = others.filter((o) => o.date === date).map(({ name, color: its, optional, notJudged }) => ({ name, color: its, ...(optional ? { optional } : {}), ...(notJudged ? { notJudged } : {}) }));
+        return { date, color, race, today: isToday, ...(sameDay.length ? { sameDay } : {}) };
+      }),
+      summary: monthSummary(days, others.filter((o) => tellsWorkoutsApart(o.date) && !o.optional && !o.notJudged)),
     };
     return NextResponse.json(body);
   } catch (error) {

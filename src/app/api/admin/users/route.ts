@@ -2,6 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
@@ -11,6 +12,7 @@ import { readMaintenance } from '@/lib/maintenance';
 import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import { stravaToCheck } from '@/lib/strava/whose';
+import { eraseResultApprovals } from '@/lib/account/self-delete';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
@@ -198,9 +200,12 @@ export async function PUT(request: Request) {
       );
     }
 
-    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles. The last admin stays one.
+    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles.
     if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+    if (athlete.role === 'admin' && role !== 'admin' && !(await anotherAdmin(supabase, athlete.id))) {
+      return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
     const { error: updateError } = await supabase
@@ -283,6 +288,9 @@ export async function DELETE(request: Request) {
     // The form (health answers, a parent's details), while the address is known: it fails → the person and the login stay.
     const youth = await eraseYouthData(supabase, id, own21.forms);
     if (youth.failed.length) throw new Error(`youth data not erased: ${youth.failed.join('; ')}`);
+    // No key ties these to the person's row, so they would stay. Before the login, for the same reason.
+    const approvals = await eraseResultApprovals(supabase, id) && await eraseResultApprovals(supabase, id); // asked again once
+    if (approvals) throw new Error(`not erased: ${approvals}`);
 
     // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms and
     // health answers are already gone), try again.

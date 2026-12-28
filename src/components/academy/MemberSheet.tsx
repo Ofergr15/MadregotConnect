@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   Activity, CalendarPlus, CheckCircle2, ClipboardList, Eye, MessagesSquare, Route, Timer, TrendingUp, Trophy,
@@ -55,6 +56,8 @@ interface WorkoutRow {
   pace: { status: string; plannedMin: number | null; plannedMax: number | null; actual: number | null };
   score: number;
 }
+/** A run of the week that no workout took (`week.unmatched` of the same answer). */
+interface LooseRun { id: string; date: string; distance: number; duration: number; movingDuration?: number | null; averagePace?: number | null }
 
 export function MemberSheet({
   member,
@@ -105,6 +108,7 @@ export function MemberSheet({
   const tm = useTranslations('memberSheet');
   const locale = useLocale();
   const [workouts, setWorkouts] = useState<WorkoutRow[] | null>(null);
+  const [runs, setRuns] = useState<LooseRun[]>([]);
   const [loadingWeek, setLoadingWeek] = useState(false);
   /** Not read is not "nothing planned". */
   const [weekUnread, setWeekUnread] = useState(false);
@@ -138,6 +142,7 @@ export function MemberSheet({
     if (!athleteId) { setWorkouts(null); return; }
     let cancelled = false;
     setWorkouts(null);
+    setRuns([]);
     setWeekUnread(false);
     setLoadingWeek(true);
     (async () => {
@@ -148,7 +153,10 @@ export function MemberSheet({
         );
         if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
-        if (!cancelled) setWorkouts(data.athletes?.[0]?.week?.workouts ?? []);
+        if (cancelled) return;
+        const week = data.athletes?.[0]?.week;
+        setWorkouts(week?.workouts ?? []);
+        setRuns([...(week?.unmatched ?? []) as LooseRun[]].sort((a, b) => a.date.localeCompare(b.date)));
       } catch {
         if (!cancelled) setWeekUnread(true);
       } finally {
@@ -396,6 +404,21 @@ export function MemberSheet({
                 </div>
               ))
             )}
+            {!loadingWeek && !weekUnread && runs.map((r) => (
+              <Link key={r.id} href={`/dashboard/activities/${r.id}`} className="flex min-h-[44px] items-start gap-3 px-4 py-3">
+                <div className="w-9 shrink-0 text-center">
+                  <div className="text-2xs text-ink-400 font-semibold">{dayName(r.date)}</div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-ink-700 truncate">{tWeek('unplanned')}</div>
+                  <div className="mt-0.5 text-xs text-ink-400 tabular-nums">
+                    {r.distance > 0 && <><bdi dir="ltr">{km(r.distance)}</bdi> {t('kmUnit')}{' · '}</>}
+                    <bdi dir="ltr">{mins(r.movingDuration ?? r.duration)}</bdi> {t('minUnit')}
+                    {!!r.averagePace && ` · ${formatPace(r.averagePace)}`}
+                  </div>
+                </div>
+              </Link>
+            ))}
           </div>
 
           <InsetSection>

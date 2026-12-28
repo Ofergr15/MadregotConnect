@@ -52,8 +52,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     ]);
     if (error) throw error;
     // The club's week counts only when it was theirs THAT week (club-week.ts): today's pack says nothing about a past one.
-    // A week before that rule keeps the percentage it was shown with, which did go by today's pack.
-    const notTheirs = (week: string) => (clubWeekRuleOn(week) ? noClub(id, week) : academyOnly);
+    // A week before that rule keeps the percentage it was shown with, which did go by today's pack; somebody whose plan is outside the system has none of the club's.
+    const notTheirs = (week: string) => noClub(id, week) || (!clubWeekRuleOn(week) && academyOnly);
     const rows = withoutOwnRows((plansRaw || []) as PlanRow[], own).filter((r) => r.athlete_id || !notTheirs(String(r.week_start_date).slice(0, 10)));
 
     // One plan per week, by the same preference every plan screen uses (own row first).

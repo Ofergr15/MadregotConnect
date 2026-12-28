@@ -4,6 +4,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter, rosterUnsure } from '@/lib/group-chat/logic';
+import { hasPackChat } from '@/lib/group-chat/switch';
 import { unmigrated, unmigratedResponse, writeChatSetting } from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -20,6 +21,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 }) };
   if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 }) };
   const db = createServerClient();
+  if (!(await hasPackChat(db, caller.athleteId))) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
   const roster = await groupChatMembers(db, groupId);
   if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
   if (rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`); // not known is not a no

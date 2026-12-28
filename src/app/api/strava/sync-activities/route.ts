@@ -30,7 +30,7 @@ import { backfillStravaLaps } from '@/lib/strava/backfill-laps';
 import { backfillStravaRoutes } from '@/lib/strava/backfill-routes';
 import { hideRun, isStravaPrivate, syncStravaPrivacy } from '@/lib/strava/privacy';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
+import { matchAndAsk } from '@/lib/plans/match-then-ask';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
 import { notifyNewRecords } from '@/lib/prs/new-record-alert';
 import { checkAndAwardChallenges } from '@/lib/challenges/engine';
@@ -607,18 +607,14 @@ export async function runStravaSyncRequest(request: Request) {
         // comment. Previously Strava-synced athletes never got this at all
         // (only Garmin did), and syncing more than once in a day could fire
         // it multiple times, each only considering that call's own batch.
+        // With `question_after_match` on, after the match (lib/plans/match-then-ask).
+        const plan = matchAndAsk(supabase, athlete.id);
         if (!suppressPush && recentNew.length > 0) {
           const newest = recentNew.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
-          await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: newest.startTimeLocal.split('T')[0] });
+          await plan.ask(() => notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: newest.startTimeLocal.split('T')[0] }));
         }
 
-        let planMatches = 0;
-        try {
-          planMatches = (await matchAthleteActivities(supabase, athlete.id)).matched;
-        } catch (matchError) {
-          // Migration 043 may not be applied yet; activity sync itself should still succeed.
-          console.warn(`Plan matching for ${athlete.id} skipped:`, matchError);
-        }
+        const planMatches = await plan.match();
 
         // New activities can move a PR bucket, the cumulative-distance total,
         // or the run streak — all evaluated in TypeScript (not SQL), so this

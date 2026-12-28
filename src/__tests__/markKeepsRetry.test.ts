@@ -230,11 +230,15 @@ describe('a line whose turn has not come, and the publish did not close it first
     await publish(2, MARK);
     expect(line('v2', 'b')).toBeUndefined();
   });
-  it.each([[false], [true]])('push %s, every query a little late by chance: each runner once, and nobody is lost', async (push) => {
-    let seed = 7;
-    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  // 1500 publishes each, thirty cases of 50: all of it is computing, and as one case a busy machine ran it into the time limit.
+  // The chance goes on from one case to the next, so these are the same 1500.
+  const seeds = new Map([[false, 7], [true, 7]]);
+  const PART = 50;
+  const parts = [false, true].flatMap((push) => Array.from({ length: 1500 / PART }, (_, i) => [push, i * PART] as const));
+  it.each(parts)('push %s, every query a little late by chance, from publish %i: each runner once, and nobody is lost', async (push, first) => {
+    const rnd = (n: number) => { const next = (seeds.get(push)! * 48271) % 2147483647; seeds.set(push, next); return next % n; };
     const slow = () => (rnd(6) ? rnd(12) : rnd(160)); // mostly quick, now and then one that takes long
-    for (let k = 0; k < 1500; k += 1) {
+    for (let k = first; k < first + PART; k += 1) {
       w.tables.weekly_plan_versions.length = 0; w.tables.plan_push_status.length = 0; h.sent = [];
       vi.setSystemTime(NOW);
       version(1, { state: 'published', published_at: at(-3600), publish_opts: { notify: true, push: true } });

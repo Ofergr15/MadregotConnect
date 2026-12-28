@@ -1419,6 +1419,19 @@
     "pace_profile": "schema.sql"
    }
   },
+  "health_declarations": {
+   "from": "466_health_declarations.sql",
+   "columns": {
+    "athlete_id": "466_health_declarations.sql",
+    "full_name": "466_health_declarations.sql",
+    "locale": "466_health_declarations.sql",
+    "outcome": "466_health_declarations.sql",
+    "signed_at": "466_health_declarations.sql",
+    "text": "466_health_declarations.sql",
+    "text_sha256": "466_health_declarations.sql",
+    "version": "466_health_declarations.sql"
+   }
+  },
   "join_request_audit": {
    "from": "350_join_request_audit.sql",
    "columns": {
@@ -2152,6 +2165,45 @@
     "id": "121_release_notes.sql",
     "note_ids": "121_release_notes.sql",
     "released_at": "121_release_notes.sql"
+   }
+  },
+  "result_approval_events": {
+   "from": "468_result_approvals.sql",
+   "columns": {
+    "action": "468_result_approvals.sql",
+    "approval_id": "468_result_approvals.sql",
+    "at": "468_result_approvals.sql",
+    "by_athlete": "468_result_approvals.sql",
+    "id": "468_result_approvals.sql",
+    "note": "468_result_approvals.sql",
+    "seconds": "468_result_approvals.sql"
+   }
+  },
+  "result_approvals": {
+   "from": "468_result_approvals.sql",
+   "columns": {
+    "activity_id": "468_result_approvals.sql",
+    "athlete_id": "468_result_approvals.sql",
+    "bucket_key": "468_result_approvals.sql",
+    "created_at": "468_result_approvals.sql",
+    "decided_at": "468_result_approvals.sql",
+    "decided_by": "468_result_approvals.sql",
+    "distance_m": "468_result_approvals.sql",
+    "duration_s": "468_result_approvals.sql",
+    "from_segment": "468_result_approvals.sql",
+    "id": "468_result_approvals.sql",
+    "origin": "468_result_approvals.sql",
+    "reminded_at": "468_result_approvals.sql",
+    "result_key": "468_result_approvals.sql",
+    "runner_name": "468_result_approvals.sql",
+    "seconds": "468_result_approvals.sql",
+    "start_at": "468_result_approvals.sql",
+    "status": "468_result_approvals.sql",
+    "table_key": "468_result_approvals.sql",
+    "told_at": "468_result_approvals.sql",
+    "updated_at": "468_result_approvals.sql",
+    "version": "468_result_approvals.sql",
+    "waiting_since": "468_result_approvals.sql"
    }
   },
   "role_mobile_tab_permissions": {

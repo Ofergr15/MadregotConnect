@@ -84,7 +84,7 @@ async function staffWroteOn(supabase: ReturnType<typeof createServerClient>, rep
   const { rows, failed } = await readClubEnablementRows(['academy_queue_message_counts'], supabase);
   if (failed || !resolveClubScope('academy_queue_message_counts', rows ?? [])) return undefined;
   const today = israelToday();
-  const missed = report.athletes.filter((a) => a.week.workouts.some((w) => !w.completed && w.date < today)).map((a) => a.athleteId);
+  const missed = report.athletes.filter((a) => [...a.week.workouts, ...(a.week.sameDay ?? [])].some((w) => !w.completed && w.date < today)).map((a) => a.athleteId);
   const words = await readLastWords(missed);
   return new Map([...words].flatMap(([id, w]) => (w.staffAt ? [[id, israelToday(new Date(w.staffAt))] as const] : [])));
 }

@@ -12,6 +12,9 @@ import { formatTime } from '@/lib/academy/benchmark';
 import { recordScreenModel } from '@/lib/prs/record-history';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { cn } from '@/lib/utils';
+import { ApprovalMark } from '@/components/result-approvals/ApprovalMark';
+import { approvalsOf, type PrApproval } from '@/components/result-approvals/view';
+import { useFeature } from '@/lib/features/use-feature';
 import { RecordTimeline } from '@/components/profile/RecordTimeline';
 import { RemoveRecordSheet, UndoToast, useRecordExclusion, type RecordChange } from '@/components/records/RecordRemoval';
 import { markRecordSeen } from '@/components/records/NewRecordSheet';
@@ -61,6 +64,10 @@ export default function RecordPage() {
   const own = !!viewerId && viewerId === id;
 
   const { data: stats, error } = useApi<Stats>(id ? `/api/athletes/${id}/stats` : null);
+  const approvalOn = useFeature('club_result_approval');
+  const { data: mine } = useApi<{ distanceBests?: Array<{ key: string; approval?: PrApproval | null }> }>(
+    own && approvalOn ? `/api/athletes/prs?athleteId=${encodeURIComponent(id)}` : null,
+  );
   const tr = useTranslations('records');
 
   // Opened from the "new record" alert (`?new=<run>`): celebrate that run, once.
@@ -179,6 +186,7 @@ export default function RecordPage() {
             </>
           ) : null}
         </p>
+        {own && approvalOn && <ApprovalMark approval={approvalsOf(mine?.distanceBests)[bucket]} className="mt-1" />}
         {model.manual && (
           <span className="mt-2 inline-block rounded-pill bg-page/50 px-3 py-1 text-xs font-bold text-ink-400" dir="auto">
             {t('prEnteredByHand')}

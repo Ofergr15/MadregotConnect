@@ -137,7 +137,7 @@ export async function planBreakdownFor(db: Db, athleteId: string, weekStart: str
     youthPlanReader(athleteId),
   ]);
   if (error) throw new Error(`plan read failed: ${error.message}`);
-  const noClub = clubWeekRuleOn(weekStart) && (youth !== false || (await noClubRead)(athleteId, weekStart));
+  const noClub = (clubWeekRuleOn(weekStart) && youth !== false) || (await noClubRead)(athleteId, weekStart);
   const rows = rowsForReader(withoutDraftsFor(withoutOwnRows(rowsRaw, own), opts.isStaff), athleteId, noClub);
   // For staff that can be a week written by hand: its club days are the published ones (lib/plans/by-hand.ts).
   const plan = await pickedOneByHand(db, pickPlan(rows, athleteId), weekStart);

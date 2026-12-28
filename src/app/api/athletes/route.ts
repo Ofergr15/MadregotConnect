@@ -2,10 +2,12 @@ import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { hasStar, STAR_HE } from '@/lib/signup';
 import { rowsAtAddress } from '@/lib/db/exact-address';
+import { clearMark } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
+import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { APPROVE_FIRST, DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
@@ -26,6 +28,7 @@ import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { hasRole } from '@/lib/auth/roles';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { eraseResultApprovals } from '@/lib/account/self-delete';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
@@ -409,6 +412,7 @@ export async function PUT(request: Request) {
       if (!ours) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
       const stop = await releaseBeforeLeaving(supabase, { id, name: ours.name ?? null }, auth.user.athleteId);
       if (stop) return NextResponse.json(stop, { status: 500 });
+      await endLeaveOnRecord(supabase, id, auth.user.athleteId);
     }
 
     // The pairing first and the flag last, as members/bulk: whatever fails they are still a member here, the answer is a
@@ -443,6 +447,7 @@ export async function PUT(request: Request) {
 
     // The joined-on stamp (see membership-server.ts).
     if (isAcademy) await applyAcademyMembership(supabase, id, true);
+    if (leaves) await clearMark(supabase, id);
     if (academyChange) {
       const change = { athleteId: id, actorId: auth.user.athleteId, ...academyChange };
       after(() => notifyMembershipChange(supabase, change));
@@ -533,6 +538,9 @@ export async function DELETE(request: Request) {
     // The form (health answers, a parent's details), while the address is known: it fails → the person and the login stay.
     const youth = target ? await eraseYouthData(supabase, id, own21.forms) : { failed: [], erased: 0 };
     if (youth.failed.length) throw new Error(`youth data not erased: ${youth.failed.join('; ')}`);
+    // No key ties these to the person's row, so they would stay. Before the login, for the same reason.
+    const approvals = target && await eraseResultApprovals(supabase, id) && await eraseResultApprovals(supabase, id); // asked again once
+    if (approvals) throw new Error(`not erased: ${approvals}`);
 
     // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms
     // and health answers are already gone), try again. No target (wrong id, another coach's row) → the delete below

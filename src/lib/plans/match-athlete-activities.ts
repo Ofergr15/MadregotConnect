@@ -257,7 +257,7 @@ async function dropClubWeeksNotTheirs(
   athleteId: string,
   plansByWeek: Map<string, { athlete_id?: string | null }>,
 ): Promise<NoClubWeek> {
-  const noClub = await loadNoClubWeek(supabase, [athleteId]);
+  const noClub = await loadNoClubWeek(supabase, [athleteId], { stored: true });
   for (const [week, plan] of plansByWeek) if (!plan.athlete_id && noClub(athleteId, week)) plansByWeek.delete(week);
   return noClub;
 }
@@ -426,7 +426,7 @@ export async function findComputedActivityMatch(
       forMatching(weekActivities.filter((activity) => !heldRuns.has(activity.id)), weekActivities, groupPlan.workouts, since, (id) => keyOf.get(id)),
       groupPlan.workouts.filter((workout: ParsedWorkout) => !workout.workoutKey || !heldKeys.has(workout.workoutKey)),
       undefined,
-      { doneDays: weekActivities.filter((activity) => heldRuns.has(activity.id)).map((activity) => activityLocalDay(activity.start_time)) },
+      { doneDays: weekActivities.filter((activity) => heldRuns.has(activity.id)).map((activity) => activityLocalDay(activity.start_time)), week: groupPlan.workouts },
     );
     const hit = matches.find((match) => match.activityId === activityId);
     if (!hit && target && activityLocalDateStr(target.start_time) === dateForPlanDay(plan.week_start_date, 7)) {
@@ -692,7 +692,7 @@ export async function matchAthleteActivities(
     const doneDays = weekActivities
       .filter((activity) => claimedActivityIds.has(activity.id))
       .map((activity) => activityLocalDay(activity.start_time));
-    const heuristic = matchActivityParts(availableActivities, availableWorkouts, undefined, { doneDays });
+    const heuristic = matchActivityParts(availableActivities, availableWorkouts, undefined, { doneDays, week: groupPlan.workouts });
     const late = await saturdayRunOnSunday(supabase, athleteId, plan, groupPlan.workouts, activities, new Set([...claimedWorkoutKeys, ...heuristic.map((match) => match.workoutKey)]), lateSince);
 
     const rows = [

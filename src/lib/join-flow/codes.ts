@@ -45,8 +45,13 @@ const QUARTER_MS = 15 * 60_000;
  * An older live code counts, as in today's sign-in. Throws when it cannot read or write.
  */
 export async function checkCode(db: SupabaseClient, email: string, typed: unknown): Promise<'right' | 'wrong' | 'used-up'> {
+  return (await matchCode(db, email, typed)).answer;
+}
+
+/** The same check, with the row of the code that was right. */
+export async function matchCode(db: SupabaseClient, email: string, typed: unknown): Promise<{ answer: 'right'; id: string } | { answer: 'wrong' | 'used-up' }> {
   const code = normaliseCode(typed);
-  if (code.length !== 6) return 'wrong';
+  if (code.length !== 6) return { answer: 'wrong' };
   // Every code made in the last quarter of an hour: it expires CODE_TTL_MS after it was made.
   const { data, error } = await db.from('login_codes').select('id, code_hash, attempts, expires_at').eq('email', email)
     .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
@@ -55,7 +60,7 @@ export async function checkCode(db: SupabaseClient, email: string, typed: unknow
   const left = GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0);
   if (left <= 0) {
     console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
-    return 'used-up';
+    return { answer: 'used-up' };
   }
   const live = recent.filter((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now()).slice(0, left);
   const charged = await Promise.all(live.map(async (c) => {
@@ -64,7 +69,36 @@ export async function checkCode(db: SupabaseClient, email: string, typed: unknow
     if (chargeError) throw chargeError;
     return !!mine?.length;
   }));
-  return live.some((c, i) => charged[i] && codeMatches(email, code, c.code_hash)) ? 'right' : 'wrong';
+  const right = live.find((c, i) => charged[i] && codeMatches(email, code, c.code_hash));
+  return right ? { answer: 'right', id: right.id } : { answer: 'wrong' };
+}
+
+export interface SpentCode { id: string; email: string; code_hash: string; expires_at: string; attempts: number; created_at: string }
+
+/**
+ * One use: every code of the address goes, and the row of the one that was right comes back. null = another request
+ * took it first, so of two at once with one code, one goes on. Throws when it could not be deleted.
+ */
+export async function takeCode(db: SupabaseClient, email: string, id: string): Promise<SpentCode | null> {
+  const { data, error } = await db.from('login_codes').delete().eq('email', email)
+    .select('id, email, code_hash, expires_at, attempts, created_at');
+  if (error) throw error;
+  return ((data ?? []) as SpentCode[]).find((c) => c.id === id) ?? null;
+}
+
+/**
+ * What the code was taken for was not made, so it goes back exactly as it was: the same row, the same end time, the
+ * same tries. Best effort, never throws; logs neither the address nor the code.
+ */
+export async function putCodeBack(db: SupabaseClient, code: SpentCode): Promise<void> {
+  if (!(Date.parse(code.expires_at) > Date.now())) return;
+  try {
+    const { id, email, code_hash, expires_at, attempts, created_at } = code;
+    const { error } = await db.from('login_codes').insert({ id, email, code_hash, expires_at, attempts, created_at });
+    if (error) console.error('[login-code] the code was not put back', error.code);
+  } catch {
+    console.error('[login-code] the code was not put back');
+  }
 }
 
 /** One use: every code of the address goes. */

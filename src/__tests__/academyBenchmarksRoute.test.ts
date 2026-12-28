@@ -18,6 +18,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   constructor(private table: string) {}
   select() { return this; }
   eq(c: string, v: unknown) { this.filters.push(r => r[c] === v); return this; }
+  in(c: string, v: unknown[]) { this.filters.push(r => v.includes(r[c])); return this; }
   ilike(c: string, v: string) { this.filters.push(r => String(r[c]).toLowerCase() === v.toLowerCase()); return this; }
   order() { return this; }
   maybeSingle() { this.single = true; return this; }

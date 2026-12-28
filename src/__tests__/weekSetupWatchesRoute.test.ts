@@ -1,9 +1,10 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * `GET /api/week-setup/watches` — the week's send to the watches, prepared.
  * Pins: staff gate passthrough, week validation, the owner rule (a coach may not
  * send a section the admin owns), the `only` filter dropping non-UUIDs, and the 404.
+ * The clock is fixed inside the week that is asked for (Wednesday 2026-12-23): a week that is over has nobody to send to.
  */
 
 const requireStaffCaller = vi.fn();
@@ -23,11 +24,13 @@ const coach = { isSuperUser: false, isStaff: true, role: 'coach', roles: ['coach
 const PREPARED = { planId: 'p1', batches: [{ workouts: [{ dayOfWeek: 0 }], athleteIds: [ID_A] }], runners: 1 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T10:00:00Z') });
   vi.clearAllMocks();
   requireStaffCaller.mockResolvedValue({ denied: null, caller: coach });
   loadOwners.mockResolvedValue({ workouts: 'coach' });
   watchBatches.mockResolvedValue(PREPARED);
 });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('GET /api/week-setup/watches', () => {
   it('returns the gate response untouched when the caller is denied', async () => {
@@ -79,5 +82,20 @@ describe('GET /api/week-setup/watches', () => {
     const res = await GET(req('?week=2026-12-20'));
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('nothing_to_send');
+  });
+
+  it.each([
+    ['its Sunday, just begun', '2026-12-19T22:05:00Z'], ['its Sunday evening', '2026-12-20T18:00:00Z'], ['its Saturday', '2026-12-26T20:00:00Z'],
+    ['the Sunday after, while it is still Saturday somewhere', '2026-12-27T11:59:00Z'],
+  ])('the week is prepared on %s', async (_name, now) => {
+    vi.setSystemTime(new Date(now));
+    expect(await (await GET(req('?week=2026-12-20'))).json()).toEqual(PREPARED);
+  });
+
+  it('a week that is over everywhere has nobody to send to, and the week that began does', async () => {
+    vi.setSystemTime(new Date('2026-12-27T12:01:00Z'));
+    const over = await GET(req('?week=2026-12-20'));
+    expect([over.status, await over.json()]).toEqual([200, { ...PREPARED, batches: [] }]);
+    expect(await (await GET(req('?week=2026-12-27'))).json()).toEqual(PREPARED);
   });
 });

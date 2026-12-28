@@ -2,7 +2,7 @@
 
 Tests: `activityDetailsContract.test.ts` (plus `verifiedRouteIdentity.test.ts`).
 
-## `GET /api/activities/details?activityId=<uuid>[&include=hr,steps]`
+## `GET /api/activities/details?activityId=<uuid>[&include=hr,steps,plan_kind]`
 Needs `Authorization: Bearer`. Any verified club member can read any member's run.
 
 - 200 `{ activity, gpsPoints: [{lat,lng,…}], splits: Split[], hasPolyline, source: "garmin"|"strava",
@@ -23,6 +23,8 @@ Needs `Authorization: Bearer`. Any verified club member can read any member's ru
 - `steps` adds `stepBands` (the workout steps with their targets), or `null`. **Owner only.**
 - For anyone else, teammate *or* coach, the response is still 200 and these keys are simply **absent**. Check
   whether the key is there. Don't expect a 403.
+- `plan_kind` adds `activity.plan_kind` (`quality` | `long` | `easy`), the word of `GET /api/activities?include=plan_kind` for
+  this run. **The runner and staff only**; absent with no plan match, when the plan does not say, or when a read failed.
 
 ## Errors
 400 `{ error: "activityId required", code: "bad_request" }` (checked before auth) · 400 `{ error: "Invalid activityId" |

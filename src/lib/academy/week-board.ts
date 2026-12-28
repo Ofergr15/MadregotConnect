@@ -6,7 +6,7 @@ import type { Compliance, WeekTotals } from './compliance';
 import type { OffLine, PlannedRangeFields, RowExcuse } from './board';
 import type { TestState } from './test-state';
 import type { RowMarks } from './board-server';
-import type { DataFeed } from './data-feed';
+import type { DataFeed, FeedProvider } from './data-feed';
 import type { DayPain, DayRpe } from './monitoring';
 
 /** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
@@ -68,6 +68,14 @@ export interface WeekBoardWorkout extends PlannedRangeFields {
   rpe?: DayRpe | null;
   /** Same flag: the day's pain (self-report, run questionnaire, pain_reports opened that day). Null: none. */
   pain?: DayPain | null;
+  /**
+   * The day's other workouts, each graded by its own run (S54). The list itself keeps one row a date, which
+   * the apps key by. `workoutKey` (GET api/academy/workout opens one by it) and `notJudged` are on these only:
+   * the day's one run may have been both workouts, so this one is neither done nor missed.
+   */
+  sameDay?: WeekBoardWorkout[];
+  workoutKey?: string;
+  notJudged?: true;
 }
 
 /** Do all the work steps ask for one and the same pace band? The steps adherence.ts takes its band from. */
@@ -97,6 +105,8 @@ export interface WeekBoardUnplanned {
   distanceM: number | null;
   durationSec: number | null;
   load: number | null;
+  /** It is the run of a `sameDay` workout: a reader that shows those leaves it out here. */
+  sameDay?: true;
 }
 
 /** A day of the week with nothing planned: a thin "מנוחה" row. */
@@ -137,6 +147,8 @@ export interface WeekBoard extends AwayFields {
     /** ⚡ planned this week and done so far (v2; absent on an older payload). */
     plannedLoad?: number | null;
     doneLoad?: number | null;
+    /** With the days' second workouts, when there are any. The totals above keep one workout a date. */
+    all?: WeekTotals & { plannedLoad: number | null };
   };
   workouts: WeekBoardWorkout[];
   /** The days with no session (v2). Empty when the week has no plan at all. */
@@ -155,6 +167,8 @@ export interface WeekBoard extends AwayFields {
    * are arriving, or the week ended before the feed stopped.
    */
   feedGap?: Extract<DataFeed, { kind: 'failed' | 'stale' }> | null;
+  /** Staff only, while `coach_trainee_last_sync` is on: when the watch (or Strava) last answered, runs or not. null = never, or nothing is connected. */
+  lastSync?: { provider: FeedProvider; at: string } | null;
   /** athletes.academy_joined_on. */
   joinedOn?: string | null;
   canPlan: boolean;

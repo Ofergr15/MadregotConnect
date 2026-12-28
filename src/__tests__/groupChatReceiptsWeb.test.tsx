@@ -48,6 +48,9 @@ import { GroupChatThread } from '@/components/group-chat/GroupChatThread';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;
 
+const ROOM = ['me', 'a', 'b', 'c', 'd', 'e'];
+let facts: { people: string[]; adults: boolean; off: string[] } | undefined;
+
 async function mount(locale: 'he' | 'en' = 'he') {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -55,7 +58,7 @@ async function mount(locale: 'he' | 'en' = 'he') {
   await act(async () => {
     root!.render(
       <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">
-        <GroupChatThread tokenData={{} as never} groupId="g1" channelId="c1" viewerId="me" />
+        <GroupChatThread tokenData={{} as never} groupId="g1" channelId="c1" viewerId="me" receipts={facts} />
       </NextIntlClientProvider>,
     );
   });
@@ -67,6 +70,7 @@ const fire = async (ev: string) => { await act(async () => { (handlers.get(ev) ?
 
 beforeEach(() => {
   flags = { chat_receipts_web: true };
+  facts = { people: ROOM, adults: true, off: [] };
   handlers.clear();
   markRead.mockClear();
   const people = ['a', 'b', 'c', 'd', 'e'];
@@ -153,6 +157,32 @@ describe('group chat receipts on the web', () => {
     await fire('message.read');
     expect(host.querySelectorAll('li')[2].querySelector('[data-receipt]')?.getAttribute('data-receipt')).toBe('read');
     expect(markRead.mock.calls.length).toBe(before);
+  });
+
+  it('no facts, somebody they do not cover, or more than 8: one tick on mine, nothing to open, nobody\'s name', async () => {
+    const one = (host: HTMLElement) => {
+      expect([...host.querySelectorAll('[data-receipt]')].map((g) => g.getAttribute('data-receipt'))).toEqual(['sent', 'sent']);
+      expect(host.querySelector('button[aria-haspopup="dialog"]')).toBeNull();
+      expect(host.querySelector('[data-testid="read-avatars"]')).toBeNull();
+      act(() => root?.unmount()); root = null;
+    };
+    facts = undefined; one(await mount());
+    facts = { people: ROOM.slice(0, 5), adults: true, off: [] }; one(await mount());
+    const more = ['f', 'g', 'h'];
+    for (const id of more) state.members[id] = { user_id: id, user: user(id, id), created_at: T('08:00') };
+    facts = { people: [...ROOM, ...more], adults: true, off: [] }; one(await mount());
+  });
+
+  it('who turned it off is not shown as having read, and sees nobody\'s reading', async () => {
+    facts = { people: ROOM, adults: true, off: ['b'] };
+    let host = await mount();
+    expect(host.querySelectorAll('li')[0].querySelector('[data-receipt]')?.getAttribute('data-receipt')).toBe('sent');
+    expect([...host.querySelectorAll('[data-testid="read-avatars"]')].map((x) => x.getAttribute('aria-label')).join()).not.toContain('B');
+    act(() => root?.unmount()); root = null;
+    facts = { people: ROOM, adults: true, off: ['me'] };
+    host = await mount();
+    expect(host.querySelector('[data-receipt="read"]')).toBeNull();
+    expect(host.querySelector('[data-testid="read-avatars"]')).toBeNull();
   });
 
   it('grey ✓✓ once everyone has it but not everyone read it', async () => {

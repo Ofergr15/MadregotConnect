@@ -662,3 +662,63 @@ describe('A-03: a trainee who joined in the middle of the week', () => {
     expect(await days({ onlyAthleteId: OWN })).toEqual({ Own: all });
   });
 });
+
+describe('week board: the runs of a trainee with no week of their own, while the engine still grades by the club week', () => {
+  type Loose = { activityId: string; date: string; distanceM: number | null; durationSec: number | null; load: number | null };
+  type Board = { workouts: Array<{ date: string; activityId?: string | null; sameDay?: Array<{ activityId?: string | null }> }>; unplanned: Loose[]; totals: { doneKm: number; doneCount: number; doneSec: number; plannedKm: number; plannedCount: number } };
+  const board = async (id: string, weekStart = LAST) => (await get('academy/week-board', `athleteId=${id}&weekStart=${weekStart}`)).body as Board;
+  /** Every place of the answer that shows this run. */
+  const shows = (b: Board, id: string) => [...b.workouts.flatMap((w) => [w, ...(w.sameDay ?? [])]), ...b.unplanned].filter((x) => x.activityId === id).length;
+  beforeEach(() => { ruleFrom = null; });
+
+  it('a run on the day of a club workout is there, with everything a run beside the plan has, and its km and time', async () => {
+    const b = await board(ONLY);
+    expect(b.workouts).toEqual([]);
+    expect(b.unplanned).toEqual([{ activityId: runs[ONLY], date: at(LAST, 1), distanceM: 10000, durationSec: 3000, load: b.unplanned[0]?.load }]);
+    expect(b.unplanned[0].load === null || Number.isInteger(b.unplanned[0].load)).toBe(true);
+    expect(b.totals).toMatchObject({ doneKm: 10, doneSec: 3000, doneCount: 0, plannedKm: 0, plannedCount: 0 });
+  });
+
+  it('with runs no workout took: each once, by date, and the km once', async () => {
+    const rest = run(ONLY, at(LAST, 5), 7000);      // no club workout that day
+    const second = run(ONLY, at(LAST, 1), 3000);    // the second run of the Monday
+    const sunday = run(ONLY, at(LAST, 0), 9000);
+    const b = await board(ONLY);
+    expect(b.unplanned.map((u) => u.date)).toEqual([0, 1, 1, 5].map((d) => at(LAST, d)));
+    expect(b.unplanned.map((u) => u.activityId).sort()).toEqual([runs[ONLY], rest, second, sunday].sort());
+    expect(b.totals).toMatchObject({ doneKm: 29, doneSec: 8700, plannedCount: 0, doneCount: 0 });
+  });
+
+  it('a run matched to a club workout of another day is there once, on the day it was run', async () => {
+    db.tables.activity_plan_matches.push({ id: uid(), athlete_id: ONLY, weekly_plan_id: clubLast, workout_key: 'day-3-part-1-single', activity_id: runs[ONLY], match_method: 'manual' });
+    const b = await board(ONLY);
+    expect(b.unplanned.map((u) => [u.activityId, u.date])).toEqual([[runs[ONLY], at(LAST, 1)]]);
+    expect(b.totals.doneKm).toBe(10);
+  });
+
+  it('a pack, or a week of their own: the run is in its workout and nowhere else', async () => {
+    for (const id of [BOTH, OWN]) {
+      const extra = run(id, at(LAST, 5), 7000);
+      const b = await board(id);
+      expect(b.workouts).toHaveLength(5);
+      expect(b.workouts.find((w) => w.date === at(LAST, 1))?.activityId).toBe(runs[id]);
+      expect([shows(b, runs[id]), shows(b, extra)]).toEqual([1, 1]);
+      expect(b.unplanned.map((u) => u.activityId)).toEqual([extra]);
+      expect(b.totals).toMatchObject({ doneKm: 17, doneCount: 1, plannedCount: 5 });
+    }
+  });
+
+  it('the pack was left since: the week they were in one is empty here, and its run is there', async () => {
+    ruleFrom = ALWAYS;
+    const b = await board(LEFT);
+    expect(b.workouts).toEqual([]);
+    expect(b.unplanned.map((u) => u.activityId)).toEqual([runs[LEFT]]);
+    expect(b.totals.doneKm).toBe(10);
+  });
+
+  it('once the engine itself leaves the club week out: the same answer', async () => {
+    const before = await board(ONLY);
+    ruleFrom = ALWAYS;
+    expect(await board(ONLY)).toEqual(before);
+  });
+});

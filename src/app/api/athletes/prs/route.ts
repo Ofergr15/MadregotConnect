@@ -15,6 +15,8 @@ import { markClubRecordsStale, readClubRecords } from '@/lib/prs/club-records-st
 import { readRoster } from '@/lib/records/server';
 import { clubRankFor, improvedBySec } from '@/lib/records/board';
 import { internalErrorBody } from '@/lib/api-error';
+import { hasRole } from '@/lib/auth/roles';
+import { ownApprovals, publicView, readContext } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +89,13 @@ export async function GET(request: Request) {
     const excluded = await readPrExclusions(supabase, athleteId);
     // recordBests — the same function the club table (computeClubRecords) and a teammate's
     // profile (/api/athletes/[id]/stats) use, so the 5K here is the 5K there (d0112 item 7).
-    const bests = recordBests(runs, { excluded, overrides: await readPrOverrides(supabase, athleteId) });
+    const overrides = await readPrOverrides(supabase, athleteId);
+    const bests = recordBests(runs, { excluded, overrides });
+    // `club_result_approval` (off): null, and everything below is as it was. On: the times stay, the place is that of the runner's
+    // row in the club table, and the runner and an admin are told which best waits (a coach is not).
+    const approval = await readContext(supabase, athleteId);
+    const told = approval?.known && (caller?.athleteId === athleteId || !!caller?.isSuperUser || hasRole(caller, 'admin'))
+      ? await ownApprovals(supabase, approval, athleteId, publicView(approval, athleteId, { runs, excluded, overrides }), bests, runs) : null;
 
     // b23: `improvedBySec` — what this best took off the previous record at the
     // distance (record-history's breaks, the same list as the stats route's
@@ -102,7 +110,11 @@ export async function GET(request: Request) {
       if (snapshot) {
         const facts = new Map(roster.map((p) => [p.id, p]));
         const byKey = new Map(snapshot.buckets.map((b) => [b.key, b.entries]));
-        rankOf = (key, seconds) => clubRankFor(byKey.get(key) ?? [], facts, athleteId, seconds);
+        rankOf = (key, seconds) => {
+          const entries = byKey.get(key) ?? [];
+          const shown = approval && seconds != null ? entries.find((e) => e.athleteId === athleteId)?.seconds ?? null : seconds;
+          return clubRankFor(entries, facts, athleteId, shown);
+        };
       }
     } catch (e) {
       console.warn('PRs: club rank unavailable', e);
@@ -111,6 +123,7 @@ export async function GET(request: Request) {
       ...b,
       improvedBySec: improvedBySec(history[b.key] ?? [], b.seconds),
       clubRank: rankOf(b.key, b.seconds),
+      ...(told ? { approval: told.get(b.key) ?? null } : {}),
     }));
 
     // Longest run — max single-activity distance (a milestone, not a time bucket).

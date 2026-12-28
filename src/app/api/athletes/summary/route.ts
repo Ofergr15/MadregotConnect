@@ -5,6 +5,7 @@ import { activityWeekStart, computeWeekStreak, israelDateAnchor, weekStartOn } f
 import { countsInTotals, currentPeriod, periodTotals } from '@/lib/activities/period-totals';
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { weekChoiceOf } from '@/lib/week-choice';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ export const dynamic = 'force-dynamic';
 //  - activeWeeksRatio: how many of the last (up to) 52 weeks had ≥1 run,
 //    denominator capped to weeks-since-first-activity so a newer athlete isn't
 //    penalized for weeks before they joined.
+// `week=plan`: all of them, streaks included, on Sunday to Saturday weeks (lib/week-choice.ts).
 // Scoped auth identical to /prs: own athlete, staff, or super-user.
 
 interface ActivityRow {
@@ -86,7 +88,8 @@ export async function GET(request: Request) {
 
     // TOTALS are bucketed on the member's own week (athletes.week_start_day,
     // migration 119); the STREAK below is not, and deliberately — see there.
-    const startDay = await startDayRead;
+    const choice = weekChoiceOf(request);
+    const startDay = choice.plan ? choice.startDay : await startDayRead;
 
     const byWeek = new Map<string, { km: number; runs: number }>();
     for (const r of runs) {
@@ -120,14 +123,15 @@ export async function GET(request: Request) {
     // this card and in the streak leaderboard, and a profile that claims 9 while
     // the table that ranks it says 8 is a bug report waiting to happen. The week
     // preference moves totals, not standings.
-    const mondayWeeks = new Set(runs.map((r) => activityWeekStart(r.start_time)));
-    const streak = computeWeekStreak(mondayWeeks, now);
+    // With `week=plan` every board counts Sunday weeks, so the streak does too.
+    const streakWeeks = new Set(runs.map((r) => activityWeekStart(r.start_time, choice.startDay)));
+    const streak = computeWeekStreak(streakWeeks, now, choice.startDay);
 
     // Longest streak ever: walk all active weeks in chronological order,
     // extending a run while consecutive weeks are exactly 7 days apart.
-    // Off `mondayWeeks`, for the same reason the current streak is: one streak
+    // Off `streakWeeks`, for the same reason the current streak is: one streak
     // number per athlete, whatever window their totals are drawn on.
-    const sortedWeekTimes = Array.from(mondayWeeks)
+    const sortedWeekTimes = Array.from(streakWeeks)
       .map((wk) => new Date(`${wk}T12:00:00Z`).getTime())
       .sort((a, b) => a - b);
     let longestStreak = 0;
@@ -165,6 +169,7 @@ export async function GET(request: Request) {
       totalKm: Math.round(totalKm),
       totalHours: Math.round((totalDurationSec / 3600) * 10) / 10,
       thisMonthRuns,
+      ...choice.echo,
     });
   } catch (err: any) {
     console.error('summary error:', err);

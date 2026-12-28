@@ -20,6 +20,7 @@ import {
   IndexFacesCommand,
   SearchFacesCommand,
   DeleteFacesCommand,
+  ListFacesCommand,
   type BoundingBox,
 } from '@aws-sdk/client-rekognition';
 
@@ -135,6 +136,49 @@ export async function deleteFace(faceId: string): Promise<void> {
     CollectionId: COLLECTION_ID,
     FaceIds: [faceId],
   }));
+}
+
+/** One call to Amazon may not hold a whole request: the routes that erase faces have more to do after it. */
+const CALL_MS = 10_000;
+/** ... and not past `until`, when the caller has one. */
+const signal = (until = Infinity) => AbortSignal.timeout(Math.max(0, Math.min(CALL_MS, until - Date.now())));
+
+export interface ListedFace { faceId: string; externalImageId?: string }
+
+/**
+ * Faces in the collection with the athlete each was enrolled for (ExternalImageId; none on a face from a run
+ * photo). `faceIds`: only these, and one that is not there is simply not in the answer. Without it, the whole
+ * collection. Needs `rekognition:ListFaces`. Throws rather than answer with part of the list.
+ */
+export async function listFaces(opts: { faceIds?: string[]; budgetMs?: number; until?: number } = {}): Promise<ListedFace[]> {
+  const until = Math.min(Date.now() + (opts.budgetMs ?? 20_000), opts.until ?? Infinity);
+  const out: ListedFace[] = [];
+  let next: string | undefined;
+  do {
+    if (Date.now() > until) throw new Error('listFaces: out of time');
+    const r = await client.send(new ListFacesCommand({
+      CollectionId: COLLECTION_ID, MaxResults: 4096,
+      ...(opts.faceIds ? { FaceIds: opts.faceIds } : {}), ...(next ? { NextToken: next } : {}),
+    }), { abortSignal: signal(opts.until) });
+    for (const f of r.Faces ?? []) if (f.FaceId) out.push({ faceId: f.FaceId, externalImageId: f.ExternalImageId ?? undefined });
+    next = r.NextToken;
+  } while (next);
+  return out;
+}
+
+/**
+ * Deletes these faces, and throws unless every one of them is gone (now, or already). Only an id the answer does
+ * not mention at all is looked up (listFaces), so an ordinary deletion needs no permission but DeleteFaces.
+ */
+export async function deleteFaces(faceIds: string[], until?: number): Promise<void> {
+  if (!faceIds.length) return;
+  const r = await client.send(new DeleteFacesCommand({ CollectionId: COLLECTION_ID, FaceIds: faceIds }), { abortSignal: signal(until) });
+  const gone = new Set(r.DeletedFaces ?? []);
+  const refused = new Set<string>();
+  for (const f of r.UnsuccessfulFaceDeletions ?? []) if (f.FaceId) (f.Reasons?.includes('FACE_NOT_FOUND') ? gone : refused).add(f.FaceId);
+  const unsaid = faceIds.filter((id) => !gone.has(id) && !refused.has(id));
+  const left = refused.size + (unsaid.length ? (await listFaces({ faceIds: unsaid, until })).length : 0);
+  if (left) throw new Error(`deleteFaces: ${left} of ${faceIds.length} not deleted`);
 }
 
 // ─── helpers ────────────────────────────────────────────────────────────────

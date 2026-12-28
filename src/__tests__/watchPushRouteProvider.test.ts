@@ -36,7 +36,11 @@ vi.mock('@/lib/watch', async (orig) => ({
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
-    from: () => {
+    from: (table: string) => {
+      if (table === 'feature_enablements') { // no switch is on
+        const none: any = { select: () => none, in: () => none, eq: () => none, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
+        return none;
+      }
       const q: any = { select: () => q, in: () => q, eq: () => Object.assign(Promise.resolve({ data: h.athletes, error: null }), {
         maybeSingle: async () => ({ data: null, error: null }), // the plan's row
       }) };
@@ -70,7 +74,9 @@ describe('coach push by provider', () => {
     // The Garmin call is the same call as before the refactor, plus `notify`
     // (the sheet's "notify athletes" switch), which is on unless the body says off.
     // `from` only names the sender in the difference log (lib/watch/plan-diff): the send itself does not use it.
-    expect(Object.keys(h.garmin[0]).sort()).toEqual(['athlete', 'cleanDayOnce', 'from', 'notify', 'paceTarget', 'planId', 'plannedWorkouts', 'pushCopy', 'removedKeys', 'supabase', 'weekStartDate']);
+    // `cancelled` does nothing without `watch_cancelled_off` (lib/watch/cancelled-off).
+    // `sayHeld` only adds to the answer: the send itself is the same (watchRanSecondWorkout).
+    expect(Object.keys(h.garmin[0]).sort()).toEqual(['athlete', 'cancelled', 'cleanDayOnce', 'from', 'notify', 'paceTarget', 'planId', 'plannedWorkouts', 'pushCopy', 'removedKeys', 'sayHeld', 'supabase', 'weekStartDate']);
     expect(h.garmin.every((a: any) => a.notify === true)).toBe(true);
   });
 

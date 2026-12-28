@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { shoesHiddenFor } from '@/lib/notifications/shoe-alerts';
 
-/** A push to many waits for this read, so one that hangs is given up after two seconds and the old count stands. The real client,
- * which tries a read that timed out three more times. */
+/** A push to many waits for this read, so one that hangs is given up after two seconds and the old count stands. The real client:
+ * a read that ran into the time limit is one call, not repeated (lib/supabase/observe.ts). */
 const ME = { id: 'a1', group_id: null, role: 'runner', is_academy: false };
 const hang = (_url: unknown, init?: RequestInit) => new Promise<Response>((_ok, no) => {
   init?.signal?.addEventListener('abort', () => no(init.signal!.reason));

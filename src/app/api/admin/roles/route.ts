@@ -1,7 +1,9 @@
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
+import { clearMark } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
+import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { GRANTABLE_ROLES, grantedRoles, hasRole, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
@@ -266,6 +268,9 @@ export async function PUT(request: Request) {
     if (athlete.id === caller.athleteId && before.includes('admin') && !wanted.includes('admin')) {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
     }
+    if (before.includes('admin') && !wanted.includes('admin') && !(await anotherAdmin(supabase, athlete.id))) {
+      return NextResponse.json(LAST_ADMIN, { status: 400 });
+    }
 
     const next = rolesToColumns(wanted, athlete.role);
     if (!migrated && next.extra_roles.length) {
@@ -357,6 +362,7 @@ export async function PUT(request: Request) {
         error: 'academy_not_removed', ...(put.back ? {} : { notPutBack: true }), ...(roleRemoved ? { roleRemoved: true, notReleased: await namesOf(held) } : {}),
       }, { status: 500 });
     }
+    if (leaving) await clearMark(supabase, athlete.id);
     const trainees = stopsCoaching
       ? await releaseTrainees(supabase, { id: athlete.id, name: athlete.name ?? null }, held, caller.athleteId, 'coach_role_removed')
       : { released: 0, orphaned: 0, kept: [] };

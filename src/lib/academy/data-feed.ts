@@ -82,6 +82,16 @@ export function runFeed(row: FeedRow | null | undefined, now: number = Date.now(
   return feeds.find(f => f.kind === 'ok') ?? feeds[0];
 }
 
+/** When a connected provider last answered, the newest of them. null = nothing is connected, or it was never stamped. */
+export function lastFeedSync(row: FeedRow | null | undefined): { provider: FeedProvider; at: string } | null {
+  let newest: { provider: FeedProvider; at: string } | null = null;
+  for (const provider of ['garmin', 'strava'] as const) {
+    const at = row?.[`${provider}_auth`] ? row[`${provider}_last_sync_at`] : null;
+    if (at && Number.isFinite(Date.parse(at)) && (!newest || Date.parse(at) > Date.parse(newest.at))) newest = { provider, at };
+  }
+  return newest;
+}
+
 /** Whether nights (sleep, resting HR) are still arriving: Garmin only. */
 export function nightFeed(row: FeedRow | null | undefined, now: number = Date.now()): DataFeed {
   if (!row) return { kind: 'none' };

@@ -19,13 +19,15 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { recordLegacyPlanWrite, stableJson } from '@/lib/plan-builder/server';
 import { logWeek, readSetting, writeSetting } from '@/lib/week-setup/server';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
-import { WATCH_RESULTS_KEY, leftOutOfDay, statusAfterDays, statusOf, summarize, withResults, type PushOutcome, type WatchResultsStore, type WeekWatchResults } from '@/lib/week-setup/watch-results';
+import { WATCH_RESULTS_KEY, countPeople, leftOutOfDay, statusAfterDays, statusOf, summarize, withResults, type PushOutcome, type WatchResultsStore, type WeekWatchResults } from '@/lib/week-setup/watch-results';
 import { NOT_SENT_YET, SEND_FOR_MS, contentOf, daysAtTheEnd, openDaysSend, openWeekSend, type DaysFor, type PlanWas, type WeekSend } from '@/lib/week-setup/watch-send';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { previewOn } from '@/lib/watch/send-preview-server';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
-import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
+import { RAN_UNCLEAR, nothingNewAnswer, ranUnclearText, stayedAnswer, takenOffAnswer } from '@/lib/watch/old-stays';
+import { MONITOR_NOT_READ_MESSAGE, MONITOR_ONLY, MONITOR_ONLY_MESSAGE, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
+import { markStops, monitorOnlyOf } from '@/lib/watch/monitor-only';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { isPackSend, packSendKeyOf, packSendRecordOn, packSendRefused, packSendAll } from '@/lib/garmin/pack-send';
@@ -39,9 +41,6 @@ export const maxDuration = 300;
 
 /** Athletes delivered at once on the whole-week path. Each has their own Garmin account. */
 const AT_ONCE = 3;
-
-/** Shown to the staff as it is, as the reason. */
-const OLD_STAYS = 'אימון קודם שבוטל אולי עדיין בשעון. אפשר לשלוח שוב.';
 
 /** Some days sent again, and each of them has something left out for this runner. */
 const DAY_STAYS = 'לא נשלח: מהיום הזה הוצא אימון, ולכן היום נשאר בשעון כמו שהוא. לעדכון צריך לשלוח את היום מחדש מהתכנון, ולסמן שוב מה לא לשלוח.';
@@ -243,7 +242,7 @@ export async function POST(req: NextRequest) {
       }));
       return groupSources;
     };
-    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP | typeof NOT_APPROVED }> =
+    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP | typeof NOT_APPROVED | typeof MONITOR_ONLY }> =
       waiting.map((a) => ({ athleteId: a.id, athleteName: a.name, status: 'skipped', skipped: NOT_APPROVED }));
     let eligible = found;
     if (clubWeek) {
@@ -256,6 +255,19 @@ export async function POST(req: NextRequest) {
       eligible = found.filter((a) => clubPaceGroupOf(sources, a.group_id) !== null);
       for (const a of found) {
         if (!eligible.includes(a)) skipped.push({ athleteId: a.id, athleteName: a.name, status: 'skipped', skipped: NOT_IN_PACE_GROUP });
+      }
+    }
+
+    // Marked "monitoring only" (lib/watch/monitor-only.ts): left out here, so they are no failure of this send and no line of the
+    // week's record. Not read = nobody is sent to: whose watch is not to be written to is not known.
+    if (markStops(personalFor ? 'personal' : 'club')) {
+      let marked: Set<string>;
+      try { marked = await monitorOnlyOf(supabase, eligible.map((a) => a.id)); } catch { return apiError(503, MONITOR_NOT_READ_MESSAGE); }
+      if (marked.size) {
+        for (const a of eligible) if (marked.has(a.id)) skipped.push({ athleteId: a.id, athleteName: a.name, status: 'skipped', skipped: MONITOR_ONLY });
+        eligible = eligible.filter((a) => !marked.has(a.id));
+        // They were the only ones to get it: not a 200, which the screens read as sent.
+        if (!eligible.length) return NextResponse.json({ ...NOTHING_TO_SEND, error: MONITOR_ONLY_MESSAGE, monitorOnly: true }, { status: 409 });
       }
     }
 
@@ -310,7 +322,11 @@ export async function POST(req: NextRequest) {
     const tasks = planned.filter((t) => t.plannedWorkouts.length > 0 || t.removedKeys.length > 0);
     if (!tasks.length && !skipped.length) return NextResponse.json(dayStays.size ? { ...NOTHING_TO_SEND, error: DAY_STAYS } : NOTHING_TO_SEND, { status: 409 });
     let raceKept = false;
-    const empty: PushResult[] = planned.filter((t) => !tasks.includes(t))
+    /** What to say when nothing went and a day was left as it is (lib/watch/old-stays). */
+    let ranUnclear: string | undefined;
+    const unclearDays = new Set<string>();
+    // `oldStays` here is the answer's own field (lib/watch/old-stays), not the sender's list of dates.
+    const empty: Array<Omit<PushResult, 'oldStays'> & { oldStays?: true }> = planned.filter((t) => !tasks.includes(t))
       .map((t) => ({ athleteId: t.athlete.id, athleteName: t.athlete.name, status: 'failed', error: dayStays.has(t.athlete.id) ? DAY_STAYS : NOTHING_TO_SEND.error }));
 
     // Which watch each athlete's week goes to (lib/watch). An athlete with a Garmin
@@ -395,23 +411,31 @@ export async function POST(req: NextRequest) {
           pushCopy,
           from: 'push-workouts',
           cleanDayOnce: true,
+          sayHeld: true,
           removedKeys,
+          // Not when this request has two sends for the runner: the week is whole only after both, and each knows its own alone.
+          ...(tasks.filter((t) => t.athlete.id === athlete.id).length === 1 ? { cancelled: 'take' as const } : {}),
           // The first copy goes only once the new one is there.
           ...(garminPackKey ? { deliveryKey: garminPackKey, keepUntilSent: true } : {}),
         });
+      // Marked while the send ran: the same as those left out above.
+      if (delivered.monitorOnly) {
+        skipped.push({ athleteId: delivered.athleteId, athleteName: delivered.athleteName, status: 'skipped', skipped: MONITOR_ONLY });
+        await send?.nothing?.(delivered.athleteId);
+        return;
+      }
       // A race keeps every day of it, or every day is behind: not a delivery to count, and not a failure to tell the staff about either.
       if (delivered.nothingSent) {
-        empty.push({ athleteId: delivered.athleteId, athleteName: delivered.athleteName, status: 'failed', error: delivered.behind ? NOTHING_LEFT_TO_SEND.error : RACE_KEEPS_DAY_MESSAGE });
+        const unclear = delivered.ranUnclear?.length ? ranUnclearText(delivered.ranUnclear) : undefined;
+        empty.push({ athleteId: delivered.athleteId, athleteName: delivered.athleteName, status: 'failed', error: unclear ?? (delivered.behind ? NOTHING_LEFT_TO_SEND.error : RACE_KEEPS_DAY_MESSAGE), ...stayedAnswer({ ranUnclear: delivered.ranUnclear }) });
+        ranUnclear ??= unclear;
+        for (const d of delivered.ranUnclear ?? []) unclearDays.add(d);
         if (!delivered.behind) raceKept = true;
         await send?.nothing?.(delivered.athleteId);
         return;
       }
-      // Garmin would not take an earlier workout off a day that became rest: the runner does not have
-      // the week as it is, so it is not a success, and sending again tries once more (as in the plan builder).
-      const result: PushResult = delivered.status === 'success' && delivered.notRemoved?.length
-        ? { ...delivered, status: 'failed', error: OLD_STAYS } : delivered;
-      results.push(result);
-      await send?.done(result as PushOutcome);
+      results.push(delivered);
+      await send?.done(delivered as PushOutcome);
 
       // The athlete is no longer told here, on every failed delivery: one push at 20:00
       // the evening before covers every session missing from their watch, for a reason
@@ -541,9 +565,9 @@ export async function POST(req: NextRequest) {
         else if (now && planWeek) await recordLegacyPlanWrite(supabase, { weekStart: planWeek, athleteId: personalFor, parsed: storedPlan, status, planId, by: auth.user.athleteId ?? null, kind: 'watch-send', keepSchedule: true, startedAt: new Date(began).toISOString(), quiet: !notify && await planTellOn(supabase) });
         // For some days: how many got them, of those they were sent to.
         const got = [...results, ...hasIt, ...notSent];
-        const sum = someDays ? { ok: got.filter((x) => x.status === 'success').length, total: got.length } : summarize(record);
+        const sum = someDays ? countPeople(got as PushOutcome[]) : summarize(record);
         // Who sent it and how many it reached, in the week's log (lib/week-setup, 10-24).
-        if (got.length) await logWeek(supabase, weekStartDate, { athleteId: auth.user.athleteId, name: auth.user.name }, 'watches', 'plan_sent', `${sum.ok}/${sum.total}${someDays ? ' · רק חלק מהימים' : resend === true ? ' · שליחה חוזרת' : ''}`);
+        if (got.length) await logWeek(supabase, weekStartDate, { athleteId: auth.user.athleteId, name: auth.user.name }, 'watches', 'plan_sent', `${sum.ok}/${sum.total}${someDays ? ' · רק חלק מהימים' : resend === true ? ' · שליחה חוזרת' : ''}`, { nothingNew: sum.nothingNew });
       }
       return [...results, ...hasIt, ...notSent];
     })();
@@ -556,10 +580,11 @@ export async function POST(req: NextRequest) {
     // send never deletes anything across the club on its own; an admin runs the real
     // cleanup (POST /api/admin/club-week/cleanup { dryRun: false }). Never fails the send.
     let cleanup: { dryRun: true; status: string; reason?: string; wouldClean: Array<{ athleteId: string; workouts: number }> } | { dryRun: true; error: string } | undefined;
-    if (clubWeek && skipped.length) {
+    const strays = skipped.filter((s) => s.skipped !== MONITOR_ONLY);
+    if (clubWeek && strays.length) {
       try {
         const out = await cleanClubWeekStrays(supabase, {
-          dryRun: true, week: weekStartDate, source: 'push', athleteIds: skipped.map((s) => s.athleteId),
+          dryRun: true, week: weekStartDate, source: 'push', athleteIds: strays.map((s) => s.athleteId),
         });
         cleanup = {
           dryRun: true, status: out.status, ...(out.reason ? { reason: out.reason } : {}),
@@ -573,8 +598,12 @@ export async function POST(req: NextRequest) {
     }
 
     const sent = await work;
-    if (!sent.length && tasks.length) return NextResponse.json({ ...NOTHING_TO_SEND, error: raceKept ? RACE_KEEPS_DAY_MESSAGE : NOTHING_LEFT_TO_SEND.error }, { status: 409 });
-    return NextResponse.json({ results: [...sent, ...empty, ...skipped], ...(takenBack ? { takenBack } : {}), ...(cleanup ? { cleanup } : {}) });
+    if (!sent.length && tasks.length) return NextResponse.json({ ...NOTHING_TO_SEND, error: ranUnclear ?? (!empty.length && skipped.some((s) => s.skipped === MONITOR_ONLY) ? MONITOR_ONLY_MESSAGE : raceKept ? RACE_KEEPS_DAY_MESSAGE : NOTHING_LEFT_TO_SEND.error),
+      // Beside the code and not in its place: the installed app reads a 409 with another code as "already sent".
+      ...(unclearDays.size ? { reason: RAN_UNCLEAR, days: [...unclearDays].sort(), unclearDays: [...unclearDays].sort() } : {}) }, { status: 409 });
+    // A cancelled workout that went, or stayed, is said beside "sent": the week itself arrived, so it is no failure (lib/watch/cancelled-off).
+    const said = sent.map((r) => ({ ...r, ...((r as PushResult).notRemoved?.length || (r as PushResult).ranUnclear?.length ? stayedAnswer(r as PushResult) : {}), ...takenOffAnswer((r as PushResult).cancelledOff), ...nothingNewAnswer(r) }));
+    return NextResponse.json({ results: [...said, ...empty, ...skipped], ...(takenBack ? { takenBack } : {}), ...(cleanup ? { cleanup } : {}) });
   } catch (error: any) {
     console.error('Push workouts error:', error);
     return NextResponse.json(

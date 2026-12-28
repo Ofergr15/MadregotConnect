@@ -8,7 +8,7 @@
  *  - run with no distance on file (a treadmill), against a session in km: done, with nothing to measure. Green, no
  *    percent, as an open session. Only here: the scores and the trainee's own screens still read it as 0 km;
  *  - an optional session ("ערב - אופציה") is grey when not run, coloured when run;
- *  - a day with runs and no session is `unplanned` (km only, no colour);
+ *  - a day with activity and no session is `unplanned` (km only, no colour; `doneKm` counts rides, `runKm` does not);
  *  - a day with neither is `rest`.
  *
  * A run in a week with no grade (`noGrade`) is grey too, with its km; a missed day stays red.
@@ -20,11 +20,13 @@
 import { breakDays } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
-import type { WorkoutAdherence } from '@/lib/academy/adherence';
+import type { ActualActivity, WorkoutAdherence } from '@/lib/academy/adherence';
 import { boardRow } from '@/lib/academy/board';
+import type { OtherRow } from '@/lib/academy/same-day';
 import type { Compliance, ComplianceColor } from '@/lib/academy/compliance';
 import { loadGradedWeeks, type GradedRunner } from './graded-weeks-server';
 import type { Availability } from './attention';
+import { isKmRun } from './roster-server';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -50,6 +52,13 @@ export interface GridCell {
   plannedKmMax?: number;
   /** Km run that day: the session's run on a planned day, every run on an unplanned one. */
   doneKm: number | null;
+  /** The day's other workouts (graded-weeks-server `others`), each by its own run. Counted in `past`; the cell is the day's row. */
+  sameDay?: GridCell[];
+  /** On a `sameDay` cell: neither done nor missed, the day's runs do not say. In no count. */
+  notJudged?: true;
+  /** Only with `runKm: true` (`week=plan`): `doneKm` without rides (isKmRun), null when none. On a planned day it is
+   *  the session's run, so it equals `doneKm`: assessWeek grades runs only and never gives a ride to a session. */
+  runKm?: number | null;
 }
 
 export interface GridRunner {
@@ -88,9 +97,16 @@ export function gridCells(
   days: string[],
   today: string,
   workouts: WorkoutAdherence[],
-  runs: Array<{ date: string; distance: number }>,
+  runs: ActualActivity[],
+  others: OtherRow[] = [],
+  withRunKm = false,
 ): GridCell[] {
   return days.map((date) => {
+    // One that can't be judged is grey, never "not done".
+    const sameDay = others.filter((w) => w.date === date).map((w): GridCell => {
+      const [cell] = gridCells([date], today, [w], [], [], withRunKm);
+      return w.notJudged ? { ...cell, color: 'grey', caret: null, pct: null, measure: null, notJudged: true } : cell;
+    });
     const onDay = workouts.filter((w) => w.date === date);
     const w = onDay.find((x) => !x.planned.optional) ?? onDay[0] ?? null;
     if (w) {
@@ -113,15 +129,20 @@ export function gridCells(
         plannedKm: km1(row.plannedM),
         ...(low != null && high != null ? { plannedKmMin: low, plannedKmMax: high } : {}),
         doneKm: w.completed ? km1(row.actualM) : null,
+        ...(sameDay.length ? { sameDay } : {}),
+        ...(withRunKm ? { runKm: w.completed && w.actual && isKmRun(w.actual) ? km1(row.actualM) : null } : {}),
       };
     }
-    const meters = runs.filter((r) => r.date === date && r.distance > 0).reduce((t, r) => t + r.distance, 0);
+    const dayActs = runs.filter((r) => r.date === date && r.distance > 0);
+    const metersOf = (list: ActualActivity[]) => list.reduce((t, r) => t + r.distance, 0);
+    const meters = metersOf(dayActs);
     return {
       date,
       kind: meters > 0 ? 'unplanned' : 'rest',
       color: null, caret: null, pct: null, measure: null, name: null, optional: false,
       plannedKm: null,
       doneKm: km1(meters),
+      ...(withRunKm ? { runKm: km1(metersOf(dayActs.filter(isKmRun))) } : {}),
     };
   });
 }
@@ -133,14 +154,15 @@ export function gridCells(
 export function runnerCells(
   days: string[],
   today: string,
-  weeks: Array<Pick<GradedRunner['weeks'][number], 'adh' | 'noGrade'>>,
-  runs: Array<{ date: string; distance: number }>,
+  weeks: Array<Pick<GradedRunner['weeks'][number], 'adh' | 'noGrade' | 'others'>>,
+  runs: ActualActivity[],
+  withRunKm = false,
 ): { cells: GridCell[]; ungraded: Set<string> } {
   // The session the cell is about, as gridCells picks it.
   const ungraded = new Set(weeks.filter((g) => g.noGrade).flatMap((g) => g.adh.workouts
     .filter((w) => w.completed && w === (g.adh.workouts.find((x) => x.date === w.date && !x.planned.optional) ?? g.adh.workouts.find((x) => x.date === w.date)))
     .map((w) => w.date)));
-  const cells = gridCells(days, today, weeks.flatMap((g) => g.adh.workouts), runs).map((c) => {
+  const cells = gridCells(days, today, weeks.flatMap((g) => g.adh.workouts), runs, weeks.flatMap((g) => g.others ?? []), withRunKm).map((c) => {
     if (c.kind !== 'planned' || !ungraded.has(c.date)) return c;
     const { rangePct: _none, ...cell } = c;
     return { ...cell, color: 'grey' as const, caret: null, pct: null, measure: null };
@@ -150,7 +172,7 @@ export function runnerCells(
 
 export function pastCounts(cells: GridCell[], today: string): Record<ComplianceColor, number> {
   const out: Record<ComplianceColor, number> = { green: 0, yellow: 0, orange: 0, red: 0, grey: 0 };
-  for (const c of cells) if (c.kind === 'planned' && c.color && c.date <= today) out[c.color] += 1;
+  for (const c of cells.flatMap((x) => [x, ...(x.sameDay ?? [])])) if (c.kind === 'planned' && c.color && !c.notJudged && c.date <= today) out[c.color] += 1;
   return out;
 }
 
@@ -171,7 +193,7 @@ export function groupByPack(runners: Array<GridRunner & Pick<GradedRunner, 'squa
 
 export async function computeTeamGrid(
   db: Db,
-  opts: { scope: Set<string> | null; center?: string | null; groupId?: string | null; now?: Date },
+  opts: { scope: Set<string> | null; center?: string | null; groupId?: string | null; now?: Date; runKm?: boolean },
 ): Promise<TeamGridPayload> {
   const today = israelToday(opts.now);
   const center = opts.center || today;
@@ -183,7 +205,7 @@ export async function computeTeamGrid(
 
   const graded = await loadGradedWeeks(db, { weeks, runsTo: today, scope: opts.scope, groupId: opts.groupId });
   const runners = graded.map((r) => {
-    const { cells } = runnerCells(days, today, r.weeks, r.runs);
+    const { cells } = runnerCells(days, today, r.weeks, r.runs, opts.runKm);
     return { ...r, cells, past: pastCounts(cells, today) };
   });
   return { meta: { today, center, from, to, days }, packs: groupByPack(runners) };

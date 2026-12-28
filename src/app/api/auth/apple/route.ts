@@ -29,8 +29,8 @@ export const dynamic = 'force-dynamic';
 // Default OFF: the club-wide `apple_signin` switch; off → 404, before anything else is read.
 
 const MAX_BODY_BYTES = 12_288;
-/** Per IP: a person taps the button a few times at most; 20/min keeps a retry loop and stops a script. */
-const allowFromIp = createRateLimiter(20, 60_000);
+/** Per address, for everybody behind it together (one Wi-Fi, one mobile carrier): room for 60 people who each try twice. */
+const allowFromIp = createRateLimiter(120, 60_000);
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status });
 

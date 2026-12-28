@@ -85,7 +85,7 @@ async function withRowActions(
   return applyRowActions(items, { kudosGiven, rsvpByKey, answeredIds });
 }
 
-type ClubPost = { id: string; body: string | null; occurred_at: string; group_id: string | null };
+type ClubPost = { id: string; body: string | null; occurred_at: string; group_id: string | null; post_kind?: string | null };
 
 /** How many of the caller's club posts the club tab shows. */
 const CLUB_POSTS_CAP = 20;
@@ -104,7 +104,7 @@ function clubPostsQuery(supabase: ReturnType<typeof createServerClient>, limit: 
   const weekAgo = new Date(Date.now() - CLUB_POSTS_DAYS * 86_400_000).toISOString();
   let q = supabase
     .from('feed_items')
-    .select('id, body, occurred_at, group_id')
+    .select('id, body, occurred_at, group_id, post_kind:payload->>kind')
     .eq('type', 'announcement')
     .is('deleted_at', null)
     .gte('occurred_at', weekAgo);
@@ -297,6 +297,8 @@ export async function GET(request: Request) {
     // actor or one in its demo group. Club-wide/group/academy broadcasts and club posts name real
     // members ("X finished a run", a birthday), so they stay out.
     const vis = await visRead;
+    // Not read: the club's and the pack's rows would be left out as if there were none. An error keeps the list the app has.
+    if (vis.unread) throw new Error('inbox: who the caller may see was not read');
     if (vis.scope) {
       data = data.filter((r) => r.audience_type === 'athlete' && (!r.actor_athlete_id || vis.sees(String(r.actor_athlete_id))));
     }

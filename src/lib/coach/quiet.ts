@@ -33,6 +33,10 @@ export interface QuietRunner {
   squad: number | null;
   /** Local date (YYYY-MM-DD) of the last run (strength excluded) on or before today; null = never. */
   lastRun: string | null;
+  /** Only with `runDay: true` (`week=plan`): the latest day with a run that has distance and time (the km rule,
+   *  isKmRun). `lastRun` already leaves rides out, but takes a run row with no distance or time. There is no limit
+   *  back in time: null = no such run in the runner's whole history. It never decides who is quiet. */
+  lastRunDay?: string | null;
   /** Whole days from `lastRun` to today; null = never. */
   daysSince: number | null;
 }
@@ -73,7 +77,7 @@ export function quietList(
 /** Per-athlete latest-activity lookups run this many at a time. */
 const LOOKUP_BATCH = 10;
 
-export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } = {}): Promise<QuietPayload> {
+export async function computeQuiet(db: Db, opts: { days?: number; now?: Date; runDay?: boolean } = {}): Promise<QuietPayload> {
   const days = opts.days ?? QUIET_DEFAULT_DAYS;
   const today = israelToday(opts.now);
   const [{ rows, availability: availabilityAvailable }, groupsRes] = await Promise.all([
@@ -133,5 +137,27 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } =
     }));
   }
   for (const m of members) m.lastRun = latest.get(m.id) ?? null;
-  return { today, days, availabilityAvailable, quiet: quietList(members, today, days) };
+  const quiet = quietList(members, today, days);
+  if (!opts.runDay) return { today, days, availabilityAvailable, quiet };
+
+  // Asked for: each quiet runner's newest run with distance and time, over their whole history.
+  const runDay = new Map<string, string>();
+  for (let i = 0; i < quiet.length; i += LOOKUP_BATCH) {
+    await Promise.all(quiet.slice(i, i + LOOKUP_BATCH).map(async (q) => {
+      const { data, error } = await db
+        .from('athlete_activities')
+        .select('start_time')
+        .or(RUNS_ONLY_OR)
+        .eq('athlete_id', q.id)
+        .gt('distance', 0)
+        .gt('duration', 0)
+        .lte('start_time', `${today}T23:59:59Z`)
+        .order('start_time', { ascending: false })
+        .limit(1);
+      if (error) throw error;
+      const st = (data as Array<{ start_time: string }> | null)?.[0]?.start_time;
+      if (st) runDay.set(q.id, activityLocalDateStr(st));
+    }));
+  }
+  return { today, days, availabilityAvailable, quiet: quiet.map((q) => ({ ...q, lastRunDay: runDay.get(q.id) ?? null })) };
 }

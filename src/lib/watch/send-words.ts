@@ -23,6 +23,14 @@ export const DAYS_NOT_READ_ERROR = 'לא הצלחנו לבדוק את השבוע
 export const NOT_APPROVED_ERROR = 'Not sent: this runner is not approved yet, or approval could not be checked';
 export const NOT_APPROVED_MESSAGE = 'לא נשלחו אימונים לשעון: ההצטרפות למועדון עוד לא אושרה, או שלא הצלחנו לבדוק אותה.';
 
+/** A trainee marked "monitoring only" (lib/watch/monitor-only.ts): the machine word, and what is said. Nothing went, on purpose. */
+export const MONITOR_ONLY = 'monitor-only';
+export const MONITOR_ONLY_MESSAGE = 'לא נשלח לשעון: פועל כאן סימון של מעקב בלבד, בלי שליחה לשעון.';
+/** The mark could not be read. The `error` of the send; the installed apps show it as it is. */
+export const MONITOR_NOT_READ_MESSAGE = 'לא נשלח לשעון: לא הצלחנו לבדוק אם פועל סימון של מעקב בלבד. אפשר לנסות שוב בעוד כמה דקות.';
+/** The same, to the runner whose send it was: they are not told of a mark. */
+export const MONITOR_NOT_READ_RUNNER = 'לא הצלחנו לבדוק, אפשר לנסות שוב';
+
 /** In what a screen reads before a week is sent again: days that passed are left alone. An app that does not see it says they go too. */
 export const PAST_DAYS_STAY = { pastDaysStay: true } as const;
 

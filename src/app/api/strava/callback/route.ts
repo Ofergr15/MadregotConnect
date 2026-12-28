@@ -125,6 +125,8 @@ export async function GET(request: Request) {
   // link write as below, then back to the app's scheme instead of a web page. Read before
   // anything else (a valid signature costs one DB read) so even a cancel returns to the app.
   let fromApp = false;
+  /** The connection is written: whatever throws afterwards, the app is told that it is connected. */
+  let saved = false;
   if (!isLogin && !joinToken && verifyLinkState(state)) {
     try { fromApp = (await readLinkReturn(createServerClient(), state)) === 'app'; } catch { /* web page then */ }
   }
@@ -253,6 +255,7 @@ export async function GET(request: Request) {
     if (!stravaId) {
       console.error(`[auth-debug:${debugId}] callback:no_athlete`);
       await noteLinkFailure(linkAthleteId, 'refused');
+      if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
       return NextResponse.redirect(new URL('/?strava=error&reason=no_athlete', origin));
     }
 
@@ -518,7 +521,7 @@ export async function GET(request: Request) {
           new URL(`${linkBack}${linkBack.includes('?') ? '&' : '?'}strava=error&reason=save_failed`, origin),
         );
       }
-      noted = true;   // saved: whatever throws after this is not a failed connect
+      noted = saved = true;   // saved: whatever throws after this is not a failed connect
       await clearConnectFailure(supabase, 'strava', linkAthleteId);
       await keepOrTakeStravaPhoto(supabase, linkAthleteId, tokenData.athlete ?? null);
       if (fromApp) {
@@ -846,6 +849,8 @@ export async function GET(request: Request) {
   } catch (err) {
     console.error(`[auth-debug:${debugId}] callback:exception`, err);
     if (!noted) await noteLinkFailure(linkAthleteId, 'save_failed');
+    // Back to the app: the website's home inside its sign-in sheet could only be closed, which the app reads as "not approved".
+    if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=${saved ? 'connected&syncStarted=0' : 'error'}`);
     return NextResponse.redirect(
       new URL(`/?strava=error&reason=unknown&debug=${debugId}`, origin),
     );

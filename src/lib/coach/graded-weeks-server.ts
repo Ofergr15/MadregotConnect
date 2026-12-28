@@ -21,6 +21,7 @@ import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-lat
 import { joinWeek, piecesSince } from '@/lib/plan-execution/pieces';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WeekAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { otherRows, secondWorkouts, type OtherRow } from '@/lib/academy/same-day';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
@@ -28,6 +29,7 @@ import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noClubWeekFor } from '@/lib/plans/club-week';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { youthAthleteIds } from '@/lib/youth/world';
@@ -45,6 +47,8 @@ export interface GradedWeek {
   week: string;
   planned: PlannedWorkout[];
   adh: WeekAdherence;
+  /** The other workouts of the days with two, in a week of their own (academy/same-day.ts); `adh` keeps one a day. */
+  others?: OtherRow[];
   /** Not known which pack's paces are theirs: done or missed is true, how well is not said. */
   noGrade: boolean;
   /** Nor how many km that is. */
@@ -158,10 +162,11 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   for (const p of opts.statuses?.length ? sharedRows : await givenPlans(db, sharedRows)) if (!sharedByWeek.has(p.week_start_date)) sharedByWeek.set(p.week_start_date, p);
 
   // start_time holds the athlete's local wall clock as UTC (activityLocalDateStr): read as written.
-  const [tolerancesFor, moves, youth, indivRows, actRows] = await Promise.all([
+  const [tolerancesFor, moves, youth, outside, indivRows, actRows] = await Promise.all([
     paceBandTolerancesFor(db, settings.tolerances, ids),
     loadPackMoves(db, ids),
     youthAthleteIds(db),
+    planOutsideFrom(db, ids),
     fetchAllRows<PlanRow>((a, b) => withStatuses(db
       .from('weekly_plans')
       .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
@@ -183,7 +188,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   // Whose the club's week is goes by the pack of that week: with the moves unread there is no answer.
   if (moves.error) throw moves.error;
   // The club's week is not an academy-only trainee's or a youth's (lib/plans/club-week.ts).
-  const noClub = noClubWeekFor(athletes, moves.rows, youth);
+  const noClub = noClubWeekFor(athletes, moves.rows, youth, { outside });
   const indivByKey = new Map<string, PlanRow>();
   // A week taken back, or a draft nobody was sent, is not theirs to miss (as computeRoster).
   // A trainee's race is a row beside the week their coach planned; for a club runner such a row is the week itself.
@@ -251,14 +256,21 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       // The club's week only where it is theirs; with none, no workouts.
       const plan = own ?? (noClub(a.id, week) ? undefined : sharedByWeek.get(week));
       const { workouts, noGrade, noKmShare } = own ? { workouts: extractWorkouts(own.parsed_workouts, packs.versionOf(moves.groupOn(a, week))), noGrade: false, noKmShare: false } : clubWeek(plan?.parsed_workouts, a, week);
-      const { planned: all } = plannedForWeek(workouts, week);
       const end = addDaysToDateStr(week, 6);
-      const planned = plannedSince(joined, end, all, runs);
-      const ties = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
+      const matched = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
       // A workout recorded in pieces is one run here (plan-execution/pieces.ts).
-      const inWeek = joinWeek(late.size ? runsOfWeek([...runs, ...(lateAfter.get(a.id) || [])], week, late) : runs.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: ties }).acts;
-      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), ties);
-      return { week, planned, adh, noGrade, noKmShare };
+      const inWeek = joinWeek(late.size ? runsOfWeek([...runs, ...(lateAfter.get(a.id) || [])], week, late) : runs.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: matched }).acts;
+      const second = secondWorkouts(workouts, week, { own: !!own, runs: inWeek, stored: matched });
+      const { planned: all } = plannedForWeek(workouts, week, { second });
+      const planned = plannedSince(joined, end, all, runs);
+      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), second?.placed ?? matched);
+      const others = otherRows(second, matched, adh, inWeek, tolerancesFor(a.id)).map((x) => x.row);
+      return {
+        week,
+        planned: [...planned, ...others.filter((w) => !w.notJudged).map((w) => w.planned)],
+        adh, noGrade, noKmShare,
+        ...(others.length ? { others } : {}),
+      };
     });
     return {
       id: a.id,

@@ -1,5 +1,6 @@
 import { ParsedWorkout, WorkoutStep, GroupedWeeklyPlans } from './ai/types';
 import { formatPace } from './garmin/pace';
+import { placeInDay } from './plans/session-label';
 
 /**
  * Renders a workout as plain, copy-pasteable text for sharing (WhatsApp, social,
@@ -161,10 +162,10 @@ export function workoutToShareText(
  * בוקר/ערב and the athletes paste this straight into WhatsApp. Everything else
  * in the shared block (paces, ק״מ) is already language-free.
  */
-function sessionHeading(workout: ParsedWorkout): string {
+function sessionHeading(workout: ParsedWorkout, day: ParsedWorkout[]): string {
   if (workout.partKind === 'morning') return 'בוקר';
   if (workout.partKind === 'evening') return 'ערב';
-  return `חלק ${workout.partIndex ?? 1}`;
+  return `חלק ${placeInDay(workout, day)}`;
 }
 
 /**
@@ -204,7 +205,7 @@ export function shareTextForDay(
       // saying "part 1" to every shared workout in the club.
       if (sessions.length === 1) return body;
       const optional = w1.optional ? ' (אופציה)' : '';
-      return `${sessionHeading(w1)}${optional}:\n${body}`;
+      return `${sessionHeading(w1, sessions)}${optional}:\n${body}`;
     })
     .filter((block): block is string => !!block);
 

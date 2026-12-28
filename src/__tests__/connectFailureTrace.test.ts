@@ -201,7 +201,7 @@ describe('Strava link', () => {
     [401, { errors: [{ resource: 'Application', field: 'client_id', code: 'invalid' }] }, 'refused'],
   ])('HTTP %s -> %s', async (status, body, code) => {
     answer(status, body);
-    await back({ code: 'SECRETCODE' });
+    expect(await back({ code: 'SECRETCODE' })).toBe('madregot://data-sources/strava?result=error');
     expect(trace('strava')).toMatchObject({ code, attempts: 1 });
     expect(h.sent).toEqual([{ msg: `Strava connect ${code}`, tags: { strava_connect: code, strava_athlete: ME } }]);
     expect(JSON.stringify([db.tables, h.sent])).not.toMatch(/SECRETCODE|AuthorizationCode/);
@@ -216,10 +216,15 @@ describe('Strava link', () => {
   it('something that throws after Strava was saved is not a failed connect', async () => {
     answer(200, OK);
     h.afterStrava = new Error('later');
-    await back({ code: 'c' });
+    expect(await back({ code: 'c' })).toBe('madregot://data-sources/strava?result=connected&syncStarted=0');
     expect(me().strava_auth).toEqual(expect.any(String));
     expect(trace('strava')).toBeNull();
     expect(h.sent).toEqual([]);
+  });
+  it('an answer with no athlete in it goes back to the app too', async () => {
+    answer(200, { ...OK, athlete: undefined });
+    expect(await back({ code: 'c' })).toBe('madregot://data-sources/strava?result=error');
+    expect(me().strava_auth).toBeNull();
   });
   it('a state we did not sign records nobody', async () => {
     await back({ error: 'access_denied' }, `link.${Buffer.from(ME).toString('base64url')}.1.x.y`);

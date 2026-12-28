@@ -18,7 +18,8 @@ export function loadFeatures(): Promise<Record<string, boolean>> {
     const mine = (async () => {
       try {
         const res = await fetch('/api/features/me', { headers: await apiHeaders(), cache: 'no-store' });
-        if (!res.ok) return {};
+        // 503 = the switches were not read: its body has the fallback, with what is on by default still on.
+        if (!res.ok && res.status !== 503) return {};
         const body = (await res.json()) as { features?: Record<string, boolean> };
         return body.features ?? {};
       } catch {

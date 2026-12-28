@@ -345,6 +345,7 @@ export const NATIVE_API_PATHS = [
   "api/groups/standings",
   "api/join/groups",
   "api/join/phone-link",
+  "api/load-sleep",
   "api/maintenance",
   "api/me/capabilities",
   "api/me/data-source",

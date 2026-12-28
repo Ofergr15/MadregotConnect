@@ -2,7 +2,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { gradePlanBlocks, traceFromLaps } from '@/lib/academy/execution';
 import { flattenPlannedSteps } from '@/lib/academy/segments';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
-import { activityLocalDateStr, activityWeekStart } from '@/lib/utils';
+import { activityLocalDateStr, activityWeekStart, MONDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 
 // ── Profile v5, התקדמות "קצב איכות" ────────────────────────────────────────────
 //
@@ -11,7 +11,8 @@ import { activityLocalDateStr, activityWeekStart } from '@/lib/utils';
 // distance and time are the plan's blocks as gradePlanBlocks located them on the stored
 // laps — warm-up, cool-down, rest and recovery out, and a block the run ran out before
 // (`truncated`) out. A period's pace is total time ÷ total distance over those blocks.
-// `weeks=4` → per ACTIVITY week (Monday, like every volume number); 12 / 26 → per month.
+// `weeks=4` → per ACTIVITY week (Monday; Sunday when the request says `week=plan`, like every
+// volume number); 12 / 26 → per month.
 
 export const QUALITY_RANGE_WEEKS = [4, 12, 26] as const;
 export function qualityWeeksParam(raw: string | null): number {
@@ -50,10 +51,10 @@ export function qualityOfRun(run: QualityRun): { m: number; s: number } | null {
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** The periods of the window ending `today`, oldest first. */
-export function qualityPeriods(today: string, weeks: number): string[] {
+export function qualityPeriods(today: string, weeks: number, startDay: WeekStartDay = MONDAY_WEEK): string[] {
   if (weeks === 4) {
-    const monday = activityWeekStart(`${today}T12:00:00+00:00`);
-    return Array.from({ length: 4 }, (_, i) => addDays(monday, -7 * (3 - i)));
+    const current = activityWeekStart(`${today}T12:00:00+00:00`, startDay);
+    return Array.from({ length: 4 }, (_, i) => addDays(current, -7 * (3 - i)));
   }
   const first = addDays(today, -7 * weeks + 1).slice(0, 7);
   const out: string[] = [];
@@ -63,15 +64,15 @@ export function qualityPeriods(today: string, weeks: number): string[] {
   return out;
 }
 
-export function qualityPace(runs: QualityRun[], opts: { today: string; weeks: number }): QualityPace {
+export function qualityPace(runs: QualityRun[], opts: { today: string; weeks: number; startDay?: WeekStartDay }): QualityPace {
   const granularity = opts.weeks === 4 ? 'week' : 'month';
-  const periods = qualityPeriods(opts.today, opts.weeks);
+  const periods = qualityPeriods(opts.today, opts.weeks, opts.startDay);
   const since = granularity === 'week' ? periods[0] : addDays(opts.today, -7 * opts.weeks + 1);
   const acc = new Map(periods.map((p) => [p, { m: 0, s: 0, runs: 0 }]));
   for (const r of runs) {
     const day = activityLocalDateStr(r.start_time);
     if (day < since || day > opts.today) continue;
-    const key = granularity === 'week' ? activityWeekStart(r.start_time) : day.slice(0, 7);
+    const key = granularity === 'week' ? activityWeekStart(r.start_time, opts.startDay) : day.slice(0, 7);
     const a = acc.get(key);
     const q = a ? qualityOfRun(r) : null;
     if (!a || !q) continue;

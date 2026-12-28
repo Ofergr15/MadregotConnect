@@ -4,6 +4,7 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { isPlanOutside, planOutsideFrom } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import {
@@ -242,6 +243,7 @@ export async function GET(request: Request) {
         .eq('coach_id', COACH_ID).eq('status', 'pending'),
       supabase.from('weekly_plans').select('athlete_id, manual:parsed_workouts->manual').in('athlete_id', memberIds).eq('week_start_date', weekStart),
       supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds),
+      planOutsideFrom(supabase, memberIds),
     ]);
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
     // no order, so a page boundary could repeat or skip a run, and went one page at a time.
@@ -297,7 +299,7 @@ export async function GET(request: Request) {
     // and who has an approved test: four reads that need only the member ids, together
     // (they ran one after another, 2026-10-20 speed pass). Each guarded as before — a read
     // error reads as "unknown", never as a false alarm.
-    const [adherence, pend, plansRes, testsRes] = await tailRead;
+    const [adherence, pend, plansRes, testsRes, outside] = await tailRead;
     const adherenceById = new Map((adherence?.athletes ?? []).map((a) => [a.athleteId, a.week]));
     const pendingResults = pend.error ? 0 : pend.count || 0;
     if (pend.error && !isSchemaMissing(pend.error)) {
@@ -339,6 +341,7 @@ export async function GET(request: Request) {
       const academyCoachId = academyCoachIds[0] ?? null;
       const band = a.academy_band_id ? bandById.get(a.academy_band_id) || null : null;
       const track = tracks?.get(a.id);
+      const planOutside = isPlanOutside(outside, a.id, weekStart) && !personal.has(a.id);
       // A stored 0 is a real decision ("runs exactly at band pace"), so this
       // cannot be `|| null` — that would erase it and silently fall back to the
       // band's own offset.
@@ -376,12 +379,15 @@ export async function GET(request: Request) {
         lastActivityAt: last,
         daysSinceActivity: daysSince,
         plannedCount: planned,
-        hasPersonalPlan: personalKnown ? personal.has(a.id) : undefined,
+        hasPersonalPlan: personalKnown && !planOutside ? personal.has(a.id) : undefined,
+        ...(planOutside ? { planOutside: true as const } : {}),
         hasTest: testsKnown ? tested.has(a.id) : undefined,
         ...(track === 'u21' ? { academyTrackOff: 'u21' as const } : track !== undefined ? { academyTrack: track } : {}),
         lastSeenAt: a.last_seen_at || null,
         ...away.get(a.id),
         completedCount: completed,
+        // With the days' second workouts, when the week has any (same-day.ts): the same counts as the trainee's week.
+        ...(adh?.all ? { all: { plannedCount: adh.all.plannedCount, completedCount: adh.all.completedCount } } : {}),
         completionRate,
         attention: deriveAttention({
           approved,
@@ -389,6 +395,7 @@ export async function GET(request: Request) {
           daysSinceActivity: daysSince,
           weekRuns: w.runs,
           plannedCount: adherence ? planned : null,
+          planOutside,
           completionRate,
           hasCoach: academyCoachIds.length > 0,
           academyHasCoaches,

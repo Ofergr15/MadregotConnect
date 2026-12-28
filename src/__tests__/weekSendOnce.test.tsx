@@ -9,6 +9,7 @@ import he from '../../messages/he.json';
 const h = vi.hoisted(() => ({ sent: [] as Array<{ url: string; method: string; body: any }>, answer: (async () => new Response('{"ok":true}')) as () => Promise<Response> }));
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<object>()), apiHeaders: async () => ({}) }));
 vi.mock('@/components/ui', async (orig) => ({ ...(await orig<object>()), Sheet: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
+import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 import { MessageSheet, PollSheet } from '@/components/week-setup/editors';
 import { useTranslations } from 'next-intl';
 
@@ -63,6 +64,13 @@ describe.each(SHEETS)('the %s sheet', (kind, url, label) => {
     h.answer = async () => new Response('{"ok":true}');
     await act(async () => { button(label).click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('its hour has passed: said in words, and the sheet stays', async () => {
+    h.answer = async () => Response.json({ ...HOUR_PASSED }, { status: 409 });
+    await show(kind);
+    await act(async () => { button(label).click(); });
+    expect(said()).toBe(HOUR_PASSED.error);
+    expect(onClose).not.toHaveBeenCalled();
   });
   it('the server does not know either: its own words. A plain refusal is still "failed"', async () => {
     h.answer = async () => new Response(JSON.stringify({ code: 'x_unsure', error: 'not known' }), { status: 409 });

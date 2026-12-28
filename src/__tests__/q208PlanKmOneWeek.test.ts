@@ -37,7 +37,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth/self-or-staff')>()),
   resolveVerifiedCaller: async () => ({ denied: null, caller }),
 }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => true }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => true, readClubEnablementRows: async () => ({ rows: [], failed: false }) }));
 // The in-memory client does not model the `groups!group_id` embed; the pack itself is not under test.
 vi.mock('@/lib/feed/my-week', async (orig) => ({
   ...(await orig<typeof import('@/lib/feed/my-week')>()),

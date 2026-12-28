@@ -7,6 +7,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
 import { coachReplyCopy } from '@/lib/notifications/copy';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
 import { notifyCoachOfAnswer } from '@/lib/feedback/answer-notify';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
@@ -66,6 +67,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const side = await resolveSide(request, caller, fb.athlete_id);
     if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
     if (!side) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    // "View as" the runner: their conversation is not the reader's. A thread with nothing in it, as below.
+    if (viewingOwnOf(caller, fb.athlete_id)) return NextResponse.json({ messages: [], coachReply: null, viewerSide: side.side });
     // A thread on a pain answer is about the pain: only for whoever may see it, as in the list. To
     // anybody else it is a thread with nothing in it (a refusal on these alone would say "pain"),
     // and it is not stamped as read: they did not read it.

@@ -5,6 +5,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
 import { activityWeekOfPlanWeek, activityWeekStart, planWeekStartOf } from '@/lib/utils';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
@@ -24,11 +25,14 @@ const MAX_WEEKS = 12;
  * week, exactly as /api/academy/members counts "ק״מ השבוע", so the chart's last
  * bar and the number above it agree. Completion is the same adherence report the
  * overview reads, once per week, all weeks in parallel.
+ *
+ * `week=plan`: the km are the plan week's own Sunday to Saturday.
  */
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
+    const choice = weekChoiceOf(request);
     const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const count = Math.min(MAX_WEEKS, Math.max(2, Number(new URL(request.url).searchParams.get('weeks')) || MAX_WEEKS));
     const weeks = trendWeeks(planWeekStartOf(), count);
@@ -44,7 +48,7 @@ export async function GET(request: Request) {
     const ids = members.map((a: any) => a.id as string);
 
     // The activity weeks the chart spans, and which plan week each belongs to.
-    const planOfActivityWeek = new Map(weeks.map((w) => [activityWeekOfPlanWeek(w), w]));
+    const planOfActivityWeek = new Map(weeks.map((w) => [choice.plan ? w : activityWeekOfPlanWeek(w), w]));
     const from = [...planOfActivityWeek.keys()].sort()[0];
 
     const runsRead = (async () => {
@@ -61,7 +65,7 @@ export async function GET(request: Request) {
         .range(f, t));
       for (const r of rows) {
         if (!isRunActivityType(r.activity_type)) continue;   // runs only (#82)
-        const plan = r.start_time ? planOfActivityWeek.get(activityWeekStart(r.start_time)) : undefined;
+        const plan = r.start_time ? planOfActivityWeek.get(activityWeekStart(r.start_time, choice.startDay)) : undefined;
         if (plan) out.push({ weekStart: plan, meters: Number(r.distance) || 0 });
       }
       return out;
@@ -76,8 +80,8 @@ export async function GET(request: Request) {
       let planned = 0, completed = 0;
       for (const a of report.athletes) {
         if (visible && !visible.has(a.athleteId)) continue;
-        planned += a.week.plannedCount ?? 0;
-        completed += a.week.completedCount ?? 0;
+        planned += (a.week.all ?? a.week).plannedCount ?? 0;
+        completed += (a.week.all ?? a.week).completedCount ?? 0;
       }
       return [weekStart, { planned, completed }] as const;
     }));
@@ -89,7 +93,7 @@ export async function GET(request: Request) {
       runs,
       adherence: new Map(adherence),
     });
-    return NextResponse.json({ weeks: series, scope: visible ? 'coach' : 'academy' });
+    return NextResponse.json({ weeks: series, scope: visible ? 'coach' : 'academy', ...choice.echo });
   } catch (error) {
     console.error('Academy trends error:', error);
     return NextResponse.json({ error: 'Failed to load the trends' }, { status: 500 });
