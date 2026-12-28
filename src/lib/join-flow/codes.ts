@@ -104,6 +104,9 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
     return { answer: 'used-up' };
   }
   const live = recent.filter((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now()).slice(0, left);
+  // A try is made only while the device's newest code (not one still being sent) is live and has tries left.
+  const newestOwn = live.indexOf(recent.find((c) => !beingSent(c)) as (typeof live)[number]);
+  if (newestOwn < 0) return { answer: 'wrong' };
   const charged = await Promise.all(live.map(async (c) => {
     const { data: mine, error: chargeError } = await db.from('login_codes').update({ attempts: c.attempts + 1 })
       .eq('id', c.id).eq('attempts', c.attempts).select('id');
@@ -111,8 +114,7 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
     return !!mine?.length;
   }));
   // Compared only when this try took a try of the device's newest code, as the sign-in route reads it.
-  const newestOwn = live.indexOf(recent.find((c) => !beingSent(c)) as (typeof live)[number]);
-  if (newestOwn < 0 || !charged[newestOwn]) return { answer: 'wrong' };
+  if (!charged[newestOwn]) return { answer: 'wrong' };
   // Asked only of a try that took one of this device's own tries (the day's count, lib/auth/day-limits). No = 'held'.
   if (mayCompare && !(await mayCompare())) return { answer: 'held' };
   // Charged to this device's own codes only, and compared with those and with the address's newest live code.

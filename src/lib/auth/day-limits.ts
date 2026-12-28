@@ -137,13 +137,16 @@ export async function withinDay(db: SupabaseClient, kind: DayKind, route: string
       const others = Math.max(0, before - rows.filter((r) => r.ok && r.created_at < row.created_at).length);
       const underCeiling = opts.signedInBefore || all + 1 <= lim.ceiling;
       const byRows = letThrough(rows, lim, others, mine).has(mine);
-      if (byRows && !underCeiling && opts.why) opts.why.ceiling = true;
-      if (underCeiling && byRows) {
+      // Only the ceiling says no, to a caller that asks why: the request is still counted as let through, so that
+      // route's own counts move as they do for any address (that route answers every address alike); it gets no mail.
+      const ceilingOnly = byRows && !underCeiling && !!opts.why;
+      if (ceilingOnly) opts.why!.ceiling = true;
+      if (byRows && (underCeiling || ceilingOnly)) {
         // Marked once decided, so it is never decided again. Not marked (a failed write): it still counts for its own
         // network once SETTLED_MS have passed, and not for the address.
         const { error: markError } = await db.from('onboarding_events').update({ meta: { ...meta, ok: LET_THROUGH } }).eq('id', mine);
         if (markError) console.error('[sign-in code] a count was not marked', markError.code);
-        return true;
+        return !ceilingOnly;
       }
     }
     await release(db, mine);

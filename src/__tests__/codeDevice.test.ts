@@ -437,3 +437,24 @@ describe('the sign-up flow\'s request for a code', () => {
     expect(mailed.codes.length - before).toBeLessThanOrEqual(1);
   });
 });
+
+describe('the sign-up flow\'s request for a code over many requests', () => {
+  it('a member\'s address and anybody else\'s get the same answers, request after request, once the sign-in route filled the member\'s ceiling', async () => {
+    const { withinDay, DAY_LIMITS } = await import('@/lib/auth/day-limits');
+    const run = async (member: boolean) => {
+      db = make();
+      const email = 'x@example.com';
+      if (member) for (let i = 0; i < DAY_LIMITS.send.ceiling; i++) await withinDay(db.client as never, 'send', 'email-code', email, `10.60.${i}.1`);
+      const out: string[] = [];
+      for (let i = 0; i < 26; i++) {
+        const why = { ceiling: false };
+        const ok = await withinDay(db.client as never, 'send', 'join', email, i < 20 ? `10.61.${i}.1` : '10.62.0.1', { why });
+        out.push(!ok && !why.ceiling ? '429' : '200');
+      }
+      return out;
+    };
+    const member = await run(true);
+    expect(member).toEqual(await run(false));
+    expect(member).toContain('429');
+  });
+});

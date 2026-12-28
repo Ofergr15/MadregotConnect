@@ -18,7 +18,11 @@
 Answers:
 
 - `429 { error: 'too-many' }`: the quarter hour's limit. The screen can say "in 15 minutes".
-- `429 { error: 'too-many', code: 'day_limit' }`: the day's limit. The screen should say "tomorrow", not "in 15 minutes".
+- `429 { error: 'too-many', code: 'day_limit' }`: the day's limit, on `/api/auth/email-code` and on `join/code` (its
+  per-network and per-address day). The screen should say "tomorrow", not "in 15 minutes". `error` stays
+  `'too-many'`, which released apps read.
+- `join/code` answers every address alike: when only the ceiling over every route holds an address, it answers its
+  usual 200 and mails nothing.
 - Over a day (a rolling 24 hours), an address gets a ceiling of mails and of tries from all networks and routes
   together. A browser that has signed in to the address before (the `mc_device` cookie) is not held by the ceiling.
 - `/api/public/join/verify` answers every refusal, the day's included, with its one `bad-code` answer.
