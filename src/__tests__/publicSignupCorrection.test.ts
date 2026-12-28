@@ -100,6 +100,19 @@ describe('the key fits', () => {
     expect(db.tables.signup_requests.filter((r) => r.full_name === 'Gil').map((r) => r.email)).toEqual(['gil.new@example.test']);
   });
 
+  it('a request whose address Apple proved is corrected as before, and the proof speaks for that address alone', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+    const { addressProven, provenByApple, readJoiner, withJoiner } = await import('@/lib/join-flow/joiner');
+    row().intake = withJoiner({ race: 'a' }, provenByApple('noa@example.test'));
+    expect((await send({ email: 'noa@example.test', intake: { race: 'טבריה' }, request: key })).json.updated).toBe(true);
+    expect(row().intake.race).toBe('טבריה');
+    expect(addressProven(row().intake, row().email)).toBe(true);
+    expect((await send({ email: 'typed@example.test', request: key })).json).toMatchObject({ state: 'pending', updated: true });
+    expect(row().email).toBe('typed@example.test');
+    expect(readJoiner(row().intake)).not.toBeNull();
+    expect(addressProven(row().intake, row().email)).toBe(false);
+  });
+
   it('it can be corrected again with the same key', async () => {
     await send({ email: 'b@example.test', request: key });
     expect((await send({ email: 'c@example.test', request: key })).json.updated).toBe(true);

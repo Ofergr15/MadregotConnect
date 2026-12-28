@@ -58,7 +58,7 @@ beforeEach(() => {
       push_subscriptions: ['id', 'athlete_id'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'goal', 'source', 'athlete_id', 'archived_at', 'archived_reason', 'created_at', 'invited_at', 'accepted_at'],
       academy_candidate_events: ['id', 'candidate_id', 'stage', 'occurred_at'],
-      onboarding_events: ['id', 'athlete_id', 'signup_request_id', 'step', 'created_at'],
+      onboarding_events: ['id', 'athlete_id', 'signup_request_id', 'step', 'meta', 'created_at'],
       lead_touches: ['id', 'lead_ref', 'kind', 'by_id', 'at', 'note'],
     },
     unique: { feature_enablements: [['feature', 'scope_type', 'scope_id']] },

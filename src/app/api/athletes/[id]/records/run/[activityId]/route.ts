@@ -10,6 +10,7 @@ import { realBreaks, recordBreaks } from '@/lib/prs/record-history';
 import { ALL_BUCKETS, readPrExclusions, type PrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
+import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { internalErrorBody } from '@/lib/api-error';
 import { runPrivateFromCaller } from '@/lib/feed/private-run';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
@@ -96,9 +97,12 @@ export async function GET(
         instead: alt?.seconds != null && alt.date ? { seconds: alt.seconds, date: alt.date, activityId: alt.activityId } : null,
       });
     }
+    const mate = !mayActFor(caller, id);
+    const hidesPaceOn = async (runId: string) => (await readHiddenStats(supabase, runId)).has('pace');
+    if (mate) for (const r of records) if (r.instead?.activityId && await hidesPaceOn(r.instead.activityId)) r.instead = null;
     // A teammate of a runner who hides pace gets the distances, never the times
-    // (2026-11-23, lib/records/pace-privacy.ts). Fails closed.
-    if (records.length && !mayActFor(caller, id) && await athleteHidesPace(supabase, id)) {
+    // (2026-11-23, lib/records/pace-privacy.ts). The same for pace hidden on this run alone. Fails closed.
+    if (records.length && mate && (await athleteHidesPace(supabase, id) || await hidesPaceOn(activityId))) {
       return NextResponse.json({
         unmeasured, excludedFrom, paceHidden: true,
         records: records.map((r) => ({ bucket: r.bucket, seconds: null, current: r.current, instead: null, paceHidden: true })),

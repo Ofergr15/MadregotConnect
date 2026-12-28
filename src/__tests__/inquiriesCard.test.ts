@@ -60,7 +60,7 @@ beforeEach(() => {
       academy_characterizations: ['candidate_id', 'goal_type', 'target_race', 'target_race_date'],
       academy_goals: ['athlete_id', 'goal_type', 'target_race', 'target_race_date', 'goal_time_sec', 'event_id', 'distance_km', 'location', 'date_is_estimate', 'result_sec'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
-      onboarding_events: ['id', 'athlete_id', 'signup_request_id', 'step', 'created_at'],
+      onboarding_events: ['id', 'athlete_id', 'signup_request_id', 'step', 'meta', 'created_at'],
       lead_touches: ['id', 'lead_ref', 'kind', 'by_id', 'at', 'note'],
       groups: ['id', 'name', 'coach_id'],
     },

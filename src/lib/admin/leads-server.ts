@@ -96,7 +96,7 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
     access.youth && !(opts.partial && access.view !== 'full') ? null : youthAthleteIds(db as never),
     // The timeline is not in the names-only answer, so nothing of it is read for it.
     names ? [] : readAll(db, 'email_log', 'template, subject, status, recipients, athlete_id, signup_request_id, candidate_id, created_at'),
-    names ? [] : readAll(db, 'onboarding_events', 'athlete_id, signup_request_id, step, created_at'),
+    names ? [] : readAll(db, 'onboarding_events', 'athlete_id, signup_request_id, step, meta, created_at'),
     names ? [] : readAll(db, 'lead_touches', 'lead_ref, kind, by_id, at, note'),
   ]);
   if (youth?.failed) throw new NotRead('who is under 21');

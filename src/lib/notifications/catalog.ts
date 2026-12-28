@@ -108,6 +108,7 @@ export const PUSH_CATALOG = {
   'plan.week.academy.title': { he: 'התוכנית לשבוע מוכנה', en: 'The plan for the week is ready' },
   'plan.week.online.title': { he: 'התוכנית האישית לשבוע מוכנה', en: 'Your personal plan for the week is ready' },
   'plan.week.body': { he: 'השבוע שמתחיל ב-{date}', en: 'The week that starts on {date}' },
+  'plan.week.days': { he: '(הימים והאימונים מהתוכנית האישית)', en: '(the days and workouts of the personal plan)' },
   'plan.week.prep': { he: 'שבוע {n} של ההכנה', en: 'Week {n} of the preparation' },
   'plan.changed.title': { he: 'עדכון בתוכנית', en: 'Plan update' },
   'plan.changed.staffTitle': { he: 'התוכנית עודכנה', en: 'The plan was updated' },
@@ -119,11 +120,22 @@ export const PUSH_CATALOG = {
   'plan.parseFailed.title': { he: 'התוכנית לא נקראה', en: "The plan wasn't read" },
   'plan.parseFailed.body': { he: 'הקריאה לא הצליחה. אפשר להעלות שוב.', en: 'The reading failed. You can upload it again.' },
   // Names no trainee: it is read on a locked phone.
+  // Item 142: to the owner alone, before a group send.
+  'sendApproval.title': { he: 'לאשר שליחה? {what}', en: 'Approve this send? {what}' },
+  'sendApproval.bodyGrows': { he: 'לכל מי שיש תוכנית לשבוע ועוד לא הגיעה הודעה על כך, כרגע {people}. בשעה {time}. בלי אישור זה לא יישלח.\nלאישור גם באתר: madregot.app/approve\n{text}', en: 'To everybody with a plan for the week who was not told of it, {people} for now. At {time}. Without approval it is not sent.\nAlso on the website: madregot.app/approve\n{text}' },
+  'sendApproval.bodyNow': { he: 'אל {people} אנשים נכון לעכשיו, בשעה {time}. בלי אישור זה לא יישלח.\nלאישור גם באתר: madregot.app/approve\n{text}', en: 'To {people} people for now, at {time}. Without approval it is not sent.\nAlso on the website: madregot.app/approve\n{text}' },
+  'sendApproval.body': { he: 'אל {people} אנשים, בשעה {time}. בלי אישור זה לא יישלח.\nלאישור גם באתר: madregot.app/approve\n{text}', en: 'To {people} people, at {time}. Without approval it is not sent.\nAlso on the website: madregot.app/approve\n{text}' },
   'plan.timedStopped.title': { he: 'שבוע שתוזמן לא פורסם', en: 'A scheduled week was not published' },
   'plan.timedStopped.body': {
     he: 'השבוע של {date} נשאר טיוטה, כי נשמר בו בינתיים שינוי אחר. כדאי לפתוח אותו, לבדוק את הימים ולפרסם שוב.',
     en: 'The week of {date} stays a draft, because another change to it was saved meanwhile. Open it, check the days and publish again.',
   },
+  // plan_deadline (lib/plan-builder/deadline-server.ts): no names, and no hour at which it goes out to the runners.
+  'plan.deadline.title': { he: 'להזין את התוכנית לשבוע של {date}', en: 'Enter the plan for the week of {date}' },
+  'plan.deadline.body': { he: 'עד מחר, שבת, ב־14:00. חסר: {missing}.', en: 'By tomorrow, Saturday, 14:00. Missing: {missing}.' },
+  'plan.deadline.club': { he: 'השבוע של הדבוקות', en: "the packs' week" },
+  'plan.deadline.one': { he: 'השבוע של מתאמן אחד', en: "one trainee's week" },
+  'plan.deadline.many': { he: '{count} מתאמנים', en: '{count} trainees' },
 
   // ── Academy coach → trainees (week-moments-server.ts, read-nudge.ts) ─────
   'academy.coach': { he: 'המאמן', en: 'Your coach' },
@@ -370,6 +382,11 @@ export function planWeekCopy(locale: unknown, p: { audience: PlanAudience; week:
   return { title: msg(locale, p.audience === 'pack' ? 'plan.week.pack.title' : p.audience === 'online' ? 'plan.week.online.title' : 'plan.week.academy.title'), body: body.slice(0, 400) };
 }
 
+/** What the owner is shown of that message before the weeks are up (item 142): the club's own words, one for each kind of plan. */
+export type PlanKind = 'pack' | 'academy' | 'online';
+export const planKindSample = (locale: unknown, kind: PlanKind, p: { week: string; prepWeek: number | null }): PushCopy =>
+  planWeekCopy(locale, { ...p, audience: kind === 'academy' ? 'frontal' : kind, message: kind === 'online' ? msg(locale, 'plan.week.days') : null, workouts: [] });
+
 /** plan_changed — a week some were told of, taken back since and published again. */
 export function planChangedCopyFor(locale: unknown, p: { week: string; body: string | null }): PushCopy {
   return { title: msg(locale, 'plan.changed.title'), body: (p.body || msg(locale, 'plan.week.body', { date: weekDate(p.week) })).slice(0, 400) };
@@ -398,6 +415,16 @@ export function planParseFailedCopy(locale: unknown): PushCopy {
 /** plan_timed_stopped — to the coach who timed it. `week` is the YYYY-MM-DD Sunday. */
 export function planTimedStoppedCopy(locale: unknown, p: { week: string }): PushCopy {
   return { title: msg(locale, 'plan.timedStopped.title'), body: msg(locale, 'plan.timedStopped.body', { date: p.week.split('-').reverse().slice(0, 2).join('.') }) };
+}
+
+/** plan_deadline — to a coach who still owes the coming week. `week` is the YYYY-MM-DD Sunday. */
+export function planDeadlineCopy(locale: unknown, p: { week: string; club: boolean; trainees: number }): PushCopy {
+  const [, month, day] = p.week.split('-').map(Number);
+  const missing = [
+    p.club ? msg(locale, 'plan.deadline.club') : '',
+    p.trainees === 1 ? msg(locale, 'plan.deadline.one') : p.trainees > 1 ? msg(locale, 'plan.deadline.many', { count: String(p.trainees) }) : '',
+  ].filter(Boolean).join(', ');
+  return { title: msg(locale, 'plan.deadline.title', { date: `${day}.${month}` }), body: msg(locale, 'plan.deadline.body', { missing }) };
 }
 
 const MOMENT_KEY: Record<MomentKind, CatalogKey> = {
@@ -553,4 +580,13 @@ export function eventTimeLabel(locale: unknown, startTime: string | null | undef
 /** plan_lock_release — another editor asks the one holding the week plan to let go. */
 export function planLockReleaseCopy(locale: unknown, p: { name: string }): PushCopy {
   return { title: msg(locale, 'planLock.release.title'), body: msg(locale, 'planLock.release.body', p) };
+}
+
+/** send_approval: to the owner alone, a group send that waits for a yes. */
+export function sendApprovalAskCopy(
+  locale: unknown, p: { what: string; people: number; time: string; text: string; /** `now`: the people are picked when it is sent. */ count?: 'exact' | 'now' | 'grows' },
+): PushCopy & { /** Not all of it is in the body. */ cut: boolean } {
+  const key = p.count === 'grows' ? 'sendApproval.bodyGrows' : p.count === 'now' ? 'sendApproval.bodyNow' : 'sendApproval.body';
+  const body = msg(locale, key, { people: p.people, time: p.time, text: p.text });
+  return { title: msg(locale, 'sendApproval.title', { what: p.what }), body: body.slice(0, 600), cut: body.length > 600 };
 }

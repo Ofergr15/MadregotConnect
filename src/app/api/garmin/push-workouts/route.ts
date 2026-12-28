@@ -22,6 +22,7 @@ import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { WATCH_RESULTS_KEY, countPeople, leftOutOfDay, statusAfterDays, statusOf, summarize, withResults, type PushOutcome, type WatchResultsStore, type WeekWatchResults } from '@/lib/week-setup/watch-results';
 import { NOT_SENT_YET, SEND_FOR_MS, contentOf, daysAtTheEnd, openDaysSend, openWeekSend, type DaysFor, type PlanWas, type WeekSend } from '@/lib/week-setup/watch-send';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { previewOn } from '@/lib/watch/send-preview-server';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
@@ -344,6 +345,8 @@ export async function POST(req: NextRequest) {
     // caller that doesn't send the field still notifies. The failure push below is
     // not covered: it is the athlete's only way to learn their watch is empty.
     const notify = notifyAthletes !== false;
+    // Item 142: the club's week to more than one named runner is a group message. `notify` stays what the coach chose.
+    const unsaid = clubWeek && (publishes || new Set(jobs.flatMap((b) => b.athleteIds)).size > 1) && await watchMessageHeld();
 
     // What that push names (lib/notifications/watch-push-copy.ts): the coach's own
     // line per session from the send sheet, and which of the days sent are this
@@ -395,7 +398,8 @@ export async function POST(req: NextRequest) {
           weekStartDate,
           planId: planId || null,
           paceTarget,
-          notify,
+          notify: notify && !unsaid,
+          unsaid,
           pushCopy,
           deliveryKey: packKey,
           from: 'push-workouts',
@@ -407,7 +411,7 @@ export async function POST(req: NextRequest) {
           weekStartDate,
           planId: planId || null,
           paceTarget,
-          notify,
+          notify: notify && !unsaid,
           pushCopy,
           from: 'push-workouts',
           cleanDayOnce: true,

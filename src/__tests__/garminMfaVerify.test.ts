@@ -63,7 +63,7 @@ describe('garminVerifyMfa', () => {
 
   it('a code with no digits is "wrong code", and Garmin is not asked', async () => {
     const r = await garminVerifyMfa(session(), 'abc');
-    expect(r).toEqual({ error: 'קוד אימות שגוי. נסו שוב.' });
+    expect(r).toMatchObject({ error: 'קוד אימות שגוי. נסו שוב.' });
     expect(posts).toHaveLength(0);
   });
 

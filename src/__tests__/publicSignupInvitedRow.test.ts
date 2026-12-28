@@ -25,7 +25,7 @@ const stamped = vi.hoisted(() => [] as string[]);
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: (typeof sent)[number]) => { sent.push(m); return { ok: true }; } }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (n: (typeof pushed)[number]) => { pushed.push(n); } }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
-vi.mock('@/lib/auth/apple-signup', () => ({ verifiedSignupAppleSub: async () => 'sub-1', stampSignupAppleSub: async (_d: unknown, id: string) => { stamped.push(id); } }));
+vi.mock('@/lib/auth/apple-signup', () => ({ isHiddenAddress: () => false, answersWithProof: () => undefined, verifiedSignupAppleSub: async () => ({ sub: 'sub-1', provenEmail: null }), stampSignupAppleSub: async (_d: unknown, id: string) => { stamped.push(id); } }));
 
 const { POST } = await import('@/app/api/public/signup/route');
 let ip = 0;

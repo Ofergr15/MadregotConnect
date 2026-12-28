@@ -20,6 +20,8 @@ export interface Joiner {
   /** The proof that made this request, so using it again finds the same one. */
   via?: string;
   birthDateChanged?: true;
+  /** Sent from today's form with Apple: only the address is proven, and nothing else of the new form is known. */
+  todaysForm?: true;
   /** It took the place of a request somebody else had sent with this address. */
   replaced?: true;
 }
@@ -31,6 +33,12 @@ export function readJoiner(intake: unknown): Joiner | null {
   const j = asAnswers(intake)[JOINER];
   return j && typeof j === 'object' && typeof (j as Joiner).proven === 'string' ? (j as Joiner) : null;
 }
+
+/** A request from today's form whose address Apple proved. It is corrected and shown like every request from that form. */
+export const isTodaysForm = (j: Joiner | null): boolean => j?.todaysForm === true && !j.birthDate && !j.via;
+
+/** The proof that today's form keeps: Apple says that this address is theirs. */
+export const provenByApple = (email: string): Joiner => ({ birthDate: null, guardianPhone: null, proven: hashOfEmail(email), todaysForm: true });
 
 export const withJoiner = (intake: unknown, j: Joiner): Answers => ({ ...asAnswers(intake), [JOINER]: j });
 
@@ -47,7 +55,7 @@ export function withoutPersonal(intake: unknown): unknown {
   return j && (j.birthDate || j.guardianPhone) ? withJoiner(intake, { ...j, birthDate: null, guardianPhone: null }) : intake ?? null;
 }
 
-/** Was a code typed for the address this request has NOW? */
+/** Was a code typed for the address this request has NOW, or did Apple say it is theirs? */
 export function addressProven(intake: unknown, email: string | null | undefined): boolean {
   const j = readJoiner(intake);
   return !!j && !!email && j.proven === hashOfEmail(email);
@@ -98,7 +106,7 @@ export const leftAddresses = (rows: ReadonlyArray<{ notify_email?: string | null
 /** For whoever may approve. Null for a request from today's form. `left`: see leftAddresses. */
 export function staffJoiner(intake: unknown, email: string | null | undefined, left: ReadonlySet<string> = new Set(), now = new Date()) {
   const j = readJoiner(intake);
-  if (!j) return null;
+  if (!j || isTodaysForm(j)) return null;
   return {
     birthDate: j.birthDate,
     guardianPhone: j.guardianPhone,

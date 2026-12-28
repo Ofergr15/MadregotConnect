@@ -7,6 +7,7 @@ import { fakeDb, newHarnessState } from './helpers/notifSenderHarness';
  * R132-01. Saturday 20:00 asks the staff for next week's plans. "Workouts ❌" was said by the PDF alone, so a week built and
  * published in the app was asked for again.
  */
+const said = vi.hoisted(() => ({ off: {} as Record<string, unknown> }));
 const h = vi.hoisted(() => ({} as ReturnType<typeof import('./helpers/notifSenderHarness').newHarnessState>));
 let routeDb: unknown;
 vi.mock('@/lib/push', async (orig) => (await import('./helpers/notifSenderHarness')).pushMock(await orig(), h));
@@ -15,7 +16,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => routeDb }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
 vi.mock('@/lib/notifications/approval-server', async (orig) => ({ ...(await orig<object>()), loadApprovals: async () => null }));
-vi.mock('@/lib/week-setup/server', async (orig) => ({ ...(await orig<object>()), loadOverrides: async () => ({}) }));
+vi.mock('@/lib/week-setup/server', async (orig) => ({ ...(await orig<object>()), loadOverrides: async () => said.off }));
 vi.mock('@/lib/notifications/routing', async (orig) => ({ ...(await orig<object>()), recipientsForKind: async (k: string) => (k === 'program_week_missing' ? ['c1'] : null) }));
 
 const { clubWeekReady } = await import('@/lib/plans/club-week-ready');
@@ -92,6 +93,16 @@ describe('the Saturday 20:00 alert', () => {
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain('אימונים ❌');
     expect(done).toBe(true);
+  }, 60_000);
+  it('"no plan this week": the workouts are not asked for, a missing nutrition file still is', async () => {
+    const on = [{ feature: 'coach_plan_deadline', scope_type: 'club', scope_id: '*', enabled: true }];
+    said.off = { [WEEK]: { planDeadline: { off: true } } };
+    try {
+      expect(await saturday({ feature_enablements: on, program_weeks: [noPdf] })).toEqual({ bodies: [], done: true });
+      const { bodies } = await saturday({ feature_enablements: on, program_weeks: [] });
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain('תזונה ❌'); expect(bodies[0]).not.toContain('אימונים');
+    } finally { said.off = {}; }
   }, 60_000);
   it('not read: nothing is sent, and the next run looks again', async () => {
     const down = () => { throw new Error('down'); };

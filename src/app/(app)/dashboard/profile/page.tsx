@@ -48,6 +48,7 @@ import { AdminAccount } from '@/components/admin/AdminAccount';
 import type { GroupedWeeklyPlans } from '@/lib/ai/types';
 import { AthleteLink } from '@/components/AthleteLink';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
+import { useGarminBusyText } from '@/lib/garmin/use-busy-text';
 
 interface FollowedAthlete {
   id: string;
@@ -158,6 +159,7 @@ function ProfileContent() {
   const tp = useTranslations('packSwitch');
   const tg = useTranslations('academyGuide');
   const tCommon = useTranslations('common');
+  const garminBusy = useGarminBusyText();
   const format = useFormatter();
   const locale = useLocale();
   const router = useRouter();
@@ -1200,7 +1202,7 @@ function ProfileContent() {
                         if (resumeNeedsRestart(sentResume, authRes.ok, authData)) {
                           setMfaRequired(false);
                           setMfaCode('');
-                          setGarminError(authData.message || authData.error || 'Authentication failed');
+                          setGarminError(garminBusy(authData) || authData.message || authData.error || 'Authentication failed');
                           setGarminLoading(false);
                           return;
                         }
@@ -1211,7 +1213,7 @@ function ProfileContent() {
                           return;
                         }
                         if (!authRes.ok) {
-                          setGarminError(authData.message || authData.error || 'Authentication failed');
+                          setGarminError(garminBusy(authData) || authData.message || authData.error || 'Authentication failed');
                           setGarminLoading(false);
                           return;
                         }

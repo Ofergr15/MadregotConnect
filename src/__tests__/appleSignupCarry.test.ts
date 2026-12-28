@@ -14,7 +14,8 @@ const KID = 'test-kid-1';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = { ...(publicKey.export({ format: 'jwk' }) as Record<string, string>), kty: 'RSA', kid: KID, alg: 'RS256', use: 'sig' };
-const keyFor = async (kid: string) => (kid === KID ? jwk : null);
+let keysDown = false;
+const keyFor = async (kid: string) => { if (keysDown) throw new Error('down'); return kid === KID ? jwk : null; };
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const RAW_NONCE = 'raw-nonce-0123456789abcdef';
@@ -37,6 +38,7 @@ let db: Record<string, Row[]>;
 let writes: Array<{ table: string; op: 'insert' | 'update'; row: Row }>;
 let missingApple = false;
 let failAthleteWriteWith: string | null = null;
+let failRequestInsertWith: string | null = null;
 let seq = 0;
 
 const missing = (col: string) => ({ code: '42703', message: `column ${col} does not exist` });
@@ -51,6 +53,7 @@ function from(table: string) {
   const run = () => {
     const touchesApple = JSON.stringify(patch ?? insertRow ?? {}).includes('apple_sub') || selectCols.includes('apple_sub');
     if (missingApple && touchesApple) return { data: null, error: missing(`${table}.apple_sub`) };
+    if (insertRow && table === 'signup_requests' && failRequestInsertWith) return { data: null, error: { code: failRequestInsertWith, message: 'no' } };
     if (insertRow) {
       const r = { id: `${table}-${++seq}`, created_at: new Date().toISOString(), ...insertRow };
       (db[table] ||= []).push(r);
@@ -102,6 +105,8 @@ vi.mock('@/lib/auth/apple-signup', async (orig) => {
 });
 
 const { POST: signup } = await import('@/app/api/public/signup/route');
+const { hashOfEmail } = await import('@/lib/join-flow/tokens');
+const { addressProven, readJoiner, staffJoiner, withJoiner } = await import('@/lib/join-flow/joiner');
 const { verifiedSignupAppleSub, carryAppleSubToAthlete } = await vi.importActual<typeof import('@/lib/auth/apple-signup')>('@/lib/auth/apple-signup');
 
 let ip = 0;
@@ -115,6 +120,8 @@ beforeEach(() => {
   writes = [];
   missingApple = false;
   failAthleteWriteWith = null;
+  failRequestInsertWith = null;
+  keysDown = false;
 });
 
 describe('POST /api/public/signup with an Apple identity token', () => {
@@ -157,10 +164,74 @@ describe('POST /api/public/signup with an Apple identity token', () => {
   });
 });
 
+describe('the address of the form and the address of the token', () => {
+  const RELAY = 'x1y2@privaterelay.appleid.com';
+  const sent = async (email: string, claims: Record<string, unknown> = {}, more: Row = {}) => {
+    await post({ email, appleIdentityToken: token(claims), appleNonce: RAW_NONCE, ...more });
+    const req = requestRow(email);
+    req.status = 'approved';
+    db.athletes = [{ id: 'ath-new', email, apple_sub: null }];
+    return req;
+  };
+  beforeEach(() => {
+    vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+  });
+
+  it.each([RELAY, 'dana@gmail.com'])('the same one, verified (%s): proven, and connected at the approval', async (email) => {
+    const req = await sent(email, { email }, { intake: { heardFrom: 'friend' } });
+    expect(addressProven(req.intake, email)).toBe(true);
+    expect(req.intake).toHaveProperty('joiner.birthDate', null);
+    expect(await carryAppleSubToAthlete(fakeDb, req.id as string, 'ath-new')).toBe('linked');
+  });
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['another address', 'dana@gmail.com', {}], ['not verified by Apple', RELAY, { email_verified: 'false' }], ['no address in the token', RELAY, { email: undefined }],
+  ])('%s: the request as before, not proven, and nothing connected', async (_n, email, claims) => {
+    const req = await sent(email, claims);
+    expect([req.apple_sub, readJoiner(req.intake)]).toEqual(['apple-sub-1', null]);
+    expect(await carryAppleSubToAthlete(fakeDb, req.id as string, 'ath-new')).toBe('not-allowed');
+  });
+
+  it('Hide My Email, and Apple\'s keys cannot be read: try again, and no request yet; the next one is whole', async () => {
+    const send = (email: string) => post({ email, appleIdentityToken: token(), appleNonce: RAW_NONCE });
+    keysDown = true;
+    const res = await send(RELAY);
+    expect([res.status, await res.json()]).toEqual([503, { error: 'try-again', code: 'try-again' }]);
+    expect([db.signup_requests, writes]).toEqual([[], []]);
+    // Any other address: the request, as before.
+    expect((await (await send('dana@gmail.com')).json()).state).toBe('new');
+    expect(requestRow('dana@gmail.com').apple_sub).toBeUndefined();
+    keysDown = false;
+    expect((await (await send(RELAY)).json()).state).toBe('new');
+    expect(requestRow(RELAY)).toMatchObject({ apple_sub: 'apple-sub-1', intake: { joiner: { todaysForm: true } } });
+  });
+
+  it('Hide My Email, and what Apple said cannot be saved: try again, and nothing is saved without it', async () => {
+    const send = () => post({ email: RELAY, appleIdentityToken: token(), appleNonce: RAW_NONCE });
+    missingApple = true;
+    expect((await send()).status).toBe(503);
+    missingApple = false;
+    failRequestInsertWith = '57014';
+    expect((await send()).status).toBe(503);
+    expect(db.signup_requests).toEqual([]);
+    // Pressed twice at once: the first one is there, and this is an answer as before.
+    failRequestInsertWith = '23505';
+    expect((await send()).status).toBe(200);
+  });
+
+  it('staff see it as any request of this form', async () => {
+    const req = await sent(RELAY);
+    expect(staffJoiner(req.intake, RELAY)).toBeNull();
+    // Once they gave their details in the new form it is one of those.
+    expect(staffJoiner(withJoiner(req.intake, { ...readJoiner(req.intake)!, birthDate: '1990-01-01' }), RELAY)).toMatchObject({ birthDate: '1990-01-01', addressProven: true });
+  });
+});
+
 describe('verifiedSignupAppleSub', () => {
-  it('returns the sub only for a verified token', async () => {
+  it('returns the sub only for a verified token, and the address only when Apple verified it', async () => {
     const opts = { audiences: [BUNDLE], keyFor };
-    expect(await verifiedSignupAppleSub({ appleIdentityToken: token(), appleNonce: RAW_NONCE }, opts)).toBe('apple-sub-1');
+    expect(await verifiedSignupAppleSub({ appleIdentityToken: token(), appleNonce: RAW_NONCE }, opts)).toEqual({ sub: 'apple-sub-1', provenEmail: 'x1y2@privaterelay.appleid.com' });
+    expect(await verifiedSignupAppleSub({ appleIdentityToken: token({ email_verified: 'false' }), appleNonce: RAW_NONCE }, opts)).toEqual({ sub: 'apple-sub-1', provenEmail: null });
     expect(await verifiedSignupAppleSub({ appleIdentityToken: token({ aud: 'other.app' }), appleNonce: RAW_NONCE }, opts)).toBeNull();
     expect(await verifiedSignupAppleSub({}, opts)).toBeNull();
     expect(await verifiedSignupAppleSub({ appleIdentityToken: token(), appleNonce: RAW_NONCE }, { audiences: [], keyFor })).toBeNull();
@@ -169,13 +240,23 @@ describe('verifiedSignupAppleSub', () => {
 
 describe('carryAppleSubToAthlete at approval', () => {
   beforeEach(() => {
-    db.signup_requests = [{ id: 'req-1', email: 'dana@gmail.com', status: 'approved', apple_sub: 'apple-sub-1' }];
+    vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+    db.signup_requests = [{ id: 'req-1', email: 'dana@gmail.com', status: 'approved', apple_sub: 'apple-sub-1', intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('dana@gmail.com') } } }];
     db.athletes = [{ id: 'ath-new', email: 'dana@gmail.com', apple_sub: null }];
   });
 
   it('links the sub to the approved athlete', async () => {
     expect(await carryAppleSubToAthlete(fakeDb, 'req-1', 'ath-new')).toBe('linked');
     expect(db.athletes[0].apple_sub).toBe('apple-sub-1');
+  });
+
+  it('links nothing from a request whose address was not proven, or not this one', async () => {
+    const [req] = db.signup_requests;
+    for (const patch of [{ intake: null }, { intake: { goal: '10k' } }, { intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('other@gmail.com') } } }]) {
+      Object.assign(req, patch);
+      expect(await carryAppleSubToAthlete(fakeDb, 'req-1', 'ath-new')).toBe('not-allowed');
+    }
+    expect(db.athletes[0].apple_sub).toBeNull();
   });
 
   it('skips on a clash with another athlete, without throwing', async () => {

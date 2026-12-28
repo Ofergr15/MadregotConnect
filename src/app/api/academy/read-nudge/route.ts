@@ -1,3 +1,4 @@
+import { toOnePerson } from '@/lib/notifications/send-approval';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, requirePackLeader } from '@/lib/auth/self-or-staff';
@@ -91,10 +92,11 @@ export async function POST(request: Request) {
     const { data: me } = await db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
     const senderName = (me as { name?: string } | null)?.name;
     const url = context.type === 'moment' ? `/dashboard/academy?moment=${context.momentId}` : '/dashboard/plan';
-    await Promise.all(sent.map((a) => notifyAthlete({
+    const tell = () => Promise.all(sent.map((a) => notifyAthlete({
       athleteId: a, kind: 'academy_read_nudge', actorAthleteId: caller.athleteId,
       copy: (locale) => nudgeCopy(senderName, context.type, locale), url, tag: `read-nudge-${contextId}`,
     }).catch(() => null)));
+    await (sent.length === 1 ? toOnePerson('read_nudge', tell) : tell());
 
     return NextResponse.json({ sent, already, skipped });
   } catch (err: any) {

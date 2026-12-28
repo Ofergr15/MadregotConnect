@@ -21,7 +21,7 @@ const allowSubmit = createRateLimiter(5, 60_000);
 const allowFromIp = createRateLimiter(40, 60_000);
 import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-status';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
-import { stampSignupAppleSub, verifiedSignupAppleSub } from '@/lib/auth/apple-signup';
+import { answersWithProof, isHiddenAddress, stampSignupAppleSub, verifiedSignupAppleSub } from '@/lib/auth/apple-signup';
 
 export const dynamic = 'force-dynamic';
 
@@ -267,7 +267,18 @@ export async function POST(request: Request) {
     // 3. New request. Only here: a member, or a request, that already has such an address got its answer above.
     if (hasStar(email)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email' }, { status: 400 });
     const row = { email, group_id: resolvedGroupId, status: 'pending', source: 'public-form' };
-    let { error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}), channel });
+    const hidden = !waits && !!body.appleIdentityToken && isHiddenAddress(email);
+    const hiddenApple = hidden ? await verifiedSignupAppleSub(body) : null;
+    // Hide My Email: what Apple said is saved in the same step as the request, or there is no request yet and they send it again.
+    // The app reads a 503 here as "nothing was done" and says that the sign-up failed and to try again.
+    const tryAgain = () => NextResponse.json({ error: 'try-again', code: 'try-again' }, { status: 503 });
+    if (hiddenApple === 'unread') return tryAgain();
+    const apart = hiddenApple ? { apple_sub: hiddenApple.sub, intake: (hiddenApple.provenEmail === email ? answersWithProof(intake, email) : undefined) ?? intake } : null;
+    let { error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}), ...apart, channel });
+    if (apart && insertError && insertError.code !== '23505') {
+      console.error('[signup] a request from a hidden address was not saved:', insertError.code);
+      return tryAgain();
+    }
     // Migration 207 (channel) not pasted yet: the same insert without it, so the request is never lost to it.
     if (insertError && (insertError.code === 'PGRST204' || insertError.code === '42703')) {
       ({ error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}) }));
@@ -315,9 +326,10 @@ export async function POST(request: Request) {
     // link it (lib/auth/apple-signup). Never returned by any route. Bad/missing token or
     // pre-migration-422 → nothing stored, the signup is exactly as before.
     // Not for somebody whose row was here before: the form proves no address, and an Apple ID on that row would open it.
-    if (!insertError && created?.id && body.appleIdentityToken && !waits) {
-      const appleSub = await verifiedSignupAppleSub(body);
-      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub, hashStatusSecret(secret));
+    if (!insertError && created?.id && body.appleIdentityToken && !waits && !hidden) {
+      const apple = await verifiedSignupAppleSub(body);
+      // The address they sent is the one Apple proved, Hide My Email too: as good as a code typed for it.
+      if (apple && apple !== 'unread') await stampSignupAppleSub(supabase, created.id, apple.sub, hashStatusSecret(secret), apple.provenEmail === email ? answersWithProof(intake, email) : undefined);
     }
 
     if (!insertError) {

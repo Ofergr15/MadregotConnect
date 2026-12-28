@@ -10,6 +10,7 @@ import { notifyMentions } from '@/lib/feed/notify';
 import { clipPreview } from '@/lib/feed/mentions';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
           });
           // notif_unified_senders (d0112): the group minus the author, resolved above, as before.
           if (await unifiedSendersOn()) await sendNotification('feed_post', { devices: subs }, { push });
-          else await legacyPush.localized(subs, push);
+          else await withSendName('feed_post', () => legacyPush.localized(subs, push));
         }
       }
     } catch {

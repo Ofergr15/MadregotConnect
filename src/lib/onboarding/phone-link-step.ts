@@ -9,4 +9,4 @@ export const PHONE_LINK_ASKED = 'phone_link_asked';
 export const EMAIL_ADDED = 'email_added';
 
 /** Rows of `onboarding_events` that the staff's screens leave out. */
-export const NOT_SHOWN: ReadonlySet<string> = new Set([PHONE_LINK_ASKED, EMAIL_ADDED]);
+export const NOT_SHOWN: ReadonlySet<string> = new Set([PHONE_LINK_ASKED, EMAIL_ADDED, 'garmin_connect_failed']);
