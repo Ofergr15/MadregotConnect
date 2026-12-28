@@ -113,6 +113,18 @@ describe('the day of one address', () => {
     await times(DAY_LIMITS.try.perNetwork, () => ask('try', '10.0.0.1'));
     expect(await ask('try', '10.0.0.1', A, 'join')).toBe(false);
   });
+  it('a network gets at most its day\'s number also while a row let through is not marked yet', () => {
+    const lim = DAY_LIMITS.send;
+    const t0 = Date.parse('2026-12-28T00:00:00Z');
+    const at = (min: number) => new Date(t0 + min * 60_000).toISOString();
+    // Nine marked: seven hours earlier, then two an hour before r10; r10 let through by its own request, not marked yet.
+    const rows = [...Array.from({ length: 7 }, (_, i) => ({ id: `m${i}`, created_at: at(-300 + i), ok: true })),
+      { id: 'm7', created_at: at(0), ok: true }, { id: 'm8', created_at: at(1), ok: true },
+      { id: 'r10', created_at: at(59.5) }, { id: 'r11', created_at: at(60.5) }];
+    expect(letThrough(rows, lim, 5, 'r10').has('r10')).toBe(true);
+    // r11 reads with the address's day reached and the oldest row out of the hour: it is not the 11th.
+    expect(letThrough(rows, lim, 11, 'r11').has('r11')).toBe(false);
+  });
   it('rows made at the same moment are taken in id order, the same answer for every request that reads them', () => {
     const at = new Date().toISOString();
     const rows = ['c', 'a', 'b'].map((id) => ({ id, created_at: at }));

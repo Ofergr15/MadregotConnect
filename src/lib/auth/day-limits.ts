@@ -39,9 +39,10 @@ const byTime = (a: DayRow, b: DayRow) => (a.created_at < b.created_at ? -1 : a.c
 /**
  * One network's rows of the day at one address, in the order they were made, up to and including `upTo`. A row already
  * let through (`ok`), or one older than SETTLED_MS before `upTo` that is still there, counts as let through and is not
- * decided again. Every other row is let through or not by the same rule: at most `perNetwork` a day; once the address
- * has `perAddress` (`others`: the other networks' rows let through before the request's own, plus this network's), at
- * most `afterwards` in the hour before the row. A row's answer depends only on the rows before it, so requests that read
+ * decided again. Every other row is let through or not by the same rule: every row before it holds a place of the day's
+ * `perNetwork` (let through or still being decided), so the network never gets more than `perNetwork` a day; once the
+ * address has `perAddress` (`others`: the other networks' rows let through before the request's own, plus this
+ * network's), at most `afterwards` let through in the hour before the row. A row's answer depends only on the rows before it, so requests that read
  * the same rows reach the same answers. Returns the ids let through or counted as such.
  */
 export function letThrough(rows: DayRow[], lim: Limits, others: number, upTo?: string): Set<string> {
@@ -50,13 +51,13 @@ export function letThrough(rows: DayRow[], lim: Limits, others: number, upTo?: s
   const passed: number[] = [];
   const out = new Set<string>();
   let start = 0; // the first let-through row still inside the hour of the row being decided
-  for (const r of sorted) {
+  for (const [held, r] of sorted.entries()) {
     const at = Date.parse(r.created_at);
     const settled = r.id !== upTo && (r.ok || (Number.isFinite(ownAt) && at < ownAt - SETTLED_MS));
     while (start < passed.length && passed[start] <= at - HOUR_MS) start++;
     const recent = passed.length - start;
     const full = others + passed.length + 1 > lim.perAddress;
-    if (settled || (passed.length + 1 <= lim.perNetwork && (!full || recent + 1 <= lim.afterwards))) {
+    if (settled || (held + 1 <= lim.perNetwork && (!full || recent + 1 <= lim.afterwards))) {
       passed.push(at);
       out.add(r.id);
     }
