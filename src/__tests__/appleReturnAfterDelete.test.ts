@@ -101,7 +101,7 @@ describe('the same Apple ID after a deletion', () => {
       q.update = (p: object) => ('apple_sub' in p && t === 'athletes' ? no : update(p));
       return q;
     };
-    expect(await remove()).toMatchObject({ ok: false, failed: ['apple link athletes: timeout'] });
+    expect(await remove()).toMatchObject({ ok: false, failed: ['apple link athletes: timeout [57014]'] });
     expect(db.tables.signup_requests.map((q) => q.apple_sub)).toEqual([null, 'sub-gil']);
     (db.client as any).from = from;
     expect(db.tables.app_settings.map((r) => r.key)).toEqual([appleLeftKey(ME)]);

@@ -11,6 +11,7 @@ import { liveCacheControl, liveWindowOpenForCache } from '@/lib/race-live/cache-
 import { raceBoardGuard } from '@/lib/race-live/load-guard';
 import { clientIp } from '@/lib/academy/intake';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     throw g.error;
   } catch (error: unknown) {
     // No snapshot to fall back on: say so, never as an empty 200 and never with the DB's text.
-    console.error('race board failed', eventId, error);
+    console.error('race board failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('board unavailable'), { status: 503, headers: { 'retry-after': '10' } });
   }
 }

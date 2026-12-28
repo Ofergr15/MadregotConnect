@@ -1,6 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 import { settlementFor, type RecordedTest, type Settlement } from './settleInvitation';
 
 /**
@@ -49,7 +50,7 @@ export async function pendingSubmissionsByAthlete(
     .order('test_date', { ascending: true });
   if (error || !data) {
     if (error && !isMissingTable(error) && !isMissingColumn(error)) {
-      console.error('pendingSubmissionsByAthlete read failed:', error);
+      console.error('pendingSubmissionsByAthlete read failed:', errorCode(error));
     }
     return out;
   }
@@ -115,7 +116,7 @@ export async function settleInvitationForTest(
       .maybeSingle();
     if (error) {
       if (isMissingTable(error) || isMissingColumn(error)) return null;
-      console.error('settleInvitationForTest read failed:', error);
+      console.error('settleInvitationForTest read failed:', errorCode(error));
       return null;
     }
 
@@ -148,7 +149,7 @@ export async function settleInvitationForTest(
         // rewriting it to cancelled would make the history claim a message that arrived on
         // somebody's phone never went out.
         .eq('status', 'scheduled');
-      if (cancelError) console.error('settleInvitationForTest reminder cancel failed:', cancelError);
+      if (cancelError) console.error('settleInvitationForTest reminder cancel failed:', errorCode(cancelError));
     }
 
     if (settlement.kind === 'settle') {
@@ -160,12 +161,12 @@ export async function settleInvitationForTest(
           updated_at: new Date().toISOString(),
         })
         .eq('id', settlement.invitationId);
-      if (doneError) console.error('settleInvitationForTest settle failed:', doneError);
+      if (doneError) console.error('settleInvitationForTest settle failed:', errorCode(doneError));
     }
 
     return settlement;
   } catch (err) {
-    console.error('settleInvitationForTest error:', err);
+    console.error('settleInvitationForTest error:', errorCode(err));
     return null;
   }
 }

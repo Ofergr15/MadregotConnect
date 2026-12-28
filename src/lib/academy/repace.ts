@@ -72,11 +72,12 @@ function shiftStep(step: WorkoutStep, offsetSec: number): WorkoutStep {
   // The club's second and third lanes are shifted too rather than dropped. A
   // trainee's plan only ever reads lane one, but a row holding a shifted lane 1
   // next to an untouched lane 2 is a row that contradicts itself, and something
-  // downstream will eventually read the wrong one.
-  if (out.group2Pace) {
+  // downstream will eventually read the wrong one. One with no numbers in it stays
+  // so: shifting nothing made it 2:00/km.
+  if (out.group2Pace?.min) {
     out.group2Pace = { min: shiftSec(out.group2Pace.min, offsetSec), max: shiftSec(out.group2Pace.max, offsetSec) };
   }
-  if (out.group3Pace) {
+  if (out.group3Pace?.min) {
     out.group3Pace = { min: shiftSec(out.group3Pace.min, offsetSec), max: shiftSec(out.group3Pace.max, offsetSec) };
   }
 

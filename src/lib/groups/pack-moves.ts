@@ -2,6 +2,7 @@ import { packKeyReader } from '@/lib/plans/pack-key';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import type { createServerClient } from '@/lib/supabase/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { packOn, readPackHistory, type PackHistoryRow } from './pack-history';
 
 /** Which pack a runner was in on a day (athlete_pack_history): `packOn`, for many runners. */
@@ -25,7 +26,7 @@ export async function loadPackMoves(db: ReturnType<typeof createServerClient>, a
         .select('id, athlete_id, group_id, from_date, created_at').in('athlete_id', athleteIds).order('id').range(from, to));
     } catch (e) {
       if (!isSchemaMissing(e)) error = e ?? new Error('the pack history was not read');
-      if (error) console.error('the pack history was not read:', e);
+      if (error) console.error('the pack history was not read:', errorCode(e));
     }
   }
   const of = new Map<string, PackHistoryRow[]>();

@@ -2,7 +2,8 @@
 import { expect, it } from 'vitest';
 import expected from '@/lib/supabase/expected-schema.json';
 import he from '../../messages/he.json';
-import { GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
+import { readFileSync } from 'node:fs';
+import { GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR, garminFinishLaterError } from '@/lib/garmin/auth-mfa';
 import { leadTimeline } from '@/lib/admin/leads';
 import { CLIENT_STEPS, ONB_STEPS } from '@/lib/onboarding/events';
 import { loadOnboardingJourney } from '@/lib/onboarding/journey-load';
@@ -54,4 +55,11 @@ it('a browser cannot write one', () => {
 });
 it('the server and the website say the same words', () => {
   expect([GARMIN_RATE_LIMITED_ERROR, GARMIN_BRAKE_ERROR]).toEqual([he.garminBusy.notNow, he.garminBusy.soon]);
+  expect(garminFinishLaterError(Date.parse('2026-12-28T10:15:00Z'))).toBe(he.garminBusy.finishUntil.replace('{time}', '12:15'));
+});
+it('the count of the day has a column for a locked account, and does not count it twice', () => {
+  const sql = readFileSync('supabase/ops/garmin-connect-tries.sql', 'utf8');
+  expect(sql).toContain("meta->>'code' = 'account_locked') AS account_locked");
+  expect(sql).toMatch(/NOT IN \('rate_limited', 'account_locked', 'key_file', 'key_file_limited'\)\) AS other_failures/);
+  expect(sql.replace(/--.*/g, '')).not.toMatch(/\b(insert|update|delete|alter|create|drop)\b/i);
 });

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { toHistory } from '@/lib/store/order-history';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (error) throw error;
     return NextResponse.json({ history: toHistory(data ?? []) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('Failed to read order history:', error);
+    console.error('Failed to read order history:', errorCode(error));
     return NextResponse.json({ error: 'Failed to read order history' }, { status: 500 });
   }
 }

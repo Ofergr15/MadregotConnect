@@ -14,7 +14,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 import { useFeatureState } from '@/lib/features/use-feature';
-import { SkeletonList } from '@/components/ui';
+import { BackNav, SkeletonList } from '@/components/ui';
 import { MediaViewer } from '@/components/photos/MediaViewer';
 import {
   albumPhotosUrl, albumRange, albumViewerItems, albumsUrl, appendUnique, cleanAlbumKey, cleanBy,
@@ -108,7 +108,7 @@ function AlbumView({ albumKey, by }: { albumKey: string; by: 'week' | 'event' })
   return (
     <>
       <div className="flex h-11 items-center">
-        <Link href={`?by=${by}`} className="inline-flex min-h-[44px] items-center text-[17px] text-brand">‹ {t('title')}</Link>
+        <BackNav label={t('title')} href={`?by=${by}`} className="mb-0" />
       </div>
       {meta && (
         <div className="pb-3">

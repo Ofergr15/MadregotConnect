@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { CalendarDays, Check, Watch } from 'lucide-react';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import { cn, israelToday } from '@/lib/utils';
 import type { CompletionPerson } from '@/lib/academy/completion-server';
 import { daysBetween } from '@/lib/academy/tests';
@@ -146,20 +148,20 @@ export function TraineeDetailsForm({ person, bands, coaches, canAssign, goalsSto
         <SectionLabel>{correcting ? t('correcting') : t('lastTest')}</SectionLabel>
         <TestFields draft={draft} onChange={changeDraft} showHr name={first} gender={person.gender} />
         <WatchButton onClick={() => setWatchOpen(true)}>
-          <span aria-hidden>⌚</span> {t('fromWatch')}
+          <InlineIcon icon={Watch} /> {t('fromWatch')}
         </WatchButton>
         {draft.activityId && (
           <p className="-mt-1 px-1 text-[13px] font-bold text-[#0E7A3C]">
-            ✓ {t('fromWatchPicked')}{draft.older.length > 0 && <> · {t.rich('olderToo', { n: draft.older.length, m: (c) => <bdi dir="ltr">{c}</bdi> })}</>}
+            <Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('fromWatchPicked')}{draft.older.length > 0 && <> · {t.rich('olderToo', { n: draft.older.length, m: (c) => <bdi dir="ltr">{c}</bdi> })}</>}
           </p>
         )}
         {canSchedule && (
           invited
-            ? <p className="-mt-1 px-1 text-[13px] font-bold text-[#0E7A3C]" role="status">✓ {t.rich('scheduled', { name: first, bdi: (c) => <bdi>{c}</bdi> })}</p>
+            ? <p className="-mt-1 px-1 text-[13px] font-bold text-[#0E7A3C]" role="status"><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t.rich('scheduled', { name: first, bdi: (c) => <bdi>{c}</bdi> })}</p>
             : (
               <button type="button" onClick={() => { setInviteError(null); setInviteOpen(true); }} disabled={readOnly}
                 className="-mt-1 flex min-h-[44px] items-center gap-1.5 self-start px-1 text-[15px] font-extrabold text-brand-600 disabled:opacity-50">
-                <span aria-hidden>📅</span> {person.test === 'old' ? t('scheduleOld') : t('schedule')}
+                <CalendarDays aria-hidden className="h-4 w-4" /> {person.test === 'old' ? t('scheduleOld') : t('schedule')}
               </button>
             )
         )}

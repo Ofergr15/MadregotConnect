@@ -97,6 +97,13 @@ describe('who may resend', () => {
   });
 });
 
+it('held by an easy week: said in its own words, not as "monitoring only", and nobody is alarmed', async () => {
+  push.mockResolvedValue({ athleteId: 't1', athleteName: 'Tom', status: 'failed', error: 'x', monitorOnly: true, easyWeek: true });
+  const res = await post({ athleteId: 't1', weekStart: WEEK });
+  expect([res.status, (await res.json()).error]).toEqual([409, 'own-week']);
+  expect(alerted).not.toHaveBeenCalled();
+});
+
 describe('what is pushed', () => {
   it('the trainee\'s own newest plan for that week, and nothing from the body', async () => {
     const res = await post({ athleteId: 't1', weekStart: WEEK, workouts: [{ name: 'forged' }] });

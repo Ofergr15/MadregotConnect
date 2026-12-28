@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Trophy } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { GOAL_RACE, goalRaceProgress } from '@/lib/goal-race';
+import { GOAL_RACE, goalRaceOver, goalRaceProgress } from '@/lib/goal-race';
 
 // The club's goal race as one slim line — on the feed and on the profile.
 //
@@ -21,8 +21,7 @@ export function GoalRaceBanner({ className }: { className?: string }) {
   const td = useTranslations('dashboard');
   const locale = useLocale();
   const race = goalRaceProgress();
-  const raceOver = GOAL_RACE.date.getTime() + 86_400_000 < Date.now();
-  if (raceOver) return null;
+  if (goalRaceOver()) return null;
   return (
     <RaceBanner
       className={className}

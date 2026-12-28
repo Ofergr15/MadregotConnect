@@ -9,7 +9,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { coachesOf, coachIdsByTrainee, joinHebrewList } from '@/lib/academy/trainee-coaches';
 import { hasGoal, type Goal } from '@/lib/academy/goal';
 import { loadGoals } from '@/lib/academy/goal-server';
-import { chosenTrack } from '@/lib/academy/online';
+import { chosenTrack, trackFromForm } from '@/lib/academy/online';
 import { GROUP_DISPLAY } from '@/lib/academy/intake-display';
 import { COACH_ID } from '@/lib/constants';
 import { noteSwallowed } from '@/lib/errors/swallowed';
@@ -32,9 +32,8 @@ export type AcademyKind = 'packs' | 'online';
 
 /** The academy form's required question: training with meetings, or online alone. Anything else is not an answer. */
 export function kindFromForm(focus: unknown): AcademyKind | null {
-  const f = typeof focus === 'string' ? focus.trim() : '';
-  if (f.startsWith('רק')) return 'online';
-  return f.includes('מפגשים') ? 'packs' : null;
+  const track = trackFromForm(focus);
+  return track === 'frontal' ? 'packs' : track;
 }
 
 /** The level asked for in the form, as a distance: about right until there is a goal. Beginners have none. */

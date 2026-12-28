@@ -6,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { buildRangeRuns, parseRunsRange } from '@/lib/athletes/runs-range';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +55,7 @@ export async function GET(
     const runs = buildRangeRuns((data ?? []).filter(isRunRow)).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id, youth, null) }));
     return NextResponse.json({ runs });
   } catch (error) {
-    console.error('Failed to fetch athlete runs:', error);
+    console.error('Failed to fetch athlete runs:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch athlete runs' }, { status: 500 });
   }
 }

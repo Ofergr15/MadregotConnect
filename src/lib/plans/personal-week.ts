@@ -6,6 +6,7 @@ import { isManualPlan } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { createServerClient } from '@/lib/supabase/server';
 import { planDayKey } from '@/lib/plans/workout-parsing';
+import { EASY_TURN, withSendLock } from '@/lib/watch/send-lock';
 
 // A race (or any one-off) workout written for ONE runner: the TypeScript twin of the SQL
 // function add_personal_workout (migration 176), so staff can do from a screen what was
@@ -134,8 +135,23 @@ function ownDays(stored: Blob, clubs: unknown[], except: number): number[] {
   });
 }
 
-/** Writes the runner's manual week. Returns the new plan id and the week it belongs to. */
-export async function savePersonalWorkout(db: Db, athleteId: string, date: string, workout: ParsedWorkout) {
+/** The runner's easy week is being changed right now, and this writes into the same row. Nothing was written. */
+export class PersonalWeekBusy extends Error {
+  constructor() { super('פעולה אחרת על השבוע הזה עוד לא הסתיימה, והאימון לא נשמר. אפשר לנסות שוב בעוד רגע.'); this.name = 'PersonalWeekBusy'; }
+}
+const TURN_WAIT_MS = 30_000;
+
+/**
+ * Writes the runner's manual week. Returns the new plan id and the week it belongs to. Takes its turn with the easy week's start and return
+ * (easy-week-server.ts), which read these rows, wait for Garmin and write them: what was written in between would be lost.
+ */
+export async function savePersonalWorkout(db: Db, athleteId: string, date: string, workout: ParsedWorkout): Promise<{ planId: string; weekStartDate: string }> {
+  const out = await withSendLock(db, athleteId, [EASY_TURN], () => save(db, athleteId, date, workout), { waitMs: TURN_WAIT_MS, stepMs: 500 });
+  if (out.busy) throw new PersonalWeekBusy();
+  return out.value;
+}
+
+async function save(db: Db, athleteId: string, date: string, workout: ParsedWorkout) {
   const weekStartDate = weekStartOf(date);
   const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
   const one: ParsedWorkout = { ...workout, dayOfWeek };
@@ -159,6 +175,9 @@ export async function savePersonalWorkout(db: Db, athleteId: string, date: strin
 
   const kept = stored ? ownDays(stored.parsed_workouts, [clubWeek, ...clubRows.map((r) => r.parsed_workouts)], dayOfWeek) : [];
   const blob = mergePersonalDays(clubWeek, [...kept.flatMap((d) => dayOf(stored!.parsed_workouts, d)), one]);
+  // Another workout inside an easy week (easy-week.ts) leaves it one.
+  const easy = (stored?.parsed_workouts as { easyWeek?: unknown } | undefined)?.easyWeek;
+  if (easy) blob.easyWeek = easy;
   blob.personalDays = [...kept, dayOfWeek].sort((a, b) => a - b);
 
   if (stored) {

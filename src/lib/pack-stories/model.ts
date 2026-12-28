@@ -118,10 +118,9 @@ export function fastestKm(laps: Array<[number, number]>): number | null {
 
 // ── metrics ─────────────────────────────────────────────────────────────
 interface MetricDef {
+  /** Drawn on the picture, always in Hebrew. The picker's own words are `packStories.metric_<key>` and `metricDesc_<key>`. */
   title: string;
   unit: string;
-  /** One line on the picker: what the number is, in plain words. */
-  desc: string;
   /** Picks a runner: lower rank wins. */
   rank?: (r: PackRun) => number;
   val?: (r: PackRun) => string;
@@ -141,23 +140,23 @@ const packPace = (all: PackRun[]) => {
 
 // "לק״מ", never "/ק״מ": a slash next to Hebrew gets flipped by the bidi algorithm.
 export const METRICS: Record<MetricKey, MetricDef> = {
-  avgPace: { title: 'קצב ממוצע של הדבוקה', unit: 'לק״מ', desc: 'כל הזמן של רצי הדבוקה ÷ כל הק״מ שלהם. כולל חימום ושחרור, כך שריצה ארוכה שוקלת יותר.', agg: rs => fmtPace(packPace(rs)) },
-  longest: { title: 'הכי רחוק', unit: 'ק״מ', desc: 'הריצה הארוכה בדבוקה, עם שם הרץ.', rank: r => -r.dist, val: r => fmtKm(r.dist) },
-  fastKm: { title: 'ק״מ הכי מהיר', unit: 'לק״מ', desc: 'הקילומטר המהיר ביותר בדבוקה, מתוך ההקפות בשעון.', rank: r => fk(r) || 1e9, val: r => fmtPace(fk(r)), needs: r => !!fk(r) },
-  totalKm: { title: 'ק״מ ביחד', unit: 'ק״מ', desc: 'סך הק״מ של כל רצי הדבוקה.', agg: rs => String(Math.round(rs.reduce((a, r) => a + r.dist, 0) / 1000)) },
-  count: { title: 'רצו היום', unit: 'רצים', desc: 'כמה רצים בדבוקה.', agg: rs => String(rs.length) },
-  runDist: { title: 'מרחק', unit: 'ק״מ', desc: 'המרחק של הריצה שהמסלול שלה מוצג.', fval: r => fmtKm(r.dist) },
-  runPace: { title: 'קצב ממוצע', unit: 'לק״מ', desc: 'הקצב הממוצע של הריצה שהמסלול שלה מוצג.', fval: r => fmtPace(r.pace) },
-  runTime: { title: 'זמן', unit: '', desc: 'משך הריצה שהמסלול שלה מוצג.', fval: r => (r.dur > 0 ? fmtDur(r.dur) : '–') },
+  avgPace: { title: 'קצב ממוצע של הדבוקה', unit: 'לק״מ', agg: rs => fmtPace(packPace(rs)) },
+  longest: { title: 'הכי רחוק', unit: 'ק״מ', rank: r => -r.dist, val: r => fmtKm(r.dist) },
+  fastKm: { title: 'ק״מ הכי מהיר', unit: 'לק״מ', rank: r => fk(r) || 1e9, val: r => fmtPace(fk(r)), needs: r => !!fk(r) },
+  totalKm: { title: 'ק״מ ביחד', unit: 'ק״מ', agg: rs => String(Math.round(rs.reduce((a, r) => a + r.dist, 0) / 1000)) },
+  count: { title: 'רצו היום', unit: 'רצים', agg: rs => String(rs.length) },
+  runDist: { title: 'מרחק', unit: 'ק״מ', fval: r => fmtKm(r.dist) },
+  runPace: { title: 'קצב ממוצע', unit: 'לק״מ', fval: r => fmtPace(r.pace) },
+  runTime: { title: 'זמן', unit: '', fval: r => (r.dur > 0 ? fmtDur(r.dur) : '–') },
 };
 /** The options each layout offers, in picker order. */
 export const METRIC_ORDER: Record<Layout, MetricKey[]> = {
   chart: ['avgPace', 'longest', 'fastKm', 'totalKm', 'count'],
   summary: ['runDist', 'runPace', 'runTime', 'avgPace', 'longest', 'totalKm', 'count'],
 };
-export const LAYOUTS: Record<Layout, { name: string; max: number }> = {
-  chart: { name: 'גרף מפורט', max: 2 },
-  summary: { name: 'סיכום רגיל', max: 3 },
+export const LAYOUTS: Record<Layout, { max: number }> = {
+  chart: { max: 2 },
+  summary: { max: 3 },
 };
 
 // ── selection ───────────────────────────────────────────────────────────

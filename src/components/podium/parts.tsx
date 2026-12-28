@@ -10,7 +10,7 @@ import { englishName, hebrewName, type PodiumProduct } from '@/lib/podium/model'
 export const shekel = (n: number) => `₪${Number.isInteger(n) ? n : n.toFixed(2).replace(/\.?0+$/, '')}`;
 export const shekelRound = (n: number) => `₪${Math.round(n).toLocaleString('he-IL')}`;
 
-export const whenIL = (iso: string) => new Intl.DateTimeFormat('he-IL', {
+export const whenIL = (iso: string, locale: 'he-IL' | 'en-GB' = 'he-IL') => new Intl.DateTimeFormat(locale, {
   timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
 }).format(new Date(iso));
 

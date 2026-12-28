@@ -10,7 +10,6 @@
  */
 
 import { use, useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useFeatureState } from '@/lib/features/use-feature';
@@ -21,6 +20,7 @@ import { ChatPhotoBubble, ChatPhotoPicker, ChatPhotoViewer, useChatPhotos, useRe
 import { withMuted, type ChatList, type MuteFailure, type ThreadLine } from '@/lib/group-chat/web';
 import type { ReceiptFacts } from '@/lib/group-chat/receipts';
 import type { PickProblem } from '@/lib/group-chat/web-photos';
+import { BackNav, LoadError } from '@/components/ui';
 
 interface Opened { groupId: string; name: string; channelId: string; viewerId: string | null; receipts?: ReceiptFacts }
 
@@ -36,7 +36,8 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
   const [openFail, setOpenFail] = useState<'forbidden' | 'failed' | null>(null);
   const [bearer, setBearer] = useState<string | null>(null);
   const [notice, setNotice] = useState<MuteFailure | null>(null);
-  const token = useStreamTokenState(bearer);
+  const [attempt, setAttempt] = useState(0);
+  const token = useStreamTokenState(bearer, attempt);
   const photosOn = useFeatureState('native_chat_photos') === true;
   const photos = useChatPhotos(groupId);
   const lines = useRef<ThreadLine[]>([]);
@@ -50,6 +51,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
   useEffect(() => {
     if (!chatOn) return;
     let cancelled = false;
+    setOpenFail(null);
     void (async () => {
       try {
         const headers = await apiHeaders(true);
@@ -65,7 +67,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       }
     })();
     return () => { cancelled = true; };
-  }, [chatOn, groupId, receiptsOn]);
+  }, [chatOn, groupId, receiptsOn, attempt]);
 
   if (chatOn === false) return <p className="p-6 text-center text-ink-400" dir="rtl">{t('off')}</p>;
   const muted = !!list?.chats.find((c) => c.groupId === groupId)?.muted;
@@ -73,7 +75,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
   return (
     <div className="mx-auto flex max-w-xl flex-col pb-4" dir="rtl">
       <div className="flex h-11 items-center">
-        <Link href="/chat" className="inline-flex min-h-[44px] items-center text-[17px] text-brand">‹ {t('title')}</Link>
+        <BackNav label={t('title')} href="/chat" swipe={false} className="mb-0" />
       </div>
       <div className="flex items-center gap-2 pb-3">
         <h1 dir="auto" className="flex-1 truncate text-[26px] font-extrabold text-ink-900">{opened?.name ?? ''}</h1>
@@ -84,8 +86,8 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       </div>
       {muted && <p className="mb-2 text-[13px] text-ink-400">{t('mutedNote')}</p>}
       {notice && <p role="status" className="mb-2 text-[14px] font-semibold text-accent-red-ink">{t(`muteFail.${notice}`)}</p>}
-      {openFail && <p className="py-6 text-center font-bold text-accent-red-ink">{t(openFail === 'forbidden' ? 'forbidden' : 'loadFail')}</p>}
-      {token.failed && <p className="py-6 text-center font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {openFail === 'forbidden' && <p className="py-6 text-center font-bold text-accent-red-ink">{t('forbidden')}</p>}
+      {openFail !== 'forbidden' && (openFail || token.failed) && <LoadError onRetry={() => setAttempt((n) => n + 1)} />}
       {photoProblem && <p role="alert" className="mb-2 text-[14px] font-semibold text-accent-red-ink">{t(`photoFail.${photoProblem}`)}</p>}
       {!openFail && opened && token.data && (
         <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} receipts={opened.receipts}

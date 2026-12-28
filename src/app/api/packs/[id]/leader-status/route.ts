@@ -9,8 +9,9 @@ import { loadPack, packMembers } from '@/lib/packs/server';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { loadUnhandled } from '@/lib/academy/ask-coach-unhandled-server';
 import {
-  LEADER_STATUS_FEATURE, buildMemberStatus, packWeekWorkouts, planDays, traineeIds, weekRuns,
+  LEADER_STATUS_FEATURE, buildMemberStatus, ownWeekIds, packWeekWorkouts, planDays, traineeIds, weekRuns,
 } from '@/lib/packs/leader-status';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,15 +41,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       packWeekWorkouts(db, today, id),
     ]);
     const ids = members.map((m) => m.athleteId);
-    const [runs, unhandled, trainees] = await Promise.all([
+    const [runs, unhandled, trainees, ownWeek] = await Promise.all([
       weekRuns(db, ids, weekStart),
       loadUnhandled(db, { onlyIds: ids }),
       traineeIds(db, ids),
+      ownWeekIds(db, ids, weekStart),
     ]);
     // Name and wait time only — never the message text (lastText is staff-only).
     const waiting = new Map(unhandled.rows.map((u) => [u.athleteId, { since: u.askedAt, waitingHours: u.waitingHours }]));
     const days = planDays(weekStart, workouts);
-    const rows = buildMemberStatus(members, days, runs, waiting, today, trainees);
+    const rows = buildMemberStatus(members, days, runs, waiting, today, trainees, ownWeek);
     return NextResponse.json(forLeader({
       pack: { id: pack.id, name: pack.name, groupIndex: pack.groupIndex },
       weekStart, today,
@@ -61,7 +63,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (err instanceof PackLaneUnknownError) {
       return NextResponse.json({ error: 'לא ידוע איזו תוכנית שייכת לדבוקה הזאת', code: 'pack_unclear' }, { status: 409 });
     }
-    console.error('GET /api/packs/[id]/leader-status error:', err);
+    console.error('GET /api/packs/[id]/leader-status error:', errorCode(err));
     return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
   }
 }

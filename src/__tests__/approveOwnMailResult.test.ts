@@ -1,8 +1,9 @@
 // POST /api/admin/approve: the answer says how the mail to them really went, whoever sends it. The real joiner sync runs
 // here; every mail and push is stubbed. Synthetic people only, nothing is sent.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import expected from '@/lib/supabase/expected-schema.json';
+import { requestMark } from '@/lib/onboarding/request-mark';
 import { createMemoryDb } from './helpers/memory-db';
 
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
@@ -119,5 +120,45 @@ describe('not signed in: the joiner sync sends the link, as before', () => {
     h.requestsFail = true;
     expect(await approve({ first_seen_at: null })).toEqual([false, 'failed']);
     expect(h.sent).toEqual([]);
+  });
+});
+
+describe('the mark of the approver\'s list', () => {
+  const row = { id: 'p', name: 'Runner One', email: 'one@example.test', approved: false, is_academy: false, group_id: 'g1', status: 'active', first_seen_at: '2026-12-01T00:00:00Z', has_garmin: false, has_strava: false };
+  const now = () => db.tables.athletes[0] as { id: string; name: string; email: string; approved: boolean };
+  const mark = () => requestMark({ id: now().id, email: now().email, full_name: now().name })!;
+  const post = (more: object) => POST(new NextRequest('http://x/api/admin/approve', { method: 'POST', body: JSON.stringify({ athleteId: 'p', ...more }) }));
+  beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'ab'.repeat(32)); db.tables.athletes.push({ ...row }); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('the same row, or no mark: approved', async () => {
+    expect((await post({ shownMark: mark() })).status).toBe(200);
+    now().approved = false;
+    expect((await post({})).status).toBe(200);
+    expect(now().approved).toBe(true);
+  });
+  it.each([['email', 'two@example.test'], ['name', 'Runner Two']])('another %s since: 409, nobody is approved or mailed', async (column, value) => {
+    const old = mark();
+    Object.assign(now(), { [column]: value });
+    const res = await post({ shownMark: old });
+    expect([res.status, (await res.json()).error]).toEqual([409, 'request-changed']);
+    expect([now().approved, h.sent]).toEqual([false, []]);
+  });
+  it('through Strava: the address they left changed since: 409; the one that was on the list: approved, and mailed there', async () => {
+    const ask = (notify_email: string, created_at: string) => db.tables.signup_requests.push({ id: created_at, athlete_id: 'p', status: 'pending', source: 'strava-login', email: STAND_IN, notify_email, created_at });
+    Object.assign(now(), { email: STAND_IN, has_strava: true });
+    ask('old@example.test', '2026-12-01T00:00:00Z');
+    const markOf = (notify_email: string | null) => requestMark({ id: 'p', email: STAND_IN, full_name: now().name, notify_email })!;
+    const old = markOf('old@example.test');
+    ask('new@example.test', '2026-12-02T00:00:00Z');
+    expect((await post({ shownMark: old })).status).toBe(409);
+    expect((await post({ shownMark: markOf(null) })).status).toBe(409);
+    expect([now().approved, h.sent]).toEqual([false, []]);
+    expect((await post({ shownMark: markOf('new@example.test') })).status).toBe(200);
+    expect(h.sent).toEqual(['in new@example.test']);
+  });
+  it('approved already: answered as before, whatever the mark', async () => {
+    now().approved = true;
+    expect(await (await post({ shownMark: 'old' })).json()).toMatchObject({ approved: true });
   });
 });

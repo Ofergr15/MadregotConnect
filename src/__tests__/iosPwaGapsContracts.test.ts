@@ -93,6 +93,7 @@ vi.mock('@/lib/stories/gate', async (orig) => {
 vi.mock('@/lib/academy/staff-scope', async (orig) => ({
   ...(await orig<object>()),
   staffAthleteScope: async () => null,
+  staffScopeSince: async () => ({ scope: null, from: new Map() }),
 }));
 // pain-reports/[id]/close: the load + access decision has its own tests; this drives the shape.
 let painRow: Record<string, unknown> | null = null;

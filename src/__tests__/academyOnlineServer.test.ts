@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_SEASON_KEY } from '@/lib/academy/online';
@@ -25,18 +25,20 @@ const session: { denied: Response | null; caller: Caller } = { denied: null, cal
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => session }));
 
 let db: ReturnType<typeof createMemoryDb>;
+let byForm = false;
+vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (k: string) => k === 'academy_track_from_form' && byForm }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-const flag = { on: true, asked: [] as Array<[string, string]> };
+const flag = { on: true, only: '', asked: [] as Array<[string, string]> };
 vi.mock('@/lib/features/server', () => ({
-  isFeatureEnabled: async (key: string, athleteId: string) => { flag.asked.push([key, athleteId]); return flag.on; },
+  isFeatureEnabled: async (key: string, athleteId: string) => { flag.asked.push([key, athleteId]); return flag.on || key === flag.only; },
 }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/utils')>()), israelToday: () => TODAY }));
 
 const {
-  GOAL_COLS, err, mayManageGoals, onlineGate, onlineHome, onlineStaffGate, readGoal, readGoals,
+  GOAL_COLS, err, mayManageGoals, onlineGate, onlineHome, onlineStaffGate, readGoal, readGoals, tracksFor,
 } = await import('@/lib/academy/online-server');
 
-const ATHLETE_COLS = ['id', 'name', 'coach_id', 'is_academy', 'academy_track', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'];
+const ATHLETE_COLS = ['id', 'name', 'coach_id', 'is_academy', 'academy_track', 'academy_intake', 'is_youth', 'role', 'extra_roles', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'];
 const GOALS = ['id', 'athlete_id', 'set_by', 'text', 'done', 'done_at', 'created_at'];
 function makeDb(over: Record<string, string[] | undefined> = {}) {
   const schema: Record<string, string[]> = {
@@ -268,6 +270,17 @@ describe('onlineHome', () => {
     expect(db.tables.content_items).toHaveLength(5);
   });
 
+  it('a white paper is not a line here too: it has its own page and switch', async () => {
+    makeDb({ content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'event_id', 'created_at', 'category'] });
+    seedMe();
+    db.tables.content_items.push(
+      { id: 'paper', kind: 'content', title: 'סיכום', audience: 'academy', category: 'white_paper', created_at: '2026-12-08' },
+      { id: 'text', kind: 'content', title: 'תזונה', audience: 'academy', category: null, created_at: '2026-12-07' },
+    );
+    const r = await body(await onlineHome(db.client, TRAINEE)) as { body: { content: { id: string }[] } };
+    expect(r.body.content.map((c) => c.id)).toEqual(['text']);
+  });
+
   it('403 not_academy for someone outside the academy, or not in this club', async () => {
     seedMe({ is_academy: false });
     expect(await body(await onlineHome(db.client, TRAINEE))).toMatchObject({ status: 403, body: { code: 'not_academy' } });
@@ -329,5 +342,44 @@ describe('onlineHome', () => {
       }),
     };
     await expect(onlineHome(broken as never, TRAINEE)).rejects.toMatchObject({ code: 'XX001' });
+  });
+});
+
+describe('tracksFor', () => {
+  const [A, B, C, D] = [uid(), uid(), uid(), uid()];
+  const ask = async (manager: boolean) => { const m = await tracksFor(db.client as never, { athleteId: COACH, manager }, [A, B, C]); return m && Object.fromEntries(m); };
+  beforeEach(() => {
+    makeDb(); flag.on = false; flag.only = '';
+    const row = (id: string, academy_track: string | null, over = {}) => db.tables.athletes.push({ id, name: 'n', coach_id: COACH_ID, is_academy: true, academy_track, is_youth: false, role: 'runner', extra_roles: [], ...over });
+    row(A, 'online'); row(B, null); row(C, 'online', { is_youth: true }); row(D, 'online');
+  });
+  afterEach(() => { flag.on = true; flag.only = ''; });
+  it('says nothing while the switches are off', async () => { expect(await ask(false)).toBeNull(); });
+  it('native_academy_track_marks: only of the people asked about; a coach is not told that nobody chose; under 21 has none', async () => {
+    flag.only = 'native_academy_track_marks';
+    expect(await ask(false)).toEqual({ [A]: 'online' });
+    expect(await ask(true)).toEqual({ [A]: 'online', [B]: null, [C]: 'u21' });
+  });
+});
+
+describe('onlineHome by the one rule (academy_track_from_form)', () => {
+  const ONLINE = { focus: 'רק תכנית אימון און ליין ומעקב' }, MEET = { focus: 'שילוב עם מפגשים פיזיים' };
+  const track = async (over: object) => {
+    makeDb();
+    db.tables.athletes.push({ id: TRAINEE, name: 'n', coach_id: COACH_ID, is_academy: true, academy_track: null, academy_intake: null, is_youth: false, role: 'runner', extra_roles: [], ...over });
+    return (await (await onlineHome(db.client as never, TRAINEE)).json()).track;
+  };
+  afterEach(() => { byForm = false; });
+  it('off: only what the staff chose', async () => {
+    expect(await track({ academy_intake: ONLINE })).toBe('frontal');
+    expect(await track({ academy_track: 'online' })).toBe('online');
+  });
+  it('on: the staff, then the form; not known and under 21 are as before', async () => {
+    byForm = true;
+    expect(await track({ academy_intake: ONLINE })).toBe('online');
+    expect(await track({ academy_intake: MEET })).toBe('frontal');
+    expect(await track({ academy_track: 'frontal', academy_intake: ONLINE })).toBe('frontal');
+    expect(await track({})).toBe('frontal');
+    expect(await track({ academy_intake: ONLINE, is_youth: true })).toBe('frontal');
   });
 });

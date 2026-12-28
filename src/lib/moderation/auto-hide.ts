@@ -17,6 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getStreamServerClient } from '@/lib/stream/server';
 import { auditModeration, hideTarget } from '@/lib/moderation/actions';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const AUTO_HIDE_SETTING_KEY = 'moderation_auto_hide';
 export const DEFAULT_AUTO_HIDE_THRESHOLD = 3;
@@ -84,10 +85,10 @@ export async function maybeAutoHide(
       report_id: input.reportId, target_type: input.targetType, target_id: input.targetId,
       action: 'hide', outcome: AUTO_HIDDEN_OUTCOME, actor_athlete_id: null,
       note: `auto: ${reporters} members reported`, reports_closed: 0,
-    }).catch((err) => console.error('auto-hide audit failed:', err));
+    }).catch((err) => console.error('auto-hide audit failed:', errorCode(err)));
     return { hidden: true, reporters, threshold };
   } catch (err) {
-    console.error('moderation auto-hide failed:', err);
+    console.error('moderation auto-hide failed:', errorCode(err));
     return { hidden: false, reason: 'off' };
   }
 }
@@ -101,10 +102,10 @@ export async function restoreIfAutoHidden(db: SupabaseClient, targetType: string
   const table = TABLE[targetType];
   if (!table) return false;
   const { data, error } = await db.from('moderation_actions').select('outcome, created_at')
-    .eq('target_type', targetType).eq('target_id', targetId).eq('action', 'hide')
+    .eq('target_type', targetType).eq('target_id', targetId).in('action', ['hide', 'resolve']) // resolved while hidden = stays hidden
     .order('created_at', { ascending: false }).limit(1);
   if (error) {
-    if (!isMissingTable(error)) console.error('auto-hide restore: audit read failed:', error.message);
+    if (!isMissingTable(error)) console.error('auto-hide restore: audit read failed:', errorCode(error));
     return false;
   }
   const last = (data || [])[0] as { outcome: string } | undefined;

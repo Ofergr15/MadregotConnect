@@ -3,6 +3,7 @@ import { isRosterTrainee } from '@/lib/academy/report';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { isFeatureEnabled } from '@/lib/features/server';
 import type { FeatureKey } from '@/lib/features/flags';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * R5: the feed narrowed to one academy level (academy_bands), for STAFF only, behind `native_feed_levels_staff`. A trainee
@@ -67,7 +68,7 @@ export async function feedLevelsFor(db: Db, caller: Caller): Promise<FeedLevel[]
     if (used.has(NO_LEVEL)) list.push({ id: NO_LEVEL, bandNumber: null, name: null });
     return list;
   } catch (err) {
-    console.error('[feed-levels] not read:', err);
+    console.error('[feed-levels] not read:', errorCode(err));
     return null;
   }
 }

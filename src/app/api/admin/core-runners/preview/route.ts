@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { addPreview } from '@/lib/core-runner-add';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await addPreview(createServerClient(), id));
   } catch (err) {
-    console.error('[core-runners/preview]', err);
+    console.error('[core-runners/preview]', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

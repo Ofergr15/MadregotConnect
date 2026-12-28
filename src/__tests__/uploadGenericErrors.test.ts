@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * POST /api/athletes/avatar and POST /api/events/images used to hand the client the storage
  * layer's own words ("Upload failed: new row violates row-level security policy …", bucket
  * names, paths) and — for the avatar — any thrown exception's message. Same fix as
- * feed/media (#555): one generic line to the client, the detail in the server log.
+ * feed/media (#555): one generic line to the client, the error's name or code in the server log.
  */
 const upload = vi.fn();
 const update = vi.fn();
@@ -41,26 +41,30 @@ const RLS = 'new row violates row-level security policy for bucket avatars';
 afterEach(() => { vi.restoreAllMocks(); upload.mockReset(); update.mockReset(); });
 
 describe('POST /api/athletes/avatar errors', () => {
-  it('a storage rejection is a generic message to the client and the raw detail in the log', async () => {
+  it('a storage rejection is a generic message to the client, and its name and status in the log', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    upload.mockResolvedValue({ error: { message: RLS } });
+    upload.mockResolvedValue({ error: { name: 'StorageApiError', status: 403, message: RLS } });
     const res = await avatar.POST(avatarReq());
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body).toEqual({ error: 'Upload failed, please try again' });
     expect(JSON.stringify(body)).not.toContain('row-level');
-    expect(log.mock.calls.flat().join(' ')).toContain('row-level security policy');
+    const said = log.mock.calls.flat().join(' ');
+    expect(said).toContain('StorageApiError 403');
+    expect(said).not.toContain('row-level');
   });
 
-  it('a thrown exception (e.g. the row update) is the same generic message, its text only in the log', async () => {
+  it('a thrown exception (e.g. the row update) is the same generic message, and its code in the log', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     upload.mockResolvedValue({ error: null });
-    update.mockResolvedValue({ error: new Error('connect ECONNREFUSED 10.0.0.7:5432') });
+    update.mockResolvedValue({ error: Object.assign(new Error('connect ECONNREFUSED 10.0.0.7:5432'), { code: 'ECONNREFUSED' }) });
     const res = await avatar.POST(avatarReq());
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body).toEqual({ error: 'Upload failed, please try again' });
-    expect(log.mock.calls.flat().map(String).join(' ')).toContain('ECONNREFUSED');
+    const said = log.mock.calls.flat().map(String).join(' ');
+    expect(said).toContain('ECONNREFUSED');
+    expect(said).not.toContain('10.0.0.7');
   });
 
   it('a good upload still returns the avatar url', async () => {
@@ -73,15 +77,17 @@ describe('POST /api/athletes/avatar errors', () => {
 });
 
 describe('POST /api/events/images errors', () => {
-  it('a storage rejection is a generic message to the client and the raw detail in the log', async () => {
+  it('a storage rejection is a generic message to the client, and its name and status in the log', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    upload.mockResolvedValue({ error: { message: RLS.replace('avatars', 'event-images') } });
+    upload.mockResolvedValue({ error: { name: 'StorageApiError', status: 403, message: RLS.replace('avatars', 'event-images') } });
     const res = await images.POST(imageReq());
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body).toEqual({ error: 'Failed to upload image' });
     expect(JSON.stringify(body)).not.toContain('row-level');
-    expect(log.mock.calls.flat().join(' ')).toContain('event-images');
+    const said = log.mock.calls.flat().join(' ');
+    expect(said).toContain('StorageApiError 403');
+    expect(said).not.toContain('row-level');
   });
 
   it('a good upload still returns the url', async () => {

@@ -1,3 +1,4 @@
+import { errorCode, errorWord } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
@@ -93,7 +94,7 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
         const placeholder = hashCode(email, `closed:${newCode()}:${Date.now()}`);
         if (placeholder) await supabase.from('login_codes').insert({ email, code_hash: placeholder, expires_at: new Date().toISOString(), attempts: MAX_ATTEMPTS });
         const mail = await notifyAccountClosed({ email, name: closed.name, athleteId: closed.id });
-        if (!mail.ok) console.error('[email-code] closed-account mail not sent', mail.code, mail.reason);
+        if (!mail.ok) console.error('[email-code] closed-account mail not sent', mail.code);
       }
     }
     return NextResponse.json({ ok: true });
@@ -115,7 +116,7 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
     console.log(`[email-code] DEV code for ${email}: ${code}`);
   }
   const mail = await notifyLoginCode({ email, code, name: member.name, athleteId: member.id });
-  if (!mail.ok) console.error('[email-code] mail not sent', mail.code, mail.reason);
+  if (!mail.ok) console.error('[email-code] mail not sent', mail.code);
   await recordOnbEvent({ step: 'code_sent', athleteId: member.id, device: deviceFromUa(request.headers.get('user-agent')), meta: { mailed: mail.ok } });
   // T110: the provider refused or the call threw, so no code is on its way. Saying
   // ok left the member waiting for a mail that never comes. Only this branch can
@@ -227,7 +228,7 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
   }
   if (!minted.ok) {
     await putCodeBack(supabase, spent);
-    console.error('[email-code] session mint failed:', minted.error);
+    console.error('[email-code] session mint failed:', errorWord(minted.error));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
   await recordOnbEvent({ step: 'code_verified', athleteId: member.id, device: deviceFromUa(request.headers.get('user-agent')) });
@@ -287,7 +288,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ error: 'bad-action' }, { status: 400 });
   } catch (err) {
-    console.error('[email-code] failed:', err);
+    console.error('[email-code] failed:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

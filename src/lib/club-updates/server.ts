@@ -1,9 +1,12 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { invalidateShared, sharedCache, SHARED_TAGS } from '@/lib/cache/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { heldRoles } from '@/lib/auth/roles';
 import { uniqueMentionedAthleteIds } from '@/lib/feed/mentions';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
+import type { NotifyAthleteOptions } from '@/lib/push';
 import { DEFAULT_CONFIG, REACTIONS, plainText, readConfigValue, type ClubUpdatesConfig } from './model';
 
 /**
@@ -222,13 +225,16 @@ export async function sendUpdatePush(db: Db, id: string): Promise<number> {
   const url = `/updates?u=${row.id}`;
   const text = preview(row.body);
   const tagged = uniqueMentionedAthleteIds(row.body, row.author_athlete_id);
+  // Item 142: breaking, or several are tagged, while group messages need an approval: it waits as one question, and is not sent once it was deleted.
+  const manyTagged = tagged.length > 1, waits = (row.breaking || manyTagged) && (await watchMessageHeld());
   const all = row.breaking ? (await memberIds(db)).filter((x) => x !== row.author_athlete_id) : [];
   const targets = [...new Set([...tagged, ...all])];
   let sent = 0;
+  const together: NotifyAthleteOptions[] = [];
   await Promise.all(targets.map(async (athleteId) => {
     const isTagged = tagged.includes(athleteId);
     try {
-      const r = await notifyAthlete({
+      const message: NotifyAthleteOptions = {
         athleteId,
         kind: isTagged ? 'club_update_mention' : 'club_update',
         actorAthleteId: row.author_athlete_id,
@@ -238,14 +244,26 @@ export async function sendUpdatePush(db: Db, id: string): Promise<number> {
         copy: (locale) => locale === 'en'
           ? { title: isTagged ? `${who} wrote about you in the club updates` : '🟠 Breaking · Madregot', body: text }
           : { title: isTagged ? `אזכור מ־${who} בעדכונים מהמועדון` : '🟠 מבזק · מדרגות', body: text },
-      });
+        ...(waits ? { still: { of: 'club_update', id: row.id, ...(isTagged ? { tagged: true } : {}) } } : {}),
+      };
+      if (waits && manyTagged && isTagged) { together.push(message); return; }
+      const r = await notifyAthlete(message);
       if (r.delivered) sent += r.delivered;
     } catch (err) {
-      console.error('[club-updates] push failed for', athleteId, err);
+      console.error('[club-updates] push failed for', athleteId, errorCode(err));
     }
   }));
+  if (together.length) await (await import('@/lib/notifications/group-ask')).holdMany(together, { askAs: MANY_TAGGED_ASK });
   return sent;
 }
+
+/** Under the breaking update's name and page, so that both are one question. */
+const MANY_TAGGED_ASK: NonNullable<NotifyAthleteOptions['askAs']> = {
+  kind: 'club_update',
+  copy: (l) => (l === 'he'
+    ? { title: '🟠 אזכור בעדכונים מהמועדון', body: 'העדכון כבר מופיע באפליקציה. מי שמתויג בו מקבל התראה עם תחילת העדכון.' }
+    : { title: '🟠 A mention in the club updates', body: 'The update is in the app already. Whoever is tagged in it gets a notification with its first words.' }),
+};
 
 /** Whether an update needs a push at all (the rest are quiet). */
 export const wantsPush = (body: string, breaking: boolean, authorId: string) =>

@@ -141,20 +141,20 @@ describe('StoryPerson', () => {
   beforeAll(async () => { await import('@/components/stories/StoryPerson'); }, 120_000);
   it('renders the Hebrew copy as before', async () => {
     const t = await storyPerson('he');
-    expect(t).toContain('‹ סיכום שבועי');
+    expect(t).toContain('סיכום שבועי');
     expect(t).toContain('▶ לצפות בסטורי של Dana');
     expect(t).toContain('התראה לDana');
     expect(t).toContain('לא לשלוח לDana הפעם');
     cleanup();
     const b = await storyPerson('he', 'birthday');
-    expect(b).toContain('‹ יום הולדת');
+    expect(b).toContain('יום הולדת');
     expect(b).toContain('איפה זה מופיע');
     expect(b).toContain('כמה זמן');
     expect(b).toContain('לא לשלוח לDana השנה');
   });
   it('speaks English with no Hebrew left but the hub\'s day words', async () => {
     const t = await storyPerson('en');
-    expect(t).toContain('‹ Weekly summary');
+    expect(t).toContain('Weekly summary');
     expect(t).toContain("▶ Watch Dana's story");
     expect(t).toContain("Don't send to Dana this time");
     const lib = [dayWord('2026-12-19', '2026-12-16'), shortDate('2026-12-19'), dayWord('2026-12-19', '2026-12-16').split(' ')[0]];

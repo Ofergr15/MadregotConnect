@@ -9,7 +9,7 @@ import { getSupabase } from '@/lib/supabase/client';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useTranslations } from 'next-intl';
-import { cn } from '@/lib/utils';
+import { cn, israelToday } from '@/lib/utils';
 import { useVisualViewportBox } from '@/lib/academy/visual-viewport';
 import { announceReadOnly, isViewingPerson } from '@/lib/view-as-person';
 import { useConnectedStreamClient, useStreamTokenState, type StreamTokenData } from '@/lib/stream/client';
@@ -142,6 +142,88 @@ function ReadOnlyAcademyThread({ athleteId, segments, className, layout, onBack 
   );
 }
 
+/**
+ * A trainee whose coach is away, for the coach who covers (`coach_cover`). They never join the chat channel, so opening one is
+ * refused: read and written through our server, which cuts at the start of the cover. Read again every half minute, no live updates.
+ * Once the cover is over the server refuses, and nothing that was on the screen stays on it, also when the server does not answer.
+ */
+function CoverThread({ athleteId, segments, className, layout, onBack }: PanelProps & { athleteId: string }) {
+  const t = useTranslations('academyThreadPanel');
+  const tDoubt = useTranslations('publish');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const opened = useRef(false);
+  const { data, error, mutate } = useApi<{ messages: ThreadMessage[]; seat: ThreadSeat; viewerId: string | null; name: string; covering?: boolean; coverTo?: string }>(
+    `/api/academy/threads/messages?athleteId=${encodeURIComponent(athleteId)}`, { refreshInterval: 30_000 },
+  );
+  if (data?.covering) opened.current = true;
+  // Past the last day it is closed by the date alone: a refresh that fails must not leave it open.
+  const [today, setToday] = useState(() => israelToday());
+  useEffect(() => {
+    const look = () => setToday(israelToday());
+    const timer = setInterval(look, 30_000);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+  }, []);
+  const over = !!data?.covering && !!data.coverTo && today > data.coverTo;
+  const refused = over || (error as { status?: number } | undefined)?.status === 403;
+
+  const onSend = async (text: string) => {
+    setSending(true);
+    setFailed(null);
+    try {
+      const res = await fetch('/api/academy/threads/messages', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, text }) })
+        .catch((e: unknown) => { console.error('academy cover send', e); return null; });
+      const payload = await res?.json().catch(() => null);
+      const sent = !!res && !gotNoAnswer(res, payload) && res.ok;
+      if (!sent) setFailed(!res || gotNoAnswer(res, payload) ? tDoubt('noAnswer') : t('sendFailed'));
+      // Also when it was refused: the cover may be over.
+      await mutate().catch(() => undefined);
+      return sent;
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (!data && !error) {
+    return (
+      <div className="flex justify-center py-8">
+        <Loader2 className="h-5 w-5 animate-spin text-brand-600" />
+      </div>
+    );
+  }
+  if (refused || !data) {
+    return (
+      <div dir="rtl">
+        {onBack && (
+          <button type="button" onClick={onBack} className="-ms-2 flex min-h-[44px] items-center gap-1 px-2 text-sm text-brand-600">
+            <ChevronRight className="h-4 w-4" /> {t('allChats')}
+          </button>
+        )}
+        <div className="flex items-center gap-2 py-6 text-xs text-ink-400">
+          <MessageCircleOff className="h-3.5 w-3.5" />
+          {t(refused ? (opened.current ? 'coverOver' : 'errForbidden') : THREAD_ERROR_FALLBACK)}
+        </div>
+      </div>
+    );
+  }
+  const transcript = (
+    <ThreadTranscript
+      messages={data.messages}
+      viewerSeat={data.seat}
+      viewerId={data.viewerId}
+      segments={segments}
+      onSend={onSend}
+      sending={sending}
+      error={failed}
+      className={onBack ? cn(STAFF_TRANSCRIPT_CLASS, className) : className}
+      layout={onBack ? 'sheet' : layout}
+      sinceCover={data.covering === true}
+    />
+  );
+  return onBack ? <StaffThreadScreen name={data.name} athleteId={athleteId} onBack={onBack}>{transcript}</StaffThreadScreen> : transcript;
+}
+
 function LiveAcademyThreadPanel({
   athleteId,
   segments,
@@ -153,6 +235,8 @@ function LiveAcademyThreadPanel({
   const [supabaseToken, setSupabaseToken] = useState<string | null>(null);
   const [thread, setThread] = useState<OpenedThread | null>(null);
   const [error, setError] = useState<ThreadErrorKey | null>(null);
+  /** Whose chat channel was refused: read through the server, for whoever covers for their coach. */
+  const [refusedFor, setRefusedFor] = useState<string | null>(null);
   /** Bumped by "נסו שוב": re-reads the session, re-opens the thread, re-mints the token. */
   const [attempt, setAttempt] = useState(0);
   const token = useStreamTokenState(supabaseToken, attempt);
@@ -206,11 +290,15 @@ function LiveAcademyThreadPanel({
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
           console.error('POST /api/academy/threads', response.status, body?.error);
+          if (response.status === 403 && athleteId) {
+            if (!cancelled) setRefusedFor(athleteId);
+            return null;
+          }
           throw new ThreadError(THREAD_ERROR_KEY[body?.code] || THREAD_ERROR_FALLBACK);
         }
         return body as OpenedThread;
       })
-      .then((body) => { if (!cancelled) setThread(body); })
+      .then((body) => { if (!cancelled && body) setThread(body); })
       .catch((e: unknown) => {
         // A network throw has an English message too ("Load failed", "Failed to
         // fetch") — the same defect by a different road, so nothing from the
@@ -226,6 +314,10 @@ function LiveAcademyThreadPanel({
       });
     return () => { cancelled = true; };
   }, [supabaseToken, athleteId, attempt, failOpen]);
+
+  if (athleteId && refusedFor === athleteId) {
+    return <CoverThread athleteId={athleteId} segments={segments} className={className} layout={layout} onBack={onBack} />;
+  }
 
   // The Stream token mint failing was invisible (useStreamToken returns null for
   // both "not yet" and "never") — the endless spinner of the bug report.

@@ -236,7 +236,7 @@ export default function ActivitiesPage() {
       // `until` is exclusive, so it's the Monday AFTER the week being shown.
       const end = new Date(weekStart + 'T00:00:00');
       end.setDate(end.getDate() + 7);
-      const res = await fetchActivitiesScoped({ since: weekStart, until: iso(end), listOnly: true });
+      const res = await fetchActivitiesScoped({ since: weekStart, until: iso(end), listOnly: true, planKind: true });
       await showWeek(weekStart, res);
     } catch { if (weekStart === shownWeek.current) setUnread(true); }
     finally { if (weekStart === shownWeek.current) setLoading(false); }
@@ -278,7 +278,7 @@ export default function ActivitiesPage() {
     // only needs to refresh the week on screen.
     const end = new Date(weekStartDate + 'T00:00:00');
     end.setDate(end.getDate() + 7);
-    const res = await fetchActivitiesScoped({ since: weekStartDate, until: iso(end), listOnly: true });
+    const res = await fetchActivitiesScoped({ since: weekStartDate, until: iso(end), listOnly: true, planKind: true });
     await showWeek(weekStartDate, res);
 
     // New rows win over a failure on the other provider: if Strava returned two

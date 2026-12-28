@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
-import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { keptKeys, recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
+import { asksForDay } from '@/lib/plans/bad-day';
 import { parseWorkoutPlan } from '@/lib/ai/parser';
 import { COACH_ID } from '@/lib/constants';
 import * as fs from 'fs';
 import * as path from 'path';
 import { authError, requireSession } from '@/lib/auth-session';
 import { carryMark } from '@/lib/plans/carry-mark';
+import { keysMayMove } from '@/lib/plans/keep-keys';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 
 const PROGRAM_WEEKS = [
@@ -19,14 +21,14 @@ const PROGRAM_WEEKS = [
   { file: 'week-31-05-06-06-2026.pdf', weekStart: '2026-05-31' },
 ];
 
-// Staff-only: re-parses bundled program PDFs through Claude (real API spend) and
+// Super user only: re-parses bundled program PDFs through Claude (real API spend) and
 // overwrites weekly_plans. It has no caller in the app — kept gated rather than
 // removed, but it is a deletion candidate.
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isSuperUser) {
+    return NextResponse.json({ error: 'Super user access required', code: 'super_user_required' }, { status: 403 });
   }
 
   const { weekStart } = await request.json().catch(() => ({ weekStart: null }));
@@ -53,6 +55,11 @@ export async function POST(request: Request) {
         imageBase64: base64,
         imageMediaType: 'application/pdf',
       });
+      // This goes straight to the runners, with no coach to ask.
+      if (asksForDay(parsed.workouts)) {
+        results.push({ week: week.weekStart, status: 'error', error: 'The day of a workout was not read' });
+        continue;
+      }
 
       // Update the GROUP row for this week in place (as writeLegacyPlan does). Never
       // delete-and-reinsert: activity_plan_matches references weekly_plans ON DELETE CASCADE
@@ -69,11 +76,15 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (readErr) throw readErr;
 
+      // A workout that is saved keeps its key, as in every other save (keep-keys.ts): the program is read with no numbers.
+      const stored = (existing as { parsed_workouts?: unknown } | null)?.parsed_workouts;
+      const kept = existing && keysMayMove([stored], parsed)
+        ? await keptKeys(supabase, week.weekStart, null, parsed, undefined, { id: String((existing as { id: unknown }).id), parsed: stored }) : parsed;
       const row = {
         coach_id: COACH_ID,
         week_start_date: week.weekStart,
         original_input: `Re-imported from: ${week.file}`,
-        parsed_workouts: carryMark((existing as { parsed_workouts?: unknown } | null)?.parsed_workouts, normalizeParsedWorkouts(parsed)) as any,
+        parsed_workouts: carryMark(stored, normalizeParsedWorkouts(kept)) as any,
         status: 'pushed',
       };
       const { data: inserted, error } = existing

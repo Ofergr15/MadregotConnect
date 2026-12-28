@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { failingReads, filtersBy } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
+import type { ParsedWorkout } from '@/lib/ai/types';
 
 /**
  * dispatchMorningReminders — the cron tick's morning push (trainee-experience-v2 screen 9).
@@ -60,10 +61,11 @@ const SCHEMA: Record<string, string[]> = {
   weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'state', 'published_at', 'source'],
   activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
   app_settings: ['key', 'value'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
+  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
+  feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
 };
 
@@ -215,6 +217,26 @@ describe('dispatchMorningReminders', () => {
     expect(notifyAthlete).toHaveBeenCalledTimes(1);
   });
 
+  it('an easy week of a club runner (question 28): the reminder is a trainee\'s, so they get none; and where one still holds for a trainee, the pack\'s workout is not told', async () => {
+    const { easyWeekBlob } = await import('@/lib/plans/easy-week');
+    const { EASY_MARK, forgetEasyUse } = await import('@/lib/watch/easy-hold');
+    const plain = (s: string) => s.replace(/[\u2066-\u2069]/g, '');
+    const said = async (o: { hold: boolean; week?: boolean; club?: boolean }) => {
+      seed(); forgetEasyUse(); notifyAthlete.mockClear();
+      if (o.club) db.tables.athletes[0].is_academy = false;
+      plan(null, [FIVE_BY_ONE]);
+      if (o.hold) db.tables.feature_enablements.push({ feature: EASY_MARK, scope_type: 'athlete', scope_id: SHAHAR, enabled: true, set_by: null, set_at: '2026-10-05T08:00:00Z' });
+      if (o.week) { plan(SHAHAR, []); Object.assign(db.tables.weekly_plans.at(-1)!, { parsed_workouts: easyWeekBlob({ workouts: [FIVE_BY_ONE] }, WEEK, WEEK, { days: { 0: 30, 2: 35, 5: 40 }, from: WEEK, checkOn: '2026-10-17' }) }); }
+      await dispatchMorningReminders(db.client as never, SIX_AM);
+      return notifyAthlete.mock.calls.map(([c]) => plain(`${c.copy('he').title} ${c.copy('he').body}`)).join(' ');
+    };
+    expect(await said({ hold: false })).toContain('5 × 1');
+    expect(await said({ hold: true })).not.toContain('5 × 1');
+    expect(await said({ hold: true, week: true })).not.toContain('5 × 1');
+    expect(await said({ hold: true, week: true, club: true })).toBe('');
+    forgetEasyUse();
+  });
+
   it('past 1,000 nights of everybody due, this morning of theirs is still read (R5-07)', async () => {
     seed();
     plan(SHAHAR, [FIVE_BY_ONE]);
@@ -342,6 +364,89 @@ describe('dispatchMorningReminders', () => {
     const corrected = { ...FIVE_BY_ONE, steps: [run(1, 'warmup', 2000, 340), reps(2, 6, 1000, 245), run(3, 'cooldown', 2000, 340)] };
     expect(await said(FIVE_BY_ONE)).not.toBe(await said(FIVE_BY_ONE, false));
     expect(await said(corrected)).toBe(await said(corrected, false));
+  });
+
+  describe('a workout the coach moved to another day for this trainee: it is the workout of its own day, as on their home and the board', () => {
+    const THURSDAY = { ...EASY, dayOfWeek: 4 };
+    /** The first line of the reminder of Tuesday morning. `sent`: a workout of the plan, by its place in it, and the date it stands on. */
+    const said = async (sent: Array<{ i: number; on: string }>, o: { owner?: string | null; now?: unknown[] } = {}) => {
+      const { convertToGarminWorkout } = await import('@/lib/garmin/converter');
+      const { normalizeParsedWorkouts } = await import('@/lib/plans/normalize-plan');
+      seed(); notifyAthlete.mockClear();
+      const was = (normalizeParsedWorkouts({ workouts: [FIVE_BY_ONE, THURSDAY] } as never) as unknown as { workouts: ParsedWorkout[] }).workouts;
+      const id = plan('owner' in o ? o.owner! : SHAHAR, o.now ?? [FIVE_BY_ONE, THURSDAY], { version: 'published' });
+      db.tables.workout_deliveries.length = 0;
+      for (const { i, on } of sent) db.tables.workout_deliveries.push({
+        id: uid(), athlete_id: SHAHAR, workout_date: on, status: 'success', plan_id: id, workout_key: was[i].workoutKey,
+        workout_data: convertToGarminWorkout(was[i], {}, { paceTarget: true, note: true }),
+      });
+      // Whatever is on the watch: one reminder, to them, for this day, under its own tag.
+      expect(await dispatchMorningReminders(db.client as never, SIX_AM)).toMatchObject({ due: 1, sent: 1 });
+      expect(await dispatchMorningReminders(db.client as never, SIX_AM)).toMatchObject({ due: 1, sent: 0 });
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+      const opts = notifyAthlete.mock.calls[0][0];
+      expect(opts).toMatchObject({ athleteId: SHAHAR, tag: `academy-day-${SHAHAR}-${TODAY}`, url: `/dashboard/academy?open=${TODAY}` });
+      return opts.copy('he').body.replace(/[\u2066-\u2069]/g, '').split('\n')[0] as string;
+    };
+    const ON_WATCH = /⌚ נשלח לגרמין$/, NOT_YET = /עוד לא בשעון$/;
+
+    it.each([['not moved', day(0)], ['moved earlier', day(-1)], ['moved later', day(2)], ['moved to the end of the week', day(4)]])('%s: on the watch', async (_n, on) => {
+      expect(await said([{ i: 0, on }])).toMatch(ON_WATCH);
+      expect(await said([{ i: 0, on }], { owner: null })).toMatch(ON_WATCH);
+    });
+    it('another day\'s workout was moved to this one: it does not answer for this day\'s', async () => {
+      expect(await said([{ i: 1, on: TODAY }])).toMatch(NOT_YET);
+      expect(await said([{ i: 1, on: TODAY }, { i: 0, on: day(2) }])).toMatch(ON_WATCH);
+    });
+    it('only another day\'s was sent, on its own day: nothing of this day is there', async () => {
+      expect(await said([{ i: 1, on: day(2) }])).toMatch(NOT_YET);
+    });
+    it('moved out of the day and corrected since: the watch has the old one', async () => {
+      expect(await said([{ i: 0, on: day(2) }], { now: [{ ...FIVE_BY_ONE, steps: [run(1, 'warmup', 9000, 340)] }, THURSDAY] })).toMatch(NOT_YET);
+    });
+  });
+
+  describe('what a tick reads', () => {
+    const HEAVY = ['workout_deliveries', 'weekly_plans', 'athlete_wellness', 'athlete_activities', 'academy_tests'];
+    const read = (tables = HEAVY) => db.log.filter((q) => q.op === 'select' && tables.includes(q.table));
+
+    it('everybody due has had theirs: the ledger is read, and nothing after it', async () => {
+      seed(); plan(SHAHAR, [FIVE_BY_ONE]);
+      expect(await dispatchMorningReminders(db.client as never, SIX_AM)).toMatchObject({ due: 1, sent: 1 });
+      expect(read(['workout_deliveries'])).toHaveLength(1);
+      db.log.length = 0;
+      expect(await dispatchMorningReminders(db.client as never, '2026-10-13T03:05:00Z')).toEqual({ due: 1, sent: 0, skipped: { disabled: 1, sent: 1 } });
+      expect(read()).toEqual([]);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    });
+    it('one is left: they are reminded, the other is not reminded again, and only theirs is read', async () => {
+      seed(); plan(null, [FIVE_BY_ONE]);
+      await dispatchMorningReminders(db.client as never, SIX_AM);
+      Object.assign(db.tables.athletes.find((a) => a.id === DANA)!, { notification_prefs: ON });
+      db.log.length = 0; notifyAthlete.mockClear();
+      expect(await dispatchMorningReminders(db.client as never, '2026-10-13T03:05:00Z')).toMatchObject({ due: 2, sent: 1, skipped: { sent: 1 } });
+      expect(notifyAthlete.mock.calls.map(([o]) => o.athleteId)).toEqual([DANA]);
+      for (const q of read(['workout_deliveries', 'athlete_wellness', 'athlete_activities'])) expect(q.filters.join()).not.toContain(SHAHAR);
+    });
+    it('of the week\'s deliveries only what may be of the day, and only what arrived', async () => {
+      seed(); plan(SHAHAR, [FIVE_BY_ONE]);
+      const row = (workout_date: string, workout_key: string | null, status = 'success') => ({ id: uid(), athlete_id: SHAHAR, workout_date, workout_key, status, plan_id: 'p' });
+      const kept = [row(TODAY, null), row(TODAY, 'day-4-part-0-single'), row(day(2), 'day-2-part-0-single')];
+      db.tables.workout_deliveries.splice(0, 1, ...kept, row(day(1), 'day-3-part-0-single'), row(TODAY, 'day-2-part-0-single', 'failed'), row(day(7), 'day-2-part-0-single'));
+      const from = db.client.from.bind(db.client);
+      let got: unknown[] = [];
+      const spy = vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+        const q = from(t);
+        if (t !== 'workout_deliveries') return q;
+        const then = q.then.bind(q);
+        q.then = ((ok: (r: { data: unknown[] }) => unknown, no: never) => then((r: { data: unknown[] }) => { got = r.data; return ok(r); }, no)) as never;
+        return q;
+      }) as never);
+      await dispatchMorningReminders(db.client as never, SIX_AM);
+      spy.mockRestore();
+      expect(got).toHaveLength(kept.length);
+      expect(got).toEqual(expect.arrayContaining(kept.map(({ workout_date, workout_key }) => expect.objectContaining({ workout_date, workout_key }))));
+    });
   });
 
   it('after the coach\'s own watch push for the day, the reminder takes its tag (one notification)', async () => {

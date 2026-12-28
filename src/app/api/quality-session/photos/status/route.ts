@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { sessionPhotosStatus, setSessionPhotosAuto } from '@/lib/quality-session/photos-server';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json({ status: await sessionPhotosStatus(createServerClient()) });
   } catch (err) {
-    console.error('[session-photos/status] failed:', err);
+    console.error('[session-photos/status] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -33,7 +34,7 @@ export async function PATCH(request: Request) {
     if (did === 'no_folder') return NextResponse.json({ error: 'No folder for that day', code: did }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[session-photos/status] not saved:', err);
+    console.error('[session-photos/status] not saved:', errorCode(err));
     return NextResponse.json({ error: 'Not saved', code: 'not_saved' }, { status: 500 });
   }
 }

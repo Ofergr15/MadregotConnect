@@ -16,6 +16,7 @@ import { callerIsStaff, optionalCaller, replaceBlocks } from '@/lib/events/serve
 import { cancelledEvents, cancelledForShow, withCancelled } from '@/lib/events/cancelled';
 import { withSchedule } from '@/lib/events/schedule';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
     // phone in Spain and one in Israel count down to the same moment (lib/events/schedule.ts).
     return NextResponse.json({ events: projectEvents(data || [], callerIsStaff(caller), new Date()).map((e) => withCancelled(withSchedule(e), off.get(String(e.id)))) });
   } catch (error) {
-    console.error('Failed to fetch events:', error);
+    console.error('Failed to fetch events:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch events' }, { status: 500 });
   }
 }
@@ -191,7 +192,7 @@ export async function POST(request: Request) {
     let blocksLost: { blocksSaved?: false } = {};
     if (blocks && blocks.length > 0) {
       try { await replaceBlocks(supabase, data.id, blocks); } catch (e) {
-        console.error('event blocks insert failed', e);
+        console.error('event blocks insert failed', errorCode(e));
         blocksLost = { blocksSaved: false };
       }
     }
@@ -212,9 +213,9 @@ export async function POST(request: Request) {
       });
       // notif_unified_senders (d0112): the whole club, nothing sent to an empty audience — as before.
       if (await unifiedSendersOn()) {
-        await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true });
+        await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true, someWillDo: true });
       } else {
-        const subs = await resolveAudience('all', null);
+        const subs = await resolveAudience('all', null, { someWillDo: true });
         if (subs.length > 0) {
           await withSendName('event_new', () => legacyPush.localized(subs, push));
         }
@@ -225,7 +226,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ event: data, notified: notify !== false, ...blocksLost });
   } catch (error) {
-    console.error('Failed to create event:', error);
+    console.error('Failed to create event:', errorCode(error));
     return NextResponse.json({ error: 'Failed to create event' }, { status: 500 });
   }
 }

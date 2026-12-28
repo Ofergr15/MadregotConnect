@@ -53,12 +53,24 @@ a proposal until the owner decides. `src/__tests__/joinFlow.test.ts` pins it.
 - A member who deletes their account takes them along at once (the table below); after a deletion by staff they leave at the next nightly pass.
 - After an approval they stay with the request until then: **how long is an open owner decision.** They are never copied to `athletes`.
 - Rows of `onboarding_events` that only count codes (`join_code_*`, keyed hashes) are deleted after 2 days.
+- `member_password_tries` (after migration 467) holds keyed hashes of an address and a network and a time; rows older than two days go
+  with the next password typed.
 - A code that proves a new address of a member (`/api/me/email`) is in `login_codes` with the member's id and a keyed hash of the
   address, and in `email_log` without either. The address itself is kept only once it is proven.
   When it is saved, one row of `onboarding_events` (`email_added`) keeps who and when, without the address. The codes go with
   the account when it is deleted.
 - A code mailed to an address the club does not know is in `email_log` without the address. `login_codes` keeps such an
   address until 7 days after the code expires (the rule above, once `RETENTION_PURGE` is on).
+
+## The pack's evening map
+
+`src/lib/evening-map/store.ts` (switch `native_pack_evening_map`, migration 469). It runs with the nightly pass and **always deletes**: the
+rows are worked out from runs that stay where they are, and this is the promise they are kept under. `src/__tests__/eveningMap.test.ts` pins it.
+
+- `evening_map_lines`: what is left of a run after its hidden areas were cut out. Deleted the night after its map closes (16:00 the next day), so within two days.
+- `evening_map_people`: that somebody was on an evening's map, with no place in it. It stays when they delete a run, so that they cannot enter a second map that evening; deleted the same night as the lines. Someone who leaves the club keeps it until that night too; a full purge of the account deletes it at once.
+- `evening_map_squares`: 90 days after the last evening it was used.
+- At once: a run marked "only me" (its line), a member who leaves or deletes the account (both), a deleted run or athletes row (CASCADE).
 
 ## What is not purged (on purpose)
 
@@ -108,7 +120,8 @@ The nightly job does not touch the answers of the characterization call either. 
 DELETE FROM academy_characterizations WHERE candidate_id IN (SELECT id FROM academy_candidates WHERE athlete_id = '<id>');
 ```
 
-Nor what they signed about their health (after migration 466): `DELETE FROM health_declarations WHERE athlete_id = '<id>';`
+Nor what they signed about their health (after migration 466). First the files, in Storage: the folder `<id>` in the private bucket
+`health-declarations`. Then the rows: `DELETE FROM health_declarations WHERE athlete_id = '<id>';`
 
 A join request that never got an
 `athlete_id` can be found only by the address, so run this just before the function:
@@ -128,6 +141,7 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `apple_sub` (Sign in with Apple) on `athletes` and `signup_requests` | blanked, so the person can join again (not when staff had removed them before). Apple is not told | **kept** | deleted with the row | same, a request's **kept** | kept: a removed member stays "account closed" |
 | face template at Amazon, selfie (`reference-faces`), crops (`face-crops`) | with `self_delete_everything` on: deleted, before their rows; otherwise **kept** and only the rows go | **kept** | **kept** | **kept** | kept |
 | chat messages, and the name and picture at Stream | with `self_delete_everything` on **and** `SELF_DELETE_CHATS=on`: the words become "הודעה נמחקה" and the person leaves every chat, and their chat tokens stop; otherwise **kept** | **kept** | **kept** | **kept** | kept |
+| the person at PostHog (profile, events, session recordings) | with `self_delete_everything` on **and** `POSTHOG_ERASE_API_KEY` set (a personal API key with `person:write`): PostHog is asked to delete them, and does it in the background (events can take days); a request that fails is only logged and is not repeated. Otherwise **kept** | **kept** | **kept** | **kept** | kept |
 | `athlete_activities.laps` (Garmin's rows hold a place), `athlete_wellness` (sleep, resting heart rate) | blanked; deleted | **kept** | deleted with the row | deleted (cascade) | kept |
 | `pack_leaders` | with `self_delete_everything` on: their own rows deleted; otherwise **kept** | **kept** | deleted (cascade) | deleted (cascade) | kept |
 | `signup_requests` (email, name, phone, notify_email, `intake`: the answers) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
@@ -136,9 +150,21 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `athlete_claims` | deleted | nightly | deleted (cascade) | deleted (cascade) | kept |
 | `athlete_merge_log.duplicate_name` | blanked | nightly | kept | kept | kept |
 | `sign_in_sessions` (times, a kind of device, a hash of the address) | deleted | nightly | deleted | deleted (cascade; with no member row, by the hash) | kept |
+| `member_passwords` (after migration 467: a scrambled password) | deleted | nightly | deleted | deleted (trigger; a merge too: the account that stays keeps its own) | kept |
+| `member_password_links` (after its draft is run: who sent a link for a password, when, used or not; keyed hashes) | deleted | nightly | deleted | deleted (trigger; a merge too) | kept |
 | `login_codes`, `login_handoffs` | deleted | expire, 7-day rule | same | same | same |
 | Supabase login | deleted | **stays: delete it by hand** | deleted | deleted | kept |
 | `email_log.recipients` | **kept up to 365 days, bounces and complaints for good** | same | deleted if it has the `athlete_id` | same as self-delete | kept |
+
+A self-delete that was cut off after the login went (the server stopped, a step failed) leaves its request open with the server's own
+reason. With `deletion_finish` on (off today) a super user finishes it: `GET`, then `POST /api/admin/people/finish-deletion`
+(`src/lib/account/deletion-finish.ts`), one account at a time, first the numbers of what is left. Phones are taken off right after the
+row is anonymised, not before: until then the account is alive, and the app would not register again by itself. Somebody who stopped
+at the face step and tries again with `self_delete_everything` off keeps everything, and the request stays open.
+The request is open with that switch on or off, from right after the row is anonymised until every step has ended well. When the login
+went and `anonymise_athlete` failed, a request is open too, but it is not finished there, because the row still has its name: the
+person signs in again and asks again, or an admin does the full delete on the people screen. Not `anonymise_athlete` by hand: it closes
+the request and leaves the rest.
 
 With `self_delete_everything` on (off today), a self-delete also takes the rest, before the login goes (`src/lib/account/self-erase/`).
 A step that fails, or 30 seconds that are over, stops the deletion with the login alive, and asking again carries on.
@@ -154,6 +180,7 @@ Chats (`run_meetup_messages`, `ai_coach_messages`, the words on `workout_shares`
 | messages: the ones they got; the ones others got of them or about them | text blanked; name replaced, text blanked. One that waits to be sent is cancelled, also a pain notice held for a coach's morning; one to a whole group loses only the name, where it stands as whole words |
 | `email_log` rows tied to them by id, `push_deliveries.title`, `race_results.runner_name` | blanked. A mail known only by its address keeps the rule above |
 | `app_settings`: `content_drafts`, `content_drafts_returned`, `access_log`, `week_log` | the name next to their id becomes "חשבון שנמחק"; the entry stays. A list that is not readable stays as it is, and the log says so |
+| `app_settings`: `chats_closed:<person>` (the ids of the chats they were taken out of when they were removed, so that a return puts them back) and `report_said:<person>:…` (what they wrote in a chat, kept with a report of it) | deleted. The second goes also when the report itself is gone |
 | photos they uploaded to the gallery, the boards of their run chats, their tags on club photos | deleted |
 
 Stays also then: personal plans, tests and race results as numbers, run meetups they hosted, what they wrote in somebody else's

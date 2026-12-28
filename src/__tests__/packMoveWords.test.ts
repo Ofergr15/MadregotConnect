@@ -11,7 +11,7 @@ vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: vi
 vi.mock('@/lib/push', () => ({ notifyAthlete: notify, notifyAthletes: vi.fn() }));
 vi.mock('@/lib/group-chat/server', () => ({ syncGroupChats: async () => {} }));
 
-const { afterPackMove, previewWatchEffect } = await import('@/lib/groups/pack-move');
+const { afterPackMove, notifyPackScheduled, previewWatchEffect } = await import('@/lib/groups/pack-move');
 const { summariseMove } = await import('@/lib/groups/pack-move-api');
 
 const NEXT = '2026-12-27';
@@ -85,4 +85,82 @@ it.each(['weekly_plans', 'groups', 'athletes', 'workout_deliveries'])('%s not re
   expect((await ask()).reason).toBe('unknown');
   await afterPackMove(db(), { ...move, by: 'self' });
   expect([onAccount(), garmin.creates]).toEqual([['2026-12-24 קודם'], 0]);
+});
+
+describe('`pack_move_true_words`: nothing is said to stay on a watch that has nothing', () => {
+  const on = () => { w.tables.feature_enablements.push({ feature: 'pack_move_true_words', scope_type: 'athlete', scope_id: 'a', enabled: true }); };
+  const words = async (l: string) => {
+    await afterPackMove(db(), { ...move, by: 'coach' });
+    expect(notify).toHaveBeenCalledTimes(1);
+    const sent = notify.mock.calls[0][0] as { athleteId: string; kind: string; copy: (l: string) => { title: string; body: string } };
+    expect([sent.athleteId, sent.kind]).toEqual(['a', 'pack_moved']);
+    return sent.copy(l).body;
+  };
+  const unread = (table: string) => {
+    const from = w.client.from;
+    w.client.from = (t: string) => {
+      const q = from(t);
+      if (t === table) q.then = (ok: (x: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok);
+      return q;
+    };
+  };
+  const OLD = 'האימונים בשעון לא משתנים — יש בהם את הקצבים של כל הדבוקות.';
+  const APP = 'האימונים של הדבוקה החדשה מופיעים באפליקציה.';
+
+  it('off: the words as before, also with no watch', async () => {
+    club(4); me().garmin_auth = null;
+    expect(await words('he')).toBe(OLD);
+  });
+
+  it('no watch, or nothing sent to it: only where the workouts are', async () => {
+    on(); club(4); me().garmin_auth = null;
+    expect(await words('he')).toBe(APP);
+    notify.mockClear(); me().garmin_auth = { t: 1 };
+    expect(await words('en')).toBe("Your new pack's workouts are in the app.");
+  });
+
+  it('a workout that has passed, or that failed, is not on the watch', async () => {
+    on(); const id = club(4); w.delivery('a', id, 1); w.delivery('a', id, 4, { status: 'failed', garmin_workout_id: null });
+    expect(await words('he')).toBe(APP);
+  });
+
+  it('a workout ahead, this week or the next: the words as before', async () => {
+    on(); w.delivery('a', w.plan(null, [4], ''), 4);
+    expect(await words('he')).toBe(OLD);
+    w.tables.workout_deliveries.length = 0; notify.mockClear();
+    w.delivery('a', null, 9);
+    expect(await words('he')).toBe(OLD);
+    w.tables.workout_deliveries.length = 0; notify.mockClear();
+    own(NEXT, 2);
+    expect(await words('he')).toBe('האימונים בשעון לא משתנים.');
+  });
+
+  it('a day that was sent again or stayed is told as before', async () => {
+    on(); me().is_academy = false; w.delivery('a', club(4), 4);
+    expect(await words('en')).toMatch(/^This week's remaining workouts were updated/);
+  });
+
+  it('the watch could not be read: said, and nothing is promised', async () => {
+    on(); w.delivery('a', club(4), 4); unread('workout_deliveries');
+    expect(await words('he')).toBe(`לא הצלחנו לבדוק את השעון. ${APP}`);
+    expect([onAccount(), garmin.creates]).toEqual([['2026-12-24 קודם'], 0]);
+  });
+
+  it('the switch could not be read: off', async () => {
+    on(); club(4); unread('feature_enablements');
+    expect(await words('he')).toBe(OLD);
+  });
+
+  it.each([['off', false, 'עד אז ממשיכים כרגיל. האימונים בשעון לא משתנים.'], ['on', true, 'עד אז ממשיכים כרגיל.']])('from Saturday, no watch, %s', async (_n, open, body) => {
+    if (open) on();
+    await notifyPackScheduled(db(), { athleteId: 'a', groupId: 'g2', from: '2026-12-26' });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect((notify.mock.calls[0][0] as { copy: (l: string) => { body: string } }).copy('he').body).toBe(body);
+  });
+
+  it('from Saturday with a workout ahead: as before', async () => {
+    on(); w.delivery('a', w.plan(null, [4], ''), 4);
+    await notifyPackScheduled(db(), { athleteId: 'a', groupId: 'g2', from: '2026-12-26' });
+    expect((notify.mock.calls[0][0] as { copy: (l: string) => { body: string } }).copy('he').body).toContain('האימונים בשעון לא משתנים.');
+  });
 });

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 /** The step of opening a thread that failed — logged, never shown. */
 export type OpenStep = 'session' | 'open-thread' | 'stream-token' | 'stream-watch';
 
@@ -10,7 +11,7 @@ export type OpenStep = 'session' | 'open-thread' | 'stream-token' | 'stream-watc
 export function createOpenRetry(opts: { max?: number; delayMs?: number; log?: (msg: string, step: OpenStep, err?: unknown) => void } = {}) {
   const max = opts.max ?? 1;
   const delayMs = opts.delayMs ?? 700;
-  const log = opts.log ?? ((msg, step, err) => console.error(msg, step, err));
+  const log = opts.log ?? ((msg, step, err) => console.error(msg, step, errorCode(err)));
   let used = 0;
   return {
     fail(step: OpenStep, err?: unknown): number | null {

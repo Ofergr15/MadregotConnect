@@ -179,6 +179,58 @@ export async function splitGivenPlans<T extends GivenPlanRow>(db: Db, rows: T[])
   return { ...out, ...(unclear.length ? { unclear } : {}), ...(unread.size && (!versions || (unread.size > 1 && unread.size === drafts.length)) ? { allFailed: true as const } : {}) };
 }
 
+/** What is known of a trainee's given week when there is no row to send: see `givenWeekOf`. */
+export type NoGivenWeek = 'none' | 'unread' | 'untold';
+
+/**
+ * Which row is each trainee's given week, of their own rows of ONE week (newest first, without the weeks written by hand), with the workouts
+ * they were given. `none` = no row of theirs was given to them; `unread` = not known, never to be sent. A draft that was never given gives way to
+ * an older row that was; a week the coach took back does not, whatever older row was left beside it.
+ * A given week whose row is a draft was saved again since (`asPublished`): `untold` = what was published is not kept, never to be sent.
+ */
+export async function givenWeekOf<T extends GivenPlanRow & { athlete_id: string }>(db: Db, rows: T[]): Promise<Map<string, T | NoGivenWeek>> {
+  const { given, unread } = await splitGivenPlans(db, rows);
+  const of = new Map<string, T[]>();
+  for (const r of rows) of.set(r.athlete_id, [...(of.get(r.athlete_id) ?? []), r]);
+  const out = new Map<string, T | NoGivenWeek>();
+  const older: Array<{ row: T; next: T | 'unread' }> = [];
+  for (const [id, mine] of of) {
+    const first = mine.find((r) => given.includes(r) || unread.includes(r));
+    const answer = !first ? 'none' : unread.includes(first) ? 'unread' : first;
+    if (answer === 'none' || first === mine[0]) out.set(id, answer);
+    else older.push({ row: mine[0], next: answer });
+  }
+  if (older.length) {
+    const versions = await readVersions(db, older.map((o) => o.row)).catch(() => null);
+    for (const { row, next } of older) out.set(row.athlete_id, !versions ? 'unread' : versionsSay(row, versions) === 'taken back' ? 'none' : next);
+  }
+  return asPublished(db, rows, out);
+}
+
+/**
+ * The web planner saves over the row itself, as a draft: the workouts that were published are then in the week's live version alone
+ * (weekly_plan_versions, state `published`, every sent write is recorded there). They are taken from it, on the row that version was written to.
+ * No one live version, or none with workouts to read (a week sent before versions were kept) = `untold`. A row that holds no workout stays as it
+ * is: there is nothing to send from it, and an older week does not come back in its place (an easy week that ended is such a row).
+ */
+async function asPublished<T extends GivenPlanRow & { athlete_id: string }>(db: Db, rows: T[], of: Map<string, T | NoGivenWeek>): Promise<Map<string, T | NoGivenWeek>> {
+  const edited = [...of.values()].filter((r): r is T => typeof r !== 'string' && !givenByRow(r) && workoutsOf(r.parsed_workouts).length > 0);
+  if (!edited.length) return of;
+  type Live = { plan_id: string | null; athlete_id: string; week_start: string; published_at: string | null; body: unknown };
+  const live = await fetchAllRows<Live>((from, to) => db.from('weekly_plan_versions').select('id, plan_id, athlete_id, week_start, published_at, body').eq('state', 'published')
+    .in('week_start', [...new Set(edited.map((r) => day(r.week_start_date)))]).in('athlete_id', edited.map((r) => r.athlete_id)).order('id').range(from, to))
+    .catch((err) => { console.error('[given-plan] what was published was not read:', (err as { message?: string } | null)?.message); return null; });
+  const out = new Map(of);
+  for (const row of edited) {
+    const mine = live?.filter((v) => v.athlete_id === row.athlete_id && day(v.week_start) === day(row.week_start_date));
+    const body = mine?.length === 1 && mine[0].published_at ? mine[0].body : null;
+    const at = mine?.length === 1 ? rows.find((r) => r.id === mine[0].plan_id && r.athlete_id === row.athlete_id) ?? row : row;
+    out.set(row.athlete_id, !mine ? 'unread' : givenByRow(at) ? at
+      : Array.isArray((body as { workouts?: unknown } | null)?.workouts) ? { ...at, parsed_workouts: body } : 'untold');
+  }
+  return out;
+}
+
 /** A stored week's version, as it is and as it would be written today: a repair rule added since is no change by somebody. */
 /** Without the marks: a week that was taken back and then marked is still that week. */
 const weekForms = (stored: unknown) => [storedWeekVersion(stored), storedWeekVersion(normalizeParsedWorkouts({ workouts: workoutsOf(stored) }))].map(withoutMarks);

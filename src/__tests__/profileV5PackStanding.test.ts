@@ -50,6 +50,14 @@ describe('packWindow', () => {
     expect(W).toMatchObject({ from: '2026-11-23', to: today, previousFrom: '2026-10-26', previousTo: '2026-11-22', weeks: 4 });
     expect(packWindowLabels(W)).toEqual({ rangeLabel: '23.11-16.12', weekTicks: ['23.11', '14.12'] });
   });
+  it('from Sunday: the same periods on Sunday weeks, on the first and the last day of a week and over the new year', () => {
+    const sunday = packWindow(today, 'month', 0);
+    expect(sunday).toMatchObject({ from: '2026-11-22', to: today, previousFrom: '2026-10-25', previousTo: '2026-11-21', weeks: 4 });
+    expect(packWindowLabels(sunday)).toEqual({ rangeLabel: '22.11-16.12', weekTicks: ['22.11', '13.12'] });
+    expect(packWindow('2027-01-02', 'week', 0)).toMatchObject({ from: '2026-12-27', previousFrom: '2026-12-20', previousTo: '2026-12-26' });
+    expect(packWindow('2027-01-03', 'week', 0)).toMatchObject({ from: '2027-01-03', previousFrom: '2026-12-27', previousTo: '2027-01-02' });
+    expect(packWindow('2027-01-03', 'week')).toMatchObject({ from: '2026-12-28', previousFrom: '2026-12-21', previousTo: '2026-12-27' });
+  });
 });
 
 describe('packRank', () => {
@@ -250,6 +258,39 @@ describe('the routes', () => {
     await get(rank, 'pack-rank');
     expect(reads('athlete_activities')).toBe(2);
     clock.mockRestore();
+  });
+  describe('week=plan, on Sunday 3.1.2027', () => {
+    /** Saturday 2.1: b leads with 30 km, a1 has 10. Sunday 3.1: a1 has 12 and b has 5. */
+    beforeEach(() => {
+      user = SELF;
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-03T08:00:00Z') });
+      let n = 0;
+      const run = (who: string, day: string, km: number) =>
+        ({ id: `s${++n}`, athlete_id: who, start_time: `${day}T0${n}:00:00+00:00`, activity_type: 'running', distance: km * 1000, duration: km * 300 });
+      db.tables.athlete_activities.splice(0, Infinity, run('a1', '2027-01-02', 10), run('b', '2027-01-02', 30), run('a1', '2027-01-03', 12), run('b', '2027-01-03', 5));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+    const monday = { rangeLabel: '28.12-3.01', leader: 35, me: { rank: 2, value: 22, previousRank: null } };
+    const sunday = { rangeLabel: '3.01-3.01', leader: 12, me: { rank: 1, value: 12, previousRank: 2 }, weekStartsOn: 'sunday' };
+    const week = async (more = '') => (await get(rank, `pack-rank?period=week${more}`)).json();
+
+    it('the new week has begun, and the answer says it is a Sunday week', async () => {
+      expect(await week('&week=plan')).toMatchObject(sunday);
+    });
+    it('AN OLDER APP: without it the whole answer is what it was', async () => {
+      const was = {
+        athleteId: 'a1', packIndex: 2, period: 'week', metric: 'km', rangeLabel: '28.12-3.01', weekTicks: ['28.12'], members: 5,
+        me: { rank: 2, value: 22, previousRank: null, toNext: 13, toBelow: 22 }, leader: 35, median: 0,
+      };
+      expect(await week()).toEqual(was);
+      expect(await week('&week=2027-01-03')).toEqual(was);
+    });
+    it.each([['Monday', true], ['Sunday', false]])('CACHE: the two weeks never mix, %s asked first', async (_first, mondayFirst) => {
+      for (const isMonday of [mondayFirst, !mondayFirst, mondayFirst]) {
+        expect(await week(isMonday ? '' : '&week=plan')).toMatchObject(isMonday ? monday : sunday);
+      }
+      expect(db.log.filter((l) => l.table === 'athlete_activities')).toHaveLength(2);
+    });
   });
   it('under 4 counted members: 404', async () => {
     user = SELF;

@@ -30,3 +30,14 @@ weekTotalMax, weekDelta, prevWeekTotal, trainingDays, typeDistribution, weeklyVo
   `currentWeekStart + dayOfWeek` (UTC date arithmetic); today's session is the day whose date equals
   today's Israel date. On Saturday evening no entry is today.
 - `prevWeekTotal`/`weekDelta` compare against the week before the **displayed** week.
+
+## `todayChange` (switch `native_today_screen`, off)
+
+`todayChange?: { date, changedAt, before: [{ title, optional, kmMin, kmMax, kmFrom, durationSec, reps, pace }] }`: today's workout changed after the
+week was published. `lib/plans/today-change.ts`, test `todayChange.test.ts`.
+
+- About the caller's own day only, in their own pack. `date` is Israel's today: a saved answer that is read on another day is not about that day.
+- `before: []` = there was no workout. `reps` = `{ count, distanceM, durationSec }` or null; `pace` = `{ min, max }` in seconds per km or null.
+- No note, no reason and no name. The hour of the practice is not in the plan, so a changed hour is not here.
+- Not there = off, no change, or not known. It never means "nothing changed".
+- The run's time is not in this answer: `GET /api/activities` (also `shape=list`) has `duration` and `moving_duration`, in seconds, on each run.

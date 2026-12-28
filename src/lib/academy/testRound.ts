@@ -143,6 +143,9 @@ export function roundSummary(round: TestRound, slotCount: number): string {
 
 /** The result of writing a round: what the route managed to create, and what it did not. */
 export interface RoundOutcome {
+  /** Item 142: the invitations are open, and the messages about them wait for an approval / could not be put up for one, so they are not sent. */
+  messageWaits?: true;
+  messageLost?: true;
   /** Athlete ids that now have an invitation because of this round. */
   invited: string[];
   /**

@@ -47,7 +47,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
-      athletes: ['id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'academy_track', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
+      athletes: ['id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'academy_track', 'academy_intake', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
@@ -370,6 +370,16 @@ describe('the texts', () => {
     expect(copyOf('online').body).toMatch(/^שלישי: טמפו.* · חמישי: טמפו/);
     expect(copyOf('front', 'en')).toEqual({ title: 'The plan for the week is ready', body: 'Week 7 of the preparation · The week that starts on 27.12' });
   });
+  it('academy_track_from_form: the words go by the form where nobody chose, and the same people are told', async () => {
+    const [online, packs] = [{ focus: 'רק תכנית אימון און ליין ומעקב' }, { focus: 'שילוב עם מפגשים פיזיים' }];
+    db.tables.feature_enablements.push({ feature: 'academy_track_from_form', scope_type: 'club', scope_id: '*', enabled: true });
+    const own = 'התוכנית האישית לשבוע מוכנה', week = 'התוכנית לשבוע מוכנה';
+    runner('f1', { is_academy: true, academy_intake: online }); runner('f2', { is_academy: true, academy_intake: packs });
+    runner('f3', { is_academy: true, academy_track: 'frontal', academy_intake: online }); runner('f4', { is_academy: true, academy_intake: online, is_youth: true });
+    for (const id of ['front', 'online', 'f1', 'f2', 'f3', 'f4']) await publish({}, id);
+    expect(told()).toEqual(['f1', 'f2', 'f3', 'f4', 'front', 'online']);
+    expect(['front', 'online', 'f1', 'f2', 'f3', 'f4'].map((id) => copyOf(id).title)).toEqual([week, own, own, week, week, week]);
+  });
   it.each([0, 61, 2.5, '7', null])('a typed week that is no week number (%s) is dropped', (prepWeek) => {
     expect(S.defaultOpts({ prepWeek } as never)).not.toHaveProperty('prepWeek');
   });
@@ -589,13 +599,13 @@ describe('whose week it is: one rule', () => {
 });
 
 describe('the switch is off', () => {
-  it('every message as before, nothing recorded, and the clock does nothing', async () => {
+  it('every message at once, one to each runner, nothing recorded, and the clock does nothing', async () => {
     flag(false);
     db.tables.athletes[0].notification_prefs = { plan_ready: true };
     const r = await publish({ announce: 'hour' });
     expect(r).not.toHaveProperty('announceAt');
     expect(told('plan_published')).toEqual(PACKS);
-    expect(told('plan_ready')).toEqual(['p1']);
+    expect(told('plan_ready')).toEqual([]); // p1 asked for it too, and has just been told by the message above
     expect(notes()[0]).toMatchObject({ url: '/dashboard' });
     expect(await T.mayTellOf(db.client, W, 'p1', 'watch', { today: '2026-12-24', news: false, plan: 'club' })).toBe(true);
     const n = notes().length;

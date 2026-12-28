@@ -11,6 +11,7 @@ import { computeWeekSummary, isWeekStart } from '@/lib/coach/week-summary';
 import { israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
     const summary = week === null ? await computeMonthSummary(db, { ...ask, month: month || null }) : await computeWeekSummary(db, { ...ask, week });
     return NextResponse.json({ side, sides, packs, pack: pack || null, ...summary }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[coach/month-summary] failed:', error);
+    console.error('[coach/month-summary] failed:', errorCode(error));
     reportRouteError('coach/month-summary', error);
     return NextResponse.json(internalErrorBody(week === null ? 'Failed to load the month' : 'Failed to load the week'), { status: 500 });
   }

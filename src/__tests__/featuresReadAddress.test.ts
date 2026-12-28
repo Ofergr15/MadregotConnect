@@ -13,8 +13,8 @@ const ME = { id: '11111111-1111-4111-8111-111111111111', group_id: 'g1', role: '
 type Row = { feature: string; scope_type: string; scope_id: string; enabled: boolean };
 type Answer = { status: number; body: unknown };
 
-/** `spoil` answers instead of the table for one half of the names (0 = the half with the first name, 1 = the other). */
-function world(rows: Row[], spoil: Record<number, Answer | 'throw'> = {}) {
+/** `spoil` answers instead of the table for some of the names (0 = the part with the first name, 1 = every other part). */
+function world(rows: Row[], spoil: Record<number, Answer | 'throw'> = {}, /** By the first name of a part. */ spoilPart: Record<string, Answer | 'throw'> = {}) {
   const addresses: string[] = [];
   const asked: string[][] = [];
   const fetchFake = async (input: RequestInfo | URL): Promise<Response> => {
@@ -24,7 +24,7 @@ function world(rows: Row[], spoil: Record<number, Answer | 'throw'> = {}) {
     addresses.push(url.href);
     const names = (url.searchParams.get('feature') ?? '').replace(/^in\.\(|\)$/g, '').split(',');
     asked.push(names);
-    const bad = spoil[names.includes(FEATURE_KEYS[0]) ? 0 : 1];
+    const bad = spoilPart[names[0]] ?? spoil[names.includes(FEATURE_KEYS[0]) ? 0 : 1];
     if (bad === 'throw') throw new TypeError('fetch failed');
     if (bad) return json(bad);
     return json({ status: 200, body: rows.filter((r) => names.includes(r.feature)) });
@@ -45,7 +45,29 @@ describe('the switches are read in addresses that fit', () => {
     await readEnablementRows(FEATURE_KEYS, w.db);
     for (const a of w.addresses) expect(a.length).toBeLessThan(SAFE_ADDRESS);
     expect(w.asked.flat().sort()).toEqual([...FEATURE_KEYS].sort());
-    expect(w.addresses).toHaveLength(2);
+    expect(w.addresses.length).toBeLessThanOrEqual(Math.ceil(w.addresses.join('').length / SAFE_ADDRESS) + 1); // no more reads than it takes
+  });
+  it.each([657, 700, 900, 2000])('with %i switches too: as many addresses as it takes, each name asked once and in its order', async (n) => {
+    const many = [...FEATURE_KEYS, ...Array.from({ length: n }, (_, i) => `a_switch_with_quite_a_long_name_${i}`)].slice(0, n) as FeatureKey[];
+    const on = [many[0], many[Math.floor(n / 2)], many[n - 1]];
+    const w = world(on.map((k) => club(k, true)));
+    const got = await readEnablementRows(many, w.db);
+    for (const a of w.addresses) expect(a.length).toBeLessThan(SAFE_ADDRESS);
+    expect(w.asked.flat()).toEqual(many);
+    expect(got.failed).toBe(false);
+    expect(got.rows?.map((r) => r.feature)).toEqual(on);
+  });
+  it('900 switches, any one part fails or has no table: the same as when a half did', async () => {
+    const many = [...FEATURE_KEYS, ...Array.from({ length: 900 }, (_, i) => `a_switch_with_quite_a_long_name_${i}`)].slice(0, 900) as FeatureKey[];
+    const parts = world([]);
+    await readEnablementRows(many, parts.db);
+    expect(parts.asked.length).toBeGreaterThan(2);
+    for (const [first] of parts.asked) {
+      const spoiled = (a: Answer | 'throw') => world(many.map((k) => club(k, true)), {}, { [first]: a }).db;
+      expect(await readEnablementRows(many, spoiled(TIMEOUT))).toEqual({ rows: [], failed: true });
+      expect(await readEnablementRows(many, spoiled('throw'))).toEqual({ rows: [], failed: true });
+      expect(await readEnablementRows(many, spoiled(NO_TABLE))).toEqual({ rows: null, failed: false });
+    }
   });
   it('a few switches are still one read, and none is one read with an empty list', async () => {
     const few = world([club('week_health', true)]);

@@ -81,7 +81,7 @@ describe('WeeklyQueue copy', () => {
     }
     const empty = show('he', <QueueList week={{ ...week, rows: [] }} />);
     expect(empty.textContent).toContain('אין למי לכתוב השבוע');
-    expect(empty.textContent).toContain('או שאין ספורטאי אקדמיה, או שלא הוגדרה תוכנית לשבוע הזה.');
+    expect(empty.textContent).toContain('או שאין מתאמנים באקדמיה, או שלא הוגדרה תוכנית לשבוע הזה.');
   });
 
   it('reads in English with no Hebrew left', () => {

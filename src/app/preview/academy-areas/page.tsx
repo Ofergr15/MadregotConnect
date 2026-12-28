@@ -143,8 +143,8 @@ if (typeof window !== 'undefined' && !(window as { __areasStub?: boolean }).__ar
 const SUBS: Record<string, { area: number; title: string; small: string; tabs: string[]; on: number }> = {
   coaches: { area: 1, title: 'אנשים', small: '3 מאמנים · 12 מתאמנים משובצים', tabs: ['מתאמנים', 'מועמדים', 'מאמנים'], on: 2 },
   funnel: { area: 1, title: 'אנשים', small: 'מועמד אחד בתהליך', tabs: ['מתאמנים', 'מועמדים', 'מאמנים'], on: 1 },
-  plans: { area: 2, title: 'תוכניות', small: 'השבוע', tabs: ['השבוע', 'ספר אימונים', 'שעונים'], on: 0 },
-  dispatch: { area: 2, title: 'תוכניות', small: 'השבוע', tabs: ['השבוע', 'ספר אימונים', 'שעונים'], on: 2 },
+  plans: { area: 2, title: 'תוכניות', small: 'השבוע', tabs: ['השבוע', 'ספר האימונים', 'השבוע בשעונים'], on: 0 },
+  dispatch: { area: 2, title: 'תוכניות', small: 'השבוע', tabs: ['השבוע', 'ספר האימונים', 'השבוע בשעונים'], on: 2 },
   tests: { area: 3, title: 'מעקב', small: 'טסט 30 דקות', tabs: ['ביצוע', 'טסטים', 'תוצאות'], on: 1 },
 };
 const AREAS = [

@@ -47,6 +47,7 @@ import {
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
@@ -304,7 +305,7 @@ export async function POST(
       };
       traceSteps.push(step);
       const startedAt = Date.now();
-      console.log(`[run-chat ai] chat=${chatId} tool=${name} request`, JSON.stringify(args));
+      console.log(`[run-chat ai] chat=${chatId} tool=${name} request`, Object.keys(args).join(', '));
       await publishTrace();
       try {
         const result = await run();
@@ -317,7 +318,7 @@ export async function POST(
       } catch (error) {
         step.status = 'error';
         step.result = error instanceof Error ? error.message : String(error);
-        console.error(`[run-chat ai] chat=${chatId} tool=${name} failed`, error);
+        console.error(`[run-chat ai] chat=${chatId} tool=${name} failed`, errorCode(error));
         await publishTrace();
         throw error;
       }
@@ -622,7 +623,7 @@ export async function POST(
         try {
           lapsImageUrl = await ensureLapsArtifact(supabase, row);
         } catch (error) {
-          console.warn('Could not build historical laps artifact', id, error);
+          console.warn('Could not build historical laps artifact', id, errorCode(error));
         }
       }
       runAttachments.push({
@@ -669,7 +670,7 @@ export async function POST(
 
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
-    console.error('POST /api/run-chat/[chatId]/ai error:', err);
+    console.error('POST /api/run-chat/[chatId]/ai error:', errorCode(err));
 
     // Surface failure in-chat so tagging never looks like a no-op. Only once the switch was read as on.
     if (switchedOn) try {
@@ -689,7 +690,7 @@ export async function POST(
         });
       }
     } catch (postErr) {
-      console.error('Failed to post AI error message:', postErr);
+      console.error('Failed to post AI error message:', errorCode(postErr));
     }
 
     return NextResponse.json(internalErrorBody(), { status: 500 });

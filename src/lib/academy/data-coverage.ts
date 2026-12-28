@@ -211,7 +211,7 @@ export function weekVerdicts(plan: PlanSource, threshold: boolean, status: LoadS
   const out: ScreenVerdict[] = [];
   out.push(plan === 'none'
     ? v('2', 'plan', 'missing', 'noPlan', 'אין תוכנית לשבוע הזה. תופיע כשהמאמן יפרסם')
-    : v('2', 'plan', 'full', plan, plan === 'own' ? 'תוכנית אישית' : 'תוכנית הקבוצה'));
+    : v('2', 'plan', 'full', plan, plan === 'own' ? 'תוכנית אישית' : 'תוכנית המועדון'));
   if (!threshold) out.push(v('2', 'plannedLoad', 'missing', 'noTest', '⚡ מתוכנן חסר: צריך טסט כדי לחשב עומס'));
   out.push(loadStatusVerdict('2', 'doneLoad', status));
   return out;
@@ -261,7 +261,7 @@ const RLM = '‏';
 const dd = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : '—');
 const yn = (b: boolean) => (b ? 'כן' : 'לא');
 const provider = (p: CoverageData['garmin']) => (!p.linked ? 'לא' : p.failedAt && (!p.lastSyncAt || p.failedAt >= p.lastSyncAt) ? `נכשל ${dd(p.failedAt.slice(0, 10))}` : `כן ${dd(p.lastSyncAt?.slice(0, 10) ?? null)}`);
-const planHe: Record<PlanSource, string> = { own: 'אישית', group: 'קבוצה', none: 'אין' };
+const planHe: Record<PlanSource, string> = { own: 'אישית', group: 'מועדון', none: 'אין' };
 
 /** Every number run isolated LTR, each line opened right-to-left. */
 const line = (cells: string[]) => RLM + isolateNumbers(cells.join(' | '));

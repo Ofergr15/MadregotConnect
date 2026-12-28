@@ -1,3 +1,4 @@
+import { withCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -35,6 +36,8 @@ export interface FaceEraseReport {
   badCrops: number;
   /** `step: what happened`. The text may be Amazon's own: for the log, not for a screen. */
   failed: string[];
+  /** It failed while reading whose faces there are: nothing was erased in this call, and calling again starts fresh. */
+  unread?: true;
 }
 
 interface FaceRow { id: string; athlete_id: string | null; rekognition_face_id?: string | null; crop_url?: string | null; photo_id?: string | null; person_name?: string | null }
@@ -43,7 +46,7 @@ interface FaceRow { id: string; athlete_id: string | null; rekognition_face_id?:
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TABLES = ['athlete_faces', 'detected_faces'] as const;
 const noTable = (e: unknown) => ['42P01', 'PGRST205'].includes((e as { code?: string } | null)?.code ?? '');
-const words = (e: unknown) => (e as { message?: string } | null)?.message || String(e);
+const words = (e: unknown) => ((e as { message?: string } | null)?.message ? withCode(e) : String(e));
 const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 /** Rows of a table that may not exist here. Anything else that goes wrong throws. */
@@ -154,6 +157,7 @@ export async function eraseFaces(db: SupabaseClient, athleteId: string, opts: { 
     }
   } catch (e) {
     out.failed.push(`${step}: ${words(e)}`);
+    if (step === 'merged accounts' || step === 'face rows') out.unread = true;
   }
   // The shared ids themselves: when both people are deleted at once each leaves it to the other, and then only this line knows it.
   if (write && (out.badIds || out.badCrops || out.notTheirs)) console.warn(`[faces] left alone: bad ids=${out.badIds} bad crop addresses=${out.badCrops} ids another person holds=${out.notTheirs}${shared.length ? ` (${shared.join(', ')})` : ''}`);

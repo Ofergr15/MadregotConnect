@@ -200,6 +200,8 @@ export interface MonthDay {
   today: boolean;
   /** Kilometres run that day, planned or not, for the summary. */
   km: number;
+  /** Nothing was planned that day and there was a run: drawn, with no grade. Only when it is so. */
+  ran?: true;
 }
 
 export interface MonthSummary {
@@ -267,7 +269,7 @@ export function monthDays(input: {
     const list = byDate.get(date) ?? [];
     const color = dayColor(list.map(s => s.color));
     const km = list.filter(s => isDone(s.color)).reduce((sum, s) => sum + (s.actualM ?? 0), extraM.get(date) ?? 0) / 1000;
-    return { date, color, race: !!input.raceDate && input.raceDate === date, today: date === input.today, km };
+    return { date, color, race: !!input.raceDate && input.raceDate === date, today: date === input.today, km, ...(!color && extraM.has(date) ? { ran: true as const } : {}) };
   });
 }
 
@@ -299,7 +301,7 @@ export interface MonthOther { date: string; name: string; color: ComplianceColor
 export interface MonthBoardPayload {
   month: string;
   today: string;
-  days: Array<Pick<MonthDay, 'date' | 'color' | 'race' | 'today'> & { /** The day's other workouts; the day's own colour stays its row's. */ sameDay?: Array<Omit<MonthOther, 'date'>> }>;
+  days: Array<Pick<MonthDay, 'date' | 'color' | 'race' | 'today' | 'ran'> & { /** The day's own workout: its run is matched to neither of the day's two. */ notJudged?: true; /** The day's other workouts; the day's own colour stays its row's. */ sameDay?: Array<Omit<MonthOther, 'date'>> }>;
   summary: MonthSummary;
 }
 

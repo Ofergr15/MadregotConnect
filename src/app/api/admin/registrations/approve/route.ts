@@ -1,4 +1,6 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
+import { accountOfRequest, forgetDeclinedPassword } from '@/lib/join-flow/account';
 import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { randomBytes } from 'crypto';
@@ -31,6 +33,8 @@ import { keepsPause } from '@/lib/auth/pause';
 import { isRejectReason, withoutReasonColumns } from '@/lib/signup-decisions';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
+import { requestMark } from '@/lib/onboarding/request-mark';
+import { releaseFromMaintenance } from '@/lib/maintenance-release';
 
 export const dynamic = 'force-dynamic';
 // The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
@@ -48,6 +52,12 @@ export const maxDuration = 300;
  * (lib/onboarding/declined-mail). `reasonCode` 'spam' or 'duplicate' = no mail; no
  * code is an ordinary "no".
  *
+ * `shownEmail`: the address on the approver's screen. The applicant may have corrected it since: then 409 `request-changed`
+ * and nothing is approved. Not sent = as before.
+ * `shownMark`: the same check for a screen that shows no address, with the mark its list gave (lib/onboarding/request-mark).
+ * `release`: also let them through the maintenance window, as /api/admin/approve does (same guard). For the card of somebody
+ * who already had a row here; the answer then carries `released` and `maintenance`.
+ *
  * `groupId` lets the approver set or correct the group in the same action as
  * approving, and it is REQUIRED: approving without a resolvable group is a 400
  * (`group-required` / `group-invalid`). See the check below for why.
@@ -60,6 +70,9 @@ function approvedRosterName(req: { email: string; full_name?: string | null }): 
   const typed = (req.full_name || '').trim();
   return typed && nameProblem(typed) === null ? normalizeDisplayName(typed) : placeholderNameFromEmail(req.email);
 }
+
+const requestChanged = () =>
+  NextResponse.json({ error: 'request-changed', message: 'הפרטים בבקשה השתנו עכשיו. כדאי לרענן ולבדוק אותה שוב.' }, { status: 409 });
 
 export async function POST(request: Request) {
   try {
@@ -79,6 +92,9 @@ export async function POST(request: Request) {
       action?: 'approve' | 'reject';
       groupId?: string | null;
       reasonCode?: unknown;
+      shownEmail?: unknown;
+      shownMark?: unknown;
+      release?: unknown;
     };
     const { id } = body;
     const action = body.action || 'approve';
@@ -116,7 +132,14 @@ export async function POST(request: Request) {
         if (nowError) throw nowError;
         return NextResponse.json({ ok: true, alreadyHandled: now?.status ?? 'missing' });
       }
+      await forgetDeclinedPassword(supabase as never, reqRow.email);
       return NextResponse.json({ ok: true, status: 'rejected' });
+    }
+
+    if (typeof body.shownEmail === 'string' && body.shownEmail && body.shownEmail !== reqRow.email) return requestChanged();
+    if (typeof body.shownMark === 'string' && body.shownMark) {
+      const mark = requestMark(reqRow);
+      if (mark && mark !== body.shownMark) return requestChanged();
     }
 
     // The approver's correction wins over what the applicant picked. `undefined`
@@ -212,7 +235,7 @@ export async function POST(request: Request) {
     if (!claimed) {
       const { data: now } = await supabase.from('signup_requests').select('status').eq('id', id).maybeSingle();
       if ((now as { status?: string } | null)?.status === 'pending') {
-        return NextResponse.json({ error: 'request-changed', message: 'הפרטים בבקשה השתנו עכשיו. כדאי לרענן ולבדוק אותה שוב.' }, { status: 409 });
+        return requestChanged();
       }
       return NextResponse.json({ ok: true, alreadyHandled: (now as { status?: string } | null)?.status || 'approved' });
     }
@@ -229,7 +252,7 @@ export async function POST(request: Request) {
         .eq('id', id)
         .eq('status', 'approved')
         .eq('invite_token', token);
-      if (error) console.error('registration approve: could not hand the claim back:', error.message);
+      if (error) console.error('registration approve: could not hand the claim back:', errorCode(error));
     };
 
     // ── IS THERE ALREADY AN ATHLETE ROW FOR THIS PERSON? ─────────────────────
@@ -285,13 +308,18 @@ export async function POST(request: Request) {
 
       if (existing) {
         athleteId = existing.id;
-        activated = !!existing.strava_auth;
+        // Somebody who is in their waiting account already comes in with it, as a Strava sign-in does (`join_account_first`).
+        const own = existing.strava_auth ? null : await accountOfRequest(supabase as never, reqRow);
+        const inAccount = own?.id === existing.id;
+        activated = !!existing.strava_auth || inAccount;
         const values = {
           approved: true,
           approved_at: nowIso,
           approved_by: approverEmail || null,
           invite_token: token,
           group_id: groupId,
+          // The account was opened before anybody typed a name.
+          ...(inAccount ? { name: approvedRosterName(reqRow as { email: string; full_name?: string | null }) } : {}),
           // Not written when they are NOT connected: an academy applicant adopted
           // here still owes us a watch, and 'active' would end the onboarding
           // before it started.
@@ -333,12 +361,24 @@ export async function POST(request: Request) {
       if (linkError && existing && (linkError.code === 'PGRST204' || linkError.code === '42703')) {
         ({ error: linkError } = await link({ athlete_id: athleteId }));
       }
-      if (linkError) console.error('registration approve: athlete_id not linked:', linkError.message);
+      if (linkError) console.error('registration approve: athlete_id not linked:', errorCode(linkError));
     }
 
     // Sign in with Apple joiner (migration 422): the verified sub captured at signup goes
     // onto the athlete, unless another athlete already holds it. Never fails the approval.
     if (athleteId) await carryAppleSubToAthlete(supabase, id, athleteId);
+
+    // Approved is not yet in while a maintenance window is open. Never fails the approval: the card keeps its release button.
+    let letThrough: { released: boolean; maintenance: boolean } | null = null;
+    if (body.release === true && existing) {
+      letThrough = { released: false, maintenance: false };
+      try {
+        const outcome = await releaseFromMaintenance({ id: existing.id, email: reqRow.email });
+        letThrough = { released: outcome.released, maintenance: outcome.on };
+      } catch (releaseErr) {
+        console.error('registration approve: not released from maintenance:', errorCode(releaseErr));
+      }
+    }
 
     // Isolated: the approval is already committed, and a Resend outage must not undo
     // it or make the queue look like nothing happened. If this fails, the link is
@@ -410,7 +450,7 @@ export async function POST(request: Request) {
           // signed in, and it must not be mutable.
         });
       } catch (pushErr) {
-        console.error('Approval push notification failed:', pushErr);
+        console.error('Approval push notification failed:', errorCode(pushErr));
       }
     }
 
@@ -428,10 +468,11 @@ export async function POST(request: Request) {
       joinUrl: joinLinkV2(APP_URL, token, v2),
       v2,
       groupName,
+      ...(letThrough ?? {}),
       ...(await contactOf(supabase, id)),
     });
   } catch (err) {
-    console.error('Failed to approve registration:', err);
+    console.error('Failed to approve registration:', errorCode(err));
     return NextResponse.json({ error: 'Failed to approve registration' }, { status: 500 });
   }
 }

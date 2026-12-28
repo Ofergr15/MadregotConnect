@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { monthKey } from '@/lib/finance/summary';
 import { loadFinanceInput } from '@/lib/finance/load';
 import { unpaidCsv, unpaidRows } from '@/lib/finance/unpaid';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
       rows,
     });
   } catch (err) {
-    console.error('GET /api/admin/finance/unpaid failed:', err);
+    console.error('GET /api/admin/finance/unpaid failed:', errorCode(err));
     return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
   }
 }

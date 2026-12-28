@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { cronPaused } from '@/lib/cron-pause';
 import { evaluateHealth } from '@/lib/health/evaluate';
 import { preflightReport } from '@/lib/race-live/preflight';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     });
     return NextResponse.json({ eventId, checkedAt: new Date().toISOString(), ...report, health }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    console.error('[race-live/preflight] failed', err);
+    console.error('[race-live/preflight] failed', errorCode(err));
     return NextResponse.json({ error: 'Failed to check', code: 'internal' }, { status: 500 });
   }
 }

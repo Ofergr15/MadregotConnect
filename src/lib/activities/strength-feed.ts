@@ -10,6 +10,7 @@
  *  - The card carries COUNTS only — exercises and sets. Weights never leave the server on the
  *    feed; the set-by-set detail is GET /api/activities/strength (self-or-staff).
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { FeedItem } from '@/lib/feed/project';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -139,7 +140,7 @@ export async function loadStrength(db: Db, ids: readonly string[], viewerAthlete
       extrasById.set(r.id, { ...cur, sufferScore: r.suffer_score ?? null });
     }
     if (setRows) for (const r of setRows) setsById.set(r.id, r.exercise_sets ?? null);
-    else if (setsError && !isMissingExerciseSetsColumn(setsError)) console.error('strength feed sets read failed', setsError.message);
+    else if (setsError && !isMissingExerciseSetsColumn(setsError)) console.error('strength feed sets read failed', errorCode(setsError));
   }
   return { viewerHasFlag, setsById, extrasById };
 }

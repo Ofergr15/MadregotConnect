@@ -31,7 +31,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'status', 'is_academy', 'role', 'approved', 'onboarding_status', 'invite_token', 'academy_intake', 'created_at', 'first_seen_at', 'last_seen_at'],
-      academy_candidates: ['id', 'email', 'athlete_id', 'invite_token', 'invited_at', 'source'],
+      academy_candidates: ['id', 'email', 'athlete_id', 'invite_token', 'invited_at', 'source', 'intake', 'accepted_at'],
     },
     defaults: { athletes: () => ({ id: uid() }) },
   });
@@ -68,5 +68,27 @@ describe('the move-in form', () => {
   it('without a token, the old rule: matched by email, else a new applicant', async () => {
     expect((await post({ inviteToken: undefined, email: 'someone@else.example' })).status).toBe(200);
     expect(db.tables.athletes).toHaveLength(2);
+  });
+});
+
+// native_academy_form_track (app): "online only" is asked for no level, and these two forms ask for the track too.
+describe('the track on the form', () => {
+  const ONLINE = 'רק תכנית אימון און ליין ומעקב';
+  const focus = (i: number) => (db.tables.athletes[i].academy_intake as Record<string, unknown>).focus;
+
+  it('a new applicant: online only, with no level', async () => {
+    const res = await post({ inviteToken: undefined, email: 'new@else.example', intake: { focus: ONLINE, birthDate: '1990-01-01' } });
+    expect([res.status, await res.json()]).toEqual([200, { success: true }]);
+    expect(db.tables.athletes[1].academy_intake).toEqual({ focus: ONLINE, birthDate: '1990-01-01' });
+  });
+
+  it.each([['an existing trainee', null], ['a trainee from the file', { _import: { invitedBy: { athleteId: 'mgr' } } }]])('%s: the chosen track is kept, before and after the accept', async (_n, intake) => {
+    db.tables.academy_candidates[0].intake = intake;
+    db.tables.athletes[0].academy_intake = { focus: 'what the file said', sheet_results: 'kept' };
+    expect((await post({ email: 'roni@old.example', intake: { focus: ONLINE } })).status).toBe(200);
+    expect(db.tables.athletes[0].academy_intake).toMatchObject({ focus: ONLINE });
+    Object.assign(db.tables.athletes[0], { approved: true, status: 'active' });
+    expect((await post({ email: 'roni@old.example', intake: { focus: 'גם וגם' } })).status).toBe(200);
+    expect([db.tables.athletes.length, focus(0)]).toEqual([1, 'גם וגם']);
   });
 });

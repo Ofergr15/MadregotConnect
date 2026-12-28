@@ -12,6 +12,7 @@ import {
   getActivityWeekStart, israelDateAnchor, israelToday,
 } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,7 +110,7 @@ export async function GET(request: Request) {
       streak: { weeks, since, qualityDays: quality.size },
     });
   } catch (err: any) {
-    console.error('[me/progress-summary] failed:', err);
+    console.error('[me/progress-summary] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

@@ -26,7 +26,7 @@ const saveAndSend = async (date: string, name: string) => { const { planId } = a
 describe.each([true, false])('in the academy: %s', (is_academy) => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW }); w = watchWorld();
-    w.runner(A, { is_academy });
+    w.runner(A, { is_academy, birth_date: '1980-01-01', is_youth: false });
     w.plan(null, [2, 4, 6], 'מועדון');
   });
   afterEach(() => { vi.useRealTimers(); });

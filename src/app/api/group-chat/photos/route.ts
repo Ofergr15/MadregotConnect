@@ -11,6 +11,7 @@ import {
 } from '@/lib/group-chat/photos';
 import { renderChatPhoto, signChatPhotos, storeChatPhoto } from '@/lib/group-chat/photos-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -92,10 +93,10 @@ export async function POST(request: Request) {
       throw err;
     }
 
-    await pushGroupChatMessage(db, { groupId, authorId: caller.athleteId, members, text, muted, emptyPreview: '📷' });
-    return NextResponse.json({ ok: true, id: sentId, photo: { photoId, width: photo.width, height: photo.height } });
+    const waits = await pushGroupChatMessage(db, { groupId, authorId: caller.athleteId, members, text, muted, emptyPreview: '📷', messageId: sentId });
+    return NextResponse.json({ ok: true, id: sentId, photo: { photoId, width: photo.width, height: photo.height }, ...waits });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/photos error:', err);
+    console.error('POST /api/group-chat/photos error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -134,7 +135,7 @@ export async function GET(request: Request) {
     const expiresAt = new Date(Date.now() + PHOTO_SIGN_TTL_S * 1000).toISOString();
     return NextResponse.json({ photos, expiresAt }, { headers: NO_STORE });
   } catch (err: unknown) {
-    console.error('GET /api/group-chat/photos error:', err);
+    console.error('GET /api/group-chat/photos error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
   }
 }

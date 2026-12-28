@@ -5,6 +5,7 @@ import { resolveRaceSeat } from '@/lib/packs/race-access-server';
 import { parseRaceBody, toRace, type RaceRow } from '@/lib/packs/races';
 import { internalErrorBody } from '@/lib/api-error';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
       ? await db.from('race_plans').select('race_id').in('race_id', ids) : { data: [], error: null };
     // The races stand without it; `hasPlan: false` is then not an answer.
     const plansUnread = !!plansError && !isSchemaMissing(plansError);
-    if (plansUnread) console.error('GET /api/academy/my-races: race plans not read:', plansError);
+    if (plansUnread) console.error('GET /api/academy/my-races: race plans not read:', errorCode(plansError));
     const withPlan = new Set(((plans || []) as Array<{ race_id: string }>).map((p) => p.race_id));
     // A coach opening the list is the "coach saw it" moment; never while an admin views as.
     if (seat !== 'self' && !caller.viewingAsBy) {
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({ races: rows.map((r) => toRace(r, withPlan.has(r.id))), ...(plansUnread ? { plansUnread: true } : {}) });
   } catch (err: any) {
-    console.error('GET /api/academy/my-races error:', err);
+    console.error('GET /api/academy/my-races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
     if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     return NextResponse.json({ race: toRace(data as RaceRow, false) }, { status: 201 });
   } catch (err: any) {
-    console.error('POST /api/academy/my-races error:', err);
+    console.error('POST /api/academy/my-races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }
@@ -108,7 +109,7 @@ export async function PATCH(request: Request) {
     // Saved either way; `hasPlan: false` is not an answer when the plan was not read.
     return NextResponse.json({ race: toRace(data as RaceRow, !!plan), ...(planError && !isSchemaMissing(planError) ? { plansUnread: true } : {}) });
   } catch (err: any) {
-    console.error('PATCH /api/academy/my-races error:', err);
+    console.error('PATCH /api/academy/my-races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }
@@ -121,7 +122,7 @@ export async function DELETE(request: Request) {
     if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
-    console.error('DELETE /api/academy/my-races error:', err);
+    console.error('DELETE /api/academy/my-races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

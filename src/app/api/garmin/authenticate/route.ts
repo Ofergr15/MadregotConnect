@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
+import { garminFinishLaterError, garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
 import { isLimit, noteGarminTryFailed, tryAnswer } from '@/lib/garmin/connect-tries';
@@ -14,7 +14,8 @@ export const dynamic = 'force-dynamic';
  *
  * Answers with a status only: `{ connected: true, watchResent }`,
  * `{ mfaRequired: true, sessionId }`, or `{ error }`; a 429 of Garmin's or of our brake adds
- * `code: 'garmin_busy'` and `askedGarmin` (lib/garmin/connect-tries). The encrypted credential
+ * `code: 'garmin_busy'` and `askedGarmin` (lib/garmin/connect-tries), and `resumeUntil` (ISO) when the
+ * kept sign-in can still be finished with no new code. The encrypted credential
  * never leaves the server (lib/garmin/store-auth.ts says who may connect which
  * row). The target is resolved BEFORE Garmin is called, so an unauthorised
  * caller can't use this route as a Garmin password oracle either.
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
         const rateLimited = isLimit(result.why) || result.error === GARMIN_RATE_LIMITED_ERROR;
         if (result.why) await noteGarminTryFailed(athleteId, 'website', result.why);
         return NextResponse.json(
-          { error: result.error, ...tryAnswer(result.why), ...(result.resumeSessionId ? { resumeSessionId: result.resumeSessionId } : {}) },
+          { error: result.resumeUntil ? garminFinishLaterError(result.resumeUntil, body?.timeZone) : result.error, ...tryAnswer(result.why), ...(result.resumeSessionId ? { resumeSessionId: result.resumeSessionId } : {}), ...(result.resumeUntil ? { resumeUntil: new Date(result.resumeUntil).toISOString() } : {}) },
           { status: rateLimited ? 429 : 401 },
         );
       }

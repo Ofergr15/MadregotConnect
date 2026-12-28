@@ -196,7 +196,7 @@ describe('eraseFaces', () => {
       const down = { data: null, error: { code: '57014', message: 'timeout' } };
       const q: any = new Proxy({}, { get: (_x, k) => k === 'then' ? (ok: (v: unknown) => void) => ok(down) : () => q });
       (db.client as any).from = (n: string) => n === table ? q : from(n);
-      expect((await eraseFaces(c(), ME)).failed).toEqual(['merged accounts: timeout']);
+      expect((await eraseFaces(c(), ME)).failed).toEqual(['merged accounts: timeout [57014]']);
       expect(h.log).toEqual([]);
       expect(mineLeft()).toBe(2);
     });

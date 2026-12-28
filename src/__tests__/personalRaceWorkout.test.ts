@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergePersonalDays, weekStartOf } from '@/lib/plans/personal-week';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { israelToday } from '@/lib/utils';
 
 // The staff "race workout for one runner" service: the week merge (the TypeScript twin of
 // add_personal_workout, migration 176) and the route's gates.
@@ -55,6 +56,10 @@ describe('mergePersonalDays', () => {
 // ── The route's gates ──
 let session: any = { ok: false, status: 401, error: 'Unauthorized' };
 let flagOn = false;
+type Runner = { birth_date: string | null; is_youth: boolean | null; role: string; extra_roles: string[] };
+const ADULT: Runner = { birth_date: '1980-01-01', is_youth: false, role: 'runner', extra_roles: [] };
+let runner = ADULT;
+let agesFail = false;
 let deliveredKey = 'personal-2026-12-06';
 const save = vi.fn(async () => ({ planId: 'p', weekStartDate: '2026-12-06' }));
 const push = vi.fn(async () => ({ status: 'ok' }));
@@ -71,6 +76,7 @@ vi.mock('@/lib/supabase/server', () => ({
     const q: any = {
       select: () => q, eq: () => q, limit: () => Promise.resolve({ data: [{ workout_date: '2026-12-06', workout_key: deliveredKey }] }),
       maybeSingle: () => Promise.resolve({ data: { id: ATH } }),
+      in: () => Promise.resolve(agesFail ? { data: null, error: { code: '57014', message: 'canceled' } } : { data: [{ id: ATH, ...runner }], error: null }),
     };
     return { from: () => q };
   },
@@ -85,7 +91,7 @@ const call = async (b: unknown = body) => {
 const user = (over: Record<string, unknown>) => ({ ok: true, user: { athleteId: 'me', role: 'athlete', roles: ['athlete'], isStaff: false, isSuperUser: false, ...over } });
 
 describe('POST /api/staff/personal-workout', () => {
-  beforeEach(() => { save.mockClear(); push.mockClear(); flagOn = false; });
+  beforeEach(() => { save.mockClear(); push.mockClear(); flagOn = false; runner = ADULT; agesFail = false; });
 
   it('401 signed out', async () => {
     session = { ok: false, status: 401, error: 'Unauthorized' };
@@ -136,5 +142,50 @@ describe('POST /api/staff/personal-workout', () => {
       { order: 2, type: 'active', durationType: 'open', targetType: 'no_target' },
     ]);
     expect(push).toHaveBeenCalledWith(ATH, '2026-12-06', { planId: 'p', date: '2026-12-06' });
+  });
+
+  const yearsAgo = (n: number, days = 0) => { const [y, m, d] = israelToday().split('-').map(Number); return new Date(Date.UTC(y - n, m - 1, d + days)).toISOString().slice(0, 10); };
+
+  it.each([
+    ['no birth date', { birth_date: null }], ['an empty birth date', { birth_date: '' }], ['21 tomorrow', { birth_date: yearsAgo(21, 1) }],
+    ['the youth mark', { is_youth: true }], ['a mark that was not read', { is_youth: null }], ['the role u21', { extra_roles: ['u21'] }],
+  ])('%s: refused for every caller, with no reason, and nothing is written or sent', async (_what, over) => {
+    flagOn = true;
+    runner = { ...ADULT, ...over };
+    // The last one writes it for themselves: the rule is about the runner, whoever asks.
+    for (const who of [{ role: 'admin', roles: ['admin'], isStaff: true }, { role: 'coach', roles: ['coach'], isStaff: true }, { isSuperUser: true }, { athleteId: ATH, role: 'coach', roles: ['coach'], isStaff: true }]) {
+      session = user(who);
+      const res = await call();
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'אי אפשר לשלוח מכאן אימון לרץ הזה.', code: 'forbidden' });
+    }
+    expect(save).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('21 today: as every adult', async () => {
+    flagOn = true;
+    runner = { ...ADULT, birth_date: yearsAgo(21) };
+    session = user({ role: 'coach', roles: ['coach'], isStaff: true });
+    expect((await call()).status).toBe(200);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it('the age cannot be read: 503, and nothing is written or sent', async () => {
+    flagOn = true;
+    agesFail = true;
+    session = user({ role: 'admin', roles: ['admin'], isStaff: true });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await call();
+    expect([res.status, (await res.json()).code]).toEqual([503, 'unavailable']);
+    expect(save).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('while the switch is off the runner is not asked about: 404 as before', async () => {
+    runner = { ...ADULT, birth_date: null };
+    session = user({ role: 'admin', roles: ['admin'], isStaff: true });
+    expect((await call()).status).toBe(404);
   });
 });

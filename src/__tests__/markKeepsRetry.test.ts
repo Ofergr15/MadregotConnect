@@ -403,14 +403,17 @@ describe('not only marks: as before', () => {
     expect(await tick(601)).toEqual(['planPushRetrySkippedStale 1']);
     expect(line('v2')).toBeUndefined();
   });
-  it.each([['clockAt'], ['takenAt']])('still on its way: the hour is from when it was taken (%s), not from when they were due', async (key) => {
+  it.each([['clockAt', false], ['takenAt', false], ['takenAt', true]])('still on its way: the hour is from when it was taken (%s, put back by the clock: %s), not from when they were due', async (key, putBack) => {
+    if (putBack) w.tables.feature_enablements = [{ feature: 'publish_cut_giveback', scope_type: 'club', scope_id: '*', enabled: true }];
     status('a', 'backoff', { retry_at: at(-7200) });
     version(2, { state: 'published', source: { [key]: at(-60) } }, MARK);
     expect(await tick(0)).toEqual(['planPushRetryDeferred 1']);
     expect(line('v1')).toMatchObject({ state: 'backoff', attempts: 3 });
     if (key === 'clockAt') return; // a timed one goes back to its hour by itself (giveBackUnfinished)
     Object.assign(line('v1')!, { retry_at: at(3500) });
-    expect(await tick(3600)).toEqual(['planPushRetrySkippedStale 1']);
+    // With the switch a person's is a draft again by then (giveBackHand), so the week before it stands, and its line goes on.
+    expect(await tick(3600)).toEqual([putBack ? 'planPushRetry 1' : 'planPushRetrySkippedStale 1']);
+    expect(w.tables.weekly_plan_versions.find((v) => v.id === 'v2')).toMatchObject({ state: putBack ? 'draft' : 'published' });
   });
   it('a week a person takes says when', async () => {
     const draft = version(2, { source: { rev: 'r1' } }, MARK);

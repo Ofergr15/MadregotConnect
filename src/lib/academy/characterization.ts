@@ -347,6 +347,12 @@ export interface PlanInputs {
   ready: boolean;
   /** Field names of what is still missing, in the order the form asks them. */
   missing: (keyof Characterization)[];
+  /** With a limitation only. The first name of whoever recorded the form: a trainee who changes the note later isn't kept. */
+  recordedByName?: string | null;
+  /** With a limitation only. Israel's day of the last save of the form, whichever answer it changed. */
+  answersUpdatedOn?: string | null;
+  /** The trainee's page may show the days and the goal. Only ever `true`: absent = no, or not known. */
+  showOnPage?: true;
 }
 
 export function planInputsFrom(c: Characterization, today: string): PlanInputs {

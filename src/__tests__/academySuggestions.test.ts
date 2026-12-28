@@ -78,7 +78,7 @@ describe('buildSuggestions', () => {
     });
     expect(list.map((s) => s.kind)).toEqual(['write', 'write', 'resend']);
     expect(list[0]).toMatchObject({ title: 'לכתוב ל־Yoav?', sub: 'לא רץ 12 ימים', key: 'write:b' });
-    expect(list[2]).toMatchObject({ title: 'האימון לא הגיע לשעון של Tom', primary: 'לשלוח שוב' });
+    expect(list[2]).toMatchObject({ title: 'האימון לא נשלח לשעון של Tom', primary: 'לשלוח שוב' });
   });
 });
 

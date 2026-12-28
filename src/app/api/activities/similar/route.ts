@@ -26,6 +26,7 @@ import { packIndexOn } from '@/lib/groups/pack-moves';
 import { readWorkout, type Workout, type WStep } from '@/lib/run-analysis/workout';
 import { matchesScope, paceAtHrOf, type SimilarScope, type SimilarSession } from '@/lib/run-analysis/similar';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,7 +125,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ kind, scope, sessions, masked: false });
   } catch (error: any) {
-    console.error('[activities/similar] failed:', error);
+    console.error('[activities/similar] failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

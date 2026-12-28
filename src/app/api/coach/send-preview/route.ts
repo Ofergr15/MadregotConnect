@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { apiError, internalErrorBody } from '@/lib/api-error';
 import { isPastDay, PREVIEW_KINDS, sendPreview, type PreviewKind } from '@/lib/coach/send-preview';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
       default: return apiError(403, 'Forbidden');
     }
   } catch (err) {
-    console.error('[coach/send-preview] failed:', err);
+    console.error('[coach/send-preview] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Could not check who this reaches'), { status: 500 });
   }
 }

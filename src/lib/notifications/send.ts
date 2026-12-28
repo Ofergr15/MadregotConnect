@@ -83,6 +83,8 @@ export type NotificationPayload = {
   icon?: string;
   /** Who did it — null for the system. A QA test account's action notifies nobody else. */
   actorAthleteId?: string | null;
+  /** Of an id list, who hears only because they cover for a coach, to which day (lib/academy/coach-cover-server.ts). */
+  coverTo?: ReadonlyMap<string, string | null>;
   /** What it is about. Set → deduplicated per (kind, objectId, recipient) and stored on the row. */
   objectId?: string | null;
   /** Override the kind's dedup window (dedup.ts DEDUP_WINDOW_BY_KIND / 15 min). */
@@ -125,6 +127,8 @@ export interface ExactPayload {
   quietHours?: 'respect' | 'exempt';
   /** No devices → no transport call at all (the senders that checked `subs.length` first). */
   skipEmptyPush?: boolean;
+  /** `{ audience }`, for a sender that does not try again: goes on when some of the people's devices were not read. */
+  someWillDo?: boolean;
   /** Called right before the first device is sent to (sendPushDetailed). */
   onStart?: () => void;
   /** Inbox rows written AFTER the push with its real per-athlete counts (persistNotifications(rows, byAthlete)).
@@ -289,7 +293,7 @@ async function sendExact(
 ): Promise<SendNotificationResult & { byAthlete: Record<string, number> }> {
   const devices = 'devices' in recipients
     ? recipients.devices
-    : await d.resolveAudience(recipients.audience, recipients.id ?? null);
+    : await d.resolveAudience(recipients.audience, recipients.id ?? null, ...(payload.someWillDo ? [{ someWillDo: true }] as const : [] as const));
   const exempt = payload.quietHours === 'exempt';
   const build = (locale: NotificationLocale): PushPayload => (exempt ? { ...payload.push(locale), deferred: true } : payload.push(locale));
   const started = payload.onStart ? [payload.onStart] as const : [] as const;
@@ -352,7 +356,8 @@ async function sendRouted(
   if (!Array.isArray(recipients) && 'audience' in recipients) {
     const out = empty('broadcast');
     try {
-      const subs = await d.resolveAudience(recipients.audience, recipients.id ?? null);
+      // Nobody sends this one again, so it goes to whom it can.
+      const subs = await d.resolveAudience(recipients.audience, recipients.id ?? null, { someWillDo: true });
       const r = await d.sendPushLocalized(subs, (locale) => pushFor(kind, payload, copy(locale)));
       out.recipients = Object.keys(r.byAthlete).length;
       out.sent = r.sent;
@@ -436,6 +441,7 @@ async function sendRouted(
         actorAthleteId: payload.actorAthleteId ?? null,
         url: payload.url,
         ...(payload.tag ? { tag: payload.tag } : {}),
+        ...(payload.coverTo?.has(p.id) ? { coverTo: payload.coverTo.get(p.id) } : {}),
         ...(category ? { category } : {}),
         ...(payload.icon ? { icon: payload.icon } : {}),
         objectId: keyed ? payload.objectId : null,

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { clearConnectFailure } from '@/lib/data-sources/connect-failure';
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -53,7 +54,7 @@ export async function resolveGarminTarget(
       .maybeSingle();
     // Not read is not "invalid": they would ask for a new link when this one is good.
     if (error) {
-      console.error('Garmin connect: the invitation was not read:', error.message);
+      console.error('Garmin connect: the invitation was not read:', errorCode(error));
       return { denied: NextResponse.json({ error: 'Internal error' }, { status: 500 }) };
     }
     if (!data) return { denied: NextResponse.json({ error: 'Invalid or expired invite link' }, { status: 404 }) };
@@ -132,7 +133,7 @@ export async function storeGarminAuth(
     .or(NOT_REMOVED)
     .select('id');
   if (error) {
-    console.error('Garmin credential save failed:', error.message);
+    console.error('Garmin credential save failed:', errorCode(error));
     return { ok: false };
   }
   // Removed while they were signing in to Garmin: the credential is not kept.

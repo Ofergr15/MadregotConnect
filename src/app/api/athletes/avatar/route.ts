@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 import { avatarObjectPaths, newAvatarPath } from '@/lib/images/avatar-paths';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
       .upload(path, buffer, { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
-      console.error('Avatar upload: storage rejected the upload:', uploadError.message);
+      console.error('Avatar upload: storage rejected the upload:', errorCode(uploadError));
       return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
     }
 
@@ -88,7 +89,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ avatarUrl: storedUrl });
   } catch (err: unknown) {
-    console.error('Avatar upload error:', err);
+    console.error('Avatar upload error:', errorCode(err));
     return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
   }
 }

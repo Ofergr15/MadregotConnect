@@ -3,6 +3,7 @@ import { requireSession, authError } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { sentDaysFrom } from '@/lib/plans/resend-warning';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * GET → per date of this plan: when it was last confirmed on Garmin, and for how
@@ -29,7 +30,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ plan
       .range(from, to));
     return NextResponse.json({ days: sentDaysFrom(rows) });
   } catch (err) {
-    console.error('[plans/sent-days] read failed:', err);
+    console.error('[plans/sent-days] read failed:', errorCode(err));
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }

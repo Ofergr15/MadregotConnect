@@ -33,6 +33,7 @@ vi.mock('@/lib/packs/leader-status', async (orig) => {
   const real = await orig<typeof import('@/lib/packs/leader-status')>();
   return {
     ...real,
+    ownWeekIds: async () => new Set(),
     traineeIds: async () => (traineesDown ? Promise.reject(new Error('down')) : new Set(['a3'])),
     packWeekWorkouts: async () => laneUnknown ? Promise.reject(new PackLaneUnknownError('pack-1')) : ({ weekStart: '2026-12-13', workouts: [{ dayOfWeek: 0, ...run(10000) }, { dayOfWeek: 1, ...run(8000) }, { dayOfWeek: 2, ...run(5000) }, { dayOfWeek: 4, ...run(12000) }] }),
     weekRuns: async () => new Map([['a1', [

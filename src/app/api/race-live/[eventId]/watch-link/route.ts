@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -50,7 +51,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (r === 'failed') return NextResponse.json(internalErrorBody('save failed'), { status: 500 });
     return NextResponse.json({ ok: true, athleteId, action, activityId: action === 'attach' ? activityId : null });
   } catch (error: unknown) {
-    console.error('race watch link failed', eventId, error);
+    console.error('race watch link failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

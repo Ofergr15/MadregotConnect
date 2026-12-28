@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, Send } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { Chip } from '@/lib/academy/completion';
@@ -92,7 +92,7 @@ export function CompletionScreen({ scopeQ, bands, coaches, approvals, onClose, o
             five rows put it there; a real academy's 28 pushed it several screens down). */}
         {s && s.needTest > 0 && (
           <section className={cn(CARD, 'flex min-h-[64px] items-center gap-2.5 px-3.5 py-2.5')}>
-            <span aria-hidden className="text-[20px]">📨</span>
+            <Send aria-hidden className="h-5 w-5 shrink-0 text-brand-600" />
             <span className="min-w-0 flex-1">
               <b className="block text-[16px] font-extrabold text-ink-900">{t('askTitle')}</b>
               <small className="mt-0.5 block text-[12.5px] leading-snug text-ink-400">
@@ -147,7 +147,7 @@ export function CompletionScreen({ scopeQ, bands, coaches, approvals, onClose, o
                 ))}
               </div>
             ) : (
-              <p className={cn(CARD, 'px-4 py-4 text-[15px] font-bold text-[#0E7A3C]')}>✓ {t('allReady')}</p>
+              <p className={cn(CARD, 'px-4 py-4 text-[15px] font-bold text-[#0E7A3C]')}><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('allReady')}</p>
             )}
           </>
         )}

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -8,7 +9,7 @@ import { reasonText } from '@/lib/day-session/watch-status';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { firstOpenDay } from '@/lib/watch/local-day';
-import { MONITOR_NOT_READ_MESSAGE, MONITOR_ONLY_MESSAGE } from '@/lib/watch/send-words';
+import { EASY_WEEK_MESSAGE, MONITOR_NOT_READ_MESSAGE, MONITOR_ONLY_MESSAGE } from '@/lib/watch/send-words';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -21,6 +22,7 @@ const REFUSED: Record<TryRefused['code'], [number, string]> = {
   apple_watch: [409, 'ניסיון על השעון אפשרי כרגע רק עם שעון גרמין'],
   not_approved: [409, 'אי אפשר לשלוח לשעון שלך: החשבון עוד לא אושר'],
   monitor_only: [409, MONITOR_ONLY_MESSAGE],
+  own_week: [409, EASY_WEEK_MESSAGE],
   monitor_unread: [503, MONITOR_NOT_READ_MESSAGE],
   busy: [409, 'שליחה קודמת של הניסיון עוד לא הסתיימה. אפשר לנסות שוב בעוד רגע.'],
 };
@@ -38,7 +40,7 @@ async function open(request: Request, opts: { alsoOff?: boolean } = {}): Promise
 
 function failed(what: string, err: unknown): Response {
   if (err instanceof TryRefused) return say(REFUSED[err.code][0], REFUSED[err.code][1], err.code);
-  console.error(`[day-session/watch/try] ${what} failed:`, err);
+  console.error(`[day-session/watch/try] ${what} failed:`, errorCode(err));
   return say(502, `הניסיון לא נשלח לשעון: ${reasonText(err instanceof Error ? err.message : String(err))}`, 'not_sent');
 }
 
@@ -49,7 +51,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await ownTrial(createServerClient(), o.me), { headers: NO_STORE });
   } catch (err) {
-    console.error('[day-session/watch/try] GET failed:', err);
+    console.error('[day-session/watch/try] GET failed:', errorCode(err));
     return say(500, 'Failed to read', 'internal');
   }
 }
@@ -79,7 +81,7 @@ export async function DELETE(request: Request) {
     return say(502, 'גרמין עדיין מראה את הניסיון. אפשר לנסות שוב.', 'still_there');
   } catch (err) {
     if (err instanceof TryRefused) return failed('DELETE', err);
-    console.error('[day-session/watch/try] DELETE failed:', err);
+    console.error('[day-session/watch/try] DELETE failed:', errorCode(err));
     return say(500, 'הניסיון לא הוסר מהשעון. אפשר לנסות שוב.', 'internal');
   }
 }

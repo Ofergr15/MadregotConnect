@@ -4,6 +4,7 @@ import type { LockDb } from '@/lib/cron/lock';
 import { hasStar } from '@/lib/signup';
 import { isTodaysForm, readJoiner, withJoiner } from '@/lib/join-flow/joiner';
 import { hashStatusSecret, statusSecretMatches } from '@/lib/onboarding/signup-status';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 /**
  * Correcting a join request that is still waiting (POST /api/public/signup with `request`).
@@ -20,6 +21,8 @@ export interface CorrectionPatch {
   full_name?: string;
   phone?: string | null;
   intake?: Record<string, unknown>;
+  apple_sub?: null;
+  status_grant_used_at?: string;
 }
 
 export type CorrectionResult = 'updated' | 'not-found' | 'decided' | 'member' | 'email-in-queue' | 'too-many' | 'invalid-email' | 'proof-needed';
@@ -49,6 +52,16 @@ export async function mayTryAgain(db: LockDb, id: string): Promise<boolean> {
 }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A row that was opened for somebody and never approved is not an account, as in the form itself (api/public/signup):
+ * whose decision it is. null = an account, or not read, which is answered as an account.
+ */
+async function invitedRow(db: SupabaseClient, id: string): Promise<'club' | 'academy' | null> {
+  const { data, error } = await db.from('athletes').select('status, approved, is_academy').eq('id', id).maybeSingle();
+  if (error || !data || data.status !== 'invited' || data.approved === true) return null;
+  return data.is_academy ? 'academy' : 'club';
+}
 
 /** Throws on a database error: never "corrected" when it was not. */
 export async function correctPendingRequest(db: SupabaseClient, key: { id?: unknown; secret?: unknown }, patch: CorrectionPatch): Promise<CorrectionResult> {
@@ -81,12 +94,25 @@ export async function correctPendingRequest(db: SupabaseClient, key: { id?: unkn
     if (hasStar(patch.email)) return 'invalid-email';
     const { data: member, error: memberError } = await db.from('athletes').select('id').eq('email', patch.email).maybeSingle();
     if (memberError) throw memberError;
-    if (member) return 'member';
+    if (member) {
+      const whose = await invitedRow(db, (member as { id: string }).id);
+      if (whose === 'academy') return 'email-in-queue';
+      if (whose !== 'club') return 'member';
+      // The approval will find that row, and an Apple ID on it would open it: the form proves no address.
+      // Nor is it the sender's to enter without a code.
+      patch = { ...patch, apple_sub: null, status_grant_used_at: new Date().toISOString() };
+    }
   }
 
   // Conditions in the write itself: a decision that lands since the read stands.
-  const { data: written, error: writeError } = await db.from('signup_requests').update(patch)
-    .eq('id', key.id).eq('status', 'pending').eq('status_secret_hash', hashStatusSecret(key.secret as string)).select('id');
+  const write = (values: CorrectionPatch) => db.from('signup_requests').update(values)
+    .eq('id', key.id as string).eq('status', 'pending').eq('status_secret_hash', hashStatusSecret(key.secret as string)).select('id');
+  let { data: written, error: writeError } = await write(patch);
+  // Before 422 no Apple ID is kept anywhere.
+  if (patch.apple_sub === null && isMissingColumn(writeError, 'apple_sub')) {
+    const { apple_sub: _none, ...rest } = patch;
+    ({ data: written, error: writeError } = await write(rest));
+  }
   // One waiting request per address (083's partial unique index): that address has its own.
   if (writeError?.code === '23505') return 'email-in-queue';
   if (writeError) throw writeError;

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
         }));
     }
   } catch (err) {
-    console.error('email-health could not read email_log:', err);
+    console.error('email-health could not read email_log:', errorCode(err));
     logged = false;
     counts = {};
   }

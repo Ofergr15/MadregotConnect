@@ -22,14 +22,14 @@ import { scoped } from '@/lib/academy/client-scope';
 
 // ── תוכניות → השבוע: did this week reach the watches? ─────────────────────────
 //
-// Mockup v5, phone 4. Three tiles — reached the watch, sent and did not, no plan yet —
+// Mockup v5, phone 4. Three tiles — sent (Garmin took it: whether it is on the watch itself is not known), sent and did not go, no plan yet —
 // and under them ONLY the people who need something, each with the one button that
 // fixes it: "לשלוח שוב" (POST /api/academy/dispatch/resend, the trainee's own saved
 // plan) or "לבנות" (the shell opens the composer on them). Everything else stays off
 // the screen: a list of fourteen names where twelve need nothing is how the two who do
 // get missed. The folding is `buildPlanWeekStatus` (lib/academy/week-status.ts, tested).
 
-type DispatchResponse = DispatchReport & { roster?: DispatchRosterEntry[] };
+type DispatchResponse = DispatchReport & { weekStart?: string; roster?: DispatchRosterEntry[] };
 
 /**
  * "לשלוח שוב" for one trainee and week. Shared with the watches screen so both
@@ -39,11 +39,15 @@ export function ResendButton({
   athleteId,
   weekStart,
   onSent,
+  onSending,
   className,
 }: {
   athleteId: string;
+  /** The week the row was read for. Give the button a key with the person and the week: what it says is about both. */
   weekStart: string;
   onSent?: () => void;
+  /** A send left, and its answer came (or did not). */
+  onSending?: (on: boolean) => void;
   className?: string;
 }) {
   const t = useTranslations('plansWeekStatus');
@@ -52,6 +56,7 @@ export function ResendButton({
   const [said, setSaid] = useState<WatchNoteSource[]>([]);
   const send = async () => {
     setState('busy');
+    onSending?.(true);
     try {
       const res = await fetch('/api/academy/dispatch/resend', {
         method: 'POST',
@@ -69,6 +74,8 @@ export function ResendButton({
       onSent?.();
     } catch {
       setState({ error: resendErrorText(null) });
+    } finally {
+      onSending?.(false);
     }
   };
 
@@ -128,6 +135,7 @@ export function PlansWeekStatusView({
   weekStart,
   onBuild,
   onChanged,
+  onSending,
 }: {
   roster: DispatchRosterEntry[];
   report: Pick<DispatchReport, 'rows'> | null;
@@ -135,6 +143,7 @@ export function PlansWeekStatusView({
   weekStart: string;
   onBuild: (athleteId: string) => void;
   onChanged?: () => void;
+  onSending?: (on: boolean) => void;
 }) {
   const t = useTranslations('plansWeekStatus');
   const byId = useMemo(() => new Map((members ?? []).map((m) => [m.athleteId, m])), [members]);
@@ -161,7 +170,7 @@ export function PlansWeekStatusView({
           {TILES.map((tile) => (
             <div key={tile.key} className={cn('rounded-2xl px-1.5 py-2.5 text-center', tile.tone)}>
               <b className="block text-[22px] font-black leading-none tabular-nums"><bdi dir="ltr">{values[tile.key]}</bdi></b>
-              <span className="mt-1 block text-2xs font-bold leading-tight">{t(tile.labelKey)}</span>
+              <span className="mt-1 block text-xs font-bold leading-tight">{t(tile.labelKey)}</span>
             </div>
           ))}
         </div>
@@ -171,12 +180,12 @@ export function PlansWeekStatusView({
         <div className="overflow-hidden rounded-card bg-card divide-y divide-page">
           {status.needs.map((row) => (
             <NeedRow
-              key={row.athleteId}
+              key={`${row.weekStart} ${row.athleteId}`}
               row={row}
               member={byId.get(row.athleteId)}
-              weekStart={weekStart}
               onBuild={onBuild}
               onChanged={onChanged}
+              onSending={onSending}
             />
           ))}
         </div>
@@ -193,15 +202,15 @@ export function PlansWeekStatusView({
 function NeedRow({
   row,
   member,
-  weekStart,
   onBuild,
   onChanged,
+  onSending,
 }: {
   row: WeekStatusRow;
   member?: AcademyMember;
-  weekStart: string;
   onBuild: (athleteId: string) => void;
   onChanged?: () => void;
+  onSending?: (on: boolean) => void;
 }) {
   const failed = row.kind === 'undelivered';
   return (
@@ -223,7 +232,7 @@ function NeedRow({
       {row.kind === 'no_plan'
         ? <BuildButton onClick={() => onBuild(row.athleteId)} />
         : row.canResend
-          ? <ResendButton athleteId={row.athleteId} weekStart={weekStart} onSent={onChanged} />
+          ? <ResendButton athleteId={row.athleteId} weekStart={row.weekStart} onSent={onChanged} onSending={onSending} />
           : null}
     </div>
   );
@@ -234,13 +243,15 @@ export function PlansWeekStatus({
   weekStart,
   onBuild,
   members: membersProp,
+  onSending,
 }: {
   weekStart: string;
   onBuild: (athleteId: string) => void;
+  onSending?: (on: boolean) => void;
   /** The shell's members payload, when it already holds it; fetched otherwise. */
   members?: AcademyMember[];
 }) {
-  const { data, error, mutate } = useApi<DispatchResponse>(scoped(`/api/academy/dispatch?weekStart=${encodeURIComponent(weekStart)}`));
+  const { data, error, mutate } = useApi<DispatchResponse>(scoped(`/api/academy/dispatch?weekStart=${encodeURIComponent(weekStart)}`), { keepPreviousData: false });
   const { data: membersData } = useApi<AcademyMembersResponse>(
     membersProp ? null : scoped(`/api/academy/members?weekStart=${encodeURIComponent(weekStart)}`),
   );
@@ -248,7 +259,8 @@ export function PlansWeekStatus({
   const t = useTranslations('plansWeekStatus');
 
   if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadError')}</p>;
-  if (!data) return <div className="h-[132px] animate-pulse rounded-card bg-card/60" aria-busy />;
+  // The answer of another week is not this week's list: its buttons would be about people and days nobody sees.
+  if (!data || (data.weekStart && data.weekStart !== weekStart)) return <div className="h-[132px] animate-pulse rounded-card bg-card/60" aria-busy />;
   return (
     <PlansWeekStatusView
       roster={data.roster ?? []}
@@ -257,6 +269,7 @@ export function PlansWeekStatus({
       weekStart={weekStart}
       onBuild={onBuild}
       onChanged={() => { void mutate(); }}
+      onSending={onSending}
     />
   );
 }

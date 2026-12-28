@@ -1,4 +1,5 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { byPlace, dayRank } from './day-order';
 
 /**
  * How a day's session should be labelled when the day holds more than one.
@@ -23,6 +24,6 @@ export function sessionKind(workout: ParsedWorkout): 'morning' | 'evening' | 'pa
 export function placeInDay(workout: ParsedWorkout, all?: readonly ParsedWorkout[]): number {
   const part = workout.partIndex ?? 1;
   const day = (all ?? []).filter((w) => w.dayOfWeek === workout.dayOfWeek);
-  if (day.length >= (workout.partCount ?? 1) && day.some((w) => (w.partIndex ?? 1) === part)) return 1 + day.filter((w) => (w.partIndex ?? 1) < part).length;
-  return Math.min(part, workout.partCount ?? part);
+  if (day.length >= (workout.partCount ?? 1) && day.some((w) => (w.partIndex ?? 1) === part)) return 1 + day.filter((w) => byPlace(w, workout) < 0).length;
+  return Math.min(dayRank(workout), workout.partCount ?? part);
 }

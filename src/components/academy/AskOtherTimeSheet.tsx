@@ -69,7 +69,7 @@ export function AskOtherTimeSheet({
             the moment somebody starts typing — taking the only statement of what to write with
             it, exactly when they are mid-sentence and wondering. So the question stays put and
             the placeholder is reduced to the example. */}
-        <label htmlFor="ask-other-note" className="block px-1 text-[11px] font-semibold text-ink-500">
+        <label htmlFor="ask-other-note" className="block px-1 text-xs font-semibold text-ink-500">
           {t('label')}
         </label>
         <textarea

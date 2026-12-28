@@ -6,6 +6,7 @@ import { loadOwners } from '@/lib/week-setup/server';
 import { watchBatches } from '@/lib/week-setup/watch-batches';
 import { NOTHING_TO_SEND } from '@/lib/plans/pack-copies';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { addDaysToDateStr } from '@/lib/utils';
 import { firstOpenDay } from '@/lib/watch/local-day';
 
@@ -17,7 +18,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 // week's send to the watches, prepared (lib/week-setup/watch-batches). The screen posts it to
 // /api/garmin/push-workouts as the planner does. The workouts' owner (or an admin).
 // Prepares only: a GET never sends. 409 `nothing_to_send` when no runner would get anything, so the
-// screens show a failure instead of going on to an empty send.
+// screens show a failure instead of going on to an empty send. `messageApproval`: as GET /api/week-setup.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
@@ -37,5 +38,5 @@ export async function GET(request: Request) {
   // A week that is over: nobody to send it to. Not a 409, which the app reads as "already sent, it can't be changed".
   if (addDaysToDateStr(week, 6) < firstOpenDay()) return NextResponse.json({ ...prepared, batches: [] });
   if (!prepared.batches.length) return NextResponse.json(NOTHING_TO_SEND, { status: 409 });
-  return NextResponse.json(prepared);
+  return NextResponse.json({ ...prepared, ...(await messageApproval(false)) });
 }

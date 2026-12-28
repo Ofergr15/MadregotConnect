@@ -1,5 +1,7 @@
 'use client';
 
+import { TrackChoice } from '@/components/academy/TrackChoice';
+import { ACADEMY_TRACK_AUDIENCE_FEATURE, audienceOf, type TrackAudienceCounts, type TrackChoice as TrackChoiceValue } from '@/lib/academy/track-audience';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,7 +27,8 @@ import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
 import { useFeature } from '@/lib/features/use-feature';
 import { HOUR_PASSED, HOUR_PASSED_UNSURE, sendHour } from '@/lib/publish/passed-hour';
 import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
-import { isNoAnswer } from '@/lib/no-answer';
+import { saveOrFind } from '@/lib/http/save-or-find';
+import { findCheer, findCircle, findMessage, findSurvey } from '@/lib/publish/find-sent';
 import { RETURNED_URL, returnedStart } from '@/lib/publish/returned';
 import { useReturned } from '@/components/content/DraftsReturned';
 
@@ -43,6 +46,9 @@ type Kind = 'message' | 'cheer' | 'survey';
  * How the circle half of "both" ended. `none`: there was none. `waits`: kept for an admin's approval. `retry`: surely not
  * up, and asking again may help. `unclear`: no answer.
  */
+const FIND: Record<string, (body: never, pressedAt: number) => Promise<true | undefined>> = {
+  '/api/admin/publish/message': findMessage, '/api/admin/cheers': findCheer, '/api/admin/surveys': findSurvey, '/api/admin/club-stories': findCircle,
+};
 type CircleEnd = 'none' | 'ok' | 'waits' | 'retry' | 'refused' | 'unclear';
 interface Athlete { id: string; name: string; group_id?: string; status: string }
 interface Group { id: string; name: string; marathonGoal?: string; testOnly?: boolean }
@@ -202,6 +208,15 @@ export default function PublishPage() {
   // Names shown is the default; hidden needs migration 164.
   const [namesShown, setNamesShown] = useState(true);
   const [sAudience, setSAudience] = useState<AudienceChoice>({ mode: 'all', groupIds: [], athleteIds: [] });
+  const [sTrack, setSTrack] = useState<TrackChoiceValue>('all');
+  // A returned survey was to this track: chosen only when its numbers load, which only who may send to a track gets. Until then nobody is.
+  const [backTrack, setBackTrack] = useState<TrackChoiceValue | null>(null);
+  const tracksOn = useFeature(ACADEMY_TRACK_AUDIENCE_FEATURE);
+  const { data: trackCounts } = useApi<TrackAudienceCounts>(tracksOn && backTrack ? '/api/academy/track-audience' : null, { shouldRetryOnError: false });
+  useEffect(() => {
+    if (!backTrack || !trackCounts) return;
+    setSAudience({ mode: 'academy', groupIds: [], athleteIds: [] }); setSTrack(backTrack); setBackTrack(null);
+  }, [backTrack, trackCounts]);
 
   // "חזר אליך" › לעריכה (?returned=): the page opens filled with what was sent, and sending it takes it off that list.
   const tBack = useTranslations('draftsReturned');
@@ -230,7 +245,7 @@ export default function PublishPage() {
       setWho({ id: s.athleteId, name: s.name ?? club.people.find((p) => p.id === s.athleteId)?.name ?? tBack('someone') });
       setReason(s.reason); setCheer(s.text); setCheerDays(s.days);
     } else {
-      setQuestion(s.question); setOptions(s.options); setSAudience(s.audience); setMulti(s.multi); setNamesShown(s.namesShown); setReminders(s.reminders);
+      setQuestion(s.question); setOptions(s.options); setSAudience(s.audience); setBackTrack(s.track); setMulti(s.multi); setNamesShown(s.namesShown); setReminders(s.reminders);
       if (s.closesAt === 'past') { const k: CloseKind = 'week'; setClose({ kind: k, ...closePreset(k) }); }
       else if (s.closesAt) { const c = israelDateTime(s.closesAt); setClose({ kind: 'date', date: c.date, time: c.time }); }
       else setClose((c) => ({ ...c, kind: 'none' }));
@@ -257,7 +272,19 @@ export default function PublishPage() {
 
   /** A try of this page had no answer, so it may be on its hour already: the server is asked, not this page's clock. */
   const lostAnswer = useRef(false);
-  const send = async (url: string, body: unknown, circle: CircleEnd = 'none') => {
+  /** What got no answer is looked for, now and before the next press: a second one reaches the whole club. */
+  const sending = useRef<Record<string, ReturnType<typeof saveOrFind<true>>>>({});
+  const post = (url: string, headers: Record<string, string>, body: object, level: number) => {
+    const pressedAt = Date.now();
+    return (sending.current[url] ??= saveOrFind<true>()).save({
+      key: JSON.stringify(body),
+      send: () => fetch(url, { method: 'POST', headers, body: JSON.stringify(body) }),
+      // Kept for approval: whoever sent it has no list to look in, and an admin sees both before anything goes out.
+      find: async () => (level === 2 ? undefined : FIND[url](body as never, pressedAt)),
+    });
+  };
+  const levelOf = (p: 'circle' | 'messages' | 'cheers' | 'surveys') => (contentLevels ? contentLevels[p] ?? 0 : 3);
+  const send = async (url: string, body: object, circle: CircleEnd = 'none') => {
     setBusy(true); setMsg(null);
     /** The feed half did not go out, or is not known to have. `why`: the server's reason, when there is one. */
     const feedMissed = (end: 'retry' | 'refused' | 'unclear', why?: string) => {
@@ -272,10 +299,10 @@ export default function PublishPage() {
     // wait, or a second tap publishes the same survey again (P1 #15, two identical polls).
     let sent = false;
     try {
-      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) }).catch(() => null);
-      if (!res || isNoAnswer(res.status)) { lostAnswer.current = true; feedMissed('unclear'); return; }
-      if (!res.ok) {
-        const out = await res.json().catch(() => ({}));
+      const saved = await post(url, await bearerHeaders(), body, partLevel);
+      if (saved.state === 'unclear') { lostAnswer.current = true; feedMissed('unclear'); return; }
+      if (saved.state === 'refused') {
+        const out: { error?: string; message?: string; code?: string } = saved.body;
         // Pin / more than one answer before 160 is in the database: said plainly, nothing was posted.
         if ((out as { error?: string }).error === MIGRATION_161) { feedMissed('refused', MIGRATION_TEXT); return; }
         if ((out as { error?: string }).error === MIGRATION_164) { feedMissed('refused', MIGRATION_164_TEXT); return; }
@@ -285,14 +312,14 @@ export default function PublishPage() {
         const { code, error: why, message } = out as { code?: string; error?: string; message?: string };
         if (code === 'partly_sent' && message) { feedMissed('refused', message); return; }
         if (code === 'earlier_try_unsure' && why) { feedMissed('refused', why); return; }
-        feedMissed(res.status >= 500 || res.status === 429 ? 'retry' : 'refused');
+        feedMissed(saved.status >= 500 || saved.status === 429 ? 'retry' : 'refused');
         return;
       }
-      const done = (await res.json().catch(() => ({}))) as { joinedAt?: string | null; draft?: boolean; notice?: string; pinned?: boolean; waiting?: boolean };
+      const done = (saved.body ?? {}) as { joinedAt?: string | null; draft?: boolean; notice?: string; pinned?: boolean; waiting?: boolean };
       // "מפרסם באישור" (lib/access/drafts): kept for an admin, not posted yet.
       sent = true;
       if (done.draft) {
-        setMsg({ ok: true, text: 'נשלח לאישור. כשמנהל יאשר — זה יוצא, ותגיע אליך התראה.' });
+        setMsg({ ok: true, text: t('sentForApproval') });
         setTimeout(() => router.push('/dashboard/content'), 1600);
         return;
       }
@@ -315,7 +342,7 @@ export default function PublishPage() {
 
   // This account's level in the part being published (הרשאות): 3 publishes, 2 sends for approval.
   const part = kind === 'message' ? (place === 'circle' ? 'circle' : 'messages') : kind === 'cheer' ? 'cheers' : 'surveys';
-  const partLevel = contentLevels ? contentLevels[part] ?? 0 : 3;
+  const partLevel = levelOf(part);
   const mayPublish = partLevel >= 2;
   const forApproval = partLevel === 2;
   const preview = splitMessage(text);
@@ -334,6 +361,8 @@ export default function PublishPage() {
   const pinBody = pin && canPin ? { pin: pinChoice, pinDate: pinChoice === 'date' && pinDate ? new Date(pinDate).toISOString() : null } : {};
   const now = new Date();
   const msgPinned = pin && canPin ? pinUntil(pinChoice, now, { date: pinDate ? new Date(pinDate).toISOString() : null }) : null;
+  // To one track no post goes up, so there is no card to show or to pin.
+  const oneTrack = kind === 'survey' && sAudience.mode === 'academy' && sTrack !== 'all';
   const surveyPinned = sPin ? pinUntil(sPinChoice, now, { date: pinDate ? new Date(pinDate).toISOString() : null, closesAt: surveyCloses }) : null;
   const msgPlaces: Place[] = [
     ...(place !== 'circle' ? ['feed' as const] : []),
@@ -358,9 +387,9 @@ export default function PublishPage() {
         void (async () => {
           const headers = await bearerHeaders().catch(() => null);
           if (!headers) { setMsg({ ok: false, text: t('failed') }); setBusy(false); return; }
-          const res = await fetch('/api/admin/club-stories', { method: 'POST', headers, body: JSON.stringify({ ...toCircle, push: false, audience }) }).catch(() => null);
-          const kept = res?.ok ? ((await res.json().catch(() => null)) as { draft?: boolean } | null)?.draft : false;
-          const circle: CircleEnd = !res || isNoAnswer(res.status) ? 'unclear' : res.ok ? (kept ? 'waits' : 'ok') : res.status >= 500 || res.status === 429 ? 'retry' : 'refused';
+          const up = await post('/api/admin/club-stories', headers, { ...toCircle, push: false, audience }, levelOf('circle'));
+          const circle: CircleEnd = up.state === 'unclear' ? 'unclear' : up.state === 'saved' ? ((up.body as { draft?: boolean } | undefined)?.draft ? 'waits' : 'ok')
+            : up.status >= 500 || up.status === 429 ? 'retry' : 'refused';
           void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt, ...pinBody }, circle);
         })();
         return;
@@ -371,10 +400,10 @@ export default function PublishPage() {
     } else {
       void send('/api/admin/surveys', {
         question_he: question, options_he: cleanOptions, closesAt: surveyCloses,
-        audience_type: sAudience.mode === 'groups' ? 'group' : sAudience.mode === 'academy' ? 'academy' : 'all', audience_id: sAudience.mode === 'groups' ? sAudience.groupIds[0] : null,
-        push, feed: true, multi, anonymous: !namesShown,
+        audience_type: sAudience.mode === 'groups' ? 'group' : sAudience.mode === 'academy' ? audienceOf(sTrack) : 'all', audience_id: sAudience.mode === 'groups' ? sAudience.groupIds[0] : null,
+        push, feed: !oneTrack, multi, anonymous: !namesShown,
         reminders: { picked: reminders.picked, custom: customInstants(reminders.custom) },
-        ...(sPin ? { pin: sPinChoice, pinDate: sPinChoice === 'date' && pinDate ? new Date(pinDate).toISOString() : null } : {}),
+        ...(sPin && !oneTrack ? { pin: sPinChoice, pinDate: sPinChoice === 'date' && pinDate ? new Date(pinDate).toISOString() : null } : {}),
       });
     }
   };
@@ -384,7 +413,7 @@ export default function PublishPage() {
     <>
       {kind === 'message' && (
         <PreviewStage places={msgPlaces} framed={framed}>
-          {(p) => p === 'feed' ? <FeedPreview item={draftItem({ body: text || 'מה שתכתבו יופיע כאן', imageUrl })} pinnedUntil={msgPinned} />
+          {(p) => p === 'feed' ? <FeedPreview item={draftItem({ body: text || t('previewText'), imageUrl })} pinnedUntil={msgPinned} />
             : p === 'circle' ? <ClubCirclePreview title={preview.title} text={preview.body} />
               : <LockPreview title={preview.title} body={preview.body} framed={framed} />}
         </PreviewStage>
@@ -396,10 +425,10 @@ export default function PublishPage() {
         </PreviewStage>
       )}
       {kind === 'survey' && (
-        <PreviewStage places={push ? ['feed', 'push'] : ['feed']} framed={framed}>
+        <PreviewStage places={oneTrack ? (push ? ['push'] : []) : push ? ['feed', 'push'] : ['feed']} framed={framed}>
           {(p) => p === 'feed'
-            ? <FeedPreview item={draftItem({ body: question || 'השאלה', payload: { surveyDraft: { options: options.map((o, i) => o.trim() || `תשובה ${i + 1}`), closesAt: surveyCloses, multi } } })} pinnedUntil={surveyPinned} />
-            : <LockPreview title={question || 'השאלה'} body="לחצו לענות על הסקר" framed={framed} />}
+            ? <FeedPreview item={draftItem({ body: question || t('previewQuestion'), payload: { surveyDraft: { options: options.map((o, i) => o.trim() || t('previewOption', { n: i + 1 })), closesAt: surveyCloses, multi } } })} pinnedUntil={surveyPinned} />
+            : <LockPreview title={question || t('previewQuestion')} body="לחצו לענות על הסקר" framed={framed} />}
         </PreviewStage>
       )}
     </>
@@ -523,9 +552,9 @@ export default function PublishPage() {
               {cheer !== null && <button type="button" onClick={() => setCheer(null)} className="min-h-[44px] px-1 text-sm font-bold text-brand-600">{t('autoText')}</button>}
             </>
           )}
-          <p className={LABEL}>כמה זמן בעיגולים</p>
-          <Seg value={String(cheerDays) as '1' | '3' | '7'} options={[['1', 'היום'], ['3', '3 ימים'], ['7', 'שבוע']]} onChange={(v) => setCheerDays(Number(v) as 1 | 3 | 7)} />
-          <p className="px-1 text-12 text-ink-400">ב״חוגגים השבוע״ בראש הפיד. הפוסט בפיד נשאר תמיד.</p>
+          <p className={LABEL}>{t('circleHowLong')}</p>
+          <Seg value={String(cheerDays) as '1' | '3' | '7'} options={[['1', t('circle1')], ['3', t('circle3')], ['7', t('circle7')]]} onChange={(v) => setCheerDays(Number(v) as 1 | 3 | 7)} />
+          <p className="px-1 text-12 text-ink-400">{t('circleNote')}</p>
           <div className={cn(CARD, 'flex min-h-[56px] items-center justify-between gap-3 px-4 py-2')}>
             <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('pushClub')}</b><small className="block text-13 text-ink-400">{t('pushClubSub')}</small></span>
             <Switch checked={push} onChange={setPush} activeColor="bg-[#1FA55B]" ariaLabel={t('pushClub')} />
@@ -551,21 +580,22 @@ export default function PublishPage() {
             <button type="button" onClick={() => setOptions((l) => [...l, ''])} className={cn(CARD, 'flex min-h-[50px] w-full items-center gap-2 px-4 text-[15px] font-bold text-brand-600')}><Plus className="h-4 w-4" />{t('addOption')}</button>
           )}
           <div className={cn(CARD, 'flex min-h-[56px] items-center justify-between gap-3 px-4 py-2')}>
-            <span className="min-w-0"><b className="block text-[15px] text-ink-900">אפשר לסמן יותר מתשובה אחת</b><small className="block text-13 text-ink-400">{multi ? 'ריבועים — כל אחד מסמן כמה שרוצה' : 'כל אחד בוחר תשובה אחת'}</small></span>
-            <Switch checked={multi} onChange={setMulti} activeColor="bg-[#1FA55B]" ariaLabel="אפשר לסמן יותר מתשובה אחת" />
+            <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('multi')}</b><small className="block text-13 text-ink-400">{t(multi ? 'multiOn' : 'multiOff')}</small></span>
+            <Switch checked={multi} onChange={setMulti} activeColor="bg-[#1FA55B]" ariaLabel={t('multi')} />
           </div>
           <CloseSetting kind={close.kind} date={close.date} time={close.time} onChange={setClose} />
           {!closeOk && <p className="px-1.5 text-13 font-bold text-accent-red">{t('closesPast')}</p>}
           <p className={LABEL}>{t('toWhom')}</p>
-          <AudiencePicker singleGroup value={sAudience} onChange={setSAudience} groups={club.groups} people={club.people} />
+          <AudiencePicker singleGroup value={sAudience} onChange={(v) => { setSAudience(v); setSTrack('all'); setBackTrack(null); }} groups={club.groups} people={club.people} />
+          {sAudience.mode === 'academy' && <TrackChoice value={sTrack} onChange={setSTrack} />}
           <ReminderSetting closesAt={closeOk ? surveyCloses : null} value={reminders} onChange={setReminders} />
           <div className={cn(CARD, 'flex min-h-[56px] items-center justify-between gap-3 px-4 py-2')}>
             <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('namesShown')}</b><small className="block text-13 text-ink-400">{namesShown ? t('namesShownSub') : t('namesHiddenSub')}</small></span>
             <Switch checked={namesShown} onChange={setNamesShown} activeColor="bg-[#1FA55B]" ariaLabel={t('namesShown')} />
           </div>
-          <PinSetting on={sPin} setOn={setSPin} choice={sPinChoice} setChoice={setSPinChoice} date={pinDate} setDate={setPinDate} choices={['close', 'day', '3d', 'week', 'date']} />
+          {!oneTrack && <PinSetting on={sPin} setOn={setSPin} choice={sPinChoice} setChoice={setSPinChoice} date={pinDate} setDate={setPinDate} choices={['close', 'day', '3d', 'week', 'date']} />}
           <div className={cn(CARD, 'flex min-h-[56px] items-center justify-between gap-3 px-4 py-2')}>
-            <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('pushLabel')}</b><small className="block text-13 text-ink-400">{t('surveyFeedSub')}</small></span>
+            <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('pushLabel')}</b>{!oneTrack && <small className="block text-13 text-ink-400">{t('surveyFeedSub')}</small>}</span>
             <Switch checked={push} onChange={setPush} activeColor="bg-[#1FA55B]" ariaLabel={t('pushLabel')} />
           </div>
         </>
@@ -576,10 +606,10 @@ export default function PublishPage() {
       {/* Sticky in the page's own scroller, not `fixed`: the tab bar is part of the shell's
           layout, so a fixed bar sat behind it and the button could not be reached (10-19). */}
       <div className="sticky bottom-0 z-20 -mx-1 rounded-t-[20px] border-t border-[#E6E6EC] bg-page/95 px-1 pb-3 pt-3 backdrop-blur">
-        {!mayPublish && <p className="mb-2 text-center text-13 font-semibold text-ink-500">החלק הזה בתוכן פתוח לך לצפייה בלבד.</p>}
+        {!mayPublish && <p className="mb-2 text-center text-13 font-semibold text-ink-500">{t('viewOnlyPart')}</p>}
         <button type="button" disabled={!canSend || busy || !mayPublish} onClick={submit}
           className="mx-auto flex h-14 w-full max-w-lg items-center justify-center gap-2 rounded-[17px] bg-brand-600 text-[17px] font-extrabold text-white disabled:opacity-40">
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : forApproval ? 'לשלוח לאישור' : t(`cta_${kind}`)}
+          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : forApproval ? t('sendForApproval') : t(`cta_${kind}`)}
         </button>
       </div>
     </div>

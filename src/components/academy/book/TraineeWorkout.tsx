@@ -4,7 +4,8 @@ import { TraineeReport } from '@/components/academy/WorkoutFeedback';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageCircle, Target, Watch } from 'lucide-react';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import { useApi } from '@/lib/api';
 import { addDaysToDateStr, cn } from '@/lib/utils';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
@@ -19,6 +20,7 @@ import { FeelAndTalk } from '@/components/trainee/FeelAndTalk';
 import { StructureText, dm as dmOf, monthName } from '@/components/trainee/ui';
 import { NeedsTest } from '@/components/trainee/TodayWorkoutCard';
 import { useTraineeV2 } from '@/lib/trainee/v2';
+import { LoadError } from '@/components/ui';
 import { BarButton, CARD, FlowOverlay, FlowScreen, PrimaryButton, ProfileBar, RICH, clockText, kmText } from './ui';
 import { StepLines } from './StepLines';
 import { WEEKDAY_KEYS, workoutModel } from './WeekBoard';
@@ -40,12 +42,14 @@ import { WEEKDAY_KEYS, workoutModel } from './WeekBoard';
 // and are drawn only under the trainee-experience v2 switch (lib/trainee/v2.ts); without
 // it this is the book v3 screen as it shipped.
 
-export function TraineeWorkout({ workout, board, onClose, onChange }: {
+export function TraineeWorkout({ workout, board, onClose, onChange, traineeV2 = false }: {
   workout: WeekBoardWorkout;
   board: WeekBoard;
   onClose: () => void;
   /** The coach's "לשנות" — absent for the trainee. */
   onChange?: () => void;
+  /** Opened from the trainee's own v2 screens: an academy-only trainee has them without the switch. A coach's screen never passes it. */
+  traineeV2?: boolean;
 }) {
   const t = useTranslations('workoutBook');
   const tw = useTranslations('trainee.workout');
@@ -65,9 +69,11 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
   const isCoach = !!onChange;
   const router = useRouter();
   const openThread = () => router.push(academyThreadUrl({ recipientIsStaff: isCoach, traineeId: board.athlete.id }));
-  const v2 = useTraineeV2();
-  const { data: fetched, mutate } = useApi<WorkoutResponse>(
-    v2 ? `/api/academy/workout?athleteId=${encodeURIComponent(board.athlete.id)}&date=${workout.date}` : null,
+  const v2 = useTraineeV2() || traineeV2;
+  // The day's other workout has a sheet of its own, opened by its key.
+  const other = workout.workoutKey ? `&workoutKey=${encodeURIComponent(workout.workoutKey)}` : '';
+  const { data: fetched, error, mutate } = useApi<WorkoutResponse>(
+    v2 ? `/api/academy/workout?athleteId=${encodeURIComponent(board.athlete.id)}&date=${workout.date}${other}` : null,
   );
   const data = v2 ? fetched : undefined;
 
@@ -82,7 +88,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
   const why = data?.why ?? null;
   const askCoach = (
     <PrimaryButton secondary={!v2} onClick={openThread}>
-      💬 {isCoach
+      <InlineIcon icon={MessageCircle} className="me-1.5" />{isCoach
         ? t('writeTo', { name: board.athlete.name.split(' ')[0] })
         : coachFirst ? t('askCoach', { name: coachFirst }) : t('askCoachGeneric')}
     </PrimaryButton>
@@ -103,6 +109,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
     <WorkoutPlanSheet
       athleteId={board.athlete.id}
       date={sheet ? workout.date : null}
+      workoutKey={workout.workoutKey}
       coachName={board.coachName}
       onOpenChange={o => setSheet(o)}
       onOpenThread={openThread}
@@ -122,7 +129,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
         >
           <DoneTabs value={doneTab} activityId={data?.activity?.id ?? workout.activityId} onChange={setDoneTab} returnDate={workout.date} />
           {isCoach && <TraineeReport athleteId={board.athlete.id} date={workout.date} activityId={workout.activityId} />}
-          {data ? (doneTab === 'laps' ? <DoneLapsTable data={data} /> : <WorkoutDone data={data} onLoad={() => setLoadOpen(true)} />) : (
+          {data ? (doneTab === 'laps' ? <DoneLapsTable data={data} /> : <WorkoutDone data={data} onLoad={() => setLoadOpen(true)} />) : error ? <LoadError onRetry={() => void mutate()} className="py-6" /> : (
             <p className={cn(CARD, 'px-4 py-6 text-center text-sm text-ink-400')}>{t('loading')}</p>
           )}
         </FlowScreen>
@@ -210,7 +217,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
         <div className={cn(CARD, 'overflow-hidden')}>
           {why && (
             <div className={cn('flex min-h-[56px] items-center gap-3 border-b border-[#EFEFF4] px-[18px]', v2 ? 'py-2' : 'py-2.5')}>
-              <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">🎯</span>
+              <Target className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
               <span className="min-w-0 flex-1">
                 <b className="block text-[16px] font-extrabold text-ink-900">{tw.rich('whyTitle', { ...RICH, pace: clockText(why.targetSec), m: (c) => <bdi dir="ltr">{c}</bdi> })}</b>
                 <small className="mt-0.5 block text-[13.5px] leading-snug text-ink-400">
@@ -225,10 +232,10 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
               </span>
             </div>
           )}
-          {v2 && board.canWatch === false ? (
+          {board.monitorOnly ? null : v2 && board.canWatch === false ? (
             // No Garmin to send to: never "the coach will send it".
             <div className="flex min-h-[56px] items-center gap-3 px-[18px] py-2">
-              <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">⌚</span>
+              <Watch className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
               <span className="min-w-0 flex-1">
                 <b className="block text-[16px] font-extrabold text-ink-900">{tw('noWatchTitle')}</b>
                 <small className="mt-0.5 block text-[13.5px] text-ink-400">{tw('noWatchSub')}</small>
@@ -236,7 +243,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
             </div>
           ) : v2 ? (
             <div className="flex min-h-[56px] items-center gap-3 px-[18px] py-2">
-              <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">⌚</span>
+              <Watch className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
               <span className="min-w-0 flex-1">
                 <b className="block text-[16px] font-extrabold text-ink-900">{workout.onWatch ? tw('sentTitle') : tw('notSentTitle')}</b>
                 <small className="mt-0.5 block text-[13.5px] text-ink-400">
@@ -245,12 +252,12 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
                     : tw('notSentSub')}
                 </small>
               </span>
-              {workout.onWatch && <span className="whitespace-nowrap rounded-lg bg-[#E5F6EC] px-2 py-[3px] text-[11.5px] font-extrabold text-[#0E7A3C]">{tw('onWatchTag')}</span>}
+              {workout.onWatch && <span className="whitespace-nowrap rounded-lg bg-[#E5F6EC] px-2 py-[3px] text-xs font-extrabold text-[#0E7A3C]">{tw('onWatchTag')}</span>}
             </div>
           ) : (
             <div className="flex min-h-[64px] items-center gap-3 px-[18px] py-3">
               <span className="min-w-0 flex-1">
-                <b className="block text-[17px] font-extrabold text-ink-900">⌚ {workout.onWatch ? t('onWatchTitle') : t('notOnWatchTitle')}</b>
+                <b className="block text-[17px] font-extrabold text-ink-900"><InlineIcon icon={Watch} /> {workout.onWatch ? t('onWatchTitle') : t('notOnWatchTitle')}</b>
                 <small className="mt-0.5 block text-[13.5px] text-ink-400">{workout.onWatch ? t('onWatchSub') : t('notOnWatchSub')}</small>
               </span>
               {workout.onWatch && <span className="font-black text-[#0E7A3C]" aria-hidden>✓</span>}

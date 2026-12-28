@@ -6,6 +6,7 @@ import { apiError } from '@/lib/api-error';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { hasRole } from '@/lib/auth/roles';
 import { getStreamServerClient } from '@/lib/stream/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { syncAcademyThreadCoaches } from './thread-server';
 import {
   coachIdsOf, setTraineeCoaches, traineeIdsOfCoach, type SetCoachesResult,
@@ -224,7 +225,7 @@ export async function setPairCoaches(
     try {
       await syncAcademyThreadCoaches(getStreamServerClient(), supabase, athleteId, result.removed);
     } catch (err) {
-      console.error('Academy thread membership sync failed (the pair is saved):', err);
+      console.error('Academy thread membership sync failed (the pair is saved):', errorCode(err));
     }
   }
   return result;

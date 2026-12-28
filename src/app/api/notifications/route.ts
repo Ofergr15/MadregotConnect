@@ -1,3 +1,5 @@
+import { isTrackAudience } from '@/lib/academy/track-audience';
+import { refuseTrackAudience } from '@/lib/academy/track-audience-gate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -92,6 +94,9 @@ export async function POST(request: Request) {
     if ((body.schedule_type === 'once_at' || body.schedule_type === 'recurring') && isPastSchedule(body.scheduled_at, Date.now())) {
       return NextResponse.json({ error: 'השעה שבחרת כבר עברה — בחרו שעה מאוחרת יותר' }, { status: 400 });
     }
+
+    const refused = await refuseTrack(request, body);
+    if (refused) return refused;
 
     const supabase = createServerClient();
     const row = {
@@ -231,7 +236,7 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { id } = body;
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
-    if ('skip_week' in body) return await skipWeek(id, body.skip_week);
+    if ('skip_week' in body) return await refuseChange(request, createServerClient(), id, body) ?? await skipWeek(id, body.skip_week);
     // Same runaway-recurrence guard as POST — see the comment there.
     const effectiveScheduleType = body.schedule_type ?? body.scheduleType;
     if (
@@ -247,6 +252,8 @@ export async function PUT(request: Request) {
     }
 
     const supabase = createServerClient();
+    const refused = body.status === 'cancelled' ? null : await refuseChange(request, supabase, id, body);
+    if (refused) return refused;
     // next_run_at is derived from BOTH schedule fields. A PUT carrying only one of them
     // used to recompute from the body alone: a new time without schedule_type set
     // next_run_at to null (never sent), a schedule_type without the time set it to now
@@ -340,4 +347,21 @@ export async function DELETE(request: Request) {
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
+}
+
+/** A message to one track of the academy: the academy's managers only (lib/academy/track-audience). */
+async function refuseTrack(request: Request, body: { audience_type?: unknown }): Promise<Response | null> {
+  if (!isTrackAudience(body.audience_type)) return null;
+  const { denied, caller } = await resolveVerifiedCaller(request);
+  return denied ?? refuseTrackAudience(createServerClient(), caller, body.audience_type);
+}
+
+/**
+ * Any change of a waiting message to one track goes by the track's rule: its words, its hour, a skipped week, also one that aims it
+ * elsewhere. Cancelling is every approver's and does not come here.
+ */
+async function refuseChange(request: Request, db: ReturnType<typeof createServerClient>, id: string, body: { audience_type?: unknown }): Promise<Response | null> {
+  const { data: was, error } = await db.from('scheduled_notifications').select('audience_type, status').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return await refuseTrack(request, body) ?? (was?.status === 'scheduled' ? await refuseTrack(request, was) : null);
 }

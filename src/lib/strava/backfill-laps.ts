@@ -33,6 +33,7 @@
  * the end of time. A 429 is the opposite: it stops the pass immediately and
  * changes nothing, because the answer is unknown, not empty.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
 import { StravaClient, stravaErrorStatus, type StravaTokens } from './client';
@@ -88,7 +89,7 @@ async function markEmpty(supabase: SupabaseClient, rowId: string): Promise<void>
     .from('athlete_activities')
     .update({ laps: [] })
     .eq('id', rowId);
-  if (error) console.warn(`[laps backfill] could not mark ${rowId} empty:`, error.message);
+  if (error) console.warn(`[laps backfill] could not mark ${rowId} empty:`, errorCode(error));
 }
 
 export async function backfillStravaLaps(
@@ -143,7 +144,7 @@ export async function backfillStravaLaps(
         if (token) client = new StravaClient(token);
       }
     } catch (e: unknown) {
-      console.warn(`[laps backfill] no Strava client for athlete ${athleteId}:`, e);
+      console.warn(`[laps backfill] no Strava client for athlete ${athleteId}:`, errorCode(e));
     }
     clients.set(athleteId, client);
     return client;

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import * as Sentry from '@sentry/nextjs';
 import { monitorCron } from '@/lib/sentry/cron';
 import { LATE_PUBLISH_HOURS, TICK_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
@@ -89,6 +90,7 @@ import { whoOfTheseSees } from '@/lib/day-session/who-sees';
 import { askTimed, asksAhead, sendApprovalOn } from '@/lib/notifications/send-approval';
 import { israelWallToUtc } from '@/lib/plan-builder/schedule';
 import { sendDuePolls } from '@/lib/week-setup/planned-polls-server';
+import { isEveningMapTick, makeEveningMaps } from '@/lib/evening-map/server';
 import { isSummaryTick, writePackWeekSummaries } from '@/lib/packs/week-summary-server';
 import { isSendDay as isWeekSummarySendDay, runWeekSummaryPushes, type WeekSummaryRun } from '@/lib/week-summary/sender';
 
@@ -1206,6 +1208,26 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('missed streak', err);
     }
+    // The same to the leader of a pack, a count of their own pack. OFF: `missed_streak_leaders`, on top of the setting.
+    try {
+      const { runMissedStreakLeadersPush } = await import('@/lib/academy/missed-streak-leaders-server');
+      const n = await runMissedStreakLeadersPush(supabase, now, { already, claimFired, releaseFired, markFired });
+      if (n) fired.push(`missedStreakLeaders → ${n}`);
+    } catch (err) {
+      cron.fail('missed streak leaders', err);
+    }
+  }
+
+  // ── A trainee's Garmin link broke (lib/academy/link-broken-server.ts): once an hour by day, to their own academy coaches,
+  // once for each break. OFF: `coach_garmin_link_broken`.
+  if (minute < 5) {
+    try {
+      const { runLinkBrokenPush } = await import('@/lib/academy/link-broken-server');
+      const n = await runLinkBrokenPush(supabase, now, { claimFired, releaseFired, markFired });
+      if (n) fired.push(`linkBroken → ${n}`);
+    } catch (err) {
+      cron.fail('garmin link broken', err);
+    }
   }
 
   // ── The academy's test reminders ─────────────────────────────────────────
@@ -1274,6 +1296,15 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('pack join', err);
     }
+  }
+
+  // Somebody joined a pack: one line in its chat (lib/group-chat/joined-line; flag pack_chat_joined_line, off).
+  try {
+    const { runJoinedLines } = await import('@/lib/group-chat/joined-line');
+    const lines = await runJoinedLines(supabase as never, now);
+    if (lines) fired.push(`packJoinedLine → ${lines}`);
+  } catch (err) {
+    cron.fail('pack joined line', err);
   }
 
   // Approved yesterday or earlier and no runs can reach us: one reminder, ever (flag no_source_nudge, off).
@@ -1554,6 +1585,14 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('run-together jobs', err);
     }
+    // A cancelled run somebody was not told of. OFF: `cancelled_run_tell_rest`.
+    try {
+      const { tellRestOfCancelled } = await import('@/lib/runs/cancel-rest');
+      const n = await tellRestOfCancelled(supabase, { date: israelToday(now), minute: hour * 60 + minute }, { claimFired, releaseFired, markFired });
+      if (n) fired.push(`cancelRest → ${n}`);
+    } catch (err) {
+      cron.fail('cancelled run, the rest', err);
+    }
   }
 
   // Never throws (lib/academy/testReminders-server.ts).
@@ -1578,6 +1617,13 @@ async function run(request: Request) {
   if (isSummaryTick(weekday, hour)) {
     const packSummaries = await writePackWeekSummaries(supabase, shiftWeekStart(weekStart, -1));
     if (packSummaries.written) fired.push(`packWeekSummaries → ${packSummaries.written}`);
+  }
+
+  // The packs' evening maps (lib/evening-map, switch native_pack_evening_map, off), once an evening. Nothing is sent. Never throws.
+  if (isEveningMapTick(hour, minute)) {
+    const maps = await makeEveningMaps(supabase);
+    if (maps.made) fired.push(`eveningMaps → ${maps.made}`);
+    if (maps.failed) cron.fail('evening maps', new Error(`${maps.failed} not made`));
   }
 
   // T94b: the weekly summary push, per runner on THEIR range's last day at THEIR time
@@ -1667,7 +1713,7 @@ async function run(request: Request) {
     .from('cron_tick_locks')
     .update({ duration_ms: durationMs, fired_count: fired.length })
     .eq('tick_at', tickAt);
-  if (timingError) console.warn('[cron/tick] could not record timing:', timingError.message);
+  if (timingError) console.warn('[cron/tick] could not record timing:', errorCode(timingError));
 
   const errors = cron.finish({ fired: fired.length });
   const answer = { israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, weekSummary, durationMs, errors };
@@ -1857,7 +1903,7 @@ async function runSetupSnapshots(
       });
       sent += 1;
     } catch (err) {
-      console.error('[cron/tick] setup snapshot failed for', athleteId, err);
+      console.error('[cron/tick] setup snapshot failed for', athleteId, errorCode(err));
       outcomes.push({
         athleteId, name: (athlete.name as string) || null, channel: 'none',
         doneCount: 0, total: 0, missing: [], result: 'failed',

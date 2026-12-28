@@ -2,6 +2,8 @@ import { hasRole } from '@/lib/auth/roles';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isAcademyManager } from './pairing-server';
+import { coverStart } from './coach-cover';
+import { coveredTrainees } from './coach-cover-server';
 import { traineeIdsOfCoach } from './trainee-coaches';
 
 type Db = { from: (table: string) => any };
@@ -28,8 +30,12 @@ export function isClubStaff(caller: ScopeCaller): boolean {
   return caller.isSuperUser || !!caller.canApprove || hasRole(caller, 'admin') || hasRole(caller, 'coach');
 }
 
-/** `orThrow`: an academy coach whose trainees could not be read gets an error; without it, nobody (their lists look empty). */
-export async function staffAthleteScope(supabase: Db, caller: ScopeCaller, opts: { orThrow?: boolean } = {}): Promise<Set<string> | null> {
+/**
+ * `orThrow`: an academy coach whose trainees could not be read gets an error; without it, nobody (their lists look empty).
+ * `cover`: with the trainees this coach covers today (./coach-cover-server.ts), for who hears and for what is of now. A list of
+ * what was written asks `staffScopeSince`.
+ */
+export async function staffAthleteScope(supabase: Db, caller: ScopeCaller, opts: { orThrow?: boolean; cover?: boolean } = {}): Promise<Set<string> | null> {
   if (isClubStaff(caller)) return null;
   if (isAcademyManager({ isSuperUser: caller.isSuperUser, role: caller.role, roles: caller.roles })) {
     // Thrown, not an empty set: every list would then say "nothing here" to the one who runs the academy.
@@ -38,8 +44,21 @@ export async function staffAthleteScope(supabase: Db, caller: ScopeCaller, opts:
     return new Set(((data || []) as Array<{ id: string }>).map((r) => r.id));
   }
   if (!caller.athleteId) return new Set();
-  if (opts.orThrow) return new Set(await traineeIdsOfCoach(supabase as never, caller.athleteId, { orThrow: true }));
-  return new Set(await traineeIdsOfCoach(supabase as never, caller.athleteId).catch(() => [] as string[]));
+  const own = opts.orThrow
+    ? await traineeIdsOfCoach(supabase as never, caller.athleteId, { orThrow: true })
+    : await traineeIdsOfCoach(supabase as never, caller.athleteId).catch(() => [] as string[]);
+  return new Set(opts.cover ? [...own, ...(await coveredTrainees(supabase as never, caller.athleteId)).keys()] : own);
+}
+
+/**
+ * The same with the covered ones, for a list of what was written. `from`: those who are in it only by a cover, each with the
+ * moment (ms) before which nothing of theirs is shown or counted (`openFrom`), and `to` the last day of it. Whoever is not in `from` is read whole.
+ */
+export async function staffScopeSince(supabase: Db, caller: ScopeCaller, opts: { orThrow?: boolean } = {}): Promise<{ scope: Set<string> | null; from: Map<string, number>; to: Map<string, string> }> {
+  const own = await staffAthleteScope(supabase, caller, opts);
+  if (!own || isAcademyManager({ isSuperUser: caller.isSuperUser, role: caller.role, roles: caller.roles })) return { scope: own, from: new Map(), to: new Map() };
+  const covered = [...await coveredTrainees(supabase as never, caller.athleteId)].filter(([id]) => !own.has(id));
+  return { scope: new Set([...own, ...covered.map(([id]) => id)]), from: new Map(covered.map(([id, c]) => [id, coverStart(c)])), to: new Map(covered.map(([id, c]) => [id, c.to])) };
 }
 
 export function inScope<T>(rows: T[] | null | undefined, scope: Set<string> | null, idOf: (r: T) => string | null | undefined): T[] {

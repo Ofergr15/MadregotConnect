@@ -8,6 +8,7 @@ import { weekChoiceOf } from '@/lib/week-choice';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     const body = await computeTeamGrid(db, { scope, center: date || null, groupId: pack || null, ...(choice.plan ? { runKm: true } : {}) });
     return NextResponse.json({ ...body, ...choice.echo }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[coach/compliance-grid] failed:', error);
+    console.error('[coach/compliance-grid] failed:', errorCode(error));
     reportRouteError('coach/compliance-grid', error);
     return NextResponse.json(internalErrorBody('Failed to load the grid'), { status: 500 });
   }

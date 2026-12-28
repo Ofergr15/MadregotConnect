@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import expected from '@/lib/supabase/expected-schema.json';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { onMovedClock } from './helpers/moved-clock';
 import { COACH_ID } from '@/lib/constants';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { GroupedWeeklyPlans, ParsedWorkout } from '@/lib/ai/types';
@@ -91,14 +92,77 @@ describe('PUT /api/plans, the club\'s week', () => {
     expect(names()).toEqual(['2 old copy']);
   });
 
+  describe('a save that sends none, and waited for somebody else\'s', () => {
+    /** Somebody holds the week when this save asks for its turn; `what` is what they wrote before they let go. */
+    const meanwhile = (what: () => void) => {
+      const lease = `watch-send:club:week-${WEEK}`;
+      leases.add(lease);
+      const client = db.client as unknown as { rpc: (fn: string, a: { p_name: string }) => Promise<unknown> };
+      const rpc = client.rpc;
+      client.rpc = async (fn, a) => { const got = await rpc(fn, a); if (fn !== 'cron_lock_release' && leases.delete(lease)) what(); return got; };
+    };
+    const row = () => db.tables.weekly_plans[0];
+    const waited = async (more: object = {}) => (await onMovedClock(async () => {
+      const r = await call('PUT', { plan_id: planId, parsed_workouts: packs(run(0, 'mine'), run(2, 'tue')), ...more });
+      return { status: r.status, body: await r.json() };
+    })).value;
+
+    it('a day they wrote stays: 409 with the day, and the next save goes', async () => {
+      meanwhile(() => { row().parsed_workouts = packs(run(0, 'sun'), run(2, 'theirs')); });
+      const r = await waited();
+      expect([r.status, r.body.code, r.body.days]).toEqual([409, 'week_changed', [2]]);
+      expect(names()).toEqual(['0 sun', '2 theirs']);
+      expect((await waited()).status).toBe(200);
+      expect(names()).toEqual(['0 mine', '2 tue']);
+    });
+
+    it('boards that went out stay', async () => {
+      meanwhile(() => { const w = structuredClone(row().parsed_workouts); w.group1.workouts[1].clipboardImageUrl = 'https://x/board.png'; row().parsed_workouts = w; row().status = 'pushed'; });
+      const r = await waited();
+      expect([r.status, r.body.code, r.body.days]).toEqual([409, 'week_changed', [2]]);
+      expect(row().parsed_workouts.group1.workouts[1].clipboardImageUrl).toBe('https://x/board.png');
+    });
+
+    it('a new text for the draft, published meanwhile: still week_sent, with the week', async () => {
+      meanwhile(() => { row().parsed_workouts = packs(run(0, 'theirs')); row().status = 'pushed'; });
+      const r = await waited({ onlyWhileDraft: true });
+      expect([r.status, r.body.code, r.body.plan.id]).toEqual([409, 'week_sent', planId]);
+      expect(names()).toEqual(['0 theirs']);
+    });
+
+    it('a mark they put is kept, not the one from before', async () => {
+      const mark = (important: boolean) => { const w = structuredClone(row().parsed_workouts); for (const g of [1, 2, 3]) w[`group${g}`].workouts[1].important = important; row().parsed_workouts = w; };
+      mark(true);
+      meanwhile(() => mark(false));
+      expect((await waited()).status).toBe(200);
+      expect(row().parsed_workouts.group1.workouts.map((w: ParsedWorkout) => [w.name, w.important])).toEqual([['mine', undefined], ['tue', false]]);
+    });
+
+    it('nothing changed, or they wrote the very same: saved', async () => {
+      meanwhile(() => {});
+      expect((await waited()).status).toBe(200);
+      meanwhile(() => { row().parsed_workouts = structuredClone(row().parsed_workouts); });
+      expect((await waited()).status).toBe(200);
+    });
+
+    it('the week can\'t be read again: an error, nothing written', async () => {
+      const from = db.client.from.bind(db.client);
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      meanwhile(() => { db.client.from = ((t: string) => { if (t === 'weekly_plans') throw new Error('down'); return from(t as never); }) as never; });
+      expect((await waited()).status).toBe(500);
+      said.mockRestore();
+      expect(names()).toEqual(['0 sun', '2 tue']);
+    });
+  });
+
   it('saved by somebody else at this very moment: busy, nothing written', async () => {
-    vi.useRealTimers();
     leases.add(`watch-send:club:week-${WEEK}`);
-    const r = await put(packs(run(0, 'mine')), (await open()).weekVersion);
+    const { weekVersion } = await open();
+    const { value: r, ms } = await onMovedClock(() => put(packs(run(0, 'mine')), weekVersion));
+    expect(ms).toBe(5000); // the other save was waited for this long first (lib/plans/week-guard.ts)
     expect([r.status, r.body.code]).toEqual([409, 'week_busy']);
     expect(names()).toEqual(['0 sun', '2 tue']);
-    vi.useFakeTimers({ toFake: ['Date'] });
-  }, 20_000);
+  });
 });
 
 describe('the page\'s saves (lib/plans/week-sender)', () => {

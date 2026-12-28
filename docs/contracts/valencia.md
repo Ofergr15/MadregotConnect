@@ -46,6 +46,6 @@ Tests: `valenciaContract.test.ts`, `eventForecast.test.ts`, `clubUpdatesTopics.t
 ## Surveys
 See `valenciaContract.test.ts`: `GET /api/surveys/open` → `{ polls: [{ id, question, closesAt }] }`
 (max 3, failure is also `{ polls: [] }`); `GET /api/surveys/{id}?athleteId=` and
-`POST /api/surveys/{id}/respond { athleteId, optionIndex }` → `{ success, answers }`.
+`POST /api/surveys/{id}/respond { athleteId, optionIndex, on? }` → `{ success, answers }`.
 Without a session the detail returns only `{ survey, myResponse }` — treat `myResponses`/`results`
 as optional. Anonymous polls show `anon-N` ids to members; staff see names.

@@ -26,13 +26,15 @@ vi.mock('@/lib/attendance/real-server', async (orig) => ({
   ],
 }));
 
+let apart = false;
+vi.mock('@/lib/features/club-switch', async (orig) => ({ ...(await orig<object>()), clubSwitchOn: async (k: string) => k === 'academy_online_apart' && apart }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
 const { GET } = await import('@/app/api/attendance/real/route');
 const get = () => GET(new Request('http://x/api/attendance/real?from=2026-11-22&to=2026-11-28'));
 const COLS = ['id', 'athlete_id', 'week_start', 'day', 'group_label', 'present', 'marked_by', 'marked_at'];
-const ATH = ['id', 'name', 'email', 'avatar_url', 'group_id', 'is_academy', 'status', 'approved'];
+const ATH = ['id', 'name', 'email', 'avatar_url', 'group_id', 'is_academy', 'status', 'approved', 'academy_track', 'academy_intake', 'is_youth', 'role', 'extra_roles'];
 
 function seed(withPresence: boolean) {
   db = createMemoryDb({ schema: { athletes: ATH, groups: ['id', 'name'], ...(withPresence ? { practice_presence: COLS } : {}) } });
@@ -53,7 +55,7 @@ function seed(withPresence: boolean) {
   );
 }
 
-beforeEach(() => { staff = true; seed(true); });
+beforeEach(() => { apart = false; staff = true; seed(true); });
 
 describe('GET /api/attendance/real — presence and roster', () => {
   it('each session carries presence {athleteId: boolean} and who marked it', async () => {
@@ -107,5 +109,34 @@ describe('GET /api/attendance/real — presence and roster', () => {
   it('non-staff still gets 403', async () => {
     staff = false;
     expect((await get()).status).toBe(403);
+  });
+});
+
+describe('academy_online_apart: whom staff marked online is said beside the name', () => {
+  const ON = uid(), FORM = uid(), YOUNG = uid();
+  beforeEach(() => {
+    const t = (id: string, name: string, over: object) => ({ id, name, email: `${name}@x.test`, avatar_url: null, group_id: G1, is_academy: true, status: 'active', approved: true, academy_track: null, is_youth: false, role: 'runner', extra_roles: [], ...over });
+    db.tables.athletes.push(t(ON, 'On', { academy_track: 'online' }), t(FORM, 'Form', { academy_intake: { focus: 'רק תכנית אימון' } }), t(YOUNG, 'Young', { academy_track: 'online', is_youth: true }));
+    db.tables.practice_presence.push({ id: uid(), athlete_id: ON, week_start: '2026-11-22', day: 2, group_label: null, present: true, marked_by: COACH, marked_at: '2026-11-24T06:00:00Z' });
+  });
+  const text = async () => (await get()).text();
+  it('off: the same text whatever the tracks are', async () => {
+    const before = await text();
+    for (const a of db.tables.athletes) a.academy_track = null;
+    expect(await text()).toBe(before);
+    expect(before).not.toContain('"online"');
+  });
+  it('on: everybody stays on the academy\'s list; only the staff\'s choice is said, never the form or under 21', async () => {
+    const off = await text();
+    apart = true;
+    const on = await text(), j = JSON.parse(on);
+    const list = j.days[0].roster.academy as Array<{ id: string; online?: true }>;
+    expect(list.map((e) => e.id).sort()).toEqual([ACAD, ON, FORM, YOUNG].sort());
+    expect(list.filter((e) => e.online).map((e) => e.id)).toEqual([ON]);
+    expect(j.people[ON]).toMatchObject({ academy: true, online: true });
+    expect(j.days[0].presence[ON]).toBe(true);
+    expect(j.sizes).toMatchObject({ academy: 4, online: 1 });
+    // An app that skips the new fields reads the very same answer.
+    expect(on.replaceAll(',"online":true', '').replace(',"online":1', '')).toBe(off);
   });
 });

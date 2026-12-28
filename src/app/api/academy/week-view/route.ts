@@ -5,6 +5,7 @@ import { toTraineeWeekView } from '@/lib/academy/week-view';
 import { israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     );
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
-    console.error('GET /api/academy/week-view error:', err);
+    console.error('GET /api/academy/week-view error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

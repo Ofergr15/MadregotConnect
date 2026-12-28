@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { openSignInRecord, type SignInMade } from '@/lib/auth/sign-in-record';
 
@@ -64,6 +65,7 @@ export async function createSyntheticSession(
 
   let user = created.data.user;
   if (created.error && !/already|registered|exists/i.test(created.error.message)) {
+    console.warn('[auth] create user failed', errorCode(created.error));
     return { error: `create_user:${created.error.message}` };
   }
 
@@ -71,7 +73,10 @@ export async function createSyntheticSession(
     // Small single-club app; walk pages only until the synthetic email is found.
     for (let page = 1; page <= 10 && !user; page++) {
       const listed = await admin.auth.admin.listUsers({ page, perPage: 100 });
-      if (listed.error) return { error: `list_users:${listed.error.message}` };
+      if (listed.error) {
+        console.warn('[auth] list users failed', errorCode(listed.error));
+        return { error: `list_users:${listed.error.message}` };
+      }
       user =
         listed.data.users.find((candidate) => candidate.email?.toLowerCase() === email) || null;
       if (listed.data.users.length < 100) break;
@@ -90,7 +95,7 @@ export async function createSyntheticSession(
     // Non-fatal: the metadata is a nice-to-have (display name, avatar), and
     // failing the whole login over it would be a worse outcome than a session
     // whose metadata is one refresh stale.
-    if (merged.error) console.warn('[auth] metadata merge failed', merged.error.message);
+    if (merged.error) console.warn('[auth] metadata merge failed', errorCode(merged.error));
   }
 
   const authClient = createClient(
@@ -113,10 +118,10 @@ export async function createSyntheticSession(
       }
       return { session: pickSession(verified.data.session), user: verified.data.user };
     }
-    console.warn('[auth] magic-link mint failed', verified.error?.message);
+    console.warn('[auth] magic-link mint failed', errorCode(verified.error));
     return { error: `magic_link_verify:${verified.error?.message || 'missing_session'}` };
   }
-  console.warn('[auth] generateLink failed', link.error?.message);
+  console.warn('[auth] generateLink failed', errorCode(link.error));
   // FAIL CLOSED (2026-11-20). There used to be a password-rotation fallback here; rotating
   // the password revokes the account's sessions on every other device, which signs a
   // logged-in phone out with no logout. A failed sign-in is retryable; a silent mass

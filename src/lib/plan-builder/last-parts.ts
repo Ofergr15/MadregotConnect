@@ -58,3 +58,16 @@ async function readUsedParts(db: Db, versions: VersionRow[], who: Who, rowId: st
     return null;
   }
 }
+
+/** Of these numbers ("day-4-part-1"), the ones whose workout was run: a run is matched to it, or its delivery says that it was done. Throws when not read. */
+export async function ranNumbers(db: Db, plans: string[], who: Who, numbers: string[]): Promise<Set<string>> {
+  const ran = new Set<string>();
+  if (!plans.length) return ran;
+  await Promise.all(numbers.map(async (n) => {
+    const matched = db.from('activity_plan_matches').select('workout_key').in('weekly_plan_id', plans).like('workout_key', `${n}-%`);
+    const done = db.from('workout_deliveries').select('workout_key').in('plan_id', plans).like('workout_key', `${n}-%`).not('device_confirmed_at', 'is', null);
+    const read = await Promise.all([(who ? matched.eq('athlete_id', who) : matched).limit(1), (who ? done.eq('athlete_id', who) : done).limit(1)]);
+    for (const r of read) { if (r.error) throw r.error; if (r.data?.length) ran.add(n); }
+  }));
+  return ran;
+}

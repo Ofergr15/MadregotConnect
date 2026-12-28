@@ -197,7 +197,9 @@ export function parsePaceCell(cell: string): PacePacks {
 }
 
 export function formatPaceCell(step: WorkoutStep): string {
-  return joinGroupPaces(stepPaceTokens(step));
+  const [one, two, three] = stepPaceTokens(step);
+  // "3:50 ((4:10))" reads as if pack 2 has no pace. It runs as pack 1, and the cell says so (and is read back the same).
+  return joinGroupPaces(one && !two !== !three ? [one, two || one, three || one] : [one, two, three]);
 }
 
 // ── rows ⇄ workouts ──────────────────────────────────────────────────────────
@@ -328,7 +330,7 @@ export function rowsToWorkouts(rows: PlanRow[], original: ParsedWorkout[]): Pars
     if (stored?.length) w.steps = carrySteps(stored, loaded.filter((r) => r.src === src).map((r, i) => rowToStep(r, i + 1)), w.steps, real.map((r) => rowOrigin(r, stored)));
     if (restDay) { if (g[0].notes.trim()) w.description = g[0].notes.trim(); else delete w.description; }
     for (const k of DERIVED) delete (w as unknown as Record<string, unknown>)[k];
-    if (orig && orig.dayOfWeek !== w.dayOfWeek) { delete w.workoutKey; delete w.partIndex; delete w.partCount; }
+    if (orig && orig.dayOfWeek !== w.dayOfWeek) { delete w.workoutKey; delete w.partIndex; delete w.dayPlace; delete w.partCount; }
     if (orig && orig.name !== w.name) delete w.workoutName;
     if (src != null) used.add(src);
     out.push(w);

@@ -1,5 +1,5 @@
 import { MASKED_STATS, parseHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
-import { trimRouteEnds, type LatLng } from '@/lib/privacy/route-ends';
+import { isPlace, trimRouteEnds, type LatLng } from '@/lib/privacy/route-ends';
 import type { FeedItem } from '@/lib/feed/project';
 import type { Last7Report } from '@/lib/reports/last-7-days';
 import type { PackRun } from '@/lib/pack-stories/model';
@@ -91,9 +91,9 @@ export function yearSlideShareable(key: string, hidden: ShareHidden): boolean {
   return !(hidden.has('pace') && PACE_SLIDES.includes(key));
 }
 
-/** A lost fix (0,0) is not a place on the way: counted as one, it would stand in for the real start. */
+/** A lost fix (0,0) or a value outside the map is not a place on the way: counted as one, it would stand in for the real start. */
 export function realPoints<P extends LatLng>(points: P[] | null | undefined): P[] | undefined {
-  return points?.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && (p.lat || p.lng));
+  return points?.filter((p) => isPlace(p));
 }
 
 /**

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -33,10 +34,10 @@ async function run(request: Request) {
   try {
     // When each video was shot (lib/photos/video-time), first: the order of a folder waits
     // on it. A minute a run; the listing is rebuilt when something was found.
-    const times = await fillVideoTimes(Date.now() + 45_000).catch((err) => { console.warn('[cron/photos-mirror] times failed', err); return null; });
+    const times = await fillVideoTimes(Date.now() + 45_000).catch((err) => { console.warn('[cron/photos-mirror] times failed', errorCode(err)); return null; });
     // The listing, rebuilt here every run and stored (lib/photos/drive-browse) — the only
     // place it is built: a request only reads it. With the shot times just found in it.
-    const listing = await rebuildLibrary().catch((err) => { console.warn('[cron/photos-mirror] listing failed', err); return null; });
+    const listing = await rebuildLibrary().catch((err) => { console.warn('[cron/photos-mirror] listing failed', errorCode(err)); return null; });
     // The viewing copies at Mux (lib/photos/mux): newest videos first, a few per run.
     let copies: Awaited<ReturnType<typeof syncMuxCopies>> | null = null;
     if (muxConfigured()) {
@@ -46,7 +47,7 @@ async function run(request: Request) {
         const list = orderForCopies((await listVideoFolders()) ?? [], await readWantedFolders().catch(() => [])).flatMap((f) => [...f.videos].reverse());
         copies = await syncMuxCopies(list.map((v) => ({ id: v.id, ms: v.ms, src: () => { const u = signedVideoUrl(v.id); return u ? `${origin}${u}` : null; } })), Date.now() + 70_000);
         if (copies.ready) revalidateTag('mux-assets', { expire: 0 });
-      } catch (err) { console.warn('[cron/photos-mirror] mux failed', err); }
+      } catch (err) { console.warn('[cron/photos-mirror] mux failed', errorCode(err)); }
       // The budget guard: told once at each stage, to the admins and Ofer — and checked
       // that a phone showed it (lib/notifications/confirmed-alert; else an email says so).
       try {
@@ -62,11 +63,11 @@ async function run(request: Request) {
           });
         }
         if (budget) console.log('[cron/photos-mirror] video budget', budget);
-      } catch (err) { console.warn('[cron/photos-mirror] budget failed', err); }
+      } catch (err) { console.warn('[cron/photos-mirror] budget failed', errorCode(err)); }
     }
     // Every run: were the alerts sent a few minutes ago seen on a phone?
     {
-      const checked = await verifyPendingAlerts().catch((err) => { console.warn('[cron/photos-mirror] alert check failed', err); return []; });
+      const checked = await verifyPendingAlerts().catch((err) => { console.warn('[cron/photos-mirror] alert check failed', errorCode(err)); return []; });
       if (checked.length) console.log('[cron/photos-mirror] alert receipts', checked);
     }
     // Leave room under maxDuration for the manifest write and the reply.
@@ -77,13 +78,13 @@ async function run(request: Request) {
       const folders = (await listPhotoFolders()) ?? [];
       const ids = await Promise.all(folders.map((f) => listFolderPhotos(f.id).then((r) => (r ? r.photos.map((p) => p.id) : [])).catch(() => [] as string[])));
       warmed = await warmMirrorCache([folders.flatMap((f) => f.covers), ...ids.filter((x) => x.length)], Date.now() + 60_000);
-    } catch (err) { console.warn('[cron/photos-mirror] warm failed', err); }
+    } catch (err) { console.warn('[cron/photos-mirror] warm failed', errorCode(err)); }
     console.log('[cron/photos-mirror]', { ...result, warmed, times, copies, listing });
     // What the staff status shows (lib/photos/status, #101): when it last ran and what it did.
     await recordMirrorRun(createServerClient(), { at: new Date().toISOString(), ok: true, ...result, warmed });
     return NextResponse.json({ ...result, warmed, times, copies });
   } catch (error) {
-    console.error('[cron/photos-mirror] failed', error);
+    console.error('[cron/photos-mirror] failed', errorCode(error));
     await recordMirrorRun(createServerClient(), { at: new Date().toISOString(), ok: false, error: 'run failed' });
     return NextResponse.json(internalErrorBody('Internal error'), { status: 500 });
   }

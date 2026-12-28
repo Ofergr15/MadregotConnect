@@ -34,27 +34,41 @@ export async function enablementRowsFor(features: readonly FeatureKey[], db: Db 
 
 /**
  * The names travel in the request ADDRESS, and all of them together no longer fit safely: over 8,000 characters, where the
- * client starts to warn and a proxy's usual line buffer (8,192) ends. A list longer than this is asked in two halves, side
- * by side. Pinned with the real client in featuresReadAddress.test.ts.
+ * client starts to warn and a proxy's usual line buffer (8,192) ends. So they are asked in as many parts as they need, side by
+ * side: this many characters of names in one address, which leaves room for the rest of it (about 150, and 80 more when it is
+ * read page by page). Pinned with the real client in featuresReadAddress.test.ts.
  */
-const ONE_READ_MAX = 200;
+const NAMES_IN_ONE_READ = 7600;
+/** In the address every name comes with a comma, which is written there as three characters. */
+const inAddress = (name: string) => encodeURIComponent(name).length + 3;
+
+/** The names in their order, in parts that each fit one address. No names = one part with none. */
+function inParts(features: readonly FeatureKey[]): FeatureKey[][] {
+  const parts: FeatureKey[][] = [[]];
+  let size = 0;
+  for (const f of features) {
+    const more = inAddress(f);
+    if (size + more > NAMES_IN_ONE_READ && size > 0) { parts.push([]); size = 0; }
+    parts[parts.length - 1].push(f);
+    size += more;
+  }
+  return parts;
+}
 
 /**
  * Same read, but says whether it FAILED (any error other than "table missing", or a throw).
  * The rows are the same fail-closed answer; `failed` lets a cached caller refuse to let a
  * CDN keep that fallback (features/public, QA 24.11 Q24-5).
- * In two halves it is still one answer: either half failed = all of it failed, and no row of the other half is used.
+ * In parts it is still one answer: when one part failed, all of it failed, and no row of the others is used.
  */
 export async function readEnablementRows(
   features: readonly FeatureKey[],
   db: Db = createServerClient(),
 ): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
-  if (features.length <= ONE_READ_MAX) return readRowsOnce(features, db);
-  const mid = Math.ceil(features.length / 2);
-  const [a, b] = await Promise.all([readRowsOnce(features.slice(0, mid), db), readRowsOnce(features.slice(mid), db)]);
-  if (a.failed || b.failed) return { rows: [], failed: true };
-  if (!a.rows || !b.rows) return { rows: null, failed: false };
-  return { rows: [...a.rows, ...b.rows], failed: false };
+  const parts = await Promise.all(inParts(features).map((names) => readRowsOnce(names, db)));
+  if (parts.some((p) => p.failed)) return { rows: [], failed: true };
+  if (parts.some((p) => !p.rows)) return { rows: null, failed: false };
+  return { rows: parts.flatMap((p) => p.rows ?? []), failed: false };
 }
 
 async function readRowsOnce(features: readonly FeatureKey[], db: Db): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {

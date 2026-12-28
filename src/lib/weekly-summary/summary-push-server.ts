@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { enablementRows } from '@/lib/features/server';
@@ -88,7 +89,7 @@ export async function dryRunWeekSummaryPush(db: Db, window: SummaryWindow, now: 
   for (let i = 0; i < eligible.length; i += BATCH) {
     const chunk = eligible.slice(i, i + BATCH);
     const results = await Promise.all(chunk.map((e) => loadWeekSummary(db, e.id, window).catch((err) => {
-      console.error('week-summary-push: summary read failed', e.id, err);
+      console.error('week-summary-push: summary read failed', e.id, errorCode(err));
       failed += 1;
       return undefined;
     })));

@@ -51,6 +51,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 import { POST } from '@/app/api/garmin/push-workouts/route';
+import { ASK_DAY, askedDayBody } from '@/lib/plans/bad-day';
 
 const call = (body: unknown) => POST(new Request('http://x/api/garmin/push-workouts', { method: 'POST', body: JSON.stringify(body) }) as never);
 
@@ -62,6 +63,48 @@ describe('history re-push', () => {
   it("sends each athlete their own pack's copy", async () => {
     await call({ planId: 'p1', weekStartDate: '2026-10-11', workouts: PLAN.group1.workouts, athleteIds: ['fast', 'slow'], byAthleteGroup: true });
     expect(h.delivered.sort((a, b) => a.id.localeCompare(b.id))).toEqual([{ id: 'fast', pace: 255 }, { id: 'slow', pace: 275 }]);
+  });
+
+  describe('a workout whose name still asks for its day', () => {
+    const asked = { ...PLAN.group1.workouts[0], name: `אימון ספיד · ${ASK_DAY}` };
+    const post = (over: object) => call({ planId: 'p1', weekStartDate: '2026-10-11', workouts: PLAN.group1.workouts, athleteIds: ['fast', 'slow'], ...over });
+    const stopped = async (res: Response) => {
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body).toMatchObject({ code: 'bad_day', error: askedDayBody({ workouts: [asked] }, 'send')!.error });
+      expect(body.error).toBe(`לא נשלח לשעונים: לא ידוע באיזה יום ״אימון ספיד״. כדאי לפתוח את השבוע, לבחור את היום, למחוק מהשם את המילים ״${ASK_DAY}״ ולשלוח שוב.`);
+      expect(h.delivered).toEqual([]);
+    };
+    it('as the caller sent it: nobody gets anything, the good days beside it too', async () => {
+      await stopped(await post({ workouts: [...PLAN.group1.workouts, asked] }));
+      await stopped(await post({ workouts: undefined, athleteIds: undefined, wholeWeek: true, notifyLines: {}, batches: [
+        { workouts: PLAN.group1.workouts, athleteIds: ['fast'] }, { workouts: [asked], athleteIds: ['slow'], removedKeys: ['day-1-part-1-single'] }] }));
+    });
+    it('in the saved week, when each gets their own pack\'s copy', async () => {
+      const was = PLAN.group3.workouts;
+      PLAN.group3.workouts = [{ ...was[0], name: asked.name }];
+      try {
+        await stopped(await post({ byAthleteGroup: true }));
+        // It is in another pack's copy: this send does not carry it.
+        expect((await post({ byAthleteGroup: true, athleteIds: ['fast'] })).status).toBe(200);
+        expect(h.delivered.map((d) => d.id)).toEqual(['fast']);
+      } finally { PLAN.group3.workouts = was; }
+    });
+    it('on a day that is over it stops nothing; on a day that is open, for a runner in any time zone, it does', async () => {
+      const later = { ...PLAN.group1.workouts[0], dayOfWeek: 4, name: 'חמישי' };
+      // Monday 05:00 in Israel: somewhere it is still Sunday, the day of the workout.
+      vi.setSystemTime(new Date('2026-10-12T02:00:00Z'));
+      await stopped(await post({ workouts: [asked, later] }));
+      vi.setSystemTime(new Date('2026-10-13T04:00:00Z'));
+      expect((await post({ workouts: [asked, later] })).status).toBe(200);
+      expect(h.delivered.map((d) => d.id).sort()).toEqual(['fast', 'slow']);
+      h.delivered = [];
+      await stopped(await post({ workouts: [{ ...asked, dayOfWeek: 4 }] }));
+    });
+    it('the words taken off the name: the week goes', async () => {
+      expect((await post({ workouts: [{ ...asked, name: 'אימון ספיד' }] })).status).toBe(200);
+      expect(h.delivered).toHaveLength(2);
+    });
   });
 
   it('without the flag, sends what the caller sent, as before', async () => {

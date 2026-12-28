@@ -5,6 +5,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { listFolderPhotos } from '@/lib/photos/drive-browse';
 import { folderSessions } from '@/lib/photos/status';
 import { readFolderLedger } from '@/lib/quality-session/photos-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
     const entry = Object.values(ledger).find((e) => e?.folderId === folderId);
     return NextResponse.json({ date: album.folder.date, workout: s.workout, events: s.events, feedItemId: entry?.publishedId ?? null });
   } catch (err) {
-    console.error('[api/photos/session]', err);
+    console.error('[api/photos/session]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

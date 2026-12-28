@@ -71,7 +71,7 @@ describe('POST /api/events — notify', () => {
     const res = await post(BASE);
     expect(res.status).toBe(200);
     expect((await res.json()).notified).toBe(true);
-    expect(h.resolveAudience).toHaveBeenCalledWith('all', null);
+    expect(h.resolveAudience).toHaveBeenCalledWith('all', null, { someWillDo: true });
     expect(h.sendPushLocalized).toHaveBeenCalledTimes(1);
   });
   it('notify:true behaves as absent', async () => {

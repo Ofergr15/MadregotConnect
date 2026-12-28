@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { surelyNotU21 } from '@/lib/academy/surely-adult';
 import { apiError, internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { hasRole } from '@/lib/auth/roles';
+import { errorCode } from '@/lib/errors/swallowed';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { PersonalWeekUnclear, savePersonalWorkout } from '@/lib/plans/personal-week';
+import { PersonalWeekBusy, PersonalWeekUnclear, savePersonalWorkout } from '@/lib/plans/personal-week';
 import { pushOwnWeek } from '@/lib/watch/own-week';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -17,7 +19,8 @@ import { notPackSend } from '@/lib/watch/pack-row';
 //
 // Gate, in order: a signed-in session → a club coach / admin / super user (an academy
 // coach is not enough: this writes a plan row and a Garmin push for any member) → the
-// `personal_race_workout` flag, resolved for the CALLER. Off → 404, as if it didn't exist.
+// `personal_race_workout` flag, resolved for the CALLER. Off → 404, as if it didn't exist → a runner who is surely 21
+// or more (surelyNotU21): no birth date → 403, which does not say why; not read → 503. Nothing is written or sent.
 // The answer is only as strong as Garmin's read-back: `onGarmin` is true only when this send went through and a
 // workout_deliveries row for that date says 'success' (the same rule /api/my-watch uses).
 
@@ -60,6 +63,9 @@ export async function POST(request: Request) {
     const db = createServerClient();
     const { data: athlete } = await db.from('athletes').select('id').eq('id', athleteId).maybeSingle();
     if (!athlete) return apiError(404, 'Athlete not found');
+    const adult = await surelyNotU21(db, [athleteId]).catch((err) => { console.error('[staff/personal-workout] not read:', errorCode(err)); return null; });
+    if (!adult) return apiError(503, 'לא נשמר ולא נשלח. אפשר לנסות שוב.');
+    if (!adult.has(athleteId)) return apiError(403, 'אי אפשר לשלוח מכאן אימון לרץ הזה.');
 
     const full: ParsedWorkout = {
       dayOfWeek: 0, // set from `date` by savePersonalWorkout
@@ -93,7 +99,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ planId, weekStartDate, push: push.status, error: 'error' in push ? push.error : undefined, onGarmin });
   } catch (e) {
-    if (e instanceof PersonalWeekUnclear) return apiError(409, e.message);
+    if (e instanceof PersonalWeekUnclear || e instanceof PersonalWeekBusy) return apiError(409, e.message);
     console.error('[staff/personal-workout]', e);
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }

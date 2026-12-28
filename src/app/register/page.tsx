@@ -79,13 +79,13 @@ interface Group {
 }
 
 /** "דבוקה 1/2/3" — the club calls them that out loud, and this page is Hebrew-only.
- *  The old (pre-v2) photo form only; the v2 journey says "קבוצה N" (groupNameHe). */
+ *  The old (pre-v2) photo form only; the v2 journey says the same (groupNameHe). */
 const groupLabel = (g: Group) => (g.index >= 0 ? `דבוקה ${g.index + 1}` : g.name);
 
-/** The v2 journey's one name for a pace group: "קבוצה N", or the club's own name. */
+/** The v2 journey's one name for a pack: "דבוקה N", or the club's own name. */
 function groupNameHe(g: { index?: number; name: string }): string {
   const i = typeof g.index === 'number' ? g.index : resolveGroup(g.name).index;
-  return i >= 0 ? `קבוצה ${i + 1}` : g.name;
+  return i >= 0 ? `דבוקה ${i + 1}` : g.name;
 }
 
 /** "SUB 2:30" → "יעד מרתון תת 2:30"; empty when the group has no goal set. */
@@ -501,7 +501,7 @@ function LegacyRegister() {
     setError(null);
     if (v2 && !fullName.trim()) { setError('איך קוראים לך?'); return; }
     if (!email.trim()) { setError('צריך אימייל'); return; }
-    if (v2 && groupId === null && groups.length > 0) { setError('בחרו קבוצת קצב (או "לא בטוחים")'); return; }
+    if (v2 && groupId === null && groups.length > 0) { setError('בחרו דבוקה (או "לא בטוחים")'); return; }
     // Normalised the same way the API does it, or "Ofer@Gmail.com" and
     // "ofer@gmail.com" would look like two different addresses to this check while
     // the server treats them as one.
@@ -686,11 +686,11 @@ function LegacyRegister() {
             />
           </div>
 
-          {/* One term for the club's groups on every journey screen: קבוצת קצב. A
+          {/* One term for the club's groups on every screen: דבוקה. A
               PREFERENCE, so optional — group_id is nullable and the coach assigns
               it at approval either way, hence the "not sure" row. */}
           <fieldset>
-            <legend className="mb-1 block text-[13px] font-bold" style={{ color: JOURNEY.soft }}>קבוצת קצב</legend>
+            <legend className="mb-1 block text-[13px] font-bold" style={{ color: JOURNEY.soft }}>דבוקה</legend>
             <div className="flex flex-col gap-2">
               {[...groups.map(g => ({ id: g.id, title: groupNameHe(g), sub: goalHe(g.marathonGoal) })), { id: '', title: 'לא בטוחים?', sub: 'המאמן יחליט' }].map(o => {
                 const selected = groupId === o.id;

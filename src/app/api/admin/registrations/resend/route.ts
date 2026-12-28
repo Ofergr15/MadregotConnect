@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { resendJoinLink } from '@/lib/admin/join-link-resend';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
       joinUrl: r.joinUrl,
     });
   } catch (err) {
-    console.error('Failed to resend an approval link:', err);
+    console.error('Failed to resend an approval link:', errorCode(err));
     return NextResponse.json({ error: 'Failed to resend' }, { status: 500 });
   }
 }

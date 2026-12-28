@@ -309,6 +309,9 @@ export default function RegistrationsQueue() {
     // was submitted", and this screen always knows better than that — the chips
     // are the answer to the same question.
     if (action === 'approve') body.groupId = effectiveGroup(r) || null;
+    // The address on this screen: when the request holds another one by now, the route
+    // answers `request-changed` instead of approving an address nobody here has read.
+    if (action === 'approve' && r.email) body.shownEmail = r.email;
     // The bearer token is not optional: /api/admin/registrations/approve runs
     // behind requireSession, so a plain fetch() here 401s and every approval
     // silently fails.
@@ -318,7 +321,11 @@ export default function RegistrationsQueue() {
       body: JSON.stringify(body),
     });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(errorText(t, out.error));
+    if (!res.ok) {
+      // The list is read again, so the next look is at the request as it is now.
+      if (out.error === 'request-changed') void Promise.resolve(mutate()).catch(() => undefined);
+      throw new Error(errorText(t, out.error));
+    }
     return { emailed: out.emailed !== false, emailReason: out.emailReason ?? null, activated: out.activated === true };
   };
 

@@ -12,6 +12,7 @@ import {
   type PublicProfileBandRow,
   type PublicProfileCoachRow,
 } from '@/lib/athletes/public-profile';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,7 +104,7 @@ export async function GET(
       buildPublicProfile(athlete as PublicProfileAthleteRow, group, band, coach),
     );
   } catch (error) {
-    console.error('Failed to fetch public athlete profile:', error);
+    console.error('Failed to fetch public athlete profile:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch public athlete profile' }, { status: 500 });
   }
 }

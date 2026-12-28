@@ -37,7 +37,6 @@ export async function send(method: 'POST' | 'PATCH', body: Record<string, unknow
   return out;
 }
 
-export const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const dow = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).getUTCDay();
 const dayNum = (iso: string) => Number(iso.slice(8, 10));
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -45,12 +44,9 @@ const nowLocal = () => { const d = new Date(); return `${israelToday()}T${pad(d.
 const shiftDay = (date: string, by: number) => {
   const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + by); return d.toISOString().slice(0, 10);
 };
-/** "שני 19.10 ב־20:00" */
-export const whenLabel = (at: string) => `${DAYS[dow(at)]} ${sessionDayLabel(at.slice(0, 10)).split(' ')[1]} ב־${at.slice(11, 16)}`;
 type T = ReturnType<typeof useTranslations>;
-/** Same label as `whenLabel`, in the viewer's language. */
-const whenLabelT = (t: T, at: string) => t('whenLabel', { day: t(`day${dow(at)}`), date: sessionDayLabel(at.slice(0, 10)).split(' ')[1], time: at.slice(11, 16) });
-export const SOURCE_LABEL = { plan: 'מהתוכנית', race: 'מירוץ מהלוח', manual: 'מתוזמנת ידנית' } as const;
+/** "שני 19.10 ב־20:00", in the reader's language. */
+export const whenLabelT = (t: T, at: string) => t('whenLabel', { day: t(`day${dow(at)}`), date: sessionDayLabel(at.slice(0, 10)).split(' ')[1], time: at.slice(11, 16) });
 
 export function NewFolderSheet({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (o: boolean) => void; onMade: () => void }) {
   const t = useTranslations('photoFolders');

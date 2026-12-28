@@ -151,8 +151,8 @@ export function mergeDay(workouts: ParsedWorkout[], next: ParsedWorkout): Parsed
 }
 
 function withoutPart(workout: ParsedWorkout): ParsedWorkout {
-  const { partIndex: _i, partCount: _c, partKind: _k, workoutKey: _key, ...clean } = workout;
-  void _i; void _c; void _k; void _key;
+  const { partIndex: _i, dayPlace: _p, partCount: _c, partKind: _k, workoutKey: _key, ...clean } = workout;
+  void _i; void _p; void _c; void _k; void _key;
   return clean;
 }
 

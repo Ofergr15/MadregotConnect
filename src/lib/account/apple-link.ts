@@ -1,3 +1,4 @@
+import { withCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const absent = (e: { code?: string } | null) => ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(e?.code ?? '');
@@ -20,7 +21,7 @@ export async function forgetAppleLink(db: SupabaseClient, athleteId: string): Pr
       try { ({ error } = await db.from(table).update({ apple_sub: null }).eq(key, athleteId).not('apple_sub', 'is', null)); } catch (e) { error = { message: (e as Error)?.message }; }
       if (!error || absent(error)) break;
     }
-    if (error && !absent(error)) failed.push(`apple link ${table}: ${error.message ?? 'failed'}`);
+    if (error && !absent(error)) failed.push(`apple link ${table}: ${withCode(error)}`);
   }
   return failed;
 }
@@ -38,14 +39,14 @@ export async function forgetOwnAppleLink(db: SupabaseClient, athleteId: string, 
   let noted = false;
   if (statusBefore === 'removed') {
     const { data, error } = await db.from('app_settings').select('key').eq('key', key).maybeSingle();
-    if (error && !absent(error)) return [`apple link: not known whose removal it was: ${error.message ?? 'failed'}`];
+    if (error && !absent(error)) return [`apple link: not known whose removal it was: ${withCode(error)}`];
     if (!data) return [];
     noted = true;
   }
   const failed = await forgetAppleLink(db, athleteId);
   if (failed.length && !noted) {
     const { error } = await db.from('app_settings').upsert({ key, value: '1', updated_at: new Date().toISOString() }, { onConflict: 'key' });
-    if (error) failed.push(`apple link: a second try will not find it: ${error.message ?? 'failed'}`);
+    if (error) failed.push(`apple link: a second try will not find it: ${withCode(error)}`);
   }
   if (!failed.length && noted) await db.from('app_settings').delete().eq('key', key);
   return failed;

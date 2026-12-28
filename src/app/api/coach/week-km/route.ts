@@ -7,6 +7,7 @@ import { computeWeekKm, WEEK_KM_DEFAULT_WEEKS, WEEK_KM_MAX_WEEKS } from '@/lib/c
 import { internalErrorBody } from '@/lib/api-error';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     const body = await computeWeekKm(db, { scope, weeks, groupId: pack || null, ...(choice.plan ? { runKm: true } : {}) });
     return NextResponse.json({ ...body, ...choice.echo }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[coach/week-km] failed:', error);
+    console.error('[coach/week-km] failed:', errorCode(error));
     reportRouteError('coach/week-km', error);
     return NextResponse.json(internalErrorBody('Failed to load week km'), { status: 500 });
   }

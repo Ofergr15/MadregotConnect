@@ -67,6 +67,30 @@ describe('POST /api/native/auth/refresh', () => {
     expect((await res.json()).error).toBe('invalid_grant');
   });
 
+  it.each([
+    ['the key is wrong', { message: 'Invalid API key', hint: 'Double check your API key.' }],
+    ['there is no key', { message: 'No API key found in request' }],
+    ['no body', null],
+  ])('a 401 of the gateway is our fault, not a spent token: 502 (%s)', async (_n, body) => {
+    upstream(401, body);
+    const res = await refresh(req({ refresh_token: RT }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'upstream-unavailable' });
+  });
+
+  it.each([
+    [401, { code: 401, error_code: 'session_expired', msg: 'Session expired' }, 'session_expired'],
+    [400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' }, 'refresh_token_not_found'],
+    [401, { code: 401, msg: 'Invalid Refresh Token' }, 'refresh-failed'],
+    [400, { message: 'bad' }, 'refresh-failed'],
+    [403, { message: 'no' }, 'refresh-failed'],
+  ])('every other refusal is as it was (%i %o)', async (status, body, error) => {
+    upstream(status, body);
+    const res = await refresh(req({ refresh_token: RT }));
+    expect(res.status).toBe(status);
+    expect((await res.json()).error).toBe(error);
+  });
+
   it('400 without calling upstream when refresh_token is missing', async () => {
     const res = await refresh(req({}));
     expect(res.status).toBe(400);
@@ -111,6 +135,7 @@ describe('POST /api/native/auth/refresh', () => {
       ['upstream unreachable', 502, sent, () => { fetchMock.mockRejectedValueOnce(new Error(`fetch failed ${RT} ${EMAIL}`)); }],
       ['upstream 400', 400, sent, () => { upstream(400, leaky); }],
       ['upstream 401', 401, sent, () => { upstream(401, leaky); }],
+      ['gateway 401', 502, sent, () => { upstream(401, { message: `Invalid API key ${EMAIL}` }); }],
       ['upstream 500', 500, sent, () => { upstream(500, leaky); }],
       ['upstream error, not JSON', 503, sent, () => { notJson(503); }],
       ['upstream 200, not JSON', 502, sent, () => { notJson(200); }],

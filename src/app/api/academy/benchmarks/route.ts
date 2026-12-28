@@ -7,6 +7,7 @@ import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { escapeLike } from '@/lib/db/like';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { gateTest2000, TEST_2000 } from '@/lib/records/test2000';
 import { testKey } from '@/lib/result-approval/rule';
@@ -154,7 +155,7 @@ export async function GET(request: Request) {
     const tests = Array.from(new Set(ranked.filter(r => r.status === 'approved').map((r) => r.test_name)));
     return NextResponse.json({ tests, results });
   } catch (error: any) {
-    console.error('Benchmarks GET error:', error);
+    console.error('Benchmarks GET error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load results'), { status: 500 });
   }
 }
@@ -283,7 +284,7 @@ export async function POST(request: Request) {
     const now = await afterEntry(supabase, caller, data, true);
     return NextResponse.json({ result: now ? { ...data, status: now } : data, pending: (now ?? status) === 'pending' }, { status: 201 });
   } catch (error: any) {
-    console.error('Benchmarks POST error:', error);
+    console.error('Benchmarks POST error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save result'), { status: 500 });
   }
 }
@@ -346,7 +347,7 @@ export async function PATCH(request: Request) {
     if (error) throw error;
     return NextResponse.json({ result: data });
   } catch (error: any) {
-    console.error('Benchmarks PATCH error:', error);
+    console.error('Benchmarks PATCH error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to update result'), { status: 500 });
   }
 }
@@ -371,7 +372,7 @@ export async function DELETE(request: Request) {
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('Benchmarks DELETE error:', error);
+    console.error('Benchmarks DELETE error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to delete result'), { status: 500 });
   }
 }

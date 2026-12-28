@@ -1,12 +1,18 @@
 {
   "version": 0,
+  "approved": null,
   "text": {
     "he": "[[PASTE THE APPROVED HEBREW TEXT HERE]]",
     "en": "[[PASTE THE APPROVED ENGLISH TEXT HERE]]"
   },
+  "textYes": {
+    "he": "[[PASTE THE APPROVED HEBREW TEXT FOR SOMEBODY WHO ANSWERED YES]]",
+    "en": "[[PASTE THE SAME IN ENGLISH]]"
+  },
   "questions": [
     {
       "id": "q1",
+      "lead": null,
       "he": "[[PASTE QUESTION 1 IN HEBREW, OR EMPTY THE LIST]]",
       "en": "[[PASTE QUESTION 1 IN ENGLISH]]"
     }

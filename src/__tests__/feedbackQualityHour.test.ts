@@ -14,6 +14,7 @@ vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: async 
 vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async (k: string) => h.on.has(k), featureKnown: async (k: string) => (await h.hold, (k === 'feedback_pain' ? h.painUnread : h.unread) ? null : h.on.has(k)), featureOnForAnyone: async (k: string) => (h.unread ? null : h.on.has(k)),
 }));
+vi.mock('@/lib/features/club-switch', async (o) => { const real = await o<typeof import('@/lib/features/club-switch')>(); return { ...real, clubSwitchOn: async (...a: Parameters<typeof real.clubSwitchOn>) => (a[0] === 'academy_track_from_form' ? h.on.has(a[0]) : real.clubSwitchOn(...a)) }; });
 vi.mock('@/lib/plans/scope-server', async (orig) => ({ ...(await orig<object>()), ownPlanRowsCount: async () => true, youthPlanReader: async () => false }));
 vi.mock('@/lib/plans/club-week', async (orig) => ({
   ...(await orig<object>()), withoutClubWeeksNotTheirs: async (_d: unknown, _a: unknown, rows: unknown[]) => rows,
@@ -57,7 +58,7 @@ beforeEach(() => {
   n = 0; h.unread = false; h.painUnread = false; h.told.mockClear(); h.on = new Set(['feedback_pain', 'feedback_quality_hour']);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(TUE, '06:50'));
   db = clubWeeksDb({
-    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'is_youth', 'birth_date'], feed_items: ['id', 'activity_id', 'deleted_at'],
+    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'academy_intake', 'role', 'extra_roles', 'is_youth', 'birth_date'], feed_items: ['id', 'activity_id', 'deleted_at'],
     athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration', 'activity_name', 'garmin_workout_id', 'provider_plan_id', 'workout_title'],
     activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key', 'group_number', 'match_method', 'score', 'evidence', 'resolved_lane', 'lane_source'],
     workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'error_message', 'created_at', 'provider_plan_id', 'device_confirmed_at'],
@@ -268,6 +269,17 @@ describe('who', () => {
     db.tables.athletes[0].academy_track = null;
     await synced(TUE, '09:05');
     expect(asked()).toHaveLength(1);
+  });
+  it.each([
+    ['asked for online, not marked', null, 'רק תכנית אימון און ליין ומעקב', {}, 0, 1], ['asked for the meetings', null, 'שילוב עם מפגשים פיזיים', {}, 1, 1],
+    ['nobody knows', null, null, {}, 1, 1], ['the staff said packs', 'frontal', 'רק תכנית אימון', {}, 1, 1], ['the staff said online', 'online', 'שילוב עם מפגשים', {}, 0, 0],
+    ['under 21', null, 'רק תכנית אימון', { is_youth: true }, 1, 1], ['not in the academy', null, 'רק תכנית אימון', { is_academy: false }, 1, 1],
+  ])('academy_track_from_form, %s: never asked where they were not before', async (_n, academy_track, focus, over, on, off) => {
+    Object.assign(db.tables.athletes[0], { is_academy: true, academy_track, academy_intake: focus && { focus }, ...over });
+    ran(TUE, '05:30', 10); await synced(TUE, '09:00');
+    expect(asked()).toHaveLength(off);
+    forget(); h.on.add('academy_track_from_form'); await synced(TUE, '09:05');
+    expect(asked()).toHaveLength(on);
   });
   it.each([['2026-12-29', 0], ['2026-12-28', 1]])('on a break with days until %s: asked %i times', async (until, times) => {
     Object.assign(db.tables.athletes[0], { availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'trip', from: '2026-12-20', until }) });

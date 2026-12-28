@@ -261,8 +261,8 @@ describe('GET /api/cron/retention', () => {
     const { GET } = await import('@/app/api/cron/retention/route');
     return { GET, calls };
   }
-  /** Without the sign-up's own pass (lib/join-flow/erase), which always runs: joinFlow.test.ts has its rules. */
-  const rules = (calls: Call[]) => calls.filter((c) => c.table !== 'signup_requests' && !(c.table === 'onboarding_events' && JSON.stringify(c.ops).includes('join_code_')));
+  /** Without the two passes that always run: the sign-up's (lib/join-flow/erase, joinFlow.test.ts) and the evening map's (lib/evening-map/store, eveningMap.test.ts). */
+  const rules = (calls: Call[]) => calls.filter((c) => !c.table.startsWith('evening_map_') && c.table !== 'signup_requests' && !(c.table === 'onboarding_events' && JSON.stringify(c.ops).includes('join_code_')));
   const req = (auth?: string) => new Request('http://x/api/cron/retention', { headers: auth ? { authorization: auth } : {} }) as never;
 
   it('401 without CRON_SECRET configured, even with no header (fail closed)', async () => {
@@ -281,7 +281,7 @@ describe('GET /api/cron/retention', () => {
     const body = await res.json();
     expect(body.mode).toBe('dry-run');
     expect(rules(calls).every((c) => c.kind === 'select')).toBe(true);
-    expect(calls.filter((c) => c.kind === 'delete').map((c) => c.table)).toEqual(['onboarding_events']);
+    expect(calls.filter((c) => c.kind === 'delete').map((c) => c.table)).toEqual(['onboarding_events', 'evening_map_lines', 'evening_map_people', 'evening_map_squares']);
     expect(log.mock.calls[0][0]).toMatch(/^\[retention\] dry-run: notifications=5 /);
     log.mockRestore();
   });

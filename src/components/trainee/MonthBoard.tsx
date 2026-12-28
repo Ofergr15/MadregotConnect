@@ -5,9 +5,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { PartialNote } from '@/components/ui';
+import { LoadError, PartialNote } from '@/components/ui';
 import { COMPLIANCE_HEX } from '@/lib/academy/compliance';
 import { leadingDays, shiftMonth, summaryParts, type MonthBoardPayload } from '@/lib/academy/board';
+import { weekRanM } from '@/lib/academy/both-workouts';
 import type { BoardView } from '@/lib/academy/deep-links';
 import type { LoadPayload } from '@/lib/academy/load-payload';
 import type { TraineeHome } from '@/lib/academy/trainee-home';
@@ -27,7 +28,7 @@ import { CARD, TOP_BAR, WEEKDAY_KEYS } from './ui';
 // first column (א׳) is on the RIGHT; each day its number and the colour bar of its session
 // (the week board's strip colours, graded by the same lib/academy/board.ts `boardRow`);
 // today outlined; 🏁 only on the real race day; the previous month's days dimmed. Tapping
-// a day with a session opens it (on the week board, which owns the workout screen).
+// a day with a session or a run opens it (on the week board, which owns the workout screen).
 //
 // Under it the weekly ⚡ bars — a chart, so time runs left to right there — or, while the
 // load is still being learned, the kilometres card (never an empty chart). Last, the line
@@ -43,14 +44,15 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
   topBar?: boolean;
   initialMonth?: string | null;
   onView: (view: BoardView) => void;
-  /** A day with a session was tapped. */
+  /** A day with a session or a run was tapped. */
   onOpenDay: (date: string) => void;
 }) {
   const t = useTranslations('trainee.month');
+  const tRun = useTranslations('execution');
   const locale = useLocale();
   const [month, setMonth] = useState<string | null>(initialMonth ?? null);
   const q = `athleteId=${encodeURIComponent(athleteId)}`;
-  const { data, error } = useApi<MonthBoardPayload>(`/api/academy/month?${q}${month ? `&month=${month}` : ''}`, { keepPreviousData: true });
+  const { data, error, mutate: rereadMonth } = useApi<MonthBoardPayload>(`/api/academy/month?${q}${month ? `&month=${month}` : ''}`, { keepPreviousData: true });
   const { data: load, mutate: rereadLoad } = useApi<LoadPayload>(`/api/academy/load?${q}&range=6w`);
   const loadOk = load?.status.kind === 'ok' && load.weekly.length >= 2;
   // The run feed stopped (pmc.ts gateStatus): said above the km card, whose done side greys.
@@ -59,7 +61,8 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
   const { data: home, mutate: rereadHome } = useApi<TraineeHome>(load && !loadOk ? `/api/academy/me?${q}` : null);
 
   if (!data) {
-    return <p className="py-10 text-center text-sm text-ink-400">{error ? t('error') : '…'}</p>;
+    if (error) return <LoadError onRetry={() => { void rereadMonth(); }} />;
+    return <p className="py-10 text-center text-sm text-ink-400">…</p>;
   }
 
   const shown = data.month;
@@ -87,6 +90,8 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
       </div>
 
       <BoardViewSwitch view="month" onChange={onView} />
+      {/* An arrow whose month was not read leaves the month before it on screen: said, not silent. */}
+      {!!error && !!month && month !== shown && <PartialNote text={t('error')} onRetry={() => { void rereadMonth(); }} />}
 
       {/* Sunday first; the page is RTL, so the first column is the rightmost. */}
       <div className="grid grid-cols-7 gap-1 text-center">
@@ -100,6 +105,7 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
           const n = Number(d.date.slice(8, 10));
           const label = [
             t(`day.${d.color ?? 'none'}`, { day: n }),
+            d.ran && !d.color ? tRun('unplannedTitle') : null,
             d.today ? t('day.today') : null,
             d.race ? t('day.race') : null,
           ].filter(Boolean).join(' · ');
@@ -113,12 +119,13 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
             <>
               <span className="absolute inset-x-0 top-[5px]"><N>{n}</N></span>
               {d.race && <span aria-hidden className="absolute end-[3px] top-0.5 text-[10px] leading-none">🏁</span>}
-              {d.color && (
-                <i aria-hidden className="absolute bottom-1.5 left-1/2 h-[5px] w-5 -translate-x-1/2 rounded-[3px]" style={{ background: COMPLIANCE_HEX[d.color] }} />
+              {(d.color || d.ran) && (
+                <i aria-hidden className="absolute bottom-1.5 left-1/2 h-[5px] w-5 -translate-x-1/2 rounded-[3px]" style={{ background: COMPLIANCE_HEX[d.color ?? 'grey'] }} />
               )}
             </>
           );
-          return d.color ? (
+          // A run with no workout opens too: the week board takes the day to that run's page.
+          return d.color || d.ran ? (
             <button key={d.date} type="button" aria-label={label} onClick={() => onOpenDay(d.date)} className={cell}>{inner}</button>
           ) : (
             <div key={d.date} aria-label={label} className={cell}>{inner}</div>
@@ -147,12 +154,12 @@ export function MonthBoard({ athleteId, initialMonth, onView, onOpenDay, topBar 
       ) : home?.km && home.week ? (
         <KmCard
           weeks={home.km.weeks}
-          plannedKm={home.km.plannedKm}
+          plannedKm={home.week.all?.plannedKm ?? home.km.plannedKm}
           avgKm={home.km.avgKm}
-          doneKm={Math.round(home.week.workouts.reduce((sum, w) => sum + (w.actualM ?? 0), 0) / 100) / 10}
+          doneKm={Math.round(weekRanM(home.week) / 100) / 10}
           isCurrentWeek
-          completed={home.week.completedCount}
-          planned={home.week.plannedCount}
+          completed={(home.week.all ?? home.week).completedCount}
+          planned={(home.week.all ?? home.week).plannedCount}
           muted={!!gap}
         />
       ) : null}

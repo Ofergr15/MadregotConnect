@@ -1,4 +1,5 @@
 import { FORMER_MEMBER } from '@/lib/account/leftovers';
+import { ourReason } from '@/lib/account/stop-reason';
 import { chunks, type Eraser, type Row } from './steps';
 
 /** A conversation about one report of theirs. The staff's lines in it are about their body too, and go with it. */
@@ -47,11 +48,15 @@ async function eraseReports(e: Eraser): Promise<void> {
   for (const r of lines) if (r.message!.startsWith(`${REQUEST_LINE} — `)) await e.write('feedback', { message: REQUEST_LINE }, (q) => q.eq('id', r.id).eq('athlete_id', e.id));
 }
 
-/** Why they asked to be deleted, in their words. Our own marks on that list stay: a second try reads them. */
+/** Why they asked to be deleted, in their words. Our own marks on that list stay: a second try reads them. Only their words beside a mark go. */
 async function eraseWhy(e: Eraser): Promise<void> {
   const asked = await e.rows<{ id: string; reason: string | null }>('account_deletion_requests', 'athlete_id', 'id, reason');
-  const said = (asked ?? []).filter((r) => r.reason && !r.reason.startsWith('self-service: ')).map((r) => r.id);
+  const said = (asked ?? []).filter((r) => r.reason && !ourReason(r.reason)).map((r) => r.id);
   for (const part of chunks(said)) await e.write('account_deletion_requests', { reason: null }, (q) => q.in('id', part).eq('athlete_id', e.id));
+  for (const r of asked ?? []) {
+    const ours = ourReason(r.reason);
+    if (ours && ours !== r.reason) await e.write('account_deletion_requests', { reason: ours }, (q) => q.eq('id', r.id).eq('athlete_id', e.id));
+  }
 }
 
 /** The staff's sentence after each call, on the steps of their academy card. */

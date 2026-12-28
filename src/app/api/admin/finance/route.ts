@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { buildFinance, monthKey } from '@/lib/finance/summary';
 import { loadFinanceInput } from '@/lib/finance/load';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     const db = createServerClient();
     return NextResponse.json(buildFinance(await loadFinanceInput(db, month, now)));
   } catch (err) {
-    console.error('GET /api/admin/finance failed:', err);
+    console.error('GET /api/admin/finance failed:', errorCode(err));
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }

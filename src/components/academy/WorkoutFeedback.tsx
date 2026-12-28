@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { MessageSquare, MessageSquarePlus, Send, Check } from 'lucide-react';
+import { Bandage, MessageSquare, MessageSquarePlus, Send, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatPace } from '@/lib/garmin/pace';
 import { apiHeaders } from '@/lib/api';
 import { PartialNote, Spinner } from '@/components/ui';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import {
   ACTION_LABELS,
   EFFORT_LABELS,
@@ -219,7 +220,7 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
       {traineeReport && <TraineeReportBlock report={traineeReport} />}
       {/* ── plan vs execution, commentable in place ── */}
       <div className="space-y-1">
-        <div className="flex items-center gap-1.5 px-2.5 text-3xs font-semibold text-ink-400">
+        <div className="flex items-center gap-1.5 px-2.5 text-xs font-semibold text-ink-400">
           <span className="flex-1">{t('colSegment')}</span>
           <span className="w-[68px] text-center">{metric === 'hr' ? t('colTargetHr') : t('colTarget')}</span>
           <span className="w-[42px] text-center">{t('colActual')}</span>
@@ -290,18 +291,18 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
                 </div>
               )}
               {comment && openLap !== s.index && (
-                <p className="px-2.5 pb-1 text-[11px] text-ink-500" dir="auto">{comment}</p>
+                <p className="px-2.5 pb-1 text-xs text-ink-500" dir="auto">{comment}</p>
               )}
             </div>
           );
         })}
         {metric === 'hr' && (
-          <p className="px-2.5 pt-1 text-[11px] text-ink-400">
+          <p className="px-2.5 pt-1 text-xs text-ink-400">
             {t('hrWorkoutNote')}
           </p>
         )}
         {rows.some(s => s.hrUngradedReason === 'no_anchor') && (
-          <p className="px-2.5 text-[11px] text-band-3-ink">
+          <p className="px-2.5 text-xs text-band-3-ink">
             {t('hrNoAnchorNote')}
           </p>
         )}
@@ -337,8 +338,8 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
 
           <div>
             <div className="flex items-baseline justify-between">
-              <span className="text-[11px] font-semibold text-ink-400">{t('noteTitle')}</span>
-              <span className="text-2xs text-ink-400 tabular-nums" dir="ltr">
+              <span className="text-xs font-semibold text-ink-400">{t('noteTitle')}</span>
+              <span className="text-xs text-ink-400 tabular-nums" dir="ltr">
                 {fb.note.length}/{NOTE_MAX}
               </span>
             </div>
@@ -355,16 +356,16 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
 
           {/* What the trainee will actually read, before it is sent. */}
           <div>
-            <span className="text-[11px] font-semibold text-ink-400">{t('previewTitle')}</span>
+            <span className="text-xs font-semibold text-ink-400">{t('previewTitle')}</span>
             <pre
               dir="auto"
               className="mt-1 whitespace-pre-wrap rounded-lg bg-white px-2.5 py-2 text-xs leading-relaxed text-ink-900 font-sans"
             >{preview}</pre>
           </div>
 
-          {error && <p className="text-[11px] text-accent-red">{error}</p>}
+          {error && <p className="text-xs text-accent-red">{error}</p>}
           {notice && <p className="rounded-xl bg-[#FDF0E2] px-3 py-2 text-[12.5px] font-bold text-[#8A4308]">{notice}</p>}
-          {problems.length > 0 && <p className="text-[11px] text-ink-400">{problems[0].message}</p>}
+          {problems.length > 0 && <p className="text-xs text-ink-400">{problems[0].message}</p>}
 
           {newer && (
             <div role="alert" className="rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[12.5px] font-bold text-[#8A4308]">
@@ -392,7 +393,7 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
               {saved ? t('update') : t('send')}
             </button>
             {saved?.sentAt && (
-              <span className="flex items-center gap-1 text-[11px] text-accent-900">
+              <span className="flex items-center gap-1 text-xs text-accent-900">
                 <Check className="h-3.5 w-3.5" /> {t('sent')}
               </span>
             )}
@@ -414,8 +415,8 @@ function Chips({ title, hint, labels, selected, onToggle, suggested = [] }: {
   return (
     <div>
       <div className="flex items-baseline gap-2">
-        <span className="text-[11px] font-semibold text-ink-400">{title}</span>
-        {hint && <span className="text-2xs text-ink-400">{hint}</span>}
+        <span className="text-xs font-semibold text-ink-400">{title}</span>
+        {hint && <span className="text-xs text-ink-400">{hint}</span>}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {Object.entries(labels).map(([tag, label]) => {
@@ -430,7 +431,7 @@ function Chips({ title, hint, labels, selected, onToggle, suggested = [] }: {
               // reads as praise for the thing the mentor is flagging.
               // min-h keeps a thumb-sized chip on a phone; the form is a column of
               // these and 29px rows are a mis-tap machine.
-              className={cn('rounded-full px-3 min-h-[44px] min-w-[44px] text-[11px] font-medium',
+              className={cn('rounded-full px-3 min-h-[44px] min-w-[44px] text-xs font-medium',
                 on ? 'bg-brand-600 text-white'
                   : suggested.includes(tag) ? 'bg-white text-ink-500 ring-1 ring-brand-600/40'
                   : 'bg-white text-ink-500')}
@@ -515,13 +516,13 @@ export function TraineeReportBlock({ report }: { report: TraineeReportData }) {
   const parts = [
     report.feel != null ? `${FEEL_FACE[Math.round(report.feel)] ?? ''} ${feelKey ? t(feelKey) : ''}`.trim() : null,
     report.difficulty != null ? t('reportDifficulty', { n: report.difficulty }) : null,
-    report.pain ? `🩹 ${report.painDetail ? t('reportPainDetail', { detail: report.painDetail }) : t('reportPain')}` : null,
+    report.pain ? <><InlineIcon icon={Bandage} /> {report.painDetail ? t('reportPainDetail', { detail: report.painDetail }) : t('reportPain')}</> : null,
   ].filter(Boolean);
   if (!parts.length && !report.comment) return null;
   return (
     <div className={cn('rounded-xl px-3 py-2.5 text-[13px] leading-snug', report.pain ? 'bg-accent-red/10 text-accent-red-ink' : 'bg-page text-ink-700')} dir="rtl">
-      <b className="block text-[11px] font-bold text-ink-400">{t('reportTitle')}</b>
-      <span>{parts.join(' · ')}</span>
+      <b className="block text-xs font-bold text-ink-400">{t('reportTitle')}</b>
+      <span>{parts.map((p, i) => <Fragment key={i}>{i > 0 && ' · '}{p}</Fragment>)}</span>
       {report.comment && <span className="mt-1 block text-ink-700" dir="auto">{t('reportComment', { comment: report.comment })}</span>}
     </div>
   );

@@ -1,7 +1,9 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { audienceGroupOf } from './audience';
 import { recipientsWhoMaySee } from './author-gate';
-import { notifyAthlete } from '@/lib/push';
+import { recordCardOf } from './only-me';
+import { notifyOnce, type Once } from '@/lib/notifications/once';
 import { feedInteractionCopy, kudosCopy, mentionCopy, threadReplyCopy } from '@/lib/notifications/copy';
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
 import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
@@ -106,6 +108,8 @@ export async function notifyFeedInteraction(opts: {
   commentBody?: string;
   /** `feed_items.type`: a like on a run is announced as a kudos, and a coach's reaction to one is the coach's (Q-012). */
   itemType?: string | null;
+  /** A comment sent under a client id: each person is told of it once. */
+  once?: Once | null;
 }): Promise<void> {
   const { feedItemId, authorAthleteId, actorAthleteId, actorName, kind, commentBody, itemType } = opts;
   if (!shouldNotifyFeedInteraction(opts)) return;
@@ -127,7 +131,7 @@ export async function notifyFeedInteraction(opts: {
   const fromCoach = await isCoachOnRunnersRun(itemType, actorAthleteId, authorAthleteId);
   const sentKind = kind === 'like' ? (fromCoach ? 'coach_kudos' : historyKind) : (fromCoach ? 'coach_comment' : kind);
 
-  await notifyAthlete({
+  await notifyOnce({
     athleteId: authorAthleteId as string,
     kind: sentKind,
     actorAthleteId,
@@ -146,7 +150,7 @@ export async function notifyFeedInteraction(opts: {
     // runner's own run, is `coach` (Q-012). Read off the kind, so the push and
     // the badge can't disagree about which switch governs it.
     category: KIND_CATEGORY[sentKind],
-  });
+  }, opts.once);
 }
 
 /**
@@ -199,6 +203,8 @@ export async function notifyMentions(opts: {
   /** The commented item's author and `feed_items.type` (Q-012, see below). Omitted for a new post. */
   itemAuthorId?: string | null;
   itemType?: string | null;
+  /** A comment sent under a client id: each person is told of it once. */
+  once?: Once | null;
 }): Promise<void> {
   const { feedItemId, actorAthleteId, actorName, kind, itemAuthorId, itemType } = opts;
   const notification = buildMentionNotification(opts);
@@ -217,17 +223,19 @@ export async function notifyMentions(opts: {
   await Promise.all(
     mentionedIds.map((athleteId) => {
       const sentKind = athleteId === coachCommentTo ? 'coach_comment' : 'mention';
-      return notifyAthlete({
+      return notifyOnce({
         athleteId,
         kind: sentKind,
         actorAthleteId,
         // One preview shared by everyone tagged; only the title follows each
         // recipient's own language.
         copy: (locale) => ({ ...mentionCopy(locale, { name: actorName, kind }), body: preview }),
-        url: `/feed?item=${feedItemId}`,
+        // A tag in a comment says so (`comments=1`), so the app can open the comments. A client that does not read it opens the
+        // item, as before. `coach_comment` opens them by its kind, and its url stays the one the other comment rows have.
+        url: `/feed?item=${feedItemId}${sentKind === 'mention' && kind === 'comment' ? '&comments=1' : ''}`,
         tag: `feed-mention-${feedItemId}-${athleteId}`,
         category: KIND_CATEGORY[sentKind],
-      });
+      }, opts.once);
     }),
   );
 }
@@ -271,6 +279,7 @@ export async function notifyThreadParticipants(opts: {
   actorAthleteId: string;
   actorName: string;
   commentBody: string;
+  once?: Once | null;
 }): Promise<number> {
   const { feedItemId, authorAthleteId, actorAthleteId, actorName, commentBody } = opts;
   try {
@@ -279,14 +288,16 @@ export async function notifyThreadParticipants(opts: {
     if (await isTestAccount(db, actorAthleteId)) return 0;
     const { data, error } = await db
       .from('feed_comments')
-      .select('athlete_id')
+      .select('athlete_id, created_at')
       .eq('feed_item_id', feedItemId)
       .is('deleted_at', null)
       .order('created_at', { ascending: true })
       .limit(500);
     if (error) return 0;
     let ids = threadReplyRecipients({
-      commenterIds: ((data || []) as Array<{ athlete_id: string | null }>).map((r) => r.athlete_id),
+      commenterIds: ((data || []) as Array<{ athlete_id: string | null; created_at?: string }>)
+        // A repeat: whoever joined the thread after this comment was not to be told of it.
+        .filter((r) => !opts.once?.firstAt || !r.created_at || Date.parse(r.created_at) <= Date.parse(opts.once.firstAt)).map((r) => r.athlete_id),
       actorAthleteId,
       authorAthleteId,
       mentionedIds: uniqueMentionedAthleteIds(commentBody, actorAthleteId),
@@ -305,7 +316,7 @@ export async function notifyThreadParticipants(opts: {
     // An earlier commenter may no longer be someone who sees this item (or its author) at all.
     ids = await recipientsWhoMaySee(db, feedItemId, ids.filter((id) => !blockers.has(id)));
     for (let i = 0; i < ids.length; i += 10) {
-      await Promise.all(ids.slice(i, i + 10).map((athleteId) => notifyAthlete({
+      await Promise.all(ids.slice(i, i + 10).map((athleteId) => notifyOnce({
         athleteId,
         kind: 'comment',
         actorAthleteId,
@@ -313,22 +324,22 @@ export async function notifyThreadParticipants(opts: {
         url: `/feed?item=${feedItemId}`,
         tag: `feed-comment-${feedItemId}`,
         category: 'teammates',
-      })));
+      }, opts.once)));
     }
     return ids.length;
   } catch (err) {
-    console.error('Feed thread-reply notify error:', err);
+    console.error('Feed thread-reply notify error:', errorCode(err));
     return 0;
   }
 }
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null; visibility?: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null; visibility?: string | null; recordCard?: unknown; activityId?: string } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
-    .select('author_athlete_id, type, payload, deleted_at, visibility')
+    .select('author_athlete_id, type, payload, deleted_at, visibility, activity_id')
     .eq('id', feedItemId)
     .is('deleted_at', null)
     .maybeSingle();
@@ -343,5 +354,9 @@ export async function loadFeedItemMeta(
     audienceGroupId: audienceGroupOf(data.payload),
     // ROLE-AUDIT S2: a run marked "רק אני" — only its author and staff may like or comment on it.
     visibility: typeof data.visibility === 'string' ? data.visibility : null,
+    // A card about a record follows its run's own mark (lib/feed/only-me).
+    ...(recordCardOf(data.payload) && { recordCard: data.payload }),
+    // ...and so does the card of a second copy of a run.
+    ...(data.activity_id && { activityId: String(data.activity_id) }),
   };
 }

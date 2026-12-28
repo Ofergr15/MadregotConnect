@@ -1,6 +1,8 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { resolveClubScope } from '@/lib/features/flags';
-import { enablementRows } from '@/lib/features/server';
+import { enablementRows, readClubEnablementRows } from '@/lib/features/server';
+import { ACCOUNT_FIRST_KEYS } from '@/lib/auth/one-account';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import type { AppleClaims } from './apple-identity';
 import type { SignInMember } from './member-session';
@@ -14,6 +16,20 @@ export async function appleSignInOn(db?: Db): Promise<boolean> {
     return rows ? resolveClubScope('apple_signin', rows) : false;
   } catch {
     return false;
+  }
+}
+
+/**
+ * The same switch, and `join_account_first`, in ONE read: when it fails both are off and the route answers as with Apple off, so
+ * "not read" never means "no code needed".
+ */
+export async function appleSwitches(db: Db): Promise<{ on: boolean; accountFirst: boolean }> {
+  try {
+    const { rows, failed } = await readClubEnablementRows(['apple_signin', ...ACCOUNT_FIRST_KEYS], db as never);
+    if (failed || !rows) return { on: false, accountFirst: false };
+    return { on: resolveClubScope('apple_signin', rows), accountFirst: resolveClubScope('join_account_first', rows) };
+  } catch {
+    return { on: false, accountFirst: false };
   }
 }
 
@@ -44,7 +60,7 @@ export type AppleMatch =
  *   3. else not linked. No account is created here: joining stays the existing
  *      /register → staff approval path.
  */
-export async function matchAppleIdentity(db: Db, claims: AppleClaims): Promise<AppleMatch> {
+export async function matchAppleIdentity(db: Db, claims: AppleClaims, accountFirst = false): Promise<AppleMatch> {
   const bySub = await db.from('athletes').select(MEMBER_COLUMNS).eq('apple_sub', claims.sub).limit(2);
   if (bySub.error) {
     if (isMissingColumn(bySub.error, 'apple_sub')) return { kind: 'not-ready' };
@@ -69,6 +85,8 @@ export async function matchAppleIdentity(db: Db, claims: AppleClaims): Promise<A
   if (row.apple_sub && row.apple_sub !== claims.sub) return { kind: 'not-linked' };
   if (!isSignInEligible(row)) return { kind: 'closed' };
   if (!row.apple_sub) {
+    // `join_account_first`: a row with rights is never found by the address alone. They come in the old way once, and connect it.
+    if (accountFirst && await rowGivesMore(db as never, row.id, null)) return { kind: 'not-linked' };
     // Conditional on still-null, so two racing first sign-ins can't overwrite each other.
     const linked = await db.from('athletes').update({ apple_sub: claims.sub }).eq('id', row.id).is('apple_sub', null).select('id');
     if (linked.error || !linked.data || linked.data.length === 0) return { kind: 'not-linked' };

@@ -1,4 +1,5 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { SECOND_WORKOUT_CLUB_FROM } from './second-workout-club-from';
 import { SECOND_WORKOUT_FROM, SECOND_WORKOUT_SHOWN_FROM } from './second-workout-from';
 
 /**
@@ -11,6 +12,9 @@ import { SECOND_WORKOUT_FROM, SECOND_WORKOUT_SHOWN_FROM } from './second-workout
 export const tellsWorkoutsApart = (date: string): boolean => !!SECOND_WORKOUT_FROM && date.slice(0, 10) >= SECOND_WORKOUT_FROM;
 /** Are they listed, counted or not? For what a screen lists only: a text, a title and what is saved ask tellsWorkoutsApart. */
 export const showsWorkoutsApart = (date: string): boolean => tellsWorkoutsApart(date) || (!!SECOND_WORKOUT_SHOWN_FROM && date.slice(0, 10) >= SECOND_WORKOUT_SHOWN_FROM);
+
+/** The same for the club's week. */
+export const tellsClubWorkoutsApart = (date: string): boolean => tellsWorkoutsApart(date) && !!SECOND_WORKOUT_CLUB_FROM && date.slice(0, 10) >= SECOND_WORKOUT_CLUB_FROM;
 
 type Part = Pick<ParsedWorkout, 'partKind'>;
 const ON_ITS_OWN = new Set<ParsedWorkout['partKind']>(['morning', 'evening', 'single']);
@@ -37,4 +41,10 @@ export function daySessions<T extends Part>(day: T[]): T[][] {
     else waiting.push(w);
   }
   return out;
+}
+
+/** The same day in the club's week: apart only where the plan says morning or evening. Two `main`s there may be one practice. */
+export function clubDaySessions<T extends Part>(day: T[]): T[][] {
+  if (day.some((w) => w.partKind === 'morning' || w.partKind === 'evening')) return daySessions(day);
+  return day.length ? [day] : [];
 }

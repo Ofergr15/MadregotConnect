@@ -2,9 +2,13 @@ import { NextResponse } from 'next/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isOnFeed, lateForClient, mayEditDaySession, maySeeDaySession, readLateInput } from '@/lib/day-session/model';
-import { lateRecipients, readDaySession, sendLatePush, setLate } from '@/lib/day-session/server';
+import { callOffLate, lateRecipients, readDaySession, sendLatePush, setLate } from '@/lib/day-session/server';
+import { secondsOfReader } from '@/lib/day-session/second';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
+import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +23,8 @@ export const dynamic = 'force-dynamic';
  *        `late` is GET's shape (lateForClient: date, originalStartsAt, startsAt on top of
  *        minutes/note/at) plus `recipients`, so the native sheet parses the reply it just got
  *        (CoachLate.parse needs date + originalStartsAt; without them it read "no notice").
+ *        Switch `send_approval_gate` on (or not read): `messageWaits: true` = the message waits for an approval (`notified` 0), `messageLost: true` =
+ *        it could not be put up for one and is not sent. A session that is not published: 409 `not_published`, and nothing is stored or asked.
  * DELETE ?date=YYYY-MM-DD                -> { session, late: null }  clears it, no push
  *        (the native client parses `late: null` as "no notice", which is right after a clear).
  *
@@ -50,10 +56,12 @@ export async function GET(request: Request) {
       const today = israelToday();
       const { hour, minute } = israelNow();
       if (!isOnFeed(session, today, addDaysToDateStr(today, 1), hour * 60 + minute)) return NextResponse.json({ late: null });
+      // Their pack's is the date's second session: the notice is about the other one.
+      if (session.late && (await secondsOfReader(createServerClient(), auth.user.athleteId, date, date)).get(date)?.also === false) return NextResponse.json({ late: null });
     }
     return NextResponse.json({ late: lateForClient(session) });
   } catch (err) {
-    console.error('[day-session/late] GET failed:', err);
+    console.error('[day-session/late] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
   }
 }
@@ -72,25 +80,35 @@ export async function POST(request: Request) {
     if (!existing.setup) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
     if (!existing.session) return NextResponse.json({ error: 'no session for that date' }, { status: 404 });
 
+    // Its message would be asked about and then not go (lib/day-session/stands).
+    const { messageApproval: gate } = existing.session.publishedAt ? { messageApproval: undefined } : await messageApproval(false);
+    if (gate) {
+      return NextResponse.json({ error: 'the session is not published', code: 'not_published' }, { status: 409 });
+    }
+
     const late = { minutes: input.minutes, note: input.note, at: new Date().toISOString() };
     const saved = await setLate(input.date, late);
     if (saved === 'not_set_up') return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
     if (!saved) return NextResponse.json({ error: 'no session for that date' }, { status: 404 });
 
+    // The notice it replaces, if that one still waits for an approval (`send_approval_gate`), does not go any more.
+    if (existing.session.late) await callOffLate(input.date);
     // Best-effort, as the publish push is: the notice is stored whatever the push does.
     let recipients = 0;
     let notified = 0;
+    const held = { waits: false, lost: false };
     try {
       const ids = await lateRecipients(input.date);
       recipients = ids.length;
-      notified = await sendLatePush(saved, late, ids);
+      notified = await sendLatePush(saved, late, ids, held);
     } catch (err) {
-      console.error('[day-session/late] push failed:', err);
+      console.error('[day-session/late] push failed:', errorCode(err));
     }
     const shaped = lateForClient(saved);
-    return NextResponse.json({ session: saved, late: shaped ? { ...shaped, recipients } : saved.late, recipients, notified });
+    return NextResponse.json({ session: saved, late: shaped ? { ...shaped, recipients } : saved.late, recipients, notified,
+      ...(held.waits ? { messageWaits: true } : held.lost ? { messageLost: true } : {}) });
   } catch (err) {
-    console.error('[day-session/late] POST failed:', err);
+    console.error('[day-session/late] POST failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }
@@ -105,9 +123,10 @@ export async function DELETE(request: Request) {
     const saved = await setLate(date, null);
     if (saved === 'not_set_up') return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
     if (!saved) return NextResponse.json({ error: 'no session for that date' }, { status: 404 });
+    await callOffLate(date);
     return NextResponse.json({ session: saved, late: null });
   } catch (err) {
-    console.error('[day-session/late] DELETE failed:', err);
+    console.error('[day-session/late] DELETE failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to clear' }, { status: 500 });
   }
 }

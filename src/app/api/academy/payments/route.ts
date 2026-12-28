@@ -10,6 +10,7 @@ import {
   type BillingStatus, type CoachPayRecord, type PaymentRecord,
   type TraineeBillingInput,
 } from '@/lib/academy/payments';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,7 +100,7 @@ export async function GET(request: Request) {
     }
     // The same for a read that failed: an error, never "nobody has a standing order".
     if (billing.error) {
-      console.error('academy payments: billing not read:', billing.error);
+      console.error('academy payments: billing not read:', errorCode(billing.error));
       return NextResponse.json({ error: 'Failed to read billing', code: 'server-error' }, { status: 500 });
     }
     const billingFor = new Map((billing.data || []).map(r => {
@@ -164,7 +165,7 @@ export async function GET(request: Request) {
       ratesMissing: payouts.some(p => p.rateMissing),
     });
   } catch (err) {
-    console.error('GET /api/academy/payments failed:', err);
+    console.error('GET /api/academy/payments failed:', errorCode(err));
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
@@ -204,7 +205,7 @@ export async function POST(request: Request) {
         .select('per_trainee_ils, monthly_flat_ils').eq('coach_id', coachId).maybeSingle();
       if (stored.error) {
         if (isMissingTable(stored.error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
-        console.error('set_coach_pay could not read the stored rate:', stored.error);
+        console.error('set_coach_pay could not read the stored rate:', errorCode(stored.error));
         return NextResponse.json({ error: 'Could not save the rate' }, { status: 500 });
       }
       const storedPer = money(stored.data?.per_trainee_ils);
@@ -236,7 +237,7 @@ export async function POST(request: Request) {
       }, { onConflict: 'coach_id' });
       if (error) {
         if (isMissingTable(error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
-        console.error('set_coach_pay failed:', error);
+        console.error('set_coach_pay failed:', errorCode(error));
         return NextResponse.json({ error: 'Could not save the rate' }, { status: 500 });
       }
       return NextResponse.json({ ok: true });
@@ -256,7 +257,7 @@ export async function POST(request: Request) {
       .eq('coach_id', COACH_ID)
       .maybeSingle();
     if (athleteError) {
-      console.error('academy payments: trainee not read:', athleteError);
+      console.error('academy payments: trainee not read:', errorCode(athleteError));
       return NextResponse.json({ error: 'Could not read the trainee' }, { status: 500 });
     }
     if (!athlete) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -276,7 +277,7 @@ export async function POST(request: Request) {
           .delete().eq('athlete_id', athleteId).eq('period', period);
         if (error) {
           if (isMissingTable(error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
-          console.error('unmark_paid failed:', error);
+          console.error('unmark_paid failed:', errorCode(error));
           return NextResponse.json({ error: 'Could not undo the marking' }, { status: 500 });
         }
         return NextResponse.json({ ok: true, period });
@@ -290,7 +291,7 @@ export async function POST(request: Request) {
           .select('monthly_amount_ils').eq('athlete_id', athleteId).maybeSingle();
         // Saved without a sum, the month would count as paid with nothing collected.
         if (feeError && !isMissingTable(feeError)) {
-          console.error('mark_paid could not read the fee:', feeError);
+          console.error('mark_paid could not read the fee:', errorCode(feeError));
           return NextResponse.json({ error: 'Could not mark it paid' }, { status: 500 });
         }
         amount = money(row?.monthly_amount_ils);
@@ -308,7 +309,7 @@ export async function POST(request: Request) {
       }, { onConflict: 'athlete_id,period' });
       if (error) {
         if (isMissingTable(error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
-        console.error('mark_paid failed:', error);
+        console.error('mark_paid failed:', errorCode(error));
         return NextResponse.json({ error: 'Could not mark it paid' }, { status: 500 });
       }
       return NextResponse.json({ ok: true, period, amountIls: amount });
@@ -331,12 +332,12 @@ export async function POST(request: Request) {
     const { error } = await supabase.from('academy_billing').upsert(patch, { onConflict: 'athlete_id' });
     if (error) {
       if (isMissingTable(error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
-      console.error('academy billing status write failed:', error);
+      console.error('academy billing status write failed:', errorCode(error));
       return NextResponse.json({ error: 'Could not save the status' }, { status: 500 });
     }
     return NextResponse.json({ ok: true, status: transition.status });
   } catch (err) {
-    console.error('POST /api/academy/payments failed:', err);
+    console.error('POST /api/academy/payments failed:', errorCode(err));
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }

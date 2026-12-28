@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { inAcademyNow, packMoveRight } from '@/lib/groups/pack-move-right';
+import { mayManageClubPerson } from '@/lib/groups/pack-manage-right';
 import { afterPackMove, hearsLeftPack, previewWatchEffect } from '@/lib/groups/pack-move';
 import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove, type MoveRpcResult } from '@/lib/groups/pack-move-api';
 
@@ -16,7 +17,8 @@ const notInAcademy = () => NextResponse.json({ error: 'Only people in the academ
  *
  * A coach moves one runner to another pack, from today (task 152). An admin or a club coach
  * (role sweep M8, matching iOS CoachPacksModel.swift:20 A / C); an academy manager only for people
- * who are in the academy now (RR-23, 403 `not_in_academy`), read again right before the move; an
+ * who are in the academy now (RR-23, 403 `not_in_academy`), read again right before the move, and, while
+ * `academy_manages_club_packs` is on, for club people in packs 1-3 (lib/groups/pack-manage-right.ts); an
  * academy coach not at all (lib/groups/pack-move-right.ts). Never while viewing as someone. Always answers with the effect summary — what changes on the watch
  * (lib/groups/pack-move.ts previewWatchEffect), whether a Saturday change of the member's
  * own is cancelled, and that the runner is told. `dryRun: true` stops there: nothing written.
@@ -42,7 +44,8 @@ export async function POST(request: Request) {
     ]);
     if (aErr || gErr) throw aErr ?? gErr;
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club', code: 'not_found' }, { status: 404 });
-    if (right === 'academy' && !inAcademyNow(athlete)) return notInAcademy();
+    const mayClub = () => mayManageClubPerson(db, caller, body.athleteId, body.toGroupId);
+    if (right === 'academy' && !inAcademyNow(athlete) && !(await mayClub())) return notInAcademy();
     if (athlete.status === 'removed') return NextResponse.json({ error: 'Athlete was removed from the club', code: 'conflict' }, { status: 409 });
     const packs = (groups ?? []) as Array<{ id: string; name: string | null }>;
     if (body.toGroupId && !packs.some((g) => g.id === body.toGroupId)) return NextResponse.json({ error: 'Unknown pack', code: 'bad_request' }, { status: 400 });
@@ -63,7 +66,7 @@ export async function POST(request: Request) {
       // The watch was checked in between: whoever left the academy meanwhile is not moved.
       const { data: now, error: nowErr } = await db.from('athletes').select('status, approved, is_academy').eq('id', body.athleteId).eq('coach_id', COACH_ID).maybeSingle();
       if (nowErr) throw nowErr;
-      if (!inAcademyNow(now)) return notInAcademy();
+      if (!inAcademyNow(now) && !(await mayClub())) return notInAcademy();
     }
     const { data, error } = await db.rpc('move_athlete_group', {
       p_athlete_id: body.athleteId, p_to_group_id: body.toGroupId, p_coach_id: COACH_ID, p_from_date: fromDate,

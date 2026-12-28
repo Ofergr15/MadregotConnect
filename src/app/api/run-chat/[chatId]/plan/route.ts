@@ -25,6 +25,7 @@ import { fallbackPromptWorkout, parsePromptWorkout } from '@/lib/run-chat/prompt
 import { workoutFromLaps } from '@/lib/run-chat/workout-from-laps';
 import type { PlannedWorkout } from '@/lib/run-chat/mock-workout';
 import type { StravaLap } from '@/lib/strava/client';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -111,7 +112,7 @@ export async function POST(
     });
     return NextResponse.json({ chat: updated });
   } catch (err: unknown) {
-    console.error('POST /api/run-chat/[chatId]/plan error:', err);
+    console.error('POST /api/run-chat/[chatId]/plan error:', errorCode(err));
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

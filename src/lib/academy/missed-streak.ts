@@ -5,7 +5,8 @@
  * Counted: a run that was REQUIRED (not "רשות", not strength, a ride or rest), in a week that was published, whose day has
  * ended, on or after the day they joined or came back. Two on one day are one. Any run closes the streak, also on another
  * day; a ride does not. A race week and the week after it are left out, and so is a week with no plan: both stop the count
- * and do not reset it.
+ * and do not reset it. The club's week is a plan only for whoever trains by it: a trainee with no pack and no week of their
+ * own has none.
  *
  * Pure: missed-streak-server.ts reads, this decides.
  */
@@ -77,7 +78,10 @@ export interface SyncRow {
   strava_last_sync_at?: string | null;
 }
 
-/** `stopped`: nothing came since `since`. `unknown`: no time of a sync is kept (Apple Watch alone, or never stamped). */
+/**
+ * `stopped`: nothing came since `since`. `unknown`: no time of a sync is kept (Apple Watch alone, or never stamped), or it
+ * was not read whether the club's week is theirs.
+ */
 export type NoData = { kind: 'stopped'; since: string } | { kind: 'unknown' } | { kind: 'notConnected' };
 export type DataKnown = { known: true; lastSyncAt: string } | { known: false; why: NoData };
 
@@ -110,13 +114,16 @@ export function dataSince(row: SyncRow | null | undefined, apple: boolean, lastM
 /** One record per coach, trainee and streak, in the tick's ledger. `day`: the day the coach was told. */
 export const STREAK_TAG = 'missed-streak:';
 export const streakTag = (coachId: string, traineeId: string, first: string, day: string) => `${STREAK_TAG}${coachId}:${traineeId}:${first}:${day}`;
-/** coach + trainee → the last day the coach was told of them. */
-export function toldDays(tags: string[]): Map<string, string> {
+/** The same record of a pack leader and a runner of their pack (missed-streak-leaders-server.ts). */
+export const LEADER_STREAK_TAG = 'missed-streak-leader:';
+export const leaderStreakTag = (leaderId: string, runnerId: string, first: string, day: string) => `${LEADER_STREAK_TAG}${leaderId}:${runnerId}:${first}:${day}`;
+/** coach + trainee → the last day the coach was told of them. `prefix`: whose records these are. */
+export function toldDays(tags: string[], prefix: string = STREAK_TAG): Map<string, string> {
   const out = new Map<string, string>();
   for (const t of tags) {
-    const at = t.indexOf(STREAK_TAG);
+    const at = t.indexOf(prefix);
     if (at < 0) continue;
-    const [coach, trainee, , day] = t.slice(at + STREAK_TAG.length).split(':');
+    const [coach, trainee, , day] = t.slice(at + prefix.length).split(':');
     if (!coach || !trainee || !day) continue;
     const key = `${coach}:${trainee}`;
     if ((out.get(key) ?? '') < day) out.set(key, day);

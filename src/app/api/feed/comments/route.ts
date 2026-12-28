@@ -11,11 +11,15 @@ import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from
 import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { internalErrorBody } from '@/lib/api-error';
 import { itemHiddenByAudience, visibleToViewer } from '@/lib/feed/audience';
+import { onlyMeCardHidden } from '@/lib/feed/only-me';
 import { itemAuthorHiddenFrom } from '@/lib/feed/author-gate';
+import { errorCode } from '@/lib/errors/swallowed';
+import { clientIdOf, insertOnce } from '@/lib/api/client-id';
+import { letFirstFinish, onceFor } from '@/lib/notifications/once';
 
 export const dynamic = 'force-dynamic';
 
-const CommentBody = z.looseObject({ itemId: z.string().optional(), body: z.string().optional() });
+const CommentBody = z.looseObject({ itemId: z.string().optional(), body: z.string().optional(), clientId: z.unknown().optional() });
 
 /** GET /api/feed/comments?itemId=… — flat, oldest first (reads like a conversation). */
 export async function GET(request: Request) {
@@ -56,12 +60,12 @@ export async function GET(request: Request) {
     );
     return NextResponse.json({ comments });
   } catch (err: unknown) {
-    console.error('Feed comments fetch error:', err);
+    console.error('Feed comments fetch error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
-/** POST /api/feed/comments  { itemId, body } */
+/** POST /api/feed/comments  { itemId, body, clientId? } — the same clientId again is the first comment: one row, everybody told once. */
 export async function POST(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
@@ -88,16 +92,21 @@ export async function POST(request: Request) {
     }
     // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
     // ROLE-AUDIT S2: the same for someone else's run marked "רק אני".
-    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)) {
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)
+      || ((meta.recordCard || meta.activityId) && await onlyMeCardHidden(supabase, auth.user, { payload: meta.recordCard, author_athlete_id: meta.authorAthleteId, activity_id: meta.activityId }))) {
       return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
-    const { data, error } = await supabase
-      .from('feed_comments')
-      .insert({ feed_item_id: itemId, athlete_id: auth.user.athleteId, body })
-      .select(COMMENT_SELECT)
-      .single();
-    if (error) throw error;
+    const clientId = clientIdOf(payload.clientId);
+    const { data, error, repeat } = await insertOnce<{ id: string; created_at: string; feed_item_id: string; body: string; deleted_at?: string | null }>(
+      clientId,
+      (id) => supabase.from('feed_comments').insert({ ...id, feed_item_id: itemId, athlete_id: auth.user.athleteId, body }).select(COMMENT_SELECT).single(),
+      (id) => supabase.from('feed_comments').select(`${COMMENT_SELECT}, deleted_at`).eq('id', id).eq('athlete_id', auth.user.athleteId).maybeSingle(),
+      (row) => row.feed_item_id === itemId && row.body === body,
+    );
+    if (error || !data) throw error;
+    // Removed since, by its author or by staff: it is not shown as sent, and not written again.
+    if (repeat && data.deleted_at) return NextResponse.json({ error: 'The comment was deleted', code: 'deleted' }, { status: 409 });
 
     // The pushes are for other people and nothing in the reply depends on them, so
     // they go out after the response (Vercel keeps the function alive for them):
@@ -108,7 +117,9 @@ export async function POST(request: Request) {
     // The item's author tagged in a comment on their own item gets ONE push — the
     // mention, which says more — not "X commented" and "X tagged you" side by side.
     const authorTagged = authorAlsoTagged(body, auth.user.athleteId, meta.authorAthleteId);
+    const once = onceFor(clientId, data, repeat);
     after(async () => {
+      await letFirstFinish(once);
       try {
         if (!authorTagged) {
           await notifyFeedInteraction({
@@ -118,12 +129,13 @@ export async function POST(request: Request) {
             kind: 'comment',
             commentBody: body,
             itemType: meta.type,
+            once,
           });
         }
-      } catch (err) { console.error('Feed comment notify error:', err); }
+      } catch (err) { console.error('Feed comment notify error:', errorCode(err)); }
       try {
-        await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment', itemAuthorId: meta.authorAthleteId, itemType: meta.type });
-      } catch (err) { console.error('Feed comment mention error:', err); }
+        await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment', itemAuthorId: meta.authorAthleteId, itemType: meta.type, once });
+      } catch (err) { console.error('Feed comment mention error:', errorCode(err)); }
       // SC-1: the thread's earlier commenters (flag notif_thread_replies).
       try {
         await notifyThreadParticipants({
@@ -132,8 +144,9 @@ export async function POST(request: Request) {
           audienceGroupId: meta.audienceGroupId ?? null,
           ...actor,
           commentBody: body,
+          once,
         });
-      } catch (err) { console.error('Feed comment thread notify error:', err); }
+      } catch (err) { console.error('Feed comment thread notify error:', errorCode(err)); }
     });
 
     const { data: item } = await supabase
@@ -147,7 +160,7 @@ export async function POST(request: Request) {
       commentCount: await visibleItemCount(supabase as never, 'feed_comments', itemId, item?.comment_count, auth.user),
     });
   } catch (err: unknown) {
-    console.error('Feed comment create error:', err);
+    console.error('Feed comment create error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
@@ -190,7 +203,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true, commentCount: await visibleItemCount(supabase as never, 'feed_comments', comment.feed_item_id, item?.comment_count, auth.user) });
   } catch (err: unknown) {
-    console.error('Feed comment delete error:', err);
+    console.error('Feed comment delete error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

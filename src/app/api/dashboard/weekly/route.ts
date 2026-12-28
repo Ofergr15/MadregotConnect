@@ -1,5 +1,5 @@
 import { withoutDraftsFor } from '@/lib/plans/scope';
-import { shiftWeekStart } from '@/lib/utils';
+import { israelToday, shiftWeekStart } from '@/lib/utils';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -7,6 +7,7 @@ import { WEEKLY_PLANS_TAG } from '@/lib/plans/cache';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { planRowsFilter, prefersPlan, rowsForReader } from '@/lib/plans/scope';
+import { ownWeekOnlyFrom } from '@/lib/watch/easy-hold';
 import { pickedByHand } from '@/lib/plans/by-hand';
 import { PlanNotRead } from '@/lib/plans/given-plan';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
@@ -14,6 +15,7 @@ import { getDisplayWeekStart, extractWorkouts, getWorkoutKm, buildWeekBreakdown,
 import { academyOnlyReader, isManualPlan, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { planCoachFor } from '@/lib/plans/plan-coach';
+import { todayChangeFor } from '@/lib/plans/today-change';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
 import { weekTargetRange } from '@/lib/plans/week-target';
@@ -56,7 +58,7 @@ async function handleGET(request: Request) {
     // here; a failed read leaves `weekTarget` null (the client keeps `weekTotalMax`), never a 500.
     let ownUnread = false;
     let whoseUnread = false;
-    const [{ data: plansDescRaw, error: plansError }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
+    const [{ data: plansDescRaw, error: plansError }, ownCounts, academyOnly, daySessionsAll, laneRead, ownFrom] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
@@ -73,12 +75,15 @@ async function handleGET(request: Request) {
       ownPlanRowsCount(me, () => { ownUnread = true; }),
       // An academy-only trainee (no club group) gets no club rows: their week is their own or none.
       academyOnlyReader(me, () => { whoseUnread = true; }),
-      daySessionWorkouts(currentWeekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
+      daySessionWorkouts(currentWeekStart, me).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
       me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
+      // On an easy week: after its last written week too, the pack's plan is not on their watch and not here.
+      ownWeekOnlyFrom(createServerClient(), me),
     ]);
+    const clubTheirs = (week: string) => ownFrom === null || week < ownFrom;
     // Not "no plan yet": a phone would keep that as its saved copy of the week.
     if (plansError) throw plansError;
-    const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser) : plansDescRaw;
+    const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser).filter((p) => p.athlete_id || clubTheirs(p.week_start_date)) : plansDescRaw;
     const plans = plansDesc ? [...plansDesc].reverse() : plansDesc;
 
     // Deduplicate plans by week: the caller's own week first, then 'pushed'
@@ -118,7 +123,7 @@ async function handleGET(request: Request) {
     // is a session of the week like any other (lib/day-session/week-merge.ts).
     // The club's one-day sessions are not an academy-only trainee's either.
     let dayWorkouts: Awaited<ReturnType<typeof daySessionWorkouts>> = [];
-    if (!academyOnly) {
+    if (!academyOnly && clubTheirs(currentWeekStart)) {
       if (!daySessionsAll.ok) throw daySessionsAll.e;
       dayWorkouts = daySessionsAll.v;
     }
@@ -135,6 +140,11 @@ async function handleGET(request: Request) {
     const prevPlan = uniquePlans.find(p => p.week_start_date === previousWeekStartStr);
     // Who wrote the displayed week's plan (X4): a staff author from the plan-builder versions, else null.
     const planCoachRead = planCoachFor(supabase as never, currentPlan?.id);
+    // Switch native_today_screen: did the reader's own today change since it was published (lib/plans/today-change.ts). Not while an
+    // admin views somebody, and not on a day whose workout is a one-day session, which is not of this plan.
+    const today = israelToday(now);
+    const todayChangeRead = me && ownPlan !== undefined && currentPlan && laneRead.ok && laneRead.lane && !dayWorkouts.some((w) => w.daySession?.date === today)
+      ? todayChangeFor(createServerClient() as never, supabase as never, me, currentPlan, laneRead.lane, currentWeekStart, today) : Promise.resolve(null);
 
     // Per-day distances/types + every session of the displayed week — shared
     // with /api/plans/week so the Program page's arbitrary-week view can never
@@ -222,6 +232,8 @@ async function handleGET(request: Request) {
       planCoach: await planCoachRead,
       // Additive: true / false, or left out when not known (see `ownPlan` above).
       ...(ownPlan === undefined ? {} : { ownPlan }),
+      // Additive, switch native_today_screen: `{ date, changedAt, before }`. Left out when it is off, when nothing changed and when not known.
+      ...await todayChangeRead.then((todayChange) => (todayChange ? { todayChange } : {})),
     });
   } catch (error) {
     rethrowIfDynamicBailout(error);

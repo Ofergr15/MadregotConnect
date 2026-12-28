@@ -4108,6 +4108,70 @@
               "longRunProgression": {
                 "type": "array"
               },
+              "todayChange": {
+                "type": "object",
+                "required": [
+                  "date",
+                  "changedAt",
+                  "before"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "changedAt": {
+                    "type": "string"
+                  },
+                  "before": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "title",
+                        "optional",
+                        "kmMin",
+                        "kmMax",
+                        "kmFrom",
+                        "durationSec",
+                        "reps",
+                        "pace"
+                      ],
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "optional": {
+                          "type": "boolean"
+                        },
+                        "kmMin": {
+                          "type": "number"
+                        },
+                        "kmMax": {
+                          "type": "number"
+                        },
+                        "kmFrom": {
+                          "type": "string"
+                        },
+                        "durationSec": {
+                          "type": "number"
+                        },
+                        "reps": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "pace": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
               "weekTarget": {
                 "type": [
                   "object",
@@ -5065,6 +5129,31 @@
               "object",
               "null"
             ]
+          },
+          "mainRun": {
+            "$comment": "Only with include=main_run: on a run of up to 6 km, the longer run within 45 min of it the same day, in the shape of linked. null = none, or this caller may not open it.",
+            "type": ["object", "null"],
+            "required": ["id", "start", "km", "after"],
+            "properties": {
+              "id": { "type": "string" },
+              "start": { "type": "string" },
+              "km": { "type": "number" },
+              "after": { "type": "boolean" }
+            }
+          },
+          "recordLine": {
+            "$comment": "Only with include=record_line: the records this run set, off the stored club records table. [] = none, or the pace is hidden from this caller; left off when it could not be read. current false = it was the record and is not any more. previous = the record right before it, its time alone; left off when there is none, or it is not for this caller.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["bucket", "seconds", "current"],
+              "properties": {
+                "bucket": { "enum": ["5k", "10k", "hm", "fm"] },
+                "seconds": { "type": "number" },
+                "current": { "type": "boolean" },
+                "previous": { "type": "object", "required": ["seconds"], "properties": { "seconds": { "type": "number" } } }
+              }
+            }
           },
           "hrVisible": {
             "type": "boolean"
@@ -7241,7 +7330,7 @@
     "coach.week-suggestion.approve": {
       "method": "POST",
       "path": "/api/coach/week-suggestion/[id]/approve",
-      "note": "Copies the draft into weekly_plans through the coach save (status draft; the coach sends it as usual). 409 not_draft / week_already_sent.",
+      "note": "Copies the draft into weekly_plans through the coach save (status draft; the coach sends it as usual). 409 not_draft / week_already_sent / week_changed.",
       "response": {
         "type": "object",
         "required": [

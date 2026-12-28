@@ -7,6 +7,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { containsPattern, quoteFilterValue } from '@/lib/db/like';
 import { textMatches } from '@/lib/search/match';
+import { quoteSearch } from '@/lib/search/quotes';
 import { findByName } from '@/lib/search/roster';
 import { unlistedFor } from '@/lib/search/unlisted';
 import { STORE_OPEN } from '@/lib/nav-items';
@@ -94,13 +95,15 @@ export async function GET(request: Request) {
     const hiddenEventsP = hiddenEventIds(supabase);
     hiddenEventsP.catch(() => {});
     const offP = cancelledForShow(() => cancelledEvents(supabase));
+    const eventText = quoteSearch(q);
+    const eventPattern = quoteFilterValue(eventText.pattern);
     const [eventsRes, productsRes, perksRes] = await Promise.all([
       supabase
         .from('events')
         .select('id, name, kind, date, location')
-        .or(`name.ilike.${filterPattern},location.ilike.${filterPattern}`)
+        .or(`name.ilike.${eventPattern},location.ilike.${eventPattern}`)
         .order('date', { ascending: false })
-        .limit(RESULT_LIMIT),
+        .limit(eventText.marks ? RESULT_LIMIT * 5 : RESULT_LIMIT),
       // Products only while the store is offered (STORE_OPEN): hidden since 2026-10-19.
       !STORE_OPEN ? Promise.resolve({ data: [], error: null }) : supabase
         .from('store_products')
@@ -114,7 +117,8 @@ export async function GET(request: Request) {
     // events (migration 055) may not be applied in every environment —
     // degrade to no event results rather than failing the whole search.
     const [hiddenEvents, off] = await Promise.all([hiddenEventsP, offP]);
-    const events = (eventsRes.error ? [] : eventsRes.data || []).filter((e: { id: string }) => !hiddenEvents.has(e.id)).map(
+    const found = ((eventsRes.error ? [] : eventsRes.data) || []).filter((e: { name: string; location: string | null }) => eventText.keeps(e.name, e.location)).slice(0, RESULT_LIMIT);
+    const events = found.filter((e: { id: string }) => !hiddenEvents.has(e.id)).map(
       (e: { id: string; name: string; kind: string; date: string; location: string }) => ({
         id: e.id,
         name: e.name,

@@ -16,10 +16,19 @@ import { isViewingPerson } from '@/lib/view-as-person';
  * identity component) can each ask for it and only one init happens.
  */
 
+/**
+ * The health declaration, the member's page and the managers': a tap on "yes" is a health answer, and autocapture would send it with
+ * the question. Nothing is loaded there, and when it was loaded on the page before, `before_send` drops every event. The pages
+ * also carry `ph-no-capture`.
+ */
+const onHealthPage = (): boolean => typeof window !== 'undefined' && /^\/health-declaration(\/|$)/.test(window.location?.pathname ?? '');
+
 let pending: Promise<PostHog | null> | null = null;
 let instance: PostHog | null = null;
 
 export function loadPostHog(): Promise<PostHog | null> {
+  // Not kept as the answer: the next page may load it.
+  if (onHealthPage()) return Promise.resolve(null);
   if (pending) return pending;
 
   const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
@@ -39,6 +48,7 @@ export function loadPostHog(): Promise<PostHog | null> {
         capture_pageview: 'history_change',
         capture_pageleave: true,
         autocapture: true,
+        before_send: (event) => (onHealthPage() ? null : event),
         person_profiles: 'identified_only',
         session_recording: {
           // Training plans and account details can be entered in forms. Keep those

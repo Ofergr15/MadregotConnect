@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 
 /**
@@ -21,13 +22,13 @@ export async function ranDeliveries(db: ReturnType<typeof createServerClient>, a
     const used = new Set<string>();
     if (open.length) {
       const { data: runs, error: runsError } = await db.from('athlete_activities').select('garmin_workout_id').eq('athlete_id', athleteId).in('garmin_workout_id', open);
-      if (runsError) console.warn('[ran] activities not read', runsError.message);
+      if (runsError) console.warn('[ran] activities not read', errorCode(runsError));
       for (const r of (runs || []) as Array<{ garmin_workout_id: string | null }>) if (r.garmin_workout_id) used.add(String(r.garmin_workout_id));
     }
     return rows.filter((r) => r.device_confirmed_at || (r.garmin_workout_id && used.has(String(r.garmin_workout_id))));
   } catch (e) {
     // Not known = as before this check: a send must not stop over it.
-    console.warn('[ran] deliveries not read', e instanceof Error ? e.message : e);
+    console.warn('[ran] deliveries not read', errorCode(e));
     return [];
   }
 }

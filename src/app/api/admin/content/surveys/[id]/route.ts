@@ -29,8 +29,23 @@ type Survey = {
 const SURVEY_COLUMNS = 'id, question_he, options_he, closes_at, created_at, audience_type, audience_id, multi_answer, anonymous, created_by';
 
 async function load(db: Db, id: string) {
-  const { data } = await selectKnownColumns((cols) => db.from('surveys').select(cols).eq('id', id).maybeSingle(), SURVEY_COLUMNS);
+  const { data, error } = await selectKnownColumns((cols) => db.from('surveys').select(cols).eq('id', id).maybeSingle(), SURVEY_COLUMNS);
+  if (error) throw error;
   return data as unknown as Survey | null;
+}
+
+type Person = { id: string; name: string | null; group_id: string | null };
+
+/** A hundred at a time: several hundred ids do not fit in one request, and it is refused. */
+async function readPeople(db: Db, ids: string[]): Promise<Person[]> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  const parts = await Promise.all(chunks.map(async (chunk) => {
+    const { data, error } = await db.from('athletes').select('id, name, group_id').in('id', chunk);
+    if (error) throw error;
+    return (data || []) as Person[];
+  }));
+  return parts.flat();
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -41,29 +56,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const s = await load(db, id);
     if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    const asked = await surveyAudienceIds(db, s.audience_type, s.audience_id);
-    const [resp, { data: people }, { data: groups }, reach, { data: notes }, { data: post }] = await Promise.all([
+    const asked = await surveyAudienceIds(db, s.audience_type, s.audience_id, { orThrow: true });
+    const [resp, people, groupsRead, reach, notesRead, postRead] = await Promise.all([
       // Paged both: a multi-answer poll has a row per answer, and a member a row per device.
+      // Not read is an error: with no answers the whole audience reads as not having answered.
       fetchAllRows<{ athlete_id: string; option_index: number; created_at: string }>((from, to) => db.from('survey_responses')
-        .select('athlete_id, option_index, created_at').eq('survey_id', id).order('created_at').order('id').range(from, to)).catch(() => []),
-      db.from('athletes').select('id, name, group_id').in('id', asked.length ? asked : ['00000000-0000-0000-0000-000000000000']),
+        .select('athlete_id, option_index, created_at').eq('survey_id', id).order('created_at').order('id').range(from, to)),
+      readPeople(db, asked),
       db.from('groups').select('id, name'),
       // Browsers and the iPhone app, by the same choice a send makes (MG-01). null = not known.
       pushReach(asked),
       db.from('scheduled_notifications').select('id, kind, status, next_run_at, scheduled_at, last_sent_at, sent_count').eq('survey_id', id).order('next_run_at'),
       db.from('feed_items').select('id').eq('type', 'announcement').is('deleted_at', null).eq('payload->>surveyId', id).limit(1),
     ]);
-    const person = new Map(((people || []) as Array<{ id: string; name: string | null; group_id: string | null }>).map((p) => [p.id, p]));
+    // Nor is any of these empty when it was not read: nobody would be waiting, no push would have gone out.
+    for (const { error } of [groupsRead, notesRead, postRead]) if (error) throw error;
+    const [groups, notes, post] = [groupsRead.data, notesRead.data, postRead.data];
+    const person = new Map(people.map((p) => [p.id, p]));
     const groupName = new Map(((groups || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
     const rows = resp;
     const answered = new Set(rows.map((r) => r.athlete_id));
     const nameOf = async (ids: string[]) => {
       // Someone who answered but is outside the audience now (moved pack): still named.
       const missing = ids.filter((x) => !person.has(x));
-      if (missing.length) {
-        const { data } = await db.from('athletes').select('id, name, group_id').in('id', missing);
-        for (const p of (data || []) as Array<{ id: string; name: string | null; group_id: string | null }>) person.set(p.id, p);
-      }
+      for (const p of await readPeople(db, missing)) person.set(p.id, p);
     };
     // An anonymous poll (164) never says who picked what — to anyone, staff and the super
     // user included (round 8, task 212): the count only, and `people` stays empty, ids too
@@ -138,7 +154,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { action } = (await request.json().catch(() => ({}))) as { action?: string };
     const nowIso = new Date().toISOString();
     if (action === 'close') {
-      await db.from('surveys').update({ closes_at: nowIso }).eq('id', id);
+      const { error } = await db.from('surveys').update({ closes_at: nowIso }).eq('id', id);
+      if (error) throw error;
       await cancelSurveyReminders(db, id);
       return NextResponse.json({ ok: true });
     }

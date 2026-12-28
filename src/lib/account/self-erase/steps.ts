@@ -1,3 +1,4 @@
+import { withCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -60,7 +61,7 @@ export function eraser(db: SupabaseClient, person: string | null | undefined, un
   if (!isId(person)) return null;
   const id = person.toLowerCase();
   const failed: string[] = [];
-  const fail = (what: string, e: Err) => { failed.push(`${what}: ${e?.message ?? 'failed'}`); return false; };
+  const fail = (what: string, e: Err) => { failed.push(`${what}: ${withCode(e)}`); return false; };
   const absent = (e: Err) => missingTable(e) || missingColumn(e);
 
   const late = () => {

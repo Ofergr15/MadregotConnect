@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { waShareUrl } from '@/lib/academy/manage';
@@ -86,7 +86,7 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
             {[[t('summaryDone'), s.done, false], [t('summaryOnTheWay'), s.onTheWay, false], [t('summaryStuck'), s.stuck, true]].map(([label, n, warn]) => (
               <div key={label as string} className={cn('rounded-[18px] p-3 text-center', warn && (n as number) > 0 ? 'bg-band-3/10' : CARD)}>
                 <p className={cn('text-[24px] font-black tabular-nums', warn && (n as number) > 0 ? 'text-band-3-ink' : 'text-ink-900')}>{n as number}</p>
-                <p className={cn('text-[11px] font-bold', warn && (n as number) > 0 ? 'text-band-3-ink' : 'text-ink-400')}>{label as string}</p>
+                <p className={cn('text-xs font-bold', warn && (n as number) > 0 ? 'text-band-3-ink' : 'text-ink-400')}>{label as string}</p>
               </div>
             ))}
           </div>
@@ -98,7 +98,7 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
 
         {data && data.rows.length > 0 && (
           <>
-            <div className="flex justify-between px-1 text-[10.5px] font-bold text-ink-400">
+            <div className="flex justify-between gap-1.5 px-1 text-center text-xs font-bold text-ink-400">
               {MIGRATION_STEPS.map((st) => <span key={st}>{t(STEP_KEY[st])}</span>)}
             </div>
             <div className={cn(CARD, 'overflow-hidden divide-y divide-[#EFEFF4]')}>
@@ -113,12 +113,12 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
                         <span className="flex items-baseline justify-between gap-2">
                           <span className="truncate text-[15px] font-semibold text-ink-900" dir="auto">{r.name}</span>
                           {r.step !== 'done' && r.daysSinceMove != null && r.owner === 'trainee' && (
-                            <span className={cn('shrink-0 text-[11px] font-bold', r.stuck ? 'text-band-3-ink' : 'text-ink-400')}>{t('days', { n: r.daysSinceMove })}</span>
+                            <span className={cn('shrink-0 text-xs font-bold', r.stuck ? 'text-band-3-ink' : 'text-ink-400')}>{t('days', { n: r.daysSinceMove })}</span>
                           )}
                         </span>
-                        <span className={cn('mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-bold',
+                        <span className={cn('mt-1 inline-block rounded-md px-1.5 py-0.5 text-xs font-bold',
                           w.tone === 'ok' ? 'bg-accent-600/10 text-accent-900' : w.tone === 'info' ? 'bg-band-2/15 text-band-2-ink' : w.tone === 'warn' ? 'bg-band-3/10 text-band-3-ink' : 'bg-page text-ink-500')}>
-                          {w.text}
+                          {w.text}{r.step === 'done' && <> <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /></>}
                         </span>
                       </span>
                       <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />

@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { MIN_RANKED, countedMembers, packMetricParam, packPeriodParam, packRank, packWindow, packWindowLabels } from '@/lib/profile/pack-standing';
 import { loadPackContext, packStandingOn } from '@/lib/profile/pack-standing-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -18,6 +20,7 @@ export const maxDuration = 60;
 // nobody named, never a pace. Teammates hiding pace or off the boards (`leaderboard_opt_out`)
 // are not counted, nor is a teammate's run marked "רק אני". Under 4 counted members: 404 `too_few`. `metric=attendance` is not served
 // yet: 400. Server switch `pack_standing` (club scope, default off): off = 404 `not_found`.
+// `week=plan`: the periods are Sunday to Saturday weeks, and the answer says `weekStartsOn: "sunday"` (lib/week-choice.ts).
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { denied } = await requireCallerForAthlete(request, id);
@@ -30,8 +33,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const metric = packMetricParam(q.get('metric'));
   if (!metric) return NextResponse.json({ error: 'metric not available', code: 'bad_request' }, { status: 400 });
   const period = packPeriodParam(q.get('period'));
+  const choice = weekChoiceOf(request);
   try {
-    const window = packWindow(israelToday(), period);
+    const window = packWindow(israelToday(), period, choice.startDay);
     const ctx = await loadPackContext(db, id, window.previousFrom);
     if (!ctx) return NextResponse.json({ error: 'No pack', code: 'not_found' }, { status: 404 });
     // The app hides the card on a 404.
@@ -43,9 +47,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       metric,
       ...packWindowLabels(window),
       ...packRank({ viewerId: id, members: ctx.members, runs: ctx.runs, metric, window }),
+      ...choice.echo,
     });
   } catch (err) {
-    console.error('[pack-rank] failed:', err);
+    console.error('[pack-rank] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

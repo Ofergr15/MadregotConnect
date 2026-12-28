@@ -74,6 +74,7 @@ function from(table: string) {
     insert: (r: Row) => { insertRow = r; return b; },
     update: (p: Row) => { patch = p; return b; },
     eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return b; },
+    in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return b; },
     is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return b; },
     // Only `col.is.null` and `col.eq.value`, as lib/auth/apple-signup asks.
     or: (expr: string) => { const parts = expr.split(',').map((p) => p.split('.')); filters.push((r) => parts.some(([c, op, v]) => (op === 'is' ? (r[c] ?? null) === null : r[c] === v))); return b; },
@@ -217,6 +218,53 @@ describe('the address of the form and the address of the token', () => {
     // Pressed twice at once: the first one is there, and this is an answer as before.
     failRequestInsertWith = '23505';
     expect((await send()).status).toBe(200);
+  });
+
+  // Each of these is a token that the server does not accept.
+  const refused: Array<[string, () => Row]> = [
+    ['too old', () => ({ appleIdentityToken: token({ exp: now() - 3600, iat: now() - 7200 }), appleNonce: RAW_NONCE })],
+    ['from a clock far ahead', () => ({ appleIdentityToken: token({ iat: now() + 7200, exp: now() + 9000 }), appleNonce: RAW_NONCE })],
+    ['another nonce', () => ({ appleIdentityToken: token(), appleNonce: 'other-nonce-0123456789' })],
+    ['another signature', () => ({ appleIdentityToken: token({}, other.privateKey), appleNonce: RAW_NONCE })],
+    ['not a token', () => ({ appleIdentityToken: 'not.a.jwt', appleNonce: RAW_NONCE })],
+  ];
+
+  it.each(refused)('Hide My Email, and a token that is not accepted (%s): try again, no request, and a good one then works', async (_n, bad) => {
+    const res = await post({ email: RELAY, ...bad() });
+    expect([res.status, await res.json()]).toEqual([503, { error: 'try-again', code: 'try-again' }]);
+    expect([db.signup_requests, writes]).toEqual([[], []]);
+    const again = await post({ email: RELAY, appleIdentityToken: token(), appleNonce: RAW_NONCE });
+    expect([again.status, (await again.json()).state]).toEqual([200, 'new']);
+    expect(addressProven(requestRow(RELAY).intake, RELAY)).toBe(true);
+  });
+
+  it.each(refused)('any other address, and a token that is not accepted (%s): the request, as before', async (_n, bad) => {
+    const res = await post({ email: 'dana@gmail.com', ...bad() });
+    expect([res.status, (await res.json()).state]).toEqual([200, 'new']);
+    expect([requestRow('dana@gmail.com').apple_sub, readJoiner(requestRow('dana@gmail.com').intake)]).toEqual([undefined, null]);
+  });
+
+  it.each(refused)('Hide My Email that waits already, or is a member, and a token that is not accepted (%s): the answer as before', async (_n, bad) => {
+    db.signup_requests = [{ id: 'req-p', email: RELAY, status: 'pending' }];
+    expect(await (await post({ email: RELAY, ...bad() })).json()).toEqual({ ok: true, state: 'pending' });
+    db.signup_requests = [];
+    db.athletes = [{ id: 'ath-1', email: RELAY, status: 'active' }];
+    expect(await (await post({ email: RELAY, ...bad() })).json()).toEqual({ ok: true, state: 'member' });
+  });
+
+  it('Hide My Email typed with no Apple sign-in: the request, as before', async () => {
+    const res = await post({ email: RELAY });
+    expect([res.status, (await res.json()).state]).toEqual([200, 'new']);
+  });
+
+  it('no key for the proof: Hide My Email tries again with no request; any other address as before', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', '');
+    const send = (email: string) => post({ email, appleIdentityToken: token({ email }), appleNonce: RAW_NONCE });
+    const res = await send(RELAY);
+    expect([res.status, await res.json()]).toEqual([503, { error: 'try-again', code: 'try-again' }]);
+    expect([db.signup_requests, writes]).toEqual([[], []]);
+    expect((await (await send('dana@gmail.com')).json()).state).toBe('new');
+    expect([requestRow('dana@gmail.com').apple_sub, readJoiner(requestRow('dana@gmail.com').intake)]).toEqual(['apple-sub-1', null]);
   });
 
   it('staff see it as any request of this form', async () => {

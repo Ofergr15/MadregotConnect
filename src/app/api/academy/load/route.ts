@@ -9,6 +9,7 @@ import { plannedWeeksFor } from '@/lib/academy/pmc';
 import { athleteLoads, BACKFILL_DAYS, loadRaceDate, plannedLoads } from '@/lib/academy/load-server';
 import { buildLoadPayload, LOAD_RANGES, type LoadRange } from '@/lib/academy/load-payload';
 import { loadTestState } from '@/lib/academy/test-state';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
       plannedLoads(supabase, athleteId, plannedWeeksFor(today), T, () => { planUnread = true; }),
       // Only without a usable test: which "הערכה לפי דופק" line (none / pending / 2000 m).
       T == null && !testsUnread
-        ? loadTestState(supabase, athleteId, today, { orThrow: true }).catch((err) => { console.error('load: test state not read:', err); return 'unread' as const; })
+        ? loadTestState(supabase, athleteId, today, { orThrow: true }).catch((err) => { console.error('load: test state not read:', errorCode(err)); return 'unread' as const; })
         : Promise.resolve(null),
     ]);
 
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
       ...(planUnread ? { planUnread: true as const } : {}),
     });
   } catch (error: unknown) {
-    console.error('Academy load error:', error);
+    console.error('Academy load error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the training load' }, { status: 500 });
   }
 }

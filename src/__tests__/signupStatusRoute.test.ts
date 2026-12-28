@@ -64,7 +64,8 @@ function query(table: string) {
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: query }) }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
-vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }) }));
+const switches = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, failed: false }));
+vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }), readClubEnablementRows: async () => ({ rows: switches.rows, failed: switches.failed }) }));
 const mint = vi.fn();
 const reported = vi.fn();
 vi.mock('@/lib/sentry/report-route-error', () => ({ reportRouteError: (...a: unknown[]) => reported(...a) }));
@@ -91,6 +92,7 @@ beforeEach(() => {
   // Minutes after the approval: the grant ends GRANT_DAYS later (joinLinkFollowUp.test.ts).
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-21T08:05:00Z') });
   __resetRateLimit();
+  switches.rows = []; switches.failed = false;
   vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
   updates = [];
   holdReads = 0;
@@ -454,6 +456,24 @@ it.each<[string, () => void]>([
   expect(body.status).toBe('approved');
   expect(body).not.toHaveProperty('session');
   expect(updates).toEqual([]);
+});
+
+describe('join_account_first', () => {
+  const on = () => { switches.rows = ['join_account_first', 'native_join_flow', 'signup_rejection_mail'].map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: true })); };
+  const asked = async () => { const r = await ask({ id: ID, secret: SECRET }); return { status: r.status, body: await r.json() }; };
+  beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockImplementation(() => {}); });
+  const PLACES: Array<[string, () => void]> = [['off', () => {}], ['on', on], ['not read', () => { switches.failed = true; }]];
+  it.each(PLACES)('%s: a request that proved no address gets `approved` alone, and nothing is claimed', async (_n, set) => {
+    request().intake = { goal: '10k' }; set();
+    const got = await asked();
+    expect(got).toMatchObject({ status: 200, body: { status: 'approved' } });
+    expect(got.body).not.toHaveProperty('session');
+    expect(updates).toEqual([]);
+  });
+  it.each(PLACES)('%s: a proven address gets its session', async (_n, set) => {
+    set();
+    expect((await asked()).body).toHaveProperty('session');
+  });
 });
 
 describe('what a failed check of the rights says in the report', () => {

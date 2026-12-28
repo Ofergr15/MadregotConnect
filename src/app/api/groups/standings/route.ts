@@ -11,6 +11,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveGroup, israelDateAnchor, weekStartOn } from '@/lib/utils';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // Weekly squad rivalry, rolled up — a few minutes of staleness is invisible
 // against a week-long window, so this participates in Next's Data Cache
@@ -175,7 +176,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ squads, weekStart, ...choice.echo });
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
-    console.error('Standings error:', error);
+    console.error('Standings error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

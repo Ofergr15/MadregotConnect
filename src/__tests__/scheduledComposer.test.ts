@@ -78,7 +78,7 @@ const ops: Array<{ t: string; op: string; arg?: unknown; filters: string[] }> = 
 class Q implements PromiseLike<R> {
   private rec: { t: string; op: string; arg?: unknown; filters: string[] };
   constructor(private t: string) { this.rec = { t, op: 'select', filters: [] }; ops.push(this.rec); }
-  select() { return this; } order() { return this; } limit() { return this; } in() { return this; } or() { return this; } maybeSingle() { return this; } single() { return this; }
+  select() { return this; } order() { return this; } range() { return this; } limit() { return this; } in() { return this; } or() { return this; } maybeSingle() { return this; } single() { return this; }
   eq(c: string, v: unknown) { this.rec.filters.push(`${c}=${v}`); return this; } lte(c: string, v: unknown) { this.rec.filters.push(`${c}<=${v}`); return this; }
   update(arg: unknown) { this.rec.op = 'update'; this.rec.arg = arg; return this; }
   insert(arg: unknown) { this.rec.op = 'insert'; this.rec.arg = arg; return this; }
@@ -118,6 +118,25 @@ describe('dryRunDueComposerItems', () => {
     expect(claim.filters).toEqual(['id=i1', `next_run_at=${due.next_run_at}`]);   // conditional: one tick wins
     expect(ops.find((o) => o.op === 'upsert')?.arg).toMatchObject({ item_id: 'i1', occurrence_at: due.next_run_at, audience_count: 2 });
     expect(sendPush).not.toHaveBeenCalled();
+  });
+  it.each(['athletes', 'push_subscriptions'])('%s not read: not "0 people", the row stays due, and the rows after it are still recorded', async (table) => {
+    const { dryRunDueComposerItems } = await import('@/lib/scheduled-composer/server');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const good = tables[table];
+    tables['scheduled_composer_items:select'] = { data: [due, { ...due, id: 'i2' }], error: null };
+    let reads = 0;
+    const db = { from: (t: string) => { if (t === table) tables[table] = reads++ ? good : { data: null, error: { code: '57014', message: 'timeout' } }; return new Q(t); } };
+    const r = await dryRunDueComposerItems(db as never, new Date('2026-11-29T05:00:30Z'));
+    log.mockRestore();
+    expect(r).toMatchObject({ due: 2, notRead: ['i1'], recorded: [{ id: 'i2', audience: 2, pushDevices: 3 }], sent: 0 });
+    expect(ops.filter((o) => o.op === 'update').map((o) => o.filters[0])).toEqual(['id=i2']);
+    expect(sendPush).not.toHaveBeenCalled();
+  });
+  it('several hundred people: their devices are counted a hundred people at a time', async () => {
+    const { dryRunDueComposerItems } = await import('@/lib/scheduled-composer/server');
+    tables.athletes = { data: Array.from({ length: 250 }, (_, i) => ({ id: `a${i}` })), error: null };
+    const r = await dryRunDueComposerItems(fakeDb as never, new Date('2026-11-29T05:00:30Z'));
+    expect(r.recorded).toMatchObject([{ audience: 250, pushDevices: 9 }]);
   });
   it('another tick already claimed it: nothing recorded', async () => {
     tables['scheduled_composer_items:update'] = { data: [], error: null };

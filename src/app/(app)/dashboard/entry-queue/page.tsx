@@ -162,7 +162,7 @@ export default function EntryQueuePage() {
   const [declining, setDeclining] = useState<PendingSignupRequest | null>(null);
   // …and what the answer to an approval says about the mail to them.
   const [orphanMail, setOrphanMail] = useState<Record<string, RequestMail>>({});
-  const [orphanResult, setOrphanResult] = useState<Record<string, 'approved' | 'rejected' | 'failed' | null>>({});
+  const [orphanResult, setOrphanResult] = useState<Record<string, 'approved' | 'rejected' | 'changed' | 'failed' | null>>({});
   // People approved on this visit, with their link: the card itself leaves the list
   // the moment it is approved, and "send it on WhatsApp" is the next thing to do.
   const [justApproved, setJustApproved] = useState<Array<{ id: string; email: string; url: string; groupName: string | null; fullName: string | null; whatsapp: string | null; mail: RequestMail }>>([]);
@@ -364,8 +364,8 @@ export default function EntryQueuePage() {
    * possible from the same card — otherwise a spam signup sits in the queue forever
    * and the count at the top stops meaning anything.
    */
-  const decideOrphan = async (req: PendingSignupRequest, action: 'approve' | 'reject', reason: RejectReason | null = null) => {
-    const groupId = orphanGroup[req.id] || req.groupId;
+  const decideOrphan = async (req: PendingSignupRequest, action: 'approve' | 'reject', reason: RejectReason | null = null, chosen = '', member: EntryQueueMember | null = null) => {
+    const groupId = chosen || orphanGroup[req.id] || req.groupId;
     if (action === 'approve' && !groupId) return;
     setBusyId(req.id);
     setOrphanResult((prev) => ({ ...prev, [req.id]: null }));
@@ -373,23 +373,123 @@ export default function EntryQueuePage() {
       const res = await fetch('/api/admin/registrations/approve', {
         method: 'POST',
         headers: await bearerHeaders(),
-        body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId } : { id: req.id, action, ...reasonField(reason) }),
+        body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId, ...(req.email ? { shownEmail: req.email } : {}), ...(member ? { release: true } : {}) } : { id: req.id, action, ...reasonField(reason) }),
       });
       // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
       const body = res.ok ? await res.json().catch(() => ({})) : {};
-      const decided = !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
+      const decided = res.status === 409 ? 'changed' : !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
       setOrphanMail((prev) => ({ ...prev, [req.id]: requestMail(body) }));
-      setOrphanResult((prev) => ({ ...prev, [req.id]: decided === 'approved' || decided === 'rejected' ? decided : 'failed' }));
+      setOrphanResult((prev) => ({ ...prev, [req.id]: decided === 'approved' || decided === 'rejected' || decided === 'changed' ? decided : 'failed' }));
+      // The member's card stays on the list, so it says which doors were opened, like the button it stands in for.
+      if (member && body?.released === true) {
+        setLetInMailFailed((prev) => ({ ...prev, [member.id]: requestMail(body).notSent }));
+        setLetInResult((prev) => ({ ...prev, [member.id]: 'released' }));
+        mutateMaintenance();
+      }
       if (action === 'approve' && typeof body?.joinUrl === 'string') {
         setJustApproved((prev) => [{ id: req.id, email: req.email, url: body.joinUrl, groupName: body.groupName ?? null, fullName: body.fullName ?? null, whatsapp: body.whatsapp ?? null, mail: requestMail(body) }, ...prev.filter((p) => p.id !== req.id)]);
       }
-      if (res.ok) mutate();
+      // The address was corrected since: read the list again, so the next tap is on what is there now.
+      if (res.ok || res.status === 409) mutate();
     } catch {
       setOrphanResult((prev) => ({ ...prev, [req.id]: 'failed' }));
     } finally {
       setBusyId(null);
     }
   };
+
+  /** What somebody wrote on the form. On an applicant's card, and on a member card whose row waited for them. */
+  const requestAnswers = (r: PendingSignupRequest) => (
+    <>
+      {r.joiner?.stravaWaiting && <p className="text-xs font-semibold text-ink-700 mt-1" dir="auto">{t('orphanStravaWaiting')}</p>}
+      {/* What they told the unified sign-up (lib/join/intake): best time, how they came, the academy. */}
+      {(!!r.intake?.length || !!r.joiner?.birthDate || !!r.joiner?.guardianPhone) && (
+        <div className="mt-1.5 flex flex-wrap gap-1" dir="rtl">
+          {(r.intake ?? []).map((line) => (
+            <span key={line} className="rounded-full bg-brand-600/10 px-2 py-0.5 text-[12px] font-semibold text-brand-700">{line}</span>
+          ))}
+          {r.joiner?.birthDate && (
+            <span className="rounded-full bg-brand-600/10 px-2 py-0.5 text-[12px] font-semibold text-brand-700">
+              {t(r.joiner.minor ? 'requestBirthDateMinor' : 'requestBirthDate', { date: dateOnly(r.joiner.birthDate) || '—' })}
+            </span>
+          )}
+          {r.joiner?.guardianPhone && (
+            <span className="rounded-full bg-brand-600/10 px-2 py-0.5 text-[12px] font-semibold text-brand-700">
+              {t('requestParentPhone')} <bdi dir="ltr">{r.joiner.guardianPhone}</bdi>
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  /** The pack, the two answers and how it went: one way to decide on a request, whichever card it is on. */
+  const requestDecision = (r: PendingSignupRequest, chosen: string, member: EntryQueueMember | null = null, preset = r.groupId) => (
+    <>
+      {/* The דבוקה picker, because approval without one is refused by the
+          API — and a disabled approve button with no way to fix it was the
+          whole complaint about the screen this replaces. */}
+      <p className="mt-3 text-xs font-semibold text-ink-700" dir="rtl">
+        {r.groupId && groups.some((g) => g.id === r.groupId)
+          // Chosen at sign-up and preselected below. Said out loud, so an approver
+          // doesn't read "it never asked me for a pack" (Ofer, 2026-10-20).
+          ? t(preset === r.groupId ? 'orphanRequestedGroup' : 'requestOtherGroup', { group: groupDisplayName(groups.find((g) => g.id === r.groupId)!.name) })
+          : t('orphanPickGroup')}
+      </p>
+      <div className="flex flex-wrap gap-2 mt-2">
+        {groups.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            onClick={() => setOrphanGroup((prev) => ({ ...prev, [r.id]: g.id }))}
+            className={cn(
+              // 44 tall: approval is refused without a דבוקה, so this is
+              // the control the approve button waits on. It was 28.
+              'inline-flex min-h-[44px] items-center rounded-full border px-3 text-xs font-semibold',
+              chosen === g.id ? 'bg-brand-600 border-brand-600 text-white' : 'bg-card border-page text-ink-500',
+            )}
+          >
+            {groupDisplayName(g.name)}
+          </button>
+        ))}
+      </div>
+      {canApprove && (
+        <div className="flex items-center gap-2 mt-4">
+          <Button
+            variant="primary"
+            className="flex-1"
+            onClick={() => decideOrphan(r, 'approve', null, chosen, member)}
+            disabled={busyId === r.id || !chosen}
+            title={chosen ? undefined : t('orphanPickGroup')}
+          >
+            <UserCheck className="h-4 w-4" />
+            {busyId === r.id ? t('saving') : t('orphanApprove')}
+          </Button>
+          <Button variant="ghost" onClick={() => setDeclining(r)} disabled={busyId === r.id}>
+            {t('orphanReject')}
+          </Button>
+        </div>
+      )}
+      {orphanResult[r.id] && (
+        <p
+          className={cn(
+            'mt-2.5 text-xs font-semibold',
+            orphanResult[r.id] === 'approved' ? 'text-accent-900'
+              : orphanResult[r.id] === 'rejected' ? 'text-ink-400' : 'text-accent-red',
+          )}
+          dir="rtl"
+        >
+          {orphanResult[r.id] === 'approved'
+            ? orphanWords(orphanMail[r.id])
+            : orphanResult[r.id] === 'rejected'
+              ? t('orphanRejected')
+              : orphanResult[r.id] === 'changed'
+                ? t('requestChanged')
+                : t('resultFailed')}
+        </p>
+      )}
+    </>
+  );
 
   /**
    * Take somebody out of the club, or put them back.
@@ -557,10 +657,10 @@ export default function EntryQueuePage() {
     <div className="space-y-5">
       {justApproved.length > 0 && (
         <Card variant="solid" className="border border-accent-600/30 bg-accent-600/5" dir="rtl">
-          <p className="text-sm font-black text-ink-700">✅ אושרו עכשיו · שלחו להם את הקישור</p>
+          <p className="text-sm font-black text-ink-700">{t('approvedNow')}</p>
           {notMailed.length > 0
             ? <p className="mt-0.5 text-xs text-ink-500">{t('resultApprovedMailFailed')} (<bdi>{notMailed.map((a) => a.fullName || a.email).join(', ')}</bdi>)</p>
-            : justApproved.every((a) => a.mail.went) && <p className="mt-0.5 text-xs text-ink-500">המייל כבר יצא. בוואטסאפ זה מגיע גם כשהמייל נופל לספאם.</p>}
+            : justApproved.every((a) => a.mail.went) && <p className="mt-0.5 text-xs text-ink-500">{t('approvedMailWent')}</p>}
           <div className="mt-3 space-y-2">
             {justApproved.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-card p-2.5">
@@ -575,7 +675,7 @@ export default function EntryQueuePage() {
                   rel="noopener noreferrer"
                   className="flex min-h-[40px] items-center gap-1.5 rounded-pill bg-[#25D366] px-3.5 text-sm font-extrabold text-white"
                 >
-                  📲 שליחה בוואטסאפ
+                  {t('sendWhatsApp')}
                 </a>
                 <button
                   type="button"
@@ -584,7 +684,7 @@ export default function EntryQueuePage() {
                   }}
                   className="min-h-[40px] rounded-pill border border-page bg-card px-3.5 text-sm font-bold text-ink-700"
                 >
-                  {copiedLink === a.id ? '✓ הועתק' : 'העתקת הקישור'}
+                  {t(copiedLink === a.id ? 'linkCopied' : 'copyTheLink')}
                 </button>
               </div>
             ))}
@@ -773,15 +873,7 @@ export default function EntryQueuePage() {
                     <p className="text-xs text-ink-400 mt-0.5" dir="rtl">
                       {t('orphanLine', { date: dateOnly(r.createdAt) || '—' })}
                     </p>
-                    {r.joiner?.stravaWaiting && <p className="text-xs font-semibold text-ink-700 mt-1" dir="auto">{t('orphanStravaWaiting')}</p>}
-                    {/* What they told the unified sign-up (lib/join/intake): best time, how they came, the academy. */}
-                    {!!r.intake?.length && (
-                      <div className="mt-1.5 flex flex-wrap gap-1" dir="rtl">
-                        {r.intake.map((line) => (
-                          <span key={line} className="rounded-full bg-brand-600/10 px-2 py-0.5 text-[12px] font-semibold text-brand-700">{line}</span>
-                        ))}
-                      </div>
-                    )}
+                    {requestAnswers(r)}
                   </div>
                 </div>
 
@@ -799,66 +891,7 @@ export default function EntryQueuePage() {
                   <Chip tone="muted" icon={Mail} label={t('orphanNoAccount')} />
                 </p>
 
-                {/* The דבוקה picker, because approval without one is refused by the
-                    API — and a disabled approve button with no way to fix it was the
-                    whole complaint about the screen this replaces. */}
-                <p className="mt-3 text-xs font-semibold text-ink-700" dir="rtl">
-                  {r.groupId && groups.some((g) => g.id === r.groupId)
-                    // Chosen at sign-up and preselected below. Said out loud, so an approver
-                    // doesn't read "it never asked me for a pack" (Ofer, 2026-10-20).
-                    ? t('orphanRequestedGroup', { group: groupDisplayName(groups.find((g) => g.id === r.groupId)!.name) })
-                    : t('orphanPickGroup')}
-                </p>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {groups.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setOrphanGroup((prev) => ({ ...prev, [r.id]: g.id }))}
-                      className={cn(
-                        // 44 tall: approval is refused without a דבוקה, so this is
-                        // the control the approve button waits on. It was 28.
-                        'inline-flex min-h-[44px] items-center rounded-full border px-3 text-xs font-semibold',
-                        chosen === g.id ? 'bg-brand-600 border-brand-600 text-white' : 'bg-card border-page text-ink-500',
-                      )}
-                    >
-                      {groupDisplayName(g.name)}
-                    </button>
-                  ))}
-                </div>
-                {canApprove && (
-                  <div className="flex items-center gap-2 mt-4">
-                    <Button
-                      variant="primary"
-                      className="flex-1"
-                      onClick={() => decideOrphan(r, 'approve')}
-                      disabled={busyId === r.id || !chosen}
-                      title={chosen ? undefined : t('orphanPickGroup')}
-                    >
-                      <UserCheck className="h-4 w-4" />
-                      {busyId === r.id ? t('saving') : t('orphanApprove')}
-                    </Button>
-                    <Button variant="ghost" onClick={() => setDeclining(r)} disabled={busyId === r.id}>
-                      {t('orphanReject')}
-                    </Button>
-                  </div>
-                )}
-                {orphanResult[r.id] && (
-                  <p
-                    className={cn(
-                      'mt-2.5 text-xs font-semibold',
-                      orphanResult[r.id] === 'approved' ? 'text-accent-900'
-                        : orphanResult[r.id] === 'rejected' ? 'text-ink-400' : 'text-accent-red',
-                    )}
-                    dir="rtl"
-                  >
-                    {orphanResult[r.id] === 'approved'
-                      ? orphanWords(orphanMail[r.id])
-                      : orphanResult[r.id] === 'rejected'
-                        ? t('orphanRejected')
-                        : t('resultFailed')}
-                  </p>
-                )}
+                {requestDecision(r, chosen)}
               </Card>
             );
           })}
@@ -931,6 +964,12 @@ export default function EntryQueuePage() {
             // the academy screen, so no approve and no reminder here.
             const academy = groupOf.get(m.id) === 'academy';
             const days = stuck ? daysSince(waitingSince(m, stuck)) : null;
+            // They sent the form although this row was here: what they wrote, and the decision goes through the request.
+            const request = canApprove && !m.approved ? m.request : undefined;
+            // Anybody can type somebody else's address: until it is proven, the pack on the row goes before the one in the form.
+            const proven = !!request?.joiner?.addressProven;
+            const ownPack = groups.find((g) => g.name === m.groupName)?.id ?? null;
+            const preset = (proven ? request?.groupId ?? ownPack : ownPack ?? request?.groupId) ?? null;
             return (
               <Card key={m.id} variant="solid">
                 <div className="flex items-start justify-between gap-3">
@@ -976,6 +1015,18 @@ export default function EntryQueuePage() {
                       <span>{t('notifyNone')}</span>
                     </p>
                   )
+                )}
+
+                {request && (
+                  <div className="mt-2">
+                    {request.fullName && request.fullName !== m.name && <p className="text-[13px] font-semibold text-ink-700" dir="auto">{request.fullName}</p>}
+                    <p className="text-xs text-ink-400 mt-0.5" dir="rtl">{t('orphanLine', { date: dateOnly(request.createdAt) || '—' })}</p>
+                    {!proven && <p className="text-xs font-semibold text-accent-red mt-1" dir="auto">{t('requestAddressUnproven')}</p>}
+                    {requestAnswers(request)}
+                  </div>
+                )}
+                {!request && canApprove && !m.approved && m.requestDeclinedAt && (
+                  <p className="mt-2 text-xs font-semibold text-accent-red" dir="auto">{t('requestDeclined', { date: dateOnly(m.requestDeclinedAt) || '—' })}</p>
                 )}
 
                 {/* The track: where they got to, and the step that stopped them. */}
@@ -1085,6 +1136,8 @@ export default function EntryQueuePage() {
                   </p>
                 )}
 
+                {request && requestDecision(request, orphanGroup[request.id] || preset || '', m, preset)}
+
                 {/* One action per card. For anybody the club is holding out, it is
                     the same button whichever door is shut: approve and release. */}
                 <div className="flex items-center gap-2 mt-4">
@@ -1095,7 +1148,7 @@ export default function EntryQueuePage() {
                         {t('openAcademy')}
                       </Button>
                     </Link>
-                  ) : mine && canApprove && !m.approved && !m.groupName ? (
+                  ) : request ? null : mine && canApprove && !m.approved && !m.groupName ? (
                     // No pack, no approve (the server refuses it: group_required). The
                     // pack is picked on the approvals card in Settings → Users.
                     <Link href="/dashboard/settings?tab=users" className="flex-1">

@@ -159,7 +159,10 @@ describe('staff accept', () => {
 
   it.each([OWN, OTHER])('%s confirmed: that one is on the account, on the card and on the mail', async (email) => {
     row().email = OTHER;
-    expect((await accept({ confirmedEmail: ` ${email.toUpperCase()} ` })).status).toBe(200);
+    const r = await accept({ confirmedEmail: ` ${email.toUpperCase()} ` });
+    expect(r.status).toBe(200);
+    expect(r.body.signInEmailChanged).toBe(email === OWN ? true : undefined); // only when the account's own was replaced
+    expect(JSON.stringify(r.body)).not.toContain('@');
     expect(row()).toMatchObject({ email, approved: true });
     expect(card().email).toBe(email);
     expect(card().accepted_at).toBeTruthy();
@@ -169,7 +172,9 @@ describe('staff accept', () => {
   it('capitals and spaces are not another address; one address, or an account opened through Strava, asks nothing', async () => {
     for (const [cardEmail, email] of [[' Own@Example.test ', OWN], [null, OTHER], [OWN, 'strava_1@strava.madregot.local']]) {
       Object.assign(card(), { email: cardEmail, accepted_at: null }); Object.assign(row(), { email, approved: false, status: 'invited' });
-      expect((await accept()).status).toBe(200);
+      const r = await accept();
+      expect(r.status).toBe(200);
+      expect(r.body).not.toHaveProperty('signInEmailChanged');
       expect(row()).toMatchObject({ email, approved: true });
     }
   });

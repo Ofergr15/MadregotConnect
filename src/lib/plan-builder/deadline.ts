@@ -1,5 +1,6 @@
 import { addDaysToDateStr, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { DEADLINE_PUBLISH, LATE_PUBLISH_HOURS } from './constants';
+import type { MessageApproval } from './message-approval';
 import { israelWallToUtc } from './schedule';
 
 // Item 145 (Ofer, 28.12): the coming week's plan is entered by Saturday 14:00. The rules alone, no reads (./deadline-server.ts).
@@ -51,7 +52,7 @@ export interface Facts {
   /** Whose the packs' week is, by "who prepares the workouts". */
   clubOwners: string[];
   /** Every trainee who needs a week; `coachIds`: their coaches who are still staff. */
-  trainees: Array<{ id: string; name: string; coachIds: string[]; entry: Entry }>;
+  trainees: Array<{ id: string; name: string; coachIds: string[]; entry: Entry; /** Of `coachIds`: who covers for a coach today, and their last day; null = runs the academy anyway (the push alone). */ byCover?: ReadonlyMap<string, string | null> }>;
   coachNames: Map<string, string>;
 }
 export interface Caller { id: string; admin: boolean; academyManager: boolean }
@@ -71,6 +72,8 @@ export interface DeadlineCard {
   done: boolean;
   /** The one hour everything that waits goes out at; null = none waits, or not all at one hour. */
   outAt: string | null;
+  /** Switch `send_approval_gate`, put on by the route: a timed week goes out at its hour, its message only after an approval. */
+  messageApproval?: MessageApproval;
   /** Null = not theirs. */
   club: Entry | null;
   /** The coach's own. Null = none, or the managers' card. */
@@ -105,11 +108,19 @@ export function cardFor(f: Facts, w: Window, me: Caller): DeadlineCard | null {
   };
 }
 
-/** Friday 12:00: each coach who still owes something, and how much. A manager is told only of what is theirs to enter. */
-export function whoOwes(f: Facts): Array<{ coachId: string; club: boolean; trainees: number }> {
+/**
+ * Friday 12:00: each coach who still owes something, and how much. A manager is told only of what is theirs to enter.
+ * `coverTo`: all of it is of a cover, whose last day this is. With one of their own in it, or the packs' week, there is none.
+ */
+export function whoOwes(f: Facts): Array<{ coachId: string; club: boolean; trainees: number; covers: number; coverTo?: string }> {
   if (f.off) return [];
   const missing = f.trainees.filter((t) => !isEntered(t.entry));
   const club = isEntered(f.club) ? [] : f.clubOwners;
   return [...new Set([...club, ...missing.flatMap((t) => t.coachIds)])]
-    .map((coachId) => ({ coachId, club: club.includes(coachId), trainees: missing.filter((t) => t.coachIds.includes(coachId)).length }));
+    .map((coachId) => {
+      const theirs = missing.filter((t) => t.coachIds.includes(coachId));
+      const days = theirs.map((t) => t.byCover?.get(coachId));
+      const coverTo = !club.includes(coachId) && days.every((d) => typeof d === 'string') ? [...days].sort().pop() : undefined;
+      return { coachId, club: club.includes(coachId), trainees: theirs.length, covers: theirs.filter((t) => t.byCover?.has(coachId)).length, ...(coverTo ? { coverTo } : {}) };
+    });
 }

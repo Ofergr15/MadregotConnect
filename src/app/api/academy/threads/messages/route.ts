@@ -2,21 +2,25 @@ import { NextResponse } from 'next/server';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
-import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
+import { getStreamServerClient, CHANNEL_TYPE, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
 import { academyChannelId, messagesForWorkout, seatFor, toThreadMessages, type StreamMessageLike } from '@/lib/academy/thread';
-import { notifyAthlete } from '@/lib/push';
+import { letFirstFinish, notifyOnce, onceFor, type Once } from '@/lib/notifications/once';
 import { academyThreadMessageCopy, askCoachLeaderCopy } from '@/lib/notifications/copy';
 import { ASK_COACH_LEADER_KIND, askCoachRecipients } from '@/lib/academy/ask-coach';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { clubSwitchOn } from '@/lib/features/club-switch';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { coverStart, openFrom } from '@/lib/academy/coach-cover';
+import { coverOf, coversTrainee, withCoverers, type CoverTo } from '@/lib/academy/coach-cover-server';
 import { academyManagerAthleteIds, ensureAcademyThread, isMissingThread } from '@/lib/academy/thread-server';
 import { otherSideReadUpTo, type ThreadReads } from '@/lib/academy/thread-ticks';
 import { isYouthNow } from '@/lib/youth/world';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { teammateHref } from '@/lib/athletes/profile-link';
+import { errorCode } from '@/lib/errors/swallowed';
+import { clientIdOf } from '@/lib/api/client-id';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +46,10 @@ async function leftReadsOnly(db: ReturnType<typeof createServerClient>, caller: 
  * here needs none, and `queryChannels` with no `user_id` touches nobody's read
  * state and creates nothing (a channel that does not exist yet reads as empty).
  *
- * Same three-way gate as the POST: the trainee, any of their coaches, or the manager.
+ * Same three-way gate as the POST: the trainee, any of their coaches, or the manager. And whoever covers for a coach today
+ * (`covering: true`, lib/academy/coach-cover-server.ts): they read and write here, and never join the channel itself. That is
+ * also what keeps the past from them: the chat service opens a conversation to a member whole, so the cut is made here, on every
+ * read. `coverFrom` (ISO time): nothing from before it is in `messages`; an empty list does not mean that nobody ever wrote. `coverTo` (YYYY-MM-DD): the last day of it.
  *
  * `?workoutDate=YYYY-MM-DD` narrows it to the conversation about one workout (screen 6 of
  * trainee-experience-v2): the coach's review of that day, then the last two messages
@@ -73,7 +80,10 @@ export async function GET(request: Request) {
     const isSelf = caller.athleteId === trainee.id;
     const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null, { orThrow: !isAcademyManager(caller) && !isSelf, unless: caller.athleteId });
     const isMentor = !!caller.athleteId && coachIds.includes(caller.athleteId);
-    if (!isAcademyManager(caller) && !isSelf && !isMentor) {
+    const cover = !isAcademyManager(caller) && !isSelf && !isMentor ? await coverOf(supabase, caller.athleteId, trainee.id) : null;
+    const covering = !!cover;
+    const coverFrom = cover && coverStart(cover);
+    if (!isAcademyManager(caller) && !isSelf && !isMentor && !covering) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
@@ -87,11 +97,11 @@ export async function GET(request: Request) {
         [{ last_message_at: -1 }],
         { limit: 1, message_limit: HISTORY_LIMIT, state: true, watch: false, presence: false },
       );
-      raw = (channel?.state.messages ?? []) as unknown as StreamMessageLike[];
+      raw = ((channel?.state.messages ?? []) as unknown as StreamMessageLike[]).filter((m) => openFrom(coverFrom, m.created_at));
       reads = (channel?.state ?? null) as unknown as ThreadReads | null;
     } catch (err: unknown) {
       // A Stream outage must not blank the screen; same as the inbox, say so.
-      console.error('GET /api/academy/threads/messages — Stream unavailable:', err);
+      console.error('GET /api/academy/threads/messages — Stream unavailable:', errorCode(err));
       degraded = true;
     }
 
@@ -103,13 +113,14 @@ export async function GET(request: Request) {
       mentorIds: coachIds,
       viewerId: caller.athleteId ?? null,
       seat: seatFor(caller.athleteId, trainee.id, coachIds),
+      ...(covering ? { covering: true, coverFrom: new Date(coverFrom!).toISOString(), coverTo: cover!.to } : {}),
       ...(await leftReadsOnly(supabase, caller, trainee) ? { canWrite: false } : {}),
       messages: workoutDate ? messagesForWorkout(messages, workoutDate) : messages,
       ...(otherReadUpTo === undefined ? {} : { otherReadUpTo }),
       ...(degraded ? { degraded: true } : {}),
     });
   } catch (err: unknown) {
-    console.error('GET /api/academy/threads/messages error:', err);
+    console.error('GET /api/academy/threads/messages error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -127,6 +138,9 @@ export async function GET(request: Request) {
  * unaffected — Stream still pushes it to everyone watching the channel the moment it
  * lands — so what is actually lost is the optimistic echo, and `ThreadTranscript`
  * already clears its composer optimistically to cover that.
+ *
+ * `clientId` (optional uuid, one per message) becomes the Stream message's id. Sent again after a lost answer, Stream refuses
+ * it and the first message is the answer: nothing more is posted, and only whoever was not told is told.
  */
 export async function POST(request: Request) {
   try {
@@ -162,7 +176,8 @@ export async function POST(request: Request) {
     const isSelf = caller.athleteId === trainee.id;
     const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null, { orThrow: !isManager && !isSelf, unless: caller.athleteId });
     const isMentor = coachIds.includes(caller.athleteId);
-    if (!isManager && !isSelf && !isMentor) {
+    const covering = !isManager && !isSelf && !isMentor && await coversTrainee(supabase, caller.athleteId, trainee.id);
+    if (!isManager && !isSelf && !isMentor && !covering) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
@@ -177,9 +192,28 @@ export async function POST(request: Request) {
       user_id: caller.athleteId,
       ...(workoutDate ? { workout_date: workoutDate } : {}),
     } as Record<string, unknown>;
+    const clientId = clientIdOf(body?.clientId);
+    let firstAt = null as string | null;
+    /** Null = this very message is in the conversation already. An id that carries something else is posted without it. */
+    const post = async (to: typeof channel) => {
+      if (!clientId) return to.sendMessage(message);
+      try {
+        return await to.sendMessage({ ...message, id: clientId });
+      } catch (err) {
+        if (!/already exists/i.test(String((err as Error)?.message ?? err))) throw err;
+        const held = await stream.getMessage(clientId).then((r) => r.message, () => null);
+        const mine = held?.user?.id === caller.athleteId && held.cid === `${CHANNEL_TYPE}:${academyChannelId(trainee.id)}`;
+        if (!mine || (held.text !== text && held.type !== 'deleted')) return to.sendMessage(message);
+        // A deleted one (no `firstAt`) is refused below: its words are not kept to compare, so new words can't be told from the old.
+        firstAt = held.type === 'deleted' ? null : String(held.created_at ?? new Date().toISOString());
+        return null;
+      }
+    };
+    // Not a member of the channel, so nothing has made them a chat user on the way here.
+    if (covering) await upsertStreamUsersFromAthletes(stream, supabase, [caller.athleteId]);
     let sent;
     try {
-      sent = await channel.sendMessage(message);
+      sent = await post(channel);
     } catch (err) {
       if (!isMissingThread(err)) throw err;
       // Nobody opened this conversation yet, so nothing was posted: it is opened here by the
@@ -196,9 +230,14 @@ export async function POST(request: Request) {
       if (await isYouthNow(supabase, trainee.id)) {
         return NextResponse.json({ error: 'the conversation is not open', code: 'thread_not_open' }, { status: 404 });
       }
-      const opened = await ensureAcademyThread(stream, supabase, trainee.id, caller.athleteId);
-      sent = await opened.channel.sendMessage(message);
+      const opened = await ensureAcademyThread(stream, supabase, trainee.id, covering ? null : caller.athleteId);
+      sent = await post(opened.channel);
     }
+    // Removed since: it must not read as sent, and is not posted again. New words go under a new id.
+    if (!sent && !firstAt) return NextResponse.json({ error: 'The message was deleted', code: 'deleted' }, { status: 409 });
+    const messageId = sent ? sent.message?.id ?? null : clientId;
+    const once: Once | null = messageId ? onceFor(clientId, { id: messageId, created_at: firstAt }, !sent) : null;
+    await letFirstFinish(once);
 
     // ── Who hears about it ────────────────────────────────────────────────────
     //
@@ -221,11 +260,14 @@ export async function POST(request: Request) {
     // pack gets a nudge without the text (lib/academy/ask-coach.ts).
     const recipients: Array<{ id: string; staff: boolean }> = [];
     const leaders: string[] = [];
+    let coverTo: CoverTo = new Map();
     if (isSelf) {
       const managerIds = await academyManagerAthleteIds(supabase);
-      let hearing = new Set<string>([...coachIds, ...managerIds]);
+      const { ids: asked, coverTo: covers } = await withCoverers(supabase, trainee.id, coachIds, once?.firstAt ?? undefined);
+      coverTo = covers;
+      let hearing = new Set<string>([...asked, ...managerIds]);
       if (await isFeatureEnabled('ask_coach_leader_routing', trainee.id, supabase).catch(() => false)) {
-        const routed = await askCoachRecipients(supabase, { traineeId: trainee.id, coachIds, managerIds });
+        const routed = await askCoachRecipients(supabase, { traineeId: trainee.id, coachIds: asked, managerIds });
         hearing = new Set(routed.staff);
         leaders.push(...routed.leaders);
       }
@@ -252,10 +294,11 @@ export async function POST(request: Request) {
       .filter(r => r.id !== caller.athleteId)
       .map(async (r) => {
         try {
-          await notifyAthlete({
+          await notifyOnce({
             athleteId: r.id,
             kind: 'academy_message',
             actorAthleteId: caller.athleteId,
+            ...(coverTo.has(r.id) ? { coverTo: coverTo.get(r.id) } : {}),
             copy: (locale) => academyThreadMessageCopy(locale, { name: author?.name ?? null, text }),
             // Straight to the conversation, from the recipient's side of it: staff
             // land on the threads tab with this trainee's open, the trainee on their
@@ -268,10 +311,10 @@ export async function POST(request: Request) {
             // A trainee's own coach is not "the club's social firehose", so this is
             // 'coach' for them; staff read it as management traffic.
             category: r.staff ? 'management' : 'coach',
-          });
+          }, once);
         } catch (notifyError) {
           // The message is already in the thread. A failed push must not fail the send.
-          console.error('Academy thread notification failed:', notifyError);
+          console.error('Academy thread notification failed:', errorCode(notifyError));
         }
       }));
 
@@ -280,7 +323,7 @@ export async function POST(request: Request) {
       .filter(id => id !== caller.athleteId && !recipients.some(r => r.id === id))
       .map(async (id) => {
         try {
-          await notifyAthlete({
+          await notifyOnce({
             athleteId: id,
             kind: ASK_COACH_LEADER_KIND,
             actorAthleteId: caller.athleteId,
@@ -289,15 +332,15 @@ export async function POST(request: Request) {
             url: teammateHref(trainee.id) ?? '/dashboard',
             tag: `ask-coach-leader-${trainee.id}`,
             category: 'coach',
-          });
+          }, once);
         } catch (notifyError) {
-          console.error('Ask-coach leader notification failed:', notifyError);
+          console.error('Ask-coach leader notification failed:', errorCode(notifyError));
         }
       }));
 
-    return NextResponse.json({ ok: true, id: sent?.message?.id ?? null });
+    return NextResponse.json({ ok: true, id: messageId });
   } catch (err: unknown) {
-    console.error('POST /api/academy/threads/messages error:', err);
+    console.error('POST /api/academy/threads/messages error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

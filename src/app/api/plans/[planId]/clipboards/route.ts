@@ -15,8 +15,10 @@ import {
   parsedWorkoutToClipboard,
   workoutToClipboardText,
 } from '@/lib/plans/clipboard';
+import { askedDayBody } from '@/lib/plans/bad-day';
 import { renderGarminClipboardPng } from '@/lib/run-chat/garmin-clipboard';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -100,6 +102,7 @@ Apply only the requested change; preserve all other fields and Hebrew wording.`,
     dayOfWeek: workout.dayOfWeek,
     workoutKey: workout.workoutKey,
     partIndex: workout.partIndex,
+    dayPlace: workout.dayPlace,
     partCount: workout.partCount,
     partKind: workout.partKind,
     clipboardImageUrl: undefined,
@@ -265,6 +268,9 @@ export async function POST(
       .maybeSingle();
     if (error) throw error;
     if (!plan) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    // The planner's publish: not while a workout's name still asks for its day.
+    const askedDay = askedDayBody((plan as WeekRow).parsed_workouts, 'publish');
+    if (askedDay) return NextResponse.json(askedDay, { status: 400 });
     await ensureBucket(supabase);
     const done = await publish(
       supabase,
@@ -276,7 +282,7 @@ export async function POST(
     revalidateWeeklyPlans();
     return NextResponse.json({ plan: done.plan });
   } catch (error: unknown) {
-    console.error('POST plan clipboards error:', error);
+    console.error('POST plan clipboards error:', errorCode(error));
     return NextResponse.json(
       { error: error instanceof Error ? error.message : String(error) },
       { status: 500 },

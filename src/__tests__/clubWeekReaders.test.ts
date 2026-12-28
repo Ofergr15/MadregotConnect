@@ -28,6 +28,7 @@ describe('S37 is read only through its first week', () => {
       'app/api/academy/week-board/route.ts',
       'app/api/athletes/[id]/attendance-weeks/route.ts',
       'lib/academy/load-server.ts',
+      'lib/academy/missed-streak-server.ts',
       'lib/academy/morning-reminder-server.ts',
       'lib/academy/report.ts',
       'lib/academy/today-server.ts',
@@ -45,8 +46,12 @@ describe('S37 is read only through its first week', () => {
     ]);
   });
 
-  it('only the two that score nothing ask about every week', () => {
-    expect(having(/everyWeek: true/)).toEqual(['lib/academy/morning-reminder-server.ts', 'lib/academy/today-server.ts']);
+  it('only the three that keep no score ask about every week', () => {
+    expect(having(/everyWeek: true/)).toEqual([
+      'lib/academy/missed-streak-server.ts', // counts runs missed in a row when it is read: saves no score, deletes no match
+      'lib/academy/morning-reminder-server.ts',
+      'lib/academy/today-server.ts',
+    ]);
   });
 
   it('"a youth has no club week" goes by the week too, but where this week\'s plan is chosen', () => {

@@ -3,7 +3,7 @@
 import type { PaceAdjust } from '@/lib/academy/pace-kinds';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Minus, Plus } from 'lucide-react';
+import { Check, Heart, Minus, Plus, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders } from '@/lib/api';
 import { Sheet } from '@/components/ui';
@@ -122,7 +122,7 @@ export function AdjustScreen({
               aria-label={t('favourite')}
               className="-m-2 grid h-11 w-11 shrink-0 place-items-center text-xl"
             >
-              {favourites.has(draft.entryId) ? '❤' : '♡'}
+              <Heart className={cn('h-5 w-5 text-[#E0245E]', favourites.has(draft.entryId) && 'fill-current')} aria-hidden />
             </button>
           )}
         </div>
@@ -181,7 +181,7 @@ export function AdjustScreen({
                 disabled={!changed}
                 className="min-h-[44px] text-[16px] font-bold text-ink-400 disabled:opacity-50"
               >
-                ↺ {draft.source === 'book' ? t('resetBook') : t('reset')}
+                <RotateCcw className="me-1 inline h-4 w-4 align-[-3px]" aria-hidden />{draft.source === 'book' ? t('resetBook') : t('reset')}
               </button>
             )}
           </div>
@@ -351,7 +351,7 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
     <>
       <button type="button" onClick={start} disabled={state === 'done'}
         className="min-h-[44px] px-1 text-start text-[14.5px] font-bold text-brand-600 disabled:text-ink-400">
-        {state === 'done' ? ta('savedAs', { name: trimmed }) : ta('saveAsNew')}
+        {state === 'done' ? <><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {ta('savedAs', { name: trimmed })}</> : ta('saveAsNew')}
       </button>
       <Sheet open={open} onOpenChange={setOpen} title={ta('sheetTitle')}>
         <div className="space-y-3 px-4 pb-6" dir="rtl">

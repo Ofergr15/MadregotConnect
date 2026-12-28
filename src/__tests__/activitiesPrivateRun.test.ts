@@ -155,12 +155,13 @@ describe('S2 by id: a teammate gets 404 for a run marked "רק אני"', () => {
   it('search does not find it', async () => {
     expect(await searchHits()).toEqual([]);
   });
-  it('a failed visibility read keeps the old answer (no 404 storm); search still masks the pace', async () => {
+  it('a failed visibility read keeps the old answer (no 404 storm); search lists nobody else\'s run', async () => {
     feedReadFails = true;
     expect((await getDetails()).status).toBe(200);
     expect((await getStream()).status).toBe(200);
-    const runs = (await searchRuns(db as never, 'פרטית', caller)).runs;
-    expect(runs.map((r) => [r.id, r.pace])).toEqual([[ACT_ID, null]]);
+    expect(await searchHits()).toEqual([]);
+    as({ athleteId: OWNER });
+    expect(await searchHits()).toEqual([ACT_ID]);
   });
   it('the same failed read with route_area_cut on: not there for a teammate, still there for the author', async () => {
     vi.stubEnv('ROUTE_AREA_KEY', 'k'.repeat(40));

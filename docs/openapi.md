@@ -24,7 +24,7 @@ Any OpenAPI viewer works. Paste the file into editor.swagger.io, or open it in V
 ## What is not in it
 
 - **Staff, admin, cron and dev routes** (`x-excluded` has the counts): everything under `/api/admin`, `/api/plan-builder`, `/api/cron` and `/api/dev`, and any route whose only gates are staff gates (`requireStaff*`, `requireAcademyManager`, `requireContentStaff`, `requireStoryAdmin`, `requireApprover`). `docs/api-routes.md` lists every route, these included.
-- **Request and response field schemas.** The handlers don't declare them, so bodies are typed as plain JSON objects instead of made-up fields. Adding a zod schema per handler (#227 does this for 20 hot handlers) is the way to fill them in later.
+- **Request and response field schemas.** The handlers don't declare them, so bodies are typed as plain JSON objects instead of made-up fields. Adding a zod schema per handler (#227 does this for 20 hot handlers) is the way to fill them in later. The exception: a few answer fields a client has to act on are written by hand in `ANSWER_FIELDS` in the generator.
 - **Fine-grained authorization.** "Member" means the route needs a verified session. Whether a caller may act for a given athlete (self, coach or staff) is decided inside the handler; `docs/route-auth-inventory.md` covers that.
 
 The audience is a heuristic over the gate calls in the route source. A route that calls both a staff gate and a member gate (for example, staff-only branches inside a member route) is listed as member.

@@ -6,8 +6,11 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { RoundOutcome } from '@/lib/academy/testRound';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches';
-import { notifyTestInvited } from '@/lib/academy/loop-notify';
+import { holdTestInvites, notifyTestInvited } from '@/lib/academy/loop-notify';
+import { waitsOf } from '@/lib/notifications/group-ask';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
 import { isRosterTrainee } from '@/lib/academy/report';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,6 +44,9 @@ export const dynamic = 'force-dynamic';
  *
  * Which makes the recovery story "run it again": whoever succeeded now has an open invitation, and
  * `buildRound` skips them. There is no round id anywhere and none is needed.
+ *
+ * Switch `send_approval_gate` on, and more than one was invited: the messages wait for an approval as one question, and the answer
+ * carries `messageWaits`, or `messageLost` (could not be put up for one, so it is not sent).
  *
  * ── NO NOTIFICATION IS SENT FROM HERE ─────────────────────────────────────────────────────
  *
@@ -161,8 +167,13 @@ export async function POST(request: Request) {
       // The partial unique index: somebody was invited between the preview and this write. Benign,
       // and reported by name so the coach sees the round covered one fewer person than it offered.
       const reason = (error as { code?: string }).code === '23505' ? 'already_invited' : 'write_failed';
-      if (reason === 'write_failed') console.error('test round insert failed:', error);
+      if (reason === 'write_failed') console.error('test round insert failed:', errorCode(error));
       outcome.failed.push({ athleteId, reason });
+    }
+
+    // Item 142: more than one, and group messages need an approval. The invitations are open; the messages wait for it, together.
+    if (outcome.invited.length > 1 && (await watchMessageHeld())) {
+      return NextResponse.json({ ...outcome, ...waitsOf(await holdTestInvites(supabase, { athleteIds: outcome.invited, actorId: caller.athleteId || null })) });
     }
 
     // Each invited trainee is told (launch BL8). Best-effort, side by side.

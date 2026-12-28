@@ -1,6 +1,7 @@
 import type { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { markChosen } from '@/lib/plans/marked-workout';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { byPlace } from '@/lib/plans/day-order';
 import { workoutsOf } from '@/lib/plans/week-guard';
 import { contentVersion } from './week-version';
 
@@ -61,6 +62,7 @@ export function readAgain(a: ParsedWorkout, b: ParsedWorkout): number | null {
  * ever had, ./last-parts), a copied workout does not take a number that was used, unless it is that very workout:
  *   · the same content as the one that had a number there last (`out`, newest first) → that one's number and kind, so its key;
  *   · else a number above every used one, in the order of the day.
+ * The day is still shown in the order it came in: where the new numbers say another one, each workout of it gets its `dayPlace`.
  * A day that used none, and a day in which nothing has to change, stays exactly as it came. A row with no steps (rest) is not sent
  * and used none. Pure.
  *
@@ -127,6 +129,14 @@ export function freeCopiedParts(copied: ParsedWeeklyPlan, out: unknown[], used: 
       const { workoutKey: _key, originalKey: _was, ...w } = next[i];
       next[i] = { ...w, partIndex: part.get(i), ...(same.has(i) ? { partKind: kind(i) } : {}) };
     }
+    // The order it came in, by the places and the numbers it had then. The old places are of the old numbers.
+    const shown = [...at].sort((i, j) => byPlace(now[i], now[j]) || i - j);
+    const agrees = shown.every((i, k) => !k || part.get(shown[k - 1])! < part.get(i)!);
+    shown.forEach((i, k) => {
+      const { dayPlace: old, ...w } = next[i];
+      if (!agrees) next[i] = { ...w, partIndex: part.get(i), dayPlace: { day, part: part.get(i)!, place: k + 1 } };
+      else if (old) next[i] = w;
+    });
   }
   return next.some((w, i) => w !== list[i]) ? { ...copied, workouts: next } : copied;
 }

@@ -32,9 +32,13 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  * says this run was, by the function of GET /api/activities?include=plan_kind, so the run page and the runs list
  * say one word. To the runner and staff only, as that list is; for anybody else, for a run with no match and for
  * a read that failed the field is not there. Asked for only by an app with `native_run_kind_from_plan` on.
+ *
+ * `include=plan_kind_web` is the same for the website's run page, which always asks: answered only while
+ * `web_run_kind_from_plan` is on for the caller. Off, or not known: nothing is read of the plan and the field is not there.
  */
 import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
 import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { qualityNames } from '@/lib/activities/quality-name';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
@@ -60,6 +64,7 @@ import type { TwinCandidate } from '@/lib/academy/twins';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isRunType } from '@/lib/activities/sport';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -271,7 +276,9 @@ async function handleGET(request: Request) {
     // The coach's name for the day's quality session, when this run is it — the same
     // rule as the feed card (lib/activities/quality-name.ts). Never fails the page.
     let qualityName: string | null = null;
-    const wantsKind = include.has('plan_kind') && !!r.athlete_id && mayActFor(caller, r.athlete_id);
+    const mayKind = !!r.athlete_id && mayActFor(caller, r.athlete_id);
+    const wantsKind = mayKind && (include.has('plan_kind') || (include.has('plan_kind_web')
+      && await isFeatureEnabled('web_run_kind_from_plan', caller.athleteId, supabase).catch(() => false)));
     // With `plan_kind` the day's runs carry what pairs a run with its second recording (the match may sit on either).
     const dayCols: string = wantsKind ? 'id, athlete_id, start_time, distance, duration, source' : 'id, athlete_id, start_time, distance';
     let dayRuns: TwinCandidate[] | null = null;
@@ -319,7 +326,7 @@ async function handleGET(request: Request) {
       ...(stepBands !== undefined ? { stepBands } : {}),
     });
   } catch (error: any) {
-    console.error('Activity details error:', error);
+    console.error('Activity details error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to fetch'), { status: 500 });
   }
 }

@@ -233,23 +233,34 @@ describe('the day after', () => {
 });
 
 describe('when it cannot be told', () => {
-  it('no stored match: the row and the counts of today, the other neither done nor missed', async () => {
+  it('no stored match: neither of the two is done or missed, in every answer', async () => {
     twoOnTuesday();
     run(MON, '06:00', 5000); const b = run(TUE, '18:00', 6000);
     const w = await report();
-    expect(w.workouts[1]).toMatchObject({ name: 'long one', completed: true, actual: { id: b } });
+    expect(w.workouts[1]).toMatchObject({ name: 'long one', completed: false, actual: null, notJudged: true });
+    expect(w.unmatched!.map((r) => r.id)).toEqual([b]);
     expect(w.sameDay).toEqual([expect.objectContaining({ name: 'short one', completed: false, notJudged: true })]);
-    expect(w.all).toMatchObject({ plannedCount: 2, completedCount: 2, notJudgedCount: 1 });
-    expect((await grid()).past).toMatchObject({ red: 0, grey: 0 });
-    expect((await roster()).weekExec).toMatchObject({ done: 2, of: 2 });
+    expect(w).toMatchObject({ plannedCount: 1, completedCount: 1 });
+    expect(w.all).toMatchObject({ plannedCount: 1, completedCount: 1, notJudgedCount: 2 });
+    const g = await grid();
+    expect(g.past).toMatchObject({ red: 0, grey: 0 });
+    expect(g.cells.find((c) => c.date === TUE)).toMatchObject({ color: 'grey', notJudged: true, doneKm: null, sameDay: [{ notJudged: true }] });
+    expect((await roster()).weekExec).toMatchObject({ done: 1, of: 1 });
+    const row = (await board()).body.workouts.find((x: { date: string }) => x.date === TUE);
+    expect(row).toMatchObject({ notJudged: true, compliance: { color: 'grey' }, activityId: null });
+    const mine = (await me()).body.week.workouts.find((x: { date: string }) => x.date === TUE);
+    expect(mine).toMatchObject({ notJudged: true, status: { kind: 'upcoming' } });
+    expect((await day()).body).toMatchObject({ notJudged: true, sheet: { status: { kind: 'upcoming' } } });
+    const asked = (await get(`queue?weekStart=${WEEK}`, import('@/app/api/academy/queue/route'))).body;
+    expect(JSON.stringify(asked)).not.toContain('"missedCount":1');
   });
 
-  it('another run that day may be the first one: it is, as today, and never the run of the second', async () => {
+  it('another run that day may be the first one: not known, and never the run of the second', async () => {
     twoOnTuesday();
-    const a = run(TUE, '06:00', 5000), b = run(TUE, '18:00', 10000);
+    run(TUE, '06:00', 5000); const b = run(TUE, '18:00', 10000);
     match(b, 2);
     const w = await report();
-    expect(w.workouts[1]).toMatchObject({ name: 'long one', actual: { id: a } });
+    expect(w.workouts[1]).toMatchObject({ name: 'long one', actual: null, notJudged: true });
     expect(w.sameDay).toEqual([expect.objectContaining({ name: 'short one', completed: true, actual: expect.objectContaining({ id: b }) })]);
   });
 

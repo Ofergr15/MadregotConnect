@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { deviceAuthError, requireDevice } from '@/lib/watch/require-device';
 import { ingestAppleActivity, validateAppleUpload } from '@/lib/watch/activity-ingest';
 import { json, readJson } from '@/lib/watch/http';
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     const result = await ingestAppleActivity(auth.supabase, auth.device.athleteId, checked.upload, { after: afterIngest });
     return json(result, result.status === 'inserted' ? 201 : 200);
   } catch (error) {
-    console.error('device activity upload error:', error);
+    console.error('device activity upload error:', errorCode(error));
     return json({ error: 'Failed to store activity' }, 500);
   }
 }

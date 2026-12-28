@@ -78,9 +78,11 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   }
 
   order(column: string, opts?: { ascending?: boolean }) {
-    this.orderBy = { column, ascending: opts?.ascending !== false };
+    this.orderBy ??= { column, ascending: opts?.ascending !== false };
     return this;
   }
+
+  range() { return this; }
 
   insert(row: Row) {
     this.inserting = {

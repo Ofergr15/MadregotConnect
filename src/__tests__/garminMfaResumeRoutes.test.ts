@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/garmin/auth-mfa', () => ({
   GARMIN_RATE_LIMITED_ERROR: 'RATE',
+  garminFinishLaterError: (until: number, zone?: string) => `until ${until} ${zone}`,
   garminLogin: h.login,
   garminVerifyMfa: h.verify,
   garminResumeMfa: h.resume,
@@ -35,6 +36,7 @@ vi.mock('@/lib/data-sources/after-connect', () => ({ afterGarminConnect: async (
 
 import { POST as authenticatePOST } from '@/app/api/garmin/authenticate/route';
 import { POST as passwordPOST } from '@/app/api/me/data-sources/garmin/password/route';
+import { resetHeldTries } from '@/lib/garmin/connect-tries';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 
 const req = (body: unknown) => new Request('http://t/x', {
@@ -50,7 +52,7 @@ beforeEach(() => {
   h.verify.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: {}, oauth2: {} } });
   h.resume.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: {}, oauth2: {} } });
   h.login.mockReset();
-  h.rows.length = 0; h.down = false;
+  h.rows.length = 0; h.down = false; resetHeldTries();
 });
 
 describe.each(routes)('%s resume tap', (_name, post) => {
@@ -89,6 +91,14 @@ describe.each(routes)('%s resume tap', (_name, post) => {
     expect([res.status, await res.json()]).toEqual([401, { error: 'WRONG' }]);
     expect(h.rows).toHaveLength(1);
     expect(JSON.stringify(h.rows)).not.toMatch(/a@b|pw|WRONG/);
+  });
+
+  it('a kept sign-in: until when it can be finished, in the clock the device sent', async () => {
+    const until = Date.parse('2026-12-28T10:15:00Z');
+    h.verify.mockResolvedValue({ error: 'X', resumeSessionId: 'R2', resumeUntil: until, why: { code: 'rate_limited', askedGarmin: true } });
+    const res = await post({ email: 'a@b.c', sessionId: 'S0', mfaCode: '123456', timeZone: 'Europe/Rome' });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: `until ${until} Europe/Rome`, code: 'garmin_busy', askedGarmin: true, resumeSessionId: 'R2', resumeUntil: '2026-12-28T10:15:00.000Z' });
   });
 
   it('dead resume id: 401 with the server error and no resume id', async () => {

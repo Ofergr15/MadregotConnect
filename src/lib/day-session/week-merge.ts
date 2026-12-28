@@ -4,6 +4,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr } from '@/lib/utils';
 import { fromRow, lateForClient } from './model';
+import { secondsOfReader, withTheirs } from './second';
 
 // A one-day session IN the week, so the screens that show a week show it the way they show
 // any planned session — the feed's next-session card (its watch pill, its RSVP, its detail
@@ -14,21 +15,26 @@ import { fromRow, lateForClient } from './model';
 /**
  * The week's published one-day sessions as planner workouts, oldest first. Throws when they could not be read: with
  * none, the day of one looks like a rest day. A table that is not there yet has none.
+ * `reader`: whose week it is. With `day_session_second` on, a date whose second session is their pack's has that one.
  */
-export async function daySessionWorkouts(weekStart: string): Promise<ParsedWorkout[]> {
+export async function daySessionWorkouts(weekStart: string, reader?: string | null): Promise<ParsedWorkout[]> {
   const db = createServerClient();
-  const { data, error } = await db.from('day_sessions').select('*')
-    .gte('session_date', weekStart).lte('session_date', addDaysToDateStr(weekStart, 6))
-    .not('published_at', 'is', null)
-    .order('session_date', { ascending: true });
+  const [{ data, error }, theirs] = await Promise.all([
+    db.from('day_sessions').select('*')
+      .gte('session_date', weekStart).lte('session_date', addDaysToDateStr(weekStart, 6))
+      .not('published_at', 'is', null)
+      .order('session_date', { ascending: true }),
+    secondsOfReader(db, reader, weekStart, addDaysToDateStr(weekStart, 6)),
+  ]);
   if (error && !isMissingTable(error)) throw error;
   if (error || !data) return [];
-  return (data as Record<string, unknown>[]).map(fromRow).filter((s) => s.steps.length).map((s) => ({
+  return withTheirs((data as Record<string, unknown>[]).map(fromRow), theirs).filter((s) => s.steps.length).map((s) => ({
     dayOfWeek: new Date(`${s.date}T12:00:00`).getDay(),
     name: s.title,
-    workoutKey: `day:${s.date}`,
+    // A key of its own: a delivery of `day:<date>` is the date's own session, not this one.
+    workoutKey: `${'second' in s ? 'day2' : 'day'}:${s.date}`,
     steps: s.steps,
-    daySession: { date: s.date, quality: s.quality, startTime: s.startTime, place: s.place, hasNutrition: s.nutrition.length > 0, notes: s.description, late: s.late, startsAt: lateForClient(s)?.startsAt ?? s.startTime },
+    daySession: { date: s.date, quality: s.quality, startTime: s.startTime, place: s.place, hasNutrition: s.nutrition.length > 0, notes: s.description, late: s.late, startsAt: lateForClient(s)?.startsAt ?? s.startTime, ...('second' in s ? { second: true as const, onWatch: false as const } : {}) },
   }));
 }
 

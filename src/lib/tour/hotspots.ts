@@ -3,7 +3,7 @@ import type { TourPrefs } from './prefs';
 // The "new here" dots and when they show: only while the club switch is on, once the prefs are known, never after "הבנתי",
 // and never while a tour is running.
 export const HOTSPOTS = {
-  'week-from-club': { title: 'שבוע שלם מהקבוצה', body: 'לוקחים את כל השבוע של הקבוצה, מותאם לקצבים של המתאמן — ואז מתקנים ימים בודדים.' },
+  'week-from-club': { title: 'שבוע שלם מהמועדון', body: 'לוקחים את כל השבוע של המועדון, מותאם לקצבים של המתאמן — ואז מתקנים ימים בודדים.' },
   'book-entry': { title: 'ספר האימונים', body: 'נגיעה באימון פותחת אותו: רואים ק״מ, זמן, חימום ושחרור בקצבים של המתאמן, ומתקנים לפני ששולחים.' },
   'zones-edit': { title: 'קצבים לעריכה', body: '✎ ליד כל אזור — משנים את הקצב המוצע למתאמן הזה. השאר ממשיכים לפי הבסיס.' },
 } as const;

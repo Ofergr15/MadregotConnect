@@ -9,6 +9,7 @@ import { rosterFor } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { DEFAULT_WEEK, PLAN_WEEK, weekKindOf, type WeekChoice } from '@/lib/week-choice';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
     const sees = await painAnswerEyes(createServerClient(), caller, full.runners.map((r) => r.id));
     return NextResponse.json({ ...rosterFor(full, (id) => sees(id, daysAgo(ROSTER_PAIN_DAYS))), ...choice.echo });
   } catch (error: any) {
-    console.error('[coach/roster] failed:', error);
+    console.error('[coach/roster] failed:', errorCode(error));
     reportRouteError('coach/roster', error);
     return NextResponse.json(internalErrorBody('Failed to load roster'), { status: 500 });
   }

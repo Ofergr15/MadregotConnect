@@ -14,6 +14,7 @@ import { folderSessions } from '@/lib/photos/status';
 import { FULL, THUMB, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
 import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // A cold listing walks ~180 Drive folders (~10–20s); after that it is cached.
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
       })),
     });
   } catch (error) {
-    console.error('photos browse failed:', error);
+    console.error('photos browse failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load photos' }, { status: 500 });
   }
 }

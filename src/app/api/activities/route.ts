@@ -28,6 +28,9 @@ import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 
 export const dynamic = 'force-dynamic';
 
@@ -193,11 +196,26 @@ export async function GET(request: Request) {
     // `include=plan_kind` — stamps `plan_kind` ('quality' | 'long' | 'easy'), what the plan says
     // the run was, on a run with a match (or its second recording) when the plan says it. Same guarantees as `include=plan`;
     // asked for only by an app with `native_run_kind_from_plan` on. Loaded only when asked.
+    // `include=plan_kind_web` — the same for the website's list, which always asks: answered only while
+    // `web_run_kind_from_plan` is on for the caller, as on the run page (activities/details).
     let kinds: Map<string, string> | null = null;
-    if (searchParams.get('include') === 'plan_kind' && activities?.length) {
+    const include = searchParams.get('include');
+    if (activities?.length && (include === 'plan_kind' || (include === 'plan_kind_web'
+      && await isFeatureEnabled('web_run_kind_from_plan', caller.athleteId, supabase).catch(() => false)))) {
       const { runPlanKinds } = await import('@/lib/plans/run-plan-kind');
       kinds = await runPlanKinds(supabase, activities);
     }
+
+    // `include=plan_slot` — stamps `plan_slot`, the key of the workout this run was matched to, null = matched to none, on the
+    // runs of days whose workouts are told apart. Same guarantees as `include=plan`; asked for only by an app with
+    // `native_second_workout_app` on. A failed read leaves it off.
+    let slots: Map<string, string> | null = null;
+    const apart: Array<{ id: string }> = include === 'plan_slot' ? (activities ?? []).filter((a: { start_time?: string | null }) => tellsWorkoutsApart(String(a.start_time ?? ''))) : [];
+    if (apart.length) {
+      const { data: m, error: mErr } = await supabase.from('activity_plan_matches').select('activity_id, workout_key').in('activity_id', apart.map((a) => a.id));
+      if (!mErr) slots = new Map(((m || []) as Array<{ activity_id: string; workout_key: string }>).map((r) => [r.activity_id, r.workout_key]));
+    }
+    const slotted = new Set(slots ? apart.map((a) => a.id) : []);
 
     // U21 youth (migration 414): no GPS trace, preview or start point on a youth's run, and none
     // for a youth caller. Data-based; with no youth nothing is stripped.
@@ -208,11 +226,12 @@ export async function GET(request: Request) {
       athletes: undefined,
       ...(matched ? { plan_matched: matched.has(a.id) } : {}),
       ...(kinds?.has(a.id) ? { plan_kind: kinds.get(a.id) } : {}),
+      ...(slotted.has(a.id) ? { plan_slot: slots!.get(a.id) ?? null } : {}),
     }));
 
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
-    console.error('Fetch activities error:', error);
+    console.error('Fetch activities error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to fetch'), { status: 500 });
   }
 }

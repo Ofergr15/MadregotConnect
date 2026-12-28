@@ -15,6 +15,9 @@ import type { LockDb } from '@/lib/cron/lock';
  * inside this process: a week that does not go out is worse than one that goes out twice.
  */
 
+/** Not a day: one change of a runner's easy week, or of a week written for them by hand, at a time. */
+export const EASY_TURN = 'easy-week';
+
 /** Longer than any route that sends (maxDuration 300), so a live send never loses its lock. */
 export const SEND_LOCK_TTL_SEC = 6 * 60;
 

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 
-const h = vi.hoisted(() => ({ registrations: {} as unknown }));
+const h = vi.hoisted(() => ({ registrations: {} as unknown, reads: 0 }));
 vi.mock('@/lib/api', () => ({
   useApi: (key: string | null) => ({
     data: key === '/api/auth/me' ? { canApprove: true }
@@ -18,7 +18,7 @@ vi.mock('@/lib/api', () => ({
       : key?.startsWith('/api/admin/registrations') ? h.registrations
       : undefined,
     isLoading: false,
-    mutate: async () => undefined,
+    mutate: async () => { h.reads += 1; },
   }),
   apiHeaders: async () => ({}),
 }));
@@ -134,5 +134,22 @@ describe('RegistrationsQueue copy', () => {
       'שליחת המייל נכשלה (boom). הקישור עצמו תקין — אפשר להעתיק אותו ולשלוח בוואטסאפ.',
     ));
     opened.mockRestore();
+  });
+
+  it.each([['he', he], ['en', en]] as const)('an approve sends the address on the screen; a changed request is said and the list is read again (%s)', async (locale, words) => {
+    const m = words.registrationsQueue;
+    h.registrations = { requests: [row('pending', { status: 'pending', stage: 'pending', fullName: 'Dana P', groupId: 'g1', groupName: 'Group 1' })] };
+    h.reads = 0;
+    const calls: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      calls.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ error: 'request-changed', message: 'x' }), { status: 409 });
+    }));
+    const view = mount(locale);
+    fireEvent.click(view.getByText('Dana P'));
+    fireEvent.click(await view.findByText(m.approve));
+    await waitFor(() => expect(document.body.textContent).toContain(m.errorRequestChanged));
+    expect(calls).toEqual([{ id: 'pending', action: 'approve', groupId: 'g1', shownEmail: 'pending@example.com' }]);
+    expect(h.reads).toBe(1);
   });
 });

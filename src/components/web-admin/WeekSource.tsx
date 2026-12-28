@@ -1,15 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { COACH_ID } from '@/lib/constants';
 import { loadFeatures } from '@/lib/features/use-feature';
 import { PLAN_FILE_TYPES, PlanFileError, askPlanReader, planFileBody, planFileProblem, reportPlanFile, type PlanFileFailure } from '@/lib/plans/plan-file';
 import { withPresetMarks } from '@/lib/plans/preset-marks';
-import { oldPlannerFor } from '@/lib/web-admin/planner-door';
 import { Button } from '@/components/ui/button';
 
 // What the old planner had and the table did not (switch `web_plan_table`): the club's week read from a file. The routes are the
@@ -94,28 +91,5 @@ export function WeekSource({ week, disabled, ask, onReading, onRead, onFail }: P
       <input ref={picker} type="file" hidden accept={PLAN_FILE_TYPES.join(',')} aria-label={t('file')}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f); }} />
     </div>
-  );
-}
-
-/** The old planner keeps its drafts where the table doesn't look. A week that is empty here may have one: it is named, with the way to it. */
-export function OldDraftNote({ week }: { week: string }) {
-  const t = useTranslations('webAdmin.week');
-  const [there, setThere] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    setThere(false);
-    void (async () => {
-      const res = await fetch(`/api/plans?coach_id=${COACH_ID}&week_start_date=${week}`, { headers: await bearerHeaders(false) }).catch(() => null);
-      const json = (res?.ok ? await res.json().catch(() => null) : null) as { plans?: Array<{ week_start_date?: string; status?: string }> } | null;
-      if (alive) setThere(!!json?.plans?.some((p) => p.week_start_date === week && p.status === 'draft'));
-    })();
-    return () => { alive = false; };
-  }, [week]);
-  if (!there) return null;
-  return (
-    <p role="note" className="mt-3 flex flex-wrap items-center gap-x-3 rounded-tile bg-card px-4 py-2 text-sm text-ink-900">
-      {t('oldDraft')}
-      <Link href={oldPlannerFor(week)} className="inline-flex min-h-11 items-center font-bold text-brand underline">{t('oldDraftOpen')}</Link>
-    </p>
   );
 }

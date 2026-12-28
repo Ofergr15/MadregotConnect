@@ -161,6 +161,7 @@ describe('a run the database will not take', () => {
   const told = () => spies.teammates.mock.calls.map((c) => (c[0] as { activityId: string }).activityId);
 
   it('the second of three: the others are stored, announced and counted; the refused one is not; the next pass is the same', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'ab'.repeat(32));
     h.listed = [run(3, 0), run(2, 0.2), run(1, 0.4)];
     h.refuses = { 2: '23514' };
     const r = (await sync()).results[0];
@@ -172,8 +173,12 @@ describe('a run the database will not take', () => {
     expect(r).not.toHaveProperty('remaining');
     expect(r).not.toHaveProperty('error');
     const lines = JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls);
-    expect(lines).toContain('"garminActivityId":2,"code":"23514"');
+    expect(lines).toContain('"code":"23514"');
+    expect(lines).not.toContain('garminActivityId');
     expect(lines).not.toContain('SECRET-START');
+    const marks = () => vi.mocked(console.error).mock.calls.filter((c) => c[0] === 'Garmin sync: run not stored').map((c) => (c[1] as { run: string }).run);
+    expect(marks()).toEqual([expect.stringMatching(/^[\w-]{10}$/)]);
+    expect(lines).toContain(`"day":"${(h.listed[1] as Listed).startTimeLocal.slice(0, 10)}"`);
 
     // Next pass, and somebody ran again: the refused one is tried, fails, and takes nothing from the new run.
     for (const s of Object.values(spies)) s.mockReset();
@@ -181,6 +186,12 @@ describe('a run the database will not take', () => {
     expect((await sync()).results[0]).toMatchObject({ synced: 1, notStored: 1 });
     expect(told()).toEqual(['row-4']);
     expect(spies.badges).toHaveBeenCalledTimes(1);
+    expect(new Set(marks()).size).toBe(1); // the same run again
+    h.refuses = { 1: '23514', 2: '23514' };
+    h.stored = h.stored.filter((r) => r.garmin_activity_id !== 1);
+    await sync();
+    expect(new Set(marks()).size).toBe(2); // and another one
+    vi.unstubAllEnvs();
   });
 
   it('refused for good and the newest: the older ones still come in, pass after pass', async () => {

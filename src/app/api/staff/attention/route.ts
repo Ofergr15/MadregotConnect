@@ -17,7 +17,7 @@
  * with it: the list hides both, and a count nobody can open is itself the news. A request for
  * an answer on the same feedback still counts.
  *
- * Scoped by `staffAthleteScope` (club staff: everyone; an academy manager: the
+ * Scoped by `staffScopeSince` (club staff: everyone; an academy manager: the
  * academy; an academy coach: their own trainees). Read straight from
  * `workout_feedback` — GET /api/workout-feedback marks threads read, and a badge
  * must never clear the unread state it is counting.
@@ -25,7 +25,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
+import { inScope, staffScopeSince } from '@/lib/academy/staff-scope';
+import { openFrom } from '@/lib/academy/coach-cover';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { WAITING_DAYS, isWaiting } from '@/lib/feedback/waiting';
@@ -51,15 +52,15 @@ export async function GET(request: Request) {
     // coach message turned an answered feedback back into "waiting". A failed message
     // read now zeroes the badge like a failed feedback read, instead of counting every
     // answered thread as waiting.
-    type Row = { id: string; athlete_id: string; created_at: string; pain: boolean | null; wants_feedback: boolean | null; comment: string | null; coach_reply_at: string | null };
+    type Row = { id: string; athlete_id: string; garmin_activity_id: number | null; created_at: string; pain: boolean | null; wants_feedback: boolean | null; comment: string | null; coach_reply_at: string | null };
     type Msg = { feedback_id: string; sender_athlete_id: string; created_at: string };
-    let scope: Set<string> | null, data: Row[], msgs: Msg[];
+    let reach: Awaited<ReturnType<typeof staffScopeSince>>, data: Row[], msgs: Msg[];
     try {
-      [scope, data, msgs] = await Promise.all([
-        staffAthleteScope(supabase, caller, { orThrow: true }),
+      [reach, data, msgs] = await Promise.all([
+        staffScopeSince(supabase, caller, { orThrow: true }),
         fetchAllRows<Row>((from, to) => supabase
           .from('workout_feedback')
-          .select('id, athlete_id, created_at, pain, wants_feedback, comment, coach_reply_at')
+          .select('id, athlete_id, garmin_activity_id, created_at, pain, wants_feedback, comment, coach_reply_at')
           .gte('created_at', since)
           .or('pain.eq.true,wants_feedback.eq.true,comment.not.is.null')
           .order('id')
@@ -74,8 +75,10 @@ export async function GET(request: Request) {
     } catch {
       return NextResponse.json({ pain: 0, wantsReply: 0, people: 0, total: 0 });
     }
-    const scoped = inScope(data, scope, (r) => r.athlete_id);
-    const sees = await painAnswerEyes(supabase, caller, scoped.flatMap((r) => (r.pain ? [r.athlete_id] : [])));
+    const scoped = inScope(data, reach.scope, (r) => r.athlete_id)
+      // Whoever covers for a coach: only what was given since they do.
+      .filter((r) => openFrom(reach.from.get(r.athlete_id), r.created_at));
+    const sees = await painAnswerEyes(supabase, caller, scoped.flatMap((r) => (r.pain ? [r.athlete_id] : [])), { cover: true });
     const rows = scoped.map((r) => (r.pain && !sees(r.athlete_id, r.created_at) ? { ...r, pain: null, comment: null } : r));
     const owner = new Map(rows.map((r) => [r.id, r.athlete_id]));
     const thread = new Map<string, Array<{ createdAt: string; fromStaff: boolean }>>();
@@ -84,7 +87,7 @@ export async function GET(request: Request) {
       thread.set(m.feedback_id, [...(thread.get(m.feedback_id) || []), { createdAt: m.created_at, fromStaff: m.sender_athlete_id !== owner.get(m.feedback_id) }]);
     }
     const waiting = rows.filter((r) => isWaiting({
-      id: r.id, athleteId: r.athlete_id, createdAt: r.created_at, pain: r.pain, wantsFeedback: r.wants_feedback,
+      id: r.id, athleteId: r.athlete_id, activityId: r.garmin_activity_id, createdAt: r.created_at, pain: r.pain, wantsFeedback: r.wants_feedback,
       comment: r.comment, coachReplyAt: r.coach_reply_at, messages: thread.get(r.id) || [],
     }));
     const pain = waiting.filter((r) => r.pain).length;
@@ -92,7 +95,7 @@ export async function GET(request: Request) {
     const people = new Set(waiting.map((r) => r.athlete_id)).size;
     return NextResponse.json(
       { pain, wantsReply, people, total: pain + wantsReply },
-      { headers: { 'Cache-Control': 'private, max-age=60' } },
+      { headers: { 'Cache-Control': reach.from.size ? 'private, no-store' : 'private, max-age=60' } },
     );
   } catch (error) {
     console.error('staff attention error:', error);

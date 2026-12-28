@@ -1,6 +1,7 @@
 import { israelToday } from '@/lib/utils';
 import type { WatchWorkoutV1 } from './serialize';
 import { UUID_RE } from './http';
+import { easyHold } from './easy-hold';
 import { monitorOnlyOf } from './monitor-only';
 import type { Db } from './types';
 
@@ -35,6 +36,7 @@ export interface PendingResponse {
 
 interface Row {
   id: string;
+  plan_id?: string | null;
   provider_plan_id: string | null;
   workout_date: string;
   workout_key: string | null;
@@ -60,7 +62,7 @@ export async function pendingWorkouts(db: Db, athleteId: string, now = new Date(
   const today = israelToday(now);
   const from = addDays(today, -1);
   const to = addDays(today, 7);
-  const cols = 'id, provider_plan_id, workout_date, workout_key, workout_data, status';
+  const cols = 'id, plan_id, provider_plan_id, workout_date, workout_key, workout_data, status';
 
   const { data: liveData, error } = await db
     .from('workout_deliveries')
@@ -95,7 +97,15 @@ export async function pendingWorkouts(db: Db, athleteId: string, now = new Date(
   // Marked "monitoring only" after these were queued: what the phone has stays, and it is given nothing new and told to take nothing
   // off (what would replace it does not go). All of the queue, also when the club's workouts do not stop. Not read = no answer: the phone asks again.
   const holds = (gone.length > 0 || live.some((r) => r.status === 'pending')) && (await monitorOnlyOf(db, [athleteId])).has(athleteId);
-  const out = holds ? live.filter((r) => r.status === 'success') : live;
+  // An easy week: what was queued of the pack's before it, and is not on the watch, does not go there. Not read = no answer, too.
+  const heldPlans = new Map<string | null, (date: string) => boolean>();
+  for (const planId of new Set(live.filter((r) => r.status === 'pending').map((r) => r.plan_id ?? null))) {
+    const hold = await easyHold(db, athleteId, planId);
+    if (hold && 'stop' in hold && 'notReadOnly' in hold.stop) throw new Error(hold.stop.error);
+    if (hold) heldPlans.set(planId, 'stop' in hold ? () => false : hold.may);
+  }
+  const mayGo = (r: Row) => r.status === 'success' || (heldPlans.get(r.plan_id ?? null)?.(r.workout_date) ?? true);
+  const out = holds ? live.filter((r) => r.status === 'success') : live.filter(mayGo);
 
   return {
     serverTime: now.toISOString(),

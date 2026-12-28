@@ -123,12 +123,12 @@ type Part = Pick<SendPreview, 'gets' | 'nothing' | 'keptOwn'>;
 
 async function clubPart(db: Db, ids: string[], date: string): Promise<Part> {
   if (!ids.length) return { gets: [], nothing: [] };
-  const { athletes, left } = await daySessionTargets(db, ids, { orThrow: true });
-  const keptOwn = await keptOwnDay(db, athletes.filter((a) => !!a.garmin_auth), date);
+  const { athletes, left } = await daySessionTargets(db, ids, { orThrow: true, date });
+  const keptOwn = await keptOwnDay(db, athletes, date);
   return {
     ...(keptOwn?.length === 0 ? {} : { keptOwn }),
     gets: athletes.map((a) => ({ athleteId: a.id, name: a.name || '', via: 'club', watch: a.garmin_auth ? 'garmin' : 'apple' })),
-    nothing: left.map((a) => ({ athleteId: a.id, name: a.name, via: 'club', reason: a.reason })),
+    nothing: left.map((a) => ({ athleteId: a.id, name: a.name, via: 'club', reason: a.reason === 'own_week' ? 'has_workout' : a.reason })),
   };
 }
 

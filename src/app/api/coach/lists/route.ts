@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 /** A list read as empty because its read failed would say nobody is in it. */
 const notRead = (error: { message: string }) => {
-  console.error('GET /api/coach/lists: not read:', error.message);
+  console.error('GET /api/coach/lists: not read:', errorCode(error));
   return NextResponse.json({ error: 'Failed to read the lists' }, { status: 500 });
 };
 

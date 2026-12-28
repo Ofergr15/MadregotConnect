@@ -9,6 +9,7 @@ import { computeWorkoutsTable, parseWorkoutsQuery } from '@/lib/coach/workouts-t
 import { israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
     const body = await computeWorkoutsTable(db, q, { scope, viewerId: caller.athleteId, loadIds });
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[coach/workouts] failed:', error);
+    console.error('[coach/workouts] failed:', errorCode(error));
     reportRouteError('coach/workouts', error);
     return NextResponse.json(internalErrorBody('Failed to load workouts'), { status: 500 });
   }

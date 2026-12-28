@@ -4,6 +4,7 @@ import { clubSwitchOn } from '@/lib/features/club-switch';
 import { hasRole } from '@/lib/auth/roles';
 import { cardFor, DEADLINE_FEATURE, deadlineWindow, OFF_SLOT } from '@/lib/plan-builder/deadline';
 import { loadDeadlineFacts } from '@/lib/plan-builder/deadline-server';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { fail, staff } from '@/lib/plan-builder/route-helpers';
 import { changeOverrides } from '@/lib/week-setup/server';
 import { withOverride } from '@/lib/week-setup/model';
@@ -27,7 +28,8 @@ export async function GET(req: NextRequest) {
     if (!w || !(await clubSwitchOn(DEADLINE_FEATURE, db))) return NextResponse.json({ card: null });
     const who = { id: me, admin: caller.isSuperUser || hasRole(caller, 'admin'), academyManager: hasRole(caller, 'academy_manager') };
     if (w.early && !who.admin && !who.academyManager) return NextResponse.json({ card: null });
-    return NextResponse.json({ card: cardFor(await loadDeadlineFacts(db, w.week, now), w, who) });
+    const card = cardFor(await loadDeadlineFacts(db, w.week, now), w, who);
+    return NextResponse.json({ card: card && { ...card, ...(await messageApproval(!card.club)) } });
   } catch (e) { return fail(e, 'plan deadline read failed'); }
 }
 

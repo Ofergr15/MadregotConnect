@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!data?.length) return reply({ error: 'no planned workout for this run' }, 409);
     return reply({ lane });
   } catch (error: any) {
-    console.error('Activity lane override error:', error);
+    console.error('Activity lane override error:', errorCode(error));
     return reply({ error: 'Failed to save the pack' }, 500);
   }
 }

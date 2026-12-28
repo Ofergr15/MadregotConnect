@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronLeft, Trophy } from 'lucide-react';
+import { ChevronLeft, ClipboardList, Trophy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { Sheet, Spinner } from '@/components/ui';
@@ -135,7 +135,7 @@ export function QuickQuestionsCard({ athleteId }: { athleteId: string }) {
     <>
       <button type="button" onClick={openForm}
         className="flex w-full min-h-[64px] items-center gap-3 rounded-[22px] bg-white px-4 py-3 text-start shadow-[0_1px_2px_rgba(20,22,40,.04),0_8px_22px_rgba(20,22,40,.06)]">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600/10 text-lg" aria-hidden>📝</span>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600/10 text-brand-600" aria-hidden><ClipboardList className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-extrabold text-ink-900">{t('title')}</span>
           <span className="block text-xs text-ink-400">{t('subtitle')}</span>

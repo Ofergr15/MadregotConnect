@@ -28,6 +28,17 @@ describe('getHRZone', () => {
 });
 
 describe('resolveRunTypeBadge', () => {
+  it('says the plan\'s word for a run that matched it, over the guess and the sport', () => {
+    // A 21 km quality morning and an 18.5 km easy run were both "long" (a coach's ticket).
+    expect(resolveRunTypeBadge('running', 21, 290).type).toBe('long_run');
+    expect(resolveRunTypeBadge('running', 21, 290, 'quality').type).toBe('quality');
+    expect(resolveRunTypeBadge('running', 18.5, 330, 'easy').type).toBe('easy');
+    expect(resolveRunTypeBadge('running', 14, 330, 'long').type).toBe('long_run');
+    expect(resolveRunTypeBadge('track_running', 12, 260, 'quality').type).toBe('quality');
+    // No match, or a word this page does not know: as before.
+    for (const none of [undefined, null, '', 'tempo']) expect(resolveRunTypeBadge('running', 21, 290, none).type).toBe('long_run');
+  });
+
   it('uses the sport the provider named over any guess', () => {
     // 6 km at 4:15/km on a trail: the heuristic called this "Intervals".
     expect(resolveRunTypeBadge('trail_running', 6, 255).type).toBe('trail_running');

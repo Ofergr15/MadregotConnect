@@ -4,6 +4,7 @@ import { listFolderPhotos } from '@/lib/photos/drive-browse';
 import { tagsGate } from '@/lib/photos/tags-gate';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { initialStatus, isDriveId, mayRemove, missingTable, namesFor, project, type PhotoTagRow } from '@/lib/photos/tags';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
     const rows = ((data || []) as PhotoTagRow[]).filter((r) => !hidden.has(r.athlete_id) && !(r.tagged_by && hidden.has(r.tagged_by)));
     return NextResponse.json({ tags: project(g.actor, rows, await namesFor(db, rows.map((r) => r.athlete_id))) });
   } catch (err) {
-    console.error('[api/photos/tags GET]', err);
+    console.error('[api/photos/tags GET]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
     const [tag] = project(g.actor, [saved], await namesFor(db, [athleteId]));
     return NextResponse.json({ tag: tag ?? null });
   } catch (err) {
-    console.error('[api/photos/tags POST]', err);
+    console.error('[api/photos/tags POST]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
@@ -98,7 +99,7 @@ export async function DELETE(request: Request) {
     if (del.error) return NextResponse.json({ error: 'failed', details: del.error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[api/photos/tags DELETE]', err);
+    console.error('[api/photos/tags DELETE]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

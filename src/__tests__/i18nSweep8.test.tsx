@@ -160,7 +160,7 @@ describe('the keys built at run time exist', () => {
   it('the strings with values', () => {
     expect(tr('he', 'bottomTabBar')('awaitingReply', { count: 3 })).toBe('3 מחכים לתשובה');
     expect(tr('en', 'bottomTabBar')('awaitingReply', { count: 3 })).toBe('3 waiting for a reply');
-    expect(tr('he', 'weekBoard')('copied', { name: 'דנה' })).toBe('השבוע של הקבוצה נכתב ל־דנה — אפשר לערוך כל יום');
+    expect(tr('he', 'weekBoard')('copied', { name: 'דנה' })).toBe('השבוע של המועדון נכתב ל־דנה — אפשר לערוך כל יום');
     expect(tr('he', 'weekBoard')('replaceWarning', { name: 'דנה' })).toBe('זה מחליף את השבוע שכבר נשלח ל־דנה.');
     expect(tr('en', 'weekBoard')('replaceWarning', { name: 'Dana' })).toBe('This replaces the week already sent to Dana.');
   });
@@ -227,6 +227,24 @@ describe('ActivityFeed: the part of the day, the units and a nameless runner', (
     render(wrap('en', <ActivityFeed activities={[run]} syncing={false} />));
     for (const s of [enLabel, 'Unknown', '8.0km', '5:37/km', '120m']) expect(text()).toContain(s);
     expect(text()).not.toMatch(HEBREW);
+  });
+});
+
+describe('ActivityFeed: the kind of a run', () => {
+  it.each([
+    ['he', 'quality', 'איכות'], ['he', 'long', 'ארוכה'], ['he', 'easy', 'קלה'],
+    ['en', 'quality', 'Quality'], ['en', 'long', 'Long run'], ['en', 'easy', 'Easy'],
+  ] as const)('%s: the plan says %s, and the card says it in the words of the run page', async (locale, plan_kind, word) => {
+    const { ActivityFeed } = await import('@/components/ActivityFeed');
+    const run = { ...(RUN as object), distance: 21_300, activity_type: 'track_running', plan_kind } as never;
+    render(wrap(locale, <ActivityFeed activities={[run]} syncing={false} />));
+    expect([...document.querySelectorAll('span')].map((s) => s.textContent)).toContain(word);
+    expect(text()).not.toContain('runType_');
+  });
+  it('the plan says nothing: the guess, as before', async () => {
+    const { ActivityFeed } = await import('@/components/ActivityFeed');
+    render(wrap('he', <ActivityFeed activities={[{ ...(RUN as object), distance: 21_300 } as never]} syncing={false} />));
+    expect(text()).toContain('ריצה ארוכה');
   });
 });
 
@@ -367,28 +385,28 @@ describe('WeekBoard group week', () => {
   beforeAll(async () => { await import('@/components/academy/book/WeekBoard'); }, 120_000);
   it('renders the Hebrew copy as before, through the replace confirmation', async () => {
     const t = await groupWeek('he', true);
-    expect(t).toContain('השבוע של הקבוצה');
+    expect(t).toContain('השבוע של המועדון');
     expect(byText('לקחת ולהתאים ›')).toBeTruthy();
-    await act(async () => { fireEvent.click(byText('⧉ שבוע שלם מהקבוצה')!); });
+    await act(async () => { fireEvent.click(byText('שבוע שלם מהמועדון')!); });
     expect(text()).toContain('זה מחליף את השבוע שכבר נשלח ל־Dana.');
     expect(byText('ביטול')).toBeTruthy();
     await act(async () => { fireEvent.click(byText('להחליף')!); });
-    expect(text()).toContain('השבוע של הקבוצה נכתב ל־Dana — אפשר לערוך כל יום');
+    expect(text()).toContain('השבוע של המועדון נכתב ל־Dana — אפשר לערוך כל יום');
     cleanup();
     await groupWeek('he', false);
-    await act(async () => { fireEvent.click(byText('⧉ שבוע שלם מהקבוצה')!); });
+    await act(async () => { fireEvent.click(byText('שבוע שלם מהמועדון')!); });
     await act(async () => { fireEvent.click(byText('להחליף')!); });
     expect(text()).toContain('לא הצליח — נסו שוב');
   });
   it('speaks English with no Hebrew left', async () => {
     const t = await groupWeek('en', true);
-    expect(t).toContain("The group's week");
+    expect(t).toContain("The club's week");
     expect(byText('Take and adjust ›')).toBeTruthy();
-    await act(async () => { fireEvent.click(byText('⧉ The whole week from the group')!); });
+    await act(async () => { fireEvent.click(byText('The whole week from the club')!); });
     expect(text()).toContain('This replaces the week already sent to Dana.');
     expect(byText('Cancel')).toBeTruthy();
     await act(async () => { fireEvent.click(byText('Replace')!); });
-    expect(text()).toContain("The group's week was written for Dana — every day can be edited");
+    expect(text()).toContain("The club's week was written for Dana — every day can be edited");
     expect(text()).not.toMatch(HEBREW);
   });
 });

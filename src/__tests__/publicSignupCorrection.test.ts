@@ -6,9 +6,9 @@ import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-statu
 import { randomUUID as uuid } from 'node:crypto';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
-const REQUEST_COLS = ['id', 'email', 'status', 'source', 'group_id', 'full_name', 'phone', 'intake', 'channel', 'status_secret_hash', 'apple_sub', 'athlete_id', 'created_at'];
+const REQUEST_COLS = ['id', 'email', 'status', 'source', 'group_id', 'full_name', 'phone', 'intake', 'channel', 'status_secret_hash', 'apple_sub', 'athlete_id', 'created_at', 'status_grant_used_at'];
 const make = (cols = REQUEST_COLS) => createMemoryDb({
-  schema: { signup_requests: cols, athletes: ['id', 'email', 'name'], groups: ['id', 'name', 'coach_id'] },
+  schema: { signup_requests: cols, athletes: ['id', 'email', 'name', 'status', 'approved', 'is_academy'], groups: ['id', 'name', 'coach_id'] },
   defaults: { signup_requests: () => ({ id: uid(), created_at: new Date().toISOString() }) },
 });
 let db = make();
@@ -75,6 +75,7 @@ describe('the key fits', () => {
     expect(r).toEqual({ status: 200, json: { ok: true, state: 'pending', updated: true } });
     expect(db.tables.signup_requests).toHaveLength(1);
     expect(row()).toMatchObject({ email: 'noa.new@example.test', full_name: 'Noa Barak', phone: '0521234567', group_id: 'g2', status: 'pending', apple_sub: 'apple', status_secret_hash: hashStatusSecret(SECRET) });
+    expect(row().status_grant_used_at ?? null).toBeNull();
     expect(row().intake.race).toBe('טבריה');
     silent();
   });
@@ -208,4 +209,35 @@ it('without a key the route is as before: the same address writes nothing, a new
   current = r.json.request.id;
   expect((await send({ email: 'new2@example.test', request: r.json.request })).json.updated).toBe(true);
   expect(push).toHaveBeenCalledTimes(1);
+});
+
+describe('corrected to an address whose row nobody approved', () => {
+  const at = (more: object) => { db.tables.athletes.push({ id: uuid(), email: 'row@example.test', name: 'Dana', status: 'invited', approved: false, is_academy: false, ...more }); };
+  const fix = () => send({ email: 'row@example.test', request: key });
+  it.each([false, null])('approved %s: corrected, as for an unknown address; no Apple ID stays on it and the row is untouched', async (approved) => {
+    at({ approved });
+    const before = structuredClone(db.tables.athletes);
+    expect(await fix()).toEqual({ status: 200, json: { ok: true, state: 'pending', updated: true } });
+    expect(row()).toMatchObject({ email: 'row@example.test', apple_sub: null, status: 'pending', status_grant_used_at: expect.any(String) });
+    expect(row().athlete_id ?? null).toBeNull();
+    expect(db.tables.athletes).toEqual(before);
+    silent();
+  });
+  it('an academy applicant: that address already waits, nothing written', async () => {
+    at({ is_academy: true });
+    expect(await fix()).toEqual({ status: 409, json: { error: 'email-in-queue' } });
+    expect(row()).toMatchObject({ email: 'noa@example.test', apple_sub: 'apple' });
+  });
+  it.each([['approved', { approved: true }], ['active', { status: 'active' }], ['removed', { status: 'removed' }]])('%s: "member", as before', async (_n, more) => {
+    at(more);
+    expect(await fix()).toEqual({ status: 200, json: { ok: true, state: 'member', updated: false } });
+    expect(row().email).toBe('noa@example.test');
+  });
+  it('a database without the Apple column', async () => {
+    const kept = db.tables;
+    db = make(REQUEST_COLS.filter((c) => c !== 'apple_sub'));
+    const { apple_sub: _gone, ...mine } = kept.signup_requests[0];
+    db.tables.signup_requests.push(mine); db.tables.athletes.push({ id: uuid(), email: 'row@example.test', name: 'Dana', status: 'invited', approved: false, is_academy: false });
+    expect((await fix()).json).toMatchObject({ updated: true });
+  });
 });

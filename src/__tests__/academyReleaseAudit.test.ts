@@ -40,6 +40,12 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 vi.mock('@/lib/academy/loop-notify', () => ({ notifyPlanSaved: async () => {}, notifyMissedWeek: async () => {} }));
 
+const club = vi.hoisted(() => ({ unread: false }));
+vi.mock('@/lib/plans/published-week', async (orig) => {
+  const real = await orig<typeof import('@/lib/plans/published-week')>();
+  return { ...real, publishedClubWeek: async (...a: Parameters<typeof real.publishedClubWeek>) => { if (club.unread) throw new Error('timeout'); return real.publishedClubWeek(...a); } };
+});
+
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
@@ -79,7 +85,7 @@ const asTrainee = (id = TRAINEE) => { who.caller = caller(id, ['runner']); };
 const asSuperUser = () => { who.caller = { ...caller(uid(), ['runner']), isSuperUser: true }; };
 
 const ATHLETE_COLS = ['id', 'coach_id', 'name', 'email', 'gender', 'group_id', 'role', 'extra_roles', 'status', 'approved',
-  'is_academy', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'avatar_url', 'garmin_auth', 'academy_intake', 'academy_joined_on'];
+  'is_academy', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'avatar_url', 'garmin_auth', 'academy_intake', 'academy_joined_on', 'academy_track', 'is_youth'];
 
 function seed() {
   db = createMemoryDb({
@@ -89,6 +95,8 @@ function seed() {
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'active', 'updated_at'],
       groups: ['id', 'name', 'coach_id', 'pace_profile'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled'],
+      weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'published_at', 'published_by', 'created_by', 'created_at'],
       workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'status', 'garmin_workout_id', 'workout_key', 'error_message', 'created_at', 'workout_name', 'workout_data'],
       academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status', 'notes', 'author_id', 'approved_by', 'approved_at', 'updated_at'],
       academy_coach_decisions: ['id', 'athlete_id', 'coach_id', 'kind', 'action', 'basis_test_date', 'week_start', 'changes', 'evidence', 'reason', 'created_at'],
@@ -212,18 +220,42 @@ describe('(c) the group line → the group\'s session at the trainee\'s paces �
     const version = (n: number) => ({ workouts: [{ dayOfWeek: 2, name: 'שלישי', description: `גרסה ${n}`, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] }] });
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, original_input: null, status: 'pushed', created_at: '2026-10-10T10:00:00Z', parsed_workouts: { group1: version(1), group2: version(2), group3: version(3) } });
     asCoach();
-    const line = async () => (await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)))).groupDays;
-    // Band 4 (the fast one), in no pack: the middle version, as the board draws the week. It was pack 1's.
-    expect(await line()).toEqual([{ date: '2026-10-13', name: 'גרסה 2' }]);
-    db.tables.athletes.find((a) => a.id === TRAINEE)!.group_id = db.tables.groups[2]!.id;
-    expect(await line()).toEqual([{ date: '2026-10-13', name: 'גרסה 3' }]);
+    const line = async () => {
+      const { groupDays, groupWeekNotTheirs } = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
+      return { groupDays, groupWeekNotTheirs };
+    };
+    const mine = db.tables.athletes.find((a) => a.id === TRAINEE)!;
+    // Item 149: in the academy with no pack, in either track and whatever their goal band. The club's week is not theirs, and it says so.
+    for (const track of [null, 'teams', 'online']) {
+      mine.academy_track = track;
+      expect(await line()).toEqual({ groupDays: [], groupWeekNotTheirs: true });
+    }
+    // With a pack they train by its week, in either track.
+    mine.group_id = db.tables.groups[2]!.id;
+    for (const track of ['teams', 'online']) {
+      mine.academy_track = track;
+      expect(await line()).toEqual({ groupDays: [{ date: '2026-10-13', name: 'גרסה 3' }] });
+    }
+    mine.group_id = db.tables.groups[0]!.id;
+    expect(await line()).toEqual({ groupDays: [{ date: '2026-10-13', name: 'גרסה 1' }] });
+    // A youth has only their own week, in a pack or not.
+    mine.is_youth = true;
+    expect(await line()).toEqual({ groupDays: [] });
+  });
+
+  it('item 149: with a pack and no club week yet, the week is only empty: not "not theirs"', async () => {
+    db.tables.athletes.find((a) => a.id === TRAINEE)!.group_id = db.tables.groups[1]!.id;
+    asCoach();
+    const board = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
+    expect(board.groupDays).toEqual([]);
+    expect(board).not.toHaveProperty('groupWeekNotTheirs');
   });
 
   it('takes Tuesday\'s group session, sends it, and both screens say it is on the watch', async () => {
     clubWeek([{ dayOfWeek: 2, name: 'שלישי', km: 10 }, { dayOfWeek: 4, name: 'חמישי', km: 8 }]);
     asCoach();
     const board = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
-    expect(board.groupDays.map((g: { date: string }) => g.date)).toEqual(['2026-10-13', '2026-10-15']);
+    expect(board.groupDays).toEqual([]); // no pack: the whole week is not offered as theirs. One day of it still is, on the day's page.
 
     const plan = await json(dayPlan.GET(req(`/api/academy/day-plan?athleteId=${TRAINEE}&date=${TODAY}`)));
     expect(plan.senior.today).toBeTruthy();
@@ -275,6 +307,123 @@ describe('(d) the whole group week → only days ahead, one workout a day', () =
   });
 });
 
+describe('item 149: the club\'s week, copied to a trainee with no pack', () => {
+  const week = () => [{ dayOfWeek: 2, name: 'שלישי', km: 10 }, { dayOfWeek: 4, name: 'חמישי', km: 8 }];
+  const board = () => json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
+  const copy = async (over: Record<string, unknown> = {}) => {
+    const r = await copyWeekRoute.POST(req('/api/academy/copy-week', 'POST', { fromClub: true, athleteId: TRAINEE, weekStart: WEEK, send: true, ...over }));
+    return { status: r.status, body: await r.json() };
+  };
+  const me = () => db.tables.athletes.find((a) => a.id === TRAINEE)!;
+  const written = () => db.tables.weekly_plans.filter((p) => p.athlete_id === TRAINEE);
+  const kmOf = () => written()[0]!.parsed_workouts.workouts.map((w: { steps: Array<{ durationValue?: number }> }) => w.steps.reduce((sum, st) => sum + (st.durationValue ?? 0), 0));
+  const row = (id: string) => db.tables.weekly_plans.find((p) => p.id === id)!;
+
+  it('the board lists it with its version, and the copy takes that version', async () => {
+    const shown = clubWeek(week());
+    asCoach();
+    const b = await board();
+    expect(b).toMatchObject({ groupDays: [], groupWeekNotTheirs: true, clubWeekCopy: true });
+    expect(b.clubWeek.days.map((d: { date: string }) => d.date)).toEqual(['2026-10-13', '2026-10-15']);
+    // A newer row nobody was sent: neither shown nor copied.
+    const other = JSON.parse(JSON.stringify(row(shown).parsed_workouts).replaceAll('10000', '21000'));
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, original_input: null, status: 'draft', created_at: '2027-01-01T00:00:00Z', parsed_workouts: other });
+    expect((await board()).clubWeek).toEqual(b.clubWeek);
+    expect((await copy({ clubVersion: b.clubWeek.version })).status).toBe(200);
+    expect(kmOf()).toEqual([10000, 8000]);
+  });
+
+  it('no longer the published one, or taken back: refused, and nothing is written or sent', async () => {
+    const id = clubWeek(week());
+    asCoach();
+    const { version } = (await board()).clubWeek;
+    const asShown = JSON.stringify(row(id).parsed_workouts);
+    row(id).parsed_workouts = JSON.parse(asShown.replaceAll('10000', '12000'));
+    const refused = await copy({ clubVersion: version });
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.any(String), code: 'club_week_changed' } });
+    row(id).parsed_workouts = JSON.parse(asShown);
+    row(id).status = 'draft';
+    const sent = { id: uid(), week_start: WEEK, athlete_id: null, plan_id: id, version: 1, body: JSON.parse(asShown), source: {}, state: 'unpublished', published_at: '2026-10-10T10:00:00Z', created_at: '2026-10-10T10:00:00Z' };
+    db.tables.weekly_plan_versions.push(sent);
+    expect(await copy({ clubVersion: version })).toMatchObject({ status: 409, body: { code: 'club_week_changed' } });
+    expect(written()).toEqual([]);
+    expect(db.tables.workout_deliveries).toEqual([]);
+    expect((await board()).clubWeek).toBeNull();
+    // Being edited since: the copy that was sent is still the published one, and it is what is written.
+    sent.state = 'published';
+    row(id).parsed_workouts = JSON.parse(asShown.replaceAll('10000', '12000'));
+    const now = (await board()).clubWeek;
+    expect(now.days).toHaveLength(2);
+    expect((await copy({ clubVersion: now.version })).status).toBe(200);
+    expect(kmOf()).toEqual([10000, 8000]);
+  });
+
+  const check = (enabled: boolean) => {
+    db.tables.feature_enablements = [{ feature: 'club_week_copy_checked', scope_type: 'club', scope_id: '*', enabled }];
+  };
+
+  it.each([['no row', null], ['off', false]])('club_week_copy_checked, %s: the version alone is checked, whoever it is', async (_n, row) => {
+    clubWeek(week());
+    asCoach();
+    if (row !== null) check(row);
+    const b = await board();
+    Object.assign(me(), { is_youth: true, extra_roles: ['u21'] });
+    const same = await board();
+    expect(same).toMatchObject({ groupWeekNotTheirs: true, clubWeekCopy: true });
+    expect(same.clubWeek).toEqual(b.clubWeek);
+    expect(await copy({ clubVersion: 'other' })).toMatchObject({ status: 409, body: { code: 'club_week_changed' } });
+    expect(written()).toEqual([]);
+    expect((await copy({ clubVersion: b.clubWeek.version })).status).toBe(200);
+  });
+
+  it('the week not read: not offered, with the switch off too', async () => {
+    clubWeek(week());
+    asCoach();
+    club.unread = true;
+    const b = await board();
+    club.unread = false;
+    expect(b.clubWeekCopy).toBe(false);
+    expect(b).not.toHaveProperty('clubWeek');
+  });
+
+  it('club_week_copy_checked on, not offered: the board says only that, and the copy is refused', async () => {
+    check(true);
+    clubWeek(week());
+    asCoach();
+    const { version } = (await board()).clubWeek;
+    const was = { ...me() };
+    for (const mark of [{ is_youth: true }, { extra_roles: ['u21'] }]) {
+      Object.assign(me(), { is_youth: false, extra_roles: was.extra_roles }, mark);
+      const b = await board();
+      expect(b.clubWeekCopy).toBe(false);
+      expect(b).not.toHaveProperty('clubWeek');
+      expect(await copy({ clubVersion: version })).toMatchObject({ status: 409, body: { error: expect.any(String), code: 'club_week_not_offered' } });
+    }
+    expect(written()).toEqual([]);
+  });
+
+  it('says it only to whoever may plan, and only of a trainee with no pack', async () => {
+    clubWeek(week());
+    asTrainee();
+    const own = await board();
+    expect(own).not.toHaveProperty('clubWeekCopy');
+    expect(own).not.toHaveProperty('clubWeek');
+    me().group_id = db.tables.groups[1]!.id;
+    asCoach();
+    const b = await board();
+    expect(b.groupDays).toHaveLength(2);
+    expect(b).not.toHaveProperty('clubWeekCopy');
+  });
+
+  it('without the version: as before; of the wrong kind: 400', async () => {
+    clubWeek(week());
+    asCoach();
+    for (const clubVersion of [7, null, '']) expect((await copy({ clubVersion })).status).toBe(400);
+    expect(written()).toEqual([]);
+    expect((await copy()).status).toBe(200);
+  });
+});
+
 describe('(e) the book: send, the row unchanged, and a saved entry needs a name and a type', () => {
   it('sends an entry without touching it, and refuses a nameless or typeless save', async () => {
     const steps = stepsAt(model);
@@ -309,6 +458,7 @@ describe('(f) who sees what', () => {
     const own = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
     expect(own.canPlan).toBe(false);
     expect(own.groupDays).toBeUndefined();
+    expect(own.groupWeekNotTheirs).toBeUndefined();
     asOtherCoach();
     expect((await zonesRoute.GET(req(`/api/academy/zones?athleteId=${TRAINEE}`))).status).toBe(403);
   });

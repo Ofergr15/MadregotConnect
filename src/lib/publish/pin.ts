@@ -61,10 +61,12 @@ export function orderPinned<T extends { id: string; pinnedUntil?: string | null;
 /**
  * An athlete's answers after tapping option `i`. One answer: the tap replaces it.
  * More than one allowed: the tap adds or removes that option (at least one may be
- * removed down to none — "no answer" is honest).
+ * removed down to none — "no answer" is honest). `on` says which of the two is
+ * meant, so the same tap sent again changes nothing; one answer ignores it.
  */
-export function nextAnswers(current: number[], i: number, multi: boolean): number[] {
+export function nextAnswers(current: number[], i: number, multi: boolean, on?: boolean): number[] {
   if (!multi) return [i];
+  if (on === current.includes(i)) return current;
   return current.includes(i) ? current.filter((x) => x !== i) : [...current, i].sort((a, b) => a - b);
 }
 

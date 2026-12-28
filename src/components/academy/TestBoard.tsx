@@ -131,7 +131,7 @@ export function BoardLists({
       <CalendarPlus className="h-4 w-4 shrink-0 text-brand-600" />
       <span className="text-sm font-bold text-brand-600">{t('invite')}</span>
       {/* The count, because "who is even left?" is the question the button answers. */}
-      <span className="text-[11px] text-ink-400">
+      <span className="text-xs text-ink-400">
         {t.rich('invitable', { count: invitable, n: chunks => <bdi dir="ltr">{chunks}</bdi> })}
       </span>
     </button>
@@ -234,7 +234,7 @@ function SectionHeader({ icon, title, count }: { icon: React.ReactNode; title: s
           whose only job is to be reassuring, and a count is for scanning — there is nothing to
           scan. */}
       {count > 0 && (
-        <span className="text-[11px] tabular-nums text-ink-400"><bdi dir="ltr">{count}</bdi></span>
+        <span className="text-xs tabular-nums text-ink-400"><bdi dir="ltr">{count}</bdi></span>
       )}
     </div>
   );
@@ -281,7 +281,7 @@ function EntryRow({
           {/* Only where there is something to say — a scheduled test has no chip, because its
               own time column already says it. See `coachActionLabel`. */}
           {chip && (
-            <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-semibold', tone)}>
+            <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold', tone)}>
               {chip}
             </span>
           )}
@@ -289,12 +289,12 @@ function EntryRow({
         {/* Second line, never the same line — a date competing with a name is what truncated
             the name in the weekly queue. A whole sentence, not `label · 2 days`: see
             `detailLine`, where a bare duration could be read forwards or backwards. */}
-        {detail && <p className="mt-0.5 text-[11px] text-ink-400" dir="auto">{detail}</p>}
+        {detail && <p className="mt-0.5 text-xs text-ink-400" dir="auto">{detail}</p>}
         {/* What the trainee actually wrote, on the row and not behind a tap. It is usually the
             answer to the question the coach is about to ask — "עובד במשמרות עד ה-20" is the
             whole reason a new time has to be a different kind of time. */}
         {note && (
-          <p className="mt-1 flex items-start gap-1.5 rounded-card bg-page px-2 py-1.5 text-[11px] leading-relaxed text-ink-700" dir="auto">
+          <p className="mt-1 flex items-start gap-1.5 rounded-card bg-page px-2 py-1.5 text-xs leading-relaxed text-ink-700" dir="auto">
             <MessageSquareQuote className="mt-0.5 h-3 w-3 shrink-0 text-ink-400" />
             <span>{note}</span>
           </p>
@@ -307,7 +307,7 @@ function EntryRow({
           reading a week's board for — was buried mid-sentence in 11px grey. */}
       {time && (
         <div className="shrink-0 text-end">
-          <div className="text-[11px] text-ink-400" dir="auto">{time.day}</div>
+          <div className="text-xs text-ink-400" dir="auto">{time.day}</div>
           <div className="text-sm font-bold tabular-nums text-ink-900"><bdi dir="ltr">{time.time}</bdi></div>
         </div>
       )}

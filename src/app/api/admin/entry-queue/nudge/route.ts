@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { nudgeOne } from '@/lib/admin/entry-nudge';
 import { remindedMembers } from '@/lib/onboarding/in-progress-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
                 ? 'emailed'
                 : 'unreachable';
         } catch (err) {
-          console.error('Bulk nudge failed for', id, err);
+          console.error('Bulk nudge failed for', id, errorCode(err));
           results[id] = 'failed';
         }
       }
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, reachable: one.reachable, emailed: one.emailed, gaps: one.gaps });
   } catch (err) {
-    console.error('Failed to nudge:', err);
+    console.error('Failed to nudge:', errorCode(err));
     return NextResponse.json({ error: 'Failed to send the reminder' }, { status: 500 });
   }
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { errorCode } from '@/lib/errors/swallowed';
 import { useState, useEffect } from 'react';
 import { Streami18n, useCreateChatClient } from 'stream-chat-react';
 import type { StreamChat } from 'stream-chat';
@@ -52,7 +53,7 @@ export function useStreamTokenState(
         else setFailed(true);
       })
       .catch((error) => {
-        console.error(error);
+        console.error('Chat token not read:', errorCode(error));
         if (!cancelled) setFailed(true);
       });
     return () => { cancelled = true; };

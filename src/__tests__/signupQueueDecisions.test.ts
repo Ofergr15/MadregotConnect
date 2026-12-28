@@ -50,16 +50,19 @@ let updateError: { code: string } | null;
 let canApproveFlag = true;
 let signedOut = false;
 let dbReads = 0;
+const forgotten = vi.fn(async (_db: unknown, _email: string) => undefined);
+vi.mock('@/lib/join-flow/account', () => ({ forgetDeclinedPassword: (db: unknown, email: string) => forgotten(db, email) }));
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from() {
       dbReads++;
       let patch: Record<string, unknown> | null = null;
+      let cols: string[] = [];
       const chain: Record<string, unknown> = {
-        select: () => chain, eq: () => chain, gte: () => chain, order: () => chain,
+        select: (c = '') => { cols = c.split(',').map((x: string) => x.trim()); return chain; }, eq: () => chain, gte: () => chain, order: () => chain,
         update: (p: Record<string, unknown>) => { patch = p; updates.push(p); return chain; },
-        maybeSingle: () => Promise.resolve({ data: row, error: null }),
+        maybeSingle: () => Promise.resolve({ data: row && Object.fromEntries(Object.entries(row).filter(([k]) => cols.includes(k))), error: null }),
         then: (res: (v: unknown) => unknown) => {
           if (patch) {
             const err = updateError;
@@ -106,6 +109,16 @@ describe('POST /api/admin/signup-queue', () => {
     expect(json).toMatchObject({ ok: true, status: 'rejected', reasonStored: true });
     expect(typeof json.undoUntil).toBe('string');
     expect(updates[0]).toMatchObject({ decision_reason: 'duplicate', rejected_by: 'coach@x' });
+  });
+  it('a decline forgets the password chosen while waiting, by the address of the request, and does not answer with it; an undo forgets nothing', async () => {
+    forgotten.mockClear();
+    row = { ...row, email: 'new@example.com' };
+    const res = await post({ id: 'r1', action: 'reject', reason: 'duplicate' });
+    expect(forgotten.mock.calls.map((c) => c[1])).toEqual(['new@example.com']);
+    expect(await res.text()).not.toContain('new@example.com');
+    row = { ...row, status: 'rejected', rejected_at: new Date(Date.now() - 60_000).toISOString() };
+    expect((await post({ id: 'r1', action: 'undo' })).status).toBe(200);
+    expect(forgotten).toHaveBeenCalledTimes(1);
   });
   it('falls back when migration 240 is unapplied', async () => {
     updateError = { code: '42703' };

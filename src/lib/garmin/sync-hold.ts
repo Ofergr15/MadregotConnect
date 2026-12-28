@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 
 /**
@@ -55,9 +56,9 @@ async function save(db: Db, holds: SyncHolds): Promise<void> {
   try {
     const { error } = await db.from('app_settings')
       .upsert({ key: SYNC_HOLD_KEY, value: JSON.stringify(holds), updated_at: new Date().toISOString() }, { onConflict: 'key' });
-    if (error) console.warn('[garmin-sync] the line could not be saved:', error.message);
+    if (error) console.warn('[garmin-sync] the line could not be saved:', errorCode(error));
   } catch (e) {
-    console.warn('[garmin-sync] the line could not be saved:', e instanceof Error ? e.message : e);
+    console.warn('[garmin-sync] the line could not be saved:', errorCode(e));
   }
 }
 

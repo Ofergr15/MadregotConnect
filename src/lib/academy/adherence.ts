@@ -68,6 +68,8 @@ export interface PlannedWorkout {
    * and never "not done" — the screens, the counts and the reminder agree on that.
    */
   optional?: boolean;
+  /** Its day has two workouts and a run that is matched to neither (same-day.ts): nobody knows whether this one was done. */
+  runUnknown?: true;
   /** A rest row (no steps): never put on a watch, so never missing from one. */
   restRow?: true;
   distanceMin: number; // meters
@@ -139,6 +141,8 @@ export interface WorkoutAdherence {
   completed: boolean;
   planned: PlannedWorkout;
   actual: ActualActivity | null;
+  /** The day's runs do not say for certain whether it was done: neither done nor missed, and in no count. */
+  notJudged?: true;
   /**
    * Only with `noKmByTime`. A session in km, run with no distance (a treadmill) for at least half of its time. It was done, and
    * how much of it nobody measured: nothing of it is graded, no screen gives it a percent and no average counts it
@@ -640,6 +644,7 @@ export function assessWeek(
   const workouts: WorkoutAdherence[] = planned.map(p => {
     const attributedActivity = attributed.get(p);
     if (attributedActivity) return assessWorkout(p, attributedActivity, tol);
+    if (p.runUnknown) return { ...assessWorkout(p, null, tol), notJudged: true as const };
     const sameDay = (byDate.get(p.date) || []).filter(a => !used.has(a.id));
     const match = pickActivityForDay(p, sameDay);
     if (match) used.add(match.id);
@@ -647,7 +652,7 @@ export function assessWeek(
   });
 
   // An optional session counts neither as planned nor as done-of-planned (U10).
-  const prescribed = workouts.filter(w => !w.planned.optional);
+  const prescribed = workouts.filter(w => !w.planned.optional && !w.notJudged);
   const plannedCount = prescribed.length;
   const completedCount = prescribed.filter(w => w.completed).length;
   const avgScore = plannedCount ? averageScore(prescribed) : 0;

@@ -52,6 +52,13 @@ describe('recordScreenKey / keysForScreen', () => {
     expect(m.keysForScreen('/never-opened')).toEqual([]);
   });
 
+  it('does not learn a trainee\'s page opened by somebody else, and learns one\'s own', async () => {
+    const m = await load();
+    m.recordScreenKey('/api/academy/me?athleteId=athlete-2');
+    m.recordScreenKey('/api/academy/me?athleteId=athlete-1&weekStart=2026-01-04');
+    expect(m.keysForScreen('/feed')).toEqual(['/api/academy/me?athleteId=athlete-1&weekStart=2026-01-04']);
+  });
+
   it('shares one entry between the ids of a dynamic screen', async () => {
     const m = await load();
     location.pathname = `/teammate/${UUID}`;

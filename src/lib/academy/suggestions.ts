@@ -60,6 +60,8 @@ export interface SuggestionMember {
   academyCoachIds?: string[];
   academyJoinedOn: string | null;
   daysSinceActivity: number | null;
+  /** Being handled, or said to be out (switch `no_run_alert_handled`): not suggested. Absent while it is off. */
+  noRunAlertOff?: true;
 }
 
 /** A trainee is suggested a message after this many days without a run. */
@@ -117,7 +119,7 @@ export function buildSuggestions({
 
   // (b) The quietest trainee, a message.
   const quiet = approved
-    .filter((m) => m.daysSinceActivity !== null && m.daysSinceActivity >= QUIET_DAYS)
+    .filter((m) => !m.noRunAlertOff && m.daysSinceActivity !== null && m.daysSinceActivity >= QUIET_DAYS)
     .sort((a, b) => (b.daysSinceActivity ?? 0) - (a.daysSinceActivity ?? 0) || a.name.localeCompare(b.name));
   for (const m of quiet.slice(0, 3)) {
     out.push({
@@ -136,7 +138,7 @@ export function buildSuggestions({
     out.push({
       key: `resend:${people.map((p) => p.id).sort().join(',')}`,
       kind: 'resend',
-      title: people.length === 1 ? `האימון לא הגיע לשעון של ${first(people[0].name)}` : `${people.length} אימונים לא הגיעו לשעון`,
+      title: people.length === 1 ? `האימון לא נשלח לשעון של ${first(people[0].name)}` : `אצל ${people.length} מתאמנים לא כל האימונים נשלחו לשעון`,
       sub: people.length === 1 ? 'אפשר לשלוח שוב מהשעונים' : people.slice(0, 3).map((p) => first(p.name)).join(', '),
       primary: 'לשלוח שוב',
       people,

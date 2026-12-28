@@ -2,6 +2,8 @@ import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
 import { NextResponse, after } from 'next/server';
 import { clubUpdatesCaller, forbidden } from '@/lib/club-updates/access';
 import { UUID_RE, isMissingTable, listTopics, listUpdates, project, sendUpdatePush, wantsPush, type UpdateRow } from '@/lib/club-updates/server';
+import { updateWaits } from '@/lib/club-updates/waits';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { FEED_MS, MAX_CHARS, UNDO_MS, visibleLength } from '@/lib/club-updates/model';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +16,8 @@ export const maxDuration = 30;
  *      ?topic=<uuid> / ?event=<uuid> narrow it to one topic / that event's topics and add `topic`.
  * POST /api/club-updates { body, imageUrl?, breaking?, pinned?, topicId? } — a writer's new update.
  *      A breaking one or a tag pushes after UNDO_MS, unless it was deleted (ביטול) by then.
+ * Switch `send_approval_gate` on: a breaking one, or one that tags several, waits for an approval: `messageWaits` in the answer to POST,
+ *      `messageApproval` in the stream for whoever may write.
  */
 export async function GET(request: Request) {
   const c = await clubUpdatesCaller(request);
@@ -33,6 +37,7 @@ export async function GET(request: Request) {
       const { updates, missing } = await listUpdates(c.db, c.athleteId, base);
       return NextResponse.json({
         enabled: c.cfg.enabled, canWrite: access.canWrite, admin: access.admin, me: c.athleteId, missing, updates,
+        ...(access.canWrite && !feed ? await messageApproval(false) : {}),
       });
     }
     // Filtered: "updates for this topic / this event". Unknown → empty, never the whole stream.
@@ -91,5 +96,5 @@ export async function POST(request: Request) {
     await sendUpdatePush(c.db, row.id);
   });
   const [update] = await project(c.db, [row], c.athleteId);
-  return NextResponse.json({ update, push });
+  return NextResponse.json({ update, push, ...(push ? await updateWaits(body, breaking, c.athleteId) : {}) });
 }

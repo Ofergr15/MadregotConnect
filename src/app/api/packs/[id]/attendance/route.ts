@@ -8,6 +8,7 @@ import { forLeader } from '@/lib/packs/leader-safe';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { newestMarks } from '@/lib/attendance/newest-mark';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
     return NextResponse.json(forLeader(await respond(db, id, date, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
   } catch (err: any) {
-    console.error('GET /api/packs/[id]/attendance error:', err);
+    console.error('GET /api/packs/[id]/attendance error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }
@@ -107,7 +108,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     return NextResponse.json(forLeader(await respond(db, id, date, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
   } catch (err: any) {
-    console.error('POST /api/packs/[id]/attendance error:', err);
+    console.error('POST /api/packs/[id]/attendance error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

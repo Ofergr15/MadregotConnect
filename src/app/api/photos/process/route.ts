@@ -15,6 +15,7 @@ import { downloadFile } from '@/lib/google-drive/client';
 import { detectFaces, indexFace, searchByFaceId } from '@/lib/rekognition/client';
 import { cropFace } from '@/lib/photos/crop';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
         thumbUrl = supabase.storage.from('face-crops').getPublicUrl(thumbPath).data.publicUrl;
       }
     } catch (convErr) {
-      console.warn(`Cannot decode photo ${photo.id} (corrupt/unsupported HEIC):`, convErr);
+      console.warn(`Cannot decode photo ${photo.id} (corrupt/unsupported HEIC):`, errorCode(convErr));
       await supabase
         .from('run_photos')
         .update({ processed_at: new Date().toISOString(), faces_detected: 0 })
@@ -151,7 +152,7 @@ export async function POST(req: NextRequest) {
           cluster_id: clusterId,
         });
       } catch (faceErr) {
-        console.warn('Skipping face in photo', photo.id, faceErr);
+        console.warn('Skipping face in photo', photo.id, errorCode(faceErr));
       }
     }
 
@@ -170,7 +171,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ status: 'processed', facesDetected: detectedRows.length });
   } catch (error: unknown) {
-    console.error('POST /api/photos/process error:', error);
+    console.error('POST /api/photos/process error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

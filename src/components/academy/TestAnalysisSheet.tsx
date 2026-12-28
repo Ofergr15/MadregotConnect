@@ -303,7 +303,7 @@ export function TestAnalysisSheet({
                 {' · '}<bdi dir="ltr">{test.date}</bdi>
               </p>
               {data?.analysis?.status === 'approved' && (
-                <span className="rounded-pill bg-accent-900/10 px-2 py-0.5 text-[11px] font-semibold text-accent-900">
+                <span className="rounded-pill bg-accent-900/10 px-2 py-0.5 text-xs font-semibold text-accent-900">
                   {t('approved')}
                 </span>
               )}
@@ -328,17 +328,17 @@ export function TestAnalysisSheet({
                   </p>
                 )}
                 {data?.derived?.thresholdAdjusted && (
-                  <p className="px-1 text-[11px] leading-relaxed text-ink-400">
+                  <p className="px-1 text-xs leading-relaxed text-ink-400">
                     {t.rich('thresholdAdjusted', { v: ltr })}
                   </p>
                 )}
 
                 <div className="flex items-center justify-between px-1">
-                  <p className="text-[11px] font-semibold text-ink-500">{t('thresholdsHeading')}</p>
+                  <p className="text-xs font-semibold text-ink-500">{t('thresholdsHeading')}</p>
                   <button
                     type="button"
                     onClick={() => setEditing(v => !v)}
-                    className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-[11px] font-semibold text-brand-600"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-xs font-semibold text-brand-600"
                   >
                     <Pencil className="h-3 w-3" />
                     {editing ? t('editDone') : t('edit')}
@@ -347,7 +347,7 @@ export function TestAnalysisSheet({
 
                 {editing && (
                   <div className="rounded-card bg-page px-2.5 py-2">
-                    <label className="text-[11px] text-ink-500" htmlFor="threshold-edit">
+                    <label className="text-xs text-ink-500" htmlFor="threshold-edit">
                       {t('thresholdEditLabel')}
                     </label>
                     <input
@@ -384,7 +384,7 @@ export function TestAnalysisSheet({
                 {/* Why there is no threshold HR row, said once on the screen rather than only in
                     the code: the honest figure is the average of the last twenty minutes, and
                     inventing the difference would put made-up beats into every HR workout. */}
-                <p className="px-1 text-[11px] leading-relaxed text-ink-400">
+                <p className="px-1 text-xs leading-relaxed text-ink-400">
                   {t.rich('hrNote', { v: ltr })}
                 </p>
 
@@ -406,7 +406,7 @@ export function TestAnalysisSheet({
                   </span>
                 </div>
 
-                <p className="px-1 text-[11px] font-semibold text-ink-500">{t('assignHeading')}</p>
+                <p className="px-1 text-xs font-semibold text-ink-500">{t('assignHeading')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {(data?.bands ?? []).map(band => (
                     <button
@@ -424,7 +424,7 @@ export function TestAnalysisSheet({
                   ))}
                 </div>
 
-                <p className="px-1 text-[11px] font-semibold text-ink-500">{t('summaryHeading')}</p>
+                <p className="px-1 text-xs font-semibold text-ink-500">{t('summaryHeading')}</p>
                 {/* Editable, and pre-filled with the arithmetic only. The middle sentence of the
                     mockup's own draft — "good aerobic base, but you opened too fast" — is the
                     coach's read of the person, and a template that writes it produces a form
@@ -438,9 +438,9 @@ export function TestAnalysisSheet({
                   className="w-full rounded-card bg-page px-2.5 py-2 text-xs leading-relaxed text-ink-900"
                 />
 
-                {error && <p className="px-1 text-[11px] text-accent-red-ink">{error}</p>}
+                {error && <p className="px-1 text-xs text-accent-red-ink">{error}</p>}
                 {done && !error && (
-                  <p className="px-1 text-[11px] font-semibold text-accent-900">{t('saved')}</p>
+                  <p className="px-1 text-xs font-semibold text-accent-900">{t('saved')}</p>
                 )}
 
                 <div className="flex gap-2">
@@ -464,7 +464,7 @@ export function TestAnalysisSheet({
                 {/* What approving does, before it is tapped. It moves the trainee's band, which
                     prices every workout they will receive — and it does NOT tell the trainee
                     anything. Sending is the separate tap below. */}
-                <p className="px-1 text-[11px] leading-relaxed text-ink-400">
+                <p className="px-1 text-xs leading-relaxed text-ink-400">
                   {t('approveNote')}
                 </p>
 
@@ -474,15 +474,15 @@ export function TestAnalysisSheet({
                     through eight analyses must not find out afterwards that he also sent eight
                     messages. */}
                 <div className="rounded-card bg-page px-3 py-2.5 space-y-2">
-                  <p className="text-[11px] font-semibold text-ink-500">{t('sendHeading')}</p>
+                  <p className="text-xs font-semibold text-ink-500">{t('sendHeading')}</p>
                   {!approvedAndSaved ? (
-                    <p className="text-[11px] leading-relaxed text-ink-400">
+                    <p className="text-xs leading-relaxed text-ink-400">
                       {t('sendAfterApprove')}
                     </p>
                   ) : (
                     <>
                       {stored?.sentAt && (
-                        <p className="text-[11px] leading-relaxed text-ink-500">
+                        <p className="text-xs leading-relaxed text-ink-500">
                           {t.rich('sentOn', { date: stored.sentAt.slice(0, 10), v: ltr })}
                           {/* Sent, then edited. A timestamp alone would show "sent" above text
                               nobody has read, which is why 114 stores what actually went out. */}
@@ -492,12 +492,12 @@ export function TestAnalysisSheet({
                       {summaryUnsaved && (
                         // What goes out is the STORED text, because the route reads the row. Said
                         // rather than silently sending a version the coach can see he changed.
-                        <p className="text-[11px] leading-relaxed text-band-2-ink">
+                        <p className="text-xs leading-relaxed text-band-2-ink">
                           {t('unsavedChanges')}
                         </p>
                       )}
                       {data?.deliveryMissing && (
-                        <p className="text-[11px] leading-relaxed text-ink-400">
+                        <p className="text-xs leading-relaxed text-ink-400">
                           {t.rich('deliveryMissing', { migration: '114', v: ltr })}
                         </p>
                       )}
@@ -511,7 +511,7 @@ export function TestAnalysisSheet({
                           ? t('sent')
                           : stored?.sentAt ? t('resend') : t('send')}
                       </button>
-                      <p className="text-[11px] leading-relaxed text-ink-400">
+                      <p className="text-xs leading-relaxed text-ink-400">
                         {t('sendNote')}
                       </p>
                     </>
@@ -530,7 +530,7 @@ function Kpi({ value, label, tone = 'text-ink-900' }: { value: string; label: st
   return (
     <div className="rounded-card bg-card px-2 py-2.5 text-center">
       <div className={cn('text-lg font-bold tabular-nums', tone)}><bdi dir="ltr">{value}</bdi></div>
-      <div className="text-[11px] text-ink-500">{label}</div>
+      <div className="text-xs text-ink-500">{label}</div>
     </div>
   );
 }
@@ -548,7 +548,7 @@ function MetricRow({
     <div className="flex items-center justify-between gap-2 border-b border-page px-3 py-2.5 last:border-0">
       <span className="min-w-0 flex-1 truncate text-xs text-ink-700">{label}</span>
       <span className="shrink-0 text-sm font-bold tabular-nums text-ink-900"><bdi dir="ltr">{value}</bdi></span>
-      <span className="w-14 shrink-0 text-end text-[11px] text-ink-400">
+      <span className="w-14 shrink-0 text-end text-xs text-ink-400">
         {edited ? <span className="font-semibold text-brand-600">{t('edited')}</span> : source && t(SOURCE_KEY[source])}
       </span>
     </div>

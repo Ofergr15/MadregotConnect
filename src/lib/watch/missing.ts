@@ -14,6 +14,7 @@ import { isManualPlan, YouthNotRead, youthReaders } from '@/lib/plans/scope-serv
 import { personalDates } from '@/lib/plans/personal-week';
 import { chooseOwnPlan, weeksByHandOf } from './own-plan';
 import { needsPack } from './needs-pack';
+import { onEasyWeek } from './easy-hold';
 import { markStops, monitorOnlyOf } from './monitor-only';
 import { ownRestDays } from './own-rest-days';
 import { notPackSend } from './pack-row';
@@ -192,7 +193,7 @@ export async function missingForAthletes(
   if (!athletes.length) return out;
   const ids = athletes.map((a) => a.id);
   // None of these depends on another: together (the feed's watch card waited for them one after the other).
-  const [{ split, failed, clubSent }, { data, error: rowsError }, youth, restDays, marked] = await Promise.all([
+  const [{ split, failed, clubSent }, { data, error: rowsError }, youth, restDays, marked, easy] = await Promise.all([
     weekPlans(db, weekStart, ids, opts.orThrow),
     db.from('workout_deliveries')
       .select('athlete_id, plan_id, workout_date, workout_key, status, error_message, workout_data, created_at')
@@ -204,6 +205,8 @@ export async function missingForAthletes(
     ownRestDays(db, ids, weekStart, { orThrow: opts.orThrow }),
     // Not read throws, always: a reconnect would send what is "missing".
     monitorOnlyOf(db, ids),
+    // The same: who is on an easy week.
+    onEasyWeek(db, ids, addDaysToDateStr(weekStart, 6)),
   ]);
   // A library workout sent to the pack is beside the day's own: neither delivered nor failed for it.
   const rows = ((data || []) as Row[]).filter(notPackSend);
@@ -237,6 +240,11 @@ export async function missingForAthletes(
     const { plan, kind, ownOnly } = chooseOwnPlan(a, youth ? youth.has(a.id) : null, split, failed);
     if (marked.has(a.id) && markStops(kind === 'academy' || kind === 'manual' ? 'personal' : 'club')) {
       out.set(a.id, { expected: [], missing: [], reason: null, fixable: false, ownDates: [], monitorOnly: true });
+      continue;
+    }
+    // On an easy week the club's workouts are not to go to their watch: in a week with none of their own nothing is expected.
+    if (easy.has(a.id) && kind !== 'academy' && kind !== 'manual') {
+      out.set(a.id, { expected: [], missing: [], reason: null, fixable: false, ownDates: [] });
       continue;
     }
     // A club week that was not sent expects nothing, whatever its days; nor does one that can't go to them before they choose a pack.

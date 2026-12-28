@@ -15,7 +15,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => (globalThis 
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
 
-import { SELF_DELETE_BLOCKED_REASON, SELF_DELETE_REASON, SELF_DELETE_UNFINISHED_REASON } from '@/lib/account/self-delete';
+import { SELF_DELETE_BLOCKED_REASON, SELF_DELETE_REASON, SELF_DELETE_UNFINISHED_REASON, SELF_DELETE_UNREAD_REASON } from '@/lib/account/self-delete';
 import { leftOpenCopy, selfDeletionsLeftOpen } from '@/lib/account/left-open';
 
 const NOW = '2026-12-01T07:00:00Z'; // 09:00 Israel
@@ -44,7 +44,7 @@ beforeEach(() => {
   mem.tables.scheduled_notifications = [];
   mem.tables.account_deletion_requests = [
     row('cut', SELF_DELETE_UNFINISHED_REASON, ago(90)),
-    row('faces', SELF_DELETE_BLOCKED_REASON, ago(600)),
+    row('faces', `${SELF_DELETE_BLOCKED_REASON}\nmoving away`, ago(600)),
     row('asked', 'please delete me', ago(6000)), row('asked-2', null, ago(6000)),
     row('fresh', SELF_DELETE_UNFINISHED_REASON, ago(20)),
     row('reopened-now', SELF_DELETE_UNFINISHED_REASON, ago(9000), ago(1)),
@@ -68,6 +68,11 @@ describe('own deletions left open', () => {
   it('counts only the server\'s own open rows, older than an hour, also when an old request was opened again', async () => {
     expect(await selfDeletionsLeftOpen(mem.client as never, new Date(NOW))).toBe(2);
     expect(await selfDeletionsLeftOpen(mem.client as never, new Date(Date.parse(NOW) + 3_600_000))).toBe(4);
+  });
+
+  it('counts one whose face rows were not read', async () => {
+    mem.tables.account_deletion_requests = [row('unread', SELF_DELETE_UNREAD_REASON, ago(90))];
+    expect(await selfDeletionsLeftOpen(mem.client as never, new Date(NOW))).toBe(1);
   });
 
   it('one notice a day to the staff, with a number and nothing else; the rows stay as they are', async () => {

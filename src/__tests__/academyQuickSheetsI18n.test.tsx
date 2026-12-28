@@ -65,8 +65,8 @@ describe('AcademyQuickSheets copy', () => {
     const props = { onOpenChange: noop, members, coaches, capacity: 8, onDone: noop, onOpenMember: noop, onOpenThread: noop, onOpenDispatch: noop, onSnooze: noop, onDismiss: noop };
     expect(html('he', <SuggestionSheet suggestion={write} {...props} />)).toContain('שיחה עם Noa');
     expect(html('en', <SuggestionSheet suggestion={write} {...props} />)).toContain('Conversation with Noa');
-    expect(html('he', <SuggestionSheet suggestion={resend} {...props} />)).toContain('אימונים שלא הגיעו לשעון');
-    expect(html('en', <SuggestionSheet suggestion={resend} {...props} />)).toContain('Workouts that didn&#x27;t reach the watch');
+    expect(html('he', <SuggestionSheet suggestion={resend} {...props} />)).toContain('אימונים שלא נשלחו לשעון');
+    expect(html('en', <SuggestionSheet suggestion={resend} {...props} />)).toContain('Workouts that were not sent to the watch');
   });
 
   it('people search: groups and coach counts in both languages', () => {

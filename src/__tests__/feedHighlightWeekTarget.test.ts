@@ -118,6 +118,17 @@ describe('GET /api/feed/highlight: km and target share the plan week', () => {
     expect(await week()).toMatchObject({ weekStart: '2026-09-20', km: 18, targetMin: 42, targetMax: 42 });
   });
 
+  it("an academy-only trainee never gets the club's week as their target: their own, or none", async () => {
+    athlete = { id: 'a1', is_academy: true, group_id: null };
+    expect(await week()).toMatchObject({ km: 18, targetMin: 0, targetMax: 0 });
+    plans.push(plan('2026-09-20', 42, { athlete_id: 'a1' }));
+    expect(await week()).toMatchObject({ targetMin: 42, targetMax: 42 });
+    // In the academy and in a pack: the club's week is theirs.
+    plans.pop();
+    athlete = { id: 'a1', is_academy: true, group_id: 'g1' };
+    expect(await week()).toMatchObject({ targetMin: 50, targetMax: 50 });
+  });
+
   it("no plan for this week: km with no target, never a neighbouring week's", async () => {
     plans = plans.filter((p) => p.week_start_date !== planWeekStartOf(new Date(WED)));
     expect(await week()).toMatchObject({ weekStart: '2026-09-20', km: 18, targetMin: 0, targetMax: 0 });

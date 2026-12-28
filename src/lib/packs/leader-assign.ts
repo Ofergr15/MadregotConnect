@@ -1,3 +1,7 @@
+import { errorCode } from '@/lib/errors/swallowed';
+import { messageTemplate } from '@/lib/observability/error-groups';
+import { errorFields } from '@/lib/observability/log';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -15,7 +19,8 @@ import { isStaffRow } from '@/lib/youth/world';
  *
  * A pack may have several leaders (the table's key is pack + athlete), so the write is per person:
  * `{ athleteId, leader: true }` adds them (idempotent), `{ athleteId, leader: false }` removes them.
- * The answer is the pack's leaders after the write, names only.
+ * The answer is the pack's leaders after the write, names only. Saved but the list could not be read: still 200, with
+ * `leadersRead: false`, and `leaders` holds only what is known (whoever was just added).
  *
  * The caller is an admin or the super user: the route asks before it calls this.
  */
@@ -41,12 +46,12 @@ export async function readLeaders(db: Db, packId: string): Promise<LeaderOut[] |
   const { data, error } = await db.from('pack_leaders').select('athlete_id').eq('pack_id', packId);
   if (error) {
     if (isSchemaMissing(error)) return null;
-    throw new Error(error.message);
+    throw error;
   }
   const ids = ((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id);
   if (ids.length === 0) return [];
   const { data: people, error: pErr } = await db.from('athletes').select('id, name, group_id').in('id', ids);
-  if (pErr) throw new Error(pErr.message);
+  if (pErr) throw pErr;
   const byId = new Map(((people || []) as Array<{ id: string; name: string | null; group_id: string | null }>).map((p) => [p.id, p]));
   return ids
     .map((id) => ({ athleteId: id, name: byId.get(id)?.name || '', inPack: byId.get(id)?.group_id === packId }))
@@ -83,13 +88,15 @@ export async function assignLeader(db: Db, caller: VerifiedCaller, packId: strin
     throw new Error(wasErr.message);
   }
 
+  let added: LeaderOut | null = null;
   if (input.leader) {
     // The role columns only for a youth group: every other pack reads exactly what it did before.
-    const { data: a } = await db.from('athletes').select(isYouthGroup ? 'id, status, coach_id, role, extra_roles' : 'id, status, coach_id').eq('id', input.athleteId)
-      .maybeSingle<{ id: string; status: string | null; coach_id: string | null; role?: string | null; extra_roles?: string[] | null }>();
+    const { data: a } = await db.from('athletes').select(isYouthGroup ? 'id, name, group_id, status, coach_id, role, extra_roles' : 'id, name, group_id, status, coach_id').eq('id', input.athleteId)
+      .maybeSingle<{ id: string; name: string | null; group_id: string | null; status: string | null; coach_id: string | null; role?: string | null; extra_roles?: string[] | null }>();
     // Only an active member of this club can lead; anyone else is the same 400.
     if (!a || a.coach_id !== COACH_ID || (a.status ?? 'active') !== 'active') return err(400, 'invalid_athlete', 'Not an active club member');
     if (isYouthGroup && !isStaffRow(a)) return err(400, 'youth_group_staff_only', 'A youth group is led by a staff account only');
+    added = { athleteId: a.id, name: a.name || '', inPack: a.group_id === packId };
     const { error } = await db.from('pack_leaders')
       .upsert({ pack_id: packId, athlete_id: input.athleteId, created_by: caller.athleteId }, { onConflict: 'pack_id,athlete_id', ignoreDuplicates: true });
     if (error) {
@@ -111,12 +118,24 @@ export async function assignLeader(db: Db, caller: VerifiedCaller, packId: strin
       const back = input.leader
         ? await db.from('pack_leaders').delete().eq('pack_id', packId).eq('athlete_id', input.athleteId)
         : await db.from('pack_leaders').upsert(was as never, { onConflict: 'pack_id,athlete_id' });
-      console.error('pack leader change not logged:', e, back.error ? 'and NOT put back' : 'put back', back.error ?? '');
+      console.error('pack leader change not logged:', errorCode(e), back.error ? 'and NOT put back' : 'put back');
+      if (back.error) {
+        // Two failures: the first is reported here, and the second with the 500 below.
+        reportRouteError('packs/[id]/leaders', new Error(`not logged: ${messageTemplate(errorFields(e).message)}`));
+        console.error('pack leader change not put back:', errorCode(back.error));
+      }
       return err(500, 'not_logged', 'Failed to update the pack leaders');
     }
   }
-  const leaders = await readLeaders(db, packId);
-  return NextResponse.json({ pack: { id: pack.id, name: pack.name, groupIndex: pack.groupIndex }, leaders: leaders ?? [] });
+  const packOut = { id: pack.id, name: pack.name, groupIndex: pack.groupIndex };
+  // The change is saved by now, so a failed read is not a failed save. `leaders` stays an array: the apps out there take
+  // an answer without one for "not saved".
+  const leaders = await readLeaders(db, packId).catch((e: unknown) => {
+    console.error('pack leaders saved, list not read:', errorCode(e));
+    return null;
+  });
+  if (!leaders) return NextResponse.json({ pack: packOut, leaders: added ? [added] : [], leadersRead: false });
+  return NextResponse.json({ pack: packOut, leaders });
 }
 
 /** One line in the permissions log (הרשאות, admins only): who, when, whom, which pack, before and after. */

@@ -5,6 +5,7 @@ import { ACADEMY_ONLINE_FEATURE, ACADEMY_TRACK_CHOICE_FEATURE, isUuid } from '@/
 import { u21Among } from '@/lib/academy/u21';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function PUT(request: Request) {
     }
     return NextResponse.json({ athleteId, track });
   } catch (error) {
-    console.error('[academy/online/track] PUT failed:', error);
+    console.error('[academy/online/track] PUT failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to set the track'), { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { academyJoinedCopy, academyTraineeLeftCopy } from '@/lib/notifications/copy';
@@ -30,7 +31,7 @@ export async function notifyMembershipChange(
       notifyLeavingCoaches(p),
     ]);
   } catch (err) {
-    console.error('Academy membership push failed (the change is saved):', err);
+    console.error('Academy membership push failed (the change is saved):', errorCode(err));
   }
 }
 

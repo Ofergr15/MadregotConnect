@@ -122,6 +122,13 @@ export interface EntryQueueMember {
    * like "Roy Roth" appears here even though nothing would ever merge on it.
    */
   matchCandidates?: Array<{ id: string; name: string | null; confidence: 'exact' | 'near' | 'weak' }>;
+  /**
+   * The form they sent although a row was here already: only for a caller who may approve (as GET /api/admin/join-requests),
+   * absent for everybody else. Approved through the request, which closes it and mails the link.
+   */
+  request?: PendingSignupRequest;
+  /** A form of theirs was turned down, and no other waits: the row stays on the list. For the same callers as `request`. */
+  requestDeclinedAt?: string;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import path from 'path';
 
 /**
@@ -6,6 +6,7 @@ import path from 'path';
  * honest by task 229). A file is shared only if its source never touches `vi.`
  * (mocks, spies, timers, stubs), `process.env`, globals or the DOM; everything else
  * stays isolated. `// @isolate` anywhere in a file forces it into the isolated pool.
+ * The test helpers it imports count as its own source: a mock in a helper is a mock of the test.
  *
  * Pure and synchronous so vitest.config.ts and src/__tests__/testPools.test.ts read
  * the same split: the test proves every file lands in exactly one pool, so no test
@@ -30,6 +31,19 @@ export function testFiles(dir: string): string[] {
   });
 }
 
+const HELPER = /(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g;
+/** The helpers (`__tests__/helpers/`) that a test imports, and those that they import. */
+export function helpersOf(file: string, read: (file: string) => string, seen = new Set<string>()): string[] {
+  for (const [, to] of read(file).matchAll(HELPER)) {
+    const base = path.resolve(path.dirname(file), to);
+    const p = ['', '.ts', '.tsx', '/index.ts'].map((e) => base + e).find((f) => /\.tsx?$/.test(f) && existsSync(f));
+    if (!p || seen.has(p) || !p.split(path.sep).join('/').includes('/__tests__/helpers/')) continue;
+    seen.add(p);
+    helpersOf(p, read, seen);
+  }
+  return [...seen];
+}
+
 export interface TestPools {
   /** Every test file, relative to `root`, `/`-separated. */
   all: string[];
@@ -49,7 +63,7 @@ export function splitTestPools(root: string, read: (file: string) => string = (f
   const forked: string[] = [];
   for (const f of files) {
     const src = read(f);
-    (SETS_TZ.test(src) ? forked : LEAKY.test(src) ? isolated : shared).push(rel(f));
+    (SETS_TZ.test(src) ? forked : LEAKY.test(src) || helpersOf(f, read).some((h) => LEAKY.test(read(h))) ? isolated : shared).push(rel(f));
   }
   return { all: files.map(rel), shared, isolated, forked };
 }

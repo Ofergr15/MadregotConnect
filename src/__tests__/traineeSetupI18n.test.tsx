@@ -56,9 +56,9 @@ describe('TraineeSetup i18n', () => {
 
   it('shows the done state in both locales', () => {
     answer.value = setup([]);
-    expect(show('he').textContent).toContain('טופס התאמה ✓');
+    expect(show('he').textContent).toContain('טופס התאמה');
     cleanup();
-    expect(show('en').textContent).toContain('Fit form ✓');
+    expect(show('en').textContent).toContain('Fit form');
   });
 
   it('opens the sheet with no Hebrew left in English', () => {

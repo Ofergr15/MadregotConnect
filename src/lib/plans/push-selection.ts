@@ -21,6 +21,9 @@
  * them can no longer describe two different weeks.
  */
 
+import type { ParsedWorkout } from '@/lib/ai/types';
+import { byDayAndPlace } from './day-order';
+
 /** The only field the counting needs. `0` = Sunday, matching a plan day. */
 export type PushDayWorkout = { dayOfWeek: number };
 
@@ -32,6 +35,7 @@ export type PushSession = PushDayWorkout & {
   /** The session's key in the club's week, kept through a custom week — see ParsedWorkout. */
   originalKey?: string;
   partIndex?: number;
+  dayPlace?: ParsedWorkout['dayPlace'];
   partCount?: number;
 };
 
@@ -89,9 +93,7 @@ export function selectedSessions<T extends PushSession>(
   pushDays: readonly number[] | null
 ): T[] {
   const picked = pushDays === null ? workouts : workouts.filter((w) => pushDays.includes(w.dayOfWeek));
-  return [...picked].sort(
-    (a, b) => a.dayOfWeek - b.dayOfWeek || (a.partIndex ?? 1) - (b.partIndex ?? 1)
-  );
+  return [...picked].sort(byDayAndPlace);
 }
 
 /**

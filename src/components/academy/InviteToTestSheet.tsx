@@ -103,7 +103,7 @@ export function InviteToTestSheet({
 
         {/* Their own words, here and not only on the board behind the sheet. See the header. */}
         {target?.note && (
-          <p className="flex items-start gap-1.5 rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
+          <p className="flex items-start gap-1.5 rounded-card bg-page px-2.5 py-2 text-xs leading-relaxed text-ink-700" dir="auto">
             <MessageSquareQuote className="mt-0.5 h-3 w-3 shrink-0 text-ink-400" />
             <span>{target.note}</span>
           </p>
@@ -134,14 +134,14 @@ export function InviteToTestSheet({
         {/* What will actually be written, read back in the trainee's words. The confirm line is
             worth its own row here and not just a button label, because every chip above is a
             weekday and this is the only place the offer appears as appointments. */}
-        <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
+        <p className="rounded-card bg-page px-2.5 py-2 text-xs leading-relaxed text-ink-700" dir="auto">
           {slots.length === 0
             ? t('pickDayHint')
             : `${protocolLabel(protocol)} · ${offerSummary(slots)}`}
         </p>
-        <p className="px-1 text-[11px] leading-relaxed text-ink-400">{reminderPromise()}</p>
+        <p className="px-1 text-xs leading-relaxed text-ink-400">{reminderPromise()}</p>
 
-        {error && <p className="px-1 text-[11px] text-accent-red-ink">{error}</p>}
+        {error && <p className="px-1 text-xs text-accent-red-ink">{error}</p>}
 
         {/* Disabled only while there is genuinely nothing to send — no day picked — which the
             line above says in words rather than leaving the button dead for no stated reason. */}

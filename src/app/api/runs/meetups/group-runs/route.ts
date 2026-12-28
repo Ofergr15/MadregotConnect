@@ -5,9 +5,11 @@ import { requireAthlete } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { addDaysIso } from '@/lib/runs/meetups';
+import { onlyMeHidden } from '@/lib/feed/only-me';
 import { readHiddenFields } from '@/lib/feed/project';
 import { rosterFull, factsFor, visibleTo, areaOf, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
 import { groupRunCard } from '@/lib/runs/together';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +51,13 @@ export async function GET(request: Request) {
     const staff = auth.ok && (auth.user.isStaff || auth.user.isSuperUser);
     const onlyMe = new Set(((items || []) as Array<{ activity_id: string; visibility?: string | null }>)
       .filter((i) => i.visibility === 'private').map((i) => i.activity_id));
-    const shown = rows.filter((r) => staff || r.athlete_id === viewerId || !onlyMe.has(r.activity_id));
+    const open = rows.filter((r) => staff || r.athlete_id === viewerId || !onlyMe.has(r.activity_id));
+    // With `only_me_everywhere` on, a second copy of such a run goes with it. The marks were not read = no cards, as above.
+    const openIds = new Set(open.map((r) => r.activity_id));
+    const copies = await onlyMeHidden(db, { athleteId: viewerId, isStaff: staff },
+      ((acts || []) as Array<{ id: string; athlete_id: string }>).filter((a) => openIds.has(a.id)).map((a) => ({ id: a.id, athlete_id: a.athlete_id })));
+    if (copies.unread) return NextResponse.json({ groupRuns: [], missing: ['marks'] });
+    const shown = open.filter((r) => !copies.ids.has(r.activity_id));
     const viewer = viewerId ? { id: viewerId, groupId: ros.groupOf.get(viewerId) ?? null } : null;
     const hidePace = new Set(((items || []) as Array<{ activity_id: string; payload: Record<string, unknown> | null }>)
       .filter((i) => readHiddenFields(i.payload).has('pace')).map((i) => i.activity_id));
@@ -70,7 +78,7 @@ export async function GET(request: Request) {
     }).sort((a, b) => (b.date + b.startTime).localeCompare(a.date + a.startTime));
     return NextResponse.json({ groupRuns: out });
   } catch (err: unknown) {
-    console.error('Group runs fetch error:', err);
+    console.error('Group runs fetch error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load group runs' }, { status: 500 });
   }
 }

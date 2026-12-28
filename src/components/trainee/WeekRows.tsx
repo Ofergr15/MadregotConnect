@@ -161,7 +161,7 @@ export function WeekRowV2({ w, board, isNext, onOpen }: {
       </small>
     );
   } else if (c.color === 'grey' && isToday) status = <Tag tone="b" className="shrink-0">{t('today')}</Tag>;
-  else if (c.color === 'grey' && w.onWatch) status = <small className="shrink-0 text-[12.5px] text-ink-400">{t('onWatch')}</small>;
+  else if (c.color === 'grey' && w.onWatch && !board.monitorOnly) status = <small className="shrink-0 text-[12.5px] text-ink-400">{t('onWatch')}</small>;
 
   // One line: what was run (or, on an off-plan run, the trainee's own word for why), or
   // what is planned; then ⌚ for today's session already on the watch; then ⚡.
@@ -185,7 +185,7 @@ export function WeekRowV2({ w, board, isNext, onOpen }: {
       );
     }
   }
-  if (!ran && isToday && w.onWatch) parts.push(<span key="watch">{t('onWatch')}</span>);
+  if (!ran && isToday && w.onWatch && !board.monitorOnly) parts.push(<span key="watch">{t('onWatch')}</span>);
   // An excused session (optional, before joining, no data) carries no planned ⚡.
   const load = ran ? w.load : c.color === 'grey' && !w.excuse ? w.plannedLoad : null;
   if (load != null) parts.push(<span key="load">{t.rich('load', { m, load })}</span>);

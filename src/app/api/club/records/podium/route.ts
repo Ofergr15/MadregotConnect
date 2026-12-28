@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, boardNotRead, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import { israelToday } from '@/lib/utils';
 import { filterRecordTable, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, scopeRecordsSnapshot } from '@/lib/records/server';
@@ -32,7 +33,11 @@ export async function GET(request: Request) {
     const rosterRead = readRoster(supabase, israelToday(), { viewer: caller });
     const officialRead = officialActivityIds(supabase);
     void Promise.allSettled([youthRead, timesRead, rosterRead, officialRead]); // an early failure is not "unhandled"
-    const { snapshot: stored } = await getClubRecords(supabase, { refresh: false, readOnly: !!caller.viewingAsBy });
+    const marksRead = readBoardMarks(supabase, caller); // `only_me_everywhere` (off)
+    const { snapshot: whole } = await getClubRecords(supabase, { refresh: false, readOnly: !!caller.viewingAsBy });
+    const marks = await marksRead;
+    if (marksUnread(marks)) return boardNotRead();
+    const stored = await boardForViewer(supabase, whole, marks);
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
     // S4c (race_results_v2, default off): the podium reads the official time on a run that has one.

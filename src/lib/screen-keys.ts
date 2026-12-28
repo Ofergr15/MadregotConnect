@@ -12,6 +12,9 @@ const MAX_SCREENS = 30;
 const MAX_KEYS = 16;
 const TTL_MS = 7 * 86_400_000;
 
+/** `/api/academy/me` of somebody else carries a trainee's phone and is not saved (lib/swr-persist): not asked for ahead of time either. */
+const someoneElses = (key: string, own: string) => key.startsWith('/api/academy/me?') && new URLSearchParams(key.split('?')[1]).get('athleteId') !== own;
+
 type Store = { id: string; s: Record<string, { n: number; k: Record<string, number> }> };
 
 function identity(): string {
@@ -48,6 +51,7 @@ export function recordScreenKey(key: string): void {
   if (typeof window === 'undefined' || !key.startsWith('/api/')) return;
   const st = read();
   if (!st.id) return;
+  if (someoneElses(key, st.id)) return;
   const screen = screenOf(window.location.pathname);
   const entry = st.s[screen] || (st.s[screen] = { n: 0, k: {} });
   entry.k[key] = Date.now();

@@ -4,6 +4,7 @@ import { checkShoeAlert } from '@/lib/shoes';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { isCalendarDate } from '@/lib/academy/test-input';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (error || !inserted) {
-      console.error('Manual activity insert failed:', error);
+      console.error('Manual activity insert failed:', errorCode(error));
       return NextResponse.json(
         // The DB message stays in the log, not the body (CLAUDE.md API conventions).
         { error: 'Failed to save activity' },
@@ -145,7 +146,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ activity: { id: inserted.id, ...row } });
   } catch (error: unknown) {
-    console.error('Manual activity error:', error);
+    console.error('Manual activity error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save activity' }, { status: 500 });
   }
 }

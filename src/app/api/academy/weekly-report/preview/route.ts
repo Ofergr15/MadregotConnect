@@ -8,6 +8,9 @@ import { weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
 import { academyWeeklyReportEmail } from '@/lib/email';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
+import { clubSwitchOn } from '@/lib/features/club-switch';
+import { createServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -48,7 +51,9 @@ export async function GET(request: Request) {
       : visible.size
         ? await buildWeeklyReport(weekStart, { onlyAthleteIds: [...visible], startDay })
         : emptyWeek(weekStart, choice);
-    const skip = skipReason(data);
+    const why = skipReason(data);
+    // As the cron does it. Only the whole academy's: the mail's line speaks of all of it.
+    const skip = why === 'no planned workouts' && visible === null && await clubSwitchOn('academy_report_no_plan', createServerClient()) ? null : why;
     const email = skip ? null : academyWeeklyReportEmail(mailParams(data));
     const manager = isAcademyManager(caller);
     const { recipients, day } = (await loadAcademySettings()).report;
@@ -73,7 +78,7 @@ export async function GET(request: Request) {
       { headers: { 'Cache-Control': 'private, no-store' } },
     );
   } catch (err: unknown) {
-    console.error('GET /api/academy/weekly-report/preview error:', err);
+    console.error('GET /api/academy/weekly-report/preview error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

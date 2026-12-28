@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -36,8 +37,12 @@ export async function POST(request: Request) {
     if (me.group_id === group.id) return NextResponse.json({ error: 'same-group' }, { status: 400 });
 
     const { data: open, error: readError } = await supabase
-      .from('group_change_requests').select('id').eq('athlete_id', me.id).eq('status', 'pending').maybeSingle();
+      .from('group_change_requests').select('id, from_group_id, to_group_id, note').eq('athlete_id', me.id).eq('status', 'pending').maybeSingle();
     if (readError && (readError.code === '42P01' || readError.code === 'PGRST205')) return NextResponse.json({ error: 'not-ready' }, { status: 503 });
+    // The very same question is open already: staff were told when it was asked.
+    if (open && open.to_group_id === group.id && (open.from_group_id ?? null) === (me.group_id ?? null) && (open.note ?? null) === note) {
+      return NextResponse.json({ ok: true, request: { id: open.id, status: 'pending', toGroupId: group.id } });
+    }
     const write = { athlete_id: me.id, from_group_id: me.group_id ?? null, to_group_id: group.id, note };
     const { data: saved, error } = open
       ? await supabase.from('group_change_requests').update(write).eq('id', open.id).select('id').single()
@@ -58,7 +63,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true, request: { id: saved.id, status: 'pending', toGroupId: group.id } });
   } catch (err) {
-    console.error('[onboarding/group-change] failed:', err);
+    console.error('[onboarding/group-change] failed:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

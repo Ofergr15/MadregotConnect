@@ -1,5 +1,6 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
+import { coverersByTrainee, coverOn, type CoverTo } from '@/lib/academy/coach-cover-server';
 import { coachIdsByTrainee } from '@/lib/academy/trainee-coaches';
 import { outOn } from '@/lib/athletes/away-server';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
@@ -15,7 +16,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { israelNow } from '@/lib/utils';
 import { monitorOnlyOf } from '@/lib/watch/monitor-only';
 import { loadOverrides, loadOwners } from '@/lib/week-setup/server';
-import { DEADLINE_FEATURE, OFF_SLOT, REMIND_HOUR, deadlineWindow, entryOf, whoOwes, type Facts, type VersionLine } from './deadline';
+import { DEADLINE_FEATURE, OFF_SLOT, REMIND_HOUR, deadlineWindow, entryOf, isEntered, whoOwes, type Facts, type VersionLine } from './deadline';
 
 type Db = ReturnType<typeof createServerClient>;
 interface PersonRow { id: string; name: string | null; email: string | null; status: string | null; approved: boolean | null; role: string | null; extra_roles?: unknown }
@@ -64,6 +65,29 @@ export async function loadDeadlineFacts(db: Db, week: string, now: Date): Promis
   };
 }
 
+/**
+ * Switch `coach_cover`: while a coach is away, whoever covers hears of their trainees and they do not. Nobody covers a trainee under
+ * 21, nor the packs' week: those stay with the coach. Not read = nobody covers, as everywhere (coach-cover-server.ts).
+ */
+async function toWhoCovers(db: Db, f: Facts): Promise<Facts> {
+  if (f.off || !(await coverOn(db))) return f;
+  const missing = f.trainees.filter((t) => !isEntered(t.entry));
+  const swaps = new Map<string, Map<string, CoverTo>>();
+  for (const coach of new Set(missing.flatMap((t) => t.coachIds))) {
+    swaps.set(coach, await coverersByTrainee(db, new Map(missing.filter((t) => t.coachIds.includes(coach)).map((t) => [t.id, [coach]]))));
+  }
+  return { ...f, trainees: f.trainees.map((t) => {
+    const own = t.coachIds.filter((c) => !swaps.get(c)?.get(t.id)?.size);
+    const by = new Map<string, string | null>();
+    // For two coaches of one trainee: the later last day, and no last day wins.
+    for (const c of t.coachIds) for (const [id, to] of swaps.get(c)?.get(t.id) ?? []) {
+      const had = by.get(id);
+      if (!own.includes(id)) by.set(id, had === null || to === null ? null : had && had > to ? had : to);
+    }
+    return own.length === t.coachIds.length ? t : { ...t, coachIds: [...own, ...by.keys()], byCover: by };
+  }) };
+}
+
 type Ledger = Pick<TickLedger, 'already' | 'sendOnce' | 'markFired'>;
 
 /**
@@ -80,7 +104,7 @@ export async function runPlanDeadlinePush(db: Db, now: Date, ledger: Ledger, onF
   if ((await ledger.already(all)) !== false) return [];
   let sent = 0;
   let again = false;
-  for (const o of whoOwes(await loadDeadlineFacts(db, w.week, now))) {
+  for (const o of whoOwes(await toWhoCovers(db, await loadDeadlineFacts(db, w.week, now)))) {
     const tag = `${all}:${o.coachId}`;
     try {
       const told = await ledger.already(tag);
@@ -88,9 +112,9 @@ export async function runPlanDeadlinePush(db: Db, now: Date, ledger: Ledger, onF
       if (told !== false) continue;
       const n = await ledger.sendOnce(tag, async () => {
         const r = await notifyAthlete({
-          athleteId: o.coachId, kind: 'plan_deadline', category: 'management', actorAthleteId: null, tag: all,
+          athleteId: o.coachId, kind: 'plan_deadline', category: 'management', actorAthleteId: null, tag: all, ...(o.coverTo ? { coverTo: o.coverTo } : {}),
           url: o.club ? `/dashboard/week?week=${w.week}` : '/dashboard/academy',
-          copy: (locale) => planDeadlineCopy(locale, { week: w.week, club: o.club, trainees: o.trainees }),
+          copy: (locale) => planDeadlineCopy(locale, { week: w.week, club: o.club, trainees: o.trainees, covers: o.covers }),
         });
         // No device took it and no inbox row was written: given back. One that may have arrived is not sent again.
         if (r.lost && r.delivered === 0 && !r.unsure) throw new Error('the reminder reached nobody');

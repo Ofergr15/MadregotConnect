@@ -38,7 +38,8 @@ describe('an academy-only trainee lands on their own screen and never sees the c
   });
   it('the feed week target does not fall back to the club plan for an academy-only trainee', () => {
     const s = readFileSync('src/app/api/feed/highlight/route.ts', 'utf8');
-    expect(s).toMatch(/own \?\? \(isAcademyOnly\([^)]*\) \? null : club\)/);
+    // Run in feedHighlightWeekTarget.test.ts. The second half: a club runner on an easy week.
+    expect(s).toMatch(/own \?\? \(isAcademyOnly\([^)]*\) \|\| \(ownFrom !== null && weekStart >= ownFrom\) \? null : club\)/);
   });
 });
 

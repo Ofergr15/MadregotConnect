@@ -7,7 +7,8 @@ import { reconcileClubFollows } from '@/lib/follows/club-sync';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 import { inBatches } from '@/lib/badges/batches';
-import { deadlineFrom, readCursor, rotateAfter, saveCursor } from '@/lib/cron/budget';
+import { SWEEP_BUDGET_MS, deadlineFrom, readCursor, rotateAfter, saveCursor } from '@/lib/cron/budget';
+import { matchWaitingOwnWeeks } from '@/lib/plans/own-week-daily';
 
 export const dynamic = 'force-dynamic';
 // Was 60, and the serial roster pass hit it two days running (QA 24.11 Q24-4).
@@ -29,7 +30,8 @@ const BADGES_CURSOR_KEY = 'badges_sweep_cursor';
 // Secured with CRON_SECRET like the other crons.
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const outOfTime = deadlineFrom();
+  const startedAt = Date.now();
+  const outOfTime = deadlineFrom(startedAt);
   const denied = cronAuthDenied(request);
   if (denied) return denied;
 
@@ -82,7 +84,9 @@ async function run(request: Request) {
   }
 
   await saveCursor(supabase, BADGES_CURSOR_KEY, partial ? cursor : null);
-  return NextResponse.json({ ok: true, checked, total: roster.length, partial, awarded, follows });
+  // Last, in what is left of the same budget: the badges never wait for it (`own_week_takes_run`, off = nothing is read).
+  const ownWeeks = await matchWaitingOwnWeeks(supabase, SWEEP_BUDGET_MS - (Date.now() - startedAt));
+  return NextResponse.json({ ok: true, checked, total: roster.length, partial, awarded, follows, ...(ownWeeks ? { ownWeeks } : {}) });
 }
 
 export const GET = monitorCron('/api/cron/badges', run);

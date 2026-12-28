@@ -99,6 +99,28 @@ describe('the panel for staff', () => {
     expect([url, init.method, JSON.parse(String(init.body))]).toEqual([notesKey, 'POST', { body: 'Easy week' }]);
   });
 
+  it('a note whose save got no answer: found, it is not sent a second time and not said to have failed', async () => {
+    seed();
+    let there: object[] | null = null, posts = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts += 1; throw new TypeError('offline'); }
+      if (!there) throw new TypeError('offline');
+      return new Response(JSON.stringify({ notes: there }));
+    }));
+    const { getByLabelText, getAllByRole, container } = render(<StaffAthletePanel athleteId={RUNNER} viewerId={COACH} />);
+    const box = () => getByLabelText('הערה חדשה') as HTMLTextAreaElement;
+    const press = async () => { fireEvent.click(getAllByRole('button', { name: 'הוספה' })[0]); await waitFor(() => expect(getAllByRole('button', { name: 'הוספה' })).toBeTruthy()); };
+    fireEvent.change(box(), { target: { value: 'Easy week' } });
+    await press();
+    expect(container.textContent).toContain(he.staffAthlete.err_failed);
+    expect(box().value).toBe('Easy week');
+    there = [{ id: 'new', body: 'Easy week', createdAt: '2026-11-27T09:00:00Z', editedAt: null, authorName: 'C', canEdit: true }];
+    await press();
+    await waitFor(() => expect(box().value).toBe(''));
+    expect(posts).toBe(1);
+    expect(container.textContent).not.toContain(he.staffAthlete.err_failed);
+  });
+
   it('pain follow-ups: only this runner\'s, and a status tap posts the new status', async () => {
     seed();
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));

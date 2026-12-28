@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createHash, randomUUID } from 'node:crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import { sentNoWorkout, withoutSince } from '@/lib/plan-builder/push-status';
@@ -61,6 +62,8 @@ function parse(value: unknown): WatchResultsStore {
 export interface WeekSend {
   /** Got this very week from the send that was cut: not sent again. */
   kept: Set<string>;
+  /** When the last of them got it. */
+  keptAt?: string;
   /** Just before a delivery: `send`, or somebody's newer send has this runner now (`other`) or already gave it to them (`has`). */
   turn(athleteId: string): Promise<'send' | 'has' | 'other'>;
   done(o: PushOutcome): Promise<void>;
@@ -76,7 +79,7 @@ export async function openWeekSend(db: Db, p: {
 }): Promise<WeekSend | null> {
   const run = randomUUID().slice(0, 8);
   const content = new Map(p.runners.map((r) => [r.id, r.content]));
-  let kept = new Set<string>();
+  let kept = new Set<string>(), keptAt: string | undefined;
   /** What was known of the week before this send's lines took its place. */
   let earlier: Pick<WeekWatchResults, 'runners' | 'days' | 'off'> = { runners: {} };
   let before: WeekWatchResults | undefined;
@@ -122,6 +125,7 @@ export async function openWeekSend(db: Db, p: {
       kept = new Set(wasCut ? p.runners.filter((r) => was.runners[r.id]?.ok && was.runners[r.id].of === r.content).map((r) => r.id) : []);
       // Asked to send only to people who have it: that is a wish to send it again.
       if (kept.size === content.size) kept = new Set();
+      keptAt = [...kept].map((id) => was!.runners[id].at).sort().at(-1);
       const next = withResults(store, p.week, [], { partial: p.partial, by: p.by, now: nowIso(), today: p.today });
       const { runners } = next[p.week];
       const days = withoutDays(next[p.week].days, p.runners.map((r) => r.id));
@@ -135,12 +139,12 @@ export async function openWeekSend(db: Db, p: {
       return next;
     });
   } catch (e) {
-    console.warn('[watch-send] no lines before the send', e);
+    console.warn('[watch-send] no lines before the send', errorCode(e));
     return null;
   }
 
   return {
-    kept,
+    kept, keptAt,
     async turn(id) {
       try {
         const { data, error } = await db.from('app_settings').select('value').eq('key', WATCH_RESULTS_KEY).maybeSingle();
@@ -150,7 +154,7 @@ export async function openWeekSend(db: Db, p: {
       } catch { return 'send'; }
     },
     async done(o) {
-      await inTurn(() => write([o])).then(() => { answered.add(o); }, (e) => console.warn('[watch-send] a line was not kept', e));
+      await inTurn(() => write([o])).then(() => { answered.add(o); }, (e) => console.warn('[watch-send] a line was not kept', errorCode(e)));
     },
     async nothing(id) {
       await inTurn(() => change(db, (store) => {
@@ -172,11 +176,11 @@ export async function openWeekSend(db: Db, p: {
         // What was left out by the days sent alone is said there again, not here.
         const left = Object.fromEntries(Object.entries(off ?? {}).filter(([k]) => before?.off?.[k] || !before?.days?.[k]));
         return { ...store, [p.week]: { ...was, runners: { ...before.runners, ...back.runners }, ...(Object.keys(days).length ? { days } : {}), ...(Object.keys(left).length ? { off: left } : {}) } };
-      }, rowWas)).catch((e) => console.warn('[watch-send] a line was not put back', e));
+      }, rowWas)).catch((e) => console.warn('[watch-send] a line was not put back', errorCode(e)));
     },
     async close(outcomes) {
       // Only what is not in it yet: a later send may have answered about the others since.
-      return inTurn(() => write(outcomes.filter((o) => !answered.has(o)))).then((s) => s[p.week], (e) => { console.warn('[watch-send] results not kept', e); return null; });
+      return inTurn(() => write(outcomes.filter((o) => !answered.has(o)))).then((s) => s[p.week], (e) => { console.warn('[watch-send] results not kept', errorCode(e)); return null; });
     },
   };
 }
@@ -259,7 +263,7 @@ async function builderSends(db: Db, planId: string): Promise<Array<{ id: string;
       name: names.get(r.athlete_id) ?? '', ok: r.state === 'sent', ...(r.state === 'sent' ? {} : { error: (withoutSince(r.error) || NOT_SENT_YET).slice(0, 140) }), at: r.updated_at, ...(sentNoWorkout(r.state, r.error) ? { nothingNew: true as const } : {}),
     } }));
   } catch (e) {
-    console.warn('[watch-send] the plan builder\'s send was not read', e);
+    console.warn('[watch-send] the plan builder\'s send was not read', errorCode(e));
     return [];
   }
 }
@@ -292,7 +296,7 @@ export async function openDaysSend(db: Db, p: { week: string; planId: string; by
   try {
     await change(db, (store) => ({ ...store, [p.week]: openDays(withBuilder(store[p.week] ?? emptyRecord(p.by), sends), p.runners, run, p.plan) }));
   } catch (e) {
-    console.warn('[watch-send] no lines before the send', e);
+    console.warn('[watch-send] no lines before the send', errorCode(e));
     return null;
   }
   return {
@@ -310,14 +314,14 @@ export async function openDaysSend(db: Db, p: { week: string; planId: string; by
       } catch { return 'send'; }
     },
     async done(o) {
-      await write([{ athleteId: o.athleteId, day: dayOf(o) }]).then(() => { answered.add(o); }, (e) => console.warn('[watch-send] a line was not kept', e));
+      await write([{ athleteId: o.athleteId, day: dayOf(o) }]).then(() => { answered.add(o); }, (e) => console.warn('[watch-send] a line was not kept', errorCode(e)));
     },
     async nothing(id) {
-      await write([{ athleteId: id, day: null }]).then(() => undefined, (e) => console.warn('[watch-send] a line was not kept', e));
+      await write([{ athleteId: id, day: null }]).then(() => undefined, (e) => console.warn('[watch-send] a line was not kept', errorCode(e)));
     },
     async close(outcomes) {
       return write(outcomes.filter((o) => !answered.has(o)).map((o) => ({ athleteId: o.athleteId, day: dayOf(o) })))
-        .then((s) => s[p.week], (e) => { console.warn('[watch-send] results not kept', e); return null; });
+        .then((s) => s[p.week], (e) => { console.warn('[watch-send] results not kept', errorCode(e)); return null; });
     },
   };
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { authError, requireSession } from '@/lib/auth-session';
+import { authError, requireSession, type SessionUser } from '@/lib/auth-session';
+import { APPROVER_NOT_READ, asApproval, MAY_NOT_APPROVE } from '@/lib/access/approving';
 import { claimDraft, dropReturned, hourPassed, MAX_REASON, readDrafts, rejectDraft, returnDraft, settleDraft, waitingDraft, type Draft, type DraftPath, type Refused } from '@/lib/access/drafts';
 import { notifyAthlete } from '@/lib/push';
 import { draftDecisionCopy } from '@/lib/notifications/catalog';
@@ -8,6 +9,7 @@ import { POST as publishMessage } from '@/app/api/admin/publish/message/route';
 import { POST as publishCheer } from '@/app/api/admin/cheers/route';
 import { POST as publishSurvey } from '@/app/api/admin/surveys/route';
 import { POST as publishStory } from '@/app/api/admin/club-stories/route';
+import { refuseTrackApproval } from '@/lib/academy/track-audience-gate';
 import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
 import { HOUR_PASSED, SAVED_UNSURE, withoutHour } from '@/lib/publish/passed-hour';
 import { featureKnown } from '@/lib/features/server';
@@ -25,6 +27,9 @@ export const dynamic = 'force-dynamic';
  *     path can be closed once the app that sends `now` is on phones. An hour that is still ahead is always kept.
  * `native_draft_returned` (on for the writer or for the one who refuses): a refused draft goes back to its writer with the
  * `reason` (…/drafts/mine), and the answer says `returned: true`. Off = it is dropped, as before, and a reason is not kept.
+ * A survey to one track of the academy (lib/academy/track-audience): 403 / 409 `track_audience_…` when this approver may not send
+ * to a track, it is switched off, or its people were not read. Nothing goes out and it waits as before.
+ * An approver who could not publish it themselves (a survey, when they only write surveys for approval): 403 with the same code.
  * Approving replays the kept request through its own route as THIS admin, so it is
  * published exactly as if they had sent it. Approvers and the super user decide.
  */
@@ -56,11 +61,11 @@ async function refuse(db: ReturnType<typeof createServerClient>, id: string, me:
   return { taken: await returnDraft(db, d, reason), returned: true };
 }
 
-async function gate(request: Request) {
+async function gate(request: Request): Promise<{ denied: Response } | { user: SessionUser }> {
   const auth = await requireSession(request);
-  if (!auth.ok) return { denied: authError(auth) } as const;
-  if (!auth.user.isSuperUser && !auth.user.canApprove) return { denied: NextResponse.json({ error: 'Not authorized.' }, { status: 403 }) } as const;
-  return { user: auth.user } as const;
+  if (!auth.ok) return { denied: authError(auth) };
+  if (!auth.user.isSuperUser && !auth.user.canApprove) return { denied: NextResponse.json({ error: 'Not authorized.' }, { status: 403 }) };
+  return { user: auth.user };
 }
 
 export async function GET(request: Request) {
@@ -100,6 +105,11 @@ export async function POST(request: Request) {
   if (action === 'approve') {
     // A mark that cannot be changed stays, and a marked draft is not published again by itself.
     const settle = (end: 'out' | 'back' | 'unclear') => settleDraft(db, draft, end).catch((err) => console.error(`[content/drafts] ${draft.id} left marked, it was "${end}":`, err));
+    if (draft.path === '/api/admin/surveys') {
+      const refused = await refuseTrackApproval(db, g.user, (draft.body as { audience_type?: unknown } | null)?.audience_type);
+      // Asked for again = an earlier try may be out: this refusal doesn't make that sure.
+      if (refused) { await settle(b?.again === true ? 'unclear' : 'back'); return refused; }
+    }
     // The approver's own credentials, the kept body: the route sees the admin sending it.
     const headers = new Headers();
     for (const k of ['authorization', 'cookie', 'x-requested-with']) { const v = request.headers.get(k); if (v) headers.set(k, v); }
@@ -107,7 +117,7 @@ export async function POST(request: Request) {
     const body = now && hourPassed(draft) ? withoutHour(draft.body) : draft.body ?? {};
     let res: Response | null = null;
     try {
-      res = await ROUTES[draft.path](new Request(new URL(draft.path, request.url), { method: 'POST', headers, body: JSON.stringify(body) }));
+      res = await ROUTES[draft.path](asApproval(new Request(new URL(draft.path, request.url), { method: 'POST', headers, body: JSON.stringify(body) })));
       result = await res.json().catch(() => null);
     } catch (err) { console.error('[content/drafts] publish threw:', err); }
     if (!res || res.status >= 500) {
@@ -116,10 +126,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Publish failed', code: 'publish-unclear', result }, { status: 502 });
     }
     if (!res.ok) {
+      const why = result as { code?: unknown; error?: unknown; unsure?: unknown } | null;
+      // This approver may not publish such a thing themselves, or that was not read. An earlier try may still be out.
+      const no = why?.code === MAY_NOT_APPROVE.code ? MAY_NOT_APPROVE : why?.code === APPROVER_NOT_READ.code ? APPROVER_NOT_READ : null;
+      if (no) { await settle(b?.again === true ? 'unclear' : 'back'); return NextResponse.json(no, { status: no === MAY_NOT_APPROVE ? 403 : 409 }); }
       // Refused before anything went out: it waits as before.
       await settle('back');
       // A draft that may not go out as it is (kept before 22.12): the reason, in words.
-      const why = result as { code?: unknown; error?: unknown; unsure?: unknown } | null;
       if (why?.code === PEOPLE_NEED_PUSH.code) return NextResponse.json({ error: why.error, code: why.code, result }, { status: 400 });
       // The hour passed between the mark and the send.
       if (why?.code === HOUR_PASSED.code) return NextResponse.json({ error: typeof why.error === 'string' ? why.error : HOUR_PASSED.error, code: HOUR_PASSED.code, ...(why.unsure === true ? { unsure: true } : {}) }, { status: 409 });

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { raceLiveTick } from '@/lib/race-live/server';
 import { vercelCronGate } from '@/lib/race-live/vercel-cron-gate';
@@ -33,7 +34,7 @@ async function run(request: NextRequest) {
     }
     return NextResponse.json(await raceLiveTick());
   } catch (error) {
-    console.error('race-live tick failed', error);
+    console.error('race-live tick failed', errorCode(error));
     return NextResponse.json(internalErrorBody('tick failed'), { status: 500 });
   }
 }

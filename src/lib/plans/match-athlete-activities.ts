@@ -5,12 +5,16 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { GroupedWeeklyPlans, ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { loadPackLanes } from '@/lib/groups/pack-history';
+import { matchByHourSince, speaks } from './match-by-hour';
 import { matchActivityParts, type MatchableActivity } from './activity-matcher';
 import { activityLocalDay } from '@/lib/utils';
 import { normalizeParsedWorkouts } from './normalize-plan';
 import { PLAN_STATUSES } from './plan-status';
+import { clubSwitchOn } from '@/lib/features/club-switch';
+import { homeOf } from '@/lib/watch/session-day';
 import { notPlannedKey } from './not-planned';
 import { loadNoClubWeek, type NoClubWeek } from './club-week';
+import { monitorOnlyOf } from '@/lib/watch/monitor-only';
 import {
   pairByGarminWorkoutId,
   type ActivityWithGarminWorkout,
@@ -45,7 +49,7 @@ export type MatchMethod = 'manual' | 'garmin_workout' | 'apple_workout' | 'auto'
  * `apple_workout` (migration 138) is the Apple Watch twin of `garmin_workout`:
  * the run carried the plan id of the workout we scheduled (lib/watch/plan-matches.ts).
  */
-const DERIVED_METHODS: MatchMethod[] = ['auto', 'garmin_workout', 'apple_workout'];
+export const DERIVED_METHODS: MatchMethod[] = ['auto', 'garmin_workout', 'apple_workout'];
 
 /** Postgres: a unique constraint refused the row. */
 const UNIQUE_VIOLATION = '23505';
@@ -356,6 +360,7 @@ export async function findComputedActivityMatch(
 
   const since = await piecesSince(supabase);
   const lateSince = await dayLateSince(supabase);
+  const hourSince = await matchByHourSince(supabase);
   const [activities, laneOn] = await Promise.all([
     loadActivities(supabase, athleteId, !!since || !!lateSince),
     loadPackLanes(supabase, [athleteId]),
@@ -426,7 +431,7 @@ export async function findComputedActivityMatch(
       forMatching(weekActivities.filter((activity) => !heldRuns.has(activity.id)), weekActivities, groupPlan.workouts, since, (id) => keyOf.get(id)),
       groupPlan.workouts.filter((workout: ParsedWorkout) => !workout.workoutKey || !heldKeys.has(workout.workoutKey)),
       undefined,
-      { doneDays: weekActivities.filter((activity) => heldRuns.has(activity.id)).map((activity) => activityLocalDay(activity.start_time)), week: groupPlan.workouts },
+      { byHour: speaks(hourSince, plan.week_start_date), doneDays: weekActivities.filter((activity) => heldRuns.has(activity.id)).map((activity) => activityLocalDay(activity.start_time)), week: groupPlan.workouts },
     );
     const hit = matches.find((match) => match.activityId === activityId);
     if (!hit && target && activityLocalDateStr(target.start_time) === dateForPlanDay(plan.week_start_date, 7)) {
@@ -486,14 +491,14 @@ async function updatePairings(supabase: SupabaseServer, athleteId: string, planI
   }
   const stored = (data || []) as Array<Omit<PairingRow, 'athlete_id' | 'weekly_plan_id'> & { id: string }>;
   if (!stored.length) return { fresh: rows, refused };
-  // Never a row a coach has taken in hand since it was read.
+  // Never a row a coach has taken in hand since it was read, nor one another sync has moved to another plan.
   const derived = (ids: string[], values: Record<string, unknown>) => supabase
-    .from('activity_plan_matches').update(values).in('id', ids).in('match_method', DERIVED_METHODS).select('id');
+    .from('activity_plan_matches').update(values).in('id', ids).eq('weekly_plan_id', planId).in('match_method', DERIVED_METHODS).select('id');
 
   const wanted = new Map(rows.map((row) => [row.activity_id, row]));
   const gone = stored.filter((row) => !wanted.has(row.activity_id)).map((row) => row.id);
   if (gone.length) {
-    const { error } = await supabase.from('activity_plan_matches').delete().in('id', gone).in('match_method', DERIVED_METHODS);
+    const { error } = await supabase.from('activity_plan_matches').delete().in('id', gone).eq('weekly_plan_id', planId).in('match_method', DERIVED_METHODS);
     if (error) throw error;
   }
 
@@ -528,6 +533,81 @@ async function updatePairings(supabase: SupabaseServer, athleteId: string, planI
   return { fresh: rows.filter((row) => !has.has(row.activity_id)), refused };
 }
 
+/** `own_week_takes_run`: weeks before this one keep the ties, and the grades, that people have already seen. */
+export const OWN_WEEK_TAKES_RUN_FROM = '2026-12-27';
+
+/**
+ * The club's switch, or the trainee's own mark "their plan is written outside the system" (lib/watch/monitor-only.ts): the club's week
+ * does not judge them, so a run that stayed tied to it had no stored match at all, though the week written for them has its workout.
+ * Marks that were not read are no mark: the next sync moves the run.
+ */
+async function ownWeekTakesRun(supabase: SupabaseServer, athleteId: string): Promise<boolean> {
+  if (await clubSwitchOn('own_week_takes_run', supabase)) return true;
+  return monitorOnlyOf(supabase, [athleteId]).then((marked) => marked.has(athleteId), () => false);
+}
+
+/**
+ * Of these runs, the ones an own week takes from the club's: tied by the matcher or the watch, never by a person, to the
+ * club's plan of the same week. Another own plan is not in `clubPlanIds`, so its runs are not here. A failed read throws:
+ * nothing has been written yet.
+ *
+ * Not while the day of the club's workout is not over, by the plan or by what was sent (a workout that was moved keeps the
+ * key of its first day): until then the tie is what says that a workout still on the watch was already run, and the
+ * clean-ups (club-week-cleanup.ts, watch/cancelled-off.ts) take off one with no tie. A sync after that day moves it.
+ */
+async function clubTiesToTake(supabase: SupabaseServer, athleteId: string, weekStart: string, runIds: string[], clubPlanIds: string[]): Promise<Set<string>> {
+  if (!runIds.length || !clubPlanIds.length || !(await ownWeekTakesRun(supabase, athleteId))) return new Set();
+  const { data, error } = await supabase.from('activity_plan_matches').select('activity_id, weekly_plan_id, workout_key')
+    .eq('athlete_id', athleteId).in('weekly_plan_id', clubPlanIds).in('activity_id', runIds).in('match_method', DERIVED_METHODS);
+  if (error && !isMissingMatchesTable(error)) throw error;
+  const today = israelToday();
+  // A key that does not say its day: the week's last day.
+  const ties = ((data || []) as Array<{ activity_id: string; weekly_plan_id: string; workout_key: string | null }>)
+    .filter((row) => dateForPlanDay(weekStart, homeOf(row.workout_key) ?? 6) < today);
+  if (!ties.length) return new Set();
+  const { data: ahead, error: aheadError } = await supabase.from('workout_deliveries').select('plan_id, workout_key')
+    .eq('athlete_id', athleteId).in('plan_id', clubPlanIds).gte('workout_date', today);
+  if (aheadError) throw aheadError;
+  const onWatch = new Set(((ahead || []) as Array<{ plan_id: string; workout_key: string | null }>).map((row) => `${row.plan_id}|${row.workout_key}`));
+  return new Set(ties.filter((row) => !onWatch.has(`${row.weekly_plan_id}|${row.workout_key}`)).map((row) => row.activity_id));
+}
+
+/** One row, in one statement, and only if the runner has not said "I ran with pack N" on it, also since it was read. */
+async function dropClubTie(supabase: SupabaseServer, athleteId: string, activityId: string, clubPlanIds: string[]): Promise<void> {
+  const drop = () => supabase.from('activity_plan_matches').delete()
+    .eq('athlete_id', athleteId).eq('activity_id', activityId).in('weekly_plan_id', clubPlanIds).in('match_method', DERIVED_METHODS);
+  let { error } = await drop().is('ran_lane', null);
+  if (error && isMissingColumn(error, 'ran_lane')) ({ error } = await drop());
+  if (error) throw error;
+}
+
+/**
+ * Those runs' rows moved to the own week. Each is ONE update of its row, straight to its new workout: it is never deleted
+ * and written again, nor kept on a key of no workout, so a failure leaves the run on the club's workout or on its new one,
+ * never on neither. What the runner said of it (`ran_lane`) stays on the row. A run the own week has no workout for has its
+ * row taken off, like every run outside the plan; but not where the runner said which pack they ran it with: that is their word
+ * on the club's workout, and it stays tied there.
+ * The answer: the runs whose new workout is still held by another run's row. They stay on the club's until updatePairings
+ * has put the own week's rows in order, and are moved then.
+ */
+async function moveClubTies(supabase: SupabaseServer, athleteId: string, planId: string, clubPlanIds: string[], take: Set<string>, rows: PairingRow[]): Promise<Set<string>> {
+  const wanted = new Map(rows.map((row) => [row.activity_id, row]));
+  const waiting = new Set<string>();
+  for (const id of take) {
+    const to = wanted.get(id);
+    if (!to) { await dropClubTie(supabase, athleteId, id, clubPlanIds); continue; }
+    // The pack it was graded by (migration 227) was of the club's workout: worked out again on the next read.
+    const values = { weekly_plan_id: planId, workout_key: to.workout_key, group_number: to.group_number, match_method: to.match_method, score: to.score, evidence: to.evidence };
+    const move = (more: Record<string, null>) => supabase.from('activity_plan_matches').update({ ...values, ...more })
+      .eq('athlete_id', athleteId).eq('activity_id', id).in('weekly_plan_id', clubPlanIds).in('match_method', DERIVED_METHODS);
+    let { error } = await move({ resolved_lane: null, lane_source: null });
+    if (error && (isMissingColumn(error, 'resolved_lane') || isMissingColumn(error, 'lane_source'))) ({ error } = await move({}));
+    if (error?.code === UNIQUE_VIOLATION) waiting.add(id);
+    else if (error) throw error;
+  }
+  return waiting;
+}
+
 /**
  * Recomputes automatic matches for every published plan that overlaps the
  * athlete's stored activities. Manual overrides remain untouched.
@@ -557,6 +637,7 @@ export async function matchAthleteActivities(
 
   const since = await piecesSince(supabase);
   const lateSince = await dayLateSince(supabase);
+  const hourSince = await matchByHourSince(supabase);
   const [activities, laneOn] = await Promise.all([
     loadActivities(supabase, athleteId, !!since || !!lateSince),
     loadPackLanes(supabase, [athleteId]),
@@ -630,6 +711,12 @@ export async function matchAthleteActivities(
     // A run tied to another plan keeps its place there, and the mark its runner already saw; the week's other runs
     // are saved. Only for a week that is on or ended in the last 7 days: an older one stays as it is, unless its club
     // ties were taken off just above, or those runs would stay with no plan.
+    const tiedElsewhere = weekActivities.filter((activity) => !takenLate.has(activity.id) && (planOfRun.get(activity.id) ?? plan.id) !== plan.id);
+    // The trainee's own week, published after a run of it was tied to the club's: the run is the own week's (`own_week_takes_run`).
+    const clubPlanIds = plan.athlete_id === athleteId && plan.week_start_date >= OWN_WEEK_TAKES_RUN_FROM && dateForPlanDay(plan.week_start_date, 13) >= israelToday()
+      ? (planRows || []).filter((row) => !row.athlete_id && row.week_start_date === plan.week_start_date).map((row) => row.id as string) : [];
+    const take = await clubTiesToTake(supabase, athleteId, plan.week_start_date, tiedElsewhere.filter((activity) => clubPlanIds.includes(planOfRun.get(activity.id)!)).map((activity) => activity.id), clubPlanIds);
+    for (const id of take) planOfRun.set(id, plan.id);
     const held = weekActivities.filter((activity) => (planOfRun.get(activity.id) ?? plan.id) !== plan.id);
     if (held.length && !clubTiesGone && dateForPlanDay(plan.week_start_date, 13) < israelToday()) continue;
     for (const activity of held) manualActivityIds.add(activity.id);
@@ -692,7 +779,7 @@ export async function matchAthleteActivities(
     const doneDays = weekActivities
       .filter((activity) => claimedActivityIds.has(activity.id))
       .map((activity) => activityLocalDay(activity.start_time));
-    const heuristic = matchActivityParts(availableActivities, availableWorkouts, undefined, { doneDays, week: groupPlan.workouts });
+    const heuristic = matchActivityParts(availableActivities, availableWorkouts, undefined, { doneDays, week: groupPlan.workouts, byHour: speaks(hourSince, plan.week_start_date) });
     const late = await saturdayRunOnSunday(supabase, athleteId, plan, groupPlan.workouts, activities, new Set([...claimedWorkoutKeys, ...heuristic.map((match) => match.workoutKey)]), lateSince);
 
     const rows = [
@@ -771,7 +858,11 @@ export async function matchAthleteActivities(
       takenLate.add(late.activityId);
       for (const id of late.copies) { planOfRun.set(id, plan.id); takenLate.add(id); }
     }
-    const { fresh: insertRows, refused } = await updatePairings(supabase, athleteId, plan.id, rows);
+    const waiting = await moveClubTies(supabase, athleteId, plan.id, clubPlanIds, take, rows);
+    const { fresh, refused } = await updatePairings(supabase, athleteId, plan.id, rows);
+    // Still held (a coach's hand, another sync): the run stays on the club's.
+    if (waiting.size) for (const id of await moveClubTies(supabase, athleteId, plan.id, clubPlanIds, waiting, rows)) refused.add(id);
+    const insertRows = fresh.filter((row) => !waiting.has(row.activity_id));
     if (!rows.length) continue;
 
     const { error: insertError } = insertRows.length ? await supabase.from('activity_plan_matches').insert(insertRows) : { error: null };

@@ -8,6 +8,7 @@ import { unreadByGroup, type UnreadChannel } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 import { settingsForMember } from '@/lib/group-chat/mutes';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,11 +64,11 @@ export async function GET(request: Request) {
         { headers: NO_STORE },
       );
     } catch (err) {
-      console.error('GET /api/group-chat/unread — Stream unavailable:', err);
+      console.error('GET /api/group-chat/unread — Stream unavailable:', errorCode(err));
       return NextResponse.json({ ...unreadByGroup([], byChannel, caller.athleteId), streamError: 'stream_unavailable', ...degraded }, { headers: NO_STORE });
     }
   } catch (err: unknown) {
-    console.error('GET /api/group-chat/unread error:', err);
+    console.error('GET /api/group-chat/unread error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

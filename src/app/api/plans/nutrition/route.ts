@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { authError, requireSession } from '@/lib/auth-session';
 import { requireMember } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ plans: plans || [] });
   } catch (error) {
-    console.error('Failed to fetch nutrition plans:', error);
+    console.error('Failed to fetch nutrition plans:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch nutrition plans' },
       { status: 500 }
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ plan });
   } catch (error) {
-    console.error('Failed to create nutrition plan:', error);
+    console.error('Failed to create nutrition plan:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to create nutrition plan' },
       { status: 500 }
@@ -127,7 +128,7 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ plan });
   } catch (error) {
-    console.error('Failed to update nutrition plan:', error);
+    console.error('Failed to update nutrition plan:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to update nutrition plan' },
       { status: 500 }
@@ -163,7 +164,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to delete nutrition plan:', error);
+    console.error('Failed to delete nutrition plan:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to delete nutrition plan' },
       { status: 500 }

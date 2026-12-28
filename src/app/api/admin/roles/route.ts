@@ -1,9 +1,9 @@
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { clearMark } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
-import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
+import { anotherAdmin, keepLastAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { GRANTABLE_ROLES, grantedRoles, hasRole, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
@@ -81,7 +81,7 @@ async function sendRoleGranted(
     });
     return true;
   } catch (err) {
-    console.error('Roles: role-granted push failed:', err);
+    console.error('Roles: role-granted push failed:', errorCode(err));
     return false;
   }
 }
@@ -108,7 +108,7 @@ async function sendAcademyJoined(
     });
     return true;
   } catch (err) {
-    console.error('Roles: academy-joined push failed:', err);
+    console.error('Roles: academy-joined push failed:', errorCode(err));
     return false;
   }
 }
@@ -140,7 +140,7 @@ async function sendStoryEditor(
     });
     return true;
   } catch (err) {
-    console.error('Roles: story-editor push failed:', err);
+    console.error('Roles: story-editor push failed:', errorCode(err));
     return false;
   }
 }
@@ -207,7 +207,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ people, migrated, storyMigrated: editors !== null, canGrantAdmin: mayGrantAdmin(caller) });
   } catch (error) {
-    console.error('Failed to list roles:', error);
+    console.error('Failed to list roles:', errorCode(error));
     return NextResponse.json({ error: 'Failed to list roles' }, { status: 500 });
   }
 }
@@ -268,7 +268,8 @@ export async function PUT(request: Request) {
     if (athlete.id === caller.athleteId && before.includes('admin') && !wanted.includes('admin')) {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
     }
-    if (before.includes('admin') && !wanted.includes('admin') && !(await anotherAdmin(supabase, athlete.id))) {
+    const takesAdmin = before.includes('admin') && !wanted.includes('admin');
+    if (takesAdmin && !(await anotherAdmin(supabase, athlete.id))) {
       return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
@@ -350,6 +351,17 @@ export async function PUT(request: Request) {
       const { data } = await supabase.from('athletes').select('id, name').in('id', ids);
       return ((data || []) as Array<{ name: string | null }>).map((r) => r.name || '').filter(Boolean);
     };
+    // Before anybody is released or told.
+    if (takesAdmin) {
+      let coaches: boolean | null = null;
+      const end = await keepLastAdmin(supabase, athlete.id, async () => { const put = await putBack(); coaches = put.coaches; return put.back; });
+      if (end === 'put_back') return NextResponse.json(LAST_ADMIN, { status: 400 });
+      if (end === 'not_put_back') {
+        // `roleRemoved`, as below: they do not coach any more and their trainees were not released.
+        const roleRemoved = stopsCoaching && held.length > 0 && !coaches;
+        return NextResponse.json({ error: 'Failed to update roles', notPutBack: true, ...(roleRemoved ? { roleRemoved: true, notReleased: await namesOf(held) } : {}) }, { status: 500 });
+      }
+    }
     // Out of the academy, before anybody is released or told. Also when they are out already and still on a coach's list: a
     // removal that stopped halfway, or whose row could not be put back. Coaches that were not read count as left.
     const leaving = body.academy === false && (wasAcademy || (await coachIdsForWrite(supabase, athlete.id))?.length !== 0);
@@ -411,7 +423,7 @@ export async function PUT(request: Request) {
     const check = gained && await stravaToCheck(supabase, athlete.id) ? { stravaToCheck: true } : {};
     return NextResponse.json({ ...check, success: true, roles, academy, storyEditor, coreRunner: typeof body.coreRunner === 'boolean' ? body.coreRunner : undefined, clubManager: typeof body.clubManager === 'boolean' ? body.clubManager : undefined, notified: notified ? added : null, academyNotified, storyNotified, traineesReleased: trainees.released, traineesOrphaned: trainees.orphaned });
   } catch (error) {
-    console.error('Failed to update roles:', error);
+    console.error('Failed to update roles:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update roles' }, { status: 500 });
   }
 }
@@ -448,7 +460,7 @@ export async function POST(request: Request) {
     if (!sent) return NextResponse.json({ error: 'push_failed' }, { status: 502 });
     return NextResponse.json({ success: true, role, sentAt: new Date().toISOString() });
   } catch (error) {
-    console.error('Failed to resend the role notification:', error);
+    console.error('Failed to resend the role notification:', errorCode(error));
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }

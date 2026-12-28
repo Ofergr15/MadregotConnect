@@ -17,6 +17,11 @@ export interface FeatureLike { feature: StoryFeature; state: StoryState; generat
 const DOW = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
+/** The reader's own words for the days; without them, Hebrew. */
+export interface DayWords { today: string; tomorrow: string; days: string[] }
+/** What the hub's rows say around a title (`storiesHome` messages); without it, Hebrew. */
+export type RowWords = DayWords & { say: (key: string, v?: Record<string, string | number>) => string };
+
 /** "היום" / "מחר" / "ה׳" — a day this week, as the rows say it. */
 /** The YYYY-MM-DD part of a real day, or null for missing/malformed input. */
 function validDay(day: string | null | undefined): string | null {
@@ -24,20 +29,20 @@ function validDay(day: string | null | undefined): string | null {
   const d = day.slice(0, 10);
   return Number.isNaN(new Date(`${d}T12:00:00Z`).getTime()) ? null : d;
 }
-export function dayWord(raw: string | null | undefined, today: string): string {
+export function dayWord(raw: string | null | undefined, today: string, words?: DayWords): string {
   // A missing or malformed day says nothing, never "undefined" (QA 11-17: a survey with no
   // closing date read "נסגר undefined" on the hub's on-air row).
   const day = validDay(raw);
   if (!day) return '';
-  if (day === today) return 'היום';
+  if (day === today) return words?.today ?? 'היום';
   const t = new Date(`${today}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + 1);
-  if (day === t.toISOString().slice(0, 10)) return 'מחר';
-  return DOW[new Date(`${day}T12:00:00Z`).getUTCDay()];
+  if (day === t.toISOString().slice(0, 10)) return words?.tomorrow ?? 'מחר';
+  return (words?.days ?? DOW)[new Date(`${day}T12:00:00Z`).getUTCDay()];
 }
 /** "ה׳ 23.10" */
-export const shortDate = (raw: string | null | undefined) => {
+export const shortDate = (raw: string | null | undefined, days: string[] = DOW) => {
   const day = validDay(raw);
-  return day ? `${DOW[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${Number(day.slice(8, 10))}.${Number(day.slice(5, 7))}` : '';
+  return day ? `${days[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${Number(day.slice(8, 10))}.${Number(day.slice(5, 7))}` : '';
 };
 
 const first = (name: string | null) => (name || '').trim().split(/\s+/)[0] || 'מישהו';
@@ -47,20 +52,21 @@ const first = (name: string | null) => (name || '').trim().split(/\s+/)[0] || '�
  * together. An empty section is simply absent (Ofer: "if there's no update, nothing there").
  */
 export function weekSections(
-  live: LiveLike[], birthdays: UpcomingLike[], features: FeatureLike[], today: string,
+  live: LiveLike[], birthdays: UpcomingLike[], features: FeatureLike[], today: string, words?: RowWords,
 ): Record<WeekSection, WeekRow[]> {
+  const say = words?.say;
   const out: Record<WeekSection, WeekRow[]> = { air: [], scheduled: [], testing: [] };
   for (const r of live) {
     if (r.source === 'scheduled') {
-      if (r.at) out.scheduled.push({ key: `s:${r.id}`, section: 'scheduled', emoji: r.emoji, title: r.title, sub: `${dayWord(dayOf(r.at), today)} ${clock(r.at)}`, href: '/dashboard/content/messages' });
+      if (r.at) out.scheduled.push({ key: `s:${r.id}`, section: 'scheduled', emoji: r.emoji, title: r.title, sub: `${dayWord(dayOf(r.at), today, words)} ${clock(r.at)}`, href: '/dashboard/content/messages' });
       continue;
     }
     if (!r.active) continue;
     const href = r.source === 'club' ? '/dashboard/content/circle' : r.source === 'survey' ? '/dashboard/content/surveys' : '/dashboard/content/cheers';
-    const until = dayWord(r.until, today);
+    const until = dayWord(r.until, today, words);
     const sub = r.source === 'survey'
-      ? `${r.answers ?? 0} ענו · ${until ? `נסגר ${until}` : 'פתוח'}`
-      : until ? `עד ${until}` : '';
+      ? say ? `${say('answered', { n: r.answers ?? 0 })} · ${until ? say('closes', { when: until }) : say('open')}` : `${r.answers ?? 0} ענו · ${until ? `נסגר ${until}` : 'פתוח'}`
+      : until ? (say ? say('until', { when: until }) : `עד ${until}`) : '';
     out.air.push({ key: `a:${r.source}:${r.id}`, section: 'air', emoji: r.emoji, title: r.title, sub, href, ...(r.source === 'club' ? { logo: true } : {}) });
   }
   // A birthday that will really go out this week (the cron would act on it), not yet up.
@@ -68,13 +74,13 @@ export function weekSections(
     if (b.status !== 'ready' || b.period < today || b.bucket === 'later') continue;
     if (new Date(b.publishAt).getTime() <= Date.now()) continue;
     out.scheduled.push({
-      key: `b:${b.athleteId}:${b.period}`, section: 'scheduled', emoji: '🎂', title: `${first(b.name)} · יום הולדת`,
-      sub: `${dayWord(dayOf(b.publishAt), today)} ${clock(b.publishAt)}`, href: birthdayHref(b.athleteId, b.period),
+      key: `b:${b.athleteId}:${b.period}`, section: 'scheduled', emoji: '🎂', title: say ? say('birthdayOf', { name: b.name?.trim() ? first(b.name) : say('someone') }) : `${first(b.name)} · יום הולדת`,
+      sub: `${dayWord(dayOf(b.publishAt), today, words)} ${clock(b.publishAt)}`, href: birthdayHref(b.athleteId, b.period),
     });
   }
   for (const f of features) {
     if (f.state !== 'testers' && f.state !== 'self') continue;
-    out.testing.push({ key: `t:${f.feature}`, section: 'testing', emoji: FEATURE_META[f.feature].emoji, title: FEATURE_META[f.feature].title, sub: f.state === 'self' ? 'רק אני' : 'לבודקים בלבד', href: FEATURE_META[f.feature].href });
+    out.testing.push({ key: `t:${f.feature}`, section: 'testing', emoji: FEATURE_META[f.feature].emoji, title: say ? say(`feature_${f.feature}`) : FEATURE_META[f.feature].title, sub: say ? say(f.state === 'self' ? 'state_self' : 'testersOnly') : f.state === 'self' ? 'רק אני' : 'לבודקים בלבד', href: FEATURE_META[f.feature].href });
   }
   return out;
 }

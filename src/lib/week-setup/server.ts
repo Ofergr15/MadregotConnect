@@ -19,10 +19,12 @@ import {
 import { pollsOfWeek, type WeekPoll } from '@/lib/surveys';
 import { LOG_KEY, skipped, withEntry, type LogAction, type LogEntry, type LogStore, type Step } from './log';
 import { planDelivered } from '@/lib/watch/delivered';
+import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { WATCH_RESULTS_KEY, summarize, type WatchResultsStore } from './watch-results';
 import { PLANNED_POLLS_KEY, pendingOf, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { changeSetting } from '@/lib/app-setting';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -56,27 +58,8 @@ export const loadOverrides = (supabase: Db) => readSetting<OverrideStore>(supaba
  * One change to the week's overrides. They all live in one settings row, so it is written only while it
  * is still the row that was read; when somebody saved in between, the change is made again on theirs.
  */
-export async function changeOverrides(supabase: Db, change: (store: OverrideStore) => OverrideStore): Promise<void> {
-  for (let i = 0; i < 6; i++) {
-    const { data: row, error } = await supabase.from('app_settings').select('updated_at').eq('key', OVERRIDES_KEY).maybeSingle();
-    if (error) throw error;
-    // The version first, the value after it: a save in between only makes the write below miss.
-    const value = JSON.stringify(change(await loadOverrides(supabase)));
-    // Never the stamp that was read, even within one millisecond: it is what tells the two saves apart.
-    const updated_at = new Date(Math.max(Date.now(), (Date.parse(row?.updated_at ?? '') || 0) + 1)).toISOString();
-    if (!row) {
-      const { error: insertError } = await supabase.from('app_settings').insert({ key: OVERRIDES_KEY, value, updated_at });
-      if (!insertError) return;
-      if (insertError.code !== '23505') throw insertError;
-      continue;
-    }
-    const { data: won, error: writeError } = await supabase.from('app_settings').update({ value, updated_at })
-      .eq('key', OVERRIDES_KEY).eq('updated_at', row.updated_at).select('key');
-    if (writeError) throw writeError;
-    if (won?.length) return;
-  }
-  throw new Error('week overrides busy');
-}
+export const changeOverrides = (supabase: Db, change: (store: OverrideStore) => OverrideStore): Promise<void> =>
+  changeSetting<OverrideStore>(supabase, OVERRIDES_KEY, {}, change);
 
 export const loadOwners = async (supabase: Db): Promise<Owners> => normalizeOwners(await readSetting(supabase, OWNERS_KEY, null));
 
@@ -101,7 +84,8 @@ export interface WeekSnapshot {
   /** `newestStatus`: the newest row's, the one a send to the watches takes (watch-batches). It differs from `status` when
    *  a newer draft stands beside a week that was sent: the send would publish that draft. */
   /** `delivered`: something of a published plan reached a watch; null = not read (lib/watch/delivered). */
-  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus; delivered: boolean | null };
+  /** `draftAgain`: the week is a draft, and it was sent before (or whether it was could not be read). Absent = no. */
+  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus; delivered: boolean | null; draftAgain?: true };
   pdf: { training: string | null; nutrition: string | null };
   /** program_weeks.week_number for this week (or the next after the last one), for the PDF upload. */
   weekNumber: number;
@@ -176,6 +160,11 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   // Whether it reached the watches depends on the plan row alone: read beside the days, not after them.
   const status = (plan?.status ?? 'none') as PlanStatus;
   const deliveredRead = plan && (status === 'pushed' || status === 'partial') ? planDelivered(supabase, plan.id) : Promise.resolve(false);
+  // Edited since it was sent: sending it publishes the edit too, and the coach is told before (WeekSetup's send).
+  const draft = status === 'draft' ? rows.reduce((a, b) => (Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a)) : null;
+  const draftAgainRead = draft
+    ? splitGivenPlans(supabase, [{ ...draft, week_start_date: weekStart, athlete_id: null }]).then((r) => !r.dropped.length, () => true)
+    : Promise.resolve(false);
   void Promise.allSettled([deliveredRead]);
   const byMarks = await daysByMark(supabase as never, planWorkoutLists(plan?.parsed_workouts ?? null));
   const picked = byMarks ?? parsePlanDays((planDaysRaw.data?.value as string | null) ?? null)[weekStart];
@@ -232,7 +221,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
 
   const staffRows = (staff.data ?? []) as Array<{ id: string; name: string; role: string; extra_roles: string[] | null; is_super_user: boolean | null }>;
   const planStatus = (s: string | undefined): PlanStatus => (s === 'draft' || s === 'partial' || s === 'pushed' ? s : 'none');
-  const delivered = await deliveredRead;
+  const [delivered, draftAgain] = await Promise.all([deliveredRead, draftAgainRead]);
   const newest = [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
   const folderMap: WeekSnapshot['folders'] = {};
   for (const d of days) if (folders[d.date]) folderMap[d.date] = folders[d.date];
@@ -244,7 +233,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
 
   return {
     weekStart,
-    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status), delivered },
+    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status), delivered, ...(draftAgain ? { draftAgain: true as const } : {}) },
     pdf: { training: program.data?.training_pdf_url ?? null, nutrition: program.data?.nutrition_pdf_url ?? null },
     weekNumber: program.data?.week_number
       ?? (lastProgram.data ? lastProgram.data.week_number + Math.round((Date.parse(weekStart) - Date.parse(lastProgram.data.week_start_date)) / (7 * 86_400_000)) : 1),
@@ -295,9 +284,9 @@ export async function logWeek(supabase: Db, weekStart: string, who: { athleteId:
   step: Step, action: LogAction, detail?: string, more: Pick<LogEntry, 'nothingNew'> = {}): Promise<boolean> {
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return false;
-    const store = await readSetting<LogStore>(supabase, LOG_KEY, {});
     const e: LogEntry = { at: new Date().toISOString(), by: who?.athleteId ?? null, name: who?.name?.trim() || 'מדרגות', step, action, ...(detail ? { detail: detail.slice(0, 120) } : {}), ...(more.nothingNew ? { nothingNew: more.nothingNew } : {}) };
-    await writeSetting(supabase, LOG_KEY, withEntry(store, weekStart, e, israelToday()));
+    // Two people's marks at once: both stay.
+    await changeSetting<LogStore>(supabase, LOG_KEY, {}, (store) => withEntry(store, weekStart, e, israelToday()));
     return true;
   } catch (err) {
     console.warn('[week-setup] log failed', step, action, err);

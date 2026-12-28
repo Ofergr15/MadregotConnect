@@ -1,3 +1,4 @@
+import { withCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DELETED_PROOF_COLUMNS, hasDeletedAddress, isProvenDeleted, type DeletedProofRow } from '@/lib/account/deleted-proof';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
@@ -84,7 +85,7 @@ export async function claimOwnRequests(db: SupabaseClient, athleteId: string, em
     const ids = ((found.data ?? []) as Row[]).map((r) => r.id);
     const { error } = found.error || !ids.length ? found
       : await twice(() => db.from('signup_requests').update({ athlete_id: athleteId }).in('id', ids).is('athlete_id', null));
-    if (error && !missingTable(error) && !missingColumn(error)) return `signup_requests: ${error.message}`;
+    if (error && !missingTable(error) && !missingColumn(error)) return `signup_requests: ${withCode(error)}`;
   }
   return null;
 }
@@ -101,7 +102,7 @@ async function readCopy(db: SupabaseClient, copy: Copy, athleteId: string): Prom
     r = await read(columns);
   }
   if (missingTable(r.error)) return { rows: [], columns };
-  if (r.error) return { rows: [], columns, error: `${copy.table}: ${r.error.message}` };
+  if (r.error) return { rows: [], columns, error: `${copy.table}: ${withCode(r.error)}` };
   return { rows: (r.data ?? []) as Row[], columns };
 }
 
@@ -128,7 +129,7 @@ export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string,
       report.found++;
       if (!write) continue;
       const { error: e } = await twice(() => db.from(copy.table).update({ ...patch, ...(copy.also?.(row) ?? {}) }).eq('id', row.id).eq(copy.key, athleteId));
-      if (e) report.failed.push(`${copy.table}: ${e.message}`);
+      if (e) report.failed.push(`${copy.table}: ${withCode(e)}`);
     }
   }
   // Account-claim mails: the row is nothing but an address and a token.
@@ -136,7 +137,7 @@ export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string,
     const { data, error } = await twice(() => (write
       ? db.from('athlete_claims').delete().eq(key, athleteId).select('id')
       : db.from('athlete_claims').select('id').eq(key, athleteId)));
-    if (error && !missingTable(error)) report.failed.push(`athlete_claims: ${error.message}`);
+    if (error && !missingTable(error)) report.failed.push(`athlete_claims: ${withCode(error)}`);
     else report.found += ((data ?? []) as unknown[]).length;
   }
   // The record of sign-ins (lib/auth/sign-in-record): times and a kind of device, nothing the club counts.
@@ -144,7 +145,15 @@ export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string,
     const { data, error } = await twice(() => (write
       ? db.from('sign_in_sessions').delete().eq('athlete_id', athleteId).select('session_id')
       : db.from('sign_in_sessions').select('session_id').eq('athlete_id', athleteId)));
-    if (error && !missingTable(error)) report.failed.push(`sign_in_sessions: ${error.message}`);
+    if (error && !missingTable(error)) report.failed.push(`sign_in_sessions: ${withCode(error)}`);
+    else report.found += ((data ?? []) as unknown[]).length;
+  }
+  // The password they chose, and the links the staff sent for one (lib/auth/member-password, lib/auth/password-link).
+  for (const table of ['member_passwords', 'member_password_links']) {
+    const { data, error } = await twice(() => (write
+      ? db.from(table).delete().eq('athlete_id', athleteId).select('athlete_id')
+      : db.from(table).select('athlete_id').eq('athlete_id', athleteId)));
+    if (error && !missingTable(error)) report.failed.push(`${table}: ${withCode(error)}`);
     else report.found += ((data ?? []) as unknown[]).length;
   }
   const stored = await eraseStoredIds(db, athleteId, { write });
@@ -162,7 +171,7 @@ export async function eraseSignInTraces(db: SupabaseClient, emails: Array<string
       const found = await twice(() => rowsAtAddress(db.from(table).select(`${key}, ${column}`), column, email));
       const keys = ((found.data ?? []) as Row[]).map((r) => r[key] as string);
       const { error } = found.error || !keys.length ? found : await twice(() => db.from(table).delete().in(key, keys));
-      if (error && !missingTable(error)) failed.push(`${table}: ${error.message}`);
+      if (error && !missingTable(error)) failed.push(`${table}: ${withCode(error)}`);
     }
   }
   return failed;
@@ -195,7 +204,7 @@ async function allLogins(db: SupabaseClient): Promise<Set<string> | null> {
 export async function sweepDeletedLeftovers(db: SupabaseClient, opts: { write: boolean }): Promise<LeftoverReport & { accounts: number; skipped: number; mode: 'dry-run' | 'purge' }> {
   const out = { accounts: 0, skipped: 0, found: 0, failed: [] as string[], mode: opts.write ? 'purge' as const : 'dry-run' as const };
   const { data, error } = await twice(() => db.from('athletes').select(`${DELETED_PROOF_COLUMNS}, strava_athlete_id`).like('email', DELETED_EMAIL_LIKE).order('id').limit(1000));
-  if (error) return { ...out, failed: [`athletes: ${error.message}`] };
+  if (error) return { ...out, failed: [`athletes: ${withCode(error)}`] };
   const rows = ((data ?? []) as Array<DeletedProofRow & { strava_athlete_id?: number | null }>).filter(hasDeletedAddress);
   if (rows.length === 0) return out;
   const logins = await allLogins(db);

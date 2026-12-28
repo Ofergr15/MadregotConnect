@@ -14,6 +14,7 @@
 import { after } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { ensureActivityLoads, hasActivityLoadsTable } from './load-server';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -72,7 +73,7 @@ export function scheduleReprice(athleteId: string, run: (db: Db, id: string) => 
         try {
           await run(createServerClient(), athleteId);
         } catch (err) {
-          console.error('reprice after test failed for', athleteId, err);
+          console.error('reprice after test failed for', athleteId, errorCode(err));
         }
       } while (me.again);
     } finally {

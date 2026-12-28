@@ -20,6 +20,7 @@ vi.mock('@/lib/notifications/send', () => ({
 }));
 
 const { POST } = await import('@/app/api/admin/perks/route');
+const { PATCH } = await import('@/app/api/admin/perks/[id]/route');
 const create = (tier?: string) => POST(new Request('http://x/api/admin/perks', {
   method: 'POST', body: JSON.stringify({ sponsorName: 'Sponsor', titleHe: 'x', titleEn: 'x', ...(tier ? { tier } : {}) }),
 }));
@@ -69,5 +70,33 @@ describe('POST /api/admin/perks: who is told', () => {
     expect((await create('core_runner')).status).toBe(200);
     expect(db.tables.club_perks).toHaveLength(1);
     expect(sendNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('a database that cannot say "core runners only"', () => {
+  const NO_TIER = [...PERKS, 'active'].filter((c) => c !== 'tier');
+  const edit = (body: object) => PATCH(new Request('http://x/api/admin/perks/p1', { method: 'PATCH', body: JSON.stringify(body) }), { params: Promise.resolve({ id: 'p1' }) });
+  beforeEach(() => seed(ATHLETES, NO_TIER));
+
+  it('a core perk is refused in words and by code: nothing is saved, nobody is told', async () => {
+    const res = await create('core_runner');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ code: 'migration_pending', error: expect.stringContaining('Nothing was saved') });
+    expect(db.tables.club_perks).toEqual([]);
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it('nor is one made core by an edit: the rest of the edit is not saved either', async () => {
+    db.tables.club_perks.push({ id: 'p1', sponsor_name: 'Before', active: true });
+    const res = await edit({ sponsorName: 'After', tier: 'core_runner' });
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe('migration_pending');
+    expect(db.tables.club_perks[0].sponsor_name).toBe('Before');
+  });
+
+  it('a perk for everybody is saved as before, new or edited', async () => {
+    expect((await create('all')).status).toBe(200);
+    expect((await edit({ sponsorName: 'After', tier: 'all' })).status).toBe(200);
+    expect(db.tables.club_perks[0].sponsor_name).toBe('After');
   });
 });

@@ -21,7 +21,7 @@ describe('notification links open the exact place', () => {
     expect(src('src/app/api/athletes/follow/route.ts')).toContain('teammateHref(followerId)');
   });
   it('photo pushes open the photos page, now live (10-27; it was /feed while the page was off)', () => {
-    expect(src('src/app/api/photos/notify-import/route.ts')).toContain("url: '/dashboard/photos'");
+    expect(src('src/app/api/photos/notify-import/route.ts')).toContain("GALLERY = '/dashboard/photos'");
     expect(src('src/app/api/photos/enroll-selfie/route.ts')).toContain("url: '/dashboard/photos'");
   });
   it('a push about a member names that member (22.12: these opened the bare home screen)', () => {
@@ -35,7 +35,9 @@ describe('notification links open the exact place', () => {
   });
   it('a coach message is written to the inbox too, not only pushed', () => {
     const s = src('src/app/api/workout-feedback/[id]/messages/route.ts');
-    expect(s).toContain('notifyAthlete(');
+    // notifyOnce is notifyAthlete, once per saved message.
+    expect(s).toContain('notifyOnce(');
+    expect(src('src/lib/notifications/once.ts')).toContain('return notifyAthlete(');
     expect(s).not.toContain('sendPushLocalized(');
   });
 });

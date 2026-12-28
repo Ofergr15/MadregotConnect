@@ -305,6 +305,7 @@ describe('guard: every GarminClient use writes a refreshed token back', () => {
     'src/lib/day-session/watch.ts': 2,
     'src/lib/day-session/try-own.ts': 3, // failed, sent, taken off the watch
     'src/lib/plans/club-week-cleanup.ts': 1,
+    'src/lib/plans/easy-week-server.ts': 1, // finally: the pack's workouts, or the easy runs, off the watch (easyWeekSends.test.ts runs it)
     'src/lib/plan-execution/resolve.ts': 1,
   };
   const calls = (src: string) => (src.match(/\bpersistRefreshedGarminTokens(ForAll)?\(\s*\w/g) ?? []).length;

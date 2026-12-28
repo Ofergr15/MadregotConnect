@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ product: data });
   } catch (error) {
-    console.error('Failed to create product:', error);
+    console.error('Failed to create product:', errorCode(error));
     return NextResponse.json({ error: 'Failed to create product' }, { status: 500 });
   }
 }

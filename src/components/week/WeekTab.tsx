@@ -1,5 +1,7 @@
 'use client';
 
+import { readHeadline } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -12,8 +14,6 @@ import { ShareSheet } from '@/components/ShareSheet';
 import { AttendanceRSVP } from '@/components/AttendanceRSVP';
 import { Ring, Where, WEEK_ACCENT } from '@/components/profile/MyWeekCard';
 import { WORKOUT_TYPE_COLORS } from '@/lib/plans/workout-parsing';
-import { sessionHeadline } from '@/lib/plans/session-summary';
-import type { StepUnits } from '@/lib/plans/step-display';
 import { roundKm } from '@/lib/plans/week-summary';
 import { dayStatus } from '@/lib/plans/week-status';
 import { dayAsksRsvp, lastWeekKm, plannedMin, ringNumbers, weekDayRows, weekLeft, type WeekPlan } from '@/lib/plans/week-tab';
@@ -56,7 +56,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
   const tp = useTranslations('profile');
   const tc = useTranslations('common');
   const tErr = useTranslations('trainee.week');
-  const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
+  const words = useLineWords();
   const dayNames = tc.raw('dayNames') as string[];
   const col = WEEK_ACCENT.club;
 
@@ -146,13 +146,13 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
               <div className="mt-1.5 space-y-1 ps-8">
                 {r.sessions.length === 0 && <p className="text-xs text-ink-400">{t('rest')}</p>}
                 {r.sessions.map((s) => {
-                  const hl = sessionHeadline(s.steps ?? [], units) || s.name;
+                  const hl = readHeadline(s.steps ?? [], words) || s.name;
                   const part = s.kind === 'evening' ? t('evening') : s.kind === 'morning' && r.sessions.length > 1 ? t('morning') : '';
                   return (
                     <button key={s.key} type="button" onClick={onOpenPlan}
                       className={cn('flex w-full items-center gap-2 text-start', s.optional && 'opacity-90')}>
                       <span aria-hidden className="h-4 w-1 shrink-0 rounded-full" style={{ background: s.optional ? '#A78BFA' : WORKOUT_TYPE_COLORS[s.type] ?? WORKOUT_TYPE_COLORS.rest }} />
-                      <span className={cn('min-w-0 flex-1 truncate text-[13.5px]', s.optional ? 'text-ink-500' : 'font-semibold text-ink-900')}>
+                      <span className={cn('min-w-0 flex-1 break-words text-[13.5px]', s.optional ? 'text-ink-500' : 'font-semibold text-ink-900')}>
                         {part && <span className="text-ink-400">{part} · </span>}
                         <bdi dir="ltr">{hl}</bdi>
                       </span>
@@ -204,7 +204,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
           )}
           {left.next && (
             <p className="mt-1 text-sm text-ink-600">
-              {t('leftNext')} {dayNames[left.next.d]} · <bdi dir="ltr">{sessionHeadline(left.next.session.steps ?? [], units) || left.next.session.name}</bdi>
+              {t('leftNext')} {dayNames[left.next.d]} · <bdi dir="ltr">{readHeadline(left.next.session.steps ?? [], words) || left.next.session.name}</bdi>
               {left.next.session.kmMax > 0 && <> · <bdi dir="ltr">{kmText(left.next.session.kmMin, left.next.session.kmMax)}</bdi> {tc('km')}</>}
             </p>
           )}

@@ -11,6 +11,8 @@ const db = createMemoryDb({
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
+const easy = vi.hoisted(() => ({ asked: [] as string[], ended: [] as string[] }));
+vi.mock('@/lib/plans/easy-week-end', () => ({ easyWeekEnds: async (_db: unknown, id: string) => { easy.asked.push(`${id}:${db.tables.athletes.find((r) => r.id === id)?.status}`); return async () => { easy.ended.push(`${id}:${db.tables.athletes.find((r) => r.id === id)?.status}`); }; } }));
 let session: any = null;
 vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth-session')>()),
@@ -264,4 +266,17 @@ describe('PUT /api/athletes contract', () => {
       expect(res.status).toBe(400);
     }
   });
+});
+
+describe('an easy week, when the status takes them out of the club or back in', () => {
+  const save = async (was: string, status: string) => {
+    session = { ok: true, user: { athleteId: 'c', isStaff: true, email: 'x@example.test', role: 'admin', roles: ['admin'] } };
+    Object.assign(row('other'), { status: was, approved: true }); easy.asked.length = easy.ended.length = 0;
+    expect((await put({ id: 'other', status })).status).toBe(200);
+  };
+  it.each([['active', 'removed'], ['removed', 'active']])('%s to %s: it ends, asked before the write and done after it', async (was, status) => {
+    await save(was, status);
+    expect(easy).toEqual({ asked: [`other:${was}`], ended: [`other:${status}`] });
+  });
+  it('saved as active again: it goes on', async () => { await save('active', 'active'); expect(easy).toEqual({ asked: [], ended: [] }); });
 });

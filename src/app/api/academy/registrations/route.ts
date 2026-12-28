@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { archivedApplicants } from '@/lib/academy/manage-server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ registrations });
   } catch (error: any) {
-    console.error('Academy registrations error:', error);
+    console.error('Academy registrations error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load registrations' }, { status: 500 });
   }
 }

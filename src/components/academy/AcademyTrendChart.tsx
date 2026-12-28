@@ -77,7 +77,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
           ))}
         </div>
       </div>
-      <div className="mt-0.5 flex min-h-[16px] items-center justify-between gap-2 text-3xs text-ink-400">
+      <div className="mt-0.5 flex min-h-[16px] items-center justify-between gap-2 text-xs text-ink-400">
         {metric === 'trainees' ? (
           <span className="flex gap-3">
             <span><i className="me-1 inline-block h-2 w-2 rounded-sm align-[-1px]" style={{ background: BRAND }} />{t('legendExisting')}</span>
@@ -120,7 +120,8 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
             />
           ))}
           {n > 0 && [0, Math.floor(n / 2), n - 1].map((i) => (
-            <text key={i} x={i * slot + slot / 2} y={H - 3} textAnchor="middle" className="fill-ink-400" fontSize={9.5}>
+            <text key={i} x={i === 0 ? 0 : i === n - 1 ? W : i * slot + slot / 2} y={H - 3} direction="ltr"
+              textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className="fill-ink-400" fontSize={12}>
               {dayMonth(weeks[i].weekStart)}
             </text>
           ))}
@@ -163,7 +164,7 @@ function Bars({ weeks, slot, metric, hover, value }: {
               />
             )}
             {i === weeks.length - 1 && (
-              <text x={x + bw / 2} y={BASE - h - 4} textAnchor="middle" fontSize={11} fontWeight={800} className="fill-ink-700">{v}</text>
+              <text x={x + bw / 2} y={BASE - h - 4} textAnchor="middle" fontSize={12} fontWeight={800} className="fill-ink-700">{v}</text>
             )}
           </g>
         );
@@ -175,7 +176,7 @@ function Bars({ weeks, slot, metric, hover, value }: {
 function Line({ weeks, slot, hover }: { weeks: TrendWeek[]; slot: number; hover: number | null }) {
   const t = useTranslations('academyTrendChart');
   const pts = weeks.map((w, i) => ({ i, v: w.completionRate })).filter((p): p is { i: number; v: number } => p.v !== null);
-  if (!pts.length) return <text x={W / 2} y={H / 2} textAnchor="middle" fontSize={11} className="fill-ink-400">{t('noPlannedWeeks')}</text>;
+  if (!pts.length) return <text x={W / 2} y={H / 2} textAnchor="middle" fontSize={12} className="fill-ink-400">{t('noPlannedWeeks')}</text>;
   const lo = Math.min(0.5, ...pts.map((p) => p.v));
   const X = (i: number) => i * slot + slot / 2;
   const Y = (v: number) => BASE - ((BASE - TOP) * (v - lo)) / (1 - lo || 1);
@@ -185,7 +186,7 @@ function Line({ weeks, slot, hover }: { weeks: TrendWeek[]; slot: number; hover:
     <>
       <path d={pts.map((p, k) => `${k ? 'L' : 'M'}${X(p.i)},${Y(p.v)}`).join(' ')} fill="none" stroke={BRAND} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={X(last.i)} cy={Y(last.v)} r={4.5} fill={BRAND} stroke="#fff" strokeWidth={2} />
-      <text x={X(last.i)} y={Y(last.v) - 8} textAnchor="middle" fontSize={11} fontWeight={800} className="fill-ink-700">{Math.round(last.v * 100)}%</text>
+      <text x={X(last.i)} y={Y(last.v) - 8} textAnchor="middle" fontSize={12} fontWeight={800} className="fill-ink-700">{Math.round(last.v * 100)}%</text>
       {at && at !== last && <circle cx={X(at.i)} cy={Y(at.v)} r={4.5} fill={BRAND} stroke="#fff" strokeWidth={2} />}
     </>
   );

@@ -5,9 +5,12 @@ import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { handledSwitch, withHandled } from '@/lib/coach/no-run-handled';
+import type { QuietRunner } from '@/lib/coach/quiet';
 import { computeCoachAlerts, HEALTH_ALERTS_ON, NO_RUN_DEFAULT_DAYS, NO_RUN_MAX_DAYS } from '@/lib/coach/alerts';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -24,6 +27,8 @@ export const maxDuration = 60;
 // manager / admin / the owner read them for everyone in scope, an academy coach for their own
 // trainees, anyone else not at all. The run and watch facts are ones staff already read
 // (/api/coach/quiet, the send sheet's deliveries). `Cache-Control: private, no-store`.
+// With `no_run_alert_handled` on for the caller: who is being handled is apart from the alerts, and so is who is out
+// (lib/coach/no-run-handled.ts, docs/native-contracts/no-run-handled.md). Off, or the switch not read: every alert, as before.
 // Behind `coach_alerts` (on by default, a row can switch it off): 404 while it is off for the caller.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
@@ -38,7 +43,7 @@ export async function GET(request: Request) {
   }
   try {
     const db = createServerClient();
-    const scope = await staffAthleteScope(db, caller, { orThrow: true });
+    const [scope, handling] = await Promise.all([staffAthleteScope(db, caller, { orThrow: true, cover: true }), handledSwitch(db, caller.athleteId).catch(() => null)]);
     let health: 'all' | 'trainees' | 'none' = 'none';
     let healthIds: Set<string> | null = new Set();
     // Off for everybody (HEALTH_ALERTS_ON): then nobody's sleep or resting HR is read or sent.
@@ -54,10 +59,11 @@ export async function GET(request: Request) {
         healthIds = new Set(mine);
       }
     }
-    const body = await computeCoachAlerts(db, { scope, healthIds, health, noRunDays: days });
-    return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
+    let away: QuietRunner[] = [];
+    const body = await computeCoachAlerts(db, { scope, healthIds, health, noRunDays: days, ...(handling ? { onAway: (a: QuietRunner[]) => { away = a; } } : {}) });
+    return NextResponse.json(handling ? await withHandled(db, caller, body, away) : body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[coach/alerts] failed:', error);
+    console.error('[coach/alerts] failed:', errorCode(error));
     reportRouteError('coach/alerts', error);
     return NextResponse.json(internalErrorBody('Failed to load alerts'), { status: 500 });
   }

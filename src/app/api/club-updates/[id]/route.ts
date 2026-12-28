@@ -1,6 +1,7 @@
 import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
 import { NextResponse } from 'next/server';
 import { clubUpdatesCaller, forbidden } from '@/lib/club-updates/access';
+import { pushStillWaits } from '@/lib/club-updates/waits';
 import { loadRow, project } from '@/lib/club-updates/server';
 import { MAX_CHARS, RESTORE_MS, mayEdit, visibleLength } from '@/lib/club-updates/model';
 
@@ -63,5 +64,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   invalidateShared(SHARED_TAGS.clubUpdates);
   if (error) return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
   // Was its push still waiting? Then it never goes (sendUpdatePush skips deleted rows).
-  return NextResponse.json({ ok: true, pushStopped: !!row.notify_at && !row.notified_at });
+  // Item 142: or was it waiting for an approval? Then it does not go either.
+  return NextResponse.json({ ok: true, pushStopped: !!row.notify_at && (!row.notified_at || (await pushStillWaits(c.db, id))) });
 }

@@ -14,14 +14,20 @@ vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (f: string) =
 const db = () => ({}) as never;
 beforeEach(() => { club.on = false; club.broken = false; });
 
-/** The four shapes of a new reading that need no question, and how the live reader is told the same thing. */
+/** The shapes of a new reading that need no question, and how the live reader is told the same thing. */
 const clock = (m: string, s: string) => (Number(s) ? `${Number(m) * 60 + Number(s)} שניות` : `${Number(m)} דקות`);
 const SURE: Array<[RegExp, (...g: string[]) => string]> = [
   [/(מנוחה|התאוששות|הפסקה|rest|recovery) (\d{1,2}):(\d\d) (?:דק׳|דקות|min)/, (_, w, m, s) => `${w} ${clock(m, s)}`],
   [/(^|[,;+] ?)(\d+x)(\d):(\d\d) (?:דק׳|דקות|min)/, (_, a, n, m, s) => `${a}${n}${clock(m, s)}`],
   [/(^|[,;+] ?)([1-9]\d):(\d\d) (?:דק׳|דקות|min)/, (_, a, m, s) => `${a}${clock(m, s)}`],
   [/1 ש׳ וחצי/, () => '90 דקות'],
+  // 27.12: a minute of rest in words, after the bare metres of a rep.
+  [/(x\d{3,5}) דקה (?=מנוחה|הליכה|ג׳וג)/, (_, a) => `${a} 1 דקות `],
+  [/(x\d{3,5}) דקתיים (?=מנוחה|הליכה|ג׳וג)/, (_, a) => `${a} 2 דקות `],
+  [/(x\d{3,5}) דקה וחצי (?=מנוחה|הליכה|ג׳וג)/, (_, a) => `${a} 90 שניות `],
 ];
+/** The rest written short is the same word, however often it is in the line. */
+const written = (line: string) => line.replace(/(?<![\u0590-\u05FF])מנ[׳'](?![\u0590-\u05FF])/g, 'מנוחה');
 
 /** The app's copy of this table is ios/MadregotTests/Fixtures/quick-text-lines.json. */
 describe('one_line_reader_new: the coach\'s lines, as the app that has the same reading reads them', () => {
@@ -36,19 +42,32 @@ describe('one_line_reader_new: the coach\'s lines, as the app that has the same 
     }
   });
 
-  it('a line that asked and goes on now has one new part, of one of the four shapes, and nothing else in it is new', () => {
+  it('a line that asked and goes on now has one new part, of one of the known shapes, and nothing else in it is new', () => {
     let freed = 0;
     for (const { line } of lines) {
       const now = NEW_READER.parseQuickText(line);
       if (now.ask || !LIVE_READER.parseQuickText(line).ask) continue;
       freed++;
-      const shapes = SURE.filter(([re]) => re.test(line));
-      expect([line, shapes.length]).toEqual([line, 1]);
+      const long = written(line);
+      const shapes = SURE.filter(([re]) => re.test(long));
+      expect([line, shapes.length]).toEqual([line, long === line ? 1 : Math.min(shapes.length, 1)]);
       // With that part said the way the live reader knows, the live reader reads the very same workout and asks nothing.
-      const said = LIVE_READER.parseQuickText(line.replace(shapes[0][0], shapes[0][1]));
+      const said = LIVE_READER.parseQuickText(shapes.length ? long.replace(shapes[0][0], shapes[0][1]) : long);
       expect([line, said.ask, said.steps]).toEqual([line, false, now.steps]);
     }
     expect(freed).toBeGreaterThan(10);
+  });
+
+  it('a line with the short rest word that goes on is the line with the word written out, and that goes on too', () => {
+    let short = 0;
+    for (const { line } of lines) {
+      const now = NEW_READER.parseQuickText(line);
+      if (written(line) === line || now.ask) continue;
+      short++;
+      const long = NEW_READER.parseQuickText(written(line));
+      expect([line, long.ask, long.steps]).toEqual([line, false, now.steps]);
+    }
+    expect(short).toBeGreaterThan(10);
   });
 
   it('a line that goes on in both readers is the same workout in both', () => {
@@ -83,7 +102,7 @@ describe('one_line_reader_new: the coach\'s lines, as the app that has the same 
  */
 it('the table is the file the app has too', () => {
   const file = readFileSync('src/__tests__/fixtures/quick-text-lines-new.json');
-  expect(createHash('sha1').update(file).digest('hex')).toBe('7640285e83a01ecd9d24f3152aedb2d6b9bfe00f');
+  expect(createHash('sha1').update(file).digest('hex')).toBe('c3f3302e8d27b121e51ffa2079ad9ddd0284b0c7');
 });
 
 describe('the switch', () => {

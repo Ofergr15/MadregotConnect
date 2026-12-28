@@ -2,7 +2,7 @@
 // Runners' own actions whose save failed in silence, or was shown as done. Each is asked with a refusal, with no answer
 // at all, and with a good save, which must say nothing. Synthetic people only.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 
@@ -59,7 +59,7 @@ async function press(node: React.ReactElement, find: () => Element | null | unde
 
 describe.each(['refuse', 'throw', 'ok'] as const)('the server: %s', (write) => {
   beforeEach(() => { h.write = write; });
-  const said = (words: string, timeout = 1000) => vi.waitFor(() => expect(alerts()).toEqual(write === 'ok' ? [] : [words]), { timeout });
+  const said = (words: string) => vi.waitFor(() => expect(alerts()).toEqual(write === 'ok' ? [] : [words]));
   const SAVE = he.manageMembersSheets.saveFailed;
   const ACTION = he.notificationRouting.actionFailed;
 
@@ -79,9 +79,15 @@ describe.each(['refuse', 'throw', 'ok'] as const)('the server: %s', (write) => {
     expect(button(he.profile.discoverFollowing) !== undefined).toBe(write === 'ok');
   });
   it('the privacy switch shows what is stored', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const find = () => document.querySelector('[role="switch"]');
     await press(<PersonalInfo athleteId="a1" />, find);
-    await said(SAVE, 4000); // the old value is read twice, two seconds apart, before it is called not saved
+    // The old value is read twice, two seconds apart, before it is called not saved.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(alerts()).toEqual([]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await said(SAVE);
     expect(find()?.getAttribute('aria-checked')).toBe(write === 'ok' ? 'false' : 'true');
   });
 });

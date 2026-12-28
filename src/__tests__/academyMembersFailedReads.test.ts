@@ -20,9 +20,13 @@ vi.mock('@/lib/auth/self-or-staff', async (o) => ({
 }));
 let online: string[] = [];
 let choice: string[] = [];
+let marks: string[] = [];
+let appleSend: string[] = [];
+vi.mock('@/lib/watch/schema', async (o) => ({ ...(await o<object>()), hasWatchSchema: async () => true }));
+let levels: string[] = [];
 vi.mock('@/lib/features/server', async (o) => ({
   ...(await o<typeof import('@/lib/features/server')>()),
-  isFeatureEnabled: async (f: string, id: string) => (f === 'native_academy_online' && online.includes(id)) || (f === 'academy_track_choice' && choice.includes(id)),
+  isFeatureEnabled: async (f: string, id: string) => (f === 'native_academy_online' && online.includes(id)) || (f === 'academy_track_choice' && choice.includes(id)) || (f === 'native_academy_track_marks' && marks.includes(id)) || (f === 'academy_resend_apple' && appleSend.includes(id)) || (f === 'academy_level_people' && levels.includes(id)),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ packCapacity: 20 }) }));
 vi.mock('@/lib/academy/report', async (o) => ({
@@ -42,6 +46,9 @@ beforeEach(() => {
   caller = BOSS;
   online = [];
   choice = [];
+  marks = [];
+  appleSend = [];
+  levels = [];
   clearYouthCache();
   db = createMemoryDb({
     schema: {
@@ -54,6 +61,7 @@ beforeEach(() => {
       benchmark_results: ['id', 'coach_id', 'status'],
       weekly_plans: ['athlete_id', 'week_start_date', 'parsed_workouts'],
       academy_tests: ['athlete_id', 'status'],
+      athlete_devices: ['athlete_id', 'revoked_at', 'scheduler_authorized'],
     },
   });
   for (const id of ['runs', 'old']) {
@@ -125,6 +133,42 @@ describe('GET /api/academy/members when a read fails', () => {
   it('bands and pending results are named', async () => {
     fails = (t) => t === 'academy_bands' || t === 'benchmark_results';
     expect([...(await body()).missing ?? []].sort()).toEqual(['bands', 'results']);
+  });
+});
+
+describe('GET /api/academy/members: a level that is no longer active', () => {
+  beforeEach(() => {
+    db.tables.academy_bands.push({ id: 'b4', band_number: 4, name: 'דבוקה 4', active: true }, { id: 'b9', band_number: 9, name: 'דבוקה 9', active: false });
+    db.tables.athletes.find((a) => a.id === 'old')!.academy_band_id = 'b9';
+    db.tables.athletes.find((a) => a.id === 'runs')!.academy_band_id = 'b4';
+  });
+  it('off: the answer is as it was, and nothing more is read', async () => {
+    const reads: string[] = [];
+    fails = (t) => { reads.push(t); return false; };
+    const b = await body();
+    for (const m of b.members) expect(m).not.toHaveProperty('inactiveBand');
+    expect(new Set(reads.filter((t) => t === 'academy_bands')).size).toBeLessThanOrEqual(1);
+  });
+  it('on: said for whoever is in it alone; `band`, the levels and what is missing stay as they were', async () => {
+    const before = await body();
+    levels = ['boss'];
+    const b = await body();
+    expect(one(b, 'old').inactiveBand).toEqual({ id: 'b9', bandNumber: 9, name: 'דבוקה 9' });
+    expect(one(b, 'runs')).not.toHaveProperty('inactiveBand');
+    const rest: Record<string, unknown> = { ...one(b, 'old') };
+    delete rest.inactiveBand;
+    expect(rest).toEqual(one(before, 'old'));
+    expect(rest.band).toBeNull();
+    expect(b.bands).toEqual(before.bands);
+  });
+  it('its row was not read: the id that is stored; the levels not read: nothing is said', async () => {
+    levels = ['boss'];
+    fails = (t, c) => t === 'academy_bands' && filtersBy(c, 'in', 'id');
+    expect(one(await body(), 'old').inactiveBand).toEqual({ id: 'b9', bandNumber: null, name: '' });
+    fails = (t) => t === 'academy_bands';
+    const b = await body();
+    expect(b.missing).toContain('bands');
+    expect(one(b, 'old')).not.toHaveProperty('inactiveBand');
   });
 });
 
@@ -207,5 +251,50 @@ describe('a break with days', () => {
     expect(one(await body(), 'runs')).not.toHaveProperty('availability');
     fails = (t, calls) => t === 'athletes' && JSON.stringify(calls).includes('academy_pause_reason');
     expect(await body()).toMatchObject({ availabilityUnread: true });
+  });
+});
+
+describe('native_academy_track_marks: a coach reads the track of their own trainees', () => {
+  const COACH = { athleteId: 'c1', role: 'academy_coach', roles: ['academy_coach'], isStaff: true, isSuperUser: false };
+  const set = (id: string, o: object) => Object.assign(db.tables.athletes.find((a) => a.id === id)!, o);
+  const text = async () => (await get()).text();
+  beforeEach(() => {
+    caller = COACH as unknown as typeof BOSS;
+    for (const id of ['old', 'runs']) set(id, { academy_coach_id: 'c1' });
+    db.tables.athletes.push({ ...db.tables.athletes.find((a) => a.id === 'old')!, id: 'other', name: 'other', academy_coach_id: 'c2', academy_track: 'online' });
+    for (const [athlete_id, coach_id] of [['old', 'c1'], ['runs', 'c1'], ['other', 'c2']]) db.tables.academy_trainee_coaches.push({ athlete_id, coach_id, since: '2026-01-01', created_at: '2026-01-01' });
+  });
+  it('off: the answer is the same text whatever the tracks are, and no word of them', async () => {
+    const before = await text();
+    set('old', { academy_track: 'online' }); set('runs', { academy_track: 'frontal' });
+    expect(await text()).toBe(before);
+    expect(before).not.toContain('academyTrack');
+  });
+  it('on: only what the staff chose, only of their own; the rest of the answer is the same text', async () => {
+    set('old', { academy_track: 'online' });
+    const off = await text();
+    marks = ['c1'];
+    const on = await text();
+    const b = JSON.parse(on) as AcademyMembersResponse;
+    expect(b.members.map((m) => m.athleteId).sort()).toEqual(['old', 'runs']);
+    expect(one(b, 'old').academyTrack).toBe('online');
+    expect(one(b, 'runs')).not.toHaveProperty('academyTrack');
+    expect(on.replace('"academyTrack":"online",', '')).toBe(off);
+  });
+});
+
+describe('`academy_resend_apple`: who has an Apple Watch', () => {
+  beforeEach(() => {
+    Object.assign(db.tables.athletes.find((a) => a.id === 'old')!, { garmin_auth: null, has_garmin: false });
+    for (const athlete_id of ['old', 'runs']) db.tables.athlete_devices.push({ athlete_id, revoked_at: null, scheduler_authorized: true });
+  });
+  it('off: not a word of it. On: said of whoever has no Garmin, and nothing else changes', async () => {
+    const off = await (await get()).text();
+    expect(off).not.toContain('appleWatch');
+    appleSend = ['boss'];
+    const on = await (await get()).text();
+    const b = JSON.parse(on) as AcademyMembersResponse;
+    expect([one(b, 'old').appleWatch, one(b, 'runs').appleWatch]).toEqual([true, undefined]);
+    expect(on.replace('"appleWatch":true,', '')).toBe(off);
   });
 });

@@ -5,6 +5,7 @@ import { PR_BUCKETS } from '@/lib/prs/pr-buckets';
 import { ALL_BUCKETS, tableMissing } from '@/lib/prs/exclusions-store';
 import { markClubRecordsStale } from '@/lib/prs/club-records-store';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ async function write(request: Request, remove: boolean) {
     await markClubRecordsStale(supabase).catch(() => {});
     return NextResponse.json({ ok: true });
   } catch (error: any) {
-    console.error('PR exclusion error:', error);
+    console.error('PR exclusion error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

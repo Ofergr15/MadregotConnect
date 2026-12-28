@@ -17,6 +17,9 @@ vi.mock('@/lib/push', () => ({ notifyAthlete: async (n: unknown) => { if (h.lost
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [], ROUTED_KIND_KEYS: new Set() }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
 vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
+/** Null = the switch send_approval_gate was not read. */
+const gate = vi.hoisted(() => ({ on: false as boolean | null }));
+vi.mock('@/lib/notifications/send-approval-switch', () => ({ readApprovalSwitch: async () => gate.on }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: h.caller }) }));
 
 const S = await import('@/lib/plan-builder/server');
@@ -34,7 +37,7 @@ const FRI9 = '2027-01-01T07:00:00Z', FRI12 = '2027-01-01T10:05:00Z', FRI13 = '20
 const SAT18 = '2027-01-02T16:00:00.000Z';
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const flag = (on: boolean) => { db.tables.feature_enablements = [{ feature: 'coach_plan_deadline', scope_type: 'club', scope_id: '*', enabled: on }]; };
-const person = (id: string, o: object = {}) => db.tables.athletes.push({ id, name: `name-${id}`, email: `${id}@example.com`, coach_id: COACH_ID, status: 'active', approved: true, role: 'runner', extra_roles: [], garmin_auth: null, is_academy: false, academy_coach_id: null, group_id: null, notification_prefs: {}, availability: 'active', is_test_account: false, ...o });
+const person = (id: string, o: object = {}) => db.tables.athletes.push({ id, name: `name-${id}`, email: `${id}@example.com`, coach_id: COACH_ID, status: 'active', approved: true, role: 'runner', extra_roles: [], garmin_auth: null, is_academy: false, academy_coach_id: null, group_id: null, notification_prefs: {}, availability: 'active', is_test_account: false, birth_date: '1990-01-01', ...o });
 const trainee = (id: string, coach: string | null, o: object = {}) => person(id, { is_academy: true, academy_coach_id: coach, ...o });
 const version = (who: string | null, state: string, publish_at: string | null = null, id = `v-${who}-${state}`) => db.tables.weekly_plan_versions.push({ id, week_start: W, athlete_id: who, version: 1, state, publish_at, body: { workouts: [] }, source: {}, plan_id: null });
 const plan = (name = 'טמפו', dayOfWeek = 2) => ({ workouts: [{ dayOfWeek, name, distanceMinKm: 10, distanceMaxKm: 10, steps: [{ order: 1, type: 'active', durationType: 'time', durationValue: 600, targetType: 'no_target' }] }] }) as never;
@@ -52,7 +55,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
-      athletes: ['id', 'coach_id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'academy_track', 'academy_intake', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
+      athletes: ['id', 'coach_id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'birth_date', 'academy_track', 'academy_intake', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
@@ -133,6 +136,26 @@ describe('the push on Friday at 12:00', () => {
     expect((await route.PUT(new NextRequest('http://x', { method: 'PUT', body: JSON.stringify({ week: W, off: true }) }))).status).toBe(200);
     await push(FRI12);
     expect(notes()).toEqual([]);
+  });
+  it('a coach is away and somebody covers: who covers hears, the coach does not; under 21 and the packs stay as they are', async () => {
+    const cover = (on: boolean) => { flag(true); db.tables.feature_enablements.push({ feature: 'coach_cover', scope_type: 'club', scope_id: '*', enabled: on });
+      db.tables.app_settings = [{ key: 'academy_coach_cover', value: JSON.stringify([{ coachId: 'ann', byId: 'ben', from: '2026-12-31', to: '2027-01-05', setBy: 'boss', setAt: '2026-12-30T10:00:00Z' }]) }]; };
+    const heard = () => Object.fromEntries(notes().map((n) => [n.athleteId, n.copy('he').body]));
+    cover(true); await push(FRI12);
+    expect(Object.keys(heard()).sort()).toEqual(['ben', 'club']);
+    expect(heard().ben).toContain('3 מתאמנים'); expect(heard().ben).toContain('בהחלפה'); expect(heard().club).not.toContain('בהחלפה');
+    // One of their own is in it: it stays in their list when the cover ends.
+    const note = () => notes().find((n) => n.athleteId === 'ben')!;
+    expect(note()).not.toHaveProperty('coverTo');
+    // Only trainees of the cover: it leaves with the last day.
+    h.notes.length = 0; db.tables.scheduled_notifications = []; version('t3', 'scheduled', SAT18);
+    await push(FRI12); expect(note()).toMatchObject({ coverTo: '2027-01-05' }); expect(heard().ben).toContain('2 מתאמנים');
+    h.notes.length = 0; db.tables.weekly_plan_versions = [];
+    // Under 21: nobody covers, their coach hears.
+    h.notes.length = 0; db.tables.scheduled_notifications = []; db.tables.athletes.find((a) => a.id === 't1')!.is_youth = true;
+    await push(FRI12); expect(heard().ann).toContain('מתאמן אחד'); expect(heard().ann).not.toContain('בהחלפה'); expect(heard().ben).toContain('2 מתאמנים');
+    h.notes.length = 0; db.tables.scheduled_notifications = []; cover(false);
+    await push(FRI12); expect(Object.keys(heard()).sort()).toEqual(['ann', 'ben', 'club']); expect(heard().ben).not.toContain('בהחלפה');
   });
   it('a push that reached nobody is tried again', async () => {
     h.lost = true; await push(FRI12); expect(failed.length).toBeGreaterThan(0);
@@ -232,6 +255,20 @@ describe('the hour', () => {
     flag(false);
     expect(await cfg()).toMatchObject({ defaultPublishWeekday: 5, defaultPublishHourIL: 20 });
     expect(await publish({ mode: 'scheduled' })).toEqual({ scheduled: true, publishAt: '2027-01-01T18:00:00.000Z' });
+  });
+  it.each([[false, undefined], [true, 'needed'], [null, 'unread']] as const)('send_approval_gate %s: the timed answer, the week and the card say %s', async (on, says) => {
+    const { resetSendApprovalMemo } = await import('@/lib/notifications/send-approval');
+    gate.on = on; resetSendApprovalMemo();
+    try {
+      const field = says ? { messageApproval: says } : {};
+      await S.saveDraft(db.client, W, plan(), 'club');
+      expect(await publish({ mode: 'scheduled' })).toEqual({ scheduled: true, publishAt: SAT18, ...field });
+      const read = await (await weekRoute.GET(new NextRequest('http://x'), P)).json();
+      expect(read.draft).toMatchObject({ state: 'scheduled', publish_at: SAT18 }); expect(read.messageApproval).toBe(says);
+      at(FRI12);
+      const c = await card();
+      expect(c.outAt).toBe(SAT18); expect(c.messageApproval).toBe(says); expect('messageApproval' in c).toBe(!!says);
+    } finally { gate.on = false; resetSendApprovalMemo(); }
   });
   it('a timed week the page asks to keep stays timed when it is saved again, with the new content, and goes out at its hour', async () => {
     await S.saveDraft(db.client, W, plan(), 'club');

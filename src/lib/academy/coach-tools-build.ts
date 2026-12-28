@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { clubSwitchOn } from '@/lib/features/club-switch';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { errorCode } from '@/lib/errors/swallowed';
 import { loadTrainees, loadTraineeWeeks } from './book-server';
 import type { ZoneOverrides } from './pace-kinds';
 import { ZONE_INTENSITY, resolveIntensity } from './library';
@@ -77,6 +78,8 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   write?: boolean;
   /** Readiness already read by the caller (C2), so it is not read twice. */
   readiness?: Record<string, ReadinessRead>;
+  /** What this reader may see of a trainee's readiness, asked before the gate and the answer are made from it. */
+  readinessFor?: (athleteId: string, read: ReadinessRead) => ReadinessRead;
 } = {}): Promise<CoachToolsResponse & { context: CoachToolsContext }> {
   const now = opts.now ?? new Date();
   const today = israelToday(now);
@@ -89,14 +92,14 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   // Neither is worth the whole answer; an unread one is named, never told as "wrote nothing" or "has no plan".
   const missing: NonNullable<CoachToolsResponse['missing']> = [];
   const orMissing = <T>(part: 'notes' | 'nextWeek', p: Promise<T>) => p.catch((err: unknown) => {
-    console.error(`coach-tools: ${part} not read:`, err);
+    console.error(`coach-tools: ${part} not read:`, errorCode(err));
     if (!missing.includes(part)) missing.push(part);
     return null;
   });
   // Without the tests or the past decisions a suggestion would stand on other paces than the trainee's: what the coach set
   // by hand would be missing from it, and from the weeks its approval writes. No new one is made then, and it is said.
   const orWeeks = <T>(what: string, p: Promise<T>) => p.catch((err: unknown) => {
-    console.error(`coach-tools: ${what} not read:`, err);
+    console.error(`coach-tools: ${what} not read:`, errorCode(err));
     if (!missing.includes('weeks')) missing.push('weeks');
     return null;
   });
@@ -151,7 +154,7 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   // slower one is never held), and the answer says that a trainee absent from `pace` is not "nothing to do". An app from before that part says there is no suggestion.
   const gateRead = need.length
     ? await loadReadinessInputs(supabase, need, today, { write: opts.write ?? true }).catch((err: unknown) => {
-      console.error('coach-tools: readiness not read:', err);
+      console.error('coach-tools: readiness not read:', errorCode(err));
       return null;
     })
     : {};
@@ -159,7 +162,8 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   const pace: PaceSuggestionPayload[] = [];
   const paused: PausedPacePayload[] = [];
   for (const { id, sug, testDate, zones, left } of found) {
-    const read = readiness[id];
+    const whole = readiness[id];
+    const read = whole && opts.readinessFor ? opts.readinessFor(id, whole) : whole;
     const gated = read && !left ? gatePaceSuggestion(sug, read.inputs.gate) : { held: false as const, suggestion: sug };
     if (gated.held) {
       paused.push({ athleteId: id, name: sug.name, reasons: gated.reasons });

@@ -93,6 +93,7 @@ export function TraineeBoard({ athleteId, view, openDate, openThread = false }: 
           onView={v => go({ view: v })}
           onClosed={() => { if (openDate) go({ view: 'week', open: null }); }}
           topBar={!viewingAs}
+          traineeV2
         />
       )}
 

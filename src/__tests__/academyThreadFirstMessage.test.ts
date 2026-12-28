@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { onMovedClock } from './helpers/moved-clock';
 
 /**
  * POST /api/academy/threads/messages into a conversation nobody opened yet. Stream refuses a message to a
@@ -8,10 +9,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, unknown>;
 let athletes: Row[] = [];
+const inbox: Row[] = [];
 let youthReadFails = false, noYouthColumn = false;
 const supabase = {
   from: (table: string) => {
-    let rows = table === 'athletes' ? [...athletes] : [];
+    let rows = table === 'athletes' ? [...athletes] : table === 'scheduled_notifications' ? [...inbox] : [];
     let error: unknown = null;
     const q: any = {
       select: (cols = '') => {
@@ -24,7 +26,7 @@ const supabase = {
       eq: (c: string, v: unknown) => { rows = rows.filter((r) => r[c] === v); return q; },
       in: (c: string, vs: unknown[]) => { rows = rows.filter((r) => vs.includes(r[c])); return q; },
       contains: (c: string, vs: unknown[]) => { rows = rows.filter((r) => vs.every((v) => ((r[c] as unknown[]) ?? []).includes(v))); return q; },
-      order: () => q, limit: () => q,
+      order: () => q, limit: () => q, gte: () => q,
       maybeSingle: async () => ({ data: error ? null : rows[0] ?? null, error }),
       then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error }).then(ok),
     };
@@ -42,6 +44,10 @@ vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
   upsertStreamUsersFromAthletes: async () => undefined,
   getStreamServerClient: () => ({
+    getMessage: async (id: string) => {
+      for (const [cid, c] of channels) for (const m of c.messages) if (m.id === id) return { message: { ...m, cid: `messaging:${cid}`, user: { id: m.user_id } } };
+      throw new Error('not found');
+    },
     queryChannels: async (f: { id: string }) => (channels.has(f.id) ? [{ state: { messages: channels.get(f.id)!.messages } }] : []),
     channel: (_type: string, id: string, data?: { members: string[] }) => ({
       create: async () => {
@@ -56,15 +62,16 @@ vi.mock('@/lib/stream/server', () => ({
         if (failure) throw failure;
         const c = channels.get(id);
         if (!c) throw gone();
+        if (m.id && [...channels.values()].some((x) => x.messages.some((y) => y.id === m.id))) throw new Error('StreamChat error code 4: SendMessage failed with error: "a message with ID already exists"');
         c.messages.push(m);
-        return { message: { id: `m${c.messages.length}` } };
+        return { message: { id: m.id ?? `m${c.messages.length}` } };
       },
     }),
   }),
 }));
 
 const pushed: string[] = [];
-vi.mock('@/lib/push', () => ({ notifyAthlete: async (o: { athleteId: string }) => { pushed.push(o.athleteId); } }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async (o: { athleteId: string; dedupKey?: string }) => { pushed.push(o.athleteId); if (o.dedupKey) inbox.push({ dedup_key: o.dedupKey }); } }));
 let leftReadOnly = false;
 vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async () => false,
@@ -88,7 +95,7 @@ const room = (id: string) => channels.get(academyChannelId(id));
 const members = (id: string) => [...(room(id)?.members ?? [])].sort();
 
 beforeEach(() => {
-  leftReadOnly = false; channels.clear(); created = 0; attempts = 0; failure = null; pushed.length = 0; youthReadFails = false; noYouthColumn = false; clearYouthCache();
+  leftReadOnly = false; channels.clear(); created = 0; attempts = 0; failure = null; pushed.length = 0; inbox.length = 0; youthReadFails = false; noYouthColumn = false; clearYouthCache();
   const a = (o: Row): Row => ({ name: o.id, role: 'runner', extra_roles: null, is_super_user: false, is_academy: false, academy_coach_id: null, ...o });
   athletes = [
     a({ id: 'boss', role: 'admin' }), a({ id: 'head', extra_roles: ['academy_manager'] }),
@@ -263,5 +270,71 @@ describe('somebody who left the academy', () => {
     as('head'); Object.assign(caller, { roles: ['academy_manager'] });
     expect((await send('club', 'תשובה')).status).toBe(200);
     expect((await read()).body).not.toHaveProperty('canWrite');
+  });
+});
+
+describe('the same message sent again (clientId)', () => {
+  const CID = 'a1b2c3d4-1111-4222-8333-444455556666';
+  const write = async (athleteId: string, text: string, clientId: unknown = CID) => {
+    const r = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ athleteId, text, clientId }) }));
+    return { status: r.status, body: await r.json() };
+  };
+  const trainee = () => String(athletes.find((x) => x.is_academy)!.id);
+
+  it('is one message, told once, also when it opened the conversation', async () => {
+    const t = trainee(); as(t);
+    const first = await write(t, 'hi');
+    expect(first).toEqual({ status: 200, body: { ok: true, id: CID } });
+    const n = pushed.length;
+    expect(n).toBeGreaterThan(0);
+    // A repeat gives the first one 2 seconds to finish before it asks who was told.
+    const again = await onMovedClock(() => write(t, 'hi', CID.toUpperCase()));
+    expect(again).toEqual({ value: first, ms: 2000 });
+    expect(room(t)!.messages).toHaveLength(1);
+    expect(pushed).toHaveLength(n);
+  });
+  it('saved, and stopped before anybody was told: the repeat tells them, and posts nothing', async () => {
+    const t = trainee(); as(t);
+    await write(t, 'hi');
+    const who = [...pushed];
+    pushed.length = 0; inbox.shift();
+    await onMovedClock(() => write(t, 'hi'));
+    expect(pushed).toEqual([who[0]]);
+    expect(room(t)!.messages).toHaveLength(1);
+  });
+  it('other words under the same id are a message of their own', async () => {
+    const t = trainee(); as(t);
+    await write(t, 'hi');
+    const n = pushed.length;
+    expect((await write(t, 'and also')).body.id).not.toBe(CID);
+    expect(room(t)!.messages.map((m) => m.text)).toEqual(['hi', 'and also']);
+    expect(pushed).toHaveLength(2 * n);
+  });
+  it.each(['hi', 'other words'])('the first one was deleted since: "%s" under its id is refused, not posted and not told', async (text) => {
+    const t = trainee(); as(t);
+    await write(t, 'hi');
+    Object.assign(room(t)!.messages[0], { type: 'deleted', text: '' });
+    const n = pushed.length;
+    expect(await write(t, text)).toEqual({ status: 409, body: { error: 'The message was deleted', code: 'deleted' } });
+    expect(room(t)!.messages).toHaveLength(1);
+    expect(pushed).toHaveLength(n);
+    expect((await write(t, text, 'b1b2c3d4-1111-4222-8333-444455556666')).status).toBe(200);
+    expect(room(t)!.messages.map((m) => m.text)).toEqual(['', text]);
+    expect(pushed).toHaveLength(2 * n);
+  });
+  it("somebody else's id: posted as without one, and nothing of theirs comes back", async () => {
+    const t = trainee(); as(t);
+    await write(t, 'hi');
+    as('boss', 'admin');
+    const r = await write(t, 'hi');
+    expect(r.status).toBe(200);
+    expect(r.body.id).not.toBe(CID);
+    expect(room(t)!.messages.map((m) => m.user_id)).toEqual([t, 'boss']);
+  });
+  it('without one, or with one that is no uuid: two are two, as today', async () => {
+    const t = trainee(); as(t);
+    await write(t, 'hi', null); await write(t, 'hi', null); await write(t, 'hi', 'abc'); await write(t, 'hi', 'abc');
+    expect(room(t)!.messages).toHaveLength(4);
+    expect(room(t)!.messages.every((m) => !('id' in m))).toBe(true);
   });
 });

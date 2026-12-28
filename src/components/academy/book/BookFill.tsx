@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Check, Flame, Leaf, Mountain, Route, Timer, type LucideIcon, Zap } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -117,14 +118,19 @@ export function unclassifiedOf(entries: LibraryEntry[]): LibraryEntry[] {
   return entries.filter(isUnclassified).sort((a, b) => b.useCount - a.useCount || a.name.localeCompare(b.name));
 }
 
-const KIND_STYLE: Record<LibraryKind, { emoji: string; cls: string }> = {
-  easy: { emoji: '🌿', cls: 'bg-[#E6F7EC] text-[#15803d]' },
-  intervals: { emoji: '⚡', cls: 'bg-[#FFE8EC] text-[#C8102E]' },
-  tempo: { emoji: '🔥', cls: 'bg-[#FFF1DE] text-[#B45309]' },
-  long: { emoji: '🏞', cls: 'bg-[#EDE7FF] text-[#5b21b6]' },
-  hills: { emoji: '⛰', cls: 'bg-[#E7F4FF] text-[#0369a1]' },
-  test: { emoji: '⏱', cls: 'bg-[#f2f2f7] text-ink-900' },
+const KIND_STYLE: Record<LibraryKind, { icon: LucideIcon; cls: string }> = {
+  easy: { icon: Leaf, cls: 'bg-[#E6F7EC] text-[#15803d]' },
+  intervals: { icon: Zap, cls: 'bg-[#FFE8EC] text-[#C8102E]' },
+  tempo: { icon: Flame, cls: 'bg-[#FFF1DE] text-[#B45309]' },
+  long: { icon: Route, cls: 'bg-[#EDE7FF] text-[#5b21b6]' },
+  hills: { icon: Mountain, cls: 'bg-[#E7F4FF] text-[#0369a1]' },
+  test: { icon: Timer, cls: 'bg-[#f2f2f7] text-ink-900' },
 };
+/** Beside the kind's name, which says it. */
+function KindIcon({ kind }: { kind: LibraryKind }) {
+  const Icon = KIND_STYLE[kind].icon;
+  return <Icon className="h-4 w-4" aria-hidden />;
+}
 
 /**
  * "זיהיתי לבד" (mockup ~/.cache/madregot/book-classify, Ofer 10-23): every unclassified
@@ -185,7 +191,7 @@ export function BookClassify({ entries, onClose, onClassified }: {
         >
           {!left.length && (
             <div className={cn(CARD, 'px-5 py-8 text-center')}>
-              <p className="text-[19px] font-black text-ink-900">{queue.length ? t('classify.allClassified') : t('classify.emptyTitle')}</p>
+              <p className="text-[19px] font-black text-ink-900">{queue.length ? <>{t('classify.allClassified')} <Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /></> : t('classify.emptyTitle')}</p>
               {queue.length > 0 && <p className="mt-1 text-sm text-ink-500">{t('classify.gotType', { n: doneIds.size })}</p>}
             </div>
           )}
@@ -205,10 +211,10 @@ export function BookClassify({ entries, onClose, onClassified }: {
             {groups.map(([kind, ids]) => (
               <section key={kind} className={cn(CARD, 'overflow-hidden')}>
                 <div className="flex items-center gap-2 px-3.5 py-3">
-                  <span className={cn('inline-flex items-center gap-1 rounded-full px-3 py-1 text-[14px] font-black', KIND_STYLE[kind].cls)}>{KIND_STYLE[kind].emoji} {t(`chip.${kind}`)}</span>
+                  <span className={cn('inline-flex items-center gap-1 rounded-full px-3 py-1 text-[14px] font-black', KIND_STYLE[kind].cls)}><KindIcon kind={kind} /> {t(`chip.${kind}`)}</span>
                   <span className="flex-1 text-13 text-ink-400">{t.rich('classify.groupCount', { ...RICH, n: ids.length })}</span>
                   <button type="button" disabled={busy} onClick={() => void save(ids.map((id) => ({ id, kind })))}
-                    className="min-h-[36px] rounded-full bg-[#15803d] px-3.5 text-[13px] font-black text-white disabled:opacity-50">{t('classify.approveAll')}</button>
+                    className="min-h-[36px] rounded-full bg-[#15803d] px-3.5 text-[13px] font-black text-white disabled:opacity-50"><Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /> {t('classify.approveAll')}</button>
                 </div>
                 {ids.map((id) => {
                   const e = byId.get(id)!;
@@ -229,7 +235,7 @@ export function BookClassify({ entries, onClose, onClassified }: {
                       </button>
                       {guess.confidence === 'likely' && (
                         <div className="col-span-2 -mt-1 flex gap-1.5">
-                          <button type="button" disabled={busy} onClick={() => void save([{ id, kind }])} className="min-h-[32px] rounded-full bg-[#E8F7EE] px-3 text-[12.5px] font-extrabold text-[#15803d]">{t('classify.correct')}</button>
+                          <button type="button" disabled={busy} onClick={() => void save([{ id, kind }])} className="min-h-[32px] rounded-full bg-[#E8F7EE] px-3 text-[12.5px] font-extrabold text-[#15803d]"><Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /> {t('classify.correct')}</button>
                           <button type="button" onClick={() => setOpenId(id)} className="min-h-[32px] rounded-full bg-page px-3 text-[12.5px] font-extrabold text-ink-700">{t('classify.otherCategory')}</button>
                         </div>
                       )}
@@ -261,7 +267,7 @@ function OneEntry({ entry, guess, busy, error, position, total, onBack, onChoose
       trailing={<span className="text-13 font-bold text-ink-400">{t.rich('classify.position', { ...RICH, position, total })}</span>}
       footer={
         <div className="space-y-2.5">
-          <PrimaryButton onClick={() => onChoose(guess.kind)} disabled={busy}>{t('classify.correctKind', { kind: t(`chip.${guess.kind}`) })}</PrimaryButton>
+          <PrimaryButton onClick={() => onChoose(guess.kind)} disabled={busy}><span><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('classify.correctKind', { kind: t(`chip.${guess.kind}`) })}</span></PrimaryButton>
           <div className="flex flex-wrap justify-center gap-1.5">
             {LIBRARY_KINDS.filter((k) => k !== guess.kind).map((k) => (
               <button key={k} type="button" disabled={busy} onClick={() => onChoose(k)}
@@ -281,8 +287,8 @@ function OneEntry({ entry, guess, busy, error, position, total, onBack, onChoose
         </p>
         {model && <div className="mt-3"><ProfileBar segments={profileBar(model, null)} size="md" /></div>}
         <div className={cn('mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[15px] font-black', style.cls)}>
-          {style.emoji} {t(`chip.${guess.kind}`)}
-          <span className="text-[11px] font-extrabold opacity-70">{t(guess.confidence === 'sure' ? 'classify.sure' : 'classify.likely')}</span>
+          <KindIcon kind={guess.kind} /> {t(`chip.${guess.kind}`)}
+          <span className="text-xs font-extrabold opacity-70">{t(guess.confidence === 'sure' ? 'classify.sure' : 'classify.likely')}</span>
         </div>
         <p className="mt-2 text-[13.5px] leading-relaxed text-ink-600"><b className="text-ink-900">{t('classify.why')}</b> {guess.reason}</p>
         {error && <p className="mt-2 text-center text-sm font-bold text-accent-red-ink">{error}</p>}

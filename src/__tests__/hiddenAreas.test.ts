@@ -31,7 +31,7 @@ const run = (id: string, athlete: string, pts: LatLng[], extra: Row = {}): Row =
   id, athlete_id: athlete, start_time: new Date(Date.now() - 86_400_000).toISOString(),
   start_lat: pts[0].lat, start_lng: pts[0].lng, end_lat: pts[pts.length - 1].lat, end_lng: pts[pts.length - 1].lng, gps_points: pts, ...extra,
 });
-const world = { rows: [] as Row[], on: true, switchFails: false, historyFails: false, endsFail: false, reads: [] as string[] };
+const world = { rows: [] as Row[], on: true, switchFails: false, historyFails: false, endsFail: false, linesFail: false, reads: [] as string[] };
 
 /** The few PostgREST calls these files make, with the project's 1,000-row page cap. */
 function fakeDb() {
@@ -61,6 +61,10 @@ function fakeDb() {
           world.reads.push(history ? 'history' : 'ends');
           if (history ? world.historyFails : world.endsFail) return Promise.resolve({ data: null, error: { code: '57014' } }).then(ok, bad);
         }
+        if (sel === 'id, gps_points') {
+          world.reads.push('lines');
+          if (world.linesFail) return Promise.resolve({ data: null, error: { code: '57014' } }).then(ok, bad);
+        }
         return Promise.resolve({ data: rows.slice(range[0], Math.min(range[1] + 1, range[0] + 1000)), error: null }).then(ok, bad);
       };
       return b;
@@ -74,7 +78,7 @@ const shown = async (id: string, pts: LatLng[], athlete = 'runner') =>
 beforeEach(() => {
   vi.stubEnv('ROUTE_AREA_KEY', KEY);
   clearHiddenAreas();
-  Object.assign(world, { rows: [], on: true, switchFails: false, historyFails: false, endsFail: false, reads: [] });
+  Object.assign(world, { rows: [], on: true, switchFails: false, historyFails: false, endsFail: false, linesFail: false, reads: [] });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -183,6 +187,55 @@ describe('not known is no line', () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
     world.switchFails = true;
     expect((await loadRouteAreas(fakeDb(), MATE, [{ id: 'a', athleteId: 'runner' }])).of('a')).toBe('off');
+  });
+});
+
+describe('a value outside the map is not a point', () => {
+  const FAR = AREA_R_M - AREA_SHIFT_M - 2;
+  const OLD = { start_time: '2020-01-01T06:00:00+00:00' };
+  const PAST = line([-4000, 0], [2500, 0]);
+  const OUT: Array<[string, unknown, unknown]> = [['both', 180, 180], ['the latitude', 90.1, 33], ['the longitude', 33, -180.1], ['no number', 'x', 33]];
+  const near = (areas: unknown) => (areas as LatLng[]).filter((c) => haversineM(c, HOME) < AREA_SHIFT_M + 2);
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it.each(OUT)('a stored start with %s out: the first recorded point is the start', async (_n, lat, lng) => {
+    world.rows = [run('a', 'runner', LOOP, { ...OLD, start_lat: lat, start_lng: lng })];
+    expect(nearest((await shown('a', LOOP))!, HOME)).toBeGreaterThan(FAR);
+  });
+  it.each(OUT)('a recorded first and last point with %s out: the next one counts', async (_n, lat, lng) => {
+    world.rows = [];
+    const points = [{ lat, lng }, { lat: 0, lng: 0 }, ...LOOP, { lat, lng }];
+    const areas = (await loadRouteAreas(fakeDb(), MATE, [{ id: 'a', athleteId: 'runner', points }])).of('a');
+    expect(areas).toHaveLength(1);
+    expect(near(areas)).toHaveLength(1);
+    expect(world.reads).not.toContain('ends');
+  });
+  it('the start of another run of the runner counts by its line too', async () => {
+    world.rows = [run('home', 'runner', LOOP, { start_lat: 180, start_lng: 180, end_lat: 180, end_lng: 180 }), run('past', 'runner', PAST)];
+    expect(nearest((await shown('past', PAST))!, HOME)).toBeGreaterThan(FAR);
+  });
+  it('no usable point anywhere: not known, so no line, also when the usual places are known', async () => {
+    const bad = { start_lat: 180, start_lng: 180, end_lat: 180, end_lng: 180, gps_points: [{ lat: 180, lng: 180 }] };
+    world.rows = [run('home', 'runner', LOOP), run('a', 'runner', LOOP, bad)];
+    expect(await shown('a', LOOP)).toBeNull();
+    expect(await shown('home', LOOP)).not.toBeNull();
+    clearHiddenAreas();
+    world.rows = [run('a', 'runner', LOOP, bad)];
+    expect(await shown('a', LOOP)).toBeNull();
+  });
+  it('the recorded lines not read: no line, for the run itself and for the runner\'s others', async () => {
+    world.linesFail = true;
+    world.rows = [run('a', 'runner', LOOP, { ...OLD, start_lat: 180, start_lng: 180 })];
+    expect(await shown('a', LOOP)).toBeNull();
+    clearHiddenAreas();
+    world.rows = [run('home', 'runner', LOOP, { start_lat: 180, start_lng: 180 }), run('past', 'runner', PAST)];
+    expect(await shown('past', PAST)).toBeNull();
+  });
+  it('the edge of the map is a point, and runs with good or empty columns read no line', async () => {
+    world.rows = [run('edge', 'runner', [{ lat: -90, lng: 180 }, { lat: 90, lng: -180 }]),
+      run('home', 'runner', LOOP), run('indoor', 'runner', LOOP, { start_lat: null, start_lng: null, end_lat: null, end_lng: null, gps_points: null })];
+    expect((await loadRouteAreas(fakeDb(), MATE, [{ id: 'edge', athleteId: 'runner' }])).of('edge')).not.toBeNull();
+    expect(world.reads.sort()).toEqual(['ends', 'history', 'switch']);
   });
 });
 

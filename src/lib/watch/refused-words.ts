@@ -12,7 +12,7 @@ export function refusedWords(reason: string): string {
   if (reason === CHOOSE_PACK) return 'כדי לקבל את האימונים של המועדון בשעון, צריך קודם לבחור דבוקה.';
   if (reason === NOT_APPROVED_ERROR) return NOT_APPROVED_MESSAGE;
   if (classifyDeliveryFailure(reason) === 'reconnect') return 'Garmin לא קיבל את החיבור. צריך לחבר את השעון מחדש ואז לשלוח שוב.';
-  return 'לא כל האימונים הגיעו לשעון. אפשר לנסות שוב בעוד כמה דקות.';
+  return 'לא כל האימונים נשלחו לשעון. אפשר לנסות שוב בעוד כמה דקות.';
 }
 
 /**

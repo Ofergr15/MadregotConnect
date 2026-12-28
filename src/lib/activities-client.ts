@@ -51,6 +51,8 @@ export async function fetchActivities(
      * rarely-read columns. For callers that never draw splits (task 102).
      */
     listOnly?: boolean;
+    /** What the plan says each run was (`plan_kind`), as on the run page; the server answers it only while `web_run_kind_from_plan` is on. */
+    planKind?: boolean;
     sinceDays?: number;
     since?: string;
     until?: string;
@@ -60,6 +62,7 @@ export async function fetchActivities(
   const params = new URLSearchParams();
   if (athleteId) params.set('athleteId', athleteId);
   if (options.includeGps) params.set('include', 'gps');
+  else if (options.planKind) params.set('include', 'plan_kind_web');
   if (options.limit) params.set('limit', String(options.limit));
   if (options.selfOnly) params.set('scope', 'self');
   if (options.volumeOnly) params.set('shape', 'volume');

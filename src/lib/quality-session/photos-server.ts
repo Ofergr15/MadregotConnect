@@ -15,7 +15,7 @@ import { loadQualityWorkout } from './server';
 import { qualitySessionRecipientIds } from './access';
 import { pullAlbumPhotos, pullDrivePhotos, type PulledMedia } from './album-fetch';
 import { MAX_SESSION_PHOTOS, SESSION_PHOTOS_KIND, sessionDayLabel, toSessionPhotos, type SessionPhotosPayload } from './photos';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { withCronLock, type LockDb } from '@/lib/cron/lock';
 import { heldAs, holdParts } from '@/lib/notifications/send-approval';
 import { PeopleNotRead } from '@/lib/notifications/people-not-read';
@@ -157,7 +157,7 @@ export async function noteCardPublished(supabase: Db, date: string, id: string):
     ledger[date].publishedId = id;
     await writeFolderLedger(supabase, ledger);
   } catch (err) {
-    console.error(`[session-photos] ${date}: published, but the day's note was not saved`, err);
+    console.error(`[session-photos] ${date}: published, but the day's note was not saved`, errorCode(err));
   }
 }
 
@@ -187,7 +187,7 @@ export async function cardFor(supabase: Db, date: string) {
  */
 export async function clubMembers(supabase: Db): Promise<string[]> {
   const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
-  if (error) console.error('[session-photos] the members were not read, so nobody is told', error);
+  if (error) console.error('[session-photos] the members were not read, so nobody is told', errorCode(error));
   return ((data || []) as Array<{ id: string }>).map((r) => r.id);
 }
 
@@ -443,7 +443,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     } catch (err) {
       // This day waits for the next tick. Thrown on, a folder made for an earlier day just now would
       // not reach the ledger, and the editors would be told about it again.
-      console.error(`[session-folders] ${date}: plan not read`, err);
+      console.error(`[session-folders] ${date}: plan not read`, errorCode(err));
       continue;
     }
     if (!wanted && !workout) continue;
@@ -466,7 +466,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       // A parent folder that is missing or not shared is a setup state a person has to fix,
       // and this retries every five minutes: say it on the first try and with each staff
       // alert, as a warning (the count is in the ledger). Anything else is a real error.
-      if (!permission && !missing) console.error(`[session-folders] ${date}: folder not made (attempt ${failures})`, err);
+      if (!permission && !missing) console.error(`[session-folders] ${date}: folder not made (attempt ${failures})`, errorCode(err));
       else if (failures === 1 || alert) console.warn(`[session-folders] ${date}: parent folder ${missing ? 'missing' : 'not writable'} (attempt ${failures})`);
       const failed: FolderEntry = {
         ...(ahead ?? { folderId: '', link: '' }),
@@ -490,7 +490,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       fired.push(`sessionFolderFailed:${date}`);
       continue;
     }
-    await setFolderMeta(folder.id, { kind, tags }).catch((e) => console.warn('folder kind not set', e));
+    await setFolderMeta(folder.id, { kind, tags }).catch((e) => console.warn('folder kind not set', errorCode(e)));
     ledger[date] = { ...ahead, folderId: folder.id, link: folder.link, name, createdAt: now.toISOString() };
     delete ledger[date].failures; delete ledger[date].lastError; delete ledger[date].failedAt; delete ledger[date].alertedOn;
     dirty = true;
@@ -524,7 +524,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     // Not thrown: the ledger, with a folder made above, is still to be written.
     const checkedBefore = entry.checkedAt;
     const card = await cardFor(supabase, date).catch((err: unknown) => {
-      console.error(`[session-photos] ${date}: left as it is`, err);
+      console.error(`[session-photos] ${date}: left as it is`, errorCode(err));
       return undefined;
     });
     if (card === undefined) continue;
@@ -573,7 +573,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     if (!pulled.ok) continue;
     // The day as it stands now, not as it was when this run began: "לפרסם לבד" turned off meanwhile means nothing goes out.
     const live = await readFolderLedger(supabase).catch((err: unknown) => {
-      console.error(`[session-photos] ${date}: not published, its settings could not be read`, err);
+      console.error(`[session-photos] ${date}: not published, its settings could not be read`, errorCode(err));
       return undefined;
     });
     if (!live) { entry.checkedAt = checkedBefore; continue; }
@@ -581,7 +581,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     if (!day?.autoPublish || day.skipped || day.autoFeed === false || day.folderId !== entry.folderId) continue;
     // And the card: staff who published their own set while the photos were coming down keep it.
     const cardNow = await cardFor(supabase, date).catch((err: unknown) => {
-      console.error(`[session-photos] ${date}: left as it is`, err);
+      console.error(`[session-photos] ${date}: left as it is`, errorCode(err));
       return undefined;
     });
     if (cardNow === undefined) { entry.checkedAt = checkedBefore; continue; }
@@ -596,7 +596,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       if (err instanceof SessionPhotosBusyError) continue;
       // Read a moment ago, and not now: as above.
       if (err instanceof SessionCardUnreadError) {
-        console.error(`[session-photos] ${date}: left as it is`, err);
+        console.error(`[session-photos] ${date}: left as it is`, errorCode(err));
         entry.checkedAt = checkedBefore;
         continue;
       }
@@ -639,7 +639,7 @@ export async function createFolderNow(
   }
   const folder = await ensureDayFolder(drive, p.date, p.name);
   // What the photos screen files it under (lib/photos/folder-kind): chosen when made.
-  if (p.kind || p.tags?.length) await setFolderMeta(folder.id, { kind: p.kind, tags: p.tags }).catch((e) => console.warn('folder kind not set', e));
+  if (p.kind || p.tags?.length) await setFolderMeta(folder.id, { kind: p.kind, tags: p.tags }).catch((e) => console.warn('folder kind not set', errorCode(e)));
   const entry: FolderEntry = {
     ...(ledger[p.date] || {}),
     folderId: folder.id,
@@ -840,7 +840,7 @@ export async function approveSessionPhotos(
     const { CLUB_STORIES_KEY, PHOTOS_STORY_LABEL, photosFolderHref, pruneClubStories, readClubStories } = await import('@/lib/feed/club-stories');
     // The card is up and people may have been told, so only the circle is given up: writing would drop the others in it.
     const { data, error: unread } = await supabase.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
-    if (unread) console.error('[session-photos] not added to the circle: its list could not be read', unread);
+    if (unread) console.error('[session-photos] not added to the circle: its list could not be read', errorCode(unread));
     const list = readClubStories((data as { value?: string } | null)?.value);
     const today = israelToday();
     // With the way to them (Ofer, 2026-10-23: "the circle has no link to the photos"): the
@@ -857,7 +857,7 @@ export async function approveSessionPhotos(
   entry.notifiedCount = Math.max(entry.notifiedCount ?? 0, entry.found ?? 0);
   // The card is up and people may have been told: an error here would only make them publish again.
   await saveLedgerChanges(supabase, before, ledger).catch((err: unknown) => {
-    console.error(`[session-photos] ${p.date}: published, but the day's note was not saved`, err);
+    console.error(`[session-photos] ${p.date}: published, but the day's note was not saved`, errorCode(err));
   });
   return { id: out.id, photos: media.length, told };
 }
@@ -930,7 +930,7 @@ export async function updateDayFolder(
   if (patch.kind || patch.tags) {
     if (patch.kind) entry.kind = patch.kind;
     if (patch.tags) entry.tags = patch.tags;
-    if (entry.folderId) await setFolderMeta(entry.folderId, { kind: entry.kind, tags: entry.tags }).catch((e) => console.warn('folder kind not set', e));
+    if (entry.folderId) await setFolderMeta(entry.folderId, { kind: entry.kind, tags: entry.tags }).catch((e) => console.warn('folder kind not set', errorCode(e)));
   }
   if (patch.createAt !== undefined && !entry.folderId) entry.createAt = patch.createAt || undefined;
   const empty = (e: FolderEntry) => !e.folderId && e.skipped === undefined && !e.name && e.autoFeed !== false && !e.kind && !e.tags && !e.createAt && !e.manual;

@@ -147,6 +147,28 @@ export function groupLadders(steps: WorkoutStep[]): ShapeItem[] {
   return items;
 }
 
+/** What a ladder's one row cannot say: the zone, the heart rate and the rests' own targets, and the paces too when `paces`. */
+function hiddenAim(step: WorkoutStep, paces: boolean): string {
+  const of = (s: WorkoutStep, own: boolean) => [s.targetZone, s.targetHrMinPct, s.targetHrMaxPct, s.durationMaxValue,
+    ...(own ? [] : [s.targetPaceMinPerKm, s.targetPaceMaxPerKm])];
+  const carrier = paceCarrier(step);
+  return JSON.stringify([of(step, step === carrier && !paces), ...(step.repeatSteps ?? []).map((leg) => of(leg, leg === carrier && !paces))]);
+}
+
+/**
+ * `groupLadders` for a page: a run is one "3 ×" only when the row says all that differs. Sets of which only some have a
+ * pace, or with another zone or heart rate, looked like the same set three times; they stay a row each.
+ * `sessionHeadline` keeps `groupLadders`: it is the name that is saved.
+ */
+export function laddersToRead(steps: WorkoutStep[]): ShapeItem[] {
+  return groupLadders(steps).flatMap((item): ShapeItem[] => {
+    if (item.kind === 'step') return [item];
+    const climbs = isPaceLadder(item.steps) && ladderPaces(item.steps).every(Boolean);
+    const one = new Set(item.steps.map((s) => hiddenAim(s, !climbs))).size === 1;
+    return one ? [item] : item.steps.map((step) => ({ kind: 'step', step }));
+  });
+}
+
 /** The rung labels of a ladder, in order. */
 export function ladderPaces(steps: WorkoutStep[]): string[] {
   return steps.map((step) => {
@@ -245,7 +267,7 @@ export function profileSegments(steps: WorkoutStep[]): ProfileSegment[] {
  */
 export function countSets(steps: WorkoutStep[]): number {
   let sets = 0;
-  for (const item of groupLadders(steps)) {
+  for (const item of laddersToRead(steps)) {
     if (item.kind === 'ladder') sets++;
     else if (item.step.repeatCount || item.step.type === 'interval') sets++;
   }

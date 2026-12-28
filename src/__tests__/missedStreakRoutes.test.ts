@@ -55,7 +55,7 @@ beforeEach(() => {
   db = createMemoryDb({ schema: {
     athletes: ['id', 'avatar_url', 'phone', 'is_academy', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
     academy_settings: ['id', 'coach_id', 'settings', 'updated_at'],
-    workout_feedback: ['athlete_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
+    workout_feedback: ['athlete_id', 'garmin_activity_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
   } });
   db.tables.athletes.push({ id: MINE, avatar_url: null, phone: null, is_academy: true });
 });

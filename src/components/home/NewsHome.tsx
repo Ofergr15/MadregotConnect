@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { ChevronLeft, Plus, UserPlus, Layers, Sun, MessageSquare, Image as ImageIcon, Route, MessageCircle, Bug } from 'lucide-react';
+import { CalendarCheck, ChevronLeft, Plus, UserPlus, Layers, Sun, MessageSquare, Image as ImageIcon, Route, MessageCircle, Bug } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { PlanDeadlineCard } from '@/components/plan-deadline/PlanDeadlineCard';
@@ -20,7 +20,7 @@ import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
 // /dashboard/numbers, one tap away.
 // ═════════════════════════════════════════════════════════════════════════════
 
-interface NeedsYou { join: number; joinOldestDays: number; reports: number }
+interface NeedsYou { join: number; joinOldestDays: number; reports: number; easyDue?: Array<{ athleteId: string; name: string }>; easyUnknown?: boolean }
 interface Attention { pain: number; wantsReply: number; people: number; total: number }
 
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
@@ -73,7 +73,7 @@ export function NewsHome() {
   const packs = g ? Object.entries(g.packsByWeek).map(([name, series]) => ({ name, now: (series as number[]).at(-1) ?? 0 })).filter((p) => p.now > 0) : [];
   const packMax = Math.max(1, ...packs.map((p) => p.now));
   const painOrReply = att ? att.pain + att.wantsReply : 0;
-  const anyNeed = !!needs && (needs.join > 0 || needs.reports > 0) || painOrReply > 0;
+  const anyNeed = !!needs && (needs.join > 0 || needs.reports > 0 || !!needs.easyDue?.length) || painOrReply > 0;
 
   return (
     <div className="pb-8" dir="rtl">
@@ -110,6 +110,8 @@ export function NewsHome() {
 
       <div className="mt-4 empty:mt-0"><PlanDeadlineCard enabled /></div>
 
+      {needs?.easyUnknown && <p role="status" className="mt-4 rounded-2xl bg-card px-4 py-3 text-[13.5px] text-ink-700">{t('easyUnknown')}</p>}
+
       {anyNeed && (
         <>
           <p className="px-4 pb-1.5 pt-5 text-[13px] font-semibold text-ink-400">{t('needsYou')}</p>
@@ -121,6 +123,10 @@ export function NewsHome() {
             {painOrReply > 0 && att && (
               <NeedRow href="/dashboard/workout-feedback" icon={MessageCircle} bg="bg-accent-red" n={painOrReply} title={att.pain ? t('feedbackPain') : t('feedbackReply')}
                 sub={att.pain ? (att.wantsReply ? t('painWithReply', { count: att.pain, reply: att.wantsReply }) : t('painCount', { count: att.pain })) : t('runnersCount', { count: att.people })} />
+            )}
+            {!!needs?.easyDue?.length && (
+              <NeedRow href="/dashboard/athletes" icon={CalendarCheck} bg="bg-[#ff9500]" n={needs.easyDue.length} title={t('easyDue')}
+                sub={needs.easyDue.length > 1 ? t('easyDueMore', { name: needs.easyDue[0].name, more: needs.easyDue.length - 1 }) : t('easyDueOne', { name: needs.easyDue[0].name })} />
             )}
             {needs && needs.reports > 0 && (
               <NeedRow href="/dashboard/review/all" icon={Bug} bg="bg-[#ff9500]" n={needs.reports} title={t('newReports')} sub={t('reportsSub')} />

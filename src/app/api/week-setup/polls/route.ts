@@ -6,8 +6,10 @@ import { israelToday } from '@/lib/utils';
 import { canEdit } from '@/lib/week-setup/model';
 import { loadOwners, whoOf } from '@/lib/week-setup/server';
 import { removePoll, upsertPoll, validPoll, type PlannedPoll } from '@/lib/week-setup/planned-polls';
-import { loadPlannedPolls, pollWentOut, publishPoll, savePlannedPolls } from '@/lib/week-setup/planned-polls-server';
+import { ChangedMeanwhile } from '@/lib/app-setting';
+import { changePlannedPolls, loadPlannedPolls, pollWentOut, publishPoll } from '@/lib/week-setup/planned-polls-server';
 import { SurveyExists } from '@/lib/surveys';
+import { errorCode } from '@/lib/errors/swallowed';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -89,12 +91,17 @@ export async function POST(request: Request) {
       });
       if (typeof out !== 'string' && out.went !== 'same') return NextResponse.json(out.went === 'other' ? ALREADY_SENT : POLL_UNSURE, { status: 409 });
       const surveyId = poll.id;
-      await savePlannedPolls(supabase, upsertPoll(store, week, { ...poll, publishedAt: now, surveyId }, israelToday()));
+      await changePlannedPolls(supabase, (s) => upsertPoll(s, week, { ...poll, publishedAt: now, surveyId }, israelToday()));
       return NextResponse.json({ ok: true, surveyId });
     }
-    await savePlannedPolls(supabase, upsertPoll(store, week, poll, israelToday()));
+    await changePlannedPolls(supabase, (s) => {
+      // It went, or is on its way, since the read above: an edit must not make it wait again.
+      if ((s[week] || []).find((p) => p.id === poll.id)?.publishedAt) throw new ChangedMeanwhile();
+      return upsertPoll(s, week, poll, israelToday());
+    });
     return NextResponse.json({ ok: true, id: poll.id });
   } catch (err) {
+    if (err instanceof ChangedMeanwhile) return NextResponse.json(POLL_UNSURE, { status: 409 });
     console.error('[week-setup/polls] failed', err);
     return NextResponse.json({ error: 'Failed to save the poll' }, { status: 500 });
   }
@@ -112,7 +119,16 @@ export async function DELETE(request: Request) {
   const store = await loadPlannedPolls(supabase).catch(() => null);
   if (!store) return NextResponse.json({ error: 'Failed to save the poll' }, { status: 500 });
   if ((store[week] || []).find((p) => p.id === id)?.publishedAt) return NextResponse.json({ error: 'already sent' }, { status: 409 });
-  await savePlannedPolls(supabase, removePoll(store, week, id, israelToday()));
+  try {
+    await changePlannedPolls(supabase, (s) => {
+      if ((s[week] || []).find((p) => p.id === id)?.publishedAt) throw new ChangedMeanwhile();
+      return removePoll(s, week, id, israelToday());
+    });
+  } catch (err) {
+    if (err instanceof ChangedMeanwhile) return NextResponse.json({ error: 'already sent' }, { status: 409 });
+    console.error('[week-setup/polls] failed', errorCode(err));
+    return NextResponse.json({ error: 'Failed to save the poll' }, { status: 500 });
+  }
   return NextResponse.json({ ok: true });
 }
 

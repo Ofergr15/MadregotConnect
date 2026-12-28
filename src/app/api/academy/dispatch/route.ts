@@ -28,6 +28,8 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 import { watchName } from '@/lib/garmin/converter';
 import { notPackSend } from '@/lib/watch/pack-row';
+import { errorCode } from '@/lib/errors/swallowed';
+import { givenWeekOf, type NoGivenWeek } from '@/lib/plans/given-plan';
 import { markStops, monitorOnlyOf } from '@/lib/watch/monitor-only';
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +46,10 @@ export const dynamic = 'force-dynamic';
  * and it is where the one distinction that matters lives: an athlete whose
  * activities are not reaching us is reported `blind`, never `no_run`. This route
  * assembles the three inputs that decision needs and hands them over.
+ *
+ * `?publishedOnly=1`, or the switch `resend_published_only` (asked for the caller): a saved week counts only when it was given to the trainee, by the
+ * rule of `dispatch/resend` with `publishedOnly`. The answer then has `publishedOnly: true`; whoever has a saved week that was not given has
+ * `planWorkouts: 0`, `sendableWorkouts: 0` and `weekNotGiven: true`, and where it is not known the counts are null. Neither = as before.
  */
 
 /** Sun→Sat, matching every other week in this app. */
@@ -139,6 +145,7 @@ export async function GET(request: Request) {
         summary: { onAccount: 0, ranFromIt: 0, unconfirmed: 0, blind: 0 },
         needsAttention: [],
         roster: [],
+        ...(url.searchParams.get('publishedOnly') === '1' ? { publishedOnly: true } : {}),
         scope: isManager ? 'academy' : 'coach',
         ...(healthUnknown ? { healthUnknown: true } : {}),
       });
@@ -201,9 +208,10 @@ export async function GET(request: Request) {
     // club's shared plan is not a plan anybody built for them. Newest first, because a
     // rebuilt week inserts a new row rather than updating the old one. A failed read leaves
     // `planWorkouts` null — unknown, which the screen must not print as "no plan".
+    const givenOnly = url.searchParams.get('publishedOnly') === '1' || (!!caller.athleteId && await isFeatureEnabled('resend_published_only', caller.athleteId, supabase).catch(() => false));
     const plansRes = await supabase
       .from('weekly_plans')
-      .select('id, athlete_id, parsed_workouts, created_at')
+      .select('id, athlete_id, parsed_workouts, created_at, status')
       .eq('week_start_date', weekStart)
       .in('athlete_id', ids)
       .order('created_at', { ascending: false });
@@ -214,6 +222,18 @@ export async function GET(request: Request) {
     const held = new Map<string, Set<string>>();
     const addDay = (to: Map<string, Set<string>>, athleteId: string, day: string) =>
       to.set(athleteId, (to.get(athleteId) ?? new Set<string>()).add(day));
+    /** Whose saved week is theirs; null = the rule is not asked for. */
+    let givenOf: Map<string, { id: string; parsed_workouts: unknown } | NoGivenWeek> | null = null;
+    const weekUnread = new Set<string>();
+    if (givenOnly && !plansRes.error) {
+      const theirs = ((plansRes.data || []) as Array<{ id: string; athlete_id: string; parsed_workouts: unknown; status?: string | null }>)
+        .filter((p) => !isManualPlan(p)).map((p) => ({ ...p, week_start_date: weekStart }));
+      givenOf = await givenWeekOf(supabase, theirs).catch((err) => {
+        console.error('[academy/dispatch] which weeks were given was not read:', errorCode(err));
+        return new Map(theirs.map((p) => [p.athlete_id, 'unread' as const]));
+      });
+      for (const [id, given] of givenOf) if (given === 'unread' || given === 'untold') weekUnread.add(id);
+    }
     if (!plansRes.error) {
       for (const p of (plansRes.data || []) as Array<{ id: string; athlete_id: string; parsed_workouts: unknown; created_at: string | null }>) {
         ownPlanIds.add(p.id);
@@ -221,11 +241,14 @@ export async function GET(request: Request) {
           for (const day of personalDates(p, weekStart)) addDay(held, p.athlete_id, day);
           continue;
         }
+        const given = givenOf?.get(p.athlete_id);
+        if (given && (typeof given === 'string' || given.id !== p.id)) continue;
         if (planWorkouts.has(p.athlete_id)) continue;
-        planWorkouts.set(p.athlete_id, countPlanWorkouts(p.parsed_workouts));
+        const theirs = given ? given.parsed_workouts : p.parsed_workouts; // what a send of it takes
+        planWorkouts.set(p.athlete_id, countPlanWorkouts(theirs));
         const saved = new Date(p.created_at ?? '');
         ownWeeks.set(p.athlete_id, {
-          sendable: extractWorkouts(p.parsed_workouts as never).filter(hasSteps),
+          sendable: extractWorkouts(theirs as never).filter(hasSteps),
           savedOn: Number.isNaN(saved.getTime()) ? null : israelToday(saved),
         });
       }
@@ -257,11 +280,11 @@ export async function GET(request: Request) {
     }
     // Marked "monitoring only" (lib/watch/monitor-only.ts): their week is not to go to the watch, so none of it is unsent or failed.
     // Not read: the screen is as without the marks, and says so.
-    const marked = await monitorOnlyOf(supabase, ids).catch((err) => { console.error('[academy/dispatch] who is marked was not read:', err); return null; });
+    const marked = await monitorOnlyOf(supabase, ids).catch((err) => { console.error('[academy/dispatch] who is marked was not read:', errorCode(err)); return null; });
     const daysOf = (athleteId: string) => {
       if (marked?.has(athleteId)) return { unsentDays: [], uncheckedDays: [] };
       const own = ownWeeks.get(athleteId);
-      if (plansRes.error || (own && undecided.has(athleteId))) return { unsentDays: null, uncheckedDays: [] };
+      if (plansRes.error || weekUnread.has(athleteId) || (own && undecided.has(athleteId))) return { unsentDays: null, uncheckedDays: [] };
       const none = new Set<string>();
       return unsentDays({
         weekStart, today, sendable: own?.sendable ?? [], savedOn: own?.savedOn ?? null,
@@ -273,10 +296,11 @@ export async function GET(request: Request) {
       name: a.name,
       hasGarmin: hasGarminById.get(a.id) ?? false,
       connection: a.connection,
-      planWorkouts: plansRes.error ? null : (planWorkouts.get(a.id) ?? 0),
-      sendableWorkouts: marked?.has(a.id) ? 0 : plansRes.error ? null : (ownWeeks.get(a.id)?.sendable.length ?? 0),
+      planWorkouts: plansRes.error || weekUnread.has(a.id) ? null : (planWorkouts.get(a.id) ?? 0),
+      sendableWorkouts: marked?.has(a.id) ? 0 : plansRes.error || weekUnread.has(a.id) ? null : (ownWeeks.get(a.id)?.sendable.length ?? 0),
       ...daysOf(a.id),
       ...(marked?.has(a.id) ? { monitorOnly: true as const } : {}),
+      ...(givenOf?.get(a.id) === 'none' ? { weekNotGiven: true as const } : {}),
     }));
 
     const split = new Map<string, Set<string>>();
@@ -309,12 +333,13 @@ export async function GET(request: Request) {
       weekStart,
       ...report,
       roster,
+      ...(givenOnly ? { publishedOnly: true } : {}),
       ...(marked ? {} : { monitorUnread: true }),
       scope: isManager ? 'academy' : 'coach',
       ...(healthUnknown ? { healthUnknown: true } : {}),
     });
   } catch (err: unknown) {
-    console.error('GET /api/academy/dispatch error:', err);
+    console.error('GET /api/academy/dispatch error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

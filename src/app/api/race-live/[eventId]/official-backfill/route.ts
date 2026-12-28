@@ -5,6 +5,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { countPlan, parseBackfillBody, planBackfill } from '@/lib/race-results/backfill';
 import { applyBackfill, fetchProviderRows, loadRaceResultsV2 } from '@/lib/race-results/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const outcome = await applyBackfill(db, eventId, plan, { by: caller.athleteId, publish: body.publish });
     return NextResponse.json({ dryRun: false, counts, plan, ...outcome });
   } catch (error: unknown) {
-    console.error('race official backfill failed', eventId, error);
+    console.error('race official backfill failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('backfill failed'), { status: 500 });
   }
 }

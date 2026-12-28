@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     if (writeError) throw writeError;
     return NextResponse.json({ ok: true, progress: next });
   } catch (err) {
-    console.error('[onboarding/setup] failed:', err);
+    console.error('[onboarding/setup] failed:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

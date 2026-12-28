@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
   if (no) return NextResponse.json(no.body, { status: no.status });
 
   if (error) {
-    console.error('Strava disconnect failed:', error);
+    console.error('Strava disconnect failed:', errorCode(error));
     return NextResponse.json({ error: 'failed to disconnect' }, { status: 500 });
   }
 

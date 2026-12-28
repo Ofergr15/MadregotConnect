@@ -91,6 +91,17 @@ describe('academy join MFA form: resume after a rate-limited exchange', () => {
     expect(text()).not.toMatch(/server words|few minutes/);
   });
 
+  it('a limit after the code was accepted: until when it can be finished, with the button that is there', async () => {
+    await toMfaStep();
+    await change(document.querySelector('input[autocomplete="one-time-code"]')!, '123456');
+    const until = new Date(2026, 11, 28, 12, 15);
+    answers.push({ status: 429, body: { error: 'server words', code: 'garmin_busy', askedGarmin: true, resumeSessionId: 'R1', resumeUntil: until.toISOString() } });
+    await submit();
+    expect(text()).toContain(en.garminBusy.finishUntil.replace('{time}', '12:15'));
+    expect(text()).not.toContain('No need to try again today');
+    expect((document.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('without a resume id a wrong code keeps the code path', async () => {
     await toMfaStep();
     await change(document.querySelector('input[autocomplete="one-time-code"]')!, '111111');

@@ -16,7 +16,7 @@ Until migration 138 is applied, **every** `/api/device/*` route answers 404 `{ "
     - 400 `JSON body required` · `installationId required` · `unsupported-platform`
     - 401 from the session
     - 403 `view-as cannot register a device`
-  - Registering again with the same `installationId` revokes the old device. At most 5 live devices are kept; the oldest is retired.
+  - Registering again with the same `installationId` revokes the old device. At most 5 live devices are kept; those without a push token are retired first (not seen for 30 days before the others), then the oldest.
   - Another member's live device with exactly the same `apnsToken` is revoked: one phone, one member. If that fails it is only logged, and the registration still answers 201.
 - `POST /token` (no auth) `{ refreshToken, …same state fields }`
   - Success: 200 `{ accessToken, accessTokenExpiresAt, refreshToken }`. **Always store the new refresh token.**

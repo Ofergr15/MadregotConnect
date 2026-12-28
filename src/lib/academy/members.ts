@@ -1,4 +1,6 @@
 import type { AwayFields } from '@/lib/athletes/away';
+import type { InjuryListFields } from '@/lib/athletes/injury-list';
+import type { MemberNoRun } from '@/lib/coach/no-run-handled';
 import { DEFAULT_PACK_CAPACITY } from './settings';
 // The academy centre's shared vocabulary and derivation rules.
 //
@@ -10,6 +12,7 @@ import { DEFAULT_PACK_CAPACITY } from './settings';
 
 import { canResolvePaces, sortBands, type AcademyBand } from './bands';
 import type { AcademyTrack } from './online';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 
 /**
  * "Dana", "Dana ו־Guy", "Dana, Guy ו־Avi" — names joined the Hebrew way, with the
@@ -96,7 +99,7 @@ export const INACTIVE_DAYS = 14;
 /** Below this share of planned workouts completed, a member is flagged. */
 export const LOW_ADHERENCE = 0.5;
 
-export interface AcademyMember extends AwayFields {
+export interface AcademyMember extends AwayFields, InjuryListFields, MemberNoRun {
   athleteId: string;
   name: string;
   email: string;
@@ -124,6 +127,11 @@ export interface AcademyMember extends AwayFields {
    */
   band: AcademyBand | null;
   /**
+   * The level that is stored for them, when it is one that is no longer active: `band` is then null, as for somebody with no level. Sent
+   * only while `academy_level_people` is on for the caller. No number and no name = its row could not be read; the id is what is stored.
+   */
+  inactiveBand?: { id: string; bandNumber: number | null; name: string };
+  /**
    * Per-athlete pace override in sec/km, or null to follow the band. Kept beside
    * the band rather than pre-resolved into one number so the UI can say which of
    * the two a coach is about to change.
@@ -134,6 +142,8 @@ export interface AcademyMember extends AwayFields {
   approved: boolean;
   hasWatch: boolean;
   hasGarmin: boolean;
+  /** `academy_resend_apple`: no Garmin, and an iPhone that collects workouts for an Apple Watch. Absent = not so, not read, or the switch is off. */
+  appleWatch?: true;
   hasStrava: boolean;
   /** When they joined the *club*, as a timestamp. */
   joinedAt: string | null;
@@ -155,6 +165,10 @@ export interface AcademyMember extends AwayFields {
   plannedCount: number;
   /** A personal weekly_plans row exists for this week. Undefined = could not read. */
   hasPersonalPlan?: boolean;
+  /** Of a trainee with no club group, and with `native_watch_send_ready` of everybody: a week of theirs is written and not out (week-draft.ts). Absent = not read, or not asked. */
+  weekDraft?: boolean;
+  /** Only with `?personalWeek=1`: what stands in their own week, [] = nothing (personal-week.ts). Absent = not known. */
+  personalWeek?: Array<'published' | 'draft'>;
   /** Marked "their plan is written outside the system" (lib/watch/monitor-only.ts), with no week of their own here: not a missing plan, so `hasPersonalPlan` is not said. */
   planOutside?: true;
   /** An approved academy test exists. Undefined = could not read. */
@@ -166,9 +180,20 @@ export interface AcademyMember extends AwayFields {
   /** Last time the app was open (athletes.last_seen_at). */
   lastSeenAt?: string | null;
   completedCount: number;
+  /** The two over every workout, when a day of the week has two: what a group, a coach and the academy are summed from. */
+  all?: { plannedCount: number; completedCount: number };
   /** null when nothing was planned — distinct from a real 0%. */
   completionRate: number | null;
   attention: AttentionReason[];
+  /** Not the caller's own trainee: they cover for this coach until `to` (lib/academy/coach-cover.ts). Then `email` is empty. */
+  covering?: { coachId: string; coachName: string | null; to: string };
+  /**
+   * With `covering` only: a pain report from before the cover is still open. That it is, and nothing more: what and where is the
+   * coach's own. null = not read, which is not "there is none". `availability` beside it says an injury that staff marked.
+   */
+  openReportBefore?: boolean | null;
+  /** The same for a limitation in the intake questionnaire: that there is one, never its text. null = not read. */
+  limitationOnFile?: boolean | null;
 }
 
 export interface AcademyGroupSummary {
@@ -263,6 +288,8 @@ export interface AcademyMembersResponse {
    * server still refuses a set it cannot store and says why.
    */
   multiCoach?: boolean;
+  /** Item 142, the manager's read only: what is told to several trainees waits for an approval. Absent = the switch is off. */
+  messageApproval?: MessageApproval;
   /**
    * BACKLOG F-03, screen 7's "בלי מאמן" KPI: approved trainees with no coach at all, the
    * manager's read only (absent on a coach's scoped payload, where it would count a list
@@ -282,6 +309,15 @@ export interface AcademyMembersResponse {
  */
 export function completionRateOf(planned: number, completed: number): number | null {
   return planned > 0 ? completed / planned : null;
+}
+
+/** The members as the website shows them: each one's counts over every workout. Nobody with a day of two: the very same answer. */
+export function membersOfAll<R extends { members: AcademyMember[] }>(res: R): R {
+  if (!res.members?.some((m) => m.all)) return res;
+  return {
+    ...res,
+    members: res.members.map((m) => (m.all ? { ...m, ...m.all, completionRate: completionRateOf(m.all.plannedCount, m.all.completedCount) } : m)),
+  };
 }
 
 /** Sum a list of one-decimal km values without accumulating float noise. */
@@ -362,8 +398,8 @@ export function rollupGroups(members: AcademyMember[]): AcademyGroupSummary[] {
     };
     g.members += 1;
     g.weekKm = addKm(g.weekKm, m.weekKm);
-    g.planned += m.plannedCount;
-    g.completed += m.completedCount;
+    g.planned += (m.all ?? m).plannedCount;
+    g.completed += (m.all ?? m).completedCount;
     map.set(key, g);
   }
   return [...map.values()]
@@ -420,8 +456,8 @@ export function rollupCoaches(
       row.trainees += 1;
       if (!canResolvePaces(m.paceOffsetSec, m.band)) row.unpaced += 1;
       row.weekKm = addKm(row.weekKm, m.weekKm);
-      row.planned += m.plannedCount;
-      row.completed += m.completedCount;
+      row.planned += (m.all ?? m).plannedCount;
+      row.completed += (m.all ?? m).completedCount;
       map.set(key, row);
     }
   }
@@ -474,8 +510,8 @@ export function rollupTeam(members: AcademyMember[]): AcademyTeamTotals {
       weekDurationMin: acc.weekDurationMin + m.weekDurationMin,
       totalKm: addKm(acc.totalKm, m.totalKm),
       totalRuns: acc.totalRuns + m.totalRuns,
-      planned: acc.planned + m.plannedCount,
-      completed: acc.completed + m.completedCount,
+      planned: acc.planned + (m.all ?? m).plannedCount,
+      completed: acc.completed + (m.all ?? m).completedCount,
     }),
     {
       members: 0, approved: 0, connected: 0, activeThisWeek: 0, needsAttention: 0,

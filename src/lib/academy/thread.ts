@@ -92,6 +92,8 @@ export interface ThreadSnapshot {
   /** The newest message's time and author (the chat list: "when", and "אני:" on mine). */
   lastAt?: string | null;
   lastAuthorId?: string | null;
+  /** The reader covers for a coach since then (ISO), and `messages` were cut there: an empty thread is "nothing since", not "nobody ever wrote". */
+  coverFrom?: string;
 }
 
 /**
@@ -371,7 +373,7 @@ export function classify(s: ThreadSnapshot, now: number): InboxReason {
   // A thread nobody has ever written in counts as silent, not quiet: a trainee who
   // has never once been spoken to in their own thread is the strongest version of
   // the problem this screen exists to surface, not the absence of one.
-  if (!last) return 'silent';
+  if (!last) return s.coverFrom ? 'quiet' : 'silent';
   if (hoursBetween(last, now) / 24 >= SILENT_DAYS) return 'silent';
   if (s.unreadCount > 0) return 'unread';
   return 'quiet';

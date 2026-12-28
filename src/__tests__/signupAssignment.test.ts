@@ -68,6 +68,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t:
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
 vi.mock('@/lib/features/server', () => ({
   readEnablementRows: async () => ({ rows: flagOn ? [{ feature: 'signup_assignment', scope_type: 'club', scope_id: '*', enabled: true }] : [], failed: false }),
+  readClubEnablementRows: async () => ({ rows: [], failed: false }),
 }));
 
 let ip = 0;

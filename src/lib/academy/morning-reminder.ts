@@ -160,7 +160,11 @@ export function adviceLine(input: { body: ReminderBody | null; form: ReminderFor
 
 type ReminderWorkout = Pick<TodayCard, 'title' | 'distanceM' | 'durationSec' | 'paceSec' | 'paceOf' | 'kind' | 'onWatch'>;
 /** `sameDay`: the day's other workouts, from the start day on (plans/second-workout-from.ts); absent before it. */
-export type ReminderCard = ReminderWorkout & { sameDay?: Array<ReminderWorkout & { optional?: boolean }> };
+export type ReminderCard = ReminderWorkout & {
+  sameDay?: Array<ReminderWorkout & { optional?: boolean }>;
+  /** Their plan is written outside the system (watch/monitor-only.ts): nothing of ours goes to their watch, so nothing is said of it. */
+  monitorOnly?: true;
+};
 
 /**
  * A day with two workouts is still one reminder: it names both, the numbers are of what was asked for (an optional one
@@ -175,7 +179,7 @@ function linesOfAll(card: ReminderCard, others: NonNullable<ReminderCard['sameDa
   if (asked.every((w) => w.durationSec)) facts.push({ key: 'trainee.reminder.min', params: { min: Math.round(asked.reduce((sum, w) => sum + w.durationSec!, 0) / 60) } });
   const all = [card, ...others];
   const sent = all.filter((w) => w.onWatch).length;
-  facts.push({ key: sent === all.length ? 'trainee.reminder.onWatch' : sent ? 'trainee.reminder.someOnWatch' : 'trainee.reminder.notOnWatch', params: {} });
+  if (!card.monitorOnly) facts.push({ key: sent === all.length ? 'trainee.reminder.onWatch' : sent ? 'trainee.reminder.someOnWatch' : 'trainee.reminder.notOnWatch', params: {} });
   return {
     title: {
       key: 'trainee.reminder.titleBoth',
@@ -202,7 +206,7 @@ export function reminderLines(input: {
   const facts: ReminderLine[] = [];
   if (card.distanceM) facts.push({ key: 'trainee.reminder.km', params: { km: kmText(card.distanceM) } });
   if (card.durationSec) facts.push({ key: 'trainee.reminder.min', params: { min: Math.round(card.durationSec / 60) } });
-  facts.push({ key: card.onWatch ? 'trainee.reminder.onWatch' : 'trainee.reminder.notOnWatch', params: {} });
+  if (!card.monitorOnly) facts.push({ key: card.onWatch ? 'trainee.reminder.onWatch' : 'trainee.reminder.notOnWatch', params: {} });
   return { title, facts, advice: adviceLine(input) };
 }
 

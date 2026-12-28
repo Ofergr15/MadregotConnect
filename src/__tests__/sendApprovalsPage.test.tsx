@@ -2,6 +2,7 @@
 /** Item 142: the owner's page on the website. Same list and answers as the app; whoever has an older app approves here. */
 import { act, cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
+import en from '../../messages/en.json';
 import he from '../../messages/he.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SendApprovalItem } from '@/lib/notifications/send-approval-run';
@@ -11,6 +12,11 @@ import { neverPersisted } from '@/lib/swr-persist';
 const h = vi.hoisted(() => ({ state: {} as { data?: unknown; error?: unknown; isLoading?: boolean }, mutate: vi.fn(async () => undefined) }));
 vi.mock('@/lib/api', () => ({ useApi: () => ({ ...h.state, mutate: h.mutate }), apiHeaders: async () => ({}) }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+vi.mock('@/lib/notifications/send-approval-door', () => ({ ownerOnly: async () => ({}) }));
+vi.mock('@/lib/notifications/send-approval', () => ({ readHeld: async () => { vi.setSystemTime(Date.now() + 5_000); return []; } }));
+vi.mock('@/lib/plan-builder/week-told-clock', () => ({ countedNow: async (_db: unknown, rows: unknown[]) => rows }));
+vi.mock('@/lib/notifications/send-approval-run', () => ({ itemsOf: (rows: unknown[]) => rows }));
 const { default: Page } = await import('@/app/(app)/dashboard/staff/send-approvals/page');
 
 const item = (o: Partial<SendApprovalItem> = {}): SendApprovalItem => ({
@@ -94,6 +100,40 @@ describe('the owner’s approvals on the website', () => {
     show([item()], { status: 500 });
     expect([button(/לאשר שליחה/).disabled, button(/^לא לשלוח$/).disabled]).toEqual([true, false]);
   });
+  describe('how old the list is', () => {
+    const at = '2027-01-02T14:05:00.000Z'; // 16:05 in Israel; it is 17:18 now
+    const page = (o: { at?: string; error?: object }, locale: 'he' | 'en' = 'he') => {
+      h.state = { data: { items: [item()], ...(o.at ? { at: o.at } : {}) }, error: o.error, isLoading: false };
+      return <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en}><Page /></NextIntlClientProvider>;
+    };
+    const says = () => screen.getByRole('alert').textContent!;
+    it('opened again with the list in memory and the last read failed: the hour it was read, not of the opening', () => {
+      rtlRender(page({ at, error: { status: 500 } }));
+      expect(says()).toContain('לא התעדכן מאז 16:05. אי אפשר לאשר לפני רענון. אפשר עדיין לבחור לא לשלוח.');
+      cleanup(); vi.setSystemTime(new Date('2027-01-02T15:40:00Z'));
+      rtlRender(page({ at, error: { status: 500 } }));
+      expect(says()).toContain('16:05');
+      expect(button(/לאשר שליחה/).disabled).toBe(true);
+    });
+    it('read, then failed: the hour of the last read that worked; read again: nothing is said', () => {
+      const { rerender } = rtlRender(page({ at }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      rerender(page({ at: '2027-01-02T14:06:00.000Z' }));
+      rerender(page({ at: '2027-01-02T14:06:00.000Z', error: { status: 500 } }));
+      expect(says()).toContain('16:06');
+      rerender(page({ at: '2027-01-02T15:18:00.000Z' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+    it.each([['he', 'הרשימה לא מעודכנת. אי אפשר לאשר לפני רענון. אפשר עדיין לבחור לא לשלוח.'], ['en', 'This list is not up to date. Refresh before approving. You can still choose not to send.']] as const)('the hour is not known (%s): said in words, with no hour', (locale, words) => {
+      rtlRender(page({ error: { status: 500 } }, locale));
+      expect(says()).toContain(words);
+      expect(says()).not.toMatch(/\d/);
+    });
+    it('the server says when it read the list: from before the read', async () => {
+      const { GET } = await import('@/app/api/admin/send-approvals/route');
+      expect(await (await GET(new Request('http://x.test'))).json()).toEqual({ items: [], at: '2027-01-02T15:18:00.000Z' });
+    });
+  });
   it('not loaded never reads as empty; another account sees no message', () => {
     show(null, { status: 503 });
     expect(document.body.textContent).toContain('לא ידוע אם משהו מחכה');
@@ -106,13 +146,13 @@ describe('the owner’s approvals on the website', () => {
     show([
       item({ countMayGrow: true, audience: { total: 0, roles: [] } }), item({ id: 'i2', dueAt: null, answerBy: '2027-01-02T16:10:00.000Z' }),
       item({ id: 'd1', state: 'approved', decidedAt: '2027-01-02T15:20:00.000Z' }), item({ id: 'd2', dueAt: null, state: 'sent', sentAt: '2027-01-02T10:00:00.000Z', sentCount: 203 }), item({ id: 'd3', state: 'sending' }),
-      item({ id: 'd4', state: 'stopped', decidedAt: '2027-01-02T09:40:00.000Z' }), item({ id: 'd5', state: 'expired', reason: 'no_answer' }), item({ id: 'd6', state: 'expired', reason: 'not_asked' }),
+      item({ id: 'd4', state: 'stopped', decidedAt: '2027-01-02T09:40:00.000Z' }), item({ id: 'd5', state: 'expired', reason: 'no_answer' }), item({ id: 'd6', state: 'expired', reason: 'not_asked' }), item({ id: 'd7', state: 'expired', reason: 'not_read' }),
     ]);
     const [grows, now] = screen.getAllByTestId('approval').map((e) => e.textContent!);
     expect(grows).toContain('המספר יכול לגדול');
     expect(now).toContain('תישלח מיד אחרי האישור'); expect(now).toContain('18:10');
     const done = screen.getAllByTestId('decided').map((e) => e.textContent!);
-    for (const [i, s] of ['תצא היום ב־18:00, ל־212', 'ברשימה היו 212 אנשים. הגיעה ל־203 מכשירים', 'אי אפשר לעצור', 'נעצרה ב־11:40', 'לא אושרה בזמן', 'לא הגיעה לטלפון'].entries()) expect(done[i]).toContain(s);
+    for (const [i, s] of ['תצא היום ב־18:00, ל־212', 'ברשימה היו 212 אנשים. הגיעה ל־203 מכשירים', 'אי אפשר לעצור', 'נעצרה ב־11:40', 'לא אושרה בזמן', 'לא היה אפשר לבקש אישור בזמן', 'לא נשלחה. לא היה אפשר לקרוא את ההגדרה'].entries()) expect(done[i]).toContain(s);
   });
   it('shows every text that goes out', () => {
     show([item({ titleEn: 'The week', bodyEn: 'It starts on 3.1', lockScreen: 'יש הודעה', lockScreenEn: 'A message' })]);

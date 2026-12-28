@@ -1,3 +1,5 @@
+import { byPlace, dayRank } from '@/lib/plans/day-order';
+import { clubDaySessions } from './day-sessions';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { activityLocalDay } from '@/lib/utils';
 import { classifyWorkout, isQualityWorkout } from '@/lib/plans/session-summary';
@@ -66,9 +68,71 @@ function workoutKind(workout: ParsedWorkout): 'quality' | 'easy' | 'other' {
 
 /** Which one of its day a workout is (1 = the first). */
 function placeOf(workout: ParsedWorkout, week?: readonly ParsedWorkout[]): number {
-  const part = workout.partIndex || 1;
-  return week ? 1 + week.filter((w) => w.dayOfWeek === workout.dayOfWeek && (w.partIndex || 1) < part).length : part;
+  return week ? 1 + week.filter((w) => w.dayOfWeek === workout.dayOfWeek && byPlace(w, workout) < 0).length : dayRank(workout);
 }
+
+type HalfOfDay = 'morning' | 'evening';
+
+/** The runner's own clock: before noon, or from 16:00. Between them the hour says nothing. */
+function halfOfRun(startTime: string): HalfOfDay | null {
+  const hour = Number(/[T ](\d{2}):/.exec(startTime)?.[1] ?? NaN);
+  return hour < 12 ? 'morning' : hour >= 16 ? 'evening' : null;
+}
+
+/**
+ * Workout key -> its half, on the days that are exactly one morning and one evening session and say so. A session saved in parts (a
+ * warm-up, a main part, a cool-down) is one, and all its parts are of its half. A day that can be read in two ways has none.
+ */
+function halvesOf(week: readonly ParsedWorkout[]): Map<string, HalfOfDay> {
+  const out = new Map<string, HalfOfDay>();
+  for (let day = 0; day <= 6; day++) {
+    const list = week.filter((w) => w.dayOfWeek === day && w.steps?.length).sort(byPlace);
+    if (list.length < 2 || list.some((w) => !w.workoutKey)) continue;
+    const two = clubDaySessions(list);
+    // Two sessions, one after the other: a cool-down that stands after the evening one belongs to nobody knows which.
+    if (two.length !== 2 || two.flat().some((w, i) => w !== list[i])) continue;
+    const [a, b] = two.map(halfSaid);
+    if ((a === 'morning' && (b === 'evening' || b === 'open')) || (b === 'evening' && a === 'open')) {
+      for (const w of two[0]) out.set(w.workoutKey!, 'morning');
+      for (const w of two[1]) out.set(w.workoutKey!, 'evening');
+    }
+  }
+  return out;
+}
+
+/** The one beside an "evening" is often saved as `single` or `main` (as buildWeekSessions reads it); a warm-up alone is never a half. */
+function halfSaid(session: readonly ParsedWorkout[]): HalfOfDay | 'open' | null {
+  const kinds = session.map((w) => w.partKind);
+  if (kinds.includes('morning')) return kinds.includes('evening') ? null : 'morning';
+  if (kinds.includes('evening')) return 'evening';
+  return kinds.some((k) => k === 'single' || k === 'main') ? 'open' : null;
+}
+
+/**
+ * Run -> the halves of its own day it is as long as, all the parts together (a warm-up and a main part in one recording). It fits none
+ * of the parts, so it stays without a workout; a run of a morning hour is asked about the morning only, and so in the evening.
+ */
+function wholeHalves(runs: readonly MatchableActivity[], week: readonly ParsedWorkout[], halves: Map<string, HalfOfDay>): Map<string, Set<HalfOfDay>> {
+  const out = new Map<string, Set<HalfOfDay>>();
+  for (const run of runs) {
+    const ran = halfOfRun(run.start_time), day = activityLocalDay(run.start_time);
+    const fits = (['morning', 'evening'] as const).filter((half) => {
+      if (ran && ran !== half) return false;
+      const parts = week.filter((w) => w.dayOfWeek === day && !!w.workoutKey && halves.get(w.workoutKey) === half);
+      if (parts.length < 2 || parts.some((w) => !w.expectedDistanceM)) return false;
+      const sum = parts.reduce((n, w) => n + w.expectedDistanceM!, 0);
+      return Math.abs((run.distance ?? 0) - sum) <= Math.max(150, sum * 0.08);
+    });
+    if (fits.length) out.set(run.id, new Set(fits));
+  }
+  return out;
+}
+
+/**
+ * What a run in the other half of the day loses, in the choice alone (`score` and the threshold stay): more than the place in
+ * the day gives, less than a length that is clearly the other workout's, so two workouts run in the other order stay right.
+ */
+const OTHER_HALF = 25;
 
 function pairScore(
   activity: MatchableActivity,
@@ -157,19 +221,18 @@ function pairScore(
  * they stay off the plan.
  * Existing manual matches should be removed from both input arrays by the caller. `week`: every workout of the plan, those too:
  * a session's place in its day is told by them, for a day can hold the parts 1 and 3. Without it the part number is its place.
+ * `byHour` (`match_by_hour`): on a day of a morning and an evening workout the hour of the run speaks too.
  */
 export function matchActivityParts(
   activities: MatchableActivity[],
   workouts: ParsedWorkout[],
   minimumScore = 45,
-  opts: { doneDays?: Iterable<number>; week?: readonly ParsedWorkout[] } = {},
+  opts: { doneDays?: Iterable<number>; week?: readonly ParsedWorkout[]; byHour?: boolean } = {},
 ): ActivityPartMatch[] {
   const orderedActivities = [...activities].sort((a, b) =>
     a.start_time.localeCompare(b.start_time),
   );
-  const orderedWorkouts = [...workouts].sort(
-    (a, b) => (a.partIndex || 1) - (b.partIndex || 1),
-  );
+  const orderedWorkouts = [...workouts].sort(byPlace);
   const orderWithinDay = new Map<string, number>();
   for (let day = 0; day <= 6; day++) {
     orderedActivities
@@ -181,7 +244,20 @@ export function matchActivityParts(
       .map((workout) => pairScore(activity, workout, orderWithinDay.get(activity.id) || 1, placeOf(workout, opts.week)))
       .filter((pair): pair is ActivityPartMatch => Boolean(pair)),
   );
-  pairs.sort((a, b) => b.score - a.score);
+  const halves = opts.byHour ? halvesOf(opts.week ?? workouts) : null;
+  const halfOf = new Map(halves?.size ? orderedActivities.map((a) => [a.id, halfOfRun(a.start_time)]) : []);
+  const wholes = halves?.size ? wholeHalves(orderedActivities, opts.week ?? workouts, halves) : null;
+  // In the middle of the day, and the other half has a workout of that length too: nobody knows which, so neither.
+  const unclear = new Set(pairs.filter((p) => {
+    const whole = wholes?.get(p.activityId), half = halves?.get(p.workoutKey);
+    return p.evidence.dayDelta === 0 && p.score >= minimumScore && !!whole && !!half && !halfOf.get(p.activityId) && (whole.size > 1 || !whole.has(half));
+  }).map((p) => p.activityId));
+  const rank = (pair: ActivityPartMatch) => {
+    const planned = pair.evidence.dayDelta === 0 ? halves?.get(pair.workoutKey) : undefined;
+    const ran = halfOf.get(pair.activityId);
+    return pair.score - (planned && ran && ran !== planned ? OTHER_HALF : 0);
+  };
+  pairs.sort((a, b) => rank(b) - rank(a));
 
   const dayOf = new Map(orderedActivities.map((a) => [a.id, activityLocalDay(a.start_time)]));
   const done = new Set<number>(opts.doneDays ?? []);
@@ -195,6 +271,9 @@ export function matchActivityParts(
   };
   for (const pair of pairs) {
     if (pair.evidence.dayDelta !== 0 || pair.score < minimumScore) continue;
+    // As long as all the parts of one half together: never the other half's workout, by its length alone.
+    const whole = wholes?.get(pair.activityId), half = halves?.get(pair.workoutKey);
+    if (unclear.has(pair.activityId) || (whole && half && !whole.has(half))) continue;
     if (usedActivities.has(pair.activityId) || usedWorkouts.has(pair.workoutKey)) continue;
     take(pair);
     done.add(pair.evidence.plannedDayOfWeek);
@@ -203,6 +282,7 @@ export function matchActivityParts(
     if (pair.evidence.dayDelta === 0 || pair.score < minimumScore) continue;
     if (usedActivities.has(pair.activityId) || usedWorkouts.has(pair.workoutKey)) continue;
     if (done.has(dayOf.get(pair.activityId)!)) continue;
+    if (wholes?.has(pair.activityId)) continue;   // it was that day's session, not another day's
     take(pair);
   }
   return matches.sort((a, b) => a.evidence.activityOrder - b.evidence.activityOrder);

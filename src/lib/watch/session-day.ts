@@ -5,6 +5,12 @@ import { addDaysToDateStr } from '@/lib/utils';
 /** The day of the plan a session is of, by its key (`day-3-part-1-single`). It keeps it when it is moved for one runner. */
 export const homeOf = (key: string | null | undefined): number | null => { const d = /^day-([0-6])-/.exec(key ?? '')?.[1]; return d ? Number(d) : null; };
 
+/** For a query (`or`): the rows that may be of the session of one of these dates: on the date, or by key of its day of the plan. */
+export const mayBeOf = (dates: string[]): string => [
+  `workout_date.in.(${dates.join(',')})`,
+  ...new Set(dates.map((d) => `workout_key.like.day-${new Date(`${d}T12:00:00Z`).getUTCDay()}-*`)),
+].join(',');
+
 /** The date (same week) a sent session has in the plan, when it stands on another day for this runner. Null: it is on its own day. */
 export function movedFrom(row: { plan_id?: string | null; workout_key?: string | null; workout_date: string }): string | null {
   const home = row.plan_id ? homeOf(row.workout_key) : null;

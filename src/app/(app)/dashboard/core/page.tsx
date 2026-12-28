@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ChevronLeft, MapPin } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { Sheet, SkeletonList } from '@/components/ui';
+import { BackNav, Sheet, SkeletonList } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { PodiumCard } from '@/components/podium/PodiumCard';
 
@@ -72,7 +72,7 @@ function CoreScreen() {
   return (
     <div className="pb-10" dir="rtl">
       <div className="flex h-11 items-center">
-        <Link href="/dashboard/profile" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">{t('back')}</Link>
+        <BackNav label={t('back')} href="/dashboard/profile" className="mb-0" />
       </div>
       {error && <p className="rounded-[16px] bg-card px-4 py-3 text-sm text-ink-500">{t('coreOnly')}</p>}
       {!data && !error && <SkeletonList count={4} />}

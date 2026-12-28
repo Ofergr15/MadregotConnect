@@ -125,6 +125,15 @@ describe('AdmitSheets copy', () => {
     expect(html()).toContain('הקבלה לאקדמיה נרשמה · בליווי Dana');
   });
 
+  it.each([['he', 'קבלה ושליחה', he, true], ['en', 'Accept and send', en, true], ['he', 'קבלה ושליחה', he, false]] as const)('the sign-in address changed: it says to sign in again, only then (%s, %s)', async (locale, press, words, changed) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => new Response(JSON.stringify(JSON.parse(String(init.body)).preview
+      ? { html: '<p>mail</p>', to: 'a@example.test' }
+      : { coachName: 'Dana', email: { ok: true }, ...(changed ? { signInEmailChanged: true } : {}) }))));
+    await mount(locale, accept());
+    await act(async () => { fireEvent.click(button(press)); });
+    expect(html().includes(words.admitSheets.signInAgain)).toBe(changed);
+  });
+
   it.each([['he', 'קבלה ושליחה', he], ['en', 'Accept and send', en]] as const)('an address that cannot be used is said in words (%s)', async (locale, press, words) => {
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => (JSON.parse(String(init.body)).preview
       ? new Response(JSON.stringify({ html: '<p>mail</p>', to: 'a@example.test' }))

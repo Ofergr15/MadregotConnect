@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { AlertTriangle, Bell, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -31,19 +31,7 @@ const COACHING: readonly GrantableRole[] = ['academy_coach', 'academy_manager', 
 // membership flag (`is_academy`), the same one "accept" on the applicants board
 // turns on. See the route.
 
-const ROLE_LABEL: Record<GrantableRole, string> = {
-  coach: 'מאמן',
-  academy_coach: 'מאמן אקדמיה',
-  academy_manager: 'מנהל אקדמיה',
-  admin: 'אדמין',
-};
-
-const ROLE_ROWS: Array<{ role: GrantableRole; title: string; description: string }> = [
-  { role: 'coach', title: 'מאמן מועדון', description: 'נוכחות, קבוצות ועמוד הניהול' },
-  { role: 'academy_coach', title: 'מאמן אקדמיה', description: 'רק המתאמנים שמשויכים אליו' },
-  { role: 'academy_manager', title: 'מנהל אקדמיה', description: 'כל האקדמיה, מצטרפים ומאמנים' },
-  { role: 'admin', title: 'אדמין', description: 'הכול, כולל קביעת תפקידים' },
-];
+const ROLE_ROWS: readonly GrantableRole[] = ['coach', 'academy_coach', 'academy_manager', 'admin'];
 
 const BADGE_TONE: Record<GrantableRole, string> = {
   coach: 'bg-[#FFF1E0] text-[#A34A00]',
@@ -54,15 +42,15 @@ const BADGE_TONE: Record<GrantableRole, string> = {
 
 type Filter = 'any' | 'academyRunners' | 'core' | 'managers' | 'storyEditors' | 'coaches' | 'academy' | 'admin';
 
-const FILTERS: Array<{ key: Filter; label: string; test: (p: RolePerson) => boolean }> = [
-  { key: 'any', label: 'עם תפקיד', test: p => p.roles.length > 0 || !!p.academy || !!p.storyEditor || !!p.coreRunner || !!p.clubManager },
-  { key: 'academyRunners', label: 'רצי אקדמיה', test: p => !!p.academy },
-  { key: 'core', label: 'גרעין', test: p => !!p.coreRunner },
-  { key: 'managers', label: 'מנהלי מדרגות', test: p => !!p.clubManager },
-  { key: 'storyEditors', label: 'אינסטגרם', test: p => !!p.storyEditor },
-  { key: 'coaches', label: 'מאמנים', test: p => p.roles.includes('coach') || p.roles.includes('academy_coach') },
-  { key: 'academy', label: 'צוות אקדמיה', test: p => p.roles.includes('academy_coach') || p.roles.includes('academy_manager') },
-  { key: 'admin', label: 'אדמין', test: p => p.roles.includes('admin') },
+const FILTERS: Array<{ key: Filter; test: (p: RolePerson) => boolean }> = [
+  { key: 'any', test: p => p.roles.length > 0 || !!p.academy || !!p.storyEditor || !!p.coreRunner || !!p.clubManager },
+  { key: 'academyRunners', test: p => !!p.academy },
+  { key: 'core', test: p => !!p.coreRunner },
+  { key: 'managers', test: p => !!p.clubManager },
+  { key: 'storyEditors', test: p => !!p.storyEditor },
+  { key: 'coaches', test: p => p.roles.includes('coach') || p.roles.includes('academy_coach') },
+  { key: 'academy', test: p => p.roles.includes('academy_coach') || p.roles.includes('academy_manager') },
+  { key: 'admin', test: p => p.roles.includes('admin') },
 ];
 
 function initials(name: string, email: string) {
@@ -87,50 +75,51 @@ function PersonAvatar({ person, size = 40 }: { person: RolePerson; size?: number
 }
 
 /** "לפני 5 דק׳" style, for the sheet's last-sent line. */
-function sentAgo(iso: string): string {
+function sentAgo(iso: string, t: ReturnType<typeof useTranslations>, locale: string): string {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (min < 1) return 'עכשיו';
-  if (min < 60) return `לפני ${min} דק׳`;
+  if (min < 1) return t('agoNow');
+  if (min < 60) return t('agoMin', { n: min });
   const h = Math.round(min / 60);
-  if (h < 24) return `לפני ${h} שע׳`;
-  return new Date(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+  if (h < 24) return t('agoHours', { n: h });
+  return new Date(iso).toLocaleDateString(locale === 'en' ? 'en-GB' : 'he-IL', { day: 'numeric', month: 'numeric' });
 }
 
-/** POST action=notify — the role push again. Resolves to the error text, or null. */
-async function resendRolePush(athleteId: string): Promise<string | null> {
+/** POST action=notify — the role push again. True when it went out. */
+async function resendRolePush(athleteId: string): Promise<boolean> {
   try {
     const res = await fetch('/api/admin/roles', {
       method: 'POST',
       headers: await apiHeaders(true),
       body: JSON.stringify({ athleteId, action: 'notify' }),
     });
-    return res.ok ? null : 'השליחה נכשלה. נסו שוב.';
+    return res.ok;
   } catch {
-    return 'השליחה נכשלה. נסו שוב.';
+    return false;
   }
 }
 
 function RoleBadges({ roles, academy, storyEditor, coreRunner, clubManager }: { roles: GrantableRole[]; academy?: boolean; storyEditor?: boolean; coreRunner?: boolean; clubManager?: boolean }) {
+  const t = useTranslations('rolesPage');
   if (!roles.length && !academy && !storyEditor && !coreRunner && !clubManager) {
-    return <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#F1F1F3] px-2 text-2xs font-bold text-ink-400">רץ</span>;
+    return <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#F1F1F3] px-2 text-2xs font-bold text-ink-400">{t('runner')}</span>;
   }
   return (
     <span className="flex max-w-[128px] flex-wrap justify-end gap-1">
       {academy && (
-        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#E6F4EC] px-2 text-2xs font-bold text-[#0B6B35]">רץ אקדמיה</span>
+        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#E6F4EC] px-2 text-2xs font-bold text-[#0B6B35]">{t('academyRunner')}</span>
       )}
       {storyEditor && (
-        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#FDE7F3] px-2 text-2xs font-bold text-[#B0186F]">אינסטגרם</span>
+        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#FDE7F3] px-2 text-2xs font-bold text-[#B0186F]">{t('instagram')}</span>
       )}
       {coreRunner && (
-        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#FFF4E5] px-2 text-2xs font-bold text-[#8A4A0B]">גרעין</span>
+        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#FFF4E5] px-2 text-2xs font-bold text-[#8A4A0B]">{t('core')}</span>
       )}
       {clubManager && (
-        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#EEF0FF] px-2 text-2xs font-bold text-[#1D2A99]">מנהל מדרגות</span>
+        <span className="inline-flex h-[22px] items-center rounded-[7px] bg-[#EEF0FF] px-2 text-2xs font-bold text-[#1D2A99]">{t('clubManager')}</span>
       )}
       {roles.map(r => (
         <span key={r} className={cn('inline-flex h-[22px] items-center rounded-[7px] px-2 text-2xs font-bold', BADGE_TONE[r])}>
-          {ROLE_LABEL[r]}
+          {t(`short_${r}`)}
         </span>
       ))}
     </span>
@@ -138,6 +127,7 @@ function RoleBadges({ roles, academy, storyEditor, coreRunner, clubManager }: { 
 }
 
 export default function RolesPage() {
+  const t = useTranslations('rolesPage');
   const router = useRouter();
   const { data, error, isLoading, mutate } = useApi<{ people: RolePerson[]; migrated: boolean; storyMigrated?: boolean; canGrantAdmin: boolean }>(
     '/api/admin/roles',
@@ -159,9 +149,9 @@ export default function RolesPage() {
   };
   const resend = async (p: RolePerson) => {
     setMenuFor(null);
-    const failed = await resendRolePush(p.id);
-    flash(failed || `נשלחה התראה ל${p.name || p.email}`);
-    if (!failed) await mutate();
+    const sent = await resendRolePush(p.id);
+    flash(sent ? t('notified', { name: p.name || p.email }) : t('sendFailed'));
+    if (sent) await mutate();
   };
 
   const people = useMemo(() => data?.people ?? [], [data]);
@@ -180,12 +170,12 @@ export default function RolesPage() {
 
   return (
     <div className="space-y-3" dir="rtl">
-      <BackNav label="ניהול" onBack={() => router.push('/dashboard/coach-tools')} />
+      <BackNav label={t('back')} onBack={() => router.push('/dashboard/coach-tools')} />
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight text-ink-700">תפקידים</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight text-ink-700">{t('title')}</h1>
         {data && (
           <p className="mt-1 text-sm text-ink-400">
-            {people.length} חשבונות · {withRole} עם תפקיד
+            {t('counts', { n: people.length, m: withRole })}
           </p>
         )}
       </div>
@@ -193,7 +183,7 @@ export default function RolesPage() {
       {data && !data.migrated && (
         <Card className="flex items-start gap-2.5 p-3 text-sm text-ink-700">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-band-3-ink" />
-          <span>מיגרציה 127 עוד לא הורצה, אז אפשר לשמור רק תפקיד אחד לכל אדם.</span>
+          <span>{t('oneRoleOnly')}</span>
         </Card>
       )}
 
@@ -202,7 +192,7 @@ export default function RolesPage() {
         <input
           value={query}
           onChange={e => setQuery(e.target.value)}
-          placeholder="חיפוש לפי שם או מייל"
+          placeholder={t('search')}
           className="min-w-0 flex-1 bg-transparent text-[15px] text-ink-700 outline-none placeholder:text-ink-300"
         />
       </label>
@@ -222,7 +212,7 @@ export default function RolesPage() {
                   on ? 'bg-ink-700 text-white' : 'bg-card text-ink-500',
                 )}
               >
-                {f.label}
+                {t(`filter_${f.key}`)}
                 <b className={cn('text-xs font-bold', on ? 'text-white/60' : 'text-ink-300')}>{n}</b>
               </button>
             );
@@ -233,11 +223,11 @@ export default function RolesPage() {
       {isLoading ? (
         <SkeletonList count={6} />
       ) : forbidden ? (
-        <EmptyState icon={Lock} title="המסך הזה לאדמין בלבד" />
+        <EmptyState icon={Lock} title={t('adminOnly')} />
       ) : error ? (
-        <EmptyState icon={AlertTriangle} title="לא הצלחנו לטעון את הרשימה" />
+        <EmptyState icon={AlertTriangle} title={t('loadFailed')} />
       ) : !shown.length ? (
-        <EmptyState icon={Search} title={query.trim() ? 'לא נמצא אף אחד' : 'אין כאן אף אחד'} />
+        <EmptyState icon={Search} title={t(query.trim() ? 'nobodyFound' : 'nobodyHere')} />
       ) : (
         <Card className="px-4 py-0">
           {shown.map(p => (
@@ -256,7 +246,7 @@ export default function RolesPage() {
               </button>
               <button
                 type="button"
-                aria-label={`פעולות: ${p.name || p.email}`}
+                aria-label={t('actions', { name: p.name || p.email })}
                 onClick={() => setMenuFor(m => (m === p.id ? null : p.id))}
                 className={cn(
                   '-me-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-400',
@@ -267,11 +257,11 @@ export default function RolesPage() {
               </button>
               {menuFor === p.id && (
                 <>
-                  <button type="button" aria-label="סגירה" className="fixed inset-0 z-40 cursor-default" onClick={() => setMenuFor(null)} />
+                  <button type="button" aria-label={t('close')} className="fixed inset-0 z-40 cursor-default" onClick={() => setMenuFor(null)} />
                   <div className="absolute end-0 top-[calc(100%-6px)] z-50 w-56 overflow-hidden rounded-2xl bg-card p-1 shadow-[0_16px_40px_rgba(0,0,0,.2)]" role="menu">
-                    <MenuItem icon={Plus} label="הוספת תפקיד…" strong onClick={() => { setMenuFor(null); setEditing(p); }} />
-                    <MenuItem icon={Pencil} label="עריכת כל התפקידים" onClick={() => { setMenuFor(null); setEditing(p); }} />
-                    {p.roles.length > 0 && <MenuItem icon={Bell} label="שליחת התראה שוב" onClick={() => resend(p)} />}
+                    <MenuItem icon={Plus} label={t('addRole')} strong onClick={() => { setMenuFor(null); setEditing(p); }} />
+                    <MenuItem icon={Pencil} label={t('editAll')} onClick={() => { setMenuFor(null); setEditing(p); }} />
+                    {p.roles.length > 0 && <MenuItem icon={Bell} label={t('resend')} onClick={() => resend(p)} />}
                   </div>
                 </>
               )}
@@ -290,13 +280,13 @@ export default function RolesPage() {
           const who = editing?.name || editing?.email || '';
           setEditing(null);
           flash(released?.count
-            ? `נשמר · ${released.count === 1 ? 'מתאמן אחד הועבר' : `${released.count} מתאמנים הועברו`}${released.orphaned ? `, ${released.orphaned} מחכים לשיבוץ` : ''}`
-            : notified ? `נשמר, ונשלחה התראה ל${who}` : 'נשמר');
+            ? `${t('savedMoved', { n: released.count })}${released.orphaned ? `, ${t('waitAssign', { n: released.orphaned })}` : ''}`
+            : notified ? t('savedNotified', { name: who }) : t('saved'));
           await mutate();
         }}
-        onResent={async (failed) => {
-          flash(failed || 'ההתראה נשלחה שוב');
-          if (!failed) await mutate();
+        onResent={async (sent) => {
+          flash(t(sent ? 'sentAgain' : 'sendFailed'));
+          if (sent) await mutate();
         }}
       />
 
@@ -344,7 +334,7 @@ function EditRolesSheet({
   onStale: () => void;
   /** `notified` — the save switched a role (or the academy) on and its push went out. */
   onSaved: (notified: boolean, released?: { count: number; orphaned: number }) => void | Promise<void>;
-  onResent: (failed: string | null) => void | Promise<void>;
+  onResent: (sent: boolean) => void | Promise<void>;
 }) {
   const [resending, setResending] = useState(false);
   const [draft, setDraft] = useState<GrantableRole[]>([]);
@@ -359,7 +349,9 @@ function EditRolesSheet({
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const t = useTranslations('accessPeople');
+  const t = useTranslations('rolesPage');
+  const tPeople = useTranslations('accessPeople');
+  const locale = useLocale();
 
   // Re-seed the switches whenever a different person is opened.
   if (person && person.id !== forId) {
@@ -405,24 +397,24 @@ function EditRolesSheet({
         if (now) {
           // Nothing was saved. The switches show the roles as they are now, and the next save is chosen from them.
           setSeen(now); setDraft(now);
-          setFailed(rolesChangedText(now, t));
+          setFailed(rolesChangedText(now, tPeople));
           onStale();
           return;
         }
         setFailed(
           body.error === 'migration_127_required'
-            ? 'כמה תפקידים לאותו אדם יעבדו אחרי מיגרציה 127.'
+            ? t('needs127')
             : body.error === 'migration_129_required'
-              ? 'המתג "אינסטגרם" יעבוד אחרי מיגרציה 129.'
+              ? t('needs129')
             : body.roleRemoved
-              ? t('errRoleRemoved', { names: body.notReleased?.join(', ') || '–' })
+              ? tPeople('errRoleRemoved', { names: body.notReleased?.join(', ') || '–' })
             : body.notReleased?.length
-              ? t('errNotReleased', { names: body.notReleased.join(', ') })
+              ? tPeople('errNotReleased', { names: body.notReleased.join(', ') })
             : body.code === 'last_admin'
-              ? t('errLastAdmin')
+              ? tPeople('errLastAdmin')
             : res.status === 403
-              ? 'רק חשבון המועדון יכול לתת או להסיר אדמין.'
-              : 'השמירה נכשלה. נסו שוב.',
+              ? t('onlyClubAccount')
+              : t('saveFailed'),
         );
         return;
       }
@@ -430,7 +422,7 @@ function EditRolesSheet({
       await onSaved(!!body.notified || !!body.academyNotified || !!body.storyNotified,
         { count: Number(body.traineesReleased) || 0, orphaned: Number(body.traineesOrphaned) || 0 });
     } catch {
-      setFailed('השמירה נכשלה. נסו שוב.');
+      setFailed(t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -438,23 +430,23 @@ function EditRolesSheet({
 
   // The chip they will see on opening the app: their new primary role's view.
   const chipView = defaultViewFor(rolesToColumns(draft, 'runner').role);
-  const preview = rolePreview(draft, chipView);
+  const preview = rolePreview(draft, chipView, t);
   const joining = !!person && academy && !person.academy;
   const changed = !!person && (
     academy !== !!person.academy || storyEditor !== !!person.storyEditor || coreRunner !== !!person.coreRunner || clubManager !== !!person.clubManager || draft.length !== seen.length || draft.some(r => !seen.includes(r))
   );
-  const first = person?.name?.split(' ')[0] || 'חשבון';
+  const first = person?.name?.split(' ')[0] || t('account');
   const grantNote = person
     ? [
-        joining ? 'על הכניסה לאקדמיה' : null,
-        storyEditor && !person.storyEditor ? 'על שיתוף אימוני הקבוצה' : null,
-        newlyGranted(seen, draft).length > 0 ? 'על התפקיד החדש' : null,
+        joining ? t('about_academy') : null,
+        storyEditor && !person.storyEditor ? t('about_share') : null,
+        newlyGranted(seen, draft).length > 0 ? t('about_role') : null,
       ].filter(Boolean)
     : [];
 
   return (
     <>
-      <Sheet open={!!person} onOpenChange={o => { if (!o) onClose(); }} title="תפקידים">
+      <Sheet open={!!person} onOpenChange={o => { if (!o) onClose(); }} title={t('title')}>
         {person && (
           <div className="space-y-4 pb-2" dir="rtl">
             <div className="flex items-center gap-3">
@@ -466,33 +458,33 @@ function EditRolesSheet({
             </div>
 
             <div>
-              <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">רץ</p>
+              <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">{t('runner')}</p>
               <div className="overflow-hidden rounded-2xl bg-page/60">
-                <RoleRow title="רץ מועדון" description="כל חשבון הוא קודם כול רץ" locked />
+                <RoleRow title={t('clubRunner')} description={t('clubRunnerSub')} locked />
                 <RoleRow
-                  title="רץ אקדמיה"
-                  description="לשונית אקדמיה, יעדי קצב בשעון, הפיד של האקדמיה"
+                  title={t('academyRunner')}
+                  description={t('academyRunnerSub')}
                   checked={academy}
                   onChange={on => (on ? setAcademy(true) : person.academy ? setConfirmLeave(true) : setAcademy(false))}
                 />
-                <RoleRow title="רץ גרעין" description="הגרעין של המועדון: ההטבות, 🌰 בפרופיל, ולשונית רצי גרעין במספרים" checked={coreRunner} onChange={setCoreRunner} />
+                <RoleRow title={t('coreRunner')} description={t('coreRunnerSub')} checked={coreRunner} onChange={setCoreRunner} />
               </div>
             </div>
 
             <div>
-              <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">ניהול</p>
+              <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">{t('sectionManage')}</p>
               <div className="overflow-hidden rounded-2xl bg-page/60">
-                <RoleRow title="מנהל מדרגות" description="רואה את &quot;מדרגות במספרים&quot; ומקבל טאב ניהול למטה — בלי כלי צוות" checked={clubManager} onChange={setClubManager} />
+                <RoleRow title={t('clubManager')} description={t('clubManagerSub')} checked={clubManager} onChange={setClubManager} />
               </div>
             </div>
 
             {storyMigrated && (
               <div>
-                <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">גישה</p>
+                <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">{t('sectionAccess')}</p>
                 <div className="overflow-hidden rounded-2xl bg-page/60">
                   <RoleRow
-                    title="אינסטגרם"
-                    description="אימון האיכות: בוחרים רץ מכל דבוקה ומשתפים, וההתראה של 7:30"
+                    title={t('instagram')}
+                    description={t('instagramSub')}
                     checked={storyEditor}
                     onChange={setStoryEditor}
                   />
@@ -501,23 +493,23 @@ function EditRolesSheet({
             )}
 
             <div>
-            <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">צוות</p>
+            <p className="mb-1.5 px-1 text-2xs font-extrabold tracking-wide text-ink-400">{t('sectionStaff')}</p>
             <div className="overflow-hidden rounded-2xl bg-page/60">
               {ROLE_ROWS.map(r => (
                 <RoleRow
-                  key={r.role}
-                  title={r.title}
-                  description={r.description}
-                  checked={draft.includes(r.role)}
-                  disabled={r.role === 'admin' && !canGrantAdmin}
-                  onChange={on => toggle(r.role, on)}
+                  key={r}
+                  title={t(`row_${r}`)}
+                  description={t(`rowSub_${r}`)}
+                  checked={draft.includes(r)}
+                  disabled={r === 'admin' && !canGrantAdmin}
+                  onChange={on => toggle(r, on)}
                 />
               ))}
             </div>
             </div>
 
             <div className="flex items-center gap-2 rounded-2xl bg-page/60 px-3 py-2.5 text-sm text-ink-500">
-              <span className="shrink-0">בראש המסך יראה:</span>
+              <span className="shrink-0">{t('willSee')}</span>
               {preview.chip && <ViewChipFace view={chipView} small />}
               <span className="min-w-0">{preview.text}</span>
             </div>
@@ -525,7 +517,7 @@ function EditRolesSheet({
             {grantNote.length > 0 && (
               <div className="flex items-center gap-2 rounded-2xl bg-[#E6F4EC] px-3 py-2.5 text-sm font-semibold text-[#0B6B35]">
                 <Bell className="h-4 w-4 shrink-0" />
-                בשמירה תישלח ל{first} התראה {grantNote.join(' ו')}
+                {t('willNotify', { name: first, about: grantNote.join(t('and')) })}
               </div>
             )}
 
@@ -535,16 +527,16 @@ function EditRolesSheet({
                 disabled={resending}
                 onClick={async () => {
                   setResending(true);
-                  const err = await resendRolePush(person.id);
+                  const sent = await resendRolePush(person.id);
                   setResending(false);
-                  await onResent(err);
+                  await onResent(sent);
                 }}
                 className="flex w-full items-center gap-3 rounded-2xl bg-brand-600/[.05] px-3 py-2.5 text-start disabled:opacity-50"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-bold text-brand-600">{resending ? 'שולח…' : 'שליחת ההתראה שוב'}</span>
+                  <span className="block text-sm font-bold text-brand-600">{t(resending ? 'sending' : 'resendIt')}</span>
                   <span className="block text-xs text-ink-400">
-                    {person.lastNotifiedAt ? `נשלחה ${sentAgo(person.lastNotifiedAt)}` : 'עוד לא נשלחה'}
+                    {person.lastNotifiedAt ? t('sentWhen', { when: sentAgo(person.lastNotifiedAt, t, locale) }) : t('notSent')}
                   </span>
                 </span>
                 <Bell className="h-4 w-4 shrink-0 text-brand-600" />
@@ -553,7 +545,7 @@ function EditRolesSheet({
 
             {person && COACHING.some(r => seen.includes(r)) && !COACHING.some(r => draft.includes(r)) && (
               <p className="rounded-xl bg-band-3/10 px-3 py-2 text-center text-[13px] font-semibold text-band-3-ink">
-                בלי תפקיד מאמן, המתאמנים המשובצים כאן באקדמיה ישוחררו. מי שאין לו מאמן נוסף יחכה לשיבוץ.
+                {t('willRelease')}
               </p>
             )}
             {failed && <p className="text-center text-sm text-accent-red">{failed}</p>}
@@ -564,7 +556,7 @@ function EditRolesSheet({
               disabled={!changed || saving}
               className="h-12 w-full rounded-pill bg-brand-600 text-base font-bold text-white transition-opacity disabled:opacity-40 active:scale-[0.98]"
             >
-              {saving ? 'שומר…' : 'שמירה'}
+              {t(saving ? 'saving' : 'save')}
             </button>
           </div>
         )}
@@ -572,23 +564,23 @@ function EditRolesSheet({
 
       <Sheet open={confirmLeave} onOpenChange={setConfirmLeave}>
         <div className="space-y-4 pb-2 text-center" dir="rtl">
-          <p className="text-lg font-bold text-ink-700">להוציא את {person?.name || 'החשבון הזה'} מהאקדמיה?</p>
+          <p className="text-lg font-bold text-ink-700">{t('leaveAsk', { name: person?.name || t('thisAccountThe') })}</p>
           <p className="text-sm leading-relaxed text-ink-500">
-            לשונית האקדמיה ויעדי הקצב בשעון ייעלמו לו, והוא ינותק מהמאמן שלו באקדמיה. ההיסטוריה שלו נשמרת.
+            {t('leaveSub')}
           </p>
           <button
             type="button"
             onClick={() => { setAcademy(false); setConfirmLeave(false); }}
             className="h-12 w-full rounded-pill bg-accent-red text-base font-bold text-white active:scale-[0.98]"
           >
-            כן, להוציא מהאקדמיה
+            {t('leaveYes')}
           </button>
           <button
             type="button"
             onClick={() => setConfirmLeave(false)}
             className="h-12 w-full rounded-pill bg-page text-base font-semibold text-ink-700 active:scale-[0.98]"
           >
-            ביטול
+            {t('cancel')}
           </button>
         </div>
       </Sheet>
@@ -598,26 +590,26 @@ function EditRolesSheet({
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent-red/10 text-accent-red">
             <ShieldAlert className="h-6 w-6" />
           </span>
-          <p className="text-lg font-bold text-ink-700">לתת ל{person?.name || 'חשבון הזה'} הרשאת אדמין?</p>
+          <p className="text-lg font-bold text-ink-700">{t('adminAsk', { name: person?.name || t('thisAccount') })}</p>
           <div className="space-y-1.5 rounded-2xl bg-page/60 p-3 text-start text-sm text-ink-500">
-            <p className="font-semibold text-ink-700">אדמין רואה ומשנה הכול באפליקציה:</p>
-            <p>• כל הרצים, המאמנים והאקדמיה</p>
-            <p>• הגדרות המועדון וההתראות</p>
-            <p>• קביעת תפקידים לאחרים</p>
+            <p className="font-semibold text-ink-700">{t('adminSees')}</p>
+            <p>{t('adminSees1')}</p>
+            <p>{t('adminSees2')}</p>
+            <p>{t('adminSees3')}</p>
           </div>
           <button
             type="button"
             onClick={() => { setDraft(d => (d.includes('admin') ? d : [...d, 'admin'])); setConfirmAdmin(false); }}
             className="h-12 w-full rounded-pill bg-accent-red text-base font-bold text-white active:scale-[0.98]"
           >
-            כן, לתת הרשאת אדמין
+            {t('adminYes')}
           </button>
           <button
             type="button"
             onClick={() => setConfirmAdmin(false)}
             className="h-12 w-full rounded-pill bg-page text-base font-semibold text-ink-700 active:scale-[0.98]"
           >
-            ביטול
+            {t('cancel')}
           </button>
         </div>
       </Sheet>

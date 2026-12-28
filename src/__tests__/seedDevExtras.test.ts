@@ -62,6 +62,8 @@ describe('buildSeedExtras', () => {
     expect(trainees.every((t) => t.academy_coach_id === staff[1].id)).toBe(true);
     expect(x.academy_trainee_coaches.map((r) => r.athlete_id).sort()).toEqual(trainees.map((t) => t.id).sort());
     expect(x.academy_workouts).toHaveLength(3);
+    // All three tracks: the packs, online, and nobody chose.
+    expect(trainees.map((t) => t.academy_track)).toEqual(['frontal', 'frontal', 'frontal', 'frontal', 'online', null]);
   });
 
   it('chat: one channel per group with the same key the app uses, authors are members or the coach', () => {

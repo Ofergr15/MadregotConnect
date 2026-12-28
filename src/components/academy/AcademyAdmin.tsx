@@ -2,12 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Banknote, ChevronLeft, Eye, KeyRound, Link2, ListChecks, Search, Settings2, UsersRound } from 'lucide-react';
+import { Banknote, Check, ChevronLeft, Eye, KeyRound, Link2, ListChecks, Search, Settings2, UsersRound } from 'lucide-react';
 import { openViewAsChooser } from '@/lib/view-as-person';
 import { useIsSuperUser } from '@/lib/impersonation';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Card, InsetRow, InsetSection, Sheet, Switch } from '@/components/ui';
+import { Card, InsetRow, InsetSection, LoadError, PartialNote, Sheet, Switch } from '@/components/ui';
 import type { AcademyCoachesResponse } from '@/app/api/academy/coaches/route';
 import { fmtRate, initialsOf, type AcademyMember } from './types';
 import { coachNameAmong, memberCoachIds, memberHasCoach } from '@/lib/academy/members';
@@ -150,7 +150,7 @@ export function CoachesSheet({
   focusCoach?: string | null;
 }) {
   const t = useTranslations('academyAdmin');
-  const { data, mutate } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
+  const { data, error, mutate } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -193,7 +193,7 @@ export function CoachesSheet({
     <>
       <Sheet open={open && !caseloadOf} onOpenChange={(o) => { if (!o) { onOpenChange(false); setQuery(''); } }} title={t('coaches')}>
         <p className="-mt-1 mb-3 text-center text-xs text-ink-400">{t('coachesIntro')}</p>
-        {!data ? (
+        {!data && error ? <LoadError onRetry={() => void mutate()} /> : !data ? (
           <div className="h-32 animate-pulse rounded-card bg-card/60" />
         ) : (
           <>
@@ -213,7 +213,7 @@ export function CoachesSheet({
                       </span>
                     </button>
                     {c.trainees > 0 ? (
-                      <span className="max-w-[96px] shrink-0 text-end text-3xs leading-tight text-ink-400">{t('moveFirst')}</span>
+                      <span className="max-w-[96px] shrink-0 text-end text-xs leading-tight text-ink-400">{t('moveFirst')}</span>
                     ) : (
                       <button
                         onClick={() => setCoach(c.id, false)}
@@ -228,7 +228,7 @@ export function CoachesSheet({
               </Card>
             )}
 
-            <p className="mb-1.5 mt-4 px-1 text-2xs font-bold uppercase tracking-wider text-ink-400">{t('addCoach')}</p>
+            <p className="mb-1.5 mt-4 px-1 text-xs font-bold uppercase tracking-wider text-ink-400">{t('addCoach')}</p>
             <label className="flex min-h-[44px] items-center gap-2 rounded-xl bg-card px-3">
               <Search className="h-4 w-4 shrink-0 text-ink-400" />
               <input
@@ -279,7 +279,7 @@ export function CoachesSheet({
               </span>
               <span className="shrink-0 text-end">
                 <span className={cn('block text-sm font-bold tabular-nums', m.completionRate === null ? 'text-ink-400' : 'text-ink-700')}>{fmtRate(m.completionRate)}</span>
-                <span className="block text-3xs text-ink-400">{t('onPlan')}</span>
+                <span className="block text-xs text-ink-400">{t('onPlan')}</span>
               </span>
               <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
             </button>
@@ -294,7 +294,7 @@ export function CoachesSheet({
 /** The open/closed switch for the academy's public doors, with the link to share. */
 function RegistrationSwitch() {
   const t = useTranslations('academyAdmin');
-  const { data, mutate } = useApi<{ open: boolean }>('/api/academy/registration');
+  const { data, error, mutate } = useApi<{ open: boolean }>('/api/academy/registration');
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -328,12 +328,13 @@ function RegistrationSwitch() {
 
   return (
     <InsetSection className="mb-0">
-      <InsetRow
+      {/* Not read is not "open". */}
+      {!data && error ? <PartialNote onRetry={() => void mutate()} /> : <InsetRow
         label={open ? t('regOpen') : t('regClosed')}
         sublabel={failed ? t('regSaveFailed') : open ? t('regOpenSub') : t('regClosedSub')}
         sublabelClamp
         trailing={<Switch checked={open} onChange={flip} loading={saving} disabled={!data || saving} ariaLabel={t('regSwitch')} activeColor="bg-accent-600" />}
-      />
+      />}
       <InsetRow
         icon={Link2}
         iconBg="bg-brand-600"
@@ -364,9 +365,9 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
   onViewAs?: () => void;
 }) {
   const t = useTranslations('academyAdmin');
-  const { data: coaches } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
-  const { data: reg } = useApi<{ open: boolean }>(open ? '/api/academy/registration' : null);
-  const { data: summary } = useApi<{ inFunnel: number | null }>(open ? '/api/academy/summary' : null);
+  const { data: coaches, error: coachesError, mutate: rereadCoaches } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
+  const { data: reg, error: regError, mutate: rereadReg } = useApi<{ open: boolean }>(open ? '/api/academy/registration' : null);
+  const { data: summary, error: summaryError, mutate: rereadSummary } = useApi<{ inFunnel: number | null }>(open ? '/api/academy/summary' : null);
   const [manual, setManual] = useState<Record<string, boolean>>(() => {
     if (typeof window === 'undefined') return {};
     try { return JSON.parse(localStorage.getItem(MANUAL_KEY) || '{}'); } catch { return {}; }
@@ -410,6 +411,7 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
   const count = all.filter((s) => done[s.key]).length;
   const current = all.find((s) => !done[s.key])?.key ?? null;
   const loading = !coaches || !reg || !summary;
+  const lost = (!coaches && coachesError) || (!reg && regError) || (!summary && summaryError);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={t('test')}>
@@ -419,11 +421,11 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
         </div>
         <span className="shrink-0 text-xs font-bold tabular-nums text-ink-500">{t.rich('steps.progress', { done: count, total: all.length, n: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}</span>
       </div>
-      {loading ? (
+      {lost ? <LoadError onRetry={() => { void rereadCoaches(); void rereadReg(); void rereadSummary(); }} /> : loading ? (
         <div className="h-64 animate-pulse rounded-card bg-card/60" />
       ) : groups.map((g) => (
         <div key={g.title} className="mb-4">
-          <p className="mb-1.5 px-1 text-2xs font-bold uppercase tracking-wider text-ink-400">{g.title}</p>
+          <p className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wider text-ink-400">{g.title}</p>
           <Card className="divide-y divide-page overflow-hidden p-0">
             {g.steps.map((st) => {
               const isDone = done[st.key];
@@ -434,11 +436,11 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
                     <button
                       onClick={st.manual ? () => tick(st.key) : undefined}
                       disabled={!st.manual}
-                      aria-label={st.manual ? (isDone ? t('steps.untick') : t('steps.tick')) : undefined}
+                      aria-label={st.manual ? (isDone ? t('steps.untick') : t('steps.tick')) : isDone ? t('steps.done') : t('steps.notDone')}
                       className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-black text-white',
                         isDone ? 'border-accent-600 bg-accent-600' : isNow ? 'border-brand-600' : 'border-ink-300')}
                     >
-                      {isDone ? '✓' : ''}
+                      {isDone && <Check className="h-4 w-4" strokeWidth={3.5} aria-hidden />}
                     </button>
                     <span className={cn('flex-1 text-[15px]', isDone ? 'font-medium text-ink-400' : 'font-bold text-ink-700')}>{st.title}</span>
                     {!isNow && !isDone && st.action && (

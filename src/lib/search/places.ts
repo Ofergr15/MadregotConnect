@@ -1,4 +1,5 @@
 import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
+import { placeText } from './places-en';
 import type { FeatureKey } from '@/lib/features/flags';
 
 /**
@@ -84,12 +85,15 @@ export function mayOpenPlace(me: PlaceViewer | null | undefined, p: Pick<Place, 
   return held.some((r) => STAFF.has(r));
 }
 
-/** The places this account may open that answer what was typed. */
-export function findPlaces(me: PlaceViewer | null | undefined, query: string, limit = 8): Place[] {
+/** The places this account may open that answer what was typed. A reader in English finds them by their English names too. */
+export function findPlaces(me: PlaceViewer | null | undefined, query: string, limit = 8, locale = 'he'): Place[] {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
   return PLACES.filter((p) => mayOpenPlace(me, p) && (!p.feature || me?.features?.[p.feature] === true))
-    .filter((p) => `${p.label} ${p.sub} ${p.also ?? ''}`.toLowerCase().includes(q) || q.split(/\s+/).every((w) => w.length >= 2 && `${p.label} ${p.also ?? ''}`.toLowerCase().includes(w)))
+    .filter((p) => {
+      const [name, sub] = locale === 'he' ? [p.label, p.sub] : [`${p.label} ${placeText(locale, p.label)}`, `${p.sub} ${placeText(locale, p.sub)}`];
+      return `${name} ${sub} ${p.also ?? ''}`.toLowerCase().includes(q) || q.split(/\s+/).every((w) => w.length >= 2 && `${name} ${p.also ?? ''}`.toLowerCase().includes(w));
+    })
     .slice(0, limit);
 }
 

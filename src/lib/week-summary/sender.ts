@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { enablementRows } from '@/lib/features/server';
@@ -120,7 +121,7 @@ export async function runWeekSummaryPushes(db: Db, now: Date = new Date()): Prom
       if (res.subscriptions === 0) outcomes.push({ ...base, result: 'unreachable' });
       else { outcomes.push({ ...base, result: 'sent' }); sent++; }
     } catch (err) {
-      console.error('[week-summary] push failed', athleteId, err);
+      console.error('[week-summary] push failed', athleteId, errorCode(err));
       outcomes.push({ ...base, result: 'failed' });
     }
   }

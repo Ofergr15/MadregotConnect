@@ -90,7 +90,7 @@ export const CHIP_TONE = {
 } as const;
 
 export function ChipPill({ tone, children }: { tone: keyof typeof CHIP_TONE; children: ReactNode }) {
-  return <span className={cn('inline-block whitespace-nowrap rounded-lg px-[7px] py-[2px] text-[11.5px] font-extrabold', CHIP_TONE[tone])}>{children}</span>;
+  return <span className={cn('inline-block whitespace-nowrap rounded-lg px-[7px] py-[2px] text-xs font-extrabold', CHIP_TONE[tone])}>{children}</span>;
 }
 
 export function Avatar({ text }: { text: string }) {

@@ -250,7 +250,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
       {swapPack && (
         <>
           <div className="fixed inset-0 bg-black/55" onClick={() => setSwap(null)} />
-          <div className="fixed inset-x-0 bottom-0 max-h-[75vh] overflow-y-auto rounded-t-[22px] bg-[#16192e] px-4 pb-8 pt-2">
+          <div className="fixed inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-[22px] bg-[#16192e] px-4 pb-[calc(env(safe-area-inset-bottom)+2rem)] pt-2">
             <div className="mx-auto mb-3 h-[5px] w-10 rounded-full bg-white/25" />
             <b className="block text-[18px]">{t('swapTitle', { pack: swapPack.title.split(' · ')[0] })}</b>
             <small className="block text-13 text-white/55">{t('swapHint')}</small>

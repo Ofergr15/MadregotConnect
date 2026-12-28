@@ -15,6 +15,8 @@ import {
 } from '@/lib/academy/testRound';
 import { Chip, Field, OfferTimesPicker, toggleDay } from './OfferTimesPicker';
 import { scoped } from '@/lib/academy/client-scope';
+import { ApprovalAhead } from './ApprovalNote';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 
 /**
  * `שבץ סבב` — one tap, one set of times, everybody whose numbers have gone stale.
@@ -75,12 +77,16 @@ export function TestRoundSheet({
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<RoundOutcome | null>(null);
 
+  /** Item 142: a round of several waits for an approval. Undefined = the switch is off, or the board was not read. */
+  const [approval, setApproval] = useState<MessageApproval | undefined>();
+
   const loadBoard = useCallback(async () => {
     try {
       const res = await fetch(scoped('/api/academy/test-invitation/board'), { headers: await apiHeaders() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(data?.rows)) { setUnchecked(true); return; }
       setUnchecked(false);
+      setApproval(data.messageApproval);
       setOpenInvitations(new Set(
         data.rows
           .map((r: { invite?: { athleteId?: string } }) => String(r?.invite?.athleteId || ''))
@@ -99,6 +105,7 @@ export function TestRoundSheet({
     setError(null);
     setOutcome(null);
     setOpenInvitations(new Set());
+    setApproval(undefined);
     void loadBoard();
   }, [open, initialProtocol, loadBoard]);
 
@@ -143,7 +150,7 @@ export function TestRoundSheet({
             {/* WHO, first and by name. A preview that is only a number cannot be checked. */}
             <Field label={t('who', { n: round.members.length })}>
               {round.members.length === 0 ? (
-                <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-500">
+                <p className="rounded-card bg-page px-2.5 py-2 text-xs leading-relaxed text-ink-500">
                   {roundSummary(round, slots.length)}
                 </p>
               ) : (
@@ -154,7 +161,7 @@ export function TestRoundSheet({
                       className="flex items-center justify-between gap-2 rounded-card bg-page px-2.5 py-2"
                     >
                       <bdi dir="ltr" className="truncate text-xs font-semibold text-ink-900">{m.name}</bdi>
-                      <span className="shrink-0 text-[11px] text-ink-400">
+                      <span className="shrink-0 text-xs text-ink-400">
                         {m.reason === 'never_tested'
                           ? t('neverTested')
                           : t.rich('monthsAgo', { n: monthsOf(m.ageDays), b: (c) => <bdi dir="ltr">{c}</bdi> })}
@@ -170,14 +177,14 @@ export function TestRoundSheet({
                 of them — but a coach who expected eighteen and sees four has to be able to see
                 where the other fourteen went, or the round looks broken. */}
             {round.skipped.length > 0 && (
-              <p className="px-1 text-[11px] leading-relaxed text-ink-400">
+              <p className="px-1 text-xs leading-relaxed text-ink-400">
                 {skippedLine(t, round.skipped.filter(s => s.reason === 'tested_recently').length,
                   round.skipped.filter(s => s.reason === 'already_invited').length)}
               </p>
             )}
 
             {uncheckedInvitations && (
-              <p className="px-1 text-[11px] leading-relaxed text-band-2-ink">
+              <p className="px-1 text-xs leading-relaxed text-band-2-ink">
                 {t('uncheckedInvitations')}
               </p>
             )}
@@ -201,14 +208,16 @@ export function TestRoundSheet({
               options={options}
             />
 
-            <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
+            <p className="rounded-card bg-page px-2.5 py-2 text-xs leading-relaxed text-ink-700" dir="auto">
               {slots.length === 0
                 ? t('pickADay')
                 : `${protocolLabel(protocol)} · ${offerSummary(slots)}`}
             </p>
-            <p className="px-1 text-[11px] leading-relaxed text-ink-400">{reminderPromise()}</p>
+            <p className="px-1 text-xs leading-relaxed text-ink-400">{reminderPromise()}</p>
+            {/* One person's invitation goes out at once, as before. */}
+            {round.members.length > 1 && <ApprovalAhead approval={approval} />}
 
-            {error && <p className="px-1 text-[11px] text-accent-red-ink">{error}</p>}
+            {error && <p className="px-1 text-xs text-accent-red-ink">{error}</p>}
 
             {/* The count is in the button, because the count is the thing being confirmed: this
                 tap reaches N people and no other button on these screens does. */}
@@ -257,6 +266,9 @@ function RoundResult({
   onClose: () => void;
 }) {
   const t = useTranslations('testRoundSheet');
+  const tp = useTranslations('publish');
+  // Item 142: the invitations are open, and nobody was told yet.
+  const untold = outcome.messageLost ? t('messageLost') : outcome.messageWaits ? tp('watchMessageWaits') : null;
   const clashed = outcome.failed.filter(f => f.reason === 'already_invited');
   const broke = outcome.failed.filter(f => f.reason !== 'already_invited');
   const nameOf = (athleteId: string) =>
@@ -267,12 +279,13 @@ function RoundResult({
       <p className="flex items-start gap-2 rounded-card bg-accent-900/10 px-3 py-2.5 text-xs text-accent-900">
         <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span className="font-bold">
-          {t.rich('invitesSent', { count: outcome.invited.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
+          {t.rich(untold ? 'invitesOpen' : 'invitesSent', { count: outcome.invited.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
+          {untold && ` ${untold}`}
         </span>
       </p>
 
       {clashed.length > 0 && (
-        <p className="px-1 text-[11px] leading-relaxed text-ink-500">
+        <p className="px-1 text-xs leading-relaxed text-ink-500">
           {t.rich('clashed', { count: clashed.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}{' '}
           {clashed.map((f, i) => (
             <span key={f.athleteId}>
@@ -284,7 +297,7 @@ function RoundResult({
       )}
 
       {broke.length > 0 && (
-        <p className="px-1 text-[11px] leading-relaxed text-accent-red-ink">
+        <p className="px-1 text-xs leading-relaxed text-accent-red-ink">
           {t.rich('broke', { count: broke.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
         </p>
       )}

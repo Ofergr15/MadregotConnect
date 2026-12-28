@@ -20,6 +20,8 @@
  *    pace band and availability fall back to their defaults, as on the grid: a colour can differ, no day goes missing.)
  *    From the first week of the rule on (club-week-from.ts), who has no club week (a youth, an academy trainee with no pack)
  *    is graded on their own week alone, as on the grid. A week before it, or with no first week set: on the club's too.
+ *  - With `numbers` (switch `native_month_plan_vs_run`) a planned day and each of its other workouts also carry their planned and
+ *    run time and pace, and each run its time and pace, for this viewer (runner-month-numbers.ts). Without it: none of them.
  *  - The month line counts only the month's own days, up to today.
  *
  * Read for ONE runner. The caller passes the id only after checking it against the staff
@@ -35,15 +37,16 @@ import { isRunType } from '@/lib/activities/sport';
 import { loadGradedWeeks, type GradedRunner } from './graded-weeks-server';
 import { pastCounts, runnerCells, type GridCell } from './team-grid';
 import type { Availability } from './attention';
+import { runNumbers, runsShown, sessionNumbers, type NumbersViewer, type RunNumbers, type RunShown, type SessionNumbers } from './runner-month-numbers';
 
 type Db = ReturnType<typeof createServerClient>;
 
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** One run to open: athlete_activities.id, and its km (null when it has none, a treadmill run for one). */
-export interface MonthRun { id: string; km: number | null }
+export interface MonthRun extends RunNumbers { id: string; km: number | null }
 
-export interface MonthCell extends GridCell {
+export interface MonthCell extends GridCell, SessionNumbers {
   /** Empty = no run. Two runs on one day: both. */
   runs: MonthRun[];
   inMonth: boolean;
@@ -87,11 +90,28 @@ export function monthPlanWeeks(month: string): string[] {
 }
 
 /** The runs to open from one day (see the top). Pure. */
-export function dayRuns(date: string, workouts: WorkoutAdherence[], runs: GradedRunner['runs']): MonthRun[] {
+export function dayRuns(date: string, workouts: WorkoutAdherence[], runs: GradedRunner['runs'], shown?: (id: string) => RunShown): MonthRun[] {
   const matched = new Set(workouts.filter((w) => w.date === date && w.actual).map((w) => w.actual!.id));
   return runs.filter((r) => r.date === date || matched.has(r.id))
     .sort((a, b) => a.start.localeCompare(b.start))
-    .map((r) => ({ id: r.id, km: r.distance > 0 ? round1(r.distance / 1000) : null }));
+    .map((r) => ({ id: r.id, km: r.distance > 0 ? round1(r.distance / 1000) : null, ...(shown ? runNumbers(r, shown) : {}) }));
+}
+
+/** The cells with the numbers of their own workouts, each found as gridCells finds it. Pure. */
+function withNumbers(cells: GridCell[], weeks: GradedRunner['weeks'], today: string, shown: (id: string) => RunShown): GridCell[] {
+  const weekOf = (date: string) => weeks.find((g) => g.week === planWeekStartOf(date));
+  return cells.map((c) => {
+    const g = weekOf(c.date);
+    if (!g || c.kind !== 'planned') return c;
+    const onDay = g.adh.workouts.filter((w) => w.date === c.date);
+    const own = onDay.find((w) => !w.planned.optional) ?? onDay[0];
+    const others = (g.others ?? []).filter((w) => w.date === c.date);
+    return {
+      ...c,
+      ...(own ? sessionNumbers(own, g, today, shown) : {}),
+      ...(c.sameDay ? { sameDay: c.sameDay.map((o, i) => (others[i] ? { ...o, ...sessionNumbers(others[i], g, today, shown) } : o)) } : {}),
+    };
+  });
 }
 
 /** Every prescribed session of these days: a day's second workout too, but for one that could not be judged. */
@@ -138,13 +158,13 @@ export function monthWeeks(
  */
 export async function computeRunnerMonth(
   db: Db,
-  opts: { athleteId: string; month?: string | null; scope: Set<string> | null; now?: Date; /** The caller may know what kind of break it is. */ kind?: boolean },
+  opts: { athleteId: string; month?: string | null; scope: Set<string> | null; now?: Date; /** The caller may know what kind of break it is. */ kind?: boolean; /** Time and pace too, as this viewer may see them. */ numbers?: NumbersViewer },
 ): Promise<RunnerMonthPayload | null> {
   if (opts.scope && !opts.scope.has(opts.athleteId)) return null;
   const today = israelToday(opts.now);
   const month = opts.month && MONTH_RE.test(opts.month) ? opts.month : today.slice(0, 7);
   const weeks = monthPlanWeeks(month);
-  const graded = await loadGradedWeeks(db, { weeks, runsTo: today, scope: new Set([opts.athleteId]), strict: true });
+  const graded = await loadGradedWeeks(db, { weeks, runsTo: today, scope: new Set([opts.athleteId]), strict: true, ...(opts.numbers ? { paces: true } : {}) });
   const r = graded[0];
   if (!r) return null;
 
@@ -152,8 +172,12 @@ export async function computeRunnerMonth(
   for (const w of weeks) for (let i = 0; i < 7; i++) days.push(addDaysToDateStr(w, i));
   const workouts = r.weeks.flatMap((g) => [...g.adh.workouts, ...(g.others ?? [])]);
   const runs = r.runs.filter((x) => isRunType(x.activityType));
-  const { cells, ungraded } = runnerCells(days, today, r.weeks, runs);
-  const rows = monthWeeks(month, today, weeks, cells, runs, (date) => dayRuns(date, workouts, runs), ungraded);
+  const shown = opts.numbers
+    ? await runsShown(db, opts.numbers, r.id, [...runs.map((x) => x.id), ...workouts.flatMap((w) => (w.actual ? [w.actual.id] : []))])
+    : undefined;
+  const { cells: plain, ungraded } = runnerCells(days, today, r.weeks, runs);
+  const cells = shown ? withNumbers(plain, r.weeks, today, shown) : plain;
+  const rows = monthWeeks(month, today, weeks, cells, runs, (date) => dayRuns(date, workouts, runs, shown), ungraded);
   const inMonth = cells.filter((c) => c.date.startsWith(month));
   const monthRuns = runs.filter((x) => x.date.startsWith(month) && x.distance > 0);
   return {

@@ -27,6 +27,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => 
 // An academy coach: only their own trainee "mine".
 vi.mock('@/lib/academy/staff-scope', () => ({
   staffAthleteScope: async () => new Set(['mine']),
+  staffScopeSince: async () => ({ scope: new Set(['mine']), from: new Map() }),
   inScope: (list: any[], scope: Set<string>, key: (r: any) => string) => (list || []).filter((r) => scope.has(key(r))),
 }));
 

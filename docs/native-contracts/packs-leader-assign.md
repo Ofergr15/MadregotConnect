@@ -40,6 +40,11 @@ Errors: `403 staff_required`, `404 not_found` (no such pack, or not a uuid), `40
 
 `inPack: false` = the leader runs in another pack (allowed; show it so staff notice). Sorted by name.
 
+**Saved, list not read (POST only).** The change was saved and the read after it failed: still 200, with
+`"leadersRead": false`. `leaders` is then not the pack's list: it holds only the person who was just added, and is empty
+after a removal. Say "saved" and read the list again with GET. The field is absent when the list was read. (It used to be
+a 500, though the change was saved.) `leaders` is always an array: 46.25 and later take an answer without one for a failure.
+
 ## POST errors
 
 | status | code | when |

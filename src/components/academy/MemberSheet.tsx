@@ -4,17 +4,22 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  Activity, CalendarPlus, CheckCircle2, ClipboardList, Eye, MessagesSquare, Route, Timer, TrendingUp, Trophy,
+  Activity, CalendarPlus, CheckCircle2, ClipboardList, Eye, MessageCircle, MessagesSquare, Phone, Route, Timer, TrendingUp, Trophy,
   UserMinus, Watch, XCircle, CalendarDays,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, israelToday } from '@/lib/utils';
+import { useFeature } from '@/lib/features/use-feature';
 import { SizedImg } from '@/components/SizedImg';
 import { formatPace } from '@/lib/garmin/pace';
-import { apiHeaders } from '@/lib/api';
+import { apiHeaders, useApi } from '@/lib/api';
+import { waPhone } from '@/lib/academy/manage';
+import type { TraineeHome } from '@/lib/academy/trainee-home';
 import { Sheet, InsetSection, InsetRow, ConfirmSheet, PartialNote, Spinner, SaveFailed } from '@/components/ui';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { startViewingAs } from '@/lib/view-as-person';
 import { CoachPairing } from './CoachPairing';
+import { QuietLineText } from './QuietLineText';
+import { quietLine } from '@/lib/academy/quiet-line';
 import { AthleteProgress } from '@/components/profile/AthleteProgress';
 import { memberCoachNames } from '@/lib/academy/members';
 import { bidiNames } from '@/lib/academy/coach-picker';
@@ -58,6 +63,8 @@ interface WorkoutRow {
 }
 /** A run of the week that no workout took (`week.unmatched` of the same answer). */
 interface LooseRun { id: string; date: string; distance: number; duration: number; movingDuration?: number | null; averagePace?: number | null }
+
+const CONTACT = 'flex min-h-[44px] items-center gap-1.5 rounded-xl bg-card px-3.5 text-sm font-extrabold text-ink-700';
 
 export function MemberSheet({
   member,
@@ -115,8 +122,16 @@ export function MemberSheet({
   const [weekAttempt, setWeekAttempt] = useState(0);
   const tWeek = useTranslations('trainee.week');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const quietOn = useFeature('web_quiet_line');
 
   const athleteId = member?.athleteId ?? null;
+  // The phone, from the answer the trainee's own page (TraineeHeader) already gives this viewer: the route adds it for that
+  // trainee's coaches and the academy manager only. The last person's answer stays on hand while the next one loads, so the
+  // number is taken only when it is this person's.
+  const th = useTranslations('traineeHeader');
+  const { data: home } = useApi<TraineeHome>(athleteId ? `/api/academy/me?athleteId=${encodeURIComponent(athleteId)}` : null);
+  const phone = (home?.isMember && home.athlete?.athleteId === athleteId && home.athlete?.phone) || null;
+  const wa = waPhone(phone);
   const [lastTest, setLastTest] = useState<{ date: string; paceSec: number | null } | null>(null);
 
   // The latest counted test, for the "tests" jump's caption. Only when the jump is
@@ -175,6 +190,11 @@ export function MemberSheet({
   const dayName = (date: string) =>
     new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' });
 
+  // The sentence about whoever did not run. Where it leaves the plan out (injured, a break, nothing connected), the line above does too.
+  const quiet = quietOn && (member.weekRuns === 0 || (member.daysSinceActivity ?? 0) >= 5) ? quietLine(member, israelToday()) : null;
+  // The sentence leaves the plan out: no plan figure anywhere on the sheet's summary.
+  const planSilent = !!quiet && !quiet.plan;
+
   const lastSeen = member.daysSinceActivity === null
     ? (member.totalsUnknown ? '—' : t('never'))
     : member.daysSinceActivity === 0
@@ -199,17 +219,21 @@ export function MemberSheet({
               <div className="text-[19px] font-black text-ink-700 truncate" dir="auto">{member.name}</div>
               <div className="text-[12.5px] text-ink-400 truncate">
                 {member.academyJoinedOn && <>{tm.rich('since', { date: shortDate(member.academyJoinedOn), ltr })} · </>}
-                {member.plannedCount > 0 && <>{tm.rich('thisWeek', { done: member.completedCount, planned: member.plannedCount, ltr })} · </>}
+                {member.plannedCount > 0 && !planSilent && <>{tm.rich('thisWeek', { done: member.completedCount, planned: member.plannedCount, ltr })} · </>}
                 <bdi dir="ltr">{member.weekKm.toFixed(1)}</bdi> {t('kmUnit')}
               </div>
+              {/* The sentence of the row that was tapped. */}
+              {quiet && (
+                <div className="mt-0.5 text-[12.5px] font-semibold text-ink-700"><QuietLineText member={member} today={israelToday()} /></div>
+              )}
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {member.groupName && (
-                  <span className="text-2xs font-bold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-800 border border-purple-500/20">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-800 border border-purple-500/20">
                     {member.groupName}
                   </span>
                 )}
                 <span className={cn(
-                  'text-2xs font-bold px-2 py-0.5 rounded-md border flex items-center gap-1',
+                  'text-xs font-bold px-2 py-0.5 rounded-md border flex items-center gap-1',
                   member.hasWatch
                     ? 'bg-accent-600/15 text-accent-900 border-accent-600/20'
                     : 'bg-accent-red/15 text-accent-red-ink border-accent-red/20',
@@ -222,7 +246,7 @@ export function MemberSheet({
           </div>
 
           {/* The three things a coach or the manager does next (academy-dash.html). */}
-          {(onOpenThread || onWriteWorkout) && (
+          {(onOpenThread || onWriteWorkout || phone) && (
             <div className="-mt-1 flex flex-wrap gap-2 pb-3">
               {onOpenThread && (
                 <button type="button" onClick={() => onOpenThread(member.athleteId)}
@@ -235,6 +259,16 @@ export function MemberSheet({
                   className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#F1EAFE] px-3.5 text-sm font-extrabold text-[#7C3AED]">
                   <CalendarPlus className="h-4 w-4" /> {tm('writeWorkout')}
                 </button>
+              )}
+              {wa && (
+                <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer" className={CONTACT}>
+                  <MessageCircle className="h-4 w-4" aria-hidden /> {th('whatsapp')}
+                </a>
+              )}
+              {phone && (
+                <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={CONTACT}>
+                  <Phone className="h-4 w-4" aria-hidden /> {th('call')}
+                </a>
               )}
               {memberCoachNames(member).filter(Boolean).length > 0 && (
                 <span className="flex min-h-[44px] items-center rounded-xl bg-card px-3 text-[13px] font-bold text-ink-500">
@@ -277,7 +311,7 @@ export function MemberSheet({
           {member.attention.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pb-4">
               {ATTENTION_ORDER.filter((r) => member.attention.includes(r)).map((r) => (
-                <span key={r} className={cn('text-2xs font-semibold px-2 py-1 rounded-md border', ATTENTION_STYLE[r])}>
+                <span key={r} className={cn('text-xs font-semibold px-2 py-1 rounded-md border', ATTENTION_STYLE[r])}>
                   {t(`reason_${r}`)}
                 </span>
               ))}
@@ -345,14 +379,14 @@ export function MemberSheet({
           <div className="grid grid-cols-3 gap-2 pb-4">
             <StatTile
               icon={ClipboardList}
-              value={member.plannedCount > 0 ? `${member.completedCount}/${member.plannedCount}` : '—'}
+              value={member.plannedCount > 0 && !planSilent ? `${member.completedCount}/${member.plannedCount}` : '—'}
               label={t('plannedVsDone')}
             />
             <StatTile
               icon={Trophy}
-              value={fmtRate(member.completionRate)}
+              value={fmtRate(planSilent ? null : member.completionRate)}
               label={t('adherence')}
-              valueClass={rateColor(member.completionRate)}
+              valueClass={rateColor(planSilent ? null : member.completionRate)}
             />
             <StatTile icon={Route} value={member.weekKm.toFixed(1)} label={t('weekKmShort')} />
           </div>
@@ -366,7 +400,7 @@ export function MemberSheet({
           </InsetSection>
 
           {/* Per-workout planned-vs-actual for the selected week */}
-          <p className="px-4 mb-1.5 text-2xs font-bold uppercase tracking-wider text-ink-400">
+          <p className="px-4 mb-1.5 text-xs font-bold uppercase tracking-wider text-ink-400">
             {t('weekBreakdown')}
           </p>
           <div className="rounded-card bg-card/80 border border-page/50 overflow-hidden divide-y divide-page/50 mb-5">
@@ -382,7 +416,7 @@ export function MemberSheet({
               workouts.map((w, i) => (
                 <div key={i} className="flex items-start gap-3 px-4 py-3">
                   <div className="w-9 shrink-0 text-center">
-                    <div className="text-2xs text-ink-400 font-semibold">{dayName(w.date)}</div>
+                    <div className="text-xs text-ink-400 font-semibold">{dayName(w.date)}</div>
                     {w.completed
                       ? <CheckCircle2 className="h-4 w-4 text-accent-600 mx-auto mt-1" />
                       : <XCircle className="h-4 w-4 text-ink-400 mx-auto mt-1" />}
@@ -407,7 +441,7 @@ export function MemberSheet({
             {!loadingWeek && !weekUnread && runs.map((r) => (
               <Link key={r.id} href={`/dashboard/activities/${r.id}`} className="flex min-h-[44px] items-start gap-3 px-4 py-3">
                 <div className="w-9 shrink-0 text-center">
-                  <div className="text-2xs text-ink-400 font-semibold">{dayName(r.date)}</div>
+                  <div className="text-xs text-ink-400 font-semibold">{dayName(r.date)}</div>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-ink-700 truncate">{tWeek('unplanned')}</div>
@@ -490,7 +524,7 @@ function StatTile({
     <div className="rounded-xl bg-card/60 border border-page/60 px-3 py-2.5 text-center">
       <Icon className="h-3.5 w-3.5 text-ink-400 mx-auto" />
       <div className={cn('mt-1 text-lg font-bold tabular-nums leading-none', valueClass || 'text-ink-700')}>{value}</div>
-      <div className="mt-1 text-2xs text-ink-400 leading-tight">{label}</div>
+      <div className="mt-1 text-xs text-ink-400 leading-tight">{label}</div>
     </div>
   );
 }

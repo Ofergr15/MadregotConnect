@@ -9,7 +9,12 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { isFeatureEnabled } from '@/lib/features/server';
 import { COACH_ID } from '@/lib/constants';
 import { blockedAuthorIds, recipientsWhoBlocked } from '@/lib/moderation/blocks';
-import { sendNotification } from '@/lib/notifications/send';
+import { categoryForKind, sendNotification } from '@/lib/notifications/send';
+import { holdMany, waitsOf } from '@/lib/notifications/group-ask';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
+import { keyed } from '@/lib/notifications/told';
+import type { NotifyAthleteOptions } from '@/lib/push';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { loadPackLanes } from '@/lib/groups/pack-history';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
@@ -159,6 +164,26 @@ export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<strin
   return out;
 }
 
+/**
+ * Item 142: the staff shared with a pack, and group messages need an approval. The share is in the pack's list at once; the message about it
+ * waits, and is not sent once the share is gone or to whoever left the pack. The owner is asked with the pack's name and none of the words written.
+ */
+async function holdPackShare(db: Db, me: Member, row: ShareRow, groupId: string, recipients: string[], message: string | null): ReturnType<typeof holdMany> {
+  const name = await db.from('groups').select('name').eq('id', groupId).maybeSingle<{ name: string | null }>().then((r) => r.data?.name?.trim() || null, () => null);
+  return holdMany(recipients.map((athleteId): NotifyAthleteOptions => ({
+    athleteId, kind: 'workout_share', actorAthleteId: me.id, url: shareUrl(row.id), tag: `workout-share-${row.id}`, category: categoryForKind('workout_share'),
+    ...keyed('workout_share', row.id, athleteId), copy: (locale) => shareCopy(locale, me.name, message),
+    still: { of: 'share', id: row.id, groupId },
+  })), {
+    askAs: {
+      kind: 'workout_share',
+      copy: (l) => (l === 'he'
+        ? { title: `🤝 שיתוף אימון עם ${name ?? 'דבוקה'}`, body: `האימון כבר מופיע ברשימת השיתופים. ההודעה אומרת מי מהצוות שיתף${message ? ', עם כמה מילים שנכתבו לדבוקה' : ''}.` }
+        : { title: `🤝 A workout shared with ${name ?? 'a pack'}`, body: `It is in the list of shares already. The message says who of the staff shared it${message ? ', with a few words written to the pack' : ''}.` }),
+    },
+  });
+}
+
 async function notifyOn(db: Db, athleteId: string): Promise<boolean> {
   try { return await isFeatureEnabled('notif_workout_share', athleteId, db); } catch { return false; }
 }
@@ -217,7 +242,7 @@ export async function createShare(request: Request, g: Extract<ShareGate, { deni
     if (tableMissing(error)) return shareError('not_ready');
     if (error || !row) throw error ?? new Error('insert returned nothing');
 
-    let notified = 0;
+    let notified = 0, held: Awaited<ReturnType<typeof holdMany>> | null = null;
     if (await notifyOn(db, me.id)) {
       try {
         let recipients: string[] = [];
@@ -230,19 +255,22 @@ export async function createShare(request: Request, g: Extract<ShareGate, { deni
         }
         // Y6: never across the U21 closed world (a youth's pack share reaches staff only). Fails closed.
         recipients = await sameWorldRecipients(db, me.id, recipients);
-        const r = await sendNotification('workout_share', recipients, {
-          copy: (locale) => shareCopy(locale, me.name, message),
-          url: shareUrl(row.id),
-          tag: `workout-share-${row.id}`,
-          actorAthleteId: me.id,
-          objectId: row.id,
-        });
-        notified = r.recipients;
+        if (target.kind === 'group' && me.isStaff && recipients.length > 1 && (await watchMessageHeld())) held = await holdPackShare(db, me, row, target.id, recipients, message);
+        else {
+          const r = await sendNotification('workout_share', recipients, {
+            copy: (locale) => shareCopy(locale, me.name, message),
+            url: shareUrl(row.id),
+            tag: `workout-share-${row.id}`,
+            actorAthleteId: me.id,
+            objectId: row.id,
+          });
+          notified = r.recipients;
+        }
       } catch (err) { noteSwallowed('workout-shares.notify', err); }
     }
 
     const share = shapeShare(row, await people(db, [me.id]), { workout: (await loadSummaries(db, [row])).get(row.id) ?? null });
-    return NextResponse.json({ share, notified }, { status: 201 });
+    return NextResponse.json({ share, notified, ...waitsOf(held) }, { status: 201 });
   } catch (err) {
     noteSwallowed('workout-shares.create', err);
     return shareError('internal', 'Failed to share');
@@ -296,7 +324,8 @@ export async function listShares(request: Request, g: Extract<ShareGate, { denie
       return shapeShare(r, pp, { counts: { seen: count('seen'), joined: count('joined'), declined: count('declined') }, workout: workout(r) });
     });
     const nextBefore = (data || []).length === limit && rows.length > 0 ? (data as ShareRow[])[(data as ShareRow[]).length - 1].created_at : null;
-    return NextResponse.json({ box, shares, nextBefore });
+    // Only what the staff share with a pack waits; a member's own share goes at once.
+    return NextResponse.json({ box, shares, nextBefore, ...(me.isStaff ? await messageApproval(false) : {}) });
   } catch (err) {
     noteSwallowed('workout-shares.list', err);
     return shareError('internal', 'Failed to load shares');

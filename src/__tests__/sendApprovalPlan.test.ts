@@ -14,10 +14,10 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; notify?: boolean }) => { h.watch.push(o.athlete.id); if (o.notify !== false) h.said.push(o.athlete.id); return { status: 'success' }; } }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
 /** The gate as lib/push.ts has it. */
-const send = vi.hoisted(() => async (n: { kind: string; url: string; athleteId: string; copy: (l: string) => { title: string; body: string } }) => {
+const send = vi.hoisted(() => async (n: { kind: string; url: string; athleteId: string; copy: (l: string) => { title: string; body: string }; tells?: object }) => {
   const G = await import('@/lib/notifications/send-approval');
   const name = await G.heldAs([n.kind]);
-  if (name) await G.holdParts(name, n.url, [{ t: 'one', o: { athleteId: n.athleteId, kind: n.kind, url: n.url }, he: n.copy('he'), en: n.copy('en') }], [{ ...n.copy('he'), ids: [n.athleteId] }]);
+  if (name) await G.holdParts(name, n.url, [{ t: 'one', o: { athleteId: n.athleteId, kind: n.kind, url: n.url, tells: n.tells }, he: n.copy('he'), en: n.copy('en') }], [{ ...n.copy('he'), ids: [n.athleteId] }]);
   else h.notes.push(n);
   return {};
 });
@@ -73,6 +73,14 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it('the message of the club’s week says which week it is about; a trainee’s own week does not', async () => {
+  flags();
+  await publish(null, { announce: undefined, notify: true }); await publish('t1', { announce: undefined, notify: true });
+  const about = (ids: string[]) => h.notes.filter((n) => ids.includes(n.athleteId)).map((n) => (n as { about?: string }).about);
+  expect(about(['p1', 'p2', 'p3'])).toEqual([W, W, W]);
+  expect(about(['t1'])).toEqual([undefined]);
+});
 
 describe('Saturday, asked at 17:00', () => {
   it('approved at 17:05 with 3 people; 40 weeks go up by 17:59; at 18:00 everybody gets it, on the one yes', async () => {
@@ -308,5 +316,26 @@ describe.each([['with saturday_plan_push', true], ['without it', false]])('a wee
     at('16:30'); await timed(null);
     await run('17:00'); await run('18:00');
     expect([told(), h.watch, db.tables.app_settings]).toEqual([['p1', 'p2', 'p3'], ['p1'], []]);
+  });
+});
+
+describe('a changed week published now with "update the watches"', () => {
+  const change = async () => {
+    db.tables.athletes.forEach((a) => { if (a.id === 'p1' || a.id === 'p2') a.garmin_auth = { a: 1 }; });
+    at('12:00');
+    await S.publishVersion(db.client, await S.saveDraft(db.client, W, plan(), 'coach'), S.defaultOpts({ notify: false, push: false }), 'coach');
+    at('12:10');
+    await S.publishVersion(db.client, await S.saveDraft(db.client, W, plan('גבעות'), 'coach'), S.defaultOpts({ notify: true, push: true, overwriteWatch: true }), 'coach');
+  };
+  it('the gate on: the watches have it at once and say nothing; one question, and nobody is told before the yes', async () => {
+    flags('send_approval_gate'); await change();
+    expect([h.watch.sort(), h.said, told(), (await captured()).sort()]).toEqual([['p1', 'p2'], [], [], ['p1', 'p2', 'p3']]);
+    at('12:12'); await runSendApprovals(db.client); at('12:13'); await runSendApprovals(db.client);
+    expect((await items()).map((i) => [i.state, i.audience.total])).toEqual([['waiting', 3]]);
+    expect(told()).toEqual([]);
+  });
+  it('the gate off: each is told, and each watch says it, as before', async () => {
+    flags(); await change();
+    expect([h.watch.sort(), h.said.sort(), told(), await captured()]).toEqual([['p1', 'p2'], ['p1', 'p2'], ['p1', 'p2', 'p3'], []]);
   });
 });

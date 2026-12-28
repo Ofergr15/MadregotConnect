@@ -5,6 +5,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, MIGRATION_161, resolvePinUntil } from '@/lib/publish/pin';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     return NextResponse.json({ id, pinnedUntil });
   } catch (err: unknown) {
-    console.error('[feed/items/pin] failed:', err);
+    console.error('[feed/items/pin] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to update the pin'), { status: 500 });
   }
 }

@@ -41,7 +41,7 @@ describe('GET /api/academy/hub: which week it is, on a UTC server', () => {
   ])('%s', async (_n, iso, week, next) => {
     expect(new Date(iso).getTimezoneOffset()).toBe(0);
     expect(await weeks(iso)).toEqual([week, next]);
-  });
+  }, 30_000); // the first one loads the whole hub
 });
 
 /** The trainee's own twelve weeks are the watch's weeks, Monday to Sunday: their night is the one between Sunday and Monday. */

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { AlertTriangle, ChevronDown, Target } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Pencil, Target } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Spinner } from '@/components/ui';
@@ -139,7 +139,7 @@ export function BandPaces({
                     )}>
                       {typeof offset === 'number' ? fmtOffsetSec(offset) : '—'}
                     </div>
-                    <div className="text-2xs text-ink-400 -mt-0.5">
+                    <div className="text-xs text-ink-400 -mt-0.5">
                       {t('traineesShort', { count: b.trainees ?? 0 })}
                     </div>
                   </div>
@@ -189,7 +189,7 @@ export function BandPaces({
                       />
                       <span className="text-xs text-ink-400">{t('secPerKmUnit')}</span>
                     </div>
-                    <p className="text-2xs text-ink-400">{t('bandOffsetHelp', { count: b.trainees ?? 0 })}</p>
+                    <p className="text-xs text-ink-400">{t('bandOffsetHelp', { count: b.trainees ?? 0 })}</p>
                     {error && <p className="text-xs text-accent-red">{error}</p>}
                     <div className="flex gap-2">
                       <button
@@ -263,7 +263,7 @@ export function BandMeaning({ band, canEdit, onChanged }: { band: AcademyBand; c
         <span className="min-w-0 truncate text-xs text-ink-400">{meaning || t('bandMeaningUnset')}</span>
         {canEdit && (
           <button type="button" aria-label={t('bandMeaningEdit')} onClick={() => { setText(meaning ?? ''); setEditing(true); }}
-            className="-my-2 shrink-0 px-1.5 py-2 text-xs font-bold text-brand-600">✎</button>
+            className="-my-2 shrink-0 px-1.5 py-2 text-xs font-bold text-brand-600"><Pencil className="h-3.5 w-3.5" aria-hidden /></button>
         )}
       </div>
     );

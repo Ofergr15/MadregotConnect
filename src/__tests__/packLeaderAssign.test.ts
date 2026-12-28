@@ -22,10 +22,15 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
       : { denied: new Response(JSON.stringify({ code: 'staff_required' }), { status: 403 }), caller: c };
   },
 }));
+const captured = vi.fn();
+vi.mock('@sentry/nextjs', () => ({ captureException: (...a: unknown[]) => captured(...a) }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const flagOn = { current: true };
 const failLog = { current: false };
+/** The read of the whole list (after the write) answers a timeout. */
+const failList = { current: '' };
+const LIST_READ: Record<string, string> = { pack_leaders: 'athlete_id', athletes: 'id, name, group_id' };
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.current, enablementRows: async () => [] }));
 
 const { GET, POST } = await import('@/app/api/packs/[id]/leaders/route');
@@ -49,7 +54,8 @@ beforeEach(() => {
       app_settings: ['key', 'value', 'updated_at'],
     },
     unique: { pack_leaders: [['pack_id', 'athlete_id']], app_settings: [['key']] },
-    fail: (q) => (failLog.current && q.table === 'app_settings' && q.op === 'upsert' ? { code: '57014', message: 'timeout' } : null),
+    fail: (q) => ((failLog.current && q.table === 'app_settings' && q.op === 'upsert')
+      || (q.op === 'select' && q.table === failList.current && LIST_READ[q.table] === q.columns) ? { code: '57014', message: 'timeout' } : null),
     defaults: { pack_leaders: () => ({ created_at: new Date().toISOString() }) },
   });
   db.tables.groups.push({ id: PACK, name: 'Group 2' }, { id: OTHER_PACK, name: 'Group 3' });
@@ -63,6 +69,7 @@ beforeEach(() => {
   db.tables.pack_leaders.push({ pack_id: PACK, athlete_id: LEADER, created_by: STAFF, created_at: '2026-12-01T00:00:00Z' });
   flagOn.current = true;
   failLog.current = false;
+  failList.current = '';
   caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, role: 'admin' };
 });
 const logged = () => JSON.parse(db.tables.app_settings.find((r) => r.key === 'access_log')?.value ?? '[]') as Array<Record<string, unknown>>;
@@ -143,6 +150,40 @@ describe('POST /api/packs/:id/leaders', () => {
     expect((await post(PACK, { athleteId: LEADER, leader: false })).status).toBe(500);
     expect(db.tables.pack_leaders).toMatchObject(before); // the same row: who appointed, and when
     expect(logged()).toEqual([]);
+  });
+
+  it.each(['pack_leaders', 'athletes'])('saved, but the list was not read (%s): 200 that says so, never "nobody leads"', async (table) => {
+    const line = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failList.current = table;
+    const pack = { id: PACK, name: 'Group 2', groupIndex: 2 };
+    expect(await post(PACK, { athleteId: RUNNER, leader: true })).toEqual({
+      status: 200, body: { pack, leaders: [{ athleteId: RUNNER, name: 'יואב', inPack: true }], leadersRead: false },
+    });
+    expect(await post(PACK, { athleteId: RUNNER, leader: false })).toEqual({ status: 200, body: { pack, leaders: [], leadersRead: false } });
+    expect(db.tables.pack_leaders.map((r) => r.athlete_id)).toEqual([LEADER]);
+    expect(logged()).toHaveLength(2);
+    expect(line.mock.calls).toEqual([['pack leaders saved, list not read:', '57014'], ['pack leaders saved, list not read:', '57014']]);
+    failList.current = '';
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).body).not.toHaveProperty('leadersRead');
+    vi.restoreAllMocks();
+  });
+
+  it('not logged and not put back either: both failures are reported, by their shape', async () => {
+    failLog.current = true;
+    const from = db.client.from.bind(db.client);
+    const broken = { data: null, error: { code: '57014', message: 'timeout for person@example.test' } };
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === 'pack_leaders') q.delete = () => ({ eq: () => ({ eq: async () => broken }) });
+      return q;
+    }) as never);
+    const line = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).status).toBe(500);
+    expect(line.mock.calls.map((c) => c[0])).toEqual(['pack leader change not logged:', 'pack leader change not put back:']);
+    expect(line.mock.calls[1][1]).toBe('57014');
+    expect(captured).toHaveBeenCalledTimes(1); // the second goes with the 500 (lib/sentry/capture-5xx)
+    expect((captured.mock.calls[0][0] as Error).message).toMatch(/^not logged: /);
+    vi.restoreAllMocks();
   });
 
   it('only an active member of this club can lead', async () => {

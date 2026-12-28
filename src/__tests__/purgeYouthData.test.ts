@@ -16,6 +16,7 @@ const SCHEMA: Record<string, string[]> = {
   youth_guardian_consent: ['id', 'athlete_id', 'guardian_phone'],
   youth_messages: ['id', 'athlete_id', 'body'],
   result_approvals: ['id', 'athlete_id'],
+  health_declarations: ['id', 'athlete_id', 'signature_path', 'pdf_path'],
 };
 const FORM = { first_name: 'Dana', guardian_name: 'Parent', guardian_phone: '052', flag_chest_pain: true, intake: { injuries: 'x' } };
 let users: Array<{ id: string; email: string }> = [];
@@ -82,7 +83,12 @@ beforeEach(() => {
 
 describe('POST /api/admin/people/delete, full: youth data', () => {
   it('the under-21 form goes, by the address in any case, with the health answers, consent and messages; nobody else\'s', async () => {
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {});
     expect((await full()).status).toBe(200);
+    const lines = said.mock.calls.flat().join(' ');
+    said.mockRestore();
+    expect(lines).toContain(`[people/delete] boss PURGED ${ME}:`);
+    expect(lines).not.toMatch(/Dana|@/);
     expect(forms()).toEqual(['u2', 'u3']);
     for (const t of ['youth_health', 'youth_guardian_consent', 'youth_messages']) expect([t, db.tables[t].map((r) => r.athlete_id)]).toEqual([t, [OTHER]]);
     expect(db.tables.athletes.map((a) => a.id)).toEqual([OTHER]);
@@ -132,7 +138,7 @@ describe.each(DOORS)('%s', (_door, press) => {
   });
 });
 
-describe.each(DOORS)('%s: what was decided about their results (no key ties it to the person)', (door, press) => {
+describe.each(DOORS)('%s: what was decided about their results (no key ties it to the person)', (_door, press) => {
   const left = () => db.tables.result_approvals.map((r) => r.athlete_id);
   beforeEach(() => { db.tables.result_approvals.push({ id: 'r1', athlete_id: ME }, { id: 'r2', athlete_id: OTHER }); });
   it('goes, only theirs', async () => {
@@ -144,8 +150,7 @@ describe.each(DOORS)('%s: what was decided about their results (no key ties it t
     expect((await press()).status).toBe(200);
     expect(db.tables.athletes.map((a) => a.id)).toEqual([OTHER]);
   });
-  // The full purge names what stayed in its report, as for every table there.
-  it.skipIf(door === 'people/delete, full')('could not be erased: the person and their login stay, to be pressed again', async () => {
+  it('could not be erased: the person and their login stay, to be pressed again', async () => {
     refuse('result_approvals', TIMEOUT);
     expect((await press()).status).toBe(500);
     expect(db.tables.athletes.map((a) => a.id)).toEqual([ME, OTHER]);
@@ -261,4 +266,34 @@ it('a full delete that stopped is not logged as done, and the log has no name', 
   const lines = [...log.mock.calls, ...error.mock.calls].flat().join(' ');
   expect(lines).not.toMatch(/PURGED|Dana/);
   expect(lines).toMatch(/stopped/);
+});
+
+describe.each(DOORS)('%s: the files of a health declaration', (_name, door) => {
+  let stored: string[] = [];
+  let down = false;
+  beforeEach(() => {
+    stored = [`${ME}/d1/signature.png`, `${ME}/d1/declaration.pdf`, `${OTHER}/d2/signature.png`];
+    down = false;
+    (db.client as unknown as { storage: unknown }).storage = { from: () => ({
+      list: async () => (down ? { data: null, error: { message: 'down' } } : { data: [], error: null }),
+      remove: async (paths: string[]) => { if (down) return { data: null, error: { message: 'down' } }; stored = stored.filter((p) => !paths.includes(p)); return { data: [], error: null }; },
+    }) };
+    db.tables.health_declarations.push({ id: 'd1', athlete_id: ME, signature_path: stored[0], pdf_path: stored[1] }, { id: 'd2', athlete_id: OTHER, signature_path: stored[2], pdf_path: null });
+  });
+  it('go with the person, and nobody else\'s', async () => {
+    expect((await door()).status).toBe(200);
+    expect(stored).toEqual([`${OTHER}/d2/signature.png`]);
+    expect(db.tables.health_declarations.map((r) => r.id)).toEqual(['d2']);
+  });
+  it('do not go: the person and the login stay', async () => {
+    down = true;
+    expect((await door()).status).not.toBe(200);
+    expect([db.tables.athletes.length, users.length, db.tables.health_declarations.length]).toEqual([2, 1, 2]);
+  });
+  it('signed nothing: a storage that is down holds nobody up', async () => {
+    down = true;
+    db.tables.health_declarations.shift();
+    expect((await door()).status).toBe(200);
+    expect([db.tables.athletes.map((a) => a.id), users]).toEqual([[OTHER], []]);
+  });
 });

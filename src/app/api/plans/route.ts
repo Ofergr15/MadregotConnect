@@ -5,18 +5,23 @@ import { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
+import type { ParsedWorkout } from '@/lib/ai/types';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { saveTraineeWeeks, saveWeekPlanRow, type TraineeWeek } from '@/lib/plans/save-week';
-import { CLUB, WEEK_BUSY, changedSince, clubChangedBody, clubDaysChanged, clubWeekVersion, holdWeeks, inWeekTurn, storedWeekVersion, weekChangedBody } from '@/lib/plans/week-guard';
+import { CLUB, WEEK_BUSY, changedSince, clubChangedBody, clubDaysChanged, clubWeekVersion, holdWeeks, inWeekTurn, packsOf, storedWeekVersion, weekChangedBody } from '@/lib/plans/week-guard';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
 import { planDelivered } from '@/lib/watch/delivered';
-import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { askedDayBody } from '@/lib/plans/bad-day';
+import { keptKeys, recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { workoutVersion } from '@/lib/plan-builder/week-version';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { carryMark } from '@/lib/plans/carry-mark';
+import { hasDayWithoutNumbers, keysMayMove } from '@/lib/plans/keep-keys';
 import { PLAN_STATUSES, normalizePlanStatus } from '@/lib/plans/plan-status';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120; // one save may be for many trainees
@@ -39,6 +44,7 @@ const badRequest = (error: string) => NextResponse.json({ error, code: 'bad_requ
  * 409 code 'week_busy': one of these weeks is being saved at this moment, nothing saved.
  * quiet: true (the club's week) = the admins get no "plan uploaded" message: a week imported from its file. The week's log has it.
  * `timedCancelled: true` beside the club's plan: as in PUT.
+ * Any status but 'draft', with a workout whose name still asks for its day (lib/plans/bad-day ASK_DAY) → 400 { error, code: 'bad_day', workouts }, nothing saved.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
@@ -81,6 +87,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: checked.error, code: 'invalid_plan_status' }, { status: 400 });
     }
 
+    if (checked.status !== 'draft') {
+      for (const parsed of many ? many.map((w) => w.parsed) : [parsed_workouts]) {
+        const askedDay = askedDayBody(parsed, 'publish');
+        if (askedDay) return NextResponse.json(askedDay, { status: 400 });
+      }
+    }
+
     // A personal week for an academy trainee is their coaches' and the manager's
     // to write, not any staff account's (pairing-server.ts academyTraineesNotYours).
     if (athlete_id && (await academyTraineesNotYours(auth.user, [String(athlete_id)])).length) {
@@ -101,7 +114,7 @@ export async function POST(req: NextRequest) {
       }, checkedWeeks);
       if (saved.status === 'busy') return NextResponse.json(WEEK_BUSY, { status: 409 });
       if (saved.status === 'changed') return NextResponse.json(await weekChangedBody(supabase, saved.changed), { status: 409 });
-      for (const r of saved.rows) if (r.error) console.error('Error creating plan:', r.error);
+      for (const r of saved.rows) if (r.error) console.error('Error creating plan:', errorCode(r.error));
       if (saved.rows.every((r) => !r.data)) return NextResponse.json({ error: 'Failed to create plan', code: 'internal' }, { status: 500 });
       return NextResponse.json(many ? { plans: saved.rows.map((r) => ({ athlete_id: r.athleteId, plan: r.data })) } : { plan: saved.rows[0].data }, { status: 201 });
     }
@@ -123,7 +136,7 @@ export async function POST(req: NextRequest) {
     if (sent) return NextResponse.json({ error: 'A plan for this week was sent meanwhile', code: 'week_sent', plan: withClubVersion(sent) }, { status: 409 });
 
     if (error) {
-      console.error('Error creating plan:', error);
+      console.error('Error creating plan:', errorCode(error));
       return NextResponse.json(
         { error: 'Failed to create plan' },
         { status: 500 }
@@ -143,7 +156,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ plan: athlete_id || !data ? data : withClubVersion(data), ...(!athlete_id && timedCancelled ? { timedCancelled } : {}) }, { status: 201 });
   } catch (error: any) {
-    console.error('Create plan error:', error);
+    console.error('Create plan error:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to create plan' },
       { status: 500 }
@@ -240,7 +253,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (error) {
-      console.error('Error fetching plans:', error);
+      console.error('Error fetching plans:', errorCode(error));
       return NextResponse.json(
         { error: 'Failed to fetch plans' },
         { status: 500 }
@@ -257,7 +270,7 @@ export async function GET(req: NextRequest) {
     // A week says which week it is, for the save to send back (weekVersion in POST and PUT).
     return NextResponse.json({ plans: data?.map((p) => (athlete_id ? { ...p, weekVersion: storedWeekVersion(p.parsed_workouts) } : withClubVersion(p))) ?? data });
   } catch (error: any) {
-    console.error('Fetch plans error:', error);
+    console.error('Fetch plans error:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch plans' },
       { status: 500 }
@@ -316,7 +329,7 @@ export async function DELETE(req: NextRequest) {
       .eq('id', plan_id);
 
     if (error) {
-      console.error('Error deleting plan:', error);
+      console.error('Error deleting plan:', errorCode(error));
       return NextResponse.json(
         { error: 'Failed to delete plan' },
         { status: 500 }
@@ -326,7 +339,7 @@ export async function DELETE(req: NextRequest) {
     revalidateWeeklyPlans();
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('Delete plan error:', error);
+    console.error('Delete plan error:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to delete plan' },
       { status: 500 }
@@ -334,13 +347,23 @@ export async function DELETE(req: NextRequest) {
   }
 }
 
+/** The days (0 = Sunday) that hold something else than they did when this save read them, and than what it writes. Boards and marks count. */
+function daysWrittenMeanwhile(was: unknown, now: unknown, writing: unknown): number[] {
+  const [before, is, mine] = [was, now, writing].map(packsOf);
+  const day = (pack: ParsedWorkout[], d: number) => JSON.stringify(pack.filter((w) => w?.dayOfWeek === d).map((w) => [workoutVersion(w), w.clipboardImageUrl, w.clipboardText]));
+  return [0, 1, 2, 3, 4, 5, 6].filter((d) => is.some((pack, i) => day(pack, d) !== day(before[i], d) && day(pack, d) !== day(mine[i], d)));
+}
+
 /**
  * PUT /api/plans - Update a plan's status and/or workouts
  * Body: { plan_id, status?, parsed_workouts?, weekVersion? } (weekVersion: with parsed_workouts, as in POST)
  * The club's week takes one too: GET, POST and PUT answer it with the week, and a day somebody else changed since →
- * 409 { error, code: 'week_changed', days, weekVersion }, nothing saved. Without it the week is replaced, as before.
+ * 409 { error, code: 'week_changed', days, weekVersion }, nothing saved. Without it the week is replaced, as before; only a
+ * day written while this save waited for its turn (its boards too) is the same 409.
  * `timedCancelled: true` beside the club's plan: a version of the week was timed for later in the plan builder, and this
  * save cancelled that. It stays a draft there until it is timed or published again.
+ * A week that is up, or goes up here, with a workout whose name still asks for its day → 400 { code: 'bad_day' }, as in POST. A status
+ * alone is not refused when the week reached a watch: it says what a send ended with.
  */
 export async function PUT(req: NextRequest) {
   const auth = await requireSession(req);
@@ -383,7 +406,7 @@ export async function PUT(req: NextRequest) {
     // A trainee's personal row is their coaches' and the manager's, exactly as POST gates
     // it (QA 23.11 #2): load the row's owner before any write.
     const { data: target, error: targetErr } = await supabase
-      .from('weekly_plans').select('athlete_id, week_start_date, parsed_workouts').eq('id', plan_id).maybeSingle();
+      .from('weekly_plans').select('athlete_id, week_start_date, parsed_workouts, status').eq('id', plan_id).maybeSingle();
     if (targetErr) {
       return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
@@ -391,6 +414,13 @@ export async function PUT(req: NextRequest) {
     const owner = (target as any).athlete_id as string | null;
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+    }
+
+    const was = (target as { status?: unknown }).status;
+    const goesUp = !!checked?.ok && checked.status !== 'draft' && was === 'draft' && !onlyWhileSent;
+    if (parsed_workouts ? !onlyWhileDraft && (checked?.ok ? checked.status : was) !== 'draft' : goesUp) {
+      const askedDay = askedDayBody(parsed_workouts || (target as { parsed_workouts?: unknown }).parsed_workouts, goesUp ? 'publish' : 'save');
+      if (askedDay && (parsed_workouts || await planDelivered(supabase, plan_id) === false)) return NextResponse.json(askedDay, { status: 400 });
     }
 
     const updates: Record<string, unknown> = {};
@@ -402,7 +432,12 @@ export async function PUT(req: NextRequest) {
     }
     // Same normalization as POST — an edit must not strip the matcher hints.
     // Nor the mark of a page that doesn't know it (lib/plans/marked-workout.ts).
-    if (parsed_workouts) updates.parsed_workouts = carryMark((target as { parsed_workouts?: unknown }).parsed_workouts, normalizeParsedWorkouts(parsed_workouts));
+    // And a workout that is saved keeps its key, whatever numbers came (lib/plans/keep-keys.ts).
+    const noNumbers = !!parsed_workouts && hasDayWithoutNumbers(parsed_workouts);
+    const keyed = async (stored: unknown) => normalizeParsedWorkouts(noNumbers && keysMayMove([stored], parsed_workouts)
+      ? await keptKeys(supabase, String((target as { week_start_date?: unknown }).week_start_date).slice(0, 10), owner ?? null, parsed_workouts, undefined, { id: String(plan_id), parsed: stored }) : parsed_workouts);
+    const before = (target as { parsed_workouts?: unknown }).parsed_workouts;
+    if (parsed_workouts) updates.parsed_workouts = carryMark(before, await keyed(before));
 
     // onlyWhileSent is written above; what is left is to read the row. onlyWhileDraft is part of the write itself, so it comes after the version's check.
     const write = async () => onlyWhileSent ? supabase.from('weekly_plans').select().eq('id', plan_id).single()
@@ -420,7 +455,7 @@ export async function PUT(req: NextRequest) {
         const { data: now, error: nowError } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', plan_id).maybeSingle();
         if (nowError) throw nowError;
         const stored = (now as { parsed_workouts?: unknown } | null)?.parsed_workouts;
-        updates.parsed_workouts = carryMark(stored, updates.parsed_workouts);
+        updates.parsed_workouts = carryMark(stored, noNumbers ? carryMark(before, await keyed(stored)) : updates.parsed_workouts);
         if (!owner) {
           const days = clubDaysChanged(weekVersion, stored, updates.parsed_workouts);
           return days.length ? { stop: clubChangedBody(days, stored) } : { done: await write() };
@@ -431,11 +466,26 @@ export async function PUT(req: NextRequest) {
       if (held.busy) return NextResponse.json(WEEK_BUSY, { status: 409 });
       if (held.value.stop) return NextResponse.json(held.value.stop, { status: 409 });
       done = held.value.done;
-    } else done = owner && parsed_workouts ? await inWeekTurn(supabase, owner, week, write) : await write();
+    } else if (parsed_workouts) {
+      // No version: nothing says what the page saw, but what was written while this save waited for its turn is not written over.
+      const turn = await inWeekTurn(supabase, owner ?? CLUB, week, async () => {
+        const { data: now, error: nowError } = await supabase.from('weekly_plans').select('status, parsed_workouts').eq('id', plan_id).maybeSingle();
+        if (nowError) throw nowError;
+        const stored = (now as { parsed_workouts?: unknown } | null)?.parsed_workouts;
+        updates.parsed_workouts = carryMark(stored, await keyed(stored));
+        // Published meanwhile has its own answer below: week_sent, with the week.
+        const published = onlyWhileDraft && (now as { status?: unknown } | null)?.status !== 'draft';
+        const days = published ? [] : daysWrittenMeanwhile((target as { parsed_workouts?: unknown }).parsed_workouts, stored, updates.parsed_workouts);
+        if (!days.length) return { done: await write() };
+        return { stop: owner ? await weekChangedBody(supabase, [{ athleteId: owner, days, weekVersion: storedWeekVersion(stored) }]) : clubChangedBody(days, stored) };
+      });
+      if (turn.stop) return NextResponse.json(turn.stop, { status: 409 });
+      done = turn.done;
+    } else done = await write();
     const { data, error } = done;
 
     if (error) {
-      console.error('Error updating plan:', error);
+      console.error('Error updating plan:', errorCode(error));
       return NextResponse.json(
         { error: 'Failed to update plan' },
         { status: 500 }
@@ -458,7 +508,7 @@ export async function PUT(req: NextRequest) {
     if (row && !owner) return NextResponse.json({ plan: withClubVersion(row), ...(timedCancelled ? { timedCancelled } : {}) });
     return NextResponse.json({ plan: row && weekVersion !== undefined ? { ...row, weekVersion: storedWeekVersion(row.parsed_workouts) } : data });
   } catch (error: any) {
-    console.error('Update plan error:', error);
+    console.error('Update plan error:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to update plan' },
       { status: 500 }

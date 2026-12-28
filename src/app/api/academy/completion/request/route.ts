@@ -9,6 +9,7 @@ import { testEntryUrl } from '@/lib/academy/deep-links';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { loadCompletion } from '@/lib/academy/completion-server';
 import { TEST_REQUEST_KIND, testRequestCopy, whoToAsk, isBrandNew, type PriorRequest } from '@/lib/academy/test-request';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -38,6 +39,7 @@ function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
  *
  * STAFF ONLY and scoped exactly like GET /api/academy/completion — a coach asks their own
  * trainees, never the academy. The body carries nothing: who is asked is the server's answer.
+ * `notReached` = for how many of those asked no phone took the push. A phone that gave no answer is not counted.
  * A write, so view-as refuses it before it gets here.
  */
 export async function POST(request: Request) {
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
     if (denied) return denied;
     return await oneAtATime(() => planAndSend(request, caller));
   } catch (err) {
-    console.error('POST /api/academy/completion/request error:', err);
+    console.error('POST /api/academy/completion/request error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }
@@ -85,6 +87,7 @@ async function planAndSend(request: Request, caller: StaffCaller) {
   const url = testEntryUrl({ traineeV2: TRAINEE_V2_FOR_ALL });
 
   let delivered = 0;
+  let notReached = 0;
   const pending = [...plan.ask];
   const worker = async () => {
     for (let id = pending.shift(); id; id = pending.shift()) {
@@ -98,11 +101,12 @@ async function planAndSend(request: Request, caller: StaffCaller) {
         copy: (locale) => testRequestCopy(locale, { coach: sender.name, coachGender: sender.gender }),
       });
       delivered += r.delivered ?? 0;
+      if (r.delivered === 0 && !r.unsure) notReached += 1;
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pending.length) }, worker));
 
-  return NextResponse.json({ asked: plan.ask.length, already: plan.already.length, delivered });
+  return NextResponse.json({ asked: plan.ask.length, already: plan.already.length, delivered, notReached });
 }
 
 /**

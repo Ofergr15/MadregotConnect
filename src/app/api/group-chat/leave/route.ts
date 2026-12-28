@@ -7,6 +7,7 @@ import { mayEnter, rosterUnsure } from '@/lib/group-chat/logic';
 import { hasPackChat } from '@/lib/group-chat/switch';
 import { unmigrated, unmigratedResponse, writeChatSetting } from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ async function streamMembership(groupId: string, athleteId: string, action: 'rem
     if (action === 'remove') await channel.removeMembers([athleteId]);
     else await channel.addMembers([athleteId]);
   } catch (err) {
-    console.warn(`group chat leave: Stream ${action}Members failed`, err);
+    console.warn(`group chat leave: Stream ${action}Members failed`, errorCode(err));
   }
 }
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
     await streamMembership(groupId, g.athleteId, 'remove');
     return NextResponse.json({ ok: true, groupId, left: true, leftAt });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/leave error:', err);
+    console.error('POST /api/group-chat/leave error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -79,7 +80,7 @@ export async function DELETE(request: Request) {
     await streamMembership(groupId, g.athleteId, 'add');
     return NextResponse.json({ ok: true, groupId, left: false });
   } catch (err: unknown) {
-    console.error('DELETE /api/group-chat/leave error:', err);
+    console.error('DELETE /api/group-chat/leave error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

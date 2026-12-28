@@ -219,13 +219,13 @@ export function RegistryList({
       {byBand.length > 1 && (
         <div className="rounded-card bg-card p-3.5 space-y-2">
           <h3 className="text-xs font-bold text-ink-900">{t('byBand')}</h3>
-          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-1 text-3xs font-semibold text-ink-400">
+          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-1 text-xs font-semibold text-ink-400">
             <span>{t('colBand')}</span><span className="text-end">{t('colAthletes')}</span><span className="text-end">{t('colAverage')}</span>
           </div>
           {byBand.map(band => (
             <div
               key={String(band.bandNumber)}
-              className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-[11px]"
+              className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-xs"
             >
               <span className="text-ink-700">
                 {band.bandNumber === null ? t('noBand') : t.rich('band', { n: band.bandNumber, bdi })}
@@ -250,7 +250,7 @@ function Kpi({ value, label, tone }: { value: number; label: string; tone: strin
   return (
     <div className="rounded-card bg-card px-2 py-2.5 text-center">
       <div className={cn('text-lg font-bold tabular-nums', tone)}><bdi dir="ltr">{value}</bdi></div>
-      <div className="text-[11px] text-ink-500">{label}</div>
+      <div className="text-xs text-ink-500">{label}</div>
     </div>
   );
 }
@@ -267,7 +267,7 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-bold text-ink-900" dir="auto">{row.name}</span>
           {row.overdue && (
-            <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-semibold', OVERDUE_CHIP)}>
+            <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold', OVERDUE_CHIP)}>
               {row.lastTestDate !== null
                 ? t('chipStale')
                 : row.excludedCount > 0 ? t('chipDiscarded') : t('chipNone')}
@@ -276,7 +276,7 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
         </div>
         {/* Second line, never the same line — a date competing with a name is what
             truncated the name in the weekly queue. */}
-        <p className="mt-0.5 text-[11px] text-ink-400">
+        <p className="mt-0.5 text-xs text-ink-400">
           {/* Two different silences, and they used to read as one. An athlete who never
               tested and an athlete whose only test the coach threw out both have no usable
               date, and telling the coach "no test was ever recorded" about a test he
@@ -296,7 +296,7 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
         <div className="text-sm font-bold tabular-nums text-ink-900">
           <bdi dir="ltr">{row.lastPaceSec === null ? '—' : formatPace(row.lastPaceSec)}</bdi>
         </div>
-        <div className={cn('text-[11px] font-semibold tabular-nums', row.direction ? DIRECTION_TONE[row.direction] : 'text-ink-400')}>
+        <div className={cn('text-xs font-semibold tabular-nums', row.direction ? DIRECTION_TONE[row.direction] : 'text-ink-400')}>
           {/* `בסיס` for a first test and `—` for none: one is a baseline, the other is a
               missing measurement, and both used to render as an empty cell. */}
           {row.deltaSec === null
@@ -314,7 +314,7 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
           type="button"
           onClick={onAnalyse}
           aria-label={t('analyseAria', { name: row.name })}
-          className="-my-1 shrink-0 rounded-pill bg-page px-2.5 py-2 text-[11px] font-bold text-brand-600"
+          className="-my-1 shrink-0 rounded-pill bg-page px-2.5 py-2 text-xs font-bold text-brand-600"
         >
           {t('analyse')}
         </button>

@@ -26,7 +26,7 @@ describe('call sites routed through resolveGroup', () => {
   });
 
   it('attendance lane colours are the group hexes (unchanged values)', () => {
-    expect(LANE_HEX).toEqual({ 1: '#16a34a', 2: '#159AFF', 3: '#FF5315', academy: '#8E7CFF' });
+    expect(LANE_HEX).toEqual({ 1: '#16a34a', 2: '#159AFF', 3: '#FF5315', academy: '#8E7CFF', online: '#B9AEFF' });
     expect(LANE_HEX[1]).toBe(resolveGroup('Group 1').hex);
   });
 

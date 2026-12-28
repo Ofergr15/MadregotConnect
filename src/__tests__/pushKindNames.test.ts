@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { lintHebrewCopy } from '@/lib/i18n/he-copy-lint';
 import { PUSH_KIND_NAMES, pushKindName } from '@/lib/notifications/kind-names';
+import { PUSH_KIND_NAMES_EN } from '@/lib/notifications/kind-names-en';
 import { ALWAYS_SENT_KINDS, CATEGORIES, GROUP_CHAT_CATEGORY, KIND_CATEGORY, OWN_SWITCH_KINDS, SPLIT_CATEGORIES, TEAMMATE_RUNS_CATEGORY } from '@/lib/notifications/prefs';
 
 /** Every kind of push has a Hebrew name in the push-health list; before, a kind without one showed the title of one push. */
@@ -26,7 +27,7 @@ const sent = (() => {
   const sources = files(join(process.cwd(), 'src')).map((f) => readFileSync(f, 'utf8'));
   const constants = new Map(sources.flatMap((s) => [...s.matchAll(/const (\w*KIND) = '([a-z_-]+)'/g)].map((m) => [m[1], m[2]] as const)));
   for (const s of sources) {
-    for (const m of s.matchAll(/\b(?:notifyAthletes?|notifyStaff|sendNotification)\(/g)) {
+    for (const m of s.matchAll(/\b(?:notifyAthletes?|notifyOnce|notifyStaff|sendNotification)\(/g)) {
       const from = m.index! + m[0].length;
       let i = from;
       for (let d = 1; i < s.length && d > 0; i++) { if (s[i] === '(') d++; else if (s[i] === ')') d--; }
@@ -62,6 +63,17 @@ describe('the names', () => {
     for (const [k, v] of Object.entries(PUSH_KIND_NAMES)) if (k.startsWith('academy_')) expect(v, k).not.toContain('דבוק');
     expect(PUSH_KIND_NAMES.academy_band_set).toContain('רמה');
     expect(PUSH_KIND_NAMES.pack_moved).toContain('דבוקה');
+  });
+
+  it('the English list has the same kinds, with the same icon and no Hebrew', () => {
+    expect(Object.keys(PUSH_KIND_NAMES_EN)).toEqual(Object.keys(PUSH_KIND_NAMES));
+    for (const [k, v] of Object.entries(PUSH_KIND_NAMES_EN)) {
+      expect(v, k).not.toMatch(/[\u0590-\u05ff]/);
+      expect(v.split(' ')[0], k).toBe(PUSH_KIND_NAMES[k].split(' ')[0]);
+      if (k.startsWith('academy_')) expect(v, k).not.toMatch(/pack/i);
+    }
+    expect(pushKindName('record', 'כותרת', PUSH_KIND_NAMES_EN)).toBe('🏆 New record');
+    expect(pushKindName('brand_new', 'כותרת', PUSH_KIND_NAMES_EN)).toBe('כותרת');
   });
 
   it('a kind nobody named keeps the title, then the key', () => {

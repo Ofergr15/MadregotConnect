@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
       .sort((a, b) => (a.readAt ? 1 : 0) - (b.readAt ? 1 : 0) || a.name.localeCompare(b.name));
     return NextResponse.json({ delivered: people.length, read: people.filter((p) => p.readAt).length, people });
   } catch (error) {
-    console.error('GET /api/academy/week-moments/receipts', error);
+    console.error('GET /api/academy/week-moments/receipts', errorCode(error));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

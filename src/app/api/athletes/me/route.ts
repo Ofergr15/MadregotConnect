@@ -16,6 +16,7 @@ import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { historyImportStatus, readHistoryCursors, type HistoryImportStatus } from '@/lib/garmin/history-schedule';
 import { israelToday, weekStartDayOf } from '@/lib/utils';
 import { cleanHiddenList, readDefaultHidden, writeDefaultHidden } from '@/lib/athletes/default-hidden';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** Columns the select string pulls that the client's inferred row type doesn't carry. */
 interface AthleteMeExtras {
@@ -170,7 +171,7 @@ async function handleGET(req: NextRequest) {
 
   // On a 404 the app also throws away its saved copy of the profile; on a 500 it keeps it.
   if (error && !NO_ROW.has(error.code)) {
-    console.error('GET /api/athletes/me: the profile was not read:', error);
+    console.error('GET /api/athletes/me: the profile was not read:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load the profile'), { status: 500 });
   }
   if (error || !data) {
@@ -393,7 +394,7 @@ export async function PUT(req: NextRequest) {
       if (heightCm !== undefined) bodyUpdate.height_cm = heightCm;
       if (weightKg !== undefined) bodyUpdate.weight_kg = weightKg;
       const { error: bodyError } = await supabase.from('athletes').update(bodyUpdate).eq('id', id);
-      if (bodyError && !missingColumn(bodyError)) console.error('height/weight save failed:', bodyError.message);
+      if (bodyError && !missingColumn(bodyError)) console.error('height/weight save failed:', errorCode(bodyError));
       return !bodyError;
     };
 
@@ -458,7 +459,7 @@ export async function PUT(req: NextRequest) {
       },
     });
   } catch (error) {
-    console.error('Failed to update personal info:', error);
+    console.error('Failed to update personal info:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update personal info' }, { status: 500 });
   }
 }

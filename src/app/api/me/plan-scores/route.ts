@@ -7,6 +7,7 @@ import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ weekStart, scores });
   } catch (err: any) {
-    console.error('[me/plan-scores] failed:', err);
+    console.error('[me/plan-scores] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

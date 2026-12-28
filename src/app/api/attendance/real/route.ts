@@ -3,8 +3,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { activeRoster, people, presenceBetween, sessionsBetween } from '@/lib/attendance/real-server';
+import { onlineApart } from '@/lib/academy/online-apart';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { newestMarks } from '@/lib/attendance/newest-mark';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,9 +28,11 @@ export async function GET(request: Request) {
   try {
     const db = createServerClient();
     const today = israelToday();
-    const [sessions, folk, coachMarks, roster, newest] = await Promise.all([
-      sessionsBetween(db, from, to, today), people(db), presenceBetween(db, from, to), activeRoster(db), newestMarks(db, from, to),
+    const [sessions, folk, coachMarks, roster, newest, online] = await Promise.all([
+      sessionsBetween(db, from, to, today), people(db), presenceBetween(db, from, to), activeRoster(db), newestMarks(db, from, to), onlineApart(db),
     ]);
+    for (const p of Object.values(folk)) if (p.academy && online.has(p.id)) p.online = true;
+    for (const e of roster?.academy ?? []) if (online.has(e.id)) e.online = true;
     // From the rule's first day on: the newest mark by hand, a coach's or a pack leader's.
     const presence = coachMarks && newest
       ? { ...coachMarks, ...Object.fromEntries([...newest.days].map(([date, d]) => [date, Object.fromEntries(d.hand)])) }
@@ -60,10 +64,12 @@ export async function GET(request: Request) {
         2: active.filter((p) => p.pack === 2 && !p.academy).length,
         3: active.filter((p) => p.pack === 3 && !p.academy).length,
         academy: active.filter((p) => p.academy).length,
+        // Of the academy's: how many of them are not expected (`academy_online_apart`).
+        ...(online.size ? { online: active.filter((p) => p.online).length } : {}),
       },
     });
   } catch (err) {
-    console.error('attendance/real failed:', err);
+    console.error('attendance/real failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read attendance' }, { status: 500 });
   }
 }

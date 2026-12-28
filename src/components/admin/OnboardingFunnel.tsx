@@ -56,7 +56,7 @@ const shortDate = (iso: string) => {
 
 export function OnboardingFunnel() {
   const t = useTranslations('onbFunnel');
-  const { data, error } = useApi<Data>('/api/admin/onboarding-funnel');
+  const { data, error, mutate } = useApi<Data>('/api/admin/onboarding-funnel');
   const [range, setRange] = useState<Range>('30');
   const [lane, setLane] = useState<LaneKey>('all');
   // ?stage=approved (the approvers' reminder push lands here): open on that club step.
@@ -173,7 +173,7 @@ export function OnboardingFunnel() {
         <p className="mb-1 text-xs text-ink-500">{picked ? t('j.listAtHint') : t('j.listHint')}</p>
         {listed.length === 0 && <p className="py-6 text-center text-sm text-ink-500">{picked ? t('j.emptyAt') : t('j.emptyStuck')}</p>}
         {[...listed].sort((a, b) => Number(b.stuck) - Number(a.stuck) || b.waitingHours - a.waitingHours).map((p) => (
-          <PersonRow key={p.key} p={p} stageName={(k) => stageName(p.lane, k)} dur={(h) => dur(h, t)} />
+          <PersonRow key={p.key} p={p} stageName={(k) => stageName(p.lane, k)} dur={(h) => dur(h, t)} onChanged={() => { void Promise.resolve(mutate()).catch(() => undefined); }} />
         ))}
       </Card>
     </div>
@@ -229,10 +229,11 @@ function LaneFunnel({ stages, name, picked, onPick, dur, t }: {
 
 const OWNER_TONE: Record<string, string> = { staff: 'bg-accent-red/10 text-accent-red-ink', manager: 'bg-accent-red/10 text-accent-red-ink', coach: 'bg-accent-red/10 text-accent-red-ink' };
 
-function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: string) => string; dur: (h: number | null) => string }) {
+function PersonRow({ p, stageName, dur, onChanged }: { p: JourneyPerson; stageName: (k: string) => string; dur: (h: number | null) => string; onChanged: () => void }) {
   const t = useTranslations('onbFunnel');
   const tq = useTranslations('entryQueue');
   const tp = useTranslations('people');
+  const tr = useTranslations('registrationsQueue');
   const [result, setResult] = useState<'busy' | 'ok' | 'fail' | null>(null);
   // After an approve: what its answer says about the mail to them. Null = another action, or none.
   const [approved, setApproved] = useState<RequestMail | null>(null);
@@ -240,6 +241,8 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
   const [notReached, setNotReached] = useState(false);
   // An approval refused with a reason.
   const [refused, setRefused] = useState<ApproveRefusal | null>(null);
+  // The request holds other details by now: nobody was approved, and the list is read again.
+  const [changed, setChanged] = useState(false);
   const initials = p.name.split(/\s+/).map((n) => n[0]).join('').toUpperCase().slice(0, 2);
 
   const post = async (url: string, body: Record<string, string>) => {
@@ -247,6 +250,7 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
     setApproved(null);
     setNotReached(false);
     setRefused(null);
+    setChanged(false);
     try {
       const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
       const byRequest = url === '/api/admin/registrations/approve';
@@ -257,7 +261,11 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
         if (byRequest) setApproved(requestMail(out));
         else if (url === '/api/admin/approve') setApproved({ notSent: mailNotSentKey(out), went: mailWent(out), linkSent: mailWent(out) });
         else if (!reminderWent(out)) { setNotReached(true); setResult('fail'); return; }
-      } else if (url === '/api/admin/approve') setRefused(approveRefusal(res.status, await res.json().catch(() => null)));
+      } else {
+        const why = await res.json().catch(() => null);
+        if (res.status === 409 && why?.error === 'request-changed') { setChanged(true); onChanged(); }
+        else if (url === '/api/admin/approve') setRefused(approveRefusal(res.status, why));
+      }
       setResult(res.ok ? 'ok' : 'fail');
     } catch { setResult('fail'); }
   };
@@ -274,8 +282,8 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
     action = (
       <button type="button" disabled={result === 'busy' || result === 'ok'}
         onClick={() => (p.athleteId
-          ? post('/api/admin/approve', { athleteId: p.athleteId })
-          : post('/api/admin/registrations/approve', { id: p.requestId!, groupId: p.groupId! }))}
+          ? post('/api/admin/approve', { athleteId: p.athleteId, ...(p.requestMark ? { shownMark: p.requestMark } : {}) })
+          : post('/api/admin/registrations/approve', { id: p.requestId!, groupId: p.groupId!, ...(p.requestMark ? { shownMark: p.requestMark } : {}) }))}
         className={cn(btn, 'bg-accent-900 text-white disabled:opacity-60')}>
         {result === 'ok' ? `✓ ${approved?.linkSent ? t('j.actApproved') : tp('actApproved')}` : t('j.actApproveNow')}
       </button>
@@ -330,7 +338,7 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
         )}
         {result === 'ok' && approved?.notSent && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{tq(approved.notSent)}</p>}
         {result === 'ok' && (!approved || approved.linkSent) && <p className="mt-1 text-2xs font-bold text-accent-900">✓ {t('j.actDone')}</p>}
-        {result === 'fail' && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{refused ? <ApproveRefused refusal={refused} /> : t(notReached ? 'ip.failed' : 'j.actFailed')}</p>}
+        {result === 'fail' && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{refused ? <ApproveRefused refusal={refused} /> : changed ? tr('errorRequestChanged') : t(notReached ? 'ip.failed' : 'j.actFailed')}</p>}
       </div>
       {/* Under the text on a phone, beside it on a computer. */}
       {action && <div className="basis-full ps-12 sm:basis-auto sm:ps-0">{action}</div>}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { GOAL_RACE, goalRaceProgress } from '@/lib/goal-race';
+import { readFileSync } from 'node:fs';
+import { GOAL_RACE, goalRaceOver, goalRaceProgress } from '@/lib/goal-race';
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -25,5 +26,19 @@ describe('goalRaceProgress', () => {
     const late = goalRaceProgress(GOAL_RACE.blockStart.getTime() + 40 * WEEK);
     expect(late.week).toBe(GOAL_RACE.totalWeeks);
     expect(late.totalWeeks).toBe(GOAL_RACE.totalWeeks);
+  });
+});
+
+describe('goalRaceOver', () => {
+  it('race day is still on; the day after is over', () => {
+    expect(goalRaceOver(GOAL_RACE.date.getTime() - DAY)).toBe(false);
+    expect(goalRaceOver(GOAL_RACE.date.getTime() + DAY - 1)).toBe(false);
+    expect(goalRaceOver(GOAL_RACE.date.getTime() + DAY + 1)).toBe(true);
+  });
+
+  it("the home's countdown is drawn only while it is not over", () => {
+    const home = readFileSync('src/app/(app)/dashboard/page.tsx', 'utf8');
+    expect(home).toMatch(/\{!goalRaceOver\(\) && <div[^>]*>\s*<p[^>]*>🏆/);
+    expect(home.match(/🏆/g)).toHaveLength(1);
   });
 });

@@ -6,6 +6,7 @@ import { availableViews, resolveHubView } from '@/lib/academy/hub';
 import { readHub } from '@/lib/academy/hub-server';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
     const payload = await readHub({ view, views: availableViews(hc), callerId: caller.athleteId, scope, startDay: choice.startDay });
     return NextResponse.json({ ...payload, ...choice.echo });
   } catch (error: any) {
-    console.error('academy hub failed', error);
+    console.error('academy hub failed', errorCode(error));
     return NextResponse.json(internalErrorBody('academy hub failed'), { status: 500 });
   }
 }

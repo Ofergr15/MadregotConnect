@@ -6,7 +6,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { followupDue, pickOneFollowupPerRunner, type Trend } from './pain';
 import { neutralPainWords } from './pain-relations';
 import { painRecipientIds } from './pain-server';
-import { swallowAs } from '@/lib/errors/swallowed';
+import { errorCode, swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
 import { neutralNoCheckinCopy } from '@/lib/notifications/neutral-push';
 
@@ -31,7 +31,7 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
   const { data: cks, error: cksError } = await db.from('pain_checkins').select('report_id, trend, created_at').in('report_id', rows.map((r) => r.id)).order('created_at');
   // Who already answered is not known: ask nobody and tell no coach. The next pass of the hour tries again.
   if (cksError) {
-    console.error('[pain follow-ups] check-ins not read, round skipped:', cksError.message);
+    console.error('[pain follow-ups] check-ins not read, round skipped:', errorCode(cksError));
     return { asked: 0, escalated: 0 };
   }
   const lastTrend = new Map<string, Trend>();
@@ -67,14 +67,14 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
     // athlete → no recipient lookup, no coach notification, no escalated_at write (2026-11-22).
     // The report stays unescalated, so switching the feature back on still escalates it once.
     if (!(await isFeatureEnabled('feedback_pain', r.athleteId, db))) continue;
-    const [{ ids }, { data: a }] = await Promise.all([
-      painRecipientIds(db, r.athleteId),
+    const [{ ids, coverTo }, { data: a }] = await Promise.all([
+      painRecipientIds(db, r.athleteId, { at: r.createdAt }),
       db.from('athletes').select('name').eq('id', r.athleteId).maybeSingle(),
     ]);
     const neutral = await neutralPainWords(db, ids, r.athleteId);
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id, kind: 'pain_no_checkin', url: `/coach/pain/${r.id}`, tag: `pain-nocheckin-${r.id}`,
-      category: 'management', actorAthleteId: r.athleteId, ...(neutral.has(id) ? { hideActor: true } : {}),
+      category: 'management', actorAthleteId: r.athleteId, ...(coverTo?.has(id) ? { coverTo: coverTo.get(id) } : {}), ...(neutral.has(id) ? { hideActor: true } : {}),
       copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember') }),
       pushCopy: neutral.has(id) ? undefined : (locale) => neutralNoCheckinCopy(locale, { name: nameOr(locale, a?.name, 'fallback.clubMember') }),
     }).catch(swallowAs('feedback.followups', null))));

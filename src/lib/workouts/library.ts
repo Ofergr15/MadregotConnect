@@ -61,7 +61,7 @@ export async function workoutLibraryOn(db: Db, athleteId: string | null): Promis
 
 /** The same question for one of the library's switches. */
 export async function librarySwitchOn(
-  db: Db, feature: typeof WORKOUT_LIBRARY_FEATURE | 'workout_library_save', athleteId: string | null,
+  db: Db, feature: typeof WORKOUT_LIBRARY_FEATURE | 'workout_library_save' | 'workout_book_history' | 'workout_book_no_duplicates', athleteId: string | null,
 ): Promise<boolean> {
   try {
     const { rows, failed } = await readEnablementRows([feature], db as never);
@@ -89,7 +89,7 @@ export interface LibraryRow {
 
 /** Keys that are about one week's copy (its day, its artifacts, its fixes), not the workout. */
 const WEEK_KEYS = new Set([
-  'dayOfWeek', 'workoutKey', 'originalKey', 'partIndex', 'partCount', 'clipboardImageUrl', 'clipboardText',
+  'dayOfWeek', 'workoutKey', 'originalKey', 'partIndex', 'dayPlace', 'partCount', 'clipboardImageUrl', 'clipboardText',
   'autoFixes', 'paceAdjust', 'daySession',
 ]);
 
@@ -239,6 +239,25 @@ export function withoutTwins<R extends Record<string, unknown>>(rows: R[]): R[] 
   return rows.filter((r) => !isPersonal(r) || !club.has(structure.get(r)));
 }
 
+/** A row as the staff read it. Who saved it by hand and what it replaces (./library-save) stay on the server. */
+export function libraryItem(r: Record<string, unknown>): LibraryItem {
+  const workout = { ...((r.workout ?? {}) as Record<string, unknown>) };
+  delete workout.savedBy;
+  delete workout.replaces;
+  return {
+    id: String(r.id),
+    name: String(r.name ?? ''),
+    type: isLibraryType(r.workout_type) ? r.workout_type : 'easy',
+    distanceKm: r.distance_km == null ? null : Number(r.distance_km),
+    durationSec: r.duration_sec == null ? null : Number(r.duration_sec),
+    group: r.group_number == null ? null : Number(r.group_number),
+    workout,
+    sourcePlanId: (r.source_plan_id as string | null) ?? null,
+    firstSeenAt: (r.first_seen_at as string | null) ?? null,
+    lastSeenAt: (r.last_seen_at as string | null) ?? null,
+  };
+}
+
 /** The library, filtered, newest-seen first. Missing table → `{ available: false }`; any other error throws. */
 export async function readWorkoutLibrary(db: Db, f: LibraryFilters): Promise<LibraryRead> {
   let q = db.from(WORKOUT_LIBRARY_TABLE).select(LIBRARY_SELECT);
@@ -254,18 +273,7 @@ export async function readWorkoutLibrary(db: Db, f: LibraryFilters): Promise<Lib
     throw error;
   }
   const rows = (data || []) as Array<Record<string, unknown>>;
-  const items = withoutTwins(rows).map((r) => ({
-    id: String(r.id),
-    name: String(r.name ?? ''),
-    type: (isLibraryType(r.workout_type) ? r.workout_type : 'easy') as LibraryType,
-    distanceKm: r.distance_km == null ? null : Number(r.distance_km),
-    durationSec: r.duration_sec == null ? null : Number(r.duration_sec),
-    group: r.group_number == null ? null : Number(r.group_number),
-    workout: (r.workout ?? {}) as Record<string, unknown>,
-    sourcePlanId: (r.source_plan_id as string | null) ?? null,
-    firstSeenAt: (r.first_seen_at as string | null) ?? null,
-    lastSeenAt: (r.last_seen_at as string | null) ?? null,
-  }));
+  const items = withoutTwins(rows).map(libraryItem);
   // Counted before the twins are left out: a short list is not the end of the library.
   return { available: true, items, more: rows.length >= f.limit };
 }

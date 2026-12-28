@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { signupRequestCopy } from '@/lib/notifications/copy';
@@ -56,7 +57,7 @@ export async function queuePendingStravaSignup(input: {
     // nothing to announce a second time.
     if (insertError) {
       if (insertError.code === '23505') return { queued: true };
-      console.error('Failed to queue a pending Strava signup:', insertError);
+      console.error('Failed to queue a pending Strava signup:', errorCode(insertError));
       return { queued: false };
     }
 
@@ -70,7 +71,7 @@ export async function queuePendingStravaSignup(input: {
     return { queued: true };
   } catch (err) {
     // Includes 42P01 if migration 083 was never applied in this environment.
-    console.error('Failed to queue a pending Strava signup:', err);
+    console.error('Failed to queue a pending Strava signup:', errorCode(err));
     return { queued: false };
   }
 }
@@ -192,10 +193,10 @@ export async function announceSignupRequest(input: {
         groupName: input.groupName ?? null,
       });
     } catch (mailErr) {
-      console.error('Failed to email the approvers about a pending Strava signup:', mailErr);
+      console.error('Failed to email the approvers about a pending Strava signup:', errorCode(mailErr));
     }
 
   } catch (err) {
-    console.error('Failed to announce a signup request:', err);
+    console.error('Failed to announce a signup request:', errorCode(err));
   }
 }

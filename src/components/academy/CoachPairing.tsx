@@ -194,7 +194,7 @@ export function CoachPairing({
     const bandOffset = member.band?.paceProfile?.offsetSeconds;
     return (
       <div className="mb-5" dir="auto">
-        <p className="px-4 mb-1.5 text-2xs font-bold uppercase tracking-wider text-ink-400">
+        <p className="px-4 mb-1.5 text-xs font-bold uppercase tracking-wider text-ink-400">
           {t('choosePace')}
         </p>
         <div className="rounded-card bg-card/80 border border-page/50 p-4 space-y-4">
@@ -280,7 +280,7 @@ export function CoachPairing({
               </div>
               {/* Says which way the number goes, because "+30" is only obvious
                   once you already know the convention. */}
-              <p className="text-2xs text-ink-400">{t('paceOffsetHelp')}</p>
+              <p className="text-xs text-ink-400">{t('paceOffsetHelp')}</p>
             </div>
           )}
 
@@ -396,7 +396,7 @@ function Expanded({
 }) {
   return (
     <div className="mb-5" dir="auto">
-      <p className="px-4 mb-1.5 text-2xs font-bold uppercase tracking-wider text-ink-400">{title}</p>
+      <p className="px-4 mb-1.5 text-xs font-bold uppercase tracking-wider text-ink-400">{title}</p>
       <div className="rounded-card bg-card/80 border border-page/50 overflow-hidden divide-y divide-page/50">
         {children}
       </div>

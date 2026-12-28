@@ -8,6 +8,7 @@ import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { paceAtHr, paceAtHrPoints, type PaceRunInput, type RunKind } from '@/lib/fitness/pace-at-hr';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,7 +69,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json(paceAtHr(runs, { today, weeks, planned }));
   } catch (err) {
-    console.error('[pace-at-hr] failed:', err);
+    console.error('[pace-at-hr] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

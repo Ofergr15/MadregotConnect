@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { appleAudiences, verifyAppleIdentityToken, type VerifyOptions } from '@/lib/auth/apple-identity';
 import { rowGivesMore } from '@/lib/auth/row-powers';
 import { addressProven, provenByApple, withJoiner } from '@/lib/join-flow/joiner';
@@ -78,12 +79,12 @@ export async function stampSignupAppleSub(db: Db, requestId: string, sub: string
     if (error && intake && isMissingColumn(error, 'intake')) return await stampSignupAppleSub(db, requestId, sub, secretHash);
     if (error && isMissingColumn(error, 'status_secret_hash')) ({ data, error } = await write().select('id'));
     if (error) {
-      if (!isMissingColumn(error, 'apple_sub')) console.error('[signup] failed to store apple sub:', error);
+      if (!isMissingColumn(error, 'apple_sub')) console.error('[signup] failed to store apple sub:', errorCode(error));
       return false;
     }
     return !!data?.length;
   } catch (err) {
-    console.error('[signup] failed to store apple sub:', err);
+    console.error('[signup] failed to store apple sub:', errorCode(err));
     return false;
   }
 }
@@ -138,7 +139,7 @@ export async function carryAppleSubToAthlete(db: Db, requestId: string, athleteI
     }
     return 'linked';
   } catch (err) {
-    console.error('[approve] failed to carry apple sub:', err);
+    console.error('[approve] failed to carry apple sub:', errorCode(err));
     return 'failed';
   }
 }

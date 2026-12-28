@@ -14,7 +14,9 @@ import { packListFilter, parseSquadParam } from '@/lib/feed/squad-filter';
 import { athletesInLevel, mayFilterByLevel } from '@/lib/academy/feed-levels';
 import { internalErrorBody } from '@/lib/api-error';
 import { oncePerMessage, visibleToViewer } from '@/lib/feed/audience';
+import { withoutOnlyMeCards, type CardRow } from '@/lib/feed/only-me';
 import { withRanTogether } from '@/lib/feed/group-runs';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -218,6 +220,7 @@ async function handleGET(request: Request) {
         .filter((r) => visibleToViewer(r as { payload?: unknown; author_athlete_id?: string | null }, auth.user));
       // FU1: staff read every pack's copy of a message sent to several packs — show it once.
       page = oncePerMessage(page as Array<{ payload?: unknown; body?: unknown; occurred_at?: unknown }>, auth.user) as typeof raw;
+      page = (await withoutOnlyMeCards(supabase, auth.user, page as CardRow[])) as typeof raw; // `only_me_everywhere` (off)
 
       // T106: every row of this page was filtered out but more exist — an empty page with a nextCursor reads
       // as "nothing here" on the client. Re-read from this page's end, at most MAX_EXTRA_FEED_READS times;
@@ -254,7 +257,7 @@ async function handleGET(request: Request) {
 
     return NextResponse.json({ items, nextCursor });
   } catch (err: unknown) {
-    console.error('Feed fetch error:', err);
+    console.error('Feed fetch error:', errorCode(err));
     // Fixed body: the raw error (a PostgREST message, a column name) never reaches the client.
     return NextResponse.json(internalErrorBody('Failed to load feed'), { status: 500 });
   }

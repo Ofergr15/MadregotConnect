@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAdminCaller } from '@/lib/auth/require-admin';
+import { feedbackLeftOut } from '@/lib/moderation/reporter';
 import { NOT_DELETION } from '@/lib/account/request-line';
 import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelDateAnchor, israelToday, toISODate, weekStartOn } from '@/lib/utils';
@@ -55,7 +56,8 @@ export async function GET(request: Request) {
   try {
     const denied = await requireStaff(request);
     if (denied) return denied;
-    const seesAll = isAdminCaller((await resolveVerifiedCaller(request)).caller);
+    const { caller } = await resolveVerifiedCaller(request);
+    const seesAll = isAdminCaller(caller);
 
     const supabase = createServerClient();
     const freshReports = supabase.from('feedback').select('id', { count: 'exact', head: true }).or('status.is.null,status.eq.new');
@@ -95,6 +97,7 @@ export async function GET(request: Request) {
       recentRuns,
       appOpens,
       resultApprovals,
+      leftOut,
     ] = await Promise.all([
       // Migration 083. Oldest-first ordering doesn't matter for a count.
       supabase.from('signup_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
@@ -170,6 +173,9 @@ export async function GET(request: Request) {
 
       // Results that wait for an admin (switch club_result_approval, off): the admins' own row, null for everybody else and when off.
       seesAll ? waitingCount(supabase) : null,
+
+      // Content reports that are not in this person's list are not in its number.
+      feedbackLeftOut(supabase, caller),
     ]);
 
     const count = (r: { count: number | null; error: { code?: string } | null }) =>
@@ -189,6 +195,7 @@ export async function GET(request: Request) {
       opens: appOpens,
     });
 
+    const openReports = count(reports);
     const total = count(deliveriesTotal) ?? 0;
     const ok = count(deliveriesOk) ?? 0;
     const dayTotal = known(deliveriesDay);
@@ -200,7 +207,7 @@ export async function GET(request: Request) {
       // that is merely worth knowing.
       attention: {
         pendingRegistrations: count(registrations),
-        openReports: count(reports),
+        openReports: openReports == null ? null : Math.max(0, openReports - leftOut.fresh),
         resultApprovals,
         unfinishedOnboarding: count(unfinished),
         nextWeekStart,

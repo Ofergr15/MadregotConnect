@@ -9,7 +9,7 @@ import { PersonActions, PlacesSection, PlanSection, RecordsSection, RunsSection,
 // 10-20). Development only.
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const RUNS = {
-  today: [{ title: '10 × 1600', count: 17, names: ['Tarkin', 'Ben', 'Amit', 'Ido', 'Ori'], href: '/dashboard/quality-session' }],
+  today: [{ title: '10 × 1600', count: 17, names: ['Tarkin', 'Ben', 'Amit', 'Ido', 'Ori'], athleteIds: ['p1', 'p2', 'p3', 'p4', 'p5'], href: '/dashboard/quality-session' }],
   runs: [
     { id: '1', athleteId: 'me', name: 'Ofer Grosfeld', title: '10 × 1600', date: today, km: 21.1, pace: 257, mine: true },
     { id: '2', athleteId: 'a', name: 'Alon Lifshitz', title: 'Intervals 1600*5', date: '2026-03-10', km: 12.3, pace: 270, mine: false },

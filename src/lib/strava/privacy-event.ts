@@ -8,6 +8,7 @@
  * believed and "now visible" is not. A forged event can therefore only hide a run, and the next
  * sync gives it back.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { findCrossSourceDuplicate } from '@/lib/activity-dedup';
 import { decrypt } from '@/lib/encryption';
@@ -24,7 +25,7 @@ async function askStrava(db: Db, athlete: { id: string; strava_auth?: unknown },
     const token = await getValidStravaToken(db, athlete.id, decrypt(athlete.strava_auth) as StravaTokens);
     return token ? await new StravaClient(token).getActivity(activityId) : null;
   } catch (e) {
-    console.warn('strava privacy event: Strava not asked:', e instanceof Error ? e.message : String(e));
+    console.warn('strava privacy event: Strava not asked:', errorCode(e));
     return null;
   }
 }

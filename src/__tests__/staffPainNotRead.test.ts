@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   db = createMemoryDb({ schema: {
     pain_reports: ['id', 'athlete_id', 'area', 'side', 'severity', 'since', 'effect', 'note', 'activity_id', 'mark_injured', 'status', 'resolved_by', 'created_at', 'edited_at', 'updated_at', 'withdrawn_at', 'resolved_at', 'seen_at', 'seen_by', 'last_followup_on', 'escalated_at'],
-    workout_feedback: ['id', 'athlete_id', 'pain', 'pain_detail', 'difficulty', 'feel', 'comment', 'created_at'],
+    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain', 'pain_detail', 'difficulty', 'feel', 'comment', 'created_at'],
     athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'laps'],
   } });
   db.tables.pain_reports.push({ id: 'p1', athlete_id: RUNNER, area: 'knee', severity: 7, status: 'open', created_at: '2026-12-22T06:00:00Z', seen_at: null });

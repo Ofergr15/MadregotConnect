@@ -44,14 +44,14 @@ describe('surveyResults copy', () => {
 
   it('renders the Hebrew as before', () => {
     const s = mount('he');
-    for (const w of ['‹ סקרים', 'דבוקה 2', 'נסגר ד׳ 18.11 · 20:00', 'התראה ל-3', 'אנונימי — בלי שמות', 'מוביל', 'עוד לא ענו · 2', 'נשלחה ל-2 · 1 ענו אחריה', 'תזכורת עכשיו ל-2 שלא ענו', '1 מהם מקבלים התראות', 'העתקת השמות', 'הפרסום בפיד ‹']) {
+    for (const w of ['סקרים', 'דבוקה 2', 'נסגר ד׳ 18.11 · 20:00', 'התראה ל-3', 'אנונימי — בלי שמות', 'מוביל', 'עוד לא ענו · 2', 'נשלחה ל-2 · 1 ענו אחריה', 'תזכורת עכשיו ל-2 שלא ענו', '1 מהם מקבלים התראות', 'העתקת השמות', 'הפרסום בפיד ‹']) {
       expect(s).toContain(w);
     }
   });
 
   it('renders the English copy with no Hebrew left', () => {
     const s = mount('en');
-    for (const w of ['‹ Surveys', 'Pack 2', 'Closes Wed 18.11 · 20:00', 'Notified 3', 'Anonymous — no names', 'Leading', 'Not answered yet · 2', 'Sent to 2 · 1 answered after it', 'Remind the 2 who haven', 'Copy the names']) {
+    for (const w of ['Surveys', 'Pack 2', 'Closes Wed 18.11 · 20:00', 'Notified 3', 'Anonymous — no names', 'Leading', 'Not answered yet · 2', 'Sent to 2 · 1 answered after it', 'Remind the 2 who haven', 'Copy the names']) {
       expect(s).toContain(w);
     }
     expect(s).not.toMatch(HEBREW);

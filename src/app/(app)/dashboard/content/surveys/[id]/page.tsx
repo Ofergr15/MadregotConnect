@@ -18,7 +18,7 @@ export default function SurveyResultsPage({ params }: { params: Promise<{ id: st
   const [note, setNote] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
 
-  if (error) return <p className="py-10 text-center text-sm text-ink-400">{t('notFound')}</p>;
+  if (error) return <p className="py-10 text-center text-sm text-ink-400">{t((error as { status?: number }).status === 404 ? 'notFound' : 'failed')}</p>;
   if (!data) return <p role="status" className="py-10 text-center text-sm text-ink-400">{t('loading')}</p>;
 
   const act = async (action: 'remind' | 'close') => {

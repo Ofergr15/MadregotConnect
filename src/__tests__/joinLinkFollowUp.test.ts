@@ -22,7 +22,7 @@ const SCHEMA = {
 let db = createMemoryDb({ schema: SCHEMA });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
-vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }) }));
+vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }), readClubEnablementRows: async () => ({ rows: [], failed: false }) }));
 const mint = vi.hoisted(() => vi.fn(async () => ({ ok: true, body: { session: { access_token: 't' } } })));
 vi.mock('@/lib/auth/member-session', () => ({ mintMemberSession: mint }));
 vi.mock('@/lib/email', () => ({ notifyAdminNewAcademyRegistration: async () => ({ ok: true }), notifyAcademyFormReceived: async () => ({ ok: true }) }));

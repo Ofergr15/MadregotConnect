@@ -21,9 +21,13 @@ import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
 import { oldPlannerFor } from '@/lib/web-admin/planner-door';
 import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 import { hourChoices, startHour, type Hour } from '@/lib/plan-builder/hour-choice';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import { israelWallToUtc } from '@/lib/plan-builder/schedule';
 import { ADMIN_BASE } from './nav';
-import { OldDraftNote, WeekSource } from './WeekSource';
+import { OldDraftNote } from './OldDraftNote';
+import { PlannerGaps } from './PlannerGaps';
+import { WeekSend } from './WeekSend';
+import { WeekSource } from './WeekSource';
 
 // The workout-entry screen (מדרגות web step 1). Every call is an existing plan-builder route —
 // GET/PUT /api/plan-builder/weeks/{week}, .../lock, .../copy-last, .../publish, .../push — the same
@@ -31,7 +35,7 @@ import { OldDraftNote, WeekSource } from './WeekSource';
 // written here; the table only reshapes the week body (lib/web-admin/plan-table.ts).
 
 interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; draftVersion?: string | null; body: { workouts: ParsedWorkout[] } }
-interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number; athletes?: WatchNoteSource[] }
+interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number; athletes?: WatchNoteSource[]; before?: { runners: number; at: string } }
 interface WeekState {
   week: string;
   published: Version | null;
@@ -42,11 +46,13 @@ interface WeekState {
   diff?: { message: string | null; changes: unknown[] };
   lock?: { state: 'free' | 'mine' | 'other'; editorName: string | null };
   push: Push | null;
+  /** The message goes out only after an approval, or that was not read. Not there = it goes with the week. */
+  messageApproval?: MessageApproval;
 }
 type Publish = 'scheduled' | 'now';
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 /** What the plan-builder routes answer: their own fields, plus the error shape (lib/plan-builder/route-helpers.ts). */
-type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean };
+type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean; messageApproval?: MessageApproval };
 
 /** Which save of the week this is: another one means that somebody saved, timed or published it since. */
 const saveOf = (s: WeekState | null) => JSON.stringify([s?.draft?.draftVersion ?? s?.draft?.id ?? null, s?.draft?.state ?? null, s?.draft?.publish_at ?? null, s?.published?.id ?? null]);
@@ -108,6 +114,11 @@ export function WeekEditor() {
   const [hour, setHour] = useState<Hour | null>(null);
   // Question 86: the table in place of the old planner. The club's week only: a trainee's own was never in that page.
   const replacesOld = useFeature('web_plan_table') && !athleteId;
+  // 139d-N20: the old page is closed to this person, so nothing here leads to it.
+  const [closedOn, panelOn] = [useFeature('web_old_planner_closed'), useFeature('web_admin')];
+  const oldClosed = replacesOld && closedOn && panelOn;
+  /** The table as it was before an old draft filled it. Good while `on` is the week that is open here: a save, another week or another reading ends it. */
+  const [undo, setUndo] = useState<{ on: WeekState; back: () => void; typedAt: number } | null>(null);
   const [reading, setReading] = useState(false);
   /** The file the rows were read from, until they are saved: it becomes the week's PDF, as in the old planner. */
   const readFrom = useRef<{ week: string; file: File } | null>(null);
@@ -129,6 +140,9 @@ export function WeekEditor() {
   const takenDown = useRef<{ rows: PlanRow[]; original: ParsedWorkout[] } | null>(null);
   /** Closing the tab, another page of the site or another week: asked first while something here is not saved. */
   const leaving = useLeaveWarning(dirty && !!data, (href) => router.push(href));
+  /** What is in the table at this moment, for an action that waited since it was drawn. */
+  const latest = useRef({ data, rows, original, dirty });
+  latest.current = { data, rows, original, dirty };
   const now = useRef({ open: base + qs, quiet: true, save: '' });
   now.current = { open: base + qs, quiet: !dirty && !reading && !busy, save: saveOf(data) };
 
@@ -367,7 +381,7 @@ export function WeekEditor() {
   };
 
   /** Before a file is read: the week is read again, and whatever it or the table holds is asked about. Null = nothing is read. */
-  const askBeforeRead = async (): Promise<ParsedWorkout[] | null> => {
+  const askBeforeRead = async (replaces = t('source.confirm')): Promise<ParsedWorkout[] | null> => {
     const more = sinceNow();
     const fresh = await stored();
     if (!fresh) return null;
@@ -376,7 +390,7 @@ export function WeekEditor() {
     if (changed && !mine) adopt(fresh); // theirs is on the screen while it is asked about
     const held = (fresh.draft ?? fresh.published)?.body?.workouts ?? [];
     const timed = fresh.draft?.state === 'scheduled' && fresh.draft.publish_at && !fresh.draft.late ? t('source.confirmTimed', { at: ilTime(fresh.draft.publish_at) }) : '';
-    const words = [changed ? t('source.changed') : '', timed, rows.length || held.length || fresh.draft ? t('source.confirm') : ''].filter(Boolean).join('\n');
+    const words = [changed ? t('source.changed') : '', timed, rows.length || held.length || fresh.draft ? replaces : ''].filter(Boolean).join('\n');
     if (words && !window.confirm(words)) return null;
     askedOn.current = fresh;
     return mine ? original : held;
@@ -393,6 +407,36 @@ export function WeekEditor() {
     setOriginal(workouts);
     edit(workoutsToRows(workouts));
     setMsg({ kind: 'ok', text: t('source.read', { count: workouts.length }) });
+  };
+
+  /** An old draft in the table: asked first when something is there, and undone by one button. Nothing is written, here or there. */
+  const takeOldDraft = async (workouts: ParsedWorkout[]) => {
+    if (!(await askBeforeRead(t('old.confirm')))) return;
+    const on = askedOn.current!;
+    const was = { ...latest.current, notStored: notStored.current, readFrom: readFrom.current, takenDown: takenDown.current };
+    // Theirs was put on the screen while it was asked, and may not be drawn yet: then the week as it was read is what was there.
+    const theirsShown = !was.dirty && saveOf(on) !== saveOf(was.data);
+    takeRead(workouts, null);
+    setMsg({ kind: 'ok', text: t('old.filled', { count: workouts.length }) });
+    setUndo({ on, typedAt: typed.current, back: () => {
+      typed.current += 1;
+      setConflict(null);
+      setReview(null);
+      if (theirsShown) return adopt(on);
+      setData(was.data);
+      setOriginal(was.original);
+      setRows(was.rows);
+      setDirty(was.dirty);
+      notStored.current = was.notStored;
+      readFrom.current = was.readFrom;
+      takenDown.current = was.takenDown;
+    } });
+  };
+  const undoOldDraft = () => {
+    if (!undo || (typed.current !== undo.typedAt && !window.confirm(t('old.undoConfirm')))) return;
+    undo.back();
+    setUndo(null);
+    setMsg({ kind: 'ok', text: t('old.undone') });
   };
 
   const takeDown = async () => {
@@ -422,8 +466,9 @@ export function WeekEditor() {
     // A week that is out already: its change is told at once, or with the first message if that still waits. The answer says which.
     const isOut = !!data?.published;
     const atHour = mode === 'now' && hourTell && (isOut || !tellNow);
-    const [counted, unread] = atHour && !isOut ? ['publishConfirmHour', 'publishConfirmHourUnread'] as const : ['publishConfirm', 'publishConfirmUnread'] as const;
-    const ask = a ? t(counted, { runners: a.runners, garmin: a.garmin }) : t(unread);
+    const held = data?.messageApproval;
+    const [counted, unread] = held ? ['publishConfirmHeld', 'publishConfirmHeldUnread'] as const : atHour && !isOut ? ['publishConfirmHour', 'publishConfirmHourUnread'] as const : ['publishConfirm', 'publishConfirmUnread'] as const;
+    const ask = (a ? t(counted, { runners: a.runners, garmin: a.garmin }) : t(unread)) + (held === 'needed' ? ` ${t('messageHeld')}` : '');
     if (mode === 'now' && !window.confirm(late ? `${late.words}\n${ask}` : ask)) { if (late) setMsg({ kind: 'err', text: late.words }); return; }
     const saves = dirty && !late;
     if (saves && !(await save())) return;
@@ -455,9 +500,11 @@ export function WeekEditor() {
       const was = seen?.draft;
       // Typed since: it stays, beside the week that went out. A trainee's may hold days the draft did not, so there a save asks first.
       if (more() && was && !athleteId) setData((d) => d && (r.json.scheduled ? { ...d, draft: { ...was, state: 'scheduled', publish_at: String(r.json.publishAt) } } : { ...d, draft: null, published: { ...was, state: 'published' } }));
-      const tell = hourTell && r.json.announceAt ? tellTime(r.json.announceAt) : null;
+      const heldNow = r.json.messageApproval;
+      const tell = hourTell && r.json.announceAt && heldNow !== 'unread' ? tellTime(r.json.announceAt) : null;
       setMsg({ kind: 'ok', text: r.json.scheduled ? t('scheduledOk', { at: ilTime(String(r.json.publishAt)) })
-        : hourTell && r.json.notTold ? t('publishedNotTold')
+        : hourTell && r.json.notTold ? t(heldNow ? 'publishedNotYet' : 'publishedNotTold')
+        : tell && heldNow ? t('publishedHeld')
         : tell ? t(tell.tomorrow ? 'publishedTellTomorrow' : 'publishedTellAt', { at: tell.at }) : t('publishedOk') });
     } finally { setBusy(null); }
   };
@@ -500,7 +547,7 @@ export function WeekEditor() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-brand">{t('title')}</h1>
         {athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
-        {replacesOld && <Link href={oldPlannerFor(week)} className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
+        {replacesOld && !oldClosed && <Link href={oldPlannerFor(week)} className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
         <div className="ms-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => goWeek(-1)}>{t('prev')}</Button>
           <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
@@ -549,9 +596,10 @@ export function WeekEditor() {
                 </>
               )}
             </div>
+            {data.messageApproval === 'needed' && (dirty || data.draft) && <p className="w-full text-end text-xs text-ink-700">{t('outHeld')}</p>}
             {hourTell && !data.published && (
               <label className="flex min-h-11 w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-ink-900">
-                {!tellNow && <span className="text-xs text-ink-700">{t('tellHourHint')}</span>}
+                {!tellNow && !data.messageApproval && <span className="text-xs text-ink-700">{t('tellHourHint')}</span>}
                 <span className="flex items-center gap-2">
                   <input type="checkbox" className="h-5 w-5 accent-brand" checked={tellNow} disabled={readOnly || !!busy} onChange={(e) => setTellNow(e.target.checked)} />
                   {t('tellNow')}
@@ -560,9 +608,10 @@ export function WeekEditor() {
             )}
           </div>
 
-          {replacesOld && <WeekSource week={week} disabled={readOnly || !!busy} ask={askBeforeRead}
+          {replacesOld && <WeekSource week={week} disabled={readOnly || !!busy} ask={() => askBeforeRead()}
             onReading={(on) => { setReading(on); if (on) setMsg(null); }} onRead={takeRead} onFail={(text) => setMsg({ kind: 'err', text })} />}
-          {replacesOld && !data.draft && !data.published && !rows.length && <OldDraftNote week={week} />}
+          {replacesOld && <OldDraftNote week={week} empty={!data.draft && !data.published && !rows.length} inTable={original} closed={oldClosed} disabled={readOnly || !!busy} onFill={takeOldDraft} />}
+          {undo && undo.on === data && <div className="mt-3"><Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={undoOldDraft}>{t('old.undo')}</Button></div>}
 
           {conflict && (
             <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-card bg-card px-6 py-4">
@@ -653,6 +702,10 @@ export function WeekEditor() {
             </div>
           </div>
 
+          {replacesOld && data.published && <WeekSend key={week} week={week} disabled={!!busy} notInIt={dirty || !!data.draft} />}
+
+          {replacesOld && <PlannerGaps week={week} hasComplex={rows.some((r) => r.locked)} closed={oldClosed} />}
+
           {data.published && data.draft && data.diff?.message && (
             <div className="mt-4 rounded-card bg-card p-6">
               <h2 className="font-bold text-ink-900">{t('changes')}</h2>
@@ -665,7 +718,9 @@ export function WeekEditor() {
           {data.push && (
             <div className="mt-4 flex flex-wrap items-center gap-4 rounded-card bg-card p-6">
               <h2 className="font-bold text-ink-900">{t('pushTitle')}</h2>
-              <span className="text-sm text-ink-700">{t('pushLine', { sent: data.push.sent, failed: data.push.failed + data.push.backoff, pending: data.push.pending, reconnect: data.push.reconnect })}</span>
+              {data.push.before && <p className="w-full text-sm text-ink-700">{t('pushBefore', { n: data.push.before.runners, at: ilTime(data.push.before.at) })}</p>}
+              {/* No line at all: this version was not sent to anybody, and "0 sent, 0 failed" said it of the week. */}
+              {!(data.push.before && data.push.athletes?.length === 0) && <span className="text-sm text-ink-700">{t('pushLine', { sent: data.push.sent, failed: data.push.failed + data.push.backoff, pending: data.push.pending, reconnect: data.push.reconnect })}</span>}
               {(data.push.failed + data.push.backoff + data.push.pending) > 0 && (
                 <Button variant="secondary" size="sm" className="ms-auto" disabled={!!busy} onClick={() => void retryPush()}>{t('pushRetry')}</Button>
               )}

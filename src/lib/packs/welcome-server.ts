@@ -13,6 +13,7 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { youthGroupIds } from '@/lib/youth/coach-role';
 import { isYouthNow, youthAthleteIds } from '@/lib/youth/world';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 import { loadPack } from './server';
 import {
   JOIN_NEWS_MS, PACK_JOIN_KIND, PACK_JOIN_PREF, PACK_WELCOME_FEATURE, PACK_WELCOME_KIND, SENDING_MS, firstNameOf, newSince, type JoinFacts, type MoveFacts,
@@ -215,7 +216,7 @@ export async function sendWelcome(db: Db, p: { pack: WelcomePack; leader: { id: 
     });
     if (!out.delivered && !(await arrived(db, p.athleteId, claim))) return 'not_known';
   } catch (err) {
-    console.error('pack welcome, stopped halfway:', err);
+    console.error('pack welcome, stopped halfway:', errorCode(err));
     return 'not_known';
   }
   // Not written? It is looked up later, and found.

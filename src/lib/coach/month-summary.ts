@@ -156,16 +156,24 @@ export function monthParts(w: Pick<MonthWindow, 'month' | 'from' | 'through'>): 
   });
 }
 
-/** Sessions asked for and done among one runner's cells: a day still going counts only once it was run. Pure. */
+/**
+ * Sessions asked for and done among one runner's cells: a day still going counts only once it was run. A day's second workout
+ * (`sameDay`) is one more, by its own colour, but for one that could not be judged. Pure.
+ */
 export function dueSessions(cells: GridCell[], today: string, ungraded: ReadonlySet<string> = new Set()): { planned: number; done: number; plannedKm: number } {
   const out = { planned: 0, done: 0, plannedKm: 0 };
-  for (const c of cells) {
-    if (c.kind !== 'planned' || c.optional) continue;
-    const done = ungraded.has(c.date) || (c.color != null && c.color !== 'red' && c.color !== 'grey');
-    if (!done && c.date >= today) continue;
+  const add = (c: GridCell, unread: boolean) => {
+    if (c.kind !== 'planned' || c.optional || c.notJudged) return;
+    const done = unread || (c.color != null && c.color !== 'red' && c.color !== 'grey');
+    if (!done && c.date >= today) return;
     out.planned += 1;
     if (done) out.done += 1;
     out.plannedKm += c.plannedKm ?? 0;
+  };
+  for (const c of cells) {
+    add(c, ungraded.has(c.date));
+    // Only a week of their own has a second workout, and such a week is always graded.
+    for (const other of c.sameDay ?? []) add(other, false);
   }
   return out;
 }

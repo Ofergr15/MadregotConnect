@@ -3,6 +3,7 @@ import expected from '@/lib/supabase/expected-schema.json';
 import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { onMovedClock } from './helpers/moved-clock';
 
 /**
  * A week that was really sent stays on the runner's screens after the coach edits it, whichever
@@ -392,7 +393,8 @@ describe('boards, and the week changes while they are drawn', () => {
       if (code === 'week_changed') await put(id, { parsed_workouts: week('Edited') });
       else await new Promise<void>((began) => { held = holdWeeks(db.client as never, [CLUB], WEEK, () => { began(); return new Promise<void>((done) => { free = done; }); }); });
     };
-    const res = await boards(id);
+    const { value: res, ms } = await onMovedClock(() => boards(id));
+    expect(ms).toBe(code === 'week_busy' ? 5000 : 0); // a busy week is waited for 5 seconds
     free(); await held;
     expect([res.status, (await res.json()).code]).toEqual([409, code]);
     expect(files).toEqual([]);
@@ -404,7 +406,7 @@ describe('boards, and the week changes while they are drawn', () => {
     await publishBoards(id);
     expect(files).toHaveLength(21);
     expect(versions()).toMatchObject([{ state: 'published', plan_id: id, source: { kind: 'boards' } }]);
-  }, 20_000); // a busy week is waited for 5 seconds
+  });
 
   it('stopped, a week that has boards: their pictures are not replaced', async () => {
     const id = await save({ parsed_workouts: week('Sent') });
@@ -418,7 +420,9 @@ describe('boards, and the week changes while they are drawn', () => {
   it('edited while the pictures are uploaded, by a door that takes no turn: the edit stays', async () => {
     const id = await save({ parsed_workouts: week('Sent'), status: 'pushed' });
     onUpload = () => put(id, { parsed_workouts: week('Edited') });
-    await boardsStopped(id);
+    // The save waits its whole 15 seconds for the publish that holds the week, then goes all the same.
+    const { ms } = await onMovedClock(() => boardsStopped(id));
+    expect(ms).toBe(15_000);
     expect(name()).toBe('Edited');
   });
 });

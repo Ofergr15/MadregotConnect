@@ -19,6 +19,7 @@ import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
 import { km1, periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { emptyLastWeek, groupDayKmFor, lastWeekFor } from '@/lib/groups/board-days';
+import { errorCode } from '@/lib/errors/swallowed';
 /** The columns the streak and monthly boards derive from. */
 interface HistoryRow {
   athlete_id: string;
@@ -295,7 +296,7 @@ export async function GET(request: Request) {
     return NextResponse.json(board);
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
-    console.error('Leaderboard error:', error);
+    console.error('Leaderboard error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

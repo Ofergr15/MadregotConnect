@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { TRACK_RULE_COLS, trackByRule, trackFromFormOn, type TrackRow } from '@/lib/academy/track-rule';
 import { isUnder21 } from '@/lib/athletes/injury-right';
 import { switchedOn } from '@/lib/auth/sign-in-record';
 import { withAppleSource } from '@/lib/data-sources/no-source';
@@ -20,7 +21,8 @@ export interface MissingCard {
   source?: { appleHealth: boolean };
   /** At least one run of any kind. Staff with none are not asked for a watch. */
   runs?: boolean;
-  /** `requested` = a request, or a move that has its day. `not_for_you` = in the academy only. */
+  /** `requested` = a request, or a move that has its day. `not_for_you` = in the academy only.
+   *  With `academy_track_from_form` on, a trainee of the packs track with no pack is `none` or `requested`, as in the club. */
   pack?: 'none' | 'requested' | 'set' | 'not_for_you';
 }
 
@@ -54,6 +56,14 @@ async function packWaits(db: SupabaseClient, id: string): Promise<boolean> {
   return (asked.data ?? []).length > 0 || !!(move.data as { pending_group_id?: string | null } | null)?.pending_group_id;
 }
 
+/** A trainee with no pack: is it one of the packs track, who can have one? Off = no, as before. Throws when it was not read. */
+async function inPacksTrack(client: ReturnType<typeof createServerClient>, id: string): Promise<boolean> {
+  if (!(await trackFromFormOn(client))) return false;
+  const { data, error } = await client.from('athletes').select(`is_academy, academy_track, ${TRACK_RULE_COLS}`).eq('id', id).maybeSingle();
+  if (error) throw error;
+  return !!data && trackByRule(data as unknown as TrackRow) === 'frontal';
+}
+
 /** Never throws: the answer it is part of does not fail because of it. */
 export async function missingCard(client: ReturnType<typeof createServerClient>, me: Caller): Promise<MissingCard | undefined> {
   if (me.viewingAsBy) return undefined;
@@ -64,11 +74,13 @@ export async function missingCard(client: ReturnType<typeof createServerClient>,
     if (!row) return undefined;
     if ([row.role, me.role, ...(me.roles ?? [])].includes('u21') || isUnder21(row)) return { applicable: false };
 
-    const settled = row.group_id ? 'set' as const : row.is_academy === true ? 'not_for_you' as const : null;
+    const academyOnly = !row.group_id && row.is_academy === true;
+    const packsTrack = academyOnly ? await told(inPacksTrack(client, me.athleteId)) : false;
+    const settled = row.group_id ? 'set' as const : academyOnly && packsTrack === false ? 'not_for_you' as const : null;
     const [apple, runs, waits] = await Promise.all([
       told(withAppleSource(client, [me.athleteId])),
       told(hasRuns(db, me.athleteId)),
-      settled ? undefined : told(packWaits(db, me.athleteId)),
+      settled || packsTrack === undefined ? undefined : told(packWaits(db, me.athleteId)),
     ]);
     const pack = settled ?? (waits === undefined ? undefined : waits ? 'requested' as const : 'none' as const);
     return {

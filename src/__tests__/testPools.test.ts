@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { LEAKY, SETS_TZ, splitTestPools } from '../../vitest.pools';
+import { LEAKY, SETS_TZ, helpersOf, splitTestPools } from '../../vitest.pools';
 
 /**
  * Task 229: the speed split (vitest.pools.ts) must never lose a test. Every test file
@@ -44,6 +44,15 @@ describe('test pools (vitest.pools.ts)', () => {
     const all = splitTestPools(ROOT, () => "vi.mock('x')");
     expect(all.shared).toEqual([]);
     expect(all.isolated.length).toBe(pools.all.length);
+  });
+
+  it('a file whose helper mocks is isolated too, though it has no mock of its own', () => {
+    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+    const file = 'src/__tests__/groupSendsChatTags.test.ts';
+    expect(LEAKY.test(read(file))).toBe(false);
+    expect(pools.isolated).toContain(file);
+    const mocks = pools.shared.filter((f) => helpersOf(path.join(ROOT, f), (p) => fs.readFileSync(p, 'utf8')).some((h) => LEAKY.test(fs.readFileSync(h, 'utf8'))));
+    expect(mocks).toEqual([]);
   });
 
   it('a file that sets process.env.TZ runs forked (a worker thread cannot change Date\'s zone)', () => {

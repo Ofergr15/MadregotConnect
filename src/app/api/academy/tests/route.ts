@@ -21,7 +21,9 @@ import { coachIdsByTrainee, coachIdsOf, coachesTrainee } from '@/lib/academy/tra
 import { isRosterTrainee } from '@/lib/academy/report';
 import { notifyTestApproved, notifyTestRejected, notifyTestSubmitted, testPrices } from '@/lib/academy/loop-notify';
 import { changeMessagesOn } from '@/lib/notifications/change-messages';
+import { contentKey } from '@/lib/notifications/told';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -275,7 +277,7 @@ export async function GET(request: Request) {
       scope: isManager ? 'academy' : 'coach',
     });
   } catch (err: unknown) {
-    console.error('GET /api/academy/tests error:', err);
+    console.error('GET /api/academy/tests error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -412,6 +414,11 @@ export async function POST(request: Request) {
       if (!run) activityId = null;
     }
 
+    // What is recorded for that day already. The same numbers again (a second tap, a resend) are saved as before and told only to
+    // whoever was not told the first time. Not read = as a first one.
+    const { data: held } = await supabase.from('academy_tests').select(TEST_COLUMNS_WITH_STATUS)
+      .eq('athlete_id', athleteId).eq('test_date', date).eq('protocol', protocol).maybeSingle();
+
     const now = new Date().toISOString();
     const row = {
       athlete_id: athleteId,
@@ -435,6 +442,9 @@ export async function POST(request: Request) {
       approved_at: approves ? now : null,
       updated_at: now,
     };
+    const was = held as unknown as Record<string, unknown> | null;
+    const SAME = ['status', 'duration_sec', 'distance_m', 'avg_hr', 'activity_id', 'excluded_reason', 'notes'] as const;
+    const again = !!was && SAME.every((k) => String(was[k] ?? '') === String(row[k] ?? ''));
     const APPROVAL_COLUMNS = ['status', 'submitted_by', 'submitted_at', 'approved_by', 'approved_at'];
 
     // Re-recording the same protocol on the same day is a correction, not a second test —
@@ -470,7 +480,7 @@ export async function POST(request: Request) {
           { status: 503 },
         );
       }
-      console.error('POST /api/academy/tests failed:', error);
+      console.error('POST /api/academy/tests failed:', errorCode(error));
       return NextResponse.json({ error: 'Failed to save the test' }, { status: 500 });
     }
 
@@ -502,7 +512,7 @@ export async function POST(request: Request) {
         .eq('id', replaces)
         .eq('athlete_id', athleteId)
         .eq('status', 'pending');
-      if (dropErr) console.error('POST /api/academy/tests: dropping the corrected submission failed:', dropErr);
+      if (dropErr) console.error('POST /api/academy/tests: dropping the corrected submission failed:', errorCode(dropErr));
     }
 
     // "Also save the older ones" (mockup academy-existing-trainees, phone 3): the watch's older
@@ -522,8 +532,9 @@ export async function POST(request: Request) {
     // Who hears about it (launch BL8): a trainee's submission reaches their coaches (it waits
     // for their approval); a coach's entry for the trainee is an approved test, and the
     // trainee is told what it changes (E-04). Best-effort.
-    if (data && !approves) await notifyTestSubmitted(supabase, { athleteId });
-    else if (data && athleteId !== caller.athleteId) await notifyTestApproved({ athleteId, actorId: caller.athleteId || null, prices: testPrices(protocol, row.excluded_reason) });
+    const told = { objectId: `${data ? String(data.id) : ''}:${contentKey(...SAME.map((k) => row[k]))}`, again, byLast: true as const };
+    if (data && !approves) await notifyTestSubmitted(supabase, { athleteId, told });
+    else if (data && athleteId !== caller.athleteId) await notifyTestApproved({ athleteId, actorId: caller.athleteId || null, prices: testPrices(protocol, row.excluded_reason), told });
 
     return NextResponse.json({
       test: data ? toTestRow(data) : null,
@@ -538,7 +549,7 @@ export async function POST(request: Request) {
       settledInvitationId: settlement?.kind === 'settle' ? settlement.invitationId : null,
     });
   } catch (err: unknown) {
-    console.error('POST /api/academy/tests error:', err);
+    console.error('POST /api/academy/tests error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -608,7 +619,7 @@ async function savePast(
         .upsert(withoutColumns([r], ['status', 'submitted_by', 'submitted_at', 'approved_by', 'approved_at'])[0], { onConflict: 'athlete_id,test_date,protocol', ignoreDuplicates: true })
         .select('id');
     }
-    if (res.error) { console.error('POST /api/academy/tests: a past test failed:', res.error); return 0; }
+    if (res.error) { console.error('POST /api/academy/tests: a past test failed:', errorCode(res.error)); return 0; }
     return Array.isArray(res.data) ? res.data.length : res.data ? 1 : 0;
   }));
   return counts.reduce((a, b) => a + b, 0);
@@ -746,7 +757,7 @@ export async function PATCH(request: Request) {
       settledInvitationId: settlement?.kind === 'settle' ? settlement.invitationId : null,
     });
   } catch (err: unknown) {
-    console.error('PATCH /api/academy/tests error:', err);
+    console.error('PATCH /api/academy/tests error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

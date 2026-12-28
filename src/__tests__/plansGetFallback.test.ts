@@ -150,7 +150,7 @@ describe('GET /api/plans with the athlete_id column', () => {
       expect(body).toEqual({ error: 'Failed to fetch plans' });
       expect(queries()).toHaveLength(1);
       expect(queries()[0]).toContain(params.athlete_id ? 'athlete_id=eq.a1' : 'athlete_id=is.null');
-      expect(console.error).toHaveBeenCalledWith('Error fetching plans:', outage);
+      expect(console.error).toHaveBeenCalledWith('Error fetching plans:', error.code || 'network'); // the code only
     }
   });
 });

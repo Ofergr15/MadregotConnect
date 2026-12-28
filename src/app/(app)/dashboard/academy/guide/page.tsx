@@ -48,7 +48,7 @@ export default function AcademyGuidePage() {
                 <Icon className="h-5 w-5" />
               </span>
               <div className="min-w-0 flex-1">
-                <small className="block text-[11.5px] font-bold text-ink-400">{t('stepOf', { n: i + 1 })}</small>
+                <small className="block text-xs font-bold text-ink-400">{t('stepOf', { n: i + 1 })}</small>
                 <h2 id={`guide-${step.id}`} className="text-[16.5px] font-black leading-tight text-ink-900">{t(`steps.${step.id}.title`)}</h2>
               </div>
             </div>

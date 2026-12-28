@@ -11,11 +11,11 @@ function db(approvedDaysAgo: number, now: Date) {
   const ath = [{ id: 'a1', email: 'chen@example.com', status: 'invited', last_seen_at: null, invite_token: 'tok', group_id: null }];
   const chain = (rows: unknown[]) => {
     const c: Record<string, unknown> = {};
-    for (const k of ['select', 'eq', 'not', 'lte', 'gte', 'in']) c[k] = () => c;
+    for (const k of ['select', 'eq', 'not', 'lte', 'gte', 'in', 'order', 'range']) c[k] = () => c;
     c.then = (r: (v: { data: unknown[]; error: null }) => unknown) => r({ data: rows, error: null });
     return c;
   };
-  return { from: (t: string) => chain(t === 'signup_requests' ? req : ath) } as never;
+  return { from: (t: string) => chain(t === 'signup_requests' ? req : t === 'athletes' ? ath : []) } as never;
 }
 const ledger = (fired: string[]) => fakeLedger(fired);
 

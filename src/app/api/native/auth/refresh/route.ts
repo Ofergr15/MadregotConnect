@@ -77,6 +77,12 @@ export async function POST(request: Request) {
   }
 
   const data = (await upstream.json().catch(() => null)) as Record<string, unknown> | null;
+  // The gateway in front of the sign-in server refused our own key (`{message, hint}`): nothing about this person's
+  // token, and relayed as a 401 it would sign out every phone that renews. A refusal of the token always says so itself.
+  if (upstream.status === 401 && !data?.error && !data?.error_code && !data?.msg) {
+    console.error('[native/auth/refresh] gateway refused the server key');
+    return json({ error: 'upstream-unavailable' }, 502);
+  }
   if (!upstream.ok) {
     // Relay GoTrue's error shape and status (400/401 = spent/revoked/unknown token).
     const err = data ? { error: data.error ?? data.error_code ?? 'refresh-failed', error_description: data.error_description ?? data.msg } : { error: 'refresh-failed' };

@@ -8,6 +8,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import { paceSuggestionKey, type KindEvidence, type PaceAdjust, type PaceSession, type PaceSuggestion } from './coach-tools';
 
 type Db = SupabaseClient;
@@ -122,7 +123,7 @@ export async function loadOpenPaceUpdates(supabase: Db, athleteIds: string[], op
     });
   } catch (err) {
     if (opts.orThrow) throw err;
-    console.error('unfinished pace updates read failed:', err);
+    console.error('unfinished pace updates read failed:', errorCode(err));
     return [];
   }
 }
@@ -145,8 +146,8 @@ export async function savePaceWork(supabase: Db, id: string, evidence: Record<st
   delete rest.work;
   try {
     const { error } = await supabase.from(TABLE).update({ evidence: work ? { ...rest, work } : rest }).eq('id', id);
-    if (error) console.error('pace update work write failed:', error);
+    if (error) console.error('pace update work write failed:', errorCode(error));
   } catch (err) {
-    console.error('pace update work write threw:', err);
+    console.error('pace update work write threw:', errorCode(err));
   }
 }

@@ -40,7 +40,7 @@ function query(table: string) {
 }
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: query }) }));
-vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }) }));
+vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }), readClubEnablementRows: async () => ({ rows: [], failed: false }) }));
 vi.mock('@/lib/auth/member-session', () => ({ mintMemberSession: vi.fn() }));
 const push = {
   localesForAthletes: vi.fn(async () => new Map<string, string>()),

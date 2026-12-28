@@ -9,6 +9,7 @@ import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // The message goes out before the answer.
@@ -49,7 +50,7 @@ function refused(event: EventRow): Response | null {
 }
 
 const failed = (what: string, err: unknown) => {
-  console.error(`${what} /api/events/[id]/cancel failed:`, err);
+  console.error(`${what} /api/events/[id]/cancel failed:`, errorCode(err));
   return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
 };
 
@@ -100,7 +101,7 @@ export async function POST(request: Request, ctx: Ctx) {
     invalidateShared(SHARED_TAGS.events);
     // Marked: whatever happens to the message, a second press does not send it again.
     const done = r.ids?.length ? await tellCancelled(db, event, r.ids, mark).catch((err) => {
-      console.error(`[events] ${event.id} is cancelled, its message was cut`, err);
+      console.error(`[events] ${event.id} is cancelled, its message was cut`, errorCode(err));
       return mark;
     }) : mark;
     return answer(event, done);

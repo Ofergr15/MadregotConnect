@@ -22,6 +22,7 @@ import { ReminderConfig } from '@/components/ReminderConfig';
 import { MapPrefsRow } from '@/components/MapPrefsRow';
 import { GarminHistoryImport } from '@/components/admin/GarminHistoryImport';
 import NotificationRouting from '@/components/admin/NotificationRouting';
+import { PAGES } from '@/components/access/RoleTabs';
 import RegistrationsQueue, { usePendingRegistrationsCount } from '@/components/RegistrationsQueue';
 import { canGrantAdmin } from '@/lib/constants';
 import { FeedbackAdmin } from '@/components/FeedbackAdmin';
@@ -353,31 +354,6 @@ interface TabPermission {
   enabled: boolean;
 }
 
-const allTabs = [
-  { key: 'dashboard' },
-  // Admin-only by construction (nothing grants it), and listed here so it can be
-  // GRANTED to a coach without a migration — everything behind it is staff-gated
-  // server-side, so a coach who is given it gets a working screen.
-  { key: 'control-room' },
-  { key: 'plan/new' },
-  { key: 'athletes' },
-  { key: 'academy' },
-  { key: 'groups' },
-  { key: 'practice-attendance' },
-  { key: 'workout-feedback' },
-  { key: 'team-volume' },
-  { key: 'activities' },
-  { key: 'program' },
-  { key: 'review' },
-  { key: 'history' },
-  { key: 'photos' },
-  // Member-facing, and listed here so it can be granted per role without a
-  // migration. Ungranted it is admin-only in the nav, but the page itself is
-  // linked from every member's profile — see the note in lib/nav-items.ts.
-  { key: 'records' },
-  { key: 'settings' },
-];
-
 const allMobileTabs = [
   { key: 'dashboard' },
   { key: 'athletes' },
@@ -389,13 +365,7 @@ const allMobileTabs = [
   { key: 'settings' },
 ];
 
-// Each tab's name is its key in the `nav` messages; these are the ones whose nav
-// key differs from the tab key. settingsTabLabels.test.ts checks both languages.
-const TAB_NAV_KEY: Record<string, string> = {
-  'control-room': 'controlRoom', 'plan/new': 'planner', 'practice-attendance': 'practiceAttendance',
-  'workout-feedback': 'workoutFeedback', 'team-volume': 'teamVolume',
-};
-
+// Each tab's name is its key in the `nav` messages. The website's pages are set in הרשאות (RoleTabs), not here.
 const allRoles: Role[] = ['admin', 'coach', 'academy_coach', 'runner', 'core_runner', 'academy_user', 'viewer'];
 
 type SettingsTab = 'users' | 'tabs' | 'feedback' | 'notifications' | 'notifRouting' | 'reminders' | 'notifprefs' | 'personalInfo' | 'badges' | 'challenges' | 'store' | 'perks' | 'registrations' | 'coreRunners' | 'garminHistory';
@@ -494,10 +464,9 @@ export default function SettingsPage() {
   const [pendingChange, setPendingChange] = useState<{ user: User; newRole: Role } | null>(null);
   const { ask: askCore, sheet: coreSheet } = useCoreConfirm();
   const [pendingDelete, setPendingDelete] = useState<User | null>(null);
-  const [permissions, setPermissions] = useState<TabPermission[]>([]);
-  const [savedPermissions, setSavedPermissions] = useState<TabPermission[]>([]);
+  // Read only, for the count of each role. null = not read: no number is shown.
+  const [permissions, setPermissions] = useState<TabPermission[] | null>(null);
   const [permissionsLoading, setPermissionsLoading] = useState(true);
-  const [savingPermissions, setSavingPermissions] = useState(false);
   const [mobilePermissions, setMobilePermissions] = useState<TabPermission[]>([]);
   const [savedMobilePermissions, setSavedMobilePermissions] = useState<TabPermission[]>([]);
   const [mobilePermissionsLoading, setMobilePermissionsLoading] = useState(true);
@@ -748,7 +717,6 @@ export default function SettingsPage() {
       if (!response.ok) throw new Error('Failed to fetch permissions');
       const data = await response.json();
       setPermissions(data.permissions || []);
-      setSavedPermissions(data.permissions || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load permissions');
     } finally {
@@ -825,49 +793,8 @@ export default function SettingsPage() {
     return perm?.enabled ?? false;
   };
 
-  const togglePermission = (role: string, tab: string, currentEnabled: boolean) => {
-    setPermissions(prev =>
-      prev.map(p => p.role === role && p.tab === tab ? { ...p, enabled: !currentEnabled } : p)
-    );
-  };
-
-  const hasPermissionChanges = permissions.some(p => {
-    const saved = savedPermissions.find(s => s.role === p.role && s.tab === p.tab);
-    return saved?.enabled !== p.enabled;
-  });
-
-  const savePermissions = async () => {
-    setSavingPermissions(true);
-    try {
-      const changed = permissions.filter(p => {
-        const saved = savedPermissions.find(s => s.role === p.role && s.tab === p.tab);
-        return saved?.enabled !== p.enabled;
-      });
-      const headers = await bearerHeaders();
-      const answers = await Promise.all(
-        changed.map(p =>
-          fetch('/api/admin/tab-permissions', {
-            method: 'PUT',
-            headers,
-            body: JSON.stringify({ role: p.role, tab: p.tab, enabled: p.enabled }),
-          })
-        )
-      );
-      if (answers.some(r => !r.ok)) throw new Error(tFailed('saveFailed'));
-      setSavedPermissions([...permissions]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save permissions');
-    } finally {
-      setSavingPermissions(false);
-    }
-  };
-
-  const discardPermissionChanges = () => {
-    setPermissions([...savedPermissions]);
-  };
-
   const isTabEnabled = (role: string, tab: string) => {
-    const perm = permissions.find(p => p.role === role && p.tab === tab);
+    const perm = permissions?.find(p => p.role === role && p.tab === tab);
     return perm?.enabled ?? false;
   };
 
@@ -1560,16 +1487,6 @@ export default function SettingsPage() {
               <h2 className="text-sm font-semibold text-ink-700">{t('tabPermissions')}</h2>
             </div>
             <p className="text-xs text-ink-400 mt-1">{t('tabPermissionsDesc')}</p>
-            <div className="flex items-center gap-4 mt-3 text-3xs font-semibold text-ink-400">
-              <div className="flex items-center gap-1.5">
-                <div className="w-3 h-3 rounded bg-brand-600 flex items-center justify-center"><Layout className="w-2 h-2 text-ink-700" /></div>
-                {t('web')}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="w-3 h-3 rounded bg-accent-600 flex items-center justify-center"><Smartphone className="w-2 h-2 text-ink-700" /></div>
-                {t('mobile')}
-              </div>
-            </div>
           </div>
 
           {(permissionsLoading || mobilePermissionsLoading) ? (
@@ -1577,17 +1494,18 @@ export default function SettingsPage() {
           ) : (
             <div className="p-5 space-y-5">
               {allRoles.map(role => {
-                const combinedTabs = [...new Set([...allTabs.map(t => t.key), ...allMobileTabs.map(t => t.key)])];
-                const tabLabels: Record<string, string> = {};
-                combinedTabs.forEach(key => { tabLabels[key] = tNav(TAB_NAV_KEY[key] ?? key); });
-
                 return (
                   <InsetSection key={role} header={getRoleLabel(role, t)}>
-                    {combinedTabs.map(tabKey => {
-                      const webEnabled = isTabEnabled(role, tabKey);
+                    {role !== 'admin' && (
+                      <InsetRow
+                        label={t('webPages')}
+                        value={permissions ? t('webPagesCount', { on: PAGES.filter(p => isTabEnabled(role, p.key)).length, total: PAGES.length }) : undefined}
+                        // Not while a change here waits for "save": leaving would lose it.
+                        href={hasMobilePermissionChanges ? undefined : `/dashboard/access?tab=pages&role=${role}&from=tabs`}
+                      />
+                    )}
+                    {allMobileTabs.map(({ key: tabKey }) => {
                       const mobileEnabled = isMobileTabEnabled(role, tabKey);
-                      const isWebTab = allTabs.some(t => t.key === tabKey);
-                      const isMobileTab = allMobileTabs.some(t => t.key === tabKey);
                       // The admin sees every tab there is, whatever these rows say —
                       // it's the role that fixes the club, so a screen it can't open
                       // is a screen nobody can (see resolveNavItems). So the whole
@@ -1598,38 +1516,23 @@ export default function SettingsPage() {
                       return (
                         <InsetRow
                           key={tabKey}
-                          label={tabLabels[tabKey]}
+                          label={tNav(tabKey)}
                           value={unavailable ? t('adminSeesEverything') : undefined}
                           valueMuted={unavailable}
                           trailing={
                             unavailable ? <span /> :
                             <div className="flex items-center gap-1.5 shrink-0">
-                              {isWebTab && (
-                                <button
-                                  onClick={() => togglePermission(role, tabKey, webEnabled)}
-                                  className={cn(
-                                    'min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center transition-all',
-                                    webEnabled ? 'bg-brand-600 text-white' : 'bg-page text-ink-400 hover:bg-ink-300/40'
-                                  )}
-                                  aria-label={t('web')}
-                                  title={t('web')}
-                                >
-                                  <Layout className="w-4 h-4" />
-                                </button>
-                              )}
-                              {isMobileTab && (
-                                <button
-                                  onClick={() => toggleMobilePermission(role, tabKey, mobileEnabled)}
-                                  className={cn(
-                                    'min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center transition-all',
-                                    mobileEnabled ? 'bg-accent-700 text-white' : 'bg-page text-ink-400 hover:bg-ink-300/40'
-                                  )}
-                                  aria-label={t('mobile')}
-                                  title={t('mobile')}
-                                >
-                                  <Smartphone className="w-4 h-4" />
-                                </button>
-                              )}
+                              <button
+                                onClick={() => toggleMobilePermission(role, tabKey, mobileEnabled)}
+                                className={cn(
+                                  'min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center transition-all',
+                                  mobileEnabled ? 'bg-accent-700 text-white' : 'bg-page text-ink-400 hover:bg-ink-300/40'
+                                )}
+                                aria-label={t('mobile')}
+                                title={t('mobile')}
+                              >
+                                <Smartphone className="w-4 h-4" />
+                              </button>
                             </div>
                           }
                         />
@@ -1639,26 +1542,25 @@ export default function SettingsPage() {
                 );
               })}
 
-              {(hasPermissionChanges || hasMobilePermissionChanges) && (
+              {hasMobilePermissionChanges && (
                 <div className="flex items-center justify-between p-4 bg-page border border-brand-600/30 rounded-xl">
                   <p className="text-sm text-ink-500">{t('unsavedChanges')}</p>
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={() => { discardPermissionChanges(); discardMobilePermissionChanges(); }}
+                      onClick={discardMobilePermissionChanges}
                       className="px-4 py-2 text-sm text-ink-500 hover:text-ink-900 rounded-lg border border-ink-300 hover:bg-page transition-colors"
                     >
                       {t('discard')}
                     </button>
                     <button
                       onClick={async () => {
-                        setError(null); // once for both tables: the second must not clear the first one's refusal
-                        if (hasPermissionChanges) await savePermissions();
-                        if (hasMobilePermissionChanges) await saveMobilePermissions();
+                        setError(null);
+                        await saveMobilePermissions();
                       }}
-                      disabled={savingPermissions || savingMobilePermissions}
+                      disabled={savingMobilePermissions}
                       className="px-4 py-2 text-sm text-white bg-brand-600 hover:bg-brand-700 rounded-lg transition-colors font-medium flex items-center gap-2"
                     >
-                      {(savingPermissions || savingMobilePermissions) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {savingMobilePermissions && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       {tc('save')}
                     </button>
                   </div>

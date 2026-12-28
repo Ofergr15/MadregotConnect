@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SECOND_WORKOUT_FROM, SECOND_WORKOUT_SET_ON, SECOND_WORKOUT_SHOWN_FROM, SECOND_WORKOUT_SHOWN_SET_ON, startDayProblem } from '@/lib/plans/second-workout-from';
+import { SECOND_WORKOUT_CLUB_FROM, SECOND_WORKOUT_CLUB_SET_ON } from '@/lib/plans/second-workout-club-from';
 import { israelToday } from '@/lib/utils';
 
 /** A start day in the past would grade days people have already seen again. */
@@ -10,6 +11,12 @@ describe('the start day of counting both workouts', () => {
 
   it('and so may the day it is shown from', () => {
     expect(startDayProblem(SECOND_WORKOUT_SHOWN_FROM, SECOND_WORKOUT_SHOWN_SET_ON, israelToday())).toBeNull();
+  });
+
+  it('and so may the day the club\'s week counts both from', () => {
+    expect(startDayProblem(SECOND_WORKOUT_CLUB_FROM, SECOND_WORKOUT_CLUB_SET_ON, israelToday())).toBeNull();
+    // Never before a trainee's own week does: without that day this one does nothing.
+    if (SECOND_WORKOUT_CLUB_FROM) expect(SECOND_WORKOUT_FROM && SECOND_WORKOUT_FROM <= SECOND_WORKOUT_CLUB_FROM).toBe(true);
   });
 
   const TODAY = '2027-01-10';

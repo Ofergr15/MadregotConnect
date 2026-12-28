@@ -128,6 +128,58 @@ describe('who is on the list', () => {
   });
 });
 
+describe("the club's week is only of whoever trains by it", () => {
+  const PACK = uid();
+  const club = (week = WEEK) => db.tables.weekly_plans.push({
+    id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: week, status: 'pushed', created_at: '2026-12-19T10:00:00Z', parsed_workouts: normalizeParsedWorkouts({ workouts: [run(0), run(2), run(3)] } as never),
+  });
+  const history = (athlete_id: string, from_date: string, group_id: string | null) => db.tables.athlete_pack_history.push({ id: uid(), athlete_id, group_id, from_date, created_at: `${from_date}T08:00:00Z` });
+  beforeEach(() => {
+    db.tables.weekly_plans.length = 0;
+    db.tables.groups.push({ id: PACK, name: 'דבוקה 2', coach_id: COACH_ID });
+    club();
+  });
+
+  it('no pack and no week of their own: missed nothing, and nobody is told', async () => {
+    expect(await list([NOA])).toEqual({ people: [], noData: [] });
+    setting({ on: true, count: 3 }); flag(true);
+    expect(await push()).toBe(0);
+    expect(pushes).toEqual([]);
+  });
+
+  it('in a pack: they train by it, and it counts', async () => {
+    row(NOA).group_id = PACK;
+    expect(await list([NOA, EYAL])).toEqual({ people: [['Noa', 3]], noData: [] });
+  });
+
+  it('no pack and a week of their own: that one counts, beside a club week', async () => {
+    plan(NOA, [run(0), run(2), run(3)]);
+    expect((await list([NOA])).people).toEqual([['Noa', 3]]);
+  });
+
+  it('joined a pack this week: the weeks before it are not held against them', async () => {
+    club('2026-12-13'); club('2026-12-06');
+    row(NOA).group_id = PACK;
+    history(NOA, '2026-11-01', null); history(NOA, '2026-12-20', PACK);
+    expect((await list([NOA])).people).toEqual([['Noa', 3]]);
+  });
+
+  it('left the pack: its week is not theirs any more', async () => {
+    history(NOA, '2026-11-01', PACK); history(NOA, '2026-12-23', null);
+    expect(await list([NOA])).toEqual({ people: [], noData: [] });
+  });
+
+  it('whose week it is was not read: not known, in no count, and nobody is told; a week of their own still counts', async () => {
+    row(NOA).group_id = PACK;
+    plan(EYAL, [run(0), run(2), run(3)]);
+    failRead = (q) => q.table === 'athletes' && q.columns === 'id, is_academy, group_id';
+    expect(await list([NOA, EYAL])).toEqual({ people: [['Eyal', 3]], noData: [['Noa', 'unknown']] });
+    setting({ on: true, count: 3 }); flag(true);
+    expect(await push()).toBe(1);
+    expect(pushes.map((p) => p.athleteId)).toEqual([OTHER_COACH]);
+  });
+});
+
 describe('the message', () => {
   beforeEach(() => { setting({ on: true, count: 3 }); flag(true); });
 

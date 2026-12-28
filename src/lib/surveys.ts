@@ -1,3 +1,7 @@
+import { audienceTrack } from '@/lib/academy/track-audience';
+import { markedTracks, trackMemberIds } from '@/lib/academy/track-audience-server';
+import { readAllRows } from '@/lib/supabase/paginate';
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveAudience, subscriptionsForAthletes } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
@@ -136,7 +140,7 @@ export async function createAndSendSurvey(opts: {
   } catch (err) {
     if (!isPeopleNotRead(err)) throw err;
     // The poll is up and nobody got its push: due from now, so the scanner sends it in its next run.
-    console.error('[surveys] who to tell was not read, left for the scanner:', err);
+    console.error('[surveys] who to tell was not read, left for the scanner:', errorCode(err));
     await leaveForScanner(supabase, notifRow.id);
     return { survey, sent: 0, waiting: true };
   }
@@ -146,7 +150,7 @@ export async function createAndSendSurvey(opts: {
     .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })
     .eq('id', notifRow.id);
   // They have it, so it is not a failure; the row is not due, so no cron sends it again.
-  if (marked.error) console.error('[surveys] sent, not marked as sent:', notifRow.id, marked.error);
+  if (marked.error) console.error('[surveys] sent, not marked as sent:', notifRow.id, errorCode(marked.error));
 
   const notReached = await countNotReached(supabase, notifRow.audience_type, notifRow.audience_id, byAthlete);
   return { survey, sent, ...(notReached === null ? {} : { notReached }) };
@@ -159,10 +163,10 @@ export async function createAndSendSurvey(opts: {
 async function countNotReached(supabase: Db, audienceType: string, audienceId: string | null, byAthlete: Record<string, number> | undefined): Promise<number | null> {
   if (!byAthlete) return null;
   try {
-    const asked = await surveyAudienceIds(supabase, audienceType, audienceId);
+    const asked = await surveyAudienceIds(supabase, audienceType, audienceId, { orThrow: true });
     return asked.length === 0 ? null : asked.filter((id) => !(byAthlete[id] > 0)).length;
   } catch (e) {
-    console.error('[surveys] who was not reached could not be counted:', e);
+    console.error('[surveys] who was not reached could not be counted:', errorCode(e));
     return null;
   }
 }
@@ -236,17 +240,26 @@ type Db = ReturnType<typeof createServerClient>;
 
 /**
  * Who a poll asks: the club's active members (not the club's own admin account), one pack,
- * the academy, or one person. "Hasn't answered" and "remind" are both counted from this.
+ * the academy or one track of it, or one person. "Hasn't answered" and "remind" are both counted from this.
  * Not read counts as nobody; with `orThrow` it is PeopleNotRead.
  */
 export async function surveyAudienceIds(supabase: Db, audienceType: string, audienceId?: string | null, opts: { orThrow?: boolean } = {}): Promise<string[]> {
   if (audienceType === 'athlete' && audienceId) return [audienceId];
-  let q = supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active').or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
-  if (audienceType === 'group' && audienceId) q = q.eq('group_id', audienceId);
-  else if (audienceType === 'academy') q = q.eq('is_academy', true);
-  const { data, error } = await q;
+  const track = audienceTrack(audienceType);
+  if (track) {
+    try { return await trackMemberIds(supabase, track, { activeOnly: true }); } catch (err) {
+      if (opts.orThrow) throw new PeopleNotRead('who the poll asks', err);
+      return [];
+    }
+  }
+  const { data, error } = await readAllRows<{ id: string }>((from, to) => {
+    let q = supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active').or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+    if (audienceType === 'group' && audienceId) q = q.eq('group_id', audienceId);
+    else if (audienceType === 'academy') q = q.eq('is_academy', true);
+    return q.order('id').range(from, to);
+  });
   if (error && opts.orThrow) throw new PeopleNotRead('who the poll asks', error);
-  return ((data || []) as Array<{ id: string }>).map((a) => a.id);
+  return (data || []).map((a) => a.id);
 }
 
 /** The reminders a poll was published with, as rows the minute cron sends (lib/survey-reminders). */
@@ -372,9 +385,11 @@ export async function pollsOfWeek(supabase: Db, weekStart: string, weekEnd: stri
   const members = (people || []) as Array<{ id: string; group_id: string | null; is_academy: boolean | null }>;
   const asked = (t: string, id: string | null) => (t === 'group' ? members.filter((m) => m.group_id === id).length
     : t === 'academy' ? members.filter((m) => m.is_academy).length : t === 'athlete' ? 1 : members.length);
+  const tracks = rows.some((r) => audienceTrack(r.audience_type)) ? await markedTracks(supabase, members.filter((m) => m.is_academy).map((m) => m.id)) : null;
+  const inTrack = (t: string) => [...(tracks?.values() ?? [])].filter((x) => x === audienceTrack(t)).length;
   return rows.map((r) => ({
     id: r.id, question: r.question_he, closesAt: r.closes_at,
     open: !r.closes_at || Date.parse(r.closes_at) > now.getTime(),
-    answered: who.get(r.id)?.size ?? 0, asked: asked(r.audience_type, r.audience_id),
+    answered: who.get(r.id)?.size ?? 0, asked: audienceTrack(r.audience_type) ? inTrack(r.audience_type) : asked(r.audience_type, r.audience_id),
   }));
 }

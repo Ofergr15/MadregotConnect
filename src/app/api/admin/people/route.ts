@@ -17,6 +17,7 @@ import { loadNotConnectedIds } from '@/lib/academy/no-data-server';
 import { lifecycleOn } from '@/lib/lifecycle/events';
 import { tenures } from '@/lib/lifecycle/extras';
 import { PUSH_DEAD_DAYS, pushLooksDead, type DeviceReceipt } from '@/lib/push-health';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -174,7 +175,7 @@ export async function GET(request: Request) {
       // Which rows are test accounts (athletes.is_test_account), for admins alone. A read that fails is not
       // "nobody is": the field is left out, and the app shows the list as it did before.
       isAdmin
-        ? testAccountIds(supabase, { orThrow: true }).catch((e) => { console.error('people: test accounts not read', e); return null; })
+        ? testAccountIds(supabase, { orThrow: true }).catch((e) => { console.error('people: test accounts not read', errorCode(e)); return null; })
         : null,
     ]);
     if (athletes.error) throw athletes.error;
@@ -271,7 +272,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ today: israelToday(), people: isAdmin ? people : people.map(forStaff) });
   } catch (error) {
-    console.error('Failed to build people list:', error);
+    console.error('Failed to build people list:', errorCode(error));
     return NextResponse.json({ error: 'Failed to build people list' }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = Pick<ReturnType<typeof createServerClient>, 'from'>;
@@ -9,7 +10,7 @@ type Db = Pick<ReturnType<typeof createServerClient>, 'from'>;
  */
 export async function planDelivered(db: Db, planId: string): Promise<boolean | null> {
   const { data, error } = await db.from('workout_deliveries').select('id').eq('plan_id', planId).eq('status', 'success').limit(1);
-  if (error) { console.error('[watch] deliveries of the plan not read:', error); return null; }
+  if (error) { console.error('[watch] deliveries of the plan not read:', errorCode(error)); return null; }
   return (data ?? []).length > 0;
 }
 

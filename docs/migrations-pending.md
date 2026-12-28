@@ -88,11 +88,11 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 416 | `supabase/migrations/416_pace_band_settings.sql` | pace band setting | `pace_band_settings` (scope club / pack / trainee, `scope_key`, `sec_per_km` 0..30) | **Run after merge; not applied.** Before it: with the flag on every runner resolves to the default ±2, `GET /api/pace-band` answers `available: false`, the PUTs 503 `unavailable`; with the flag off nothing reads it. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.pace_band_settings');` |
 
-## Owner item 21 — white papers in the "מקצועי" tab (flag `pro_white_papers`, default off)
+## Owner item 21 — white papers in the "מקצועי" tab (flag `native_white_papers`, default off)
 
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
-| 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |
+| 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, section, publishTo, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |
 
 ## S9 — a record of "view as"
 
@@ -104,10 +104,36 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
-| 466 | `supabase/migrations/466_health_declarations.sql` | health declaration | `health_declarations` (who signed which version, when, the exact text) | **Not applied.** No order with other files. Before it: the routes answer 503 `unavailable`, and a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.health_declarations');` |
+| 466 | `supabase/migrations/466_health_declarations.sql` | health declaration | `health_declarations` (who signed which version, when, the exact text) | **Not applied.** No order with other files. Before it: the routes answer 503 `unavailable`, and a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.health_declarations');` Its second part is a draft with no number, `supabase/drafts/health_declaration_v2.NOT-RUN.sql`: after 466, not before the owner says so; the routes need both. |
 
 ## 135 — results that enter a top 10 wait for an admin (switch `club_result_approval`, default off)
 
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 468 | `supabase/migrations/468_result_approvals.sql` | result approval | `result_approvals` (a result and what was decided about it), `result_approval_events` (who decided, when), function `decide_result_approvals` | **A draft; not applied.** No order with other files. Before it: the switch acts as off and every table is as today; a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.result_approvals');` |
+| 469 | `supabase/migrations/469_evening_map.sql` | the pack's evening map (R52) | `evening_map_lines` (a run's line, already cut and coarse, until the next evening), `evening_map_people` (who was named on an evening's map, no place in it, until the next evening), `evening_map_squares` (squares of 200 m that a runner's hidden areas are drawn around, 90 days) | **Not applied.** No order with other files; it changes no existing table. Before it: the map answers "nothing yet", and a deletion skips the tables. Service role only (RLS on, no policies). The way back is in the file. Verify: `SELECT to_regclass('public.evening_map_lines'), to_regclass('public.evening_map_people'), to_regclass('public.evening_map_squares');` |
+
+## 136 — the club's file library (switch `file_library`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| none yet | `supabase/drafts/file_library.NOT-RUN.sql` | file library | `file_library_items`, `file_library_log`, the pinned brand folder, **private** bucket `file-library` (200 MB a file) | **A draft without a number; not applied**, so not in `expected-schema.json`. Before it: the page says the library is not set up. Check the storage plan's own file size limit. Service role only (RLS on, no policies). |
+
+## 138 — the club's sponsors (switches `club_sponsors` and `club_sponsor_benefits`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| none yet | `supabase/drafts/club_sponsors.NOT-RUN.sql` | sponsors | on `sponsors`: `kind`, `is_open`, `signed`, `logo_path`, `updated_by`, placement `club`; `sponsor_benefits` (one text per audience); **private** bucket `sponsor-logos` | **A draft without a number; not applied**, so not in `expected-schema.json`. **After 412.** Before it: the page says it is not set up, a member gets an empty list, and `/api/sponsors` answers as today. |
+
+## 23.12 — three more report types (App Store guideline 1.2; switch `chat_reports_in_list`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 462 | `supabase/migrations/462_content_reports_chat_types.sql` | report types | `content_reports.target_type` also takes `group_chat_message`, `meetup_message`, `workout_share` (the CHECK is replaced, no row changes) | **Not applied.** Apply it before the switch is turned on. Switch off: the three are refused with 400, as today. Switch on without it: 503. After either the app sends the report to `/api/feedback`. |
+
+## N-SIGNIN-PWD — a password a member chose (switch `signin_password`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 467 | `supabase/migrations/467_member_passwords.sql` | post-launch/f-signin-pwd | `member_passwords` (scrambled, scrypt), `member_password_tries` (keyed hashes, for the limits) | **Not applied.** No order with other files. One step, with a way back in the file. Before it: the routes answer 503 `unavailable`, and a deletion skips the table |
+| none yet | `supabase/drafts/member_password_links.NOT-RUN.sql` | post-launch/signin-v2-srv | `member_password_links` (who sent a link for a password, for whom, when, used or not; keyed hashes) | **A draft without a number; not applied**, so not in `expected-schema.json`. **After 467.** Switch `staff_password_reset`, off. Before it: the routes answer 503 `unavailable`, and a deletion skips the table |

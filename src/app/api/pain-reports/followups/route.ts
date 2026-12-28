@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   const cache = new Map<string, string[]>();
   const items = [];
   for (const r of (data || []) as unknown as Array<PainRow & { followup_status: string; followup_updated_at: string | null; athletes?: { name?: string } | null }>) {
-    if (!(await mayFollowUp(db, caller, r.athlete_id, cache))) continue;
+    if (!(await mayFollowUp(db, caller, r.athlete_id, cache, r.created_at))) continue;
     items.push({ ...shapePain(r), athleteName: r.athletes?.name ?? null, followupStatus: r.followup_status, followupUpdatedAt: r.followup_updated_at });
   }
   return NextResponse.json({ items, truncated: (data || []).length === LIMIT });

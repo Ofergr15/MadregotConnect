@@ -7,6 +7,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { deliveredRaceDays } from '@/lib/garmin/push-week';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import { givenWeekOf } from '@/lib/plans/given-plan';
 import { PacksNotRead, packReaders } from '@/lib/plans/pack-key';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { planDayKey } from '@/lib/plans/workout-parsing';
@@ -14,6 +15,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { lastStartedDay } from '@/lib/watch/local-day';
 import { ranDeliveries, wasRun } from '@/lib/watch/ran';
 import { isHeld, ranSessions } from '@/lib/watch/ran-sessions';
+import { NO_GIVEN_WEEK } from '@/lib/watch/send-words';
 import { PREVIEW_KEY, sessionsAsSent, type PackProfiles, type PreviewCopy } from '@/lib/watch/send-preview';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -43,23 +45,30 @@ interface Runner { id: string; name: string | null; garmin_auth: unknown; is_aca
 const RUNNER = 'id, name, garmin_auth, is_academy, groups!group_id(pace_profile)';
 
 /** Why somebody's week has no preview: the words of dispatch/resend, which would refuse the send with them. */
-export type NoWeek = 'not-active' | 'garmin-not-connected' | 'no-plan' | 'nothing-left';
+export type NoWeek = 'not-active' | 'garmin-not-connected' | 'no-plan' | 'nothing-left' | (typeof NO_GIVEN_WEEK)[keyof typeof NO_GIVEN_WEEK]['code'];
 
 /**
  * A trainee's own saved week, as "לשלוח שוב" sends it (academy/dispatch/resend): the newest row that is not a race written for
  * them, only days that are ahead and were not run, and never the day of a race. Throws when any of it was not read.
  * `draft`: the week as it is in the plan builder now, which its publish sends (plan-builder/server.ts pushToAthletes).
+ * `sender`: with `resend_published_only` on for them only a week that was given goes, as it was published, and so it is here. Not read = off, as there.
  */
-export async function ownWeekPreview(db: Db, pair: AcademyPair, weekStart: string, draft?: ParsedWorkout[]): Promise<PreviewCopy | NoWeek> {
+export async function ownWeekPreview(db: Db, pair: AcademyPair, weekStart: string, draft?: ParsedWorkout[], sender?: string | null): Promise<PreviewCopy | NoWeek> {
   const { data, error } = await db.from('athletes').select(RUNNER).eq('id', pair.athleteId).eq('coach_id', COACH_ID).eq('status', 'active').maybeSingle();
   if (error) throw error;
   const runner = data as unknown as Runner | null;
   if (!runner) return 'not-active';
   if (!runner.garmin_auth) return 'garmin-not-connected';
-  const { data: rows, error: planError } = await db.from('weekly_plans').select('id, parsed_workouts, created_at').eq('coach_id', COACH_ID)
+  const { data: rows, error: planError } = await db.from('weekly_plans').select('id, parsed_workouts, created_at, status').eq('coach_id', COACH_ID)
     .eq('athlete_id', runner.id).eq('week_start_date', weekStart).order('created_at', { ascending: false });
   if (planError) throw planError;
-  const plan = (rows as Array<{ id: string; parsed_workouts: unknown }> | null)?.find((r) => !isManualPlan(r));
+  const theirs = ((rows || []) as Array<{ id: string; parsed_workouts: unknown; status?: string | null }>).filter((r) => !isManualPlan(r)).map((r) => ({ ...r, athlete_id: runner.id, week_start_date: weekStart }));
+  let plan: (typeof theirs)[number] | undefined = theirs[0];
+  if (plan && !draft && sender && await isFeatureEnabled('resend_published_only', sender, db).catch(() => false)) {
+    const given = (await givenWeekOf(db, theirs).catch(() => null))?.get(runner.id) ?? 'unread';
+    if (typeof given === 'string') return NO_GIVEN_WEEK[given].code;
+    plan = given;
+  }
   const saved = draft ?? (plan?.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts;
   if ((!plan && !draft) || !Array.isArray(saved) || !saved.length) return 'no-plan';
   const [paceTarget, ran, raceDays] = await Promise.all([

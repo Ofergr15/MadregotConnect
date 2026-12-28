@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, boardNotRead, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, scopeRecordsSnapshot } from '@/lib/records/server';
@@ -70,7 +71,11 @@ export async function GET(request: Request) {
     visRead.catch(() => {});
     // S4c (race_results_v2, default off): a run with an official race result reads the official time.
     const officialTimesRead = officialRecordTimesFor(supabase, caller.athleteId);
-    const { snapshot: stored, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    const marksRead = readBoardMarks(supabase, caller); // `only_me_everywhere` (off)
+    const { snapshot: whole, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    const marks = await marksRead;
+    if (marksUnread(marks)) return boardNotRead();
+    const stored = await boardForViewer(supabase, whole, marks);
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
     // + U21 youth (migration 414): an adult never sees a youth's record, even in a snapshot stored

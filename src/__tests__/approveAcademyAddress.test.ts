@@ -58,7 +58,9 @@ describe('the card and the account hold two addresses', () => {
   });
 
   it.each([ON_CARD, ON_ACCOUNT])('and says %s: both hold it, the mail goes there, and it is let through after the write', async (email) => {
-    expect((await approve({ confirmedEmail: ` ${email.toUpperCase()} ` })).body).toMatchObject({ success: true, released: true });
+    const { body } = await approve({ confirmedEmail: ` ${email.toUpperCase()} ` });
+    expect(body).toMatchObject({ success: true, released: true });
+    expect(body.signInEmailChanged).toBe(email === ON_CARD ? true : undefined); // only when the account's own was replaced
     expect(row()).toMatchObject({ approved: true, email });
     expect(card().email).toBe(email);
     expect(h).toMatchObject({ mails: [email], released: [email], approvedAtRelease: [true] });
@@ -94,7 +96,9 @@ it('the card cannot be read: an error, and nobody is let in', async () => {
 
 it.each([['no card', () => { db.tables.academy_candidates.length = 0; }], ['the same address', () => { card().email = ON_ACCOUNT.toUpperCase(); }], ['a card with none', () => { card().email = null; }]])('%s: any approver lets them in, as before', async (_n, set) => {
   set(); h.user = approver;
-  expect((await approve()).status).toBe(200);
+  const r = await approve();
+  expect(r.status).toBe(200);
+  expect(r.body).not.toHaveProperty('signInEmailChanged');
   expect(row()).toMatchObject({ approved: true, email: ON_ACCOUNT });
 });
 

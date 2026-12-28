@@ -3,7 +3,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { eventExists, sponsorErr, sponsorStaffGate, writeOf } from '@/lib/sponsors/manage-server';
-import { SPONSORS_TABLE, SPONSOR_STAFF_COLS, isSponsorId, toStaffSponsor, validSponsorWrite, type SponsorStaffRow } from '@/lib/sponsors/sponsors';
+import { CARD_PLACEMENTS, SPONSORS_TABLE, SPONSOR_STAFF_COLS, isSponsorId, toStaffSponsor, validSponsorWrite, type SponsorStaffRow } from '@/lib/sponsors/sponsors';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +18,7 @@ type Ctx = { params: Promise<{ id: string }> };
 const unavailable = () => sponsorErr(503, 'unavailable', 'Sponsors are not set up yet');
 
 async function readRow(db: Parameters<typeof eventExists>[0], id: string): Promise<SponsorStaffRow | null | 'unavailable'> {
-  const { data, error } = await db.from(SPONSORS_TABLE).select(SPONSOR_STAFF_COLS).eq('id', id).maybeSingle<SponsorStaffRow>();
+  const { data, error } = await db.from(SPONSORS_TABLE).select(SPONSOR_STAFF_COLS).eq('id', id).in('placement', CARD_PLACEMENTS).maybeSingle<SponsorStaffRow>();
   if (error) {
     if (isMissingTable(error)) return 'unavailable';
     throw error;

@@ -5,7 +5,7 @@ import { resolveRaceSeat } from '@/lib/packs/race-access-server';
 import { mayWriteRacePlan, parseRacePlan } from '@/lib/packs/races';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     if (g.denied) return g.denied;
     return NextResponse.json({ plan: await readPlan(g.db, g.raceId) });
   } catch (err: any) {
-    console.error('GET /api/academy/race-plan error:', err);
+    console.error('GET /api/academy/race-plan error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }
@@ -78,7 +78,7 @@ export async function PUT(request: Request) {
     const saved = await readPlan(g.db, g.raceId).catch((err) => { noteSwallowed('academy.race-plan.reread', err); return null; });
     return NextResponse.json({ plan: saved ?? { raceId: g.raceId, ...plan, authorName: null, sentAt: now } });
   } catch (err: any) {
-    console.error('PUT /api/academy/race-plan error:', err);
+    console.error('PUT /api/academy/race-plan error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import { readFrame, readTitle } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useState, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
@@ -10,13 +12,13 @@ import { useApi } from '@/lib/api';
 import { useIsSuperUser } from '@/lib/impersonation';
 import { getDisplayWeekStart, formatPlanWeekRange, planDayKey } from '@/lib/plans/workout-parsing';
 import { WORKOUT_TYPE_COLORS, WORKOUT_TYPE_TEXT_COLORS, type WeekSession } from '@/lib/plans/workout-parsing';
-import { sessionFrame, sessionHeadline, type FrameLabels } from '@/lib/plans/session-summary';
-import { isPlanNote, nameQualifier, roundKm, weekChart, weekStats } from '@/lib/plans/week-summary';
+import type { FrameLabels } from '@/lib/plans/session-summary';
+import { isPlanNote, roundKm, weekChart, weekStats } from '@/lib/plans/week-summary';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { formatDurationClock } from '@/lib/workout-duration';
 import { ltr, textDir } from '@/lib/bidi';
 import { isEstimate } from '@/lib/plans/step-estimate';
-import { Card, Button, EmptyState, SegmentedControl, Sheet, InsetSection, InsetRow, BigStat } from '@/components/ui';
+import { Card, Button, EmptyState, LoadError, PartialNote, SegmentedControl, Sheet, InsetSection, InsetRow, BigStat } from '@/components/ui';
 import { WorkoutDetailModal, type WorkoutDetailSession } from '@/components/WorkoutDetailModal';
 import { AttendanceConfirmCard } from '@/components/AttendanceConfirmCard';
 import { WeekTab } from '@/components/week/WeekTab';
@@ -112,7 +114,6 @@ const WORKOUT_VIDEOS: WorkoutVideo[] = [
 export default function ProgramPage() {
   const t = useTranslations('program');
   const tw = useTranslations('weekTab');
-  const tErr = useTranslations('trainee.week');
   // The week on screen, held as its Sunday rather than an index into `weeks`:
   // the list arrives from the network and revalidates in the background, so an
   // index means "whatever is in slot 3 now". It also makes the current week
@@ -214,15 +215,20 @@ export default function ProgramPage() {
   // date calculation. So all three go out at once now, and SWR keeps the answers
   // for the next visit: coming back to the tab paints the last-known program
   // immediately and refreshes behind it.
-  const { data: pwData, isLoading: pwLoading, mutate: mutateWeeks } = useApi<ProgramWeek[]>('/api/program-weeks');
-  const { data: wpData, isLoading: wpLoading, mutate: mutatePlanWeeks } = useApi<{ weekStarts?: string[] }>('/api/plans/weeks');
+  const { data: pwData, error: pwError, isLoading: pwLoading, mutate: mutateWeeks } = useApi<ProgramWeek[]>('/api/program-weeks');
+  const { data: wpData, error: wpError, isLoading: wpLoading, mutate: mutatePlanWeeks } = useApi<{ weekStarts?: string[] }>('/api/plans/weeks');
   // Selected week only — SWR caches per key, so stepping back to a week already
   // viewed is instant and re-picking today's costs nothing.
-  const { data: weekPlanData, error: weekPlanError, isLoading: weekPlanLoading } = useApi<WeekPlanResponse>(
+  const { data: weekPlanData, error: weekPlanError, isLoading: weekPlanLoading, mutate: rereadWeekPlan } = useApi<WeekPlanResponse>(
     `/api/plans/week?weekStart=${selectedStart}`,
   );
   const weekPlan = weekPlanData ?? null;
   const loading = pwLoading || wpLoading;
+  // The uploaded sheets were not read: a week may have one, so it is not said to have none.
+  const sheetsUnread = !pwData && !!pwError;
+  const weeksUnread = sheetsUnread || (!wpData && !!wpError);
+  const planUnread = activeView === 'training' ? !weekPlan?.hasPlan && (sheetsUnread || (!weekPlan && !!weekPlanError)) : sheetsUnread;
+  const rereadWeeks = () => { void mutateWeeks(); void mutatePlanWeeks(); };
 
   // Weeks that have AI-parsed structured data in `weekly_plans` (regardless of
   // whether a `program_weeks` PDF row also exists) — used both to add
@@ -479,6 +485,9 @@ export default function ProgramPage() {
           ))}
         </div>
       </Sheet>
+
+      {/* The list of weeks was not read whole: older weeks are missing from the picker, not from the club. */}
+      {!showWeek && weeksUnread && !planUnread && activeView !== 'workout' && <PartialNote onRetry={rereadWeeks} />}
 
       {/* THIS calendar week's plan status — mirrors the Saturday 20:00 "new week"
           push (training ✅/❌ · nutrition ✅/❌). Driven by the week that actually
@@ -770,9 +779,9 @@ export default function ProgramPage() {
           title={`${t('trainingProgram')} — ${currentWeek.date_range}`}
         />
         )
-      ) : activeView === 'training' && !weekPlan && weekPlanError ? (
+      ) : planUnread ? (
         <Card variant="muted">
-          <EmptyState icon={Dumbbell} title={tErr('error')} />
+          <LoadError onRetry={() => { rereadWeeks(); void rereadWeekPlan(); }} />
         </Card>
       ) : currentWeek ? (
         <Card variant="muted">
@@ -857,6 +866,7 @@ function WeekClimb({
   // weekdays down its side.
   const dayNames = tc.raw('dayNames') as string[];
   const dayNamesShort = tc.raw('dayNamesShort') as string[];
+  const words = useLineWords();
   const units: StepUnits = {
     km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes'),
   };
@@ -897,8 +907,7 @@ function WeekClimb({
 
   /** The row's own title: the main set, plus whatever the coach named it. */
   const sessionTitle = (s: WeekSession) => {
-    const parts = [sessionHeadline(s.steps, units), nameQualifier(s.name, dayNames)].filter(Boolean);
-    return parts.length ? parts.join(' · ') : s.name;
+    return readTitle(s.steps, s.name, dayNames, words) || s.name;
   };
 
   return (
@@ -1069,7 +1078,7 @@ function WeekClimb({
                 );
               }
               const kind = kindLabel(s);
-              const sub = sessionFrame(s.steps, frameLabels);
+              const sub = readFrame(s.steps, frameLabels, words);
               const km = s.kmMax > 0 ? kmRange(s.kmMin, s.kmMax) : '';
               // A "~" when nobody wrote this distance down — it was multiplied
               // out of a stated time and a pace ("אופציה ל30-40 דק׳ קל" is 5–8 km

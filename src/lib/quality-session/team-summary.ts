@@ -3,6 +3,7 @@ import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { keptCopies } from '@/lib/academy/twins';
 import { isOnlineTrainee } from '@/lib/academy/online';
+import { isOnlineByRule, trackFromFormOn } from '@/lib/academy/track-rule';
 import { RUNS_ONLY_OR } from '@/lib/activities/sport';
 import { COACH_ID } from '@/lib/constants';
 import { feedbackKeysOf } from '@/lib/feedback/keys';
@@ -223,9 +224,10 @@ async function byIds<T>(ids: string[], read: (some: string[]) => PromiseLike<{ d
 }
 
 async function loadClub(db: Db): Promise<Club> {
+  const byForm = await trackFromFormOn(db);
   const [all, youth, groups, bands] = await Promise.all([
     fetchAllRows<Person>((from, to) => db.from('athletes')
-      .select('id, approved, email, role, is_academy, academy_track, academy_band_id, group_id, created_at, has_garmin, has_strava, garmin_last_sync_at, strava_last_sync_at')
+      .select(`id, approved, email, role, is_academy, academy_track, academy_band_id, group_id, created_at, has_garmin, has_strava, garmin_last_sync_at, strava_last_sync_at${byForm ? ', academy_intake, is_youth, extra_roles' : ''}`)
       .eq('status', 'active').order('id').range(from, to) as never),
     youthAthleteIds(db as never),
     db.from('groups').select('id, name'),
@@ -233,7 +235,7 @@ async function loadClub(db: Db): Promise<Club> {
   ]);
   if (youth.failed) throw new Error('who is under 21 was not read');
   for (const r of [groups, bands]) if (r.error) throw r.error;
-  const people = all.filter((p) => p.approved !== false && !isClubAccount(p.role) && !isFixtureEmail(p.email) && !isOnlineTrainee(p));
+  const people = all.filter((p) => p.approved !== false && !isClubAccount(p.role) && !isFixtureEmail(p.email) && !(byForm ? isOnlineByRule : isOnlineTrainee)(p));
   const history = new Map<string, PackHistoryRow[]>();
   for (let i = 0; i < people.length; i += IDS) {
     for (const r of await readPackHistory(db as never, people.slice(i, i + IDS).map((p) => p.id), { orThrow: true })) history.set(r.athlete_id, [...(history.get(r.athlete_id) ?? []), r]);

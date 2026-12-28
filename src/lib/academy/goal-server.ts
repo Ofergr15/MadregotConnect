@@ -11,6 +11,7 @@
 import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import { thresholdPaceSec } from './tests';
 import { readCharacterization } from './characterization';
 import { goalFromCharacterization, hasGoal, readGoal, withUnsent, type Goal, type GoalField } from './goal';
@@ -193,7 +194,7 @@ export async function saveGoal(
   // its distance, place and estimate flag wait for the paste.
   if (error && isMissingColumn(error)) ({ error } = await db.from(GOALS_TABLE).upsert(base, { onConflict: 'athlete_id' }));
   if (!error) return { ok: true, goal };
-  if (!isMissingTable(error)) console.error('academy_goals upsert failed:', error);
+  if (!isMissingTable(error)) console.error('academy_goals upsert failed:', errorCode(error));
   return { ok: false, tableMissing: isMissingTable(error) };
 }
 

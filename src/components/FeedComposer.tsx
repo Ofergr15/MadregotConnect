@@ -92,7 +92,7 @@ export function FeedComposer({ onClose, onPost, myAthleteId }: Props) {
           {posting ? <Loader2 className="h-4 w-4 animate-spin" /> : t('publish')}
         </button>
       }
-      className="max-h-[90vh]"
+      className="max-h-[90dvh]"
       bodyClassName="flex-1 min-h-0 p-0"
       footer={
         <div className="flex-none flex items-center gap-3 px-4 pt-2 pb-3 border-t border-page">

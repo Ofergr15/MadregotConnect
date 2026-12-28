@@ -1,6 +1,7 @@
 import { notPausedToday } from '@/lib/athletes/away-server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { isOnlineTrainee } from '@/lib/academy/online';
+import { isOnlineByRule, TRACK_RULE_COLS, trackFromFormOn, type TrackRow } from '@/lib/academy/track-rule';
 import { isRunType } from '@/lib/activities/sport';
 import { normalizeAvailability } from '@/lib/coach/attention';
 import { noteSwallowed } from '@/lib/errors/swallowed';
@@ -77,10 +78,11 @@ async function dayOf(db: Db, athleteId: string, planId: string, week: string, se
 }
 
 async function isOnline(db: Db, athleteId: string): Promise<boolean> {
-  const { data, error } = await db.from('athletes').select('is_academy, academy_track').eq('id', athleteId).maybeSingle();
+  const byForm = await trackFromFormOn(db);
+  const { data, error } = await db.from('athletes').select(`is_academy, academy_track${byForm ? `, ${TRACK_RULE_COLS}` : ''}`).eq('id', athleteId).maybeSingle();
   if (error && isMissingColumn(error, 'academy_track')) return false; // before migration 411 nobody is online
   if (error) throw error;
-  return isOnlineTrainee(data as { is_academy?: boolean | null; academy_track?: string | null } | null);
+  return (byForm ? isOnlineByRule : isOnlineTrainee)(data as unknown as TrackRow | null);
 }
 
 /** The run's own number and, once a Strava run became the watch's, the one it had before. A row or an answer can be under either. */

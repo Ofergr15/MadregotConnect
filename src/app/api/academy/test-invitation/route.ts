@@ -15,6 +15,7 @@ import type { TestInvitation } from '@/lib/academy/testInvite';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { notifyTestConfirmed, notifyTestInvited, notifyTestOtherTime } from '@/lib/academy/loop-notify';
+import { contentKey, repeatSince } from '@/lib/notifications/told';
 import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
@@ -95,6 +96,12 @@ function instant(value: unknown): string | null {
 function sameInstant(a: string, b: string): boolean {
   return Date.parse(a) === Date.parse(b);
 }
+
+/** The same times in the same order: the first is the one asked for. */
+const sameSlots = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((s, i) => sameInstant(s, b[i]));
+
+/** What each message is about (lib/notifications/told). */
+const offerOf = (id: string, slots: string[]) => `${id}:offer:${contentKey(...slots)}`;
 
 /**
  * Which athlete this request is about, and whether the caller is allowed to act for them.
@@ -298,7 +305,7 @@ export async function POST(request: Request) {
 
     // The trainee is TOLD (launch BL8): before this, an invitation sent nothing at all and
     // the trainee learned of it only by opening the app. Best-effort.
-    await notifyTestInvited(supabase, { athleteId, actorId: caller.athleteId || null });
+    await notifyTestInvited(supabase, { athleteId, actorId: caller.athleteId || null, told: { objectId: offerOf(String((data as unknown as { id: string }).id), slots) } });
 
     return NextResponse.json({ invitation: readInvitation(data as unknown as Record<string, unknown>) });
   } catch {
@@ -353,6 +360,7 @@ export async function PATCH(request: Request) {
     if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
     const invite = readInvitation(row as unknown as Record<string, unknown>);
+    const confirmedAt = instant((row as unknown as { confirmed_at?: unknown }).confirmed_at);
     const isStaff = caller.isSuperUser || caller.isStaff;
     if (!isStaff && invite.athleteId !== caller.athleteId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -390,7 +398,9 @@ export async function PATCH(request: Request) {
         }
       }
 
-      patch = { status: 'confirmed', confirmed_slot: slot, confirmed_at: nowIso, requested_note: null };
+      // The time that stood already keeps the moment it was set: a confirmation the coaches heard of since then is this one.
+      const stood = invite.status === 'confirmed' && !!invite.confirmedSlot && sameInstant(invite.confirmedSlot, slot);
+      patch = { status: 'confirmed', confirmed_slot: slot, confirmed_at: (stood && confirmedAt) || nowIso, requested_note: null };
     } else if (action === 'other') {
       // The note is the whole content of the message ("I work shifts until the 20th"), so an
       // empty one is allowed: "none of these work" is itself an answer worth having.
@@ -484,13 +494,23 @@ export async function PATCH(request: Request) {
 
     // Who hears about it (launch BL8): the trainee's answer reaches their coaches, a coach's
     // new times reach the trainee. Best-effort, after the write.
+    // The answer that stood already (a second tap, a resend) is told only to whoever has not heard of it. For another time and for
+    // offered times that is a matter of a moment: sent again later, they are sent on purpose. A confirmation counts from when the
+    // time was set, whoever set it: staff may have, and then the trainee's own yes is still news.
+    const again = invite.status === patch.status && (action === 'confirm' ? !!invite.confirmedSlot && sameInstant(invite.confirmedSlot, String(patch.confirmed_slot))
+      : action === 'other' ? (invite.requestedNote || null) === patch.requested_note
+        : action === 'offer' && sameSlots(invite.proposedSlots, patch.proposed_slots as string[]));
     const bySelf = invite.athleteId === caller.athleteId;
     if (action === 'confirm' && bySelf) {
-      await notifyTestConfirmed(supabase, { athleteId: invite.athleteId, slot: slotText(String(patch.confirmed_slot)) });
+      const slot = String(patch.confirmed_slot);
+      // A little earlier: the two times are of two clocks.
+      const since = confirmedAt ? new Date(Date.parse(confirmedAt) - 10_000).toISOString() : repeatSince();
+      await notifyTestConfirmed(supabase, { athleteId: invite.athleteId, slot: slotText(slot), told: { objectId: `${id}:confirm:${slot}`, again, since } });
     } else if (action === 'other' && bySelf) {
-      await notifyTestOtherTime(supabase, { athleteId: invite.athleteId, note: (patch as { requested_note?: string | null }).requested_note ?? null });
+      const note = (patch as { requested_note?: string | null }).requested_note ?? null;
+      await notifyTestOtherTime(supabase, { athleteId: invite.athleteId, note, told: { objectId: `${id}:other:${contentKey(note)}`, again, since: repeatSince() } });
     } else if (action === 'offer' && !bySelf) {
-      await notifyTestInvited(supabase, { athleteId: invite.athleteId, actorId: caller.athleteId || null });
+      await notifyTestInvited(supabase, { athleteId: invite.athleteId, actorId: caller.athleteId || null, told: { objectId: offerOf(id, patch.proposed_slots as string[]), again, since: repeatSince() } });
     }
 
     return NextResponse.json({ invitation: readInvitation(data as unknown as Record<string, unknown>) });

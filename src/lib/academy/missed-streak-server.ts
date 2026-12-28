@@ -13,17 +13,21 @@ import { featureKnown, featureOnForAnyone } from '@/lib/features/server';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
 import { missedStreakCopy } from '@/lib/notifications/copy';
 import { notifyAthlete } from '@/lib/push';
+import { loadNoClubWeek, type NoClubWeek } from '@/lib/plans/club-week';
+import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { activityLocalDateStr, addDaysToDateStr, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { loadAppleAthleteIds } from '@/lib/watch/providers/apple';
 import { youthAthleteIds } from '@/lib/youth/world';
+import { errorCode } from '@/lib/errors/swallowed';
 import { allAcademyTraineeIds } from './book-server';
-import { academyTraineeUrl } from './deep-links';
+import { coverersByTrainee } from './coach-cover-server';
+import { academyThreadUrl, academyTraineeUrl } from './deep-links';
 import { loadGoals } from './goal-server';
 import {
   alreadyTold, countStreak, dataSince, isRequiredRun, PUSH_LAST_MISS_DAYS, STREAK_TAG, STREAK_WEEKS, streakTag, toldDays,
-  type NoData, type PlannedRun, type SyncRow,
+  type DataKnown, type NoData, type PlannedRun, type SyncRow,
 } from './missed-streak';
 import { computeAcademyWeekAdherence } from './report';
 import { readAcademySettings } from './settings-server';
@@ -66,7 +70,22 @@ async function rowsOf<T>(ids: string[], page: (chunk: string[], from: number, to
   return out;
 }
 
-/** THROWS on any read that failed. Nobody under 21, nobody injured and nobody on a break is in the answer. */
+/**
+ * Whose week the club's is not, by the rule of the trainee's own week and of the board (`noClubWeekIds`: in the academy with no
+ * pack), and by the same rule on the pack they had when that week began: whoever joined a pack today did not miss its last
+ * three weeks. null = not read: the club's week then says nothing of anybody.
+ */
+async function clubWeekNotTheirs(db: Db, ids: string[], weeks: string[]): Promise<NoClubWeek | null> {
+  try {
+    const [now, then] = await Promise.all([noClubWeekIds(db, ids), loadNoClubWeek(db, ids, { everyWeek: true, weeks })]);
+    return (id, week) => now.has(id) || then(id, week);
+  } catch (err) {
+    console.error('[missed-streak] whose the club week is was not read:', errorCode(err));
+    return null;
+  }
+}
+
+/** THROWS on any read that failed, but one: `clubWeekNotTheirs`. Nobody under 21, nobody injured and nobody on a break is in the answer. */
 export async function loadMissedStreaks(db: Db, athleteIds: string[], today: string, threshold: number): Promise<MissedStreaks> {
   const none: MissedStreaks = { people: [], noData: [] };
   if (!athleteIds.length) return none;
@@ -80,15 +99,12 @@ export async function loadMissedStreaks(db: Db, athleteIds: string[], today: str
   const thisWeek = planWeekStartOf(today);
   const from = addDaysToDateStr(thisWeek, -7 * (STREAK_WEEKS - 1));
   const weeks = Array.from({ length: STREAK_WEEKS }, (_, i) => addDaysToDateStr(from, 7 * i));
-  const [reports, runs, goals, races, syncs] = await Promise.all([
-    Promise.all(weeks.map((weekStart) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids, only: isRequiredRun }))),
-    rowsOf<{ athlete_id: string; start_time: string }>(ids, (chunk, a, b) => db.from('athlete_activities')
-      .select('athlete_id, start_time').or(RUNS_ONLY_OR).in('athlete_id', chunk)
-      .gte('start_time', `${addDaysToDateStr(from, -1)}T00:00:00Z`).order('id').range(a, b)),
+  const notTheirs = await clubWeekNotTheirs(db, ids, weeks);
+  const [reports, runDays, goals, races, syncs] = await Promise.all([
+    Promise.all(weeks.map((weekStart) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids, only: isRequiredRun, notByClub: notTheirs ?? (() => false) }))),
+    readRunDays(db, ids, from),
     loadGoals(db as never, ids),
-    rowsOf<{ athlete_id: string; race_date: string | null }>(ids, (chunk, a, b) => db.from('athlete_races')
-      .select('athlete_id, race_date').in('athlete_id', chunk).order('id').range(a, b))
-      .catch((err: unknown) => { if (isSchemaMissing(err)) return []; throw err; }),
+    readRaceDays(db, ids),
     readSyncs(db, ids),
   ]);
   // A race that moved in the club's calendar excuses another week than the one written on the goal.
@@ -96,35 +112,39 @@ export async function loadMissedStreaks(db: Db, athleteIds: string[], today: str
 
   const names = new Map<string, string>();
   const planned = new Map<string, PlannedRun[]>();
+  /** Of those, the ones of the club's week, when it was not read whose it is. */
+  const doubtful = new Set<PlannedRun>();
   for (const report of reports) {
     for (const a of report.athletes) {
       names.set(a.athleteId, a.name);
       const list = planned.get(a.athleteId) ?? [];
-      for (const w of a.week.workouts) if (!w.planned.optional && !w.planned.restRow) list.push({ date: w.date, completed: w.completed });
+      for (const w of a.week.workouts) {
+        if (w.planned.optional || w.planned.restRow) continue;
+        const run: PlannedRun = { date: w.date, completed: w.completed || !!w.notJudged };
+        list.push(run);
+        if (!notTheirs && a.byClub) doubtful.add(run);
+      }
       planned.set(a.athleteId, list);
     }
-  }
-  const runDays = new Map<string, string[]>();
-  for (const r of runs) {
-    const day = activityLocalDateStr(r.start_time);
-    if (day >= from) runDays.set(r.athlete_id, [...(runDays.get(r.athlete_id) ?? []), day]);
   }
 
   const counted = ids.filter((id) => names.has(id)).map((id) => {
     const row = away.get(id);
     const since = row ? backOn(row) : null;
     const goalDay = goals.goals.get(id)?.goal.targetRaceDate ?? null;
-    const raceDays = [goalDay, ...races.filter((r) => r.athlete_id === id).map((r) => r.race_date)]
-      .filter((d): d is string => !!d).map((d) => d.slice(0, 10));
-    return { id, since, streak: countStreak({ today, planned: planned.get(id) ?? [], runDays: runDays.get(id) ?? [], since, races: raceDays }) };
+    const raceDays = [...(goalDay ? [goalDay.slice(0, 10)] : []), ...(races.get(id) ?? [])];
+    const count = (list: PlannedRun[]) => countStreak({ today, planned: list, runDays: runDays.get(id) ?? [], since, races: raceDays });
+    const streak = count(planned.get(id) ?? []);
+    const unsure = doubtful.size > 0 && count((planned.get(id) ?? []).filter((p) => !doubtful.has(p))).count !== streak.count;
+    return { id, since, streak, unsure };
   }).filter((c) => c.streak.count > 0);
   if (!counted.length) return none;
 
   const apple = await appleIds(db, counted.map((c) => c.id));
   const out: MissedStreaks = { people: [], noData: [] };
-  for (const { id, since, streak } of counted) {
+  for (const { id, since, streak, unsure } of counted) {
     const person = { athleteId: id, name: names.get(id) ?? '' };
-    const data = dataSince(syncs.get(id), apple.has(id), streak.last!);
+    const data: DataKnown = unsure ? { known: false, why: { kind: 'unknown' } } : dataSince(syncs.get(id), apple.has(id), streak.last!);
     if (data.known) out.people.push({ ...person, count: streak.count, first: streak.first!, last: streak.last!, lastRun: streak.lastRun, lastSyncAt: data.lastSyncAt, since });
     else if (streak.count >= threshold) out.noData.push({ ...person, ...data.why });
   }
@@ -133,7 +153,30 @@ export async function loadMissedStreaks(db: Db, athleteIds: string[], today: str
   return out;
 }
 
-async function readSyncs(db: Db, ids: string[]): Promise<Map<string, SyncRow>> {
+/** The local days of every run since `from`. */
+export async function readRunDays(db: Db, ids: string[], from: string): Promise<Map<string, string[]>> {
+  const runs = await rowsOf<{ athlete_id: string; start_time: string }>(ids, (chunk, a, b) => db.from('athlete_activities')
+    .select('athlete_id, start_time').or(RUNS_ONLY_OR).in('athlete_id', chunk)
+    .gte('start_time', `${addDaysToDateStr(from, -1)}T00:00:00Z`).order('id').range(a, b));
+  const out = new Map<string, string[]>();
+  for (const r of runs) {
+    const day = activityLocalDateStr(r.start_time);
+    if (day >= from) out.set(r.athlete_id, [...(out.get(r.athlete_id) ?? []), day]);
+  }
+  return out;
+}
+
+/** The race days each of them wrote. */
+export async function readRaceDays(db: Db, ids: string[]): Promise<Map<string, string[]>> {
+  const rows = await rowsOf<{ athlete_id: string; race_date: string | null }>(ids, (chunk, a, b) => db.from('athlete_races')
+    .select('athlete_id, race_date').in('athlete_id', chunk).order('id').range(a, b))
+    .catch((err: unknown) => { if (isSchemaMissing(err)) return []; throw err; });
+  const out = new Map<string, string[]>();
+  for (const r of rows) if (r.race_date) out.set(r.athlete_id, [...(out.get(r.athlete_id) ?? []), r.race_date.slice(0, 10)]);
+  return out;
+}
+
+export async function readSyncs(db: Db, ids: string[]): Promise<Map<string, SyncRow>> {
   const read = (cols: string) => rowsOf<SyncRow & { id: string }>(ids, (chunk, a, b) => db.from('athletes').select(cols).in('id', chunk).order('id').range(a, b));
   const rows = await read('id, has_garmin, has_strava, garmin_last_sync_at, strava_last_sync_at')
     // Before the stamps existed nobody's time is known: then nobody is counted.
@@ -141,7 +184,7 @@ async function readSyncs(db: Db, ids: string[]): Promise<Map<string, SyncRow>> {
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-async function appleIds(db: Db, ids: string[]): Promise<Set<string>> {
+export async function appleIds(db: Db, ids: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     for (const id of await loadAppleAthleteIds(db as never, ids.slice(i, i + CHUNK), { orThrow: true })) out.add(id);
@@ -172,10 +215,10 @@ export async function missedForScreen(db: Db, athleteIds: string[], today: strin
 
 // ── The push ─────────────────────────────────────────────────────────────────
 
-type Ledger = Pick<TickLedger, 'already' | 'claimFired' | 'releaseFired' | 'markFired'>;
+export type Ledger = Pick<TickLedger, 'already' | 'claimFired' | 'releaseFired' | 'markFired'>;
 
 /** Of these, who is still staff and in the club: a link to a coach who left is not a coach to tell. */
-async function activeStaff(db: Db, ids: string[]): Promise<Set<string>> {
+export async function activeStaff(db: Db, ids: string[]): Promise<Set<string>> {
   const rows = await rowsOf<{ id: string; role: string | null; extra_roles?: unknown; status: string | null }>(ids, (chunk, a, b) => db.from('athletes')
     .select('id, role, extra_roles, status').in('id', chunk).order('id').range(a, b));
   return new Set(rows.filter((r) => (r.status ?? 'active') === 'active' && heldRoles(r.role, r.extra_roles).some((x) => STAFF_HOLDING_ROLES.includes(x))).map((r) => r.id));
@@ -221,7 +264,9 @@ async function tellCoaches(db: Db, today: string, threshold: number, ledger: Led
   const due = people.filter((p) => p.count >= threshold && p.last >= oldest);
   if (!due.length) return { sent: 0, again: false };
 
-  const coaches = await coachIdsByTrainee(db as never, due.map((p) => p.athleteId), undefined, { orThrow: true });
+  const paired = await coachIdsByTrainee(db as never, due.map((p) => p.athleteId), undefined, { orThrow: true });
+  const covering = await coverersByTrainee(db as never, paired, (id) => due.find((p) => p.athleteId === id)?.last);
+  const coaches = new Map([...paired].map(([id, own]) => [id, [...own, ...(covering.get(id)?.keys() ?? [])]]));
   const staff = await activeStaff(db, [...new Set(due.flatMap((p) => coachesOf(coaches, p.athleteId)))]);
   const told = toldDays((await fetchAllRows<{ url: string }>((a, b) => db.from('scheduled_notifications').select('url')
     .eq('kind', 'training_before').eq('status', 'sent').like('url', `#ledger:${STREAK_TAG}%`).order('id').range(a, b))).map((r) => r.url));
@@ -247,13 +292,21 @@ async function tellCoaches(db: Db, today: string, threshold: number, ledger: Led
     }
     if (!added.length) { again = true; continue; }
     let reached = false;
+    // A count and no name. With one of their own in it, or for whoever reads everybody anyway, the row is not of the cover.
+    const days = added.map((p) => covering.get(p.athleteId)?.get(coachId));
+    const closed = days.some((d) => typeof d === 'string');
+    const coverTo = days.every((d) => typeof d === 'string') ? [...days].sort().pop() : undefined;
     try {
       const r = await notifyAthlete({
         athleteId: coachId,
         kind: MISSED_STREAK_KIND,
         actorAthleteId: null,
+        ...(coverTo ? { coverTo } : {}),
         copy: (locale) => missedStreakCopy(locale, { threshold, added: added.length }),
-        url: added.length === 1 ? academyTraineeUrl(added[0].athleteId) : '/dashboard/academy?tab=today',
+        // The trainee's page and "today" are closed to whoever only covers: the conversations are open.
+        url: closed
+          ? academyThreadUrl({ recipientIsStaff: true, traineeId: added.length === 1 ? added[0].athleteId : null })
+          : added.length === 1 ? academyTraineeUrl(added[0].athleteId) : '/dashboard/academy?tab=today',
         tag: 'academy-missed-streak',
         category: 'management',
       });
@@ -261,7 +314,7 @@ async function tellCoaches(db: Db, today: string, threshold: number, ledger: Led
       reached = !(r.lost && r.delivered === 0 && !r.unsure);
     } catch (err) {
       // notifyAthlete throws only before the push: nobody was told.
-      console.error('[missed-streak] push failed:', err);
+      console.error('[missed-streak] push failed:', errorCode(err));
     }
     if (!reached) {
       for (const t of tags) await ledger.releaseFired(t);

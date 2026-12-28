@@ -3,9 +3,12 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
+import { coverStart, openFrom } from '@/lib/academy/coach-cover';
+import { coverOf } from '@/lib/academy/coach-cover-server';
 import { closeEnabled, loadUnanswered, unhandledEnabled } from '@/lib/academy/ask-coach-unhandled-server';
 import { closedKey, isClosed } from '@/lib/academy/ask-coach-unhandled';
 import { apiError, internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +22,7 @@ const refuse = (status: number, error: string, code: string) => NextResponse.jso
  * sent to the trainee and nothing changes in the conversation; the evening reminder about that question stops, for
  * everybody. The trainee's next message is a new question and is in the list again.
  *
- * Who: whoever sees the question in GET …/unhandled: the academy manager, or one of the trainee's own coaches. Refused
+ * Who: whoever sees the question in GET …/unhandled: the academy manager, one of the trainee's own coaches, or whoever covers for one today. Refused
  * while viewing-as. `askedAt` is the row's own, so a question the coach has not seen is never closed: a newer message
  * is 409 `newer_question`, and one that was answered meanwhile is 409 `not_waiting`.
  * 404 while `ask_coach_unhandled` or `ask_coach_close` is off (club scope).
@@ -40,15 +43,19 @@ export async function POST(request: Request) {
     const athleteId = typeof body?.athleteId === 'string' ? body.athleteId.trim() : '';
     const askedAt = typeof body?.askedAt === 'string' ? body.askedAt : '';
     if (!athleteId || !Number.isFinite(Date.parse(askedAt))) return apiError(400, 'athleteId and askedAt are required', 'bad_request');
+    let coverFrom: number | null = null;
     if (!isAcademyManager(caller)) {
       const own = caller.athleteId ? await traineeIdsOfCoach(db, caller.athleteId, { orThrow: true }) : [];
-      if (!own.includes(athleteId)) return refuse(403, 'Not your trainee', 'not_your_trainee');
+      const cover = own.includes(athleteId) ? null : await coverOf(db, caller.athleteId, athleteId);
+      if (!own.includes(athleteId) && !cover) return refuse(403, 'Not your trainee', 'not_your_trainee');
+      if (cover) coverFrom = coverStart(cover);
     }
 
     const { rows, degraded } = await loadUnanswered(db, { onlyIds: [athleteId] });
     if (degraded) return apiError(503, 'The conversations could not be read. Nothing was changed.');
     const row = rows.find((r) => r.athleteId === athleteId);
-    if (!row) return refuse(409, 'This question is not waiting any more', 'not_waiting');
+    // One from before the caller began to cover is not in their list, so it is not theirs to close.
+    if (!row || !openFrom(coverFrom, row.askedAt)) return refuse(409, 'This question is not waiting any more', 'not_waiting');
     if (!isClosed(row, askedAt)) return refuse(409, 'The trainee wrote again since', 'newer_question');
 
     const { error } = await db.from('app_settings')
@@ -56,7 +63,7 @@ export async function POST(request: Request) {
     if (error) throw error;
     return NextResponse.json({ closed: true, athleteId: row.athleteId, askedAt: row.askedAt });
   } catch (err: unknown) {
-    console.error('POST /api/academy/threads/unhandled/close error:', err);
+    console.error('POST /api/academy/threads/unhandled/close error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

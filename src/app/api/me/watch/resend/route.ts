@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
     if (r.status !== 'ok') return NextResponse.json({ error: 'Failed to resend workout' }, { status: 500 });
     return NextResponse.json({ ok: true, sent: r.sent, date, ...(r.movedByCoach ? { movedByCoach: true } : {}), ...oldStaysAnswer(r.left, 'runner') });
   } catch (error) {
-    console.error('me/watch/resend error:', error);
+    console.error('me/watch/resend error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to resend workout' }, { status: 500 });
   }
 }

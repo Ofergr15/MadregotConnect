@@ -37,6 +37,7 @@ function dayLabel(date: string, t: Translate): string {
 export function WorkoutPlanSheet({
   athleteId,
   date,
+  workoutKey = null,
   coachName,
   onOpenChange,
   onOpenThread,
@@ -44,6 +45,8 @@ export function WorkoutPlanSheet({
   athleteId: string;
   /** The workout's day, or null when the sheet is closed. */
   date: string | null;
+  /** Another workout of that day; null = the day's own. */
+  workoutKey?: string | null;
   coachName: string | null;
   onOpenChange: (open: boolean) => void;
   /** "לענות ל…" — the conversation, opened over the home. */
@@ -51,7 +54,7 @@ export function WorkoutPlanSheet({
 }) {
   const t = useTranslations('academy.workoutPlanSheet');
   const { data, error, mutate } = useApi<{ sheet: WorkoutSheet; reviewUnread?: true }>(
-    date ? `/api/academy/workout?athleteId=${encodeURIComponent(athleteId)}&date=${date}` : null,
+    date ? `/api/academy/workout?athleteId=${encodeURIComponent(athleteId)}&date=${date}${workoutKey ? `&workoutKey=${encodeURIComponent(workoutKey)}` : ''}` : null,
   );
   const sheet = data?.sheet && data.sheet.date === date ? data.sheet : null;
 
@@ -130,7 +133,7 @@ function SheetBody({ sheet, coachName, onOpenThread, onReadReview }: {
             <b className="block text-xl font-black leading-none" style={{ color: PACE_INK[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}>
               <bdi dir="ltr">{(sheet.status.kind === 'partial' ? sheet.status.rangePct : null) ?? sheet.badge.value}%</bdi>
             </b>
-            <span className="text-3xs font-extrabold" style={{ color: PACE_INK[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}>
+            <span className="text-xs font-extrabold" style={{ color: PACE_INK[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}>
               {sheet.badge.kind === 'accuracy' ? t('accuracy') : t('ofPlan')}
             </span>
           </div>
@@ -177,7 +180,7 @@ function SheetBody({ sheet, coachName, onOpenThread, onReadReview }: {
       {/* Only the steps that left the plan; the rest behind one tap. */}
       {sheet.steps.length > 0 && (
         <div className="overflow-hidden rounded-2xl bg-card">
-          <div className="grid h-7 grid-cols-[1fr_54px_54px_92px] items-center gap-1.5 bg-page/30 px-3 text-3xs font-extrabold text-ink-400">
+          <div className="grid min-h-7 grid-cols-[1fr_54px_54px_92px] items-center gap-1.5 bg-page/30 px-3 text-xs font-extrabold text-ink-400">
             <span>{t('columnStep')}</span><span className="text-center">{t('columnTarget')}</span><span className="text-center">{t('columnDone')}</span><span className="text-left">{t('columnDelta')}</span>
           </div>
           {steps.length === 0 && (
@@ -217,7 +220,7 @@ function SheetBody({ sheet, coachName, onOpenThread, onReadReview }: {
           </div>
           <div className="flex flex-1 flex-col justify-center gap-0.5 px-3 py-2">
             <b className="text-sm font-black text-ink-700">{t('fullRun')}</b>
-            <small className="text-[11.5px] text-ink-400">{t('fullRunDetails')}</small>
+            <small className="text-xs text-ink-400">{t('fullRunDetails')}</small>
             <span className="mt-0.5 inline-flex items-center gap-0.5 text-13 font-black text-brand-600">
               {t('viewWorkout')} <ChevronLeft className="h-3.5 w-3.5" />
             </span>
@@ -229,7 +232,7 @@ function SheetBody({ sheet, coachName, onOpenThread, onReadReview }: {
       {sheet.feedback ? (
         <div className="rounded-2xl border-s-4 border-brand-600 bg-card px-3 py-2.5">
           <div className="flex items-center gap-2">
-            <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-brand-600 text-3xs font-extrabold text-white">
+            <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-brand-600 text-xs font-extrabold text-white">
               {initialsOf(sheet.feedback.mentorName || coachFirst)}
             </span>
             <b className="text-13 font-bold text-ink-700" dir="auto">{coachFirst}</b>
@@ -243,7 +246,7 @@ function SheetBody({ sheet, coachName, onOpenThread, onReadReview }: {
         <div className="rounded-2xl border-s-4 border-ink-300 bg-card px-3 py-2.5">
           {onReadReview ? <PartialNote text={t('reviewUnread')} onRetry={onReadReview} /> : (
             <div className="flex items-center gap-2">
-              <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-ink-300 text-3xs font-extrabold text-white">?</span>
+              <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-ink-300 text-xs font-extrabold text-white">?</span>
               <b className="text-13 font-bold text-ink-400">{t('noFeedbackYet')}</b>
             </div>
           )}
@@ -271,9 +274,9 @@ function Compare({ label, actual, planned, pill }: {
 }) {
   return (
     <div className="flex flex-col items-center rounded-2xl bg-card px-1 pb-[7px] pt-2 text-center">
-      <span className="text-3xs font-bold text-ink-400">{label}</span>
+      <span className="text-xs font-bold text-ink-400">{label}</span>
       <b className="my-0.5 text-[19px] font-black leading-tight text-ink-700"><bdi dir="ltr">{actual}</bdi></b>
-      <span className="text-3xs text-ink-400">{planned}</span>
+      <span className="text-xs text-ink-400">{planned}</span>
       {pill && <span className="mt-1">{pill}</span>}
     </div>
   );
@@ -300,7 +303,7 @@ function PaceChart({ chart }: { chart: NonNullable<WorkoutSheet['chart']> }) {
     <div className="rounded-2xl bg-card px-3 py-2.5">
       <div className="flex items-baseline justify-between gap-2">
         <b className="text-sm font-black text-ink-700">{chart.mode === 'reps' ? t('chartTitleReps') : t('chartTitleKm')}</b>
-        <span className="text-[11.5px] text-ink-400">
+        <span className="text-xs text-ink-400">
           {t.rich('bandLegend', { pace: ltr, range: `${fmtPace(chart.bandMin)}–${fmtPace(chart.bandMax)}` })}
         </span>
       </div>
@@ -308,11 +311,11 @@ function PaceChart({ chart }: { chart: NonNullable<WorkoutSheet['chart']> }) {
         aria-label={chart.mode === 'reps' ? t('chartAriaReps') : t('chartAriaKm')}>
         <rect x={0} width={W} y={Y(chart.bandMin)} height={Y(chart.bandMax) - Y(chart.bandMin)} fill="#DDF1E4" rx={6} />
         <line x1={0} x2={W} y1={Y(chart.target)} y2={Y(chart.target)} stroke="#1FA55B" strokeDasharray="3 3" />
-        <text x={2} y={Y(chart.bandMin) - 4} fontSize={10} fontWeight={800} fill="#0F7A3D" direction="ltr">
+        <text x={2} y={Y(chart.bandMin) - 4} fontSize={12} fontWeight={800} fill="#0F7A3D" direction="ltr">
           {t('chartTarget', { pace: fmtPace(chart.target) })}
         </text>
         {/* LTR so `end` means the right edge; in this RTL page it would mean the left. */}
-        <text x={W} y={top - 4} fontSize={10} fill="#5F5F5F" textAnchor="end" direction="ltr">{t('chartFaster')}</text>
+        <text x={W} y={top - 4} fontSize={12} fill="#5F5F5F" textAnchor="end" direction="ltr">{t('chartFaster')}</text>
         <path d={chart.points.map((p, i) => `${i ? 'L' : 'M'}${X(i)},${Y(p.pace)}`).join(' ')} fill="none" stroke="#BBBBBB" strokeWidth={1.5} />
         {chart.points.map((p, i) => (
           <g key={i}>
@@ -322,7 +325,8 @@ function PaceChart({ chart }: { chart: NonNullable<WorkoutSheet['chart']> }) {
                 x={X(i)}
                 y={p.kind === 'fast' ? Y(p.pace) - 10 : Y(p.pace) + 18}
                 textAnchor="middle"
-                fontSize={11}
+                // From eleven points on, 12 would touch the next one. The table below says the same pace.
+                fontSize={chart.points.length > 10 ? 11 : 12}
                 fontWeight={900}
                 fill={PACE_INK[p.kind]}
               >
@@ -330,7 +334,7 @@ function PaceChart({ chart }: { chart: NonNullable<WorkoutSheet['chart']> }) {
               </text>
             )}
             {i % every === 0 && (
-              <text x={X(i)} y={H - 3} textAnchor="middle" fontSize={10} fill="#5F5F5F">{p.label}</text>
+              <text x={X(i)} y={H - 3} textAnchor="middle" fontSize={12} fill="#5F5F5F">{p.label}</text>
             )}
           </g>
         ))}

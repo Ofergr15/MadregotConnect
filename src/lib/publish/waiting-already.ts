@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { targetKey } from './earlier-try';
 import { splitMessage, type AudienceTarget } from './model';
@@ -23,7 +24,7 @@ export async function waitingAlready(db: ReturnType<typeof createServerClient>, 
       .filter((r) => r.title_he === title && r.body_he === body && (r.image_url ?? null) === m.imageUrl).map(targetKey));
     return new Set(m.targets.map(targetKey).filter((k) => has.has(k)));
   } catch (err) {
-    console.error('[publish/message] whether it waits already was not read:', (err as { code?: string; message?: string } | null)?.code ?? (err as Error)?.message ?? '');
+    console.error('[publish/message] whether it waits already was not read:', errorCode(err));
     return null;
   }
 }

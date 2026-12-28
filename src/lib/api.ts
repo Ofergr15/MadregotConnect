@@ -306,6 +306,8 @@ export function useApi<T = unknown>(key: string | null, config?: SWRConfiguratio
     error: hold ? undefined : swr.error,
     isLoading: swr.isLoading || hold,
     isStale: swr.isValidating && swr.data !== undefined,
+    /** A read is on its way, also the first one and one after a failure. */
+    isValidating: swr.isValidating,
     mutate: swr.mutate,
   };
 }

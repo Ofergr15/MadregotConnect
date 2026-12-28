@@ -1,7 +1,9 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { readDaySession } from '@/lib/day-session/server';
+import { easyWeekConnected } from '@/lib/plans/easy-week-end';
 import { startDaySessionSend } from '@/lib/day-session/watch';
 import { firstOpenDay } from './local-day';
 import { missingForAthletes } from './missing';
@@ -19,7 +21,8 @@ import { approvedForWatch } from './approved';
  * one-day sessions could not be read, so nothing was sent: not the same as 0, "nothing was waiting".
  */
 export async function sendWaitingAfterReconnect(athleteId: string, today?: string): Promise<number | null> {
-  return sendWaitingOfWeek(athleteId, getDisplayWeekStart(new Date()), today);
+  const done = await easyWeekConnected(createServerClient(), athleteId);
+  return sendWaitingOfWeek(athleteId, getDisplayWeekStart(new Date()), today, done);
 }
 
 /**
@@ -32,7 +35,7 @@ export async function sendNextWeekAfterReconnect(athleteId: string, today?: stri
   return next === getDisplayWeekStart(now) ? 0 : sendWaitingOfWeek(athleteId, next, today);
 }
 
-async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: string): Promise<number | null> {
+async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: string, done: ReadonlySet<string> = new Set()): Promise<number | null> {
   const db = createServerClient();
   const { data: athlete, error: athleteError } = await db.from('athletes').select('id, garmin_auth, is_academy, group_id').eq('id', athleteId).maybeSingle();
   if (athleteError) return notRead(athleteError);
@@ -44,7 +47,9 @@ async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: s
   // It throws when whose pack this is could not be read.
   const all = await missingForAthletes([athlete], weekStart, firstOpenDay(today), db, { reconnected: true }).catch(notRead);
   if (!all) return null;
-  const m = all.get(athleteId);
+  const found = all.get(athleteId);
+  // `done`: their easy run of that day was run (lib/plans/easy-week-end.ts), and nothing more goes for it.
+  const m = found && { ...found, missing: found.missing.filter((d) => !done.has(d)) };
   if (!m?.missing.length) return 0;
 
   const { data: dayRows, error: dayError } = await db.from('workout_deliveries').select('workout_date')
@@ -70,11 +75,11 @@ async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: s
       else sent += send.queued;
     } catch (err) {
       failed.add(date);
-      console.error('[watch/reconnect] a one-day session did not go:', err);
+      console.error('[watch/reconnect] a one-day session did not go:', errorCode(err));
     }
   }
   if (m.missing.some((d) => !dayDates.has(d))) {
-    const r = await pushOwnWeek(athleteId, weekStart, { without: failed, today });
+    const r = await pushOwnWeek(athleteId, weekStart, { without: new Set([...failed, ...done]), today });
     // The kind of it only: what Garmin wrote may name somebody.
     if (r.status === SEND_RUNNING || r.status === 'failed') console.error('[watch/reconnect] the week did not go:', r.status === 'failed' ? 'refused or not read' : 'another send is running');
     if (r.status === 'ok') sent += m.missing.filter((d) => !dayDates.has(d) && !r.moved?.includes(d)).length;
@@ -83,7 +88,7 @@ async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: s
 }
 
 function notRead(err: unknown): null {
-  console.error('[watch/reconnect] not read, nothing sent:', (err as { message?: string } | null)?.message);
+  console.error('[watch/reconnect] not read, nothing sent:', errorCode(err));
   return null;
 }
 

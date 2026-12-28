@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import { joinHebrewList } from './members';
 
 export { joinHebrewList };
@@ -85,7 +86,7 @@ async function readLinksState(
       const { data, error } = await q;
       if (error) {
         if (isMissingTable(error)) return { state: 'missing' };
-        console.error('academy_trainee_coaches read failed:', error);
+        console.error('academy_trainee_coaches read failed:', errorCode(error));
         return { state: 'failed', error };
       }
       return { state: 'ok', rows: Array.isArray(data) ? (data as LinkRow[]) : [] };
@@ -99,7 +100,7 @@ async function readLinksState(
     }
     return { state: 'ok', rows };
   } catch (err) {
-    console.error('academy_trainee_coaches read threw:', err);
+    console.error('academy_trainee_coaches read threw:', errorCode(err));
     return { state: 'failed', error: err };
   }
 }
@@ -306,7 +307,7 @@ export async function setTraineeCoaches(
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID);
     if (error) {
-      console.error('Academy coach assign error:', error);
+      console.error('Academy coach assign error:', errorCode(error));
       return { ok: false, reason: 'failed' };
     }
   }
@@ -316,7 +317,7 @@ export async function setTraineeCoaches(
     const takeOff = async (ids: string[]): Promise<boolean> => {
       if (!ids.length) return true;
       const { error } = await links().delete().eq('athlete_id', athleteId).in('coach_id', ids);
-      if (error) console.error('academy_trainee_coaches delete failed:', error);
+      if (error) console.error('academy_trainee_coaches delete failed:', errorCode(error));
       return !error;
     };
     /**
@@ -335,7 +336,7 @@ export async function setTraineeCoaches(
         }
         const q = supabase.from('athletes').update({ academy_coach_id: back }).eq('id', athleteId).eq('coach_id', COACH_ID);
         const { data, error } = await (lead === null ? q.is('academy_coach_id', null) : q.eq('academy_coach_id', lead)).select('id');
-        if (error) console.error('academy coaches: the old first coach was not put back:', athleteId, error);
+        if (error) console.error('academy coaches: the old first coach was not put back:', athleteId, errorCode(error));
         let keep = back;
         if (!error && data?.length === 0) {
           const now = await supabase.from('athletes').select('academy_coach_id').eq('id', athleteId).maybeSingle();
@@ -343,7 +344,7 @@ export async function setTraineeCoaches(
         }
         await takeOff(added.filter((c) => c !== keep));
       } catch (err) {
-        console.error('academy coaches: putting the old set back failed:', athleteId, err);
+        console.error('academy coaches: putting the old set back failed:', athleteId, errorCode(err));
       }
     };
     let written = false;
@@ -354,10 +355,10 @@ export async function setTraineeCoaches(
           ignoreDuplicates: true,
         })
         : null;
-      if (up?.error) console.error('academy_trainee_coaches upsert failed:', up.error);
+      if (up?.error) console.error('academy_trainee_coaches upsert failed:', errorCode(up.error));
       written = !up?.error && await takeOff(removed);
     } catch (err) {
-      console.error('academy_trainee_coaches write threw:', err);
+      console.error('academy_trainee_coaches write threw:', errorCode(err));
     }
     if (!written) {
       const linked = (await readLinks(supabase, { athleteIds: [athleteId] }))?.map((l) => l.coach_id) ?? null;
@@ -390,12 +391,12 @@ export async function setTraineeCoaches(
       .update({ ended_on: today })
       .eq('athlete_id', athleteId)
       .is('ended_on', null);
-    if (closed.error) console.error('Academy coach history close failed:', closed.error);
+    if (closed.error) console.error('Academy coach history close failed:', errorCode(closed.error));
     if (lead) {
       const opened = await supabase
         .from('academy_coach_history')
         .insert({ athlete_id: athleteId, coach_id: lead, started_on: today, reason: actor.reason ?? null });
-      if (opened.error) console.error('Academy coach history open failed:', opened.error);
+      if (opened.error) console.error('Academy coach history open failed:', errorCode(opened.error));
     }
   }
 

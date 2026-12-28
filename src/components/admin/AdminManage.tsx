@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Search, GraduationCap, Bug, Sparkles, Trophy, Bell, ShieldCheck, Gauge, Image as ImageIcon, Footprints, Gift, Users, LifeBuoy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
@@ -11,7 +11,11 @@ import { StoreRow } from '@/components/podium/StoreAdminSection';
 import { MANAGE_GROUPS, shownItems } from '@/lib/admin/manage-groups';
 import { useFeatures } from '@/lib/features/use-feature';
 import { findPlaces } from '@/lib/search/places';
+import { placeText } from '@/lib/search/places-en';
 import { WeekSetupGlance } from '@/components/week-setup/WeekSetupGlance';
+import { FilesRow } from '@/components/file-library/FilesRow';
+import { HealthDeclarationStaffRow } from '@/components/health-declaration/StaffRow';
+import { SponsorsRow } from '@/components/sponsors/SponsorsRow';
 import { ResultApprovalsRow } from '@/components/result-approvals/ResultApprovalsRow';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -52,6 +56,7 @@ const PLACES = [
 
 export function AdminManage() {
   const t = useTranslations('adminManage');
+  const locale = useLocale();
   const { data: needs } = useApi<NeedsYou>('/api/admin/needs-you');
   const { data: coachSpace } = useApi<{ on: boolean }>('/api/coach-space/switch');
   const [q, setQ] = useState('');
@@ -62,17 +67,17 @@ export function AdminManage() {
     // This screen's own rows, then every screen and setting the shared index knows
     // (lib/search/places — the main search reads the same list); the admin opens them all.
     // The order the search has always listed them in: this screen's own places, the shared
-    // groups' items (lib/admin/manage-groups, still Hebrew), then the rest of this screen's.
+    // groups' items (lib/admin/manage-groups, named by placeText), then the rest of this screen's.
     const place = (p: (typeof PLACES)[number]) => ({ label: t(`place_${p.key}`), href: p.href, also: 'also' in p ? t(`place_${p.key}_also`) : undefined });
     const index: Array<{ label: string; href: string; also?: string }> = [
       ...PLACES.slice(0, 9).map(place),
-      ...MANAGE_GROUPS.flatMap((g) => shownItems(g, features).map((i) => ({ label: i.label, href: i.href, also: `${g.title} ${i.also ?? ''}` }))),
+      ...MANAGE_GROUPS.flatMap((g) => shownItems(g, features).map((i) => ({ label: placeText(locale, i.label), href: i.href, also: `${i.label} ${g.title} ${placeText(locale, g.title)} ${i.also ?? ''}` }))),
       ...PLACES.slice(9).map(place),
     ];
     const own = index.filter((x) => `${x.label} ${x.also ?? ''}`.includes(s));
     const seen = new Set(own.map((x) => x.href));
-    return [...own, ...findPlaces({ isSuper: true, features }, s, 12).filter((p) => !seen.has(p.href))].slice(0, 10);
-  }, [q, t, features]);
+    return [...own, ...findPlaces({ isSuper: true, features }, s, 12, locale).filter((p) => !seen.has(p.href))].slice(0, 10);
+  }, [q, t, features, locale]);
 
   return (
     <div className="pb-8" dir="rtl">
@@ -85,7 +90,7 @@ export function AdminManage() {
 
       {q.trim() ? (
         <InsetSection>
-          {hits.map((h) => <InsetRow key={h.href} label={h.label} href={h.href} />)}
+          {hits.map((h) => <InsetRow key={h.href} label={placeText(locale, h.label)} href={h.href} />)}
           {/* A name that is no tool is probably a runner. */}
           <InsetRow icon={Users} iconBg="bg-ink-400" label={t('searchPeople', { q: q.trim() })} href={`/dashboard/people?q=${encodeURIComponent(q.trim())}`} />
         </InsetSection>
@@ -110,10 +115,13 @@ export function AdminManage() {
             {MANAGE_GROUPS.map((g) => (
               <InsetRow key={g.key} icon={g.key === 'staff' ? Users : g.key === 'club' ? Trophy : g.key === 'notify' ? Bell : ShieldCheck}
                 iconBg={g.key === 'staff' ? 'bg-brand-600' : g.key === 'club' ? 'bg-[#ff9500]' : g.key === 'notify' ? 'bg-accent-red' : 'bg-ink-400'}
-                label={g.title} sublabel={shownItems(g, features).map((i) => i.label).join(', ')} href={`/dashboard/manage/${g.key}`} />
+                label={placeText(locale, g.title)} sublabel={shownItems(g, features).map((i) => placeText(locale, i.label)).join(', ')} href={`/dashboard/manage/${g.key}`} />
             ))}
             <InsetRow icon={Gauge} iconBg="bg-ink-400" label={t('place_controlRoom')} sublabel={t('controlRoom_sub')} href="/dashboard/control-room" />
             <ResultApprovalsRow />
+            <FilesRow />
+            <SponsorsRow />
+            <HealthDeclarationStaffRow />
             <InsetRow icon={ShieldCheck} iconBg="bg-[#16A34A]" label={t('place_signupTests')} sublabel={t('signupTests_sub')} href="/dashboard/tests" />
           </InsetSection>
           {/* No "עוד" in the admin's bar: the member pages the admin uses too. */}

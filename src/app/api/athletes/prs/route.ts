@@ -12,9 +12,11 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { computeRecordHistory } from '@/lib/prs/record-history';
 import { markClubRecordsStale, readClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import { readRoster } from '@/lib/records/server';
 import { clubRankFor, improvedBySec } from '@/lib/records/board';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 import { hasRole } from '@/lib/auth/roles';
 import { ownApprovals, publicView, readContext } from '@/lib/result-approval/readers';
 
@@ -103,10 +105,12 @@ export async function GET(request: Request) {
     // that table shows (opt-out / hidden pace excluded). A runner who hides pace
     // gets no rank at all. The stored snapshot is read, never recomputed here, and
     // a missing snapshot or roster read leaves the rank null rather than failing.
+    // `only_me_everywhere` (off): the place on the table this caller gets; marks not read = null.
     const history = computeRecordHistory(runs, excluded);
     let rankOf: (key: string, seconds: number | null) => number | null = () => null;
     try {
-      const [snapshot, roster] = await Promise.all([readClubRecords(supabase), readRoster(supabase, israelToday())]);
+      const [whole, roster, marks] = await Promise.all([readClubRecords(supabase), readRoster(supabase, israelToday()), readBoardMarks(supabase, caller)]);
+      const snapshot = whole && !marksUnread(marks) ? await boardForViewer(supabase, whole, marks) : null;
       if (snapshot) {
         const facts = new Map(roster.map((p) => [p.id, p]));
         const byKey = new Map(snapshot.buckets.map((b) => [b.key, b.entries]));
@@ -117,7 +121,7 @@ export async function GET(request: Request) {
         };
       }
     } catch (e) {
-      console.warn('PRs: club rank unavailable', e);
+      console.warn('PRs: club rank unavailable', errorCode(e));
     }
     const distanceBests = bests.map((b) => ({
       ...b,
@@ -167,7 +171,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ distanceBests, longestRun, bestMonth, totalRuns: runs.length });
   } catch (err: any) {
-    console.error('PRs error:', err);
+    console.error('PRs error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to compute PRs'), { status: 500 });
   }
 }
@@ -253,7 +257,7 @@ export async function PUT(request: Request) {
     await markClubRecordsStale(supabase).catch(() => {});
     return NextResponse.json({ success: true, bucketKey, seconds, hidden });
   } catch (err: any) {
-    console.error('PR override save error:', err);
+    console.error('PR override save error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save'), { status: 500 });
   }
 }
@@ -292,7 +296,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
-    console.error('PR override delete error:', err);
+    console.error('PR override delete error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to delete'), { status: 500 });
   }
 }
@@ -301,5 +305,5 @@ export async function DELETE(request: Request) {
 async function audit(supabase: ReturnType<typeof createServerClient>, row: ReturnType<typeof overrideAuditRow>) {
   const { error } = await supabase.from('athlete_pr_override_events').insert(row);
   const code = (error as { code?: string } | null)?.code;
-  if (error && code !== UNDEFINED_TABLE && code !== 'PGRST205') console.error('PR override audit write failed:', error);
+  if (error && code !== UNDEFINED_TABLE && code !== 'PGRST205') console.error('PR override audit write failed:', errorCode(error));
 }

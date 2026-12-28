@@ -1,7 +1,7 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isStrengthSession } from '@/lib/activities/strength-adherence';
 import { addDaysToDateStr } from '@/lib/utils';
-import { daySessions, showsWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { clubDaySessions, daySessions, showsWorkoutsApart, tellsClubWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { assessWorkout, averageScore, buildPlannedWorkout, pickActivityForDay, type ActualActivity, type AdherenceTolerances, type PlannedWorkout, type WeekAdherence, type WorkoutAdherence } from './adherence';
 import { isRunType } from './load';
 import { mainWorkoutOf } from './trainee-today';
@@ -11,7 +11,7 @@ import { mainWorkoutOf } from './trainee-today';
  * list keeps one row a date, because the phones key their rows by it; the day's other workouts travel beside that row.
  *
  * Which run is whose is only what `activity_plan_matches` says: the feed and the run page grade by it, so the week, the
- * coach's grid and the accuracy agree with them. A day whose runs have no stored match keeps the row it always had.
+ * coach's grid and the accuracy agree with them. A run with no stored match is put on neither: the day's row is `notJudged`.
  *
  * A day that is only shown (SECOND_WORKOUT_SHOWN_FROM) is told to a caller that asks for it: its row stays graded as it
  * always was, its other workouts are listed with their own runs, and no count knows them.
@@ -27,7 +27,7 @@ export interface AllWorkouts {
   notJudgedCount: number;
 }
 
-export type OtherRow = WorkoutAdherence & { notJudged?: true };
+export type OtherRow = WorkoutAdherence;
 type Placed = ReadonlyMap<string, string[]>;
 
 export function weekOfAll(rows: OtherRow[]): AllWorkouts {
@@ -67,39 +67,46 @@ function oneOuting(run: ActualActivity, other: ActualActivity, day: ActualActivi
 export interface SecondWorkouts {
   /** The workout that is the row of its day (plannedForWeek), where it is not the day's first. */
   rowOf: ReadonlyMap<number, ParsedWorkout>;
+  /** The dates whose row is not known: a run of the day is matched to no workout. */
+  unknown: ReadonlySet<string>;
   /** The stored matches as assessWeek takes them: a row never takes a run that is another workout's. */
   placed: Map<string, string[]>;
   others: Other[];
+  /** The keys of this week's workouts: a stored match to any other key says nothing. */
+  weekKeys: ReadonlySet<string>;
   /** By date: the workouts of a day that has more than one, each a list of its parts. */
   days: ReadonlyMap<string, ParsedWorkout[][]>;
 }
 
 /**
  * The days of this week with two workouts, or null: then the week is graded as it always was. `own`: the week is the
- * trainee's own, not the club's. The day's row is its first workout; the second only when it has a run of its own and
- * the first has none, and no other run of the day may be the first's.
+ * trainee's own; the club's has a start day of its own, and only a morning and an evening are two there. The day's row is its first workout; the second only when it has a run of its own and
+ * the first has none, and no other run of the day may be the first's. Then nobody knows (`unknown`).
  */
 export function secondWorkouts(workouts: ParsedWorkout[], weekStart: string, o: { own: boolean; runs: ActualActivity[]; stored?: Placed; shown?: ShownDays }): SecondWorkouts | null {
-  const told = o.shown ? showsWorkoutsApart : tellsWorkoutsApart;
-  if (!o.own || !told(addDaysToDateStr(weekStart, 6))) return null;
+  const counts = o.own ? tellsWorkoutsApart : tellsClubWorkoutsApart;
+  const told = o.shown && o.own ? showsWorkoutsApart : counts;
+  if (!told(addDaysToDateStr(weekStart, 6))) return null;
   const runs = o.runs.filter((r) => isRunType(r.activityType));
   const byId = new Map(runs.map((r) => [r.id, r]));
-  const claimed = new Set([...(o.stored?.values() ?? [])].flat());
+  const weekKeys = new Set(workouts.flatMap((w) => w.workoutKey ?? []));
+  const claimed = new Set([...(o.stored ?? [])].flatMap(([key, ids]) => (weekKeys.has(key) ? ids : [])));
   const runOf = (w: ParsedWorkout) => byId.get((w.workoutKey && o.stored?.get(w.workoutKey)?.[0]) || '') ?? null;
   const rowOf = new Map<number, ParsedWorkout>();
   const placed = new Map(o.stored ?? []);
   const others: Other[] = [];
+  const unknown = new Set<string>();
   const days = new Map<string, ParsedWorkout[][]>();
   for (const dow of new Set(workouts.map((w) => w.dayOfWeek))) {
     const date = addDaysToDateStr(weekStart, dow);
     if (!told(date)) continue;
     const day = workouts.filter((w) => w.dayOfWeek === dow);
-    const sessions = daySessions(day);
+    const sessions = o.own ? daySessions(day) : clubDaySessions(day);
     if (sessions.length < 2 || day.some((w) => !w.workoutKey)) continue;
     const first = sessions.find((parts) => parts.includes(day[0]))!;
     const partRun = (parts: ParsedWorkout[]) => parts.find((w) => !w.optional && runOf(w)) ?? parts.find((w) => runOf(w));
     const firstRun = partRun(first);
-    if (!tellsWorkoutsApart(date)) {
+    if (!counts(date)) {
       days.set(date, sessions);
       const ofDay = runs.filter((r) => r.date === date);
       const its = firstRun ? runOf(firstRun) : pickActivityForDay(buildPlannedWorkout(day[0], date), ofDay);
@@ -118,7 +125,7 @@ export function secondWorkouts(workouts: ParsedWorkout[], weekStart: string, o: 
     const ran = sessions.filter((parts) => parts !== first && partRun(parts));
     let row = day[0];
     if (firstRun) placed.set(row.workoutKey!, [runOf(firstRun)!.id]);
-    else if (free.length) placed.set(row.workoutKey!, [pickActivityForDay(buildPlannedWorkout(row, date), free)!.id]);
+    else if (free.length) unknown.add(date);
     else if (ran.length) {
       const it = ran.map((parts) => partRun(parts)!).find((w) => !w.optional && !isStrengthSession(w.name));
       // Only an optional one was run, or the first is strength work, which no run can speak for: the day stays as it was.
@@ -133,7 +140,7 @@ export function secondWorkouts(workouts: ParsedWorkout[], weekStart: string, o: 
       others.push({ date, raw, keys: new Set(parts.map((w) => w.workoutKey)), run: runOf(raw), onlyShown: false });
     }
   }
-  return others.length ? { rowOf, placed, others, days } : null;
+  return others.length ? { rowOf, unknown, placed, others, weekKeys, days } : null;
 }
 
 /** A run this far over its own workout was more than that workout. */
@@ -167,7 +174,7 @@ export function otherRows(second: SecondWorkouts | null, stored: Placed | undefi
   const all = [...week.workouts, ...others];
   return others.map(({ raw, planned, keys, actual, run, onlyShown }) => {
     const row = assessWorkout(planned, actual, tolerances);
-    const elsewhere = new Set([...(stored ?? [])].filter(([key]) => !keys.has(key)).flatMap(([, ids]) => ids));
+    const elsewhere = new Set([...(stored ?? [])].filter(([key]) => !keys.has(key) && (onlyShown || second.weekKeys.has(key))).flatMap(([, ids]) => ids));
     const missed = !run && !isStrengthSession(planned.name)
       && runs.every((r) => r.date !== planned.date || !isRunType(r.activityType) || elsewhere.has(r.id))
       && all.every((w) => !w.actual || w.actual.date !== planned.date || clearlyOnly(w.actual, w.planned, planned));

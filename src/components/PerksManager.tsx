@@ -6,7 +6,9 @@ import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { Sheet, Button, LoadingBlock, EmptyState, ConfirmSheet, SegmentedControl, SaveFailed } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
+import { REQUEST_TIMEOUT_MS } from '@/lib/api';
 import { authedFetch } from '@/lib/auth/authed-fetch';
+import { saveOrFind } from '@/lib/http/save-or-find';
 
 interface Perk {
   id: string;
@@ -45,6 +47,9 @@ function missingOn(p: Perk, t: (key: string) => string): string[] {
  */
 export function PerksManager() {
   const t = useTranslations('perksManager');
+  const tPublish = useTranslations('publish');
+  /** A new perk is told to the whole club: one whose save got no answer is looked for, not sent again. */
+  const adding = useRef(saveOrFind<Perk>());
   const [perks, setPerks] = useState<Perk[]>([]);
   const [loading, setLoading] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -69,8 +74,9 @@ export function PerksManager() {
   const [failed, setFailed] = useState<'update' | 'delete' | null>(null);
   const [actionsTarget, setActionsTarget] = useState<Perk | null>(null);
 
-  const fetchPerks = () => {
-    setLoading(true);
+  /** `quietly`: the form is open over the list, and a loading page would close it. */
+  const fetchPerks = (quietly = false) => {
+    if (!quietly) setLoading(true);
     authedFetch('/api/admin/perks')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setPerks(d?.perks || []))
@@ -86,7 +92,7 @@ export function PerksManager() {
     setDiscountCode(''); setRedeemUrl(''); setTier('all');
     setImageFile(null); setImagePreview(null); setImageCleared(false); setError(null);
   };
-  const openNew = () => { resetForm(); setSheetOpen(true); };
+  const openNew = () => { resetForm(); adding.current.forget(); setSheetOpen(true); };
   const openEdit = (perk: Perk) => {
     setEditingId(perk.id);
     setSponsorName(perk.sponsorName);
@@ -140,16 +146,30 @@ export function PerksManager() {
       if (uploadedImageUrl) payload.imageUrl = uploadedImageUrl;
       else if (imageCleared) payload.imageUrl = null;
 
-      const res = await authedFetch(
-        editingId ? `/api/admin/perks/${editingId}` : '/api/admin/perks',
-        {
-          method: editingId ? 'PATCH' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || (editingId ? t('updateError') : t('createError')));
+      /** A perk for core runners only, where it can't be saved as one: in our words. */
+      const notYet = (said: { code?: string }) => said.code === 'migration_pending' && t('coreOnlyNotYet');
+      const init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+      if (editingId) {
+        const res = await authedFetch(`/api/admin/perks/${editingId}`, { method: 'PATCH', ...init });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(notYet(data) || data.message || data.error || t('updateError'));
+      } else {
+        // The picture has a new address at each press, so the file itself says which one it is.
+        const { imageUrl: _image, ...words } = payload;
+        const known = new Set(perks.map((p) => p.id));
+        const saved = await adding.current.save({
+          key: JSON.stringify([words, imageFile && [imageFile.name, imageFile.size, imageFile.lastModified], imageCleared]),
+          send: () => authedFetch('/api/admin/perks', { method: 'POST', ...init }),
+          find: async () => {
+            const res = await authedFetch('/api/admin/perks', { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+            if (!res.ok) throw new Error(String(res.status));
+            const { perks: now } = (await res.json()) as { perks: Perk[] };
+            return now.find((p) => !known.has(p.id) && Object.entries(words).every(([k, v]) => (p[k as keyof Perk] ?? undefined) === v));
+          },
+        });
+        if (saved.state === 'unclear') { setError(tPublish('noAnswer')); fetchPerks(true); return; }
+        if (saved.state === 'refused') throw new Error(notYet(saved.body as { code?: string }) || saved.body.message || saved.body.error || t('createError'));
+      }
 
       setSheetOpen(false);
       resetForm();

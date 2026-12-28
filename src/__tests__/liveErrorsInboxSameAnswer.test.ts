@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   noActorColumn: false,
   failAudience: null as string | null,
   reads: [] as string[],
+  /** The marked track; 'down' = it can't be read. */
+  track: null as string | null, trackReads: 0,
   scope: null as null | { athleteIds: Set<string>; groupIds: Set<string> },
 }));
 
@@ -51,18 +53,26 @@ vi.mock('@/lib/supabase/server', () => ({
       let limit = Infinity;
       let columns = '';
       const q: Record<string, unknown> = {};
-      for (const m of ['or', 'is', 'gte', 'in', 'returns', 'order', 'not']) q[m] = () => q;
+      for (const m of ['or', 'is', 'gte', 'returns', 'order', 'not']) q[m] = () => q;
+      const among: Record<string, unknown[]> = {};
+      q.in = (c: string, v: unknown[]) => { among[c] = v; return q; };
       q.select = (c: string) => { columns = c; return q; };
       q.eq = (c: string, v: unknown) => { eq[c] = v; return q; };
       q.limit = (n: number) => { limit = n; return q; };
       const answer = async () => {
+        if (table === 'athletes' && columns.includes('academy_track')) {
+          h.trackReads += 1;
+          return h.track === 'down' ? { data: null, error: { code: '57014', message: 'timeout' } } : { data: [{ id: (h.person as Person).id, academy_track: h.track, role: 'runner' }], error: null };
+        }
         if (table === 'athletes') return { data: h.person, error: null };
         if (table !== 'scheduled_notifications') return { data: [], error: null };
         if (h.noActorColumn && columns.includes('actor_athlete_id')) return { data: null, error: { code: '42703', message: 'x' } };
-        h.reads.push(String(eq.audience_type));
-        if (h.failAudience === eq.audience_type) return { data: null, error: { code: '57014', message: 'timeout' } };
+        const asked = String(eq.audience_type ?? among.audience_type?.join('+'));
+        h.reads.push(asked);
+        if (h.failAudience === asked) return { data: null, error: { code: '57014', message: 'timeout' } };
         const rows = (h.rows as Row[])
           .filter((r) => Object.entries(eq).every(([c, v]) => (r as unknown as Record<string, unknown>)[c] === v))
+          .filter((r) => !among.audience_type || among.audience_type.includes(r.audience_type))
           .filter((r) => r.url !== null && !r.url.startsWith('#ledger:'))
           .sort(newestFirst)
           .slice(0, limit);
@@ -130,7 +140,7 @@ const inbox = async (p: Person) => {
 };
 
 beforeEach(() => {
-  h.rows = []; h.sessionGroup = null; h.noActorColumn = false; h.failAudience = null; h.reads = []; h.scope = null;
+  h.rows = []; h.sessionGroup = null; h.noActorColumn = false; h.failAudience = null; h.reads = []; h.scope = null; h.track = null; h.trackReads = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -194,5 +204,29 @@ describe('the inbox read per audience answers what the one read did', () => {
     h.person = PEOPLE[1][1];
     await inbox(PEOPLE[1][1]);
     expect(h.reads.sort()).toEqual(['all', 'athlete']);
+  });
+});
+
+describe('what was sent to one track of the academy', () => {
+  const TRACKS = 'academy_teams+academy_online';
+  const person = PEOPLE[2][1];
+  const to = (id: string, audience_type: string): Row => ({ id, kind: 'custom', title_he: id, body_he: 'b', url: `/dashboard/${id}`, status: 'sent', last_sent_at: '2026-12-02T10:00:00+00:00', audience_type, audience_id: null, actor_athlete_id: null, actor: null });
+  const ids = async (p: Person = person) => { h.person = p; const { status, body } = await inbox(p); return [status, body.items.map((i) => i.id).sort()]; };
+  beforeEach(() => { h.rows = [to('club', 'all'), to('both', 'academy'), to('teams', 'academy_teams'), to('online', 'academy_online')]; });
+
+  it('only their own track, and nothing of it with no track or outside the academy', async () => {
+    h.track = 'online'; expect(await ids()).toEqual([200, ['both', 'club', 'online']]);
+    h.track = 'frontal'; expect(await ids()).toEqual([200, ['both', 'club', 'teams']]);
+    h.track = null; expect(await ids()).toEqual([200, ['both', 'club']]);
+    h.track = 'online'; expect(await ids(PEOPLE[0][1])).toEqual([200, ['club']]);
+  });
+  it('nothing was sent to a track: whose track it is is not read', async () => {
+    h.track = 'online'; h.rows = [to('club', 'all'), to('both', 'academy')];
+    expect(await ids()).toEqual([200, ['both', 'club']]);
+    expect(h.trackReads).toBe(0);
+  });
+  it('the track, or these messages, not read: only they are missing', async () => {
+    h.track = 'down'; expect(await ids()).toEqual([200, ['both', 'club']]);
+    h.track = 'online'; h.failAudience = TRACKS; expect(await ids()).toEqual([200, ['both', 'club']]);
   });
 });

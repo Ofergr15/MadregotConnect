@@ -11,6 +11,7 @@ import type { BoardRow } from '@/lib/academy/testBoard';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches';
 import { isRosterTrainee } from '@/lib/academy/report';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 
 export const dynamic = 'force-dynamic';
 
@@ -145,7 +146,7 @@ export async function GET(request: Request) {
       .map(([athleteId, name]) => ({ athleteId, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 
-    return NextResponse.json({ rows, invitable });
+    return NextResponse.json({ rows, invitable, ...(await messageApproval(false)) });
   } catch {
     return NextResponse.json({ error: 'Failed to read the invitations' }, { status: 500 });
   }

@@ -160,6 +160,9 @@ export default function CalendarPage() {
   const today = todayIso();
   const shiftMonth = (delta: number) => {
     const d = new Date(anchor); d.setMonth(d.getMonth() + delta); setAnchor(d);
+    // The list under the grid is of a day in it: today in its own month, else the 1st.
+    const from = iso(d);
+    setSelectedDate(today.slice(0, 7) === from.slice(0, 7) ? today : from);
   };
 
   const selectedEvents = useMemo(
@@ -211,7 +214,7 @@ export default function CalendarPage() {
       {view === 'map' && !allRaces ? (
         racesFailed ? <LoadError onRetry={() => { void raceRead.mutate(); }} /> : <SkeletonCard />
       ) : view === 'map' ? (
-        <RaceMapView races={races} dateLocale={dateLocale} />
+        <RaceMapView races={races} unplaced={(allRaces?.length ?? 0) > 0} dateLocale={dateLocale} />
       ) : (
         <>
       {/* Month header.
@@ -332,7 +335,7 @@ const RACE_CLASS_COLOR: Record<string, string> = {
   marathon: '#a855f7', half: '#3b82f6', ultra: '#ef4444', '10k': '#10b981', '5k': '#f59e0b', trail: '#22c55e',
 };
 
-function RaceMapView({ races, dateLocale }: { races: EventRow[]; dateLocale: string }) {
+function RaceMapView({ races, unplaced, dateLocale }: { races: EventRow[]; /** There are upcoming races, maybe none with a location. */ unplaced: boolean; dateLocale: string }) {
   const t = useTranslations('calendar');
   const tc = useTranslations('common');
   const mapRef = useRef<HTMLDivElement>(null);
@@ -416,7 +419,7 @@ function RaceMapView({ races, dateLocale }: { races: EventRow[]; dateLocale: str
   };
 
   if (sorted.length === 0) {
-    return <EmptyState icon={Trophy} title={t('noUpcomingRaces')} description={t('noUpcomingRacesHint')} className="py-12" />;
+    return <EmptyState icon={Trophy} title={t(unplaced ? 'noRacesOnMap' : 'noUpcomingRaces')} description={t(unplaced ? 'noRacesOnMapHint' : 'noUpcomingRacesHint')} className="py-12" />;
   }
 
   return (

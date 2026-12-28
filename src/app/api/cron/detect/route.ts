@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -42,7 +43,7 @@ async function run(request: Request) {
     // Sentry and app_settings `schema_check_last`.
     try {
       after(async () => {
-        try { await runSchemaCheck(supabase); } catch (e) { console.error('[schema-check] failed', e); }
+        try { await runSchemaCheck(supabase); } catch (e) { console.error('[schema-check] failed', errorCode(e)); }
       });
     } catch { /* outside a request scope (a test or a script): nothing to schedule after */ }
     return NextResponse.json({

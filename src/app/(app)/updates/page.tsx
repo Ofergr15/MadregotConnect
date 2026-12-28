@@ -12,7 +12,8 @@ import type { ClubUpdate } from '@/lib/club-updates/server';
 import { UpdatePost } from '@/components/club-updates/UpdatePost';
 import { UpdateComposer, type ComposerValue } from '@/components/club-updates/UpdateComposer';
 import { UpdateMenu } from '@/components/club-updates/UpdateMenu';
-import { deleteUpdate, editUpdate, publishUpdate, reactTo, type StreamResponse } from '@/components/club-updates/api';
+import { saveOrFind } from '@/lib/http/save-or-find';
+import { deleteUpdate, editUpdate, findUpdate, publishUpdate, reactTo, readUpdate, type StreamResponse } from '@/components/club-updates/api';
 import { agoLabel, dayLabel, dayOf } from '@/components/club-updates/format';
 import '@/components/club-updates/club-updates.css';
 
@@ -29,6 +30,11 @@ function Stream() {
   const t = useTranslations('clubUpdatesPage');
   // "5 min ago" is the feed card's wording, so the two can't drift.
   const tCard = useTranslations('clubUpdatesCard');
+  const tComposer = useTranslations('updateComposer');
+  const tPublish = useTranslations('publish');
+  const tWeek = useTranslations('webAdmin.week.send');
+  /** An update can go to every phone: one whose save got no answer is looked for, not sent again. */
+  const adding = useRef(saveOrFind<ClubUpdate>());
   const params = useSearchParams();
   const focus = params.get('u');
   const { data, mutate } = useApi<StreamResponse>('/api/club-updates', { refreshInterval: POLL_MS });
@@ -79,13 +85,31 @@ function Stream() {
       say({ text: t('saved'), ms: 2200 });
       return;
     }
-    const { update, push } = await publishUpdate(v);
+    const known = new Set(all.map((u) => u.id));
+    const saved = await adding.current.save({ key: JSON.stringify(v), send: () => publishUpdate(v), find: () => findUpdate(v, data?.me, known) });
+    if (saved.state === 'unclear') { void mutate(); throw new Error(tPublish('noAnswer')); }
+    if (saved.state === 'refused') throw new Error(saved.body.error || tComposer('publishFailed'));
+    if (saved.found) {
+      const id = saved.found.id;
+      await mutate();
+      reveal([id]);
+      // The time to take it back may be over, so that is not offered here; its own menu has "delete".
+      // Item 142: this answer was lost, so what waits is said from what the stream said.
+      const approval = saved.found.breaking ? data?.messageApproval : undefined;
+      say({
+        text: approval ? `${t('published')} · ${approval === 'needed' ? tPublish('watchMessageWaits') : tWeek('messageUnread')}`
+          : t(saved.found.breaking ? 'publishedBreaking' : 'published'),
+        ms: UNDO_MS,
+      });
+      return;
+    }
+    const { update, push, messageWaits } = saved.body as { update: ClubUpdate; push: boolean; messageWaits?: boolean };
     setShown((s) => new Set([...(s ?? []), update.id]));
     setFresh(new Set([update.id]));
     await mutate((d) => d && { ...d, updates: [update, ...d.updates] }, { revalidate: false });
     window.scrollTo({ top: 0, behavior: 'smooth' });
     say({
-      text: push ? (update.breaking ? t('publishedBreaking') : t('publishedTagged')) : t('published'),
+      text: messageWaits ? `${t('published')} · ${tPublish('watchMessageWaits')}` : push ? (update.breaking ? t('publishedBreaking') : t('publishedTagged')) : t('published'),
       ms: UNDO_MS,
       action: { label: t('cancel'), run: async () => {
         setToast(null);
@@ -96,14 +120,27 @@ function Stream() {
     });
   };
 
+  /** Updates whose last reaction got no answer and could not be read back. The same tap again would undo one that arrived. */
+  const unsure = useRef(new Set<string>());
   const react = async (u: ClubUpdate, emoji: string) => {
+    if (unsure.current.has(u.id)) {
+      const now = await readUpdate(u.id).catch(() => null);
+      if (now === null) return;
+      unsure.current.delete(u.id);
+      const mine = (x: ClubUpdate) => x.reactions.some((r) => r.emoji === emoji && r.mine);
+      if (now && mine(now) !== mine(u)) { replace(now); return; }
+    }
     // Optimistic: the pill moves under the finger, the answer corrects it.
     const had = u.reactions.find((r) => r.emoji === emoji);
     const next = had
       ? u.reactions.map((r) => (r.emoji === emoji ? { ...r, count: r.count + (r.mine ? -1 : 1), mine: !r.mine } : r)).filter((r) => r.count > 0)
       : [...u.reactions, { emoji, count: 1, mine: true }];
     replace({ ...u, reactions: next });
-    try { replace((await reactTo(u.id, emoji)).update); } catch { replace(u); }
+    try { replace((await reactTo(u.id, emoji)).update); } catch {
+      const now = await readUpdate(u.id).catch(() => null);
+      if (now === null) unsure.current.add(u.id);
+      replace(now ?? u);
+    }
   };
 
   const doDelete = async (u: ClubUpdate) => {

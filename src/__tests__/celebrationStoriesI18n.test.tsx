@@ -13,11 +13,11 @@ import { CELEBRATION_TYPES } from '@/lib/feed/celebration';
  * left of its own (greetings and club messages are content, so the fixtures are English).
  */
 
-const { api } = vi.hoisted(() => ({ api: { data: {} as Record<string, unknown> } }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+const { api } = vi.hoisted(() => ({ api: { data: {} as Record<string, unknown>, query: '', error: undefined as unknown, reading: false } }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(api.query) }));
 vi.mock('@/lib/api', () => ({
   preloadApi: () => {},
-  useApi: (url: string | null) => ({ data: url ? api.data[url] : undefined }),
+  useApi: (url: string | null) => ({ data: url ? api.data[url] : undefined, error: api.error, isStale: api.reading }),
 }));
 vi.mock('@/lib/use-athlete-id', () => ({ useAthleteId: () => 'me' }));
 vi.mock('@/lib/nav-items', () => ({ useNavIdentity: () => ({ isAdminAccount: false }) }));
@@ -75,7 +75,7 @@ async function mount(locale: 'he' | 'en', data: Record<string, unknown>) {
 const tap = (label: string) => act(async () => { fireEvent.click(document.querySelector(`[aria-label="${label}"]`)!); });
 const text = () => document.body.textContent ?? '';
 
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); api.query = ''; api.error = undefined; api.reading = false; });
 
 describe('celebrationStories copy', () => {
   it('keeps he and en in step, with a label for every celebration type', () => {
@@ -117,5 +117,38 @@ describe('celebrationStories copy', () => {
     cleanup();
     await mount('en', { '/api/week-story': week });
     expect(text()).toContain('🏃 Your week is ready');
+  });
+
+  it('says there is no story when the link comes after it closed, with or without other circles', async () => {
+    api.query = 'weekStory=1';
+    await mount('he', { '/api/week-story': { story: null } });
+    expect(text()).toContain('אין סטורי לשבוע הזה');
+    expect(text()).toContain('שבת 12:00 עד ראשון 20:00');
+    cleanup();
+    await mount('en', { ...full, '/api/week-story': { story: null } });
+    expect(text()).toContain('No story for this week');
+    expect(text()).toContain('🎉 Celebrating this week');
+    expect(document.body.innerHTML).not.toMatch(HEBREW);
+  });
+
+  it('keeps a failed read apart, and says nothing while reading, with a story, or without the link', async () => {
+    const none = { '/api/week-story': { story: null } };
+    const said = () => document.querySelector('[role="status"]')?.textContent ?? null;
+    api.query = 'weekStory=1';
+    api.error = new Error('500');
+    await mount('he', {});
+    expect(said()).toContain('לא הצלחנו לטעון את הסטורי');
+    cleanup();
+    api.error = undefined; api.reading = true;
+    await mount('he', none);
+    expect(said()).toBeNull();
+    cleanup();
+    api.reading = false;
+    await mount('he', { '/api/week-story': week });
+    expect(said()).toBeNull();
+    cleanup();
+    api.query = '';
+    await mount('he', none);
+    expect(said()).toBeNull();
   });
 });

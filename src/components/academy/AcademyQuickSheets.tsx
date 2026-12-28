@@ -9,6 +9,7 @@ import { Sheet, Spinner } from '@/components/ui';
 import { freeSeats, recommendCoach, type Suggestion } from '@/lib/academy/suggestions';
 import type { CandidateRow } from '@/lib/academy/funnel';
 import { CoachAssignPanel } from './ManageMembersSheets';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import { bidiNames } from '@/lib/academy/coach-picker';
 import { initialsOf, type AcademyCoachSummary, type AcademyMember } from './types';
 import { joinHebrewList, memberCoachIds, memberCoachNames } from '@/lib/academy/members';
@@ -46,7 +47,7 @@ function Radio({ on }: { on: boolean }) {
 function Face({ name, coach, size = 30, bg }: { name: string; coach?: boolean; size?: number; bg?: string }) {
   return (
     <span style={{ width: size, height: size, background: bg }}
-      className={cn('grid shrink-0 place-items-center rounded-full text-[10px] font-black', coach ? 'bg-brand-600 text-white' : 'bg-brand-600/15 text-brand-600')}>
+      className={cn('grid shrink-0 place-items-center rounded-full text-xs font-black', coach ? 'bg-brand-600 text-white' : 'bg-brand-600/15 text-brand-600')}>
       {initialsOf(name)}
     </span>
   );
@@ -69,7 +70,7 @@ function Crumbs({ items }: { items: Array<{ label: string; state: 'done' | 'on' 
         <span key={i} className={cn('rounded-pill px-2.5 py-1 text-xs font-extrabold',
           c.state === 'done' ? 'bg-accent-600/15 text-accent-900' : c.state === 'on' ? 'bg-brand-600 text-white' : 'bg-card text-ink-400')}
           dir="auto">
-          {c.state === 'done' ? '✓ ' : ''}{c.label}
+          {c.state === 'done' && <><Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /> </>}{c.label}
         </span>
       ))}
     </div>
@@ -81,7 +82,7 @@ function Crumbs({ items }: { items: Array<{ label: string; state: 'done' | 'on' 
 export type QuickFlow = 'menu' | 'move';
 
 export function QuickActionSheet({
-  open, onOpenChange, start = 'menu', coachPreset = null, members, coaches, capacity, multiCoach, onDone, onAddTrainee, onNewCoach, onInvite,
+  open, onOpenChange, start = 'menu', coachPreset = null, members, coaches, capacity, multiCoach, approval, onDone, onAddTrainee, onNewCoach, onInvite,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -94,6 +95,7 @@ export function QuickActionSheet({
   capacity: number;
   /** `false` before migration 135 (one coach per trainee). */
   multiCoach?: boolean;
+  approval?: MessageApproval;
   onDone: () => void | Promise<void>;
   /** The three actions that live in existing sheets; the shell opens them after this one closes. */
   onAddTrainee: () => void;
@@ -148,7 +150,7 @@ export function QuickActionSheet({
                     <Face name={m.name} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-extrabold text-ink-700" dir="auto">{m.name}</span>
-                      <span className="block text-2xs text-ink-400">{coachLine(m, t)}</span>
+                      <span className="block text-xs text-ink-400">{coachLine(m, t)}</span>
                     </span>
                     <span className="shrink-0 text-xs font-extrabold text-brand-600">{t('assignCoaches')}</span>
                   </button>
@@ -179,7 +181,7 @@ export function QuickActionSheet({
                     </span>
                     <Face name={m.name} />
                     <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink-700" dir="auto">{m.name}</span>
-                    <span className={cn('shrink-0 text-2xs', memberCoachIds(m).length ? 'text-ink-400' : 'font-bold text-band-3-ink')}>
+                    <span className={cn('shrink-0 text-xs', memberCoachIds(m).length ? 'text-ink-400' : 'font-bold text-band-3-ink')}>
                       {coachFirstNames(m) || t('noCoach')}
                     </span>
                   </button>
@@ -202,6 +204,7 @@ export function QuickActionSheet({
                 members={pickedMembers}
                 coaches={coaches}
                 multiCoach={multiCoach}
+                approval={approval}
                 preset={coachPreset ? [coachPreset] : rec?.coachId ? [rec.coachId] : []}
                 recommendedId={rec?.coachId ?? null}
                 onDone={onDone}
@@ -226,7 +229,7 @@ function MenuTile({ icon: Icon, bg, bgStyle, title, sub, onClick }: {
       </span>
       <span className="min-w-0">
         <span className="block text-[13.5px] font-extrabold leading-tight text-ink-700">{title}</span>
-        <small className="block text-2xs font-semibold text-ink-400">{sub}</small>
+        <small className="block text-xs font-semibold text-ink-400">{sub}</small>
       </span>
     </button>
   );
@@ -245,7 +248,7 @@ function SearchField({ value, onChange, placeholder, autoFocus }: { value: strin
 // ── ⋯ on a suggestion ───────────────────────────────────────────────────────
 
 export function SuggestionSheet({
-  suggestion, onOpenChange, members, coaches, capacity, multiCoach, onDone, onOpenMember, onOpenThread, onOpenDispatch, onSnooze, onDismiss,
+  suggestion, onOpenChange, members, coaches, capacity, multiCoach, approval, onDone, onOpenMember, onOpenThread, onOpenDispatch, onSnooze, onDismiss,
 }: {
   suggestion: Suggestion | null;
   onOpenChange: (open: boolean) => void;
@@ -253,6 +256,7 @@ export function SuggestionSheet({
   coaches: AcademyCoachSummary[];
   capacity: number;
   multiCoach?: boolean;
+  approval?: MessageApproval;
   onDone: () => void | Promise<void>;
   onOpenMember: (athleteId: string) => void;
   onOpenThread: (athleteId: string) => void;
@@ -340,6 +344,7 @@ export function SuggestionSheet({
                 members={s.people.map(asMember)}
                 coaches={coaches}
                 multiCoach={multiCoach}
+                approval={approval}
                 onDone={onDone}
                 onSaved={close}
               />
@@ -375,7 +380,7 @@ export function SuggestionSheet({
                   const to = placed[p.id];
                   return (
                     <MenuRow key={p.id} face={p.name} title={p.name}
-                      sub={to ? `✓ ${to.length ? t('atCoach', { names: bidiNames(to.map(nameOfCoach).filter(Boolean).map(first)) }) : t('noCoach')}` : t('assignCoaches')}
+                      sub={to ? `${to.length ? t('atCoach', { names: bidiNames(to.map(nameOfCoach).filter(Boolean).map(first)) }) : t('noCoach')}` : t('assignCoaches')}
                       onClick={() => setEachFor(p.id)} />
                   );
                 })}
@@ -398,11 +403,11 @@ function MenuRow({ icon: Icon, bg, face, title, sub, onClick }: {
       {Icon ? (
         <span className={cn('grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] text-white', bg)}><Icon className="h-4 w-4" /></span>
       ) : face ? (
-        <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] bg-[#8A8B96] text-[10px] font-black text-white">{initialsOf(face)}</span>
+        <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] bg-[#8A8B96] text-xs font-black text-white">{initialsOf(face)}</span>
       ) : null}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] font-bold text-ink-700" dir="auto">{title}</span>
-        {sub && <small className="block truncate text-2xs font-semibold text-ink-400" dir="auto">{sub}</small>}
+        {sub && <small className="block break-words text-xs font-semibold text-ink-400" dir="auto">{sub}</small>}
       </span>
       <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
     </button>
@@ -451,7 +456,7 @@ export function PeopleSearchSheet({ open, onOpenChange, members, coaches, isMana
     <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" titleClassName="text-start" title={t('searchTitle')}>
       <div className="pb-2" dir="rtl">
         <SearchField value={query} onChange={setQuery} placeholder={isManager ? t('searchManagerPlaceholder') : t('searchTraineePlaceholder')} autoFocus />
-        {hint && <p className="mt-1.5 px-1 text-2xs text-ink-400">{hint}</p>}
+        {hint && <p className="mt-1.5 px-1 text-xs text-ink-400">{hint}</p>}
         <div className="mt-2 max-h-[55vh] space-y-2.5 overflow-y-auto">
           {trainees.length > 0 && (
             <HitGroup title={t('trainees')}>
@@ -482,7 +487,7 @@ export function PeopleSearchSheet({ open, onOpenChange, members, coaches, isMana
 function HitGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <p className="mb-1 px-1 text-2xs font-bold text-ink-400">{title}</p>
+      <p className="mb-1 px-1 text-xs font-bold text-ink-400">{title}</p>
       <div className="overflow-hidden rounded-2xl bg-card">{children}</div>
     </section>
   );
@@ -495,7 +500,7 @@ function HitRow({ name, sub, coach, violet, onClick }: { name: string; sub: stri
       <Face name={name} coach={coach} size={34} bg={violet ? '#EFE8FF' : undefined} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-extrabold text-ink-700" dir="auto">{name}</span>
-        <span className="block truncate text-2xs text-ink-400" dir="auto">{sub}</span>
+        <span className="block break-words text-xs text-ink-400" dir="auto">{sub}</span>
       </span>
       <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
     </button>

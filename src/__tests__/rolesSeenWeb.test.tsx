@@ -11,7 +11,7 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<object>()),
   apiHeaders: async () => ({}),
   useApi: (key: string | null) => ({
-    data: key === '/api/admin/roles' ? { people: h.people, migrated: true, storyMigrated: true, canGrantAdmin: true } : undefined,
+    data: key === '/api/admin/roles' ? { people: h.people, migrated: true, storyMigrated: true, canGrantAdmin: true } : key === '/api/admin/access' ? { grants: {}, log: [] } : undefined,
     error: undefined, isLoading: false, mutate: async () => { h.reads += 1; },
   }),
 }));

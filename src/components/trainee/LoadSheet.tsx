@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { LoadError } from '@/components/ui';
 import { Sheet } from '@/components/ui/Sheet';
 import { useApi } from '@/lib/api';
 import type { LoadPart, LoadSource } from '@/lib/academy/load';
@@ -45,7 +46,7 @@ export function LoadSheet({ open, onOpenChange, athleteId, activityId, planned }
   const t = useTranslations('trainee.loadSheetUi');
   const tp = useTranslations('trainee.loadSheet');
   const locale = useLocale();
-  const { data, error } = useApi<ActivityLoad>(
+  const { data, error, mutate } = useApi<ActivityLoad>(
     open && activityId ? `/api/academy/activity-load?athleteId=${encodeURIComponent(athleteId)}&activityId=${encodeURIComponent(activityId)}` : null,
   );
   const info: ActivityLoad | null = planned
@@ -67,8 +68,10 @@ export function LoadSheet({ open, onOpenChange, athleteId, activityId, planned }
       )}
     >
       <div dir="rtl">
-        {!info ? (
-          <p className="py-6 text-center text-sm text-ink-400">{error ? t('none') : t('loading')}</p>
+        {!info && error ? (
+          <LoadError onRetry={() => { void mutate(); }} className="py-6" />
+        ) : !info ? (
+          <p className="py-6 text-center text-sm text-ink-400">{t('loading')}</p>
         ) : info.load == null ? (
           <p className="py-6 text-center text-sm text-ink-500">{t('none')}</p>
         ) : (

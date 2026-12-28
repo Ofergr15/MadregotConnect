@@ -2,7 +2,7 @@ import type { WatchPushContext } from '@/lib/notifications/watch-push-copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { WatchSender } from '@/lib/watch/plan-diff';
-import type { PushResult, PushTargetAthlete } from '@/lib/garmin/push-week';
+import type { PushResult, PushTargetAthlete, PushWeekInput } from '@/lib/garmin/push-week';
 
 /**
  * Which watch a delivery goes to.
@@ -36,11 +36,15 @@ export interface DeliverWeekInput {
   notify?: boolean;
   /** Apple: a group send whose message is left unsaid (item 142). Kept on the rows, so "on your watch" is not said at the ack either. */
   unsaid?: boolean;
+  /** The message is handed over and not sent (lib/garmin/push-week.ts). */
+  hand?: PushWeekInput['hand'];
   cleanDayOnce?: boolean;
   /** What the "sent to your watch" push names (lib/notifications/watch-push-copy.ts). */
   pushCopy?: WatchPushContext;
   /** Rows left on the watch though their day is in this send (moved-sessions.ts). */
   leave?: ReadonlySet<string>;
+  /** The caller asked who may be sent to, for these very days, before it took anything off (lib/garmin/push-week.ts): not asked again. */
+  mayGo?: true;
   /** The caller already holds these days (send-lock.ts). */
   lockHeld?: boolean;
   /** A workout of no plan: what its rows are known by (lib/garmin/push-week.ts). For Apple, a pack send's (./pack-row). */

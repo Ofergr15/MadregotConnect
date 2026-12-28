@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ArrowLeftRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, memberPackName, resolveGroup } from '@/lib/utils';
+import { EmptyState, LoadError, PartialNote, Spinner } from '@/components/ui';
 import { StaffBack } from '@/components/staff/StaffBack';
 import type { MoveSummary } from '@/lib/groups/pack-move-api';
 import { lackingLines, movableRunners, moveErrorKey, moveRequest, watchLine } from '@/lib/groups/pack-move-view';
@@ -26,7 +28,7 @@ export default function PackMovePage() {
   const t = useTranslations('staffPackMove');
   const th = useTranslations('staffHub');
   const { data: roster, error, mutate } = useApi<RosterRow[]>('/api/athletes');
-  const { data: groupsBody } = useApi<{ groups?: GroupRow[] }>('/api/groups');
+  const { data: groupsBody, error: groupsError, mutate: retryGroups } = useApi<{ groups?: GroupRow[] }>('/api/groups');
   const groups = useMemo(() => [...(groupsBody?.groups ?? [])].sort((a, b) => {
     const la = resolveGroup(a.name).index, lb = resolveGroup(b.name).index;
     return (la < 0 ? 99 : la) - (lb < 0 ? 99 : lb) || (a.name ?? '').localeCompare(b.name ?? '', 'he');
@@ -41,7 +43,8 @@ export default function PackMovePage() {
   useEffect(() => { setAthleteId(new URLSearchParams(window.location.search).get('athlete')); }, []);
   const list = Array.isArray(roster) ? roster : [];
   const person = list.find((a) => a.id === athleteId) ?? null;
-  const packName = (id: string | null) => (id ? memberPackName(groups.find((g) => g.id === id)?.name) || th('noPack') : th('noPack'));
+  // Not read is not "no pack": then nothing is said about somebody who has one.
+  const packName = (id: string | null) => (id && !groupsBody ? '' : id ? memberPackName(groups.find((g) => g.id === id)?.name) || th('noPack') : th('noPack'));
   const status = (error as { status?: number } | undefined)?.status;
 
   const reset = (keepPerson = true) => { setPhase({ kind: 'idle' }); setErr(null); if (!keepPerson) { setAthleteId(null); setTo(undefined); setReason(''); } };
@@ -68,7 +71,9 @@ export default function PackMovePage() {
     return (
       <div className="pb-10" dir="rtl">
         <StaffBack />
-        <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{status === 403 || status === 401 ? th('staffOnly') : th('loadFailed')}</p>
+        {status === 403 || status === 401
+          ? <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{th('staffOnly')}</p>
+          : <LoadError title={th('loadFailed')} description="" onRetry={() => { void mutate(); }} />}
       </div>
     );
   }
@@ -93,9 +98,14 @@ export default function PackMovePage() {
       {person ? (
         <div className="flex items-center gap-2.5 rounded-[16px] bg-card px-3 py-2.5">
           <b dir="auto" className="min-w-0 flex-1 truncate text-[15px] text-ink-900">{person.name}</b>
-          <small className="text-[12px] text-ink-400">{t('current')}: <bdi>{packName(person.groupId)}</bdi></small>
+          {packName(person.groupId) && <small className="text-[12px] text-ink-400">{t('current')}: <bdi>{packName(person.groupId)}</bdi></small>}
           <button type="button" onClick={() => { setAthleteId(null); setTo(undefined); reset(); }} className="min-h-[44px] px-2 text-[13px] text-brand-600">{t('change')}</button>
         </div>
+      ) : !roster ? (
+        <div className="flex justify-center py-10"><Spinner /></div>
+      ) : movableRunners(list, '').length === 0 ? (
+        <EmptyState title={t('emptyTitle')} description={t('emptyHint')}
+          action={<Link href="/dashboard/entry-queue" className="inline-flex min-h-[44px] items-center px-3 text-[14px] font-bold text-brand-600">{t('toQueue')}</Link>} />
       ) : (
         <div className="rounded-[16px] bg-card p-2">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} aria-label={t('search')} dir="auto"
@@ -118,6 +128,7 @@ export default function PackMovePage() {
       {person && (
         <>
           <p className="px-1 pb-1.5 pt-4 text-[12.5px] font-extrabold text-ink-500">{t('toLabel')}</p>
+          {groupsError && !groupsBody && <PartialNote onRetry={() => { void retryGroups(); }} text={t('packsUnread')} />}
           <div role="radiogroup" aria-label={t('toLabel')} className="flex flex-wrap gap-1.5">
             {[...groups.map((g) => ({ id: g.id as string | null, name: memberPackName(g.name) || g.name || '', hex: resolveGroup(g.name).hex })), { id: null, name: t('noPackOption'), hex: '#9ca3af' }]
               .filter((g) => g.id !== person.groupId)

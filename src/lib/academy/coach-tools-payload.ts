@@ -151,6 +151,8 @@ export interface CopyWeekResponse {
   today: string;
   /** A copy into the week that is running leaves its passed days as they were. Said only by a server that does it. */
   keepsPassedDays: true;
+  /** Item 142: the messages of a copy to more than one trainee wait for an approval; 'unread' = not known. Not there = they do not. */
+  messageApproval?: 'needed' | 'unread';
 }
 
 /** The trainee card: "<coach> עדכן את הקצבים שלך". */

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { ORDER_STATUSES, isOrderStatus, statusEvent } from '@/lib/store/order-history';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,12 +47,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     });
     if (event) {
       const { error: hErr } = await supabase.from('store_order_status_events').insert({ ...event, changed_at: new Date().toISOString() });
-      if (hErr && !isMissingTable(hErr)) console.error('store order history write failed:', hErr);
+      if (hErr && !isMissingTable(hErr)) console.error('store order history write failed:', errorCode(hErr));
     }
 
     return NextResponse.json({ order: data });
   } catch (error) {
-    console.error('Failed to update order:', error);
+    console.error('Failed to update order:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update order' }, { status: 500 });
   }
 }

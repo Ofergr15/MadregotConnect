@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { meetupCancelledCopy } from '@/lib/notifications/copy';
+import { contentKey, keyed, stillToTell } from '@/lib/notifications/told';
 import { CLUB_SPOTS, addDaysIso } from './meetups';
 import { rosterFull, type MeetupRow, type RequestRow } from './meetups-server';
 import { changeFanout, jitterArea } from './together';
@@ -29,6 +30,10 @@ export async function hostStarts(db: ReturnType<typeof createServerClient>, athl
 }
 
 export async function cancelRun(db: ReturnType<typeof createServerClient>, id: string, hostId: string, note: string | null) {
+  // Cancelled already, with the same note: only a joiner with no row of it is told, because the server may have stopped half way
+  // and people would come to a run that is off. Not read = everybody, as a first one.
+  const { data: was } = await db.from('run_meetups').select('status, cancel_note').eq('id', id).eq('host_athlete_id', hostId).maybeSingle();
+  const again = was?.status === 'cancelled' && (was.cancel_note ?? null) === note;
   let { data, error } = await db.from('run_meetups').update({ status: 'cancelled', cancel_note: note })
     .eq('id', id).eq('host_athlete_id', hostId).select('*');
   if (error && (error as { code?: string }).code === '42703') {
@@ -37,13 +42,17 @@ export async function cancelRun(db: ReturnType<typeof createServerClient>, id: s
   if (error) throw error;
   const row = (data || [])[0] as MeetupRow | undefined;
   if (!row) return NextResponse.json({ error: 'Not your meetup' }, { status: 403 });
+  // Not read whom to tell: an error, and cancelling again tells them. The host's name is not worth one.
+  const { data: reqs, error: unread } = await db.from('run_meetup_requests').select('athlete_id, status').eq('meetup_id', id);
+  if (unread) throw unread;
   try {
-    const { data: reqs } = await db.from('run_meetup_requests').select('athlete_id, status').eq('meetup_id', id);
-    const ros = await rosterFull(db);
-    const to = changeFanout({ hostId, rows: ((reqs || []) as Array<{ athlete_id: string; status: RequestRow['status'] }>).map((r) => ({ athleteId: r.athlete_id, status: r.status })) });
+    const kind = 'meetup_cancelled', objectId = `${id}:${contentKey(note)}`;
+    const ros = await rosterFull(db).catch((err) => { noteSwallowed('runs.together', err); return null; });
+    const all = changeFanout({ hostId, rows: ((reqs || []) as Array<{ athlete_id: string; status: RequestRow['status'] }>).map((r) => ({ athleteId: r.athlete_id, status: r.status })) });
+    const to = again ? await stillToTell(kind, { objectId }, all) : all;
     await Promise.all(to.map((athleteId) => notifyAthlete({
-      athleteId, kind: 'meetup_cancelled', actorAthleteId: hostId, url: `/dashboard/run-together/${id}`, tag: `meetup-${id}`, category: 'teammates',
-      copy: (locale) => meetupCancelledCopy(locale, { hostName: ros.people.get(hostId)?.name, startTime: row.start_time, note }),
+      athleteId, kind, ...keyed(kind, objectId, athleteId), actorAthleteId: hostId, url: `/dashboard/run-together/${id}`, tag: `meetup-${id}`, category: 'teammates',
+      copy: (locale) => meetupCancelledCopy(locale, { hostName: ros?.people.get(hostId)?.name, startTime: row.start_time, note }),
     }).catch(swallow('runs.together.notify'))));
   } catch (err) { noteSwallowed('runs.together', err); /* best-effort */ }
   return NextResponse.json({ cancelled: true });

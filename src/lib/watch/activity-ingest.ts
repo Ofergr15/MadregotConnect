@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import { createHash } from 'crypto';
 import { findCrossSourceDuplicate } from '@/lib/activity-dedup';
@@ -387,7 +388,7 @@ export async function ingestAppleActivity(
       try {
         await (hooks.match ?? (async (d, a) => (await import('@/lib/plans/match-athlete-activities')).matchAthleteActivities(d, a)))(db, athleteId);
       } catch (error) {
-        console.warn(`Plan matching after Apple upload for ${athleteId} skipped:`, error);
+        console.warn(`Plan matching after Apple upload for ${athleteId} skipped:`, errorCode(error));
       }
       try {
         await hooks.after?.(athleteId, shoeId);

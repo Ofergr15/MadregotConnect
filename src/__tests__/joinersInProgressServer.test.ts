@@ -23,7 +23,7 @@ function fakeDb(byTable: Record<string, Res>) {
     from(table: string) {
       const res = byTable[table] ?? { data: [], error: null };
       const chain: Record<string, unknown> = {};
-      for (const m of ['select', 'eq', 'in', 'gte', 'limit']) chain[m] = () => chain;
+      for (const m of ['select', 'eq', 'in', 'gte', 'order', 'range']) chain[m] = () => chain;
       chain.then = (ok: (r: Res) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(res).then(ok, bad);
       return chain;
     },

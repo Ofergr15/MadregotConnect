@@ -211,7 +211,7 @@ async function take(o: AfterCoachSend, left: Set<string>, gone: Set<string>, eve
   // Told, until Garmin itself says it is gone: whatever stops this on the way, the day is in the answer.
   for (const r of found.rows) left.add(r.workout_date);
   const lineOf = (r: Row) => `day=${r.workout_date} key=${r.workout_key} plan=${r.plan_id} delivery=${r.id} garmin=${r.garmin_workout_id}`;
-  const stays = async (why: string, r: Row) => { console.info(`[cancelled-off] ${why} ${lineOf(r)}`); await event(`${why} ${lineOf(r)}`); };
+  const stays = async (why: string, r: Row) => { console.info(`[cancelled-off] ${why} ${lineOf(r).replace(/ garmin=.*$/, '')}`); await event(`${why} ${lineOf(r)}`); };
   if (!found.ready) { for (const r of found.rows) await stays('kept_week', r); return; }
 
   const garmin = await o.garmin();

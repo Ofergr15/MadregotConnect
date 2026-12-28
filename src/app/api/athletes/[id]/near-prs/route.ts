@@ -10,6 +10,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { israelToday } from '@/lib/utils';
 import { NEAR_PR_LIMIT, NEAR_PR_WINDOW_DAYS, NEAR_PR_WITHIN_SEC, nearPrs } from '@/lib/profile/near-prs';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       efforts: nearPrs(runs, { today: israelToday(), records, excluded }),
     });
   } catch (err) {
-    console.error('[near-prs] failed:', err);
+    console.error('[near-prs] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

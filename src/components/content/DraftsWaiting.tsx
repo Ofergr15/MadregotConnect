@@ -6,6 +6,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content/hub';
 import type { Draft } from '@/lib/access/drafts';
 import { HOUR_PASSED, sendHour } from '@/lib/publish/passed-hour';
+import { audienceTrack } from '@/lib/academy/track-audience';
 import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
 import { useFeature } from '@/lib/features/use-feature';
 import { ConfirmSheet } from '@/components/ui';
@@ -34,8 +35,18 @@ function chosenHour(d: Draft): { when: string; passed: boolean } | null {
   return { when: Number.isNaN(Date.parse(raw)) ? '—' : draftWhen(raw), passed: at === 'passed' };
 }
 
+/** A survey to one track of the academy: who gets it is said before it is approved. */
+const trackOf = (d: Draft): 'teams' | 'online' | null => {
+  const track = d.path === '/api/admin/surveys' ? audienceTrack((d.body as { audience_type?: string } | null)?.audience_type) : null;
+  return track && (track === 'online' ? 'online' : 'teams');
+};
+/** The server's no to one track, in words. */
+const TRACK_NO: Record<string, 'trackNotYours' | 'trackOff'> = { track_audience_not_yours: 'trackNotYours', track_audience_off: 'trackOff' };
+
 export function DraftsWaiting() {
   const t = useTranslations('draftsWaiting');
+  const tTrack = useTranslations('trackChoice');
+  const tType = useTranslations('accessPeople');
   const { data, mutate } = useDrafts();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -62,7 +73,7 @@ export function DraftsWaiting() {
       const notice = out?.result?.notice ? ` ${out.result.notice}` : '';
       setMsg(res.ok ? (action === 'approve' ? t('published', { name: d.byName ?? '' }) + notice : t(out?.returned ? 'returned' : 'rejected'))
         : (out?.code === PEOPLE_NEED_PUSH.code || out?.unsure) && out.error ? out.error
-          : out?.code === 'publish-unclear' ? t('unclear') : out?.code === 'publishing' ? t('busy') : t('failed'));
+          : out?.code && TRACK_NO[out.code] ? t(TRACK_NO[out.code]) : out?.code === 'publish-unclear' ? t('unclear') : out?.code === 'publishing' ? t('busy') : t('failed'));
       await mutate();
     } catch { setMsg(t('failed')); } finally { setBusy(null); }
   };
@@ -73,12 +84,13 @@ export function DraftsWaiting() {
       {msg && <p role="status" className="mx-3.5 mb-2 rounded-[10px] bg-page px-3 py-2 text-13 font-bold text-ink-700">{msg}</p>}
       {drafts.map((d) => {
         const m = CONTENT_TYPES[d.kind as ContentType];
-        const hour = chosenHour(d);
+        const hour = chosenHour(d), track = trackOf(d);
         return (
           <div key={d.id} className="mx-2.5 mb-2.5 rounded-[13px] px-3 py-2.5" style={{ background: m?.wash ?? '#f2f2f7' }}>
-            <span className="block text-[11px] font-extrabold" style={{ color: m?.ink }}>{m?.label ?? d.kind} · {d.byName ?? '—'} · {draftWhen(d.at)}</span>
+            <span className="block text-[11px] font-extrabold" style={{ color: m?.ink }}>{m ? tType(`type_${m.key}`) : d.kind} · {d.byName ?? '—'} · {draftWhen(d.at)}</span>
             <span dir="auto" className="mt-0.5 block text-[14px] font-semibold leading-snug text-ink-900">{d.title || '—'}</span>
             {hour && <span className="mt-1 block text-[12px] font-bold leading-snug text-ink-700">{t(hour.passed ? 'hourPassed' : 'hour', { when: hour.when })}</span>}
+            {track && <span className="mt-1 block text-[12px] font-bold leading-snug text-ink-700">{tTrack(track)} · {tTrack('noPost')}</span>}
             {d.publishing && <span className="mt-1 block text-[12px] font-bold leading-snug text-ink-700">{t('unclear')}</span>}
             <span className="mt-2 flex gap-2">
               <button type="button" disabled={busy === d.id} onClick={() => { if (chosenHour(d)?.passed) setLate(d); else void act(d, 'approve'); }}

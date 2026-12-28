@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import expected from '@/lib/supabase/expected-schema.json';
 import { COACH_ID } from '@/lib/constants';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { convertToGarminWorkout } from '@/lib/garmin/converter';
+import { withTextMark } from '@/lib/garmin/watch-text';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { failingReads } from './helpers/failing-reads';
 import { createMemoryDb, uid } from './helpers/memory-db';
@@ -272,4 +274,66 @@ it('a counted day after shown ones: only the counted one is in `all`', async () 
   expect(body.totals).toMatchObject({ plannedKm: 20, all: { plannedKm: 26 } });
   who = own;
   expect((await me()).body.week.all).toMatchObject({ plannedCount: 3, plannedKm: 26 });
+});
+
+describe('each workout of a day on the watch by its own send: the board and the home say the same', () => {
+  const CLUB = uid();
+  const THU = '2026-12-31';
+  /** The club's week has the same keys: what is left of its send says nothing about the trainee's own week. */
+  const club = () => db.tables.weekly_plans.push({ ...db.tables.weekly_plans[0], id: CLUB, athlete_id: null, created_at: '2026-12-18T10:00:00Z' });
+  const sent = (i: number, plan_id = PLAN, workout_date = TUE) => db.tables.workout_deliveries.push({
+    id: uid(), athlete_id: RUNNER, plan_id, workout_date, workout_key: key(i), status: 'success', created_at: '2026-12-26T10:00:00Z', garmin_workout_id: uid(),
+    workout_data: withTextMark(convertToGarminWorkout(db.tables.weekly_plans[0].parsed_workouts.workouts[i], {}, { paceTarget: true, note: true })),
+  });
+  /** [the day's first workout, the others], on the board and on the home, in the morning of that day. */
+  const onWatch = async () => {
+    vi.setSystemTime(new Date(`${TUE}T08:00:00+02:00`));
+    const row = (await board()).body.workouts.find((w: { date: string }) => w.date === TUE);
+    who = own;
+    const { card } = await home();
+    who = staff;
+    const said = (x: { onWatch: boolean; sameDay?: Array<{ onWatch: boolean }> }) => [x.onWatch, ...(x.sameDay ?? []).map((o) => o.onWatch)];
+    expect(said(card)).toEqual(said(row));
+    return said(row);
+  };
+  const one = () => plan([km(2, 'only one', 10)]);
+
+  it.each<[string, () => void, boolean[]]>([
+    ['one workout, nothing sent', () => { one(); club(); }, [false]],
+    ['one workout, only the club\'s was sent', () => { one(); club(); sent(0, CLUB); }, [false]],
+    ['one workout, their own was sent', () => { one(); club(); sent(0); }, [true]],
+    ['two, nothing of theirs was sent', () => { twoOnTuesday(); club(); sent(1, CLUB); sent(2, CLUB); }, [false, false]],
+    ['two, the first was sent, the second only by the club', () => { twoOnTuesday(); club(); sent(1); sent(2, CLUB); }, [true, false]],
+    ['two, the second was sent', () => { twoOnTuesday(); club(); sent(1, CLUB); sent(2); }, [false, true]],
+    ['two, both were sent', () => { twoOnTuesday(); club(); sent(1); sent(2); }, [true, true]],
+    ['one, moved to Friday for them', () => { one(); sent(0, PLAN, '2027-01-01'); }, [true]],
+    ['two, the second was moved to Friday', () => { twoOnTuesday(); sent(1); sent(2, PLAN, '2027-01-01'); }, [true, true]],
+    ['two, the first was moved and the second not sent', () => { twoOnTuesday(); sent(1, PLAN, THU); }, [true, false]],
+  ])('%s', async (_, make, said) => {
+    make();
+    expect(await onWatch()).toEqual(said);
+  });
+
+  it("the club's week: a workout moved for them is that of its own day, not of the day it stands on", async () => {
+    plan([km(2, 'a', 10), km(4, 'b', 8)], { athlete_id: null });
+    sent(0, PLAN, THU);
+    const { body } = await board();
+    expect(body.workouts.map((w: { date: string; onWatch: boolean }) => [w.date, w.onWatch])).toEqual([[TUE, true], [THU, false]]);
+  });
+
+  it('the plan itself was changed to another day: the watch has it on the old one, so it is not there', async () => {
+    plan([km(4, 'a', 10)]);
+    Object.assign(db.tables.weekly_plans[0].parsed_workouts.workouts[0], { workoutKey: 'day-2-part-1-single', originalKey: 'day-2-part-1-single' });
+    sent(0, PLAN, TUE);
+    vi.setSystemTime(new Date(`${TUE}T08:00:00+02:00`));
+    expect((await board()).body.workouts.map((w: { date: string; onWatch: boolean }) => [w.date, w.onWatch])).toEqual([[THU, false]]);
+    vi.setSystemTime(new Date(`${WED}T09:00:00+02:00`));
+  });
+
+  it.each([['the name', { name: 'new name' }], ['the note', { description: 'new note' }]])('%s was changed after the send: the watch shows the old one', async (_, change) => {
+    one();
+    sent(0);
+    Object.assign(db.tables.weekly_plans[0].parsed_workouts.workouts[0], change);
+    expect(await onWatch()).toEqual([false]);
+  });
 });

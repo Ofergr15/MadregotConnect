@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 
@@ -72,8 +72,10 @@ beforeEach(() => {
       athletes: ['id', 'is_academy', 'group_id'],
       athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
       feed_items: ['id', 'activity_id', 'author_athlete_id', 'visibility', 'deleted_at'],
+      feedback_prompts: ['athlete_id', 'activity_id', 'pushed', 'answered_at', 'dismissed_at'],
       scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
     },
+    unique: { scheduled_notifications: [['id']] },
   });
   mem.tables.athletes.push({ id: ME, is_academy: true, group_id: 'g' });
   notifyAthlete.mockReset().mockResolvedValue(undefined);
@@ -184,6 +186,101 @@ describe('notifyMainWorkoutFeedback', () => {
     addRun('run-c', '', 5, 25, { start_time: '2026-07-15T06:00:00' });
     await prompt('2026-07-15');
     expect(notifyAthlete).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks once when two syncs come at one moment, also once each day', async () => {
+    addRun('run-a', '06:00', 10, 50);
+    await Promise.all([prompt(), prompt()]);
+    expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    expect(ledger()).toHaveLength(1);
+  });
+
+  it('does not ask when the row of the day could not be written', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    addRun('run-a', '06:00', 10, 50);
+    const from = mem.client.from.bind(mem.client);
+    const down = vi.spyOn(mem.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      if (t === 'scheduled_notifications') q.insert = (() => Promise.resolve({ error: { code: '57014', message: 'timeout' } })) as never;
+      return q;
+    }) as never);
+    await prompt();
+    expect(notifyAthlete).not.toHaveBeenCalled();
+    down.mockRestore();
+    await prompt();
+    expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  describe('a runner who is asked, and the row of the day', () => {
+    const DOWN = { code: '57014', message: 'timeout' };
+    /** The answers of the next writes of the row, in order; `through` = it is written. Then as always. */
+    const writes = (answers: Array<'through' | 'lost' | 'fails'>) => {
+      const from = mem.client.from.bind(mem.client);
+      const tried: string[] = [];
+      vi.spyOn(mem.client, 'from').mockImplementation(((t: string) => {
+        const q = from(t);
+        if (t !== 'scheduled_notifications') return q;
+        const insert = q.insert.bind(q);
+        q.insert = ((r: object) => {
+          const how = answers[tried.length] ?? 'through';
+          tried.push(how);
+          if (how === 'through') return insert(r);
+          // 'lost': it was written, and the answer never came.
+          return how === 'fails' ? Promise.resolve({ error: DOWN }) : Promise.resolve(insert(r)).then(() => ({ error: DOWN }));
+        }) as never;
+        return q;
+      }) as never);
+      return tried;
+    };
+    const card = { athlete_id: ME, activity_id: '100', pushed: true, answered_at: null, dismissed_at: null };
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
+      // As the real one: it saves the run's row, which the card in the feed and the week is drawn from.
+      evaluateFeedbackPrompt.mockImplementation(async () => {
+        if (mem.tables.feedback_prompts.length) return null;
+        mem.tables.feedback_prompts.push({ ...card });
+        return { push: true };
+      });
+      addRun('run-a', '06:00', 10, 50);
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('not written the first time, written the second: asked once', async () => {
+      const tried = writes(['fails']);
+      await prompt();
+      await prompt();
+      expect(tried).toEqual(['fails', 'through']);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+      expect(ledger()).toHaveLength(1);
+    });
+    it('written, but the answer was lost: the second try finds it there and stops', async () => {
+      const tried = writes(['lost']);
+      await prompt();
+      expect(tried).toEqual(['lost', 'through']);
+      expect(notifyAthlete).not.toHaveBeenCalled();
+      expect(ledger()).toHaveLength(1);
+      expect(mem.tables.feedback_prompts).toEqual([card]);
+    });
+    it('another sync has it: one try, no push', async () => {
+      await prompt();
+      mem.tables.feedback_prompts.length = 0;
+      const [row] = ledger();
+      Object.assign(row, { url: '#ledger:not seen by the first read' });
+      const tried = writes([]);
+      await prompt();
+      expect(tried).toEqual(['through']);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+    });
+    it.each(['neither try is written', 'the push failed'])('%s: no push, no row of the day, and the card stays', async (what) => {
+      const tried = writes(what === 'the push failed' ? [] : ['fails', 'fails']);
+      if (what === 'the push failed') notifyAthlete.mockRejectedValueOnce(new Error('push down'));
+      await prompt();
+      expect(tried).toHaveLength(what === 'the push failed' ? 1 : 2);
+      expect(ledger()).toEqual([]);
+      expect(mem.tables.feedback_prompts).toEqual([card]);
+    });
   });
 
   it("does nothing without a run that day: other days and other athletes don't count", async () => {

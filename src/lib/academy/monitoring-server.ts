@@ -12,6 +12,7 @@ import { runnersCallerSeesAsStaff } from '@/lib/feedback/pain-server';
 import { feedbackKeysOf } from './board-server';
 import { addDaysToDateStr } from '@/lib/utils';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import {
   dayPain, dayRpe, indexDays, runReport,
   type DayPain, type DayRpe, type PainReportRow, type RunFeedback, type TraineeReportRow,
@@ -32,6 +33,8 @@ export async function monitoredTrainees(supabase: Db, caller: VerifiedCaller, id
   return ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
 }
 
+const NOTHING = indexDays([], []);
+
 export interface WeekMonitoring {
   /** Some of it could not be read. */
   missing: boolean;
@@ -39,6 +42,8 @@ export interface WeekMonitoring {
   forDay(date: string, activityIds: string[], otherRows?: string[]): { rpe: DayRpe | null; pain: DayPain | null };
   /** For the row of a day's other workout: the report about its own run, when the day has two. Else nothing. */
   forOther(date: string, activityIds: string[]): { rpe: DayRpe | null; pain: DayPain | null } | null;
+  /** One run's questionnaire alone, with nothing of its day: for a run no workout took. */
+  forRun(activityId: string): { rpe: DayRpe | null; pain: DayPain | null };
 }
 
 export async function loadWeekMonitoring(
@@ -50,7 +55,7 @@ export async function loadWeekMonitoring(
   let missing = false;
   const rowsOf = <T>(res: { data: unknown; error: unknown }): T[] => {
     if (res.error && !isSchemaMissing(res.error)) {
-      console.error('week monitoring: a read failed:', res.error);
+      console.error('week monitoring: a read failed:', errorCode(res.error));
       missing = true;
     }
     return res.error ? [] : ((res.data as T[] | null) ?? []);
@@ -102,5 +107,9 @@ export async function loadWeekMonitoring(
       return { rpe: dayRpe(index, date, runs, activityIds, otherRows), pain: dayPain(index, date, runs, activityIds, otherRows) };
     },
     forOther: (date, activityIds) => runReport(index, date, activityIds),
+    forRun(activityId) {
+      const said = [fbByActivity.get(activityId)];
+      return { rpe: dayRpe(NOTHING, '', said), pain: dayPain(NOTHING, '', said) };
+    },
   };
 }

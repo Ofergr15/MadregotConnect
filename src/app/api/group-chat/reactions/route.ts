@@ -9,6 +9,7 @@ import { groupChannelId } from '@/lib/group-chat/server';
 import { isReactionType, type ReactionType } from '@/lib/group-chat/reactions';
 import { internalErrorBody } from '@/lib/api-error';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     await g.channel.sendReaction(messageId, { type: g.type, user_id: g.athleteId } as never);
     return NextResponse.json({ ok: true, type: g.type });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/reactions error:', err);
+    console.error('POST /api/group-chat/reactions error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -96,7 +97,7 @@ export async function DELETE(request: Request) {
     }
     return NextResponse.json({ ok: true, type: g.type });
   } catch (err: unknown) {
-    console.error('DELETE /api/group-chat/reactions error:', err);
+    console.error('DELETE /api/group-chat/reactions error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

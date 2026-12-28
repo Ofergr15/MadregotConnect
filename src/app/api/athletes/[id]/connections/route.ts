@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -79,7 +80,7 @@ export async function GET(
 
     return NextResponse.json(buildConnectionsResult(followerRows, followingRows, viewerId));
   } catch (error) {
-    console.error('Failed to fetch athlete connections:', error);
+    console.error('Failed to fetch athlete connections:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch athlete connections' }, { status: 500 });
   }
 }

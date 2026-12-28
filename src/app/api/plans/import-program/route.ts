@@ -3,6 +3,7 @@ import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
+import { asksForDay } from '@/lib/plans/bad-day';
 import { parseWorkoutPlan } from '@/lib/ai/parser';
 import { COACH_ID } from '@/lib/constants';
 import { requireSession, authError } from '@/lib/auth-session';
@@ -19,11 +20,12 @@ const PROGRAM_WEEKS = [
   { dateRange: '31.05 – 06.06', file: 'week-31-05-06-06-2026.pdf', weekStart: '2026-05-31' },
 ];
 
+// Super user only, as plans/reimport.
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isSuperUser) {
+    return NextResponse.json({ error: 'Super user access required', code: 'super_user_required' }, { status: 403 });
   }
 
   const supabase = createServerClient();
@@ -58,6 +60,11 @@ export async function POST(request: Request) {
         imageBase64: base64,
         imageMediaType: 'application/pdf',
       });
+      // This goes straight to the runners, with no coach to ask.
+      if (asksForDay(parsed.workouts)) {
+        results.push({ week: week.dateRange, status: 'error', error: 'The day of a workout was not read' });
+        continue;
+      }
 
       const { data: inserted, error } = await supabase
         .from('weekly_plans')

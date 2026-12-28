@@ -1,5 +1,7 @@
 'use client';
 
+import { readFrame, readHeadline } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CalendarDays, Check, ChevronDown, Hourglass } from 'lucide-react';
@@ -8,7 +10,7 @@ import { addDaysToDateStr, cn, GROUP_HEX } from '@/lib/utils';
 import { roundKm } from '@/lib/plans/week-summary';
 import type { WeekSession } from '@/lib/plans/workout-parsing';
 import { packPaces } from '@/lib/home/today';
-import { sessionFrame, sessionHeadline, type FrameLabels } from '@/lib/plans/session-summary';
+import type { FrameLabels } from '@/lib/plans/session-summary';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { paceRangeText, profileSegments, type SegmentKind } from '@/lib/plans/session-profile';
 import { formatDurationClock } from '@/lib/workout-duration';
@@ -54,6 +56,7 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
   const tc = useTranslations('common');
   const td = useTranslations('dashboard');
   const tp = useTranslations('planner');
+  const words = useLineWords();
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
   const frameLabels: FrameLabels = { ...units, warmup: tp('sectionWarmup'), cooldown: tp('sectionCooldown') };
   const dayNames = tc.raw('dayNames') as string[];
@@ -66,9 +69,10 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
   const setOpen = (v: boolean) => { setOpenRaw(v); try { localStorage.setItem(storeKey, v ? 'open' : 'closed'); } catch { /* */ } };
 
   const s = sessions[0] ?? null;
-  const headline = s ? sessionHeadline(s.steps, units) || s.name : '';
-  const m = /^([\d.:–×x\s-]+?)\s*([^\d\s].*)?$/.exec(headline);
-  const frame = s ? sessionFrame(s.steps, frameLabels) : '';
+  const headline = s ? readHeadline(s.steps, words) || s.name : '';
+  const several = headline.includes(' · ');
+  const m = several ? null : /^([\d.:–×x\s-]+?)\s*([^\d\s].*)?$/.exec(headline.replace(/[\u2066-\u2069]/g, ''));
+  const frame = s ? readFrame(s.steps, frameLabels, words) : '';
   const profile = s ? profileSegments(s.steps || []) : [];
   const paces = packPaces(s?.steps, lane).map((p) => (p ? paceRangeText(p) : null));
   const lo = s ? roundKm(s.kmMin) : 0; const hi = s ? roundKm(s.kmMax) : 0;
@@ -109,8 +113,8 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
         <span className="flex items-center gap-2 text-[12.5px] text-ink-400">
           {t('teamSession')}
           {mine && (
-            <button type="button" aria-label={t('fold')} onClick={() => setOpen(false)} className="grid h-7 w-7 place-items-center rounded-full bg-page">
-              <ChevronDown className="h-3.5 w-3.5 rotate-180 text-ink-500" />
+            <button type="button" aria-label={t('fold')} onClick={() => setOpen(false)} className="-m-2 grid h-11 w-11 place-items-center">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-page"><ChevronDown className="h-3.5 w-3.5 rotate-180 text-ink-500" /></span>
             </button>
           )}
         </span>
@@ -118,7 +122,7 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
 
       {s ? (
         <>
-          <div className="mt-1.5 text-[30px] font-black leading-tight tracking-tight text-ink-900">
+          <div className={cn('mt-1.5 font-black leading-tight tracking-tight text-ink-900', several ? 'text-xl' : 'text-[30px]')}>
             {m && m[2] ? <><bdi dir="ltr">{m[1].trim()}</bdi><small className="ms-1.5 text-[15px] font-bold text-ink-500">{m[2]}</small></> : <span dir="auto">{headline}</span>}
           </div>
           {frame && <p className="mt-0.5 text-13 text-ink-500" dir="auto">{frame}</p>}

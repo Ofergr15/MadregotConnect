@@ -95,5 +95,9 @@ describe('GET /api/features/owner', () => {
     const h = j.features.find((f: { key: string }) => f.key === 'history');
     expect(h).toMatchObject({ club: true, mine: null, effective: true });
     expect(j.features.length).toBeGreaterThan(200);
+    // Closed cards of the older run page (question 29): not offered.
+    const keys = j.features.map((f: { key: string }) => f.key);
+    expect(keys).toContain('native_run_record_line');
+    for (const k of ['native_run_plan_match', 'native_run_reps_target', 'native_run_intervals', 'native_run_linked', 'native_run_records']) expect(keys).not.toContain(k);
   });
 });

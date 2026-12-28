@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { carryAcademy, readAcademyOf } from '@/lib/auth/merge-academy';
 import { mergeWithApple, planMerge, type MergeStop } from '@/lib/auth/merge-apple';
@@ -79,7 +80,7 @@ export async function mergeAthleteRows(
       if (error.code === '42883') {
         console.error('merge_athlete_rows is missing — apply migration 097 to this database.');
       } else {
-        console.error('merge_athlete_rows failed:', error);
+        console.error('merge_athlete_rows failed:', errorCode(error));
       }
       return { merged: false, error: error.message };
     }
@@ -87,13 +88,13 @@ export async function mergeAthleteRows(
     // another request got there first.
     const merged = !!(data as { merged?: boolean } | null)?.merged;
     if (merged) {
-      console.info('merge_athlete_rows:', data);
+      console.info('merge_athlete_rows: merged');
       await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
       await moveApprovals(admin, input.duplicateId, input.realId);
     }
     return { merged };
   } catch (err: any) {
-    console.error('merge_athlete_rows threw:', err);
+    console.error('merge_athlete_rows threw:', errorCode(err));
     return { merged: false, error: String(err?.message || err) };
   }
 }

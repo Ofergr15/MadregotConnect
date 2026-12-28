@@ -19,6 +19,7 @@
 // And it changes nothing the event can do: the webhook only ever triggers a sync
 // that READS the athlete's own activities from Strava with the token we hold. A
 // forged event can at worst cost one sync, which the idempotency below caps.
+import { errorCode } from '@/lib/errors/swallowed';
 import { timingSafeEqual } from 'node:crypto';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { isProductionDeployment } from '@/lib/outbound-policy';
@@ -136,10 +137,10 @@ export async function claimStravaEvent(db: EventStore, key: string): Promise<'fi
     const { error } = await db.from('strava_webhook_events').insert({ event_key: key });
     if (!error) return 'first';
     if (error.code === '23505') return 'duplicate';
-    if (!isMissingTable(error)) console.error('[strava/webhook] event claim failed:', error.code ?? '', error.message ?? '');
+    if (!isMissingTable(error)) console.error('[strava/webhook] event claim failed:', errorCode(error));
     return 'unknown';
   } catch (e) {
-    console.error('[strava/webhook] event claim threw:', e instanceof Error ? e.message : String(e));
+    console.error('[strava/webhook] event claim threw:', errorCode(e));
     return 'unknown';
   }
 }

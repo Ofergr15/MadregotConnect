@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { onMovedClock } from './helpers/moved-clock';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { PAIN_ALERT_LEASE_MS, painAlertId } from '@/lib/feedback/pain-alert-ledger';
 
@@ -156,13 +157,14 @@ describe('two retries at once', () => {
     gate = new Promise<void>((r) => { open = r; });
     const first = post();
     await vi.waitFor(() => expect(marker()?.last_sent_at).toBeTruthy());
-    const second = await post();
+    const { value: second, ms } = await onMovedClock(() => post());
+    expect(ms).toBe(3000); // it looked ten times whether the other one was through
     expect(second.status).toBe(500);
     expect(await second.json()).toMatchObject({ saved: true });
     open();
     expect((await first).status).toBe(200);
     expect([...pushed].sort()).toEqual(EVERYBODY);
-  }, 20_000);
+  });
 });
 
 describe('somebody was missed', () => {

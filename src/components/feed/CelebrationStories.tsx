@@ -236,6 +236,20 @@ function Slide({ entry, active, onComment, myId, onYear }: {
   );
 }
 
+/** What a tap on the week story's link says when there is no story to open. */
+function WeekNote({ failed }: { failed: boolean }) {
+  const t = useTranslations('celebrationStories');
+  const w = useTranslations('watchWeekStory');
+  const a = useTranslations('storyAdmin');
+  return (
+    <div role="status" className="mb-4 rounded-[26px] bg-card px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <p className="text-[12px] font-extrabold text-ink-400">{t('yourWeek')}</p>
+      <p className="mt-1 text-[15px] font-bold text-ink-900">{failed ? w('loadFailed') : w('empty')}</p>
+      <p className="mt-0.5 text-[13px] text-ink-500">{failed ? w('retryLater') : a('weekly_window')}</p>
+    </div>
+  );
+}
+
 export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) => void }) {
   const t = useTranslations('celebrationStories');
   const { data } = useApi<{ today: string; entries: Entry[]; club?: ClubMessage[] }>('/api/feed/celebrations');
@@ -280,7 +294,7 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
   const ofOk = of && /^[0-9a-f-]{36}$/i.test(of) ? of : null;
   // An admin can edit the club's story right from the feed circle too (Ofer 10-24), not only from the stories screen.
   const { isAdminAccount } = useNavIdentity();
-  const { data: wk } = useApi<{ story: WeekStoryData | null }>(atOk ? `/api/week-story?at=${atOk}${ofOk ? `&athleteId=${ofOk}` : ''}` : '/api/week-story');
+  const { data: wk, error: wkError, isStale: wkReading } = useApi<{ story: WeekStoryData | null }>(atOk ? `/api/week-story?at=${atOk}${ofOk ? `&athleteId=${ofOk}` : ''}` : '/api/week-story');
   const week = wk?.story ?? null;
   const weekKey = week ? `week:${week.window.weekEnd}` : null;
   const [weekOpen, setWeekOpen] = useState(false);
@@ -347,7 +361,11 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
     if (i !== at && entries[i]) { setAt(i); markSeen(entries[i].item.id); }
   };
 
-  if (entries.length === 0 && club.length === 0 && !week) return null;
+  // The "your week is ready" link after the story closed (Sunday 20:00), or for a week without a run: say so, never
+  // a feed with no word about it. While a read is on its way nothing is said: a kept answer may be last week's.
+  const note = fromPush && !week && !wkReading ? (wk ? 'none' : wkError ? 'failed' : null) : null;
+  const weekNote = note && <WeekNote failed={note === 'failed'} />;
+  if (entries.length === 0 && club.length === 0 && !week) return weekNote;
   const hinting = !tapped;
   const clubKeys = club.map((m) => `club:${m.id}`);
   // The ring while ANY message in it is new; opened, it starts at the first new one.
@@ -356,6 +374,8 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
   const order = entries.map((e, i) => ({ e, i })).sort((a, b) => Number(seen.includes(a.e.item.id)) - Number(seen.includes(b.e.item.id)));
 
   return (
+    <>
+    {weekNote}
     <section className="mcel mb-4 rounded-[26px] bg-card px-1.5 pb-3 pt-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <p className="mb-2 px-2.5 text-[12px] font-extrabold text-ink-400">{entries.length || club.length ? t('celebrating') : t('weekReady')}</p>
       {/* A sideways scroller clips vertically too: pt/pb keep the ring's top and the ▶ badge inside it. */}
@@ -435,5 +455,6 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
       {yearStory && <YearStory story={yearStory} onClose={() => setYearStory(null)} />}
       {weekOpen && week && <WeekStory story={week} editable={isAdminAccount} own={!ofOk} onClose={() => { setWeekOpen(false); if (weekKey) markSeen(weekKey); }} />}
     </section>
+    </>
   );
 }

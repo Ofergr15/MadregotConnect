@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     expires_at: new Date(Date.now() + INSTALL_KEY_TTL_MS).toISOString(),
   });
   if (error) {
-    console.error('install-key: insert failed', error);
+    console.error('install-key: insert failed', errorCode(error));
     return NextResponse.json({ error: 'unavailable' }, { status: 503 });
   }
   return NextResponse.json({ verifier }, { headers: { 'Cache-Control': 'no-store' } });

@@ -3,7 +3,7 @@
 import { useNoNumberText } from '@/components/trainee/NoNumberCard';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, HeartPulse, Watch } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { PartialNote } from '@/components/ui';
@@ -139,7 +139,7 @@ function FeelRow({ data }: { data: ReadinessDetailResponse }) {
   if (data.status.kind === 'noFeed') {
     return (
       <div className="flex min-h-[56px] items-center gap-[11px] border-b border-[#EFEFF4] px-3.5">
-        <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">⌚</span>
+        <Watch className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
         <span className="min-w-0 flex-1 py-[9px]">
           <b className="block text-[14.5px] font-extrabold text-ink-900">{t('feelNoFeed', { provider: data.status.provider })}</b>
           <small className="mt-px block text-[12.5px] leading-snug text-ink-400">{t('feelNoFeedSub')}</small>
@@ -189,7 +189,7 @@ function BodyRow({ data }: { data: ReadinessDetailResponse }) {
   const ofDate = date && date !== data.today ? <>{t.rich('bodyOf', { ...M, date: dm(date) })} · </> : null;
   return (
     <div className="flex min-h-[56px] items-center gap-[11px] px-3.5">
-      <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">❤️</span>
+      <HeartPulse className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
       <span className="min-w-0 flex-1 py-[9px]">
         <b className="block text-[14.5px] font-extrabold text-ink-900">
           {rhr.today != null

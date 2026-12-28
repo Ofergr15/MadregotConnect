@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
@@ -275,7 +276,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error: any) {
-    console.error('Activity details error:', error);
+    console.error('Activity details error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to fetch details'), { status: 500 });
   }
 }

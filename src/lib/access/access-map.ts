@@ -3,6 +3,7 @@ import { coachIdsByTrainee, coachesOf } from '@/lib/academy/trainee-coaches';
 import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
 import { isRosterTrainee } from '@/lib/academy/report';
 import { chosenTrack } from '@/lib/academy/online';
+import { trackFromFormOn } from '@/lib/academy/track-rule';
 import { isU21 } from '@/lib/academy/u21';
 import { INQUIRIES_FEATURE } from '@/lib/admin/inquiries-access';
 import { norm } from '@/lib/admin/leads';
@@ -170,7 +171,12 @@ export function alertsOf(f: Pick<Facts, 'row' | 'roles' | 'isSuper' | 'isOwner' 
   }).length;
 }
 
-export async function buildAccessMap(db: Db): Promise<AccessMap> {
+/**
+ * `only: 'with'` = who is with whom alone (lib/access/org-overview): what is given to people, 'פניות', the alerts and the pain
+ * answers are not read at all, and `people` means nothing.
+ */
+export async function buildAccessMap(db: Db, only?: 'with'): Promise<AccessMap> {
+  const seen = async <T>(what: string, read: () => Promise<T>): Promise<T | null> => (only ? null : part(what, read));
   // The two reads everything stands on: not read = no map (it throws). Without the forms it would not be known who is under 21.
   const [all, forms] = await Promise.all([fetchAllRows<Row>(async (from, to) => {
     const { data, error } = await selectKnownColumns((cols) => db.from('athletes').select(cols).order('id').range(from, to), COLUMNS);
@@ -186,15 +192,16 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
   const nameOf = (r: Row) => (r.name || '').trim() || '—';
   const trainee = living.filter((r) => isRosterTrainee(r) && r.is_test_account !== true);
 
-  const [grants, managers, inq, routing, pairs, groups, leaders, staffOnly] = await Promise.all([
-    part('grants', () => grantsToChange(db)),
-    part('numbers', async () => new Set(await clubManagersToChange(db))),
-    part('inquiries', async () => {
+  const [packsTrack, grants, managers, inq, routing, pairs, groups, leaders, staffOnly] = await Promise.all([
+    trackFromFormOn(db),
+    seen('grants', () => grantsToChange(db)),
+    seen('numbers', async () => new Set(await clubManagersToChange(db))),
+    seen('inquiries', async () => {
       const { rows, failed } = await readEnablementRows([INQUIRIES_FEATURE], db as never);
       if (failed) throw new Error('inquiries list not read');
       return new Set((rows ?? []).filter((r) => r.scope_type === 'athlete' && r.enabled === true).map((r) => r.scope_id));
     }),
-    part('alerts', async () => {
+    seen('alerts', async () => {
       let failed = false;
       const onFailedRead = () => { failed = true; };
       const everyRole = await alertsByEveryRole(db, onFailedRead);
@@ -210,11 +217,12 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
     }),
     part('leaders', async () => {
       const { data, error } = await db.from('pack_leaders').select('pack_id, athlete_id');
-      if (error && !isMissingTable(error)) throw error;
+      // Alone, a table that is not there is "not loaded": the page asks just that.
+      if (error && (only || !isMissingTable(error))) throw error;
       return (data || []) as Array<{ pack_id: string; athlete_id: string }>;
     }),
     // Staff of before: only in `coaches`, and staff all the same (lib/auth-session). An address with a member's row is that row.
-    part('staff', async () => {
+    seen('staff', async () => {
       const rows = await fetchAllRows<{ id: string; name: string | null; email: string | null; role: string | null }>(
         (from, to) => db.from('coaches').select('id, name, email, role').order('id').range(from, to),
       ).catch((error: unknown) => { if (isMissingTable(error)) return []; throw error; });
@@ -228,7 +236,7 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
     }),
   ]);
 
-  const readsPack = await packPainReaders(db, leaders, (id) => byId.has(id));
+  const readsPack: (id: string) => boolean | null = only ? () => false : await packPainReaders(db, leaders, (id) => byId.has(id));
 
   // Who coaches anybody at all, also somebody who is not shown here: the routes ask the pairs, not this map.
   const holders = pairs && new Set(open.flatMap((t) => coachesOf(pairs, t.id)));
@@ -301,8 +309,9 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
       leaders: leaders.filter((l) => l.pack_id === g.id && byId.has(l.athlete_id)).map((l) => nameOf(byId.get(l.athlete_id)!)).sort((a, b) => a.localeCompare(b, 'he')),
       moreLeaders: leaders.some((l) => l.pack_id === g.id && !byId.has(l.athlete_id)),
     })).sort((a, b) => (a.index || 9) - (b.index || 9) || byName(a, b)),
-    // Runners of the club only: a trainee of the online academy and the staff have no pack to miss.
-    noPack: members.filter((r) => !r.group_id && !r.is_academy && !factOf.get(r.id)!.roles.length && heldRoles(r.role, r.extra_roles)[0] !== 'viewer').length,
+    // Runners of the club: a trainee of the online academy and the staff have no pack to miss. With `academy_track_from_form` on,
+    // also a trainee the staff put in the packs track.
+    noPack: members.filter((r) => !r.group_id && (!r.is_academy || (packsTrack && track(r) === 'packs')) && !factOf.get(r.id)!.roles.length && heldRoles(r.role, r.extra_roles)[0] !== 'viewer').length,
   };
 
   return {

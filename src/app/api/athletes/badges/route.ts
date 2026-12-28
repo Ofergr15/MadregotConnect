@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { errorCode } from '@/lib/errors/swallowed';
+import { onlyMeOn } from '@/lib/feed/only-me';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,14 @@ interface AthleteBadgeRow {
   context: Record<string, unknown> | null;
 }
 
+/** What a badge was given for, without the run: which one, when and how fast. */
+function withoutRun(context: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!context) return null;
+  const { activityId: _run, date: _date, seconds: _seconds, ...rest } = context;
+  void _run; void _date; void _seconds;
+  return rest;
+}
+
 export async function GET(request: Request) {
   try {
     const supabase = createServerClient();
@@ -51,6 +61,10 @@ export async function GET(request: Request) {
     if ((await hiddenFromCaller(createServerClient(), caller, athleteId))) {
       return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     }
+
+    // `only_me_everywhere` (off): a badge may have been earned on a run marked "רק אני", so other members get no run with it.
+    const seesRun = caller.isStaff || caller.isSuperUser || caller.athleteId === athleteId;
+    const noRunRead = seesRun ? false : onlyMeOn(supabase);
 
     // Full catalog of active badges, in seed/insertion order (grouped by
     // milestone family — first_5k..first_fm, vol_*, streak_*, first_race,
@@ -72,6 +86,7 @@ export async function GET(request: Request) {
       (awards || []).map((a) => [(a as AthleteBadgeRow).badge_id, a as AthleteBadgeRow]),
     );
 
+    const noRun = await noRunRead;
     const badges = ((catalog || []) as BadgeCatalogRow[]).map((b) => {
       const award = awardByBadgeId.get(b.id);
       return {
@@ -88,7 +103,7 @@ export async function GET(request: Request) {
         ruleType: b.rule_type,
         earned: !!award,
         awardedAt: award?.awarded_at ?? null,
-        context: award?.context ?? null,
+        context: noRun ? withoutRun(award?.context ?? null) : award?.context ?? null,
       };
     });
 
@@ -96,7 +111,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ badges, earnedCount, totalCount: badges.length });
   } catch (err) {
-    console.error('Badges error:', err);
+    console.error('Badges error:', errorCode(err));
     const message = err instanceof Error ? err.message : 'Failed to fetch badges';
     return NextResponse.json({ error: message }, { status: 500 });
   }

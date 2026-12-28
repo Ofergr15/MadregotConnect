@@ -2,7 +2,7 @@ import axios from 'axios';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import qs from 'qs';
 import crypto from 'crypto';
-import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus, safePath, type GarminAuthStep } from './auth-guard';
+import { BRAKE_MS, garminBrakeRemaining, reportGarminAuthFailure, errorStatus, safePath, type GarminAuthStep } from './auth-guard';
 import { connectFailureCode } from '@/lib/data-sources/connect-failure';
 import { keyFileCode, type TryFailure } from './connect-tries';
 import { garminAxios, garminCall, type GarminSsoHttp } from '@/lib/outbound/garmin-gateway';
@@ -109,10 +109,21 @@ export function ssoUrl(location: string): string {
  * Say that it didn't work and that the password is fine. Why Garmin answers so is not known: the words don't claim it (`garminBusy` on the website).
  */
 export const GARMIN_RATE_LIMITED_ERROR = 'החיבור ל-Garmin לא מצליח כרגע. זה לא קשור לסיסמה שלך. אפשר לנסות שוב בעוד כמה שעות.';
+/**
+ * The same limit after Garmin accepted the code: the sign-in is kept until `until`, so the exchange can be asked again with no new
+ * code (Q-191). The routes say it in the member's own clock when their device sent it, else in Israel's.
+ */
+export function garminFinishLaterError(until: number, timeZone?: unknown): string {
+  const at = (zone: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(until);
+  let time: string;
+  try { time = at(typeof timeZone === 'string' && timeZone ? timeZone : 'Asia/Jerusalem'); } catch { time = at('Asia/Jerusalem'); }
+  return `החיבור ל-Garmin לא מצליח כרגע. זה לא קשור לסיסמה שלך. אפשר לנסות לסיים בלי להיכנס שוב עד ${time}. ייתכן שגם זה לא יצליח.`;
+}
 /** Our own brake: Garmin was not asked. */
 export const GARMIN_BRAKE_ERROR = 'עוד רגע. אפשר לנסות שוב בעוד דקה.';
 const HELD: TryFailure = { code: 'rate_limited', askedGarmin: false };
 const REFUSED: TryFailure = { code: 'refused', askedGarmin: true };
+const LOCKED: TryFailure = { code: 'account_locked', askedGarmin: true };
 
 /** Why a thrown step failed. The consumer key is not on Garmin's host: without it Garmin was never asked. */
 function whyFailed(err: unknown): TryFailure {
@@ -281,7 +292,7 @@ export async function garminLogin(email: string, password: string): Promise<
 
     // Check for account locked
     if (html.includes('locked') || html.includes('too many')) {
-      return { error: 'החשבון נחסם זמנית. נסו שוב בעוד כמה דקות.', why: REFUSED };
+      return { error: 'החשבון נחסם זמנית. נסו שוב בעוד כמה דקות.', why: LOCKED };
     }
 
     // Check for MFA in HTML body (fallback)
@@ -327,9 +338,10 @@ export async function garminLogin(email: string, password: string): Promise<
   }
 }
 
+/** `resumeUntil` (ms): until when the kept sign-in can be finished with no new code. Only where Garmin itself limited the exchange. */
 export async function garminVerifyMfa(sessionId: string, code: string): Promise<
   | { success: true; tokens: { oauth1: any; oauth2: any } }
-  | { error: string; resumeSessionId?: string; why?: TryFailure }
+  | { error: string; resumeSessionId?: string; resumeUntil?: number; why?: TryFailure }
 > {
   const session = decryptSession(sessionId);
   if (!session) {
@@ -434,7 +446,7 @@ export async function garminResumeMfa(resumeSessionId: string): ReturnType<typeo
 async function exchangeOrResume(
   ticket: string,
   session: MfaSession,
-): Promise<{ success: true; tokens: Awaited<ReturnType<typeof exchangeTicketForTokens>> } | { error: string; resumeSessionId?: string; why?: TryFailure }> {
+): Promise<{ success: true; tokens: Awaited<ReturnType<typeof exchangeTicketForTokens>> } | { error: string; resumeSessionId?: string; resumeUntil?: number; why?: TryFailure }> {
   try {
     const tokens = await exchangeTicketForTokens(ticket);
     return { success: true, tokens };
@@ -443,7 +455,10 @@ async function exchangeOrResume(
     console.error('Garmin MFA exchange error:', e?.name, errorStatus(err), safePath(e?.config?.url));
     if (isRateLimited(err)) {
       const { exp, ...rest } = session;
-      return { ...limited(err), resumeSessionId: encryptSession({ ...rest, ticket }, exp) };
+      const kept = { ...limited(err), resumeSessionId: encryptSession({ ...rest, ticket }, exp) };
+      // Our brake holds the next minute: a sign-in that ends before it does can't be finished, and nothing is promised.
+      if (!kept.why.askedGarmin || !exp || exp - Date.now() <= BRAKE_MS) return kept;
+      return { ...kept, error: garminFinishLaterError(exp), resumeUntil: exp };
     }
     if (session.ticket) return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.', why: whyFailed(err) };
     return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.', why: whyFailed(err) };

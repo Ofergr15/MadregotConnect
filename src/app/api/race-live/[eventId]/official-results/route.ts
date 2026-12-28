@@ -5,6 +5,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { createRateLimiter } from '@/lib/academy/intake';
 import { parseOfficialBody } from '@/lib/race-live/official-manual';
 import { applyOfficialRows, loadOfficialContext, previewOutcome } from '@/lib/race-live/official-manual-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       : await applyOfficialRows(db, eventId, parsed.rows, ctx, caller.athleteId);
     return NextResponse.json(out);
   } catch (error: unknown) {
-    console.error('race official results failed', eventId, error);
+    console.error('race official results failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('save failed'), { status: 500 });
   }
 }

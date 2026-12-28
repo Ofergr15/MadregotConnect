@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -39,12 +40,12 @@ export async function POST(request: Request) {
         .eq('id', athleteId).or(`last_seen_at.is.null,last_seen_at.lt.${seenAt}`));
     }
     if (error) {
-      console.error('notifications/seen update failed:', error);
+      console.error('notifications/seen update failed:', errorCode(error));
       return NextResponse.json({ error: 'Failed to mark seen' }, { status: 500 });
     }
     return NextResponse.json({ seenAt });
   } catch (error) {
-    console.error('notifications/seen failed:', error);
+    console.error('notifications/seen failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to mark seen' }, { status: 500 });
   }
 }

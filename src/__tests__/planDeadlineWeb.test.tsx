@@ -37,7 +37,7 @@ describe('the card', () => {
   it('a coach: what is missing, until when, and one black button to it', () => {
     const s = text({ club: { state: 'none', at: null }, trainees: { done: 3, total: 8, missing: miss('א', 'ב', 'ג', 'ד', 'ה') } });
     for (const x of ['רק לצוות', 'התוכנית לשבוע של 3.1', 'להזין עד שבת ב־14:00', 'נשארו 26 שעות', 'השבוע של הדבוקות', 'עוד לא הוזן', 'ועוד 2', '3 מתוך 8 הוזנו']) expect(s).toContain(x);
-    expect(screen.getByText('להזנת התוכנית').getAttribute('href')).toBe('/dashboard/plan/new?week=1');
+    expect(screen.getByText('להזנת השבוע של הדבוקות').getAttribute('href')).toBe('/dashboard/plan/new?week=1');
   });
   it('timed says when; one left is named, and the button opens theirs', () => {
     const s = text({ club: { state: 'timed', at: SAT18 }, trainees: { done: 7, total: 8, missing: [{ id: 't9', name: 'ט', draft: true }] } });
@@ -49,10 +49,20 @@ describe('the card', () => {
     expect(s).toContain('התזמון בוטל. צריך לתזמן שוב.'); expect(s).toContain('ט (התזמון בוטל)');
   });
   it('after 14:00', () => {
-    expect(text({ late: true, trainees: { done: 0, total: 1, missing: miss('א') } })).toContain('השעה 14:00 עברהעדיין אפשר להזין');
+    expect(text({ late: true, trainees: { done: 0, total: 1, missing: miss('א') } })).toContain('השעה 14:00 עברה, ועדיין אפשר להזיןתוכנית שתוזן עכשיו תצא בשעה שתיבחר.');
     cleanup();
     const s = text({ late: true, view: 'manager', mayOff: true, club: { state: 'out', at: null }, coaches: [{ id: 'a', name: 'מא', done: 6, total: 8, missing: miss('א', 'ב') }, { id: 'b', name: 'מב', done: 1, total: 1, missing: [] }] });
-    expect(s).toContain('חסר אצל מאמן אחד'); expect(s).toContain('לרצים לא נשלח כלום'); expect(s).not.toContain('מב'); expect(s).not.toContain('להזנת התוכנית');
+    expect(s).toContain('השעה 14:00 עברה, ועדיין אפשר להזיןחסר אצל מאמן אחד.תוכנית שתוזן עכשיו תצא בשעה שתיבחר.'); expect(s).not.toContain('מב'); expect(s).not.toContain('להזנת התוכנית');
+  });
+  it('a manager on Friday: how many are left at each coach, and who has none', () => {
+    const s = text({ view: 'manager', coaches: [{ id: 'a', name: 'מא', done: 3, total: 8 }, { id: 'b', name: 'מב', done: 6, total: 6 }, { id: 'c', name: 'מג', done: 1, total: 2 }], noCoach: 1 });
+    for (const x of ['נשארו 26 שעות.', 'חסרים 5 מתאמנים', 'לא חסר אף מתאמן', 'חסר מתאמן אחד', 'אף מאמן לא קיבל תזכורתמתאמן אחד']) expect(s).toContain(x);
+  });
+  it('taking the reminder back fails: it says that, and not "not saved"', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 500 })));
+    expect(text({ off: true, view: 'manager', mayOff: true })).toContain('סומן שאין תוכנית לשבוע הזה.המאמנים לא יקבלו תזכורת.');
+    fireEvent.click(screen.getByText('להחזיר את התזכורת למאמנים'));
+    expect((await screen.findByRole('alert')).textContent).toBe('התזכורת לא הוחזרה. אפשר לנסות שוב.');
   });
   it('all in, and a week with no plan', () => {
     expect(text({ done: true, outAt: SAT18, club: { state: 'timed', at: SAT18 }, trainees: { done: 2, total: 2, missing: [] } })).toContain('השבוע של הדבוקות והמתאמנים יוצא בשבת ב־18:00, עם הודעה.');

@@ -6,8 +6,11 @@ import { isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { notifyAthlete } from '@/lib/push';
 import { academyQuestionsAnsweredCopy } from '@/lib/notifications/copy';
-import { academySetupUrl } from '@/lib/academy/deep-links';
+import { asCoverer } from '@/lib/academy/coach-cover';
+import { coverersOf } from '@/lib/academy/coach-cover-server';
+import { academySetupUrl, academyThreadUrl } from '@/lib/academy/deep-links';
 import { planWeekStartOf } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,7 +89,7 @@ export async function GET(request: Request) {
     const answered = answers.availableDays.length > 0 && answers.weeklyKm != null;
     return NextResponse.json({ ...answers, answered, suggestedWeeklyKm: await recentWeeklyKm(supabase, me.id) });
   } catch (err) {
-    console.error('GET /api/academy/characterization/self error:', err);
+    console.error('GET /api/academy/characterization/self error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -166,15 +169,16 @@ export async function PUT(request: Request) {
     // Their coaches see it in "מחכה לך" (mockup c1) — one push each, replaced if answered again.
     try {
       const coaches = (await coachIdsOf(supabase, me.id, me.academy_coach_id)).filter((c) => c && c !== me.id);
-      await Promise.allSettled(coaches.map((coachId) => notifyAthlete({
-        athleteId: coachId, kind: 'academy_questions_answered', actorAthleteId: me.id,
-        copy: (locale) => academyQuestionsAnsweredCopy(locale, { name: me.name, days, weeklyKm }),
-        url: academySetupUrl(me.id), tag: `academy-questions-${me.id}`,
+      const cover = await coverersOf(supabase, me.id);
+      await Promise.allSettled([...new Set([...coaches, ...cover.keys()])].map((coachId) => notifyAthlete({
+        athleteId: coachId, kind: 'academy_questions_answered', actorAthleteId: me.id, ...(cover.has(coachId) ? { coverTo: cover.get(coachId) } : {}),
+        copy: (locale) => asCoverer(locale, cover.has(coachId), academyQuestionsAnsweredCopy(locale, { name: me.name, days, weeklyKm })),
+        url: cover.has(coachId) ? academyThreadUrl({ recipientIsStaff: true, traineeId: me.id }) : academySetupUrl(me.id), tag: `academy-questions-${me.id}`,
       })));
     } catch { /* the answers are saved; the message is best-effort */ }
     return NextResponse.json({ availableDays: days, weeklyKm, limitations, answered: true, ...(stored ? { updatedAt: stored.updatedAt } : {}) });
   } catch (err) {
-    console.error('PUT /api/academy/characterization/self error:', err);
+    console.error('PUT /api/academy/characterization/self error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

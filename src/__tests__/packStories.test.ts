@@ -6,6 +6,8 @@ import {
   fastestKm, slots, chartRun, sessionLabel, initialState, runsFor, unassigned,
   type PackRun, type PackSession,
 } from '@/lib/pack-stories/model';
+import he from '../../messages/he.json';
+import { METRICS } from '@/lib/pack-stories/model';
 import { maskPackRun, shareHiddenSet } from '@/lib/share/mask';
 import { readRunsHidden } from '@/lib/share/mask-server';
 import { buildSession, normaliseRoute, type ActivityRow } from '@/lib/pack-stories/build';
@@ -15,6 +17,10 @@ const run = (o: Partial<PackRun> & { id: string }): PackRun => ({
   dist: 10000, dur: 3000, pace: 300, hr: null, laps: [], route: null, ...o,
 });
 const session = (runs: PackRun[]): PackSession => ({ date: '2026-09-22', label: sessionLabel('2026-09-22'), runs });
+
+it('the picker names a number as the picture draws it', () => {
+  for (const [k, m] of Object.entries(METRICS)) expect(he.packStories[`metric_${k}` as keyof typeof he.packStories], k).toBe(m.title);
+});
 
 describe('fastestKm', () => {
   it('re-bins watch laps into whole kilometres', () => {

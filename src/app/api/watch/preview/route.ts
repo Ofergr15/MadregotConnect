@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { lineReader } from '@/lib/academy/one-line-reader';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
@@ -23,6 +24,8 @@ export const dynamic = 'force-dynamic';
 //      { kind: 'own-week', weekStart, athleteIds: [one], workouts }  one trainee's week as it is in the plan builder
 //   -> { copies: [{ packs | athleteId+name, sessions: [{ dayOfWeek, date, name, note?, items, hints }] }], missing? }
 //
+// With `resend_published_only` on for whoever asks, a saved own week is shown as that send takes it: as it was published. `missing` then also says
+// `week-not-given`, `week-not-read` or `week-published-unknown`.
 // Only days that are still ahead are in it, because only they are sent. `missing`: trainees with nothing to send, and why.
 // One day of the academy is previewed by the send itself: POST academy/day-plan with dryRun and watchPreview.
 // Each kind has the gate of its own send.
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
       default: return apiError(400, 'kind must be club-week, day or own-week');
     }
   } catch (err) {
-    console.error('[watch/preview] failed:', err);
+    console.error('[watch/preview] failed:', errorCode(err));
     if (err instanceof PacksNotRead) return apiError(503, 'לא הצלחנו לקרוא את הדבוקות. אפשר לנסות שוב.');
     return apiError(500, 'Failed to read');
   }
@@ -94,7 +97,7 @@ async function ownWeek(request: Request, body: Record<string, unknown>, db: Db) 
   const denied = access.find((a) => a.denied)?.denied;
   if (denied) return denied;
   const pairs = access.map((a) => a.pair!);
-  const weeks = await Promise.all(pairs.map((p) => (p.isAcademy ? ownWeekPreview(db, p, weekStart, draft) : Promise.resolve('not-active' as const))));
+  const weeks = await Promise.all(pairs.map((p) => (p.isAcademy ? ownWeekPreview(db, p, weekStart, draft, access[0].caller?.athleteId) : Promise.resolve('not-active' as const))));
   const missing = weeks.flatMap((w, i) => (typeof w === 'string' ? [{ athleteId: pairs[i].athleteId, name: pairs[i].name ?? '', reason: w }] : []));
   return answer(weeks.flatMap((w) => (typeof w === 'string' ? [] : [w])), missing);
 }

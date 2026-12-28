@@ -115,7 +115,7 @@ export function FeedbackCard({
           {heading ?? (mentorName ? t('headingFrom', { name: mentorName }) : t('heading'))}
         </h3>
         {showSentAt && sentAt && (
-          <span className="shrink-0 text-[11px] text-ink-400">{fmtSentAt(sentAt, locale, { today: t('today'), yesterday: t('yesterday') })}</span>
+          <span className="shrink-0 text-xs text-ink-400">{fmtSentAt(sentAt, locale, { today: t('today'), yesterday: t('yesterday') })}</span>
         )}
       </div>
       {workoutName && (
@@ -160,7 +160,7 @@ export function FeedbackCard({
               <div className="space-y-1.5">
                 {laps.map(c => (
                   <div key={c.index} className="rounded-lg bg-page px-2.5 py-2">
-                    <div className="text-[11px] font-semibold text-ink-500">
+                    <div className="text-xs font-semibold text-ink-500">
                       {lapText(c.index)}
                     </div>
                     <p className="mt-0.5 text-xs leading-relaxed text-ink-700" dir="auto">
@@ -197,7 +197,7 @@ export function FeedbackCard({
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <div className="mb-1.5 text-[11px] font-semibold text-ink-400">{children}</div>;
+  return <div className="mb-1.5 text-xs font-semibold text-ink-400">{children}</div>;
 }
 
 /**

@@ -1,5 +1,7 @@
 import { cn } from '@/lib/utils';
-import { stepPaceTokens, type PacedStep } from '@/lib/garmin/pace';
+import { groupPaceTokens, stepPaceTokens, type PacedStep } from '@/lib/garmin/pace';
+import { PACK_MARK, packPaces } from '@/lib/plans/step-tree';
+import type { WorkoutStep } from '@/lib/ai/types';
 
 /**
  * A step's pace in the club's notation — ❶ plain, (❷) single brackets,
@@ -28,6 +30,7 @@ export function PaceTokens({
   highlight,
   size = 'xs',
   className,
+  marks,
 }: {
   tokens: [string, string, string];
   /**
@@ -38,6 +41,8 @@ export function PaceTokens({
   highlight?: number;
   size?: keyof typeof SIZES;
   className?: string;
+  /** Some pack has no pace here: each one says whose it is ("❶ 3:50"), since "3:50" alone is all three packs'. */
+  marks?: boolean;
 }) {
   if (!tokens.some(Boolean)) return null;
   // One pace for all three packs (a warm-up) is shown once, not three times.
@@ -64,7 +69,7 @@ export function PaceTokens({
     >
       {tokens.map((tok, g) => {
         if (!tok) return null;
-        const text = g === 0 ? tok : g === 1 ? `(${tok})` : `((${tok}))`;
+        const text = marks ? `${PACK_MARK[g]} ${tok}` : g === 0 ? tok : g === 1 ? `(${tok})` : `((${tok}))`;
         return (
           <span
             key={g}
@@ -94,7 +99,10 @@ export function StepPace({
   size?: keyof typeof SIZES;
   className?: string;
 }) {
+  // Nothing written for a pack = it runs as ❶. Written with no numbers = it has no pace.
+  const packs = packPaces(step as WorkoutStep);
+  const marks = !!packs && !packs.every(Boolean);
   return (
-    <PaceTokens tokens={stepPaceTokens(step)} highlight={highlight} size={size} className={className} />
+    <PaceTokens tokens={marks ? groupPaceTokens(...packs!) : stepPaceTokens(step)} marks={marks} highlight={highlight} size={size} className={className} />
   );
 }

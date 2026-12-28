@@ -4,7 +4,7 @@ import { keptCopies } from '@/lib/academy/twins';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
-import { DAYS_READ, NIGHTS_READ, buildOwnLoad, buildOwnSleep, type OwnLoad, type OwnSleep, type SleepNight } from './model';
+import { DAYS_READ, NIGHTS_READ, buildOwnLoad, buildOwnNights, buildOwnSleep, type OwnLoad, type OwnNights, type OwnSleep, type SleepNight } from './model';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -13,10 +13,10 @@ interface Row {
 }
 
 /** A run whose only source is Strava. A row of before `source` has the Strava id there, below zero. */
-const stravaOnly = (r: Row) => r.source === 'strava' || (r.source == null && Number(r.garmin_activity_id) < 0);
+export const stravaOnly = (r: Pick<Row, 'source' | 'garmin_activity_id'>) => r.source === 'strava' || (r.source == null && Number(r.garmin_activity_id) < 0);
 
 /** One runner's own numbers (model.ts). The caller passes only the signed-in runner's id. Anything not read = it throws, never a zero. */
-export async function loadOwnLoadSleep(db: Db, athleteId: string, now?: Date): Promise<{ load: OwnLoad; sleep: OwnSleep | null }> {
+export async function loadOwnLoadSleep(db: Db, athleteId: string, now?: Date): Promise<{ load: OwnLoad; sleep: OwnSleep | null; nights: OwnNights }> {
   const today = israelToday(now);
   const [rows, nights] = await Promise.all([
     fetchAllRows<Row>((a, b) => db.from('athlete_activities')
@@ -30,7 +30,7 @@ export async function loadOwnLoadSleep(db: Db, athleteId: string, now?: Date): P
   const copies = keptCopies(rows);
   const runs = rows.filter((r) => !copies.has(r.id) && isRunType(r.activity_type) && Number(r.distance) > 0)
     .map((r) => ({ id: r.id, date: activityLocalDateStr(r.start_time), km: Number(r.distance) / 1000, strava: stravaOnly(r) }));
-  return { load: buildOwnLoad(runs, today), sleep: buildOwnSleep(nights, today) };
+  return { load: buildOwnLoad(runs, today), sleep: buildOwnSleep(nights, today), nights: buildOwnNights(nights, today) };
 }
 
 async function nightsOf(db: Db, athleteId: string, today: string): Promise<SleepNight[]> {

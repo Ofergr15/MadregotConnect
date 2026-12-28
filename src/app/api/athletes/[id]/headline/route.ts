@@ -6,6 +6,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { buildProfileHeadline, cachedHeadline } from '@/lib/athletes/profile-headline';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
     return NextResponse.json(value, { headers: { 'Cache-Control': 'private, no-store', 'X-Cache': hit ? 'hit' : 'miss' } });
   } catch (err: unknown) {
-    console.error('GET /api/athletes/[id]/headline error:', err);
+    console.error('GET /api/athletes/[id]/headline error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

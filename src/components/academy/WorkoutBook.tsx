@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { BookOpen, Copy, Download, Heart, Layers, Pencil, Plus, Search } from 'lucide-react';
+import { BookOpen, Copy, Download, Heart, Layers, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useBookVocab, type BookVocab } from './libraryText';
@@ -128,7 +128,7 @@ export function BookList({
   return (
     <div className="space-y-3" dir="rtl">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-ink-500">
+        <p className="text-xs text-ink-500">
           {tb.rich('saved', { n: shelfSize, bdi })}
         </p>
         {/* שלי / אקדמיה. Two shelves rather than one, which is the structural answer to
@@ -251,7 +251,7 @@ export function BookList({
       {/* Only when there is an order to explain. Over an empty shelf it reads as a caption for
           a list that failed to load. */}
       {shown.length > 0 && (
-        <p className="text-center text-[11px] text-ink-400">{tb('orderNote')}</p>
+        <p className="text-center text-xs text-ink-400">{tb('orderNote')}</p>
       )}
     </div>
   );
@@ -291,7 +291,7 @@ function Row({
       {shape && (
         <span
           className={cn(
-            'flex shrink-0 items-center gap-1 rounded-pill px-2 py-1 text-[11px] font-semibold',
+            'flex shrink-0 items-center gap-1 rounded-pill px-2 py-1 text-xs font-semibold',
             shape.kind === 'hr' ? 'bg-band-3/10 text-band-3-ink' : 'bg-brand-600/10 text-brand-600',
           )}
         >
@@ -339,10 +339,10 @@ function Row({
         </p>
         {/* One measure of size, not two. A session written in minutes is a session whose
             kilometres are its warmup — the mockup's own heart-rate row prints no distance at
-            all — and printing both ran the line past its width, which truncates from the end
-            and so costs the use count. The author of a canon entry is not here for the same
+            all — and printing both ran the line past its width, which wraps it to a second row
+            and pushes the use count there. The author of a canon entry is not here for the same
             reason: it was the item this line lost first. */}
-        <p className="mt-0.5 truncate text-[11px] leading-relaxed text-ink-500">
+        <p className="mt-0.5 break-words text-xs leading-relaxed text-ink-500">
           {durationSec > 0
             ? <>{tb.rich('minutes', { n: Math.round(durationSec / 60), bdi })} · </>
             : distanceM > 0 ? <>{tb.rich('km', { km: km(distanceM), bdi })} · </> : null}
@@ -567,7 +567,7 @@ export function WorkoutBook() {
               }}
               className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-card bg-card text-sm font-bold text-ink-700 disabled:opacity-50"
             >
-              {resetting ? '…' : tb('reset')}
+              {resetting ? '…' : <><RotateCcw className="h-4 w-4" aria-hidden />{tb('reset')}</>}
             </button>
           )}
           {resetFailed && <SaveFailed text={t('classify.failed')} className="text-center" />}
@@ -590,7 +590,7 @@ export function WorkoutBook() {
         onDuplicate={duplicate}
         canEdit={canEdit}
       />
-      {importing && <BookImport onClose={() => setImporting(false)} onImported={() => void reload()} />}
+      <BookImport open={importing} onClose={() => setImporting(false)} onImported={() => void reload()} />
       {filling && <BookFill onClose={() => setFilling(false)} onFilled={() => { setScope('academy'); void reload(); }} />}
       {classifying && (
         <BookClassify

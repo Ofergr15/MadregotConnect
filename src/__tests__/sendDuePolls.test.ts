@@ -12,9 +12,13 @@ let failQuestion: string | null = null;
 /** What staff do right after the list was read, once. */
 let meanwhile: (() => void) | null = null;
 
+vi.mock('@/lib/app-setting', () => ({
+  changeSetting: async (_db: unknown, _key: string, _none: unknown, change: (now: PlannedPollStore) => PlannedPollStore) => {
+    stored = structuredClone(change(structuredClone(stored))); saves.push(structuredClone(stored));
+  },
+}));
 vi.mock('@/lib/week-setup/server', () => ({
   readSetting: async () => { const was = structuredClone(stored); meanwhile?.(); meanwhile = null; return was; },
-  writeSetting: async (_db: unknown, _key: string, value: PlannedPollStore) => { stored = structuredClone(value); saves.push(structuredClone(value)); },
   logWeek: async () => {},
 }));
 vi.mock('@/lib/surveys', () => ({

@@ -4,6 +4,7 @@ import { requireSession, authError } from '@/lib/auth-session';
 import { broadcastInboxOn, sendNotification } from '@/lib/notifications/send';
 import { newPerkCopy } from '@/lib/notifications/copy';
 import { corePerkAudience } from '@/lib/perks/core-audience';
+import { coreOnlyNotYet } from '@/lib/perks/core-only';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +91,7 @@ export async function POST(request: Request) {
     };
     let { data, error } = await supabase.from('club_perks').insert(row).select().single();
     if (error?.code === '42703' || error?.code === 'PGRST204') {
+      if (row.tier === 'core_runner') return coreOnlyNotYet();
       // tier column not migrated yet — drop it and retry rather than losing
       // the whole create over one not-yet-applied column.
       const { tier: _tier, ...coreRow } = row;

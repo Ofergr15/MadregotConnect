@@ -7,9 +7,11 @@ import { usePathname } from 'next/navigation';
 // session it hands us actually comes from.
 import type { User } from '@supabase/auth-js';
 import { withPostHog, withLoadedPostHog } from '@/lib/analytics/posthog';
+import { analyticsIdentity, type LocalIdentity } from '@/lib/analytics/identity';
+import { loadFeatures } from '@/lib/features/use-feature';
 import { getSupabase } from '@/lib/supabase/client';
 
-function localIdentity() {
+function localIdentity(): LocalIdentity {
   const athleteId = localStorage.getItem('athlete_id');
   const athleteName = localStorage.getItem('athlete_name');
   const athleteEmail = localStorage.getItem('athlete_email');
@@ -23,10 +25,15 @@ function localIdentity() {
   };
 }
 
+/** The sign-in screen and the hop after it: the switches are asked for on the page that comes next. */
+const passingThrough = (path: string | null) => path === '/' || !!path?.startsWith('/auth/');
+
 /** Attach replays to the signed-in person instead of an anonymous browser. */
 export function PostHogIdentity() {
   const pathname = usePathname();
   const identifiedId = useRef<string | null>(null);
+  /** `analytics_id_only`. null until the answer carried it: then no name and no email are sent (lib/analytics/identity). */
+  const idOnly = useRef<boolean | null>(null);
 
   useEffect(() => {
     if (!process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN) return;
@@ -37,11 +44,17 @@ export function PostHogIdentity() {
     const identify = (user: User | null) => {
       if (!active) return;
 
-      const local = localIdentity();
-      const distinctId = user?.id || local.athleteId
-        || (local.email ? `staff:${local.email.toLowerCase()}` : null);
+      // Asked only with a session: a signed-out browser has no switches.
+      if (user && !passingThrough(pathname) && idOnly.current === null) {
+        void loadFeatures().then(f => {
+          if (typeof f.analytics_id_only !== 'boolean') return;
+          idOnly.current = f.analytics_id_only;
+          if (!idOnly.current && identifiedId.current === user.id) identify(user);
+        });
+      }
 
-      if (!distinctId) {
+      const who = analyticsIdentity(user, localIdentity(), idOnly.current);
+      if (!who) {
         if (identifiedId.current) {
           withLoadedPostHog(posthog => posthog.reset());
           identifiedId.current = null;
@@ -49,15 +62,8 @@ export function PostHogIdentity() {
         return;
       }
 
-      const name = local.name || user?.user_metadata?.full_name;
-      const email = local.email || user?.email;
-      withPostHog(posthog => posthog.identify(distinctId, {
-        ...(name ? { name } : {}),
-        ...(email ? { email } : {}),
-        ...(local.athleteId ? { athlete_id: local.athleteId } : {}),
-        ...(local.accountType ? { account_type: local.accountType } : {}),
-      }));
-      identifiedId.current = distinctId;
+      withPostHog(posthog => posthog.identify(who.distinctId, who.properties));
+      identifiedId.current = who.distinctId;
     };
 
     supabase.auth.getSession().then(({ data }) => identify(data.session?.user ?? null));

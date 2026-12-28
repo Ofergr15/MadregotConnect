@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { randomUUID } from 'crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import { ledgerId } from '@/lib/feedback/pain-alert-ledger';
@@ -105,7 +106,7 @@ export function tickLedger(db: Db, fail: (step: string, err: unknown) => void, r
       const token = mine.get(tag);
       if (!token) {
         const error = await insert(tag, count, null);
-        if (error && error.code !== '23505') console.error('[cron] ledger not written:', tag, error.message);
+        if (error && error.code !== '23505') console.error('[cron] ledger not written:', tag, errorCode(error));
         return;
       }
       mine.delete(tag);

@@ -48,6 +48,8 @@ export interface QuietPayload {
   availabilityAvailable: boolean;
   /** Never ran first, then the longest quiet, then by name (Hebrew collation). */
   quiet: QuietRunner[];
+  /** Only with `away: true`: the same for whoever is injured or on a break. Not for a screen as it is: who may know of an injury is asked first. */
+  away?: QuietRunner[];
 }
 
 export function daysBetween(from: string, to: string): number {
@@ -77,7 +79,22 @@ export function quietList(
 /** Per-athlete latest-activity lookups run this many at a time. */
 const LOOKUP_BATCH = 10;
 
-export async function computeQuiet(db: Db, opts: { days?: number; now?: Date; runDay?: boolean } = {}): Promise<QuietPayload> {
+/** The day of somebody's newest run on or before today; null = none on record. Throws when it was not read. */
+export async function newestRunDay(db: Db, athleteId: string, today: string): Promise<string | null> {
+  const { data, error } = await db
+    .from('athlete_activities')
+    .select('start_time')
+    .or(RUNS_ONLY_OR)
+    .eq('athlete_id', athleteId)
+    .lte('start_time', `${today}T23:59:59Z`)
+    .order('start_time', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  const st = (data as Array<{ start_time: string }> | null)?.[0]?.start_time;
+  return st ? activityLocalDateStr(st) : null;
+}
+
+export async function computeQuiet(db: Db, opts: { days?: number; now?: Date; runDay?: boolean; away?: boolean } = {}): Promise<QuietPayload> {
   const days = opts.days ?? QUIET_DEFAULT_DAYS;
   const today = israelToday(opts.now);
   const [{ rows, availability: availabilityAvailable }, groupsRes] = await Promise.all([
@@ -97,8 +114,8 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date; ru
       back: availabilityAvailable ? backOn(a) : null,
     };
   });
-  const active = members.filter((m) => m.active);
-  if (!active.length) return { today, days, availabilityAvailable, quiet: [] };
+  const active = opts.away ? members : members.filter((m) => m.active);
+  if (!active.length) return { today, days, availabilityAvailable, quiet: [], ...(opts.away ? { away: [] } : {}) };
 
   // 1) Who logged anything in the last `days - 1` days up to today: not quiet. One small,
   //    paginated read over the club (the window is days, not weeks).
@@ -123,22 +140,14 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date; ru
   const candidates = active.filter((m) => !latest.has(m.id));
   for (let i = 0; i < candidates.length; i += LOOKUP_BATCH) {
     await Promise.all(candidates.slice(i, i + LOOKUP_BATCH).map(async (m) => {
-      const { data, error } = await db
-        .from('athlete_activities')
-        .select('start_time')
-        .or(RUNS_ONLY_OR)
-        .eq('athlete_id', m.id)
-        .lte('start_time', `${today}T23:59:59Z`)
-        .order('start_time', { ascending: false })
-        .limit(1);
-      if (error) throw error;
-      const st = (data as Array<{ start_time: string }> | null)?.[0]?.start_time;
-      if (st) latest.set(m.id, activityLocalDateStr(st));
+      const day = await newestRunDay(db, m.id, today);
+      if (day) latest.set(m.id, day);
     }));
   }
   for (const m of members) m.lastRun = latest.get(m.id) ?? null;
   const quiet = quietList(members, today, days);
-  if (!opts.runDay) return { today, days, availabilityAvailable, quiet };
+  const away = opts.away ? { away: quietList(members.filter((m) => !m.active).map((m) => ({ ...m, active: true, back: null })), today, days) } : {};
+  if (!opts.runDay) return { today, days, availabilityAvailable, quiet, ...away };
 
   // Asked for: each quiet runner's newest run with distance and time, over their whole history.
   const runDay = new Map<string, string>();
@@ -159,5 +168,5 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date; ru
       if (st) runDay.set(q.id, activityLocalDateStr(st));
     }));
   }
-  return { today, days, availabilityAvailable, quiet: quiet.map((q) => ({ ...q, lastRunDay: runDay.get(q.id) ?? null })) };
+  return { today, days, availabilityAvailable, ...away, quiet: quiet.map((q) => ({ ...q, lastRunDay: runDay.get(q.id) ?? null })) };
 }

@@ -143,7 +143,10 @@ export type AthleteHistoryResult = {
    * Garmin returned a short page, so there is nothing older to ask for.
    */
   nextPage: number | null;
+  /** The walk stopped before its end; `nextPage` is where to go on from. Screens say "stopped" on this alone. */
   error?: string;
+  /** The runs came in, but badges or plan matching after them failed. Not a stop. */
+  warning?: string;
 };
 
 export type HistoryBackfillResult = {
@@ -385,14 +388,14 @@ export async function backfillGarminHistory(
       try {
         await checkAndAwardBadges(athlete.id);
       } catch (e) {
-        result.error = [result.error, `badges: ${(e as Error).message}`].filter(Boolean).join('; ');
+        result.warning = [result.warning, `badges: ${(e as Error).message}`].filter(Boolean).join('; ');
       }
     }
     if (result.imported > 0 && options.rematch) {
       try {
         await matchAthleteActivities(supabase, athlete.id);
       } catch (e) {
-        result.error = [result.error, `match: ${(e as Error).message}`].filter(Boolean).join('; ');
+        result.warning = [result.warning, `match: ${(e as Error).message}`].filter(Boolean).join('; ');
       }
     }
   }

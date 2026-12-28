@@ -197,8 +197,8 @@ export default function SearchPage() {
   // Not twice: a place the menu's own tabs already listed above.
   const places = useMemo(() => {
     const listed = new Set(sections.map((x) => x.href));
-    return findPlaces(me && { ...me, features }, debounced).filter((p) => !listed.has(p.href));
-  }, [me, features, debounced, sections]);
+    return findPlaces(me && { ...me, features }, debounced, 8, locale).filter((p) => !listed.has(p.href));
+  }, [me, features, debounced, sections, locale]);
 
   const fmtDate = (iso: string) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' });

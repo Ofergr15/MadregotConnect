@@ -6,12 +6,13 @@ import { readAcademySettings } from '@/lib/academy/settings-server';
 import { isAcademyManager, requireAcademyManager } from '@/lib/academy/pairing-server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
 /** Said instead of the defaults (R3-13): whoever sees the defaults here saves them over the club's own. */
 function readFailed(error: unknown): NextResponse {
-  console.error('Academy settings read error:', error);
+  console.error('Academy settings read error:', errorCode(error));
   return NextResponse.json({ error: 'Failed to load settings', code: 'settings_read_failed' }, { status: 500 });
 }
 
@@ -59,12 +60,12 @@ export async function PUT(request: Request) {
       .upsert({ coach_id: COACH_ID, settings, updated_at: new Date().toISOString() }, { onConflict: 'coach_id' });
 
     if (error) {
-      console.error('Academy settings PUT error:', error);
+      console.error('Academy settings PUT error:', errorCode(error));
       return NextResponse.json({ error: 'Failed to save settings' }, { status: 500 });
     }
     return NextResponse.json({ settings });
   } catch (error: any) {
-    console.error('Academy settings PUT error:', error);
+    console.error('Academy settings PUT error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save settings' }, { status: 500 });
   }
 }

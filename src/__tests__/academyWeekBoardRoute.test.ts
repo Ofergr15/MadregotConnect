@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
 import type { WorkoutStep } from '@/lib/ai/types';
 import { oneWorkPace, paceOff } from '@/lib/academy/week-board';
@@ -96,10 +96,10 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads
 
 // academy_monitoring_v1 (lib/academy/monitoring.ts): off unless a test turns it on; the pain scope
 // (lib/feedback/pain.ts staffMaySeePain) is the trainee and their coach here.
-let monitoringOn = false, lastSyncOn = false;
+let monitoringOn = false, lastSyncOn = false, runsOn = false;
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<typeof import('@/lib/features/server')>()),
-  isFeatureEnabled: async (key: string) => (key === 'academy_monitoring_v1' && monitoringOn) || (key === 'coach_trainee_last_sync' && lastSyncOn),
+  isFeatureEnabled: async (key: string) => (key === 'academy_monitoring_v1' && monitoringOn) || (key === 'coach_trainee_last_sync' && lastSyncOn) || (key === 'coach_runs_without_plan' && runsOn),
 }));
 let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
 vi.mock('@/lib/feedback/pain-server', async (orig) => ({
@@ -159,6 +159,8 @@ const as = (athleteId: string, extra: Record<string, unknown> = {}) =>
 beforeEach(() => {
   monitoringOn = false;
   lastSyncOn = false;
+  runsOn = false;
+  failTable = null;
   seed();
   as(TRAINEE);
   thread = async () => [
@@ -240,6 +242,28 @@ describe('who may read it', () => {
     expect((await get()).status).toBe(200);
     as(COACH);
     expect((await get()).status).toBe(200);
+  });
+});
+
+describe('a week that is written and not out', () => {
+  it('the coach hears it, and false is said; the trainee does not, and a failed read is not "none"', async () => {
+    const draft = async () => (await (await get()).json()).weekDraft;
+    const add = (o: object) => db.tables.weekly_plan_versions.push({ id: uid(), athlete_id: TRAINEE, week_start: SUN, version: 1, state: 'draft', body: { workouts: [] }, ...o });
+    add({ athlete_id: null });
+    add({ week_start: addDays(SUN, 7) });
+    as(COACH);
+    expect(await draft()).toBe(false);
+    add({ state: 'scheduled' });
+    expect(await draft()).toBe(true);
+    as(TRAINEE);
+    expect(await draft()).toBeUndefined();
+    as(COACH);
+    failTable = 'weekly_plan_versions';
+    try {
+      const res = await get();
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty('weekDraft');
+    } finally { failTable = null; }
   });
 });
 
@@ -680,6 +704,71 @@ describe('a break with days, at the top of the board', () => {
     painScope = was;
     expect(board).toMatchObject(days);
     expect(board).not.toHaveProperty('breakType');
+  });
+});
+
+describe('what was said of a run with no planned workout (`coach_runs_without_plan`)', () => {
+  type Loose = { activityId: string; feel?: number; comment?: string; rpe?: unknown; pain?: unknown };
+  const loose = async (): Promise<Loose[]> => (await (await get()).json()).unplanned;
+  const SAID = ['feel', 'comment', 'rpe', 'pain'];
+  const EXTRA = uid();
+  beforeEach(() => {
+    // No group and no week of their own: every run of the week is a run with no workout.
+    db.tables.athletes[0].group_id = null;
+    db.tables.athlete_activities.push(run(EXTRA, THU, 4, 330, 333));
+    Object.assign(db.tables.workout_feedback.find((f) => f.garmin_activity_id === 222)!, { difficulty: 6, pain: true, pain_detail: 'ברך' });
+    db.tables.academy_trainee_reports.push({ athlete_id: TRAINEE, workout_date: SUN, activity_id: RUN_SUN, rpe: 8, pain: true, pain_area: 'shin', pain_level: 5 });
+    engineLoose = [{ id: EXTRA, date: THU, distance: 4000, duration: 1320, movingDuration: null }];
+  });
+  afterEach(() => { engineLoose = null; });
+
+  it('off: the coach gets the run and nothing that was said of it', async () => {
+    monitoringOn = true;
+    as(COACH);
+    for (const u of await loose()) for (const k of SAID) expect(u).not.toHaveProperty(k);
+  });
+
+  it('on: feel, note, effort and pain by the questionnaire of that run; a run with nothing said has no new field', async () => {
+    monitoringOn = runsOn = true;
+    as(COACH);
+    const by = new Map((await loose()).map((u) => [u.activityId, u]));
+    expect(by.get(RUN_MON)).toMatchObject({ feel: 2, comment: 'קצר בגלל החום', rpe: { value: 6, source: 'feedback' }, pain: { reported: true, level: null, area: 'ברך', reports: [] } });
+    for (const k of SAID) expect(by.get(EXTRA)).not.toHaveProperty(k);
+    // The academy's own daily report in a week with no plan is on no screen of the coach's today, so it is not here either.
+    expect(by.get(RUN_SUN)).toMatchObject({ feel: 3 });
+    expect(by.get(RUN_SUN)).not.toHaveProperty('rpe');
+    expect(by.get(RUN_SUN)).not.toHaveProperty('pain');
+  });
+
+  it('on, without the monitoring switch: no effort and no pain', async () => {
+    runsOn = true;
+    as(COACH);
+    const mon = (await loose()).find((u) => u.activityId === RUN_MON)!;
+    expect(mon).toMatchObject({ feel: 2, comment: 'קצר בגלל החום' });
+    expect(mon).not.toHaveProperty('rpe');
+    expect(mon).not.toHaveProperty('pain');
+  });
+
+  it('on: nothing for the trainee, outside the pain scope, or of somebody who is not a trainee', async () => {
+    monitoringOn = runsOn = true;
+    const none = async () => { for (const u of await loose()) for (const k of SAID) expect(u).not.toHaveProperty(k); };
+    await none();
+    as(COACH);
+    const was = painScope;
+    painScope = () => null;
+    try { await none(); } finally { painScope = was; }
+    db.tables.athletes[0].is_academy = false;
+    await none();
+  });
+
+  it('on: the planned rows, the totals and the rest days are as they were', async () => {
+    monitoringOn = true;
+    db.tables.athletes[0].group_id = 'club-c';
+    as(COACH);
+    const { unplanned: _a, ...before } = await (await get()).json();
+    runsOn = true;
+    const { unplanned: _b, ...after } = await (await get()).json();
+    expect(after).toEqual(before);
   });
 });
 

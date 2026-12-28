@@ -22,6 +22,8 @@ beforeEach(() => {
       app_settings: ['key', 'value', 'updated_at'],
       workout_deliveries: ['id', 'plan_id', 'status'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'created_at', 'parsed_workouts'],
+      weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+      activity_plan_matches: ['weekly_plan_id', 'workout_key'],
       day_sessions: ['session_date', 'title', 'start_time', 'quality', 'nutrition'],
       program_weeks: ['week_number', 'week_start_date', 'training_pdf_url', 'nutrition_pdf_url'],
       scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type', 'audience_id', 'schedule_type'],
@@ -31,6 +33,7 @@ beforeEach(() => {
     },
     fail: (q) => (unread && q.table === 'workout_deliveries' ? { message: 'timeout' } : null),
   });
+  Object.assign(db.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
 });
 
 describe('settings', () => {
@@ -162,6 +165,16 @@ describe('loadWeek', () => {
     expect((await W.loadWeek(db.client, WEEK)).plan).toMatchObject({ status: 'pushed', newestStatus: 'draft' });
     db.tables.weekly_plans.push(row('pushed', '2026-11-22T00:00:00Z'));
     expect((await W.loadWeek(db.client, WEEK)).plan).toMatchObject({ status: 'pushed', newestStatus: 'pushed' });
+  });
+
+  it('a draft that was sent before is said to be one; a first draft is not', async () => {
+    const row = { id: 'p-again', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'draft', created_at: '2026-11-20T00:00:00Z', parsed_workouts: {} };
+    db.tables.weekly_plans.push(row);
+    expect((await W.loadWeek(db.client, WEEK)).plan.draftAgain).toBeUndefined();
+    db.tables.weekly_plan_versions.push({ id: 'v1', plan_id: 'p-again', state: 'published', week_start: WEEK, athlete_id: null, published_at: '2026-11-20T10:00:00Z', source: null });
+    expect((await W.loadWeek(db.client, WEEK)).plan).toMatchObject({ status: 'draft', newestStatus: 'draft', draftAgain: true });
+    row.status = 'pushed';
+    expect((await W.loadWeek(db.client, WEEK)).plan.draftAgain).toBeUndefined();
   });
 
   it('published without "also to the watches": the watches step is still open, until something of this plan arrived', async () => {

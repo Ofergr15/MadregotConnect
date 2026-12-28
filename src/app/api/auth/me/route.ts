@@ -1,9 +1,11 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { after, NextResponse } from 'next/server';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
+import { trackByRule, trackFromFormOn } from '@/lib/academy/track-rule';
 import { isClosedRow } from '@/lib/auth/closed-row';
 import { endedLine } from '@/lib/auth/ended-line';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
@@ -190,6 +192,12 @@ async function handleGET(request: Request) {
       const own = data as { academy_track?: unknown; is_youth?: unknown } | null;
       if (error || !own) return undefined;
       if (own.is_youth === true) return null;
+      // `academy_track_from_form`: nobody chose, so the form says it; not known = no field, and the app names no track.
+      if (own.academy_track === null && (await trackFromFormOn(supabase))) {
+        const form = await supabase.from('athletes').select('academy_intake').eq('id', athleteId).maybeSingle();
+        if (form.error || !form.data) return undefined;
+        return trackByRule({ is_academy: true, academy_intake: (form.data as { academy_intake?: unknown }).academy_intake }) ?? undefined;
+      }
       if (own.academy_track === null || own.academy_track === 'frontal') return 'frontal';
       return own.academy_track === 'online' ? 'online' : undefined;
     })().catch(() => undefined);
@@ -280,7 +288,7 @@ async function handleGET(request: Request) {
       // In the academy and in no club group: the academy home only, never the club's week.
       academyOnly: !!row?.is_academy && row?.group_id == null, isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: qualitySessionFlag || sharesByGrant, isClubManager, contentLevels, appleLinked });
   } catch (error) {
-    console.error('Failed to resolve user role:', error);
+    console.error('Failed to resolve user role:', errorCode(error));
     return NextResponse.json({ error: 'Failed to resolve role' }, { status: 500 });
   }
 }

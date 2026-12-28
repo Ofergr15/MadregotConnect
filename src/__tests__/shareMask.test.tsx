@@ -6,7 +6,7 @@ import he from '../../messages/he.json';
 import { buildLast7Report, withWellness } from '@/lib/reports/last-7-days';
 import { availableNumbers, initialStoryState } from '@/lib/reports/week-story';
 import { availableMetrics } from '@/lib/reports/week-share';
-import { maskShareItem, maskWeekReport, maskWeekStory, sharePictureRoute, shareHiddenSet, yearSlideShareable } from '@/lib/share/mask';
+import { maskShareItem, maskWeekReport, maskWeekStory, realPoints, sharePictureRoute, shareHiddenSet, yearSlideShareable } from '@/lib/share/mask';
 import { readShareHidden, readYearShareHidden } from '@/lib/share/mask-server';
 import { secondaryStats } from '@/lib/feed/share-image';
 import { WORKOUT_CARD_TEXT } from '@/lib/share/card-text';
@@ -492,6 +492,16 @@ describe('the run\'s card', () => {
     expect(haversineM(track[0], cut[0])).toBeGreaterThan(200);
     expect(haversineM(track.at(-1)!, cut.at(-1)!)).toBeGreaterThan(200);
     expect(sharePictureRoute(track.slice(0, 4))).toBeNull();
+  });
+
+  it('a value outside the map is not a point: the real start and end are the ones left out', () => {
+    const out = [{ lat: 180, lng: 180 }, { lat: 90.1, lng: 34 }, { lat: 32, lng: -180.1 }, { lat: Number.NaN, lng: 34 }, { lat: 0, lng: 0 }];
+    expect(realPoints([...out, ...track, ...out])).toEqual(track);
+    expect(sharePictureRoute([...out, ...track, ...out])).toEqual(sharePictureRoute(track));
+    expect(sharePictureRoute(out)).toBeNull();
+    const edge = [{ lat: 90, lng: 180 }, { lat: -90, lng: -180 }, { lat: 0, lng: 34 }, { lat: 32, lng: 0 }];
+    expect(realPoints(edge)).toEqual(edge);
+    expect(realPoints(null)).toBeUndefined();
   });
 
   it('the sheet draws the trimmed track, short or full, and leaves the run itself as it was', async () => {

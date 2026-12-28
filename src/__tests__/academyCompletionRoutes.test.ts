@@ -63,6 +63,8 @@ vi.mock('@/lib/academy/pairing-server', () => ({
 }));
 
 const notified: Array<{ athleteId: string; title: string; body: string; url: string }> = [];
+/** What a push to this person answers. */
+const pushAnswer: Record<string, { subscriptions: number; delivered: number | null; unsure?: true }> = {};
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (o: { athleteId: string; kind: string; url: string; copy: (l: 'he') => { title: string; body: string } }) => {
     const { title, body } = o.copy('he');
@@ -72,7 +74,7 @@ vi.mock('@/lib/push', () => ({
       id: uid(), kind: o.kind, audience_id: o.athleteId, audience_type: 'athlete', title_he: title, body_he: body,
       status: 'sent', last_sent_at: new Date().toISOString(), created_at: new Date().toISOString(),
     });
-    return { subscriptions: 1, delivered: 1 };
+    return pushAnswer[o.athleteId] ?? { subscriptions: 1, delivered: 1 };
   },
 }));
 
@@ -188,6 +190,20 @@ describe('POST /api/academy/completion/request', () => {
     expect(list).toMatchObject({ goalsUnreadable: true, goalsStored: false, summary: { total: 4 } });
     expect(list.rows.flatMap((r: any) => r.chips).filter((c: any) => c.key === 'goal')).toEqual([]);
     expect(await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json()).toMatchObject({ asked: 2 });
+  });
+
+  it('counts the people no phone was told about, and leaves out those it does not know of', async () => {
+    const ask = async () => (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json();
+    asCoach();
+    pushAnswer[SHAHAR] = { subscriptions: 0, delivered: 0 };
+    expect(await ask()).toEqual({ asked: 2, already: 0, delivered: 1, notReached: 1 });
+    for (const unknown of [{ subscriptions: 1, delivered: 0, unsure: true as const }, { subscriptions: 1, delivered: null }]) {
+      db.tables.scheduled_notifications.length = 0;
+      pushAnswer[SHAHAR] = unknown;
+      expect(await ask()).toEqual({ asked: 2, already: 0, delivered: 1, notReached: 0 });
+    }
+    delete pushAnswer[SHAHAR];
+    expect(await ask()).toEqual({ asked: 0, already: 2, delivered: 0, notReached: 0 });
   });
 
   it('two taps at once send once: the second reads the first\'s rows', async () => {

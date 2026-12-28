@@ -8,6 +8,7 @@ import {
 } from './thread';
 import { coachIdsOf } from './trainee-coaches';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import type { TraineeFeedback } from '@/components/academy/FeedbackCard';
 
 // ── The academy thread, server side ─────────────────────────────────────────
@@ -153,10 +154,11 @@ export async function ensureAcademyThread(
   const roster = await academyThreadRoster(supabase, athleteId);
   const members = [...roster.ids];
   if (openedByStreamId) members.push(openedByStreamId);
-  const unique = [...new Set(members)];
 
   // Names and avatars, so the transcript shows people and not initials.
-  await upsertStreamUsersFromAthletes(stream, supabase, unique);
+  const gone = await upsertStreamUsersFromAthletes(stream, supabase, members);
+  // A removed trainee keeps their thread for staff, and is not put back in it.
+  const unique = [...new Set(members)].filter((m) => !gone?.includes(m));
 
   const id = academyChannelId(athleteId);
   const channel = stream.channel(CHANNEL_TYPE, id, {
@@ -305,7 +307,7 @@ export async function postAcademyFeedback(
       return { posted: true, updated: true };
     }
   } catch (err: unknown) {
-    console.error('postAcademyFeedback failed (review is saved; thread delivery is not):', err);
+    console.error('postAcademyFeedback failed (review is saved; thread delivery is not):', errorCode(err));
     return { posted: false, updated: false, error: String(err) };
   }
 }
@@ -378,7 +380,7 @@ export async function postAcademyTestSummary(
       return { posted: true, updated: true };
     }
   } catch (err: unknown) {
-    console.error('postAcademyTestSummary failed (analysis is saved; delivery is not):', err);
+    console.error('postAcademyTestSummary failed (analysis is saved; delivery is not):', errorCode(err));
     return { posted: false, updated: false, error: String(err) };
   }
 }
@@ -426,7 +428,7 @@ export async function postAcademyDayWorkout(
       return { posted: true, updated: true };
     }
   } catch (err: unknown) {
-    console.error('postAcademyDayWorkout failed (the day is saved; the thread line is not):', err);
+    console.error('postAcademyDayWorkout failed (the day is saved; the thread line is not):', errorCode(err));
     return { posted: false, updated: false, error: String(err) };
   }
 }

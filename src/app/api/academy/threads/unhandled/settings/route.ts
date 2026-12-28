@@ -8,6 +8,7 @@ import {
   validReminderHoursInput,
 } from '@/lib/academy/ask-coach-unhandled';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
     const { hours, isDefault } = await readReminderHours(db);
     return NextResponse.json(body(hours, isDefault));
   } catch (err: unknown) {
-    console.error('GET /api/academy/threads/unhandled/settings error:', err);
+    console.error('GET /api/academy/threads/unhandled/settings error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -71,7 +72,7 @@ export async function PUT(request: Request) {
     if (error) throw error;
     return NextResponse.json(body(v.value, false));
   } catch (err: unknown) {
-    console.error('PUT /api/academy/threads/unhandled/settings error:', err);
+    console.error('PUT /api/academy/threads/unhandled/settings error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

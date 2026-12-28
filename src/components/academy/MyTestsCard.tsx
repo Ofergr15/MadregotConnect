@@ -102,24 +102,24 @@ export const MyTestsCard = forwardRef<HTMLDivElement, {
         <div className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(tiles, 2)}, 1fr)` }}>
           {latest && (
             <div className="rounded-xl bg-page/40 p-2 text-center">
-              <span className="block text-3xs text-ink-400">{t('latest')} · <bdi dir="ltr">{dm(latest.date)}</bdi></span>
+              <span className="block text-xs text-ink-400">{t('latest')} · <bdi dir="ltr">{dm(latest.date)}</bdi></span>
               <b className="mt-0.5 block text-lg font-black text-ink-700"><bdi dir="ltr">{fmtPace(latest.paceSec)}</bdi></b>
-              <small className="text-3xs text-ink-400">{t('perKm')}</small>
+              <small className="text-xs text-ink-400">{t('perKm')}</small>
             </div>
           )}
           {previous && (
             <div className="rounded-xl bg-page/40 p-2 text-center">
-              <span className="block text-3xs text-ink-400">{t('previous')} · <bdi dir="ltr">{dm(previous.date)}</bdi></span>
+              <span className="block text-xs text-ink-400">{t('previous')} · <bdi dir="ltr">{dm(previous.date)}</bdi></span>
               {/* Muted, not coloured: the previous figure is context, not a verdict. */}
               <b className="mt-0.5 block text-lg font-black text-ink-500"><bdi dir="ltr">{fmtPace(previous.paceSec)}</bdi></b>
-              <small className="text-3xs text-ink-400">{t('perKm')}</small>
+              <small className="text-xs text-ink-400">{t('perKm')}</small>
             </div>
           )}
           {next && (
             <div className="rounded-xl bg-page/40 p-2 text-center">
-              <span className="block text-3xs text-ink-400">{t('next')}</span>
+              <span className="block text-xs text-ink-400">{t('next')}</span>
               <b className="mt-1 block text-13 font-black text-ink-700">{next.big}</b>
-              <small className="text-3xs text-ink-400">{next.small}</small>
+              <small className="text-xs text-ink-400">{next.small}</small>
             </div>
           )}
         </div>

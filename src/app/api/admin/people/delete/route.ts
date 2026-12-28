@@ -1,3 +1,4 @@
+import { failedSteps } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -33,10 +34,11 @@ export async function POST(request: Request) {
   const refusal = deleteTargetRefusal(caller, row.id, row);
   if (refusal) return NextResponse.json({ error: refusal.code }, { status: 400 });
 
+  const by = caller.athleteId ?? 'staff without a row'; // for the log: never a name or an address
   if (b.mode === 'soft') {
     try { await endLeaveOnRecord(db, row.id, caller.athleteId); } catch { return NextResponse.json({ error: 'not removed, try again' }, { status: 500 }); }
     const r = await softRemove(db, row.id, caller.athleteId);
-    if (r.ok) console.log(`[people/delete] ${caller.email} soft-removed ${row.id} (${row.name})`);
+    if (r.ok) console.log(`[people/delete] ${by} soft-removed ${row.id}`);
     return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error, code: r.code }, { status: 500 });
   }
   if ((b.confirmName || '').trim() !== (row.name || '').trim()) return NextResponse.json({ error: 'confirm name' }, { status: 400 });
@@ -46,9 +48,9 @@ export async function POST(request: Request) {
   if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
   const r = await purgeAthlete(db, row, caller.athleteId);
   if (r.code) return NextResponse.json({ error: r.error, code: r.code }, { status: r.code === 'blocked' ? 409 : 500 });
-  const what = JSON.stringify({ removed: r.removed, failed: r.failed, auth: r.authUsers });
-  if (r.ok) console.log(`[people/delete] ${caller.email} PURGED ${row.id} (${row.name}):`, what);
-  else console.error(`[people/delete] ${caller.email} full delete of ${row.id} stopped, the account is still there:`, what);
+  const what = JSON.stringify({ removed: r.removed, failed: r.failed.length ? failedSteps(r.failed) : null, auth: r.authUsers });
+  if (r.ok) console.log(`[people/delete] ${by} PURGED ${row.id}:`, what);
+  else console.error(`[people/delete] ${by} full delete of ${row.id} stopped, the account is still there:`, what);
   return r.ok
     ? NextResponse.json({ ok: true, mode: 'full', removed: r.removed, failed: r.failed, authUsers: r.authUsers })
     : NextResponse.json({ error: r.error, removed: r.removed, failed: r.failed }, { status: 500 });

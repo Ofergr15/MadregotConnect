@@ -47,7 +47,10 @@ describe('featureResolutions', () => {
       const single = await featureResolution(f, 'a1', fakeDb(rows, ME).client as never);
       expect(batch[f], f).toEqual(single);
     }
-    expect(one.counts.feature_enablements).toBe(2);
+    // As many reads, side by side, as the names need: they travel in the address, with a comma of three characters each, 7,600 to a
+    // read (NAMES_IN_ONE_READ). It grows with the list of switches, never with a switch that is asked.
+    expect(one.counts.feature_enablements).toBe(Math.ceil(keys.reduce((n, k) => n + k.length + 3, 0) / 7600));
+    expect(one.counts.feature_enablements).toBeLessThan(5);
     expect(one.counts.athletes).toBe(1);
   });
 

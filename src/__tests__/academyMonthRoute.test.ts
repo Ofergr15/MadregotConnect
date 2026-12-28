@@ -137,6 +137,8 @@ describe('the month', () => {
     const { days, summary } = await (await get(`athleteId=${TRAINEE}&month=2026-10`)).json();
     expect(summary).toEqual({ done: 9, planned: 10, km: 140, onPlan: 7, bitOff: 2, farOff: 0, missed: 1 });
     expect(days[6].color).toBeNull();
+    // The run is said, on that day only: the other days' answer has no new field.
+    expect(days.filter((d: { ran?: boolean }) => 'ran' in d)).toEqual([{ date: oct(7), color: null, race: false, today: false, ran: true }]);
     expect(days[1].color).toBe('red');
   });
 

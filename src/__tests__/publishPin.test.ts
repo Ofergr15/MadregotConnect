@@ -64,6 +64,14 @@ describe('answering a survey', () => {
     expect(nextAnswers([0, 2], 2, true)).toEqual([0]);
     expect(nextAnswers([0], 0, true)).toEqual([]);
   });
+  it('told how the answer should be, the same tap again changes nothing', () => {
+    expect(nextAnswers([2], 0, true, true)).toEqual([0, 2]);
+    expect(nextAnswers([0, 2], 0, true, true)).toEqual([0, 2]);
+    expect(nextAnswers([0, 2], 0, true, false)).toEqual([2]);
+    expect(nextAnswers([2], 0, true, false)).toEqual([2]);
+    expect(nextAnswers([1], 1, false, false)).toEqual([1]);
+    expect(nextAnswers([1], 2, false, false)).toEqual([2]);
+  });
 });
 
 describe('before migration 161 is pasted', () => {

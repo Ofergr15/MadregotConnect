@@ -7,9 +7,12 @@ import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
+import { TRACK_RULE_COLS, trackByRule, trackFromFormOn, type TrackRow } from '@/lib/academy/track-rule';
 import { u21Among } from '@/lib/academy/u21';
+import { errorCode } from '@/lib/errors/swallowed';
+import { WHITE_PAPER_CATEGORY } from '@/lib/pro/white-papers';
 import {
-  ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_GOALS_TABLE, ACADEMY_ONLINE_SEASON_KEY, ACADEMY_TRACK_CHOICE_FEATURE,
+  ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_GOALS_TABLE, ACADEMY_ONLINE_SEASON_KEY, ACADEMY_TRACK_CHOICE_FEATURE, ACADEMY_TRACK_MARKS_FEATURE,
   chosenTrack, goalOut, parseSeason, splitContent, trackOf,
   type AcademyTrack, type ContentRow, type GoalRow, type OnlineGoal,
 } from './online';
@@ -62,7 +65,8 @@ export async function mayManageGoals(caller: VerifiedCaller, athleteId: string):
 
 /**
  * What was chosen for each of `athleteIds` (null = nobody chose yet), for a caller the online academy is on for, or
- * an academy manager who may choose (`academy_track_choice`). The whole answer null = say nothing about tracks: the
+ * an academy manager who may choose (`academy_track_choice`), or whoever has the app's marks (`native_academy_track_marks`;
+ * a coach there is told neither that nobody chose nor who is under 21: they are simply not in the answer). The whole answer null = say nothing about tracks: the
  * switches are off for them, migration 411 is not in, or the read failed (never "frontal" by guess). 'u21' = an
  * under-21 member (lib/academy/u21), who has no track to choose. The caller must already be allowed to see these athletes.
  */
@@ -74,17 +78,19 @@ export async function tracksFor(
     if (!me || !athleteIds.length) return null;
     const on = (caller.manager && (await isFeatureEnabled(ACADEMY_TRACK_CHOICE_FEATURE, me, db)))
       || (await isFeatureEnabled(ACADEMY_ONLINE_FEATURE, me, db));
-    if (!on) return null;
+    const marksOnly = !on && (await isFeatureEnabled(ACADEMY_TRACK_MARKS_FEATURE, me, db));
+    if (!on && !marksOnly) return null;
     const { data, error } = await db.from('athletes').select('id, academy_track').in('id', athleteIds);
     if (error) {
-      if (!isMissingColumn(error)) console.error('academy tracks not read:', error);
+      if (!isMissingColumn(error)) console.error('academy tracks not read:', errorCode(error));
       return null;
     }
     const u21 = await u21Among(db, athleteIds);
     return new Map(((data || []) as Array<{ id: string; academy_track?: string | null }>)
-      .map((r) => [r.id, u21.has(r.id) ? 'u21' as const : chosenTrack(r.academy_track)]));
+      .map((r): [string, AcademyTrack | 'u21' | null] => [r.id, u21.has(r.id) ? 'u21' : chosenTrack(r.academy_track)])
+      .filter(([, track]) => !marksOnly || caller.manager || (track !== null && track !== 'u21')));
   } catch (e) {
-    console.error('academy tracks not read:', e);
+    console.error('academy tracks not read:', errorCode(e));
     return null;
   }
 }
@@ -109,12 +115,29 @@ export async function readGoal(db: Db, id: string): Promise<GoalRow | null | 'un
   return data ?? null;
 }
 
-interface MeRow { id: string; is_academy: boolean | null; academy_track?: string | null; academy_coach_id?: string | null }
+interface MeRow extends TrackRow { id: string; is_academy: boolean | null; academy_coach_id?: string | null }
+
+/**
+ * Which of these are white papers (`category`, migration 421). They have their own page, switch and readers
+ * (lib/pro/white-papers.ts), so they are not also a line without a file here. Before 421: none.
+ */
+async function whitePapersAmong(db: Db, rows: ContentRow[]): Promise<Set<string>> {
+  const ids = rows.filter((r) => r.kind === 'content').map((r) => String(r.id));
+  if (!ids.length) return new Set();
+  const { data, error } = await db.from('content_items').select('id').eq('category', WHITE_PAPER_CATEGORY).in('id', ids);
+  if (error) {
+    if (isMissingColumn(error)) return new Set();
+    throw error;
+  }
+  return new Set(((data || []) as Array<{ id: string }>).map((r) => String(r.id)));
+}
 
 /** GET /api/academy/online/me — the AOHome the app draws. */
 export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
   let me: MeRow | null = null;
-  const full = await db.from('athletes').select('id, is_academy, academy_track, academy_coach_id')
+  // `academy_track_from_form`: the same rule as auth/me. Not known stays "frontal" here: the answer has no third word.
+  const byForm = await trackFromFormOn(db);
+  const full = await db.from('athletes').select(`id, is_academy, academy_track, academy_coach_id${byForm ? `, ${TRACK_RULE_COLS}` : ''}`)
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle<MeRow>();
   if (full.error && isMissingColumn(full.error)) {
     // Before 411 there is no track column: everyone is frontal.
@@ -143,9 +166,11 @@ export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
   }
   // content_items before 407 → no content; any other error is real.
   if (contentRes.error && !isMissingTable(contentRes.error)) throw contentRes.error;
-  const { content, events } = splitContent((contentRes.data || []) as ContentRow[], today);
+  const rows = (contentRes.data || []) as ContentRow[];
+  const papers = await whitePapersAmong(db, rows);
+  const { content, events } = splitContent(rows.filter((r) => !papers.has(String(r.id))), today);
   return NextResponse.json({
-    track: trackOf(me.academy_track),
+    track: trackOf(byForm ? trackByRule(me) : me.academy_track),
     coach,
     season: parseSeason(seasonRes.data?.value ?? null, today),
     content,

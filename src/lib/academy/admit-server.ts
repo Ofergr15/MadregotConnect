@@ -26,6 +26,7 @@ import { removedAccountRefusal } from './removed-account';
 import { canTakeTrainees } from '@/lib/academy/coaches';
 import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { rowGivesMore } from '@/lib/auth/row-powers';
+import { errorCode } from '@/lib/errors/swallowed';
 import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatchResponse, sameAddress } from './accept-address';
 
 /**
@@ -118,6 +119,9 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
  *   3. the coaches (setPairCoaches, same trail as "שיבוץ מאמנים") — one or
  *      several since migration 135, all equal; `coachId` is the one-coach form
  *   4. the "you're in" mail, and a push for whoever already has the app
+ *
+ * `signInEmailChanged: true` in the answer: the account signs in with another address from now on, so a phone already in
+ * with the old one has to sign in again. Neither address is in it.
  *
  * An academy coach accepts for themselves; the manager may name any academy coaches.
  * The manager naming nobody: the coaches the card is already paired with (a move-in is
@@ -272,7 +276,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     const stamp = await q.select('id').maybeSingle();
     if (stamp.error) {
       // No accepted_at column (an old database): unclaimed, exactly as before.
-      if (!isMissingColumn(stamp.error)) console.error('Accept: accepted_at failed:', stamp.error.message);
+      if (!isMissingColumn(stamp.error)) console.error('Accept: accepted_at failed:', errorCode(stamp.error));
     } else if (!stamp.data) {
       return NextResponse.json({ ok: true, alreadyHandled: true, coachId, coachIds: coaches.map((c) => c.id), coachName, acceptedAt: null, email: null });
     } else {
@@ -283,7 +287,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   const unclaim = async () => {
     if (!claimedStamp || priorAt === undefined) return;
     const { error } = await supabase.from('academy_candidates').update({ accepted_at: priorAt }).eq('id', id).eq('accepted_at', now);
-    if (error) console.error('Accept: not accepted, and the card still says it was:', id, error.message);
+    if (error) console.error('Accept: not accepted, and the card still says it was:', id, errorCode(error));
   };
 
   const updates: Record<string, unknown> = { is_academy: true };
@@ -318,7 +322,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     return addressesDiffer(card.email, email) ? emailMismatchResponse(card.email, email) : emailChangedResponse();
   }
   if (updateError) {
-    console.error('Accept: athlete update failed:', updateError);
+    console.error('Accept: athlete update failed:', errorCode(updateError));
     await unclaim();
     if (newEmail && (updateError as { code?: string }).code === '23505') return emailInUseResponse();
     return NextResponse.json({ error: 'Failed to accept' }, { status: 500 });
@@ -329,12 +333,12 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   try {
     released = (await releaseFromMaintenance({ id: athlete.id, email: newEmail || athlete.email })).released;
   } catch (err) {
-    console.error('Accept: failed to release from maintenance:', err);
+    console.error('Accept: failed to release from maintenance:', errorCode(err));
   }
 
   if (choice && to !== choice.cardEmail) {
     const { error: cardError } = await supabase.from('academy_candidates').update({ email: to }).eq('id', id);
-    if (cardError) console.error('Accept: the chosen address is not on the card:', id, cardError.message);
+    if (cardError) console.error('Accept: the chosen address is not on the card:', id, errorCode(cardError));
   }
 
   // What the academy form already said — birth date, height, weight, gender, the sizes —
@@ -351,7 +355,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       if (Object.keys(empty).length) await supabase.from('athletes').update(empty).eq('id', athlete.id);
     }
   } catch (err) {
-    console.error('Accept: carrying the form details failed:', err);
+    console.error('Accept: carrying the form details failed:', errorCode(err));
   }
 
   // The academy join date, as every other door into the academy stamps it. Without
@@ -388,7 +392,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       copy: (locale) => academyApprovalCopy(locale, { name: athlete.name }),
       url: '/dashboard',
       tag: 'approval',
-    }).catch((err: unknown) => console.error('Accept: push failed:', err)),
+    }).catch((err: unknown) => console.error('Accept: push failed:', errorCode(err))),
     // The coach(es) picked here are told they have a new trainee (launch BL8), as the members
     // tab's "שיבוץ מאמנים" tells them — the manager herself excepted. A coach already paired
     // was told at pairing — EXCEPT on a move-in (source 'existing'): it is paired at invite,
@@ -408,8 +412,8 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       // yet, open on the coach's "טופס התאמה" (TraineeSetup).
       url: needsJoin ? academySetupUrl(athlete.id) : academyThreadUrl({ recipientIsStaff: true, traineeId: athlete.id }),
       tag: `academy-trainee-${athlete.id}`,
-    }).catch((err: unknown) => console.error('Accept: coach push failed:', err))),
+    }).catch((err: unknown) => console.error('Accept: coach push failed:', errorCode(err)))),
   ]);
 
-  return NextResponse.json({ ok: true, coachId, coachIds, coachName, paired, released, acceptedAt: now, email });
+  return NextResponse.json({ ok: true, coachId, coachIds, coachName, paired, released, acceptedAt: now, email, ...(newEmail ? { signInEmailChanged: true } : {}) });
 }

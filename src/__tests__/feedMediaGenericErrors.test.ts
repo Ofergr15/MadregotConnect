@@ -4,7 +4,7 @@ import sharp from 'sharp';
 /**
  * POST /api/feed/media used to hand the client the storage layer's own words ("Upload failed:
  * new row violates row-level security policy for table objects", bucket names, paths) and any
- * thrown exception's message. The client now gets one generic line; the detail is logged.
+ * thrown exception's message. The client now gets one generic line; the log gets the error's name or code.
  */
 const upload = vi.fn();
 vi.mock('@/lib/supabase/server', () => ({
@@ -31,25 +31,29 @@ function request() {
 afterEach(() => { vi.restoreAllMocks(); upload.mockReset(); });
 
 describe('POST /api/feed/media errors', () => {
-  it('a storage rejection is a generic message to the client and the raw detail in the log', async () => {
+  it('a storage rejection is a generic message to the client, and its name and status in the log', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    upload.mockResolvedValue({ error: { message: 'new row violates row-level security policy for bucket feed-media' } });
+    upload.mockResolvedValue({ error: { name: 'StorageApiError', status: 403, message: 'new row violates row-level security policy for bucket feed-media' } });
     const res = await POST(request());
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body).toEqual({ error: 'Upload failed, please try again' });
     expect(JSON.stringify(body)).not.toContain('row-level');
-    expect(log.mock.calls.flat().join(' ')).toContain('row-level security policy');
+    const said = log.mock.calls.flat().join(' ');
+    expect(said).toContain('StorageApiError 403');
+    expect(said).not.toContain('row-level');
   });
 
-  it('a thrown exception is the same generic message, its text only in the log', async () => {
+  it('a thrown exception is the same generic message, and its code in the log', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    upload.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.7:5432'));
+    upload.mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED 10.0.0.7:5432'), { code: 'ECONNREFUSED' }));
     const res = await POST(request());
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body).toEqual({ error: 'Upload failed, please try again' });
-    expect(log.mock.calls.flat().map(String).join(' ')).toContain('ECONNREFUSED');
+    const said = log.mock.calls.flat().map(String).join(' ');
+    expect(said).toContain('ECONNREFUSED');
+    expect(said).not.toContain('10.0.0.7');
   });
 
   it('a good upload still returns the descriptor', async () => {

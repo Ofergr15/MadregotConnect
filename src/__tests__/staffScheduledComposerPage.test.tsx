@@ -16,6 +16,7 @@ import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
 
 const h = vi.hoisted(() => ({ byKey: {} as Record<string, { data?: unknown; error?: unknown }> }));
 vi.mock('@/lib/api', () => ({
+  REQUEST_TIMEOUT_MS: 1000,
   useApi: (k: string | null) => ({ mutate: async () => undefined, ...((k && h.byKey[k]) || {}) }),
   apiHeaders: async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer t' }),
 }));
@@ -103,6 +104,54 @@ describe('the page', () => {
     fireEvent.change(getByLabelText('כותרת'), { target: { value: 'x' } });
     fireEvent.click(getByRole('button', { name: 'שמירה' }));
     expect((await findByRole('alert')).textContent).toContain('רק מנהלים ומאשרים');
+  });
+});
+
+describe('the connection drops', () => {
+  const setup = () => {
+    const s = { items: [item] as object[], reads: true, lands: true, posts: 0 };
+    h.byKey['/api/admin/scheduled-composer'] = { data: { items: [item] } };
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => {
+      if (init.method === 'POST') { s.posts += 1; if (s.lands) s.items = [...s.items, { ...item, ...JSON.parse(String(init.body)), id: 'new' }]; }
+      if (init.method || !s.reads) throw new TypeError('offline');
+      return Response.json({ items: s.items });
+    }));
+    const ui = render(<ScheduledPage />);
+    const save = () => fireEvent.click(ui.getByRole('button', { name: 'שמירה' }));
+    const write = () => {
+      fireEvent.click(ui.getByRole('button', { name: 'חדש' }));
+      fireEvent.change(ui.getByLabelText('כותרת'), { target: { value: 'ריצת בוקר' } });
+      for (const day of ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי']) fireEvent.click(ui.getByRole('button', { name: day }));
+      save();
+    };
+    return { s, ui, save, write };
+  };
+  it('a new one that was saved: the editor closes, sent once', async () => {
+    const { s, ui, write } = setup(); write();
+    await waitFor(() => expect(ui.queryByRole('button', { name: 'שמירה' })).toBeNull());
+    expect(s.posts).toBe(1);
+  });
+  it('not read: said, the button is back, and the next press finds it', async () => {
+    const { s, ui, save, write } = setup(); s.reads = false; write();
+    expect((await ui.findByRole('alert')).textContent).toBe(he.publish.noAnswer);
+    s.reads = true; save();
+    await waitFor(() => expect(ui.queryByRole('button', { name: 'שמירה' })).toBeNull());
+    expect(s.posts).toBe(1);
+  });
+  it('the older one like it does not count', async () => {
+    const { s, ui, save, write } = setup(); s.lands = false; write();
+    expect((await ui.findByRole('alert')).textContent).toBe(he.publish.noAnswer);
+    save();
+    await waitFor(() => expect(s.posts).toBe(2));
+  });
+  it('the test send: said, and the button is back', async () => {
+    const { ui } = setup();
+    fireEvent.click(ui.getByRole('button', { name: 'חדש' }));
+    fireEvent.change(ui.getByLabelText('כותרת'), { target: { value: 'x' } });
+    const test = ui.getByRole('button', { name: 'בדיקת שליחה (בלי לשלוח)' }) as HTMLButtonElement;
+    fireEvent.click(test);
+    expect((await ui.findByRole('alert')).textContent).toBe(he.staffScheduled.err_failed);
+    await waitFor(() => expect(test.disabled).toBe(false));
   });
 });
 

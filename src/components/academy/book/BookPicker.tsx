@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NumberRuns } from '@/components/trainee/ui';
 import { useTranslations } from 'next-intl';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight, Heart, Search } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { bookTotals, fromLibrarySteps, profileBar, structureName } from '@/lib/academy/book-steps';
@@ -196,7 +196,7 @@ function BookRow({ entry, model, thresholdSec, fav, onPick }: {
         </small>
       </span>
       {model && <ProfileBar segments={profileBar(model, thresholdSec)} size="sm" />}
-      {fav && <span aria-label={t('favourite')} className="shrink-0 text-[14px] text-[#E0245E]">❤</span>}
+      {fav && <span role="img" aria-label={t('favourite')} className="shrink-0 text-[#E0245E]"><Heart className="h-3.5 w-3.5 fill-current" aria-hidden /></span>}
     </button>
   );
 }

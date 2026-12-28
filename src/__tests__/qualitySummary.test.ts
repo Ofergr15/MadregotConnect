@@ -53,7 +53,7 @@ beforeEach(() => {
   h.caller = { athleteId: 'coach', role: 'coach', roles: ['coach'], isStaff: true, isSuperUser: false };
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(WED, '10:00'));
   db = clubWeeksDb({
-    athletes: ['id', 'name', 'status', 'approved', 'email', 'role', 'extra_roles', 'is_super_user', 'is_academy', 'academy_track', 'academy_band_id', 'group_id', 'is_youth', 'created_at', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'strava_last_sync_at',
+    athletes: ['id', 'name', 'status', 'approved', 'email', 'role', 'extra_roles', 'is_super_user', 'is_academy', 'academy_track', 'academy_intake', 'academy_band_id', 'group_id', 'is_youth', 'created_at', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'strava_last_sync_at',
       'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
     groups: ['id', 'name'], academy_bands: ['id', 'name', 'band_number', 'sort_order'], workout_attendance: ['athlete_id', 'group_label', 'week_start_date', 'day_of_week', 'attending'],
     athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'start_time', 'distance', 'duration', 'average_pace', 'average_hr', 'activity_type', 'laps', 'source'],
@@ -175,6 +175,18 @@ describe('the numbers of a group', () => {
       db.week(WEEK, 'pushed', { workouts: [workout(2, true)] }, { athlete_id: id });
     }
     person('o6', { is_academy: true, academy_track: 'online' });
+    expect(await group('level-4')).toMatchObject({ planned: 4 });
+    expect(await group('pack-1')).toMatchObject({ planned: 5 });
+  });
+  it('academy_track_from_form: whoever asked for online and is not marked is not counted either; the staff\'s choice wins', async () => {
+    const [online, packs] = [{ focus: 'רק תכנית אימון און ליין ומעקב' }, { focus: 'שילוב עם מפגשים פיזיים' }];
+    const who = { o1: [null, online], o2: [null, packs], o3: [null, null], o4: ['frontal', online], o5: [null, packs], o6: ['online', packs] } as const;
+    for (const [id, [academy_track, academy_intake]] of Object.entries(who)) {
+      person(id, { is_academy: true, academy_track, academy_intake, academy_band_id: 'b1', group_id: null });
+      db.week(WEEK, 'pushed', { workouts: [workout(2, true)] }, { athlete_id: id });
+    }
+    expect(await group('level-4')).toMatchObject({ planned: 5 });
+    on('academy_track_from_form');
     expect(await group('level-4')).toMatchObject({ planned: 4 });
     expect(await group('pack-1')).toMatchObject({ planned: 5 });
   });

@@ -49,6 +49,7 @@ import { loadFeatures, useFeatureState } from '@/lib/features/use-feature';
 import { PlanVerifyCard } from './PlanVerifyCard';
 import { PlanNamesCard } from './PlanNamesCard';
 import { useApi } from '@/lib/api';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
 import { slotKey, watchSentCopy, workoutLine } from '@/lib/notifications/watch-push-copy';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
@@ -62,7 +63,7 @@ import { PackStepsDiffer } from '@/lib/plans/carry-steps';
 import type { StepOrigin } from '@/lib/plans/step-tree';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
 import { weekSaves } from '@/lib/plans/week-saves';
-import { weekSender } from '@/lib/plans/week-sender';
+import { weekSender, type Stopped } from '@/lib/plans/week-sender';
 import { clubPaceGroupOf } from '@/lib/plans/pace-group';
 import {
   planDaysOf,
@@ -212,6 +213,7 @@ export default function WeeklyPlannerPage() {
   const router = useRouter();
   const t = useTranslations('planner');
   const tFile = useTranslations('planner.file');
+  const tShort = useTranslations('common');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const tSend = useTranslations('watchSend'); // the question before a send, as in the one-day send
   const superUser = useIsSuperUser();
@@ -223,7 +225,6 @@ export default function WeeklyPlannerPage() {
   // For a file read that took minutes: the group days as they are known by then.
   const teamDaysNow = useRef<number[]>([]);
   useEffect(() => { teamDaysNow.current = reminders?.config?.teamDays ?? []; }, [reminders]);
-  const tUnits = useTranslations('common');
   const tDays = useTranslations('activities');
   const locale = useLocale();
   const DAY_LABELS = [
@@ -416,9 +417,11 @@ export default function WeeklyPlannerPage() {
   const watch = usePlanWatch(savedPlanId, weekStartDate, pushing);
   // "לעדכן בשעונים" (mockup watch-update, 2): days edited since they went to the watches,
   // and who holds the previous version (lib/watch/changes.ts).
-  const { data: watchChanges, mutate: recheckChanges } = useApi<{ days: Array<{ key: string; dayOfWeek: number; date: string; stale: string[] }>; staleAthletes: string[] }>(
+  const { data: watchChanges, mutate: recheckChanges } = useApi<{ days: Array<{ key: string; dayOfWeek: number; date: string; stale: string[] }>; staleAthletes: string[]; messageApproval?: MessageApproval }>(
     savedPlanId && !pushing ? `/api/watch/changes?planId=${savedPlanId}` : null,
   );
+  /** One runner alone hears as before (api/garmin/push-workouts). */
+  const messageHeld = pushTargetCount === 1 ? undefined : watchChanges?.messageApproval;
   const watchFull = (watch.data?.runners || []).filter((r) => r.state === 'ok' && r.total > 0 && r.ok === r.total).length;
   // Publishing to the app alone also makes the week 'pushed': "sent" is only what reached a watch, and not read is neither.
   const onWatch: 'yes' | 'no' | 'unknown' = watch.data?.delivered ? 'yes' : watch.error ? 'unknown' : 'no';
@@ -445,15 +448,17 @@ export default function WeeklyPlannerPage() {
   const [changed, setChanged] = useState<{ planId: string; days: number[] } | null>(null);
   const changedText = changed && changed.planId === savedPlanId
     ? t('errors.weekChanged', { days: namesOfDays(changed.days) }) : null;
+  /** Why a save was stopped, in the coach's language; a week that changed also gets the line with "load it". */
+  const whyStopped = (stopped: Stopped): string => {
+    if (stopped.why === 'busy') return t('errors.weekBusy');
+    setChanged(stopped);
+    setShowClipboardReview(false); // the sheet would cover the words
+    return t('errors.weekChanged', { days: namesOfDays(stopped.days) });
+  };
   /** A save of the week. Throws, in the coach's language, when somebody else changed or is saving it. */
   const sendWeek = async (init: RequestInit & { body: string }) => {
     const { res, stopped } = await sender.send(init);
-    if (stopped?.why === 'busy') throw new Error(t('errors.weekBusy'));
-    if (stopped) {
-      setChanged(stopped);
-      setShowClipboardReview(false); // the sheet would cover the words
-      throw new Error(t('errors.weekChanged', { days: namesOfDays(stopped.days) }));
-    }
+    if (stopped) throw new Error(whyStopped(stopped));
     if (res.ok) setChanged(null);
     return res;
   };
@@ -799,7 +804,7 @@ export default function WeeklyPlannerPage() {
       if (!here() && (found === undefined || (found && found.id !== yes?.id))) throw new Error(t('errors.weekMoved', { week: weekLabel }));
       if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
       if (mustAsk(found, wasRead)) return;
-      if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
+      if (here()) { setParsedPlan(openStoredWeek(data).one); setGroupedPlans(grouped); }
       const heldId = yes?.id ?? savedPlanId;
       const stored = heldId ? saves.hold(heldId, grouped) : null;
 
@@ -942,7 +947,7 @@ export default function WeeklyPlannerPage() {
           return;
         }
       }
-      if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
+      if (here()) { setParsedPlan(openStoredWeek(data).one); setGroupedPlans(grouped); }
       const plan = here() ? onScreen.current.plan : null;
       // Its runners have this week, or are getting it now: nothing is written until the coach saves or publishes.
       const sent = () => !!plan && onScreen.current.plan?.id === plan.id && (onScreen.current.plan.status !== 'draft' || onScreen.current.sending);
@@ -956,7 +961,7 @@ export default function WeeklyPlannerPage() {
         await saves.idle();
         if (sent()) { onlyHere(planId); return; }
         // The coach was asked, and said to replace the draft whatever it holds; published meanwhile is refused.
-        const { res: putRes } = await sender.send({
+        const { res: putRes, stopped } = await sender.send({
           method: 'PUT',
           headers: await bearerHeaders(),
           body: JSON.stringify({ plan_id: planId, parsed_workouts: grouped, onlyWhileDraft: true }),
@@ -969,6 +974,10 @@ export default function WeeklyPlannerPage() {
           setWeekPlans((prev) =>
             prev.map((p) => (p.id === planId ? { ...p, parsed_workouts: grouped } : p))
           );
+        } else if (stopped) {
+          // Written by somebody else while this save waited: theirs stays, and the new text stays on the screen, not saved.
+          if (!here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+          setError(whyStopped(stopped));
         } else {
           const said = await putRes.json().catch(() => null);
           if (said?.code !== 'week_sent') setError(t('errors.failedToSaveDraft'));
@@ -1230,7 +1239,11 @@ export default function WeeklyPlannerPage() {
           // No status: a publish that fails after this save must leave a published week published.
         }),
       });
-      if (!saveRes.ok) throw new Error(t('errors.couldNotSaveReviewed'));
+      if (!saveRes.ok) {
+        // Refused: the server says why, and what to do. A fault of its own has nothing to say to a coach.
+        const said = saveRes.status < 500 ? await saveRes.json().catch(() => null) as { error?: string } | null : null;
+        throw new Error(said?.error || t('errors.couldNotSaveReviewed'));
+      }
       (textStored ?? stored)();
       // An edit made while it was being saved is not stored yet: it stays on the screen, and so does the line.
       if (textStored && textOnlyRef.current === savedPlanId && !saves.holds(savedPlanId)) keepTextOnly(null);
@@ -2168,16 +2181,16 @@ export default function WeeklyPlannerPage() {
           {(watchChanges?.days.length ?? 0) > 0 && !pushing && (
             <div className="mx-4 mt-3 rounded-[18px] border-[1.5px] border-[#F5C04A] bg-[#FFF7E6] px-4 py-3 sm:mx-6" dir="rtl">
               <b className="block text-[15px] text-ink-900">
-                ⌚ {watchChanges!.days.length === 1 ? 'יום אחד השתנה מאז השליחה' : `${new Set(watchChanges!.days.map((d) => d.dayOfWeek)).size} ימים השתנו מאז השליחה`}
+                {watchChanges!.days.length === 1 ? t('watchChangedOne') : t('watchChangedN', { n: new Set(watchChanges!.days.map((d) => d.dayOfWeek)).size })}
               </b>
               <p className="mt-1 text-13 leading-snug text-[#6B5A2E]">
-                {[...new Set(watchChanges!.days.map((d) => d.dayOfWeek))].map((d) => `${['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'][d]}׳`).join(', ')} שונו. רק הם יישלחו שוב, ורק ל־<bdi dir="ltr">{watchChanges!.staleAthletes.length}</bdi> מי שקיבלו את הגרסה הקודמת. השאר נשאר בשעון כמו שהוא.
+                {t.rich('watchChangedSub', { days: [...new Set(watchChanges!.days.map((d) => d.dayOfWeek))].map((d) => (tShort.raw('dayNamesShort') as string[])[d]).join(', '), n: watchChanges!.staleAthletes.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
               </p>
               {club.state === 'failed' && <RunnersNotRead text={t('errors.runnersNotRead')} again={t('readRunnersAgain')} onAgain={club.read} />}
               <button type="button" onClick={() => { void updateWatches(); }} disabled={club.loading || club.state !== 'read'}
                 className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-50">
                 {(club.loading || club.state === 'reading') && <Loader2 className="h-4 w-4 animate-spin" />}
-                ⌚ לעדכן בשעונים · <bdi dir="ltr">{watchChanges!.staleAthletes.length}</bdi>
+                {t('watchUpdate')} · <bdi dir="ltr">{watchChanges!.staleAthletes.length}</bdi>
               </button>
             </div>
           )}
@@ -2190,8 +2203,7 @@ export default function WeeklyPlannerPage() {
 
             {oldDays && <QualityDaysCard state={qualityDays} />}
             {markOn && (
-              <ImportantWorkouts workouts={parsedPlan.workouts} teamDays={teamDays} onMark={(i, w) => setError(handleWorkoutChange(i, w) ?? null)}
-                units={{ km: tUnits('km'), m: tUnits('meters'), sec: tUnits('seconds'), min: tUnits('minutes') }} />
+              <ImportantWorkouts workouts={parsedPlan.workouts} teamDays={teamDays} onMark={(i, w) => setError(handleWorkoutChange(i, w) ?? null)} />
             )}
 
             <PlanVerifyCard week={weekStartDate} enabled={!!currentPlan} version={`${currentPlan?.id}:${lastSavedAt?.getTime()}`} />
@@ -2307,6 +2319,7 @@ export default function WeeklyPlannerPage() {
             onSaveDraft={saveDraft}
             published={currentPlan?.status === 'pushed' || currentPlan?.status === 'partial'}
             onPublish={publishClipboards}
+            messageApproval={watchChanges?.messageApproval}
             alsoWatches={alsoWatches}
             onAlsoWatches={setAlsoWatches}
             watchCount={activeAthletes.filter((a) => a.hasGarmin).length}
@@ -2869,7 +2882,8 @@ export default function WeeklyPlannerPage() {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-ink-700">{t('notifyAthletesLabel')}</p>
                       <p className="text-2xs text-ink-400 leading-relaxed">
-                        {notifyAthletes ? t('notifyAthletesOn') : t('notifyAthletesOff')}
+                        {/* While messages need an approval, a week to many runners has one message, and the switch says whether to ask for it. */}
+                        {!notifyAthletes ? t('notifyAthletesOff') : !messageHeld ? t('notifyAthletesOn') : messageHeld === 'needed' ? t('notifyAthletesHeld') : null}
                       </p>
                     </div>
                     <Switch
@@ -2881,8 +2895,9 @@ export default function WeeklyPlannerPage() {
                   </div>
 
                   {/* What the push will call each session — built from the plan
-                      (type or the coach's name · km · duration), editable here. */}
-                  {notifyAthletes && sessionsToSend.length > 0 && (() => {
+                      (type or the coach's name · km · duration), editable here.
+                      A message that needs an approval is about the week: it has other words. */}
+                  {notifyAthletes && !messageHeld && sessionsToSend.length > 0 && (() => {
                     const ctx = { qualityDows: qualityDays.q?.days ?? [], lines: notifyLines, weekStartDate, today: israelToday() };
                     const preview = watchSentCopy('he', sessionsToSend as ParsedWorkout[], ctx);
                     return (

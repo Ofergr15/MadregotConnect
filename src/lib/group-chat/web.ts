@@ -66,6 +66,8 @@ export interface ThreadLine {
   authorName: string;
   at: string | null;
   mine: boolean;
+  /** A line about the chat ("X joined the pack"), not somebody's words. */
+  system?: true;
   attachments: unknown[];
   /** Task 304: the emoji chips under the bubble (empty when nobody reacted). */
   reactions: ReactionChip[];
@@ -81,7 +83,8 @@ export function threadLines(messages: readonly StreamMessageLike[], viewerId: st
       authorId: m.user?.id ?? null,
       authorName: (m.user?.name ?? '').split(' · ')[0],
       at: m.created_at ? new Date(m.created_at).toISOString() : null,
-      mine: !!viewerId && m.user?.id === viewerId,
+      mine: m.type !== 'system' && !!viewerId && m.user?.id === viewerId,
+      ...(m.type === 'system' ? { system: true as const } : {}),
       attachments: Array.isArray(m.attachments) ? m.attachments : [],
       reactions: reactionChips(m),
     }))

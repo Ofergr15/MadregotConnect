@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { randomUUID } from 'node:crypto';
 import { createServerClient } from '@/lib/supabase/server';
 
@@ -35,7 +36,7 @@ export async function withCronLock<T>(
     db ??= createServerClient() as unknown as LockDb;
     const { data, error } = await db.rpc('cron_lock_acquire', { p_name: name, p_holder: holder, p_ttl_seconds: ttlSeconds });
     if (error) {
-      console.error(`[cron-lock] acquire ${name} failed, running unlocked`, error.code ?? '', error.message ?? '');
+      console.error(`[cron-lock] acquire ${name} failed, running unlocked`, errorCode(error));
     } else if (data === false) {
       console.log(`[cron-lock] ${name} is held by another run, skipping`);
       return { ran: false, reason: 'held' };
@@ -43,7 +44,7 @@ export async function withCronLock<T>(
       locked = data === true;
     }
   } catch (e) {
-    console.error(`[cron-lock] acquire ${name} threw, running unlocked`, e instanceof Error ? e.message : String(e));
+    console.error(`[cron-lock] acquire ${name} threw, running unlocked`, errorCode(e));
   }
 
   try {
@@ -53,9 +54,9 @@ export async function withCronLock<T>(
       try {
         const { error } = await db.rpc('cron_lock_release', { p_name: name, p_holder: holder });
         // Not fatal: the lease expires on its own.
-        if (error) console.error(`[cron-lock] release ${name} failed`, error.code ?? '', error.message ?? '');
+        if (error) console.error(`[cron-lock] release ${name} failed`, errorCode(error));
       } catch (e) {
-        console.error(`[cron-lock] release ${name} threw`, e instanceof Error ? e.message : String(e));
+        console.error(`[cron-lock] release ${name} threw`, errorCode(e));
       }
     }
   }

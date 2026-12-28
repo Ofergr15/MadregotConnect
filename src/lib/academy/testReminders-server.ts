@@ -8,6 +8,7 @@ import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
+import { errorCode } from '@/lib/errors/swallowed';
 import {
   ACADEMY_REMINDER_KINDS,
   plannedReminders,
@@ -60,9 +61,9 @@ export async function disarmTestReminders(
       .update({ status: 'cancelled', updated_at: new Date().toISOString() })
       .in('id', live)
       .eq('status', 'scheduled');
-    if (error) console.error('disarmTestReminders failed:', error);
+    if (error) console.error('disarmTestReminders failed:', errorCode(error));
   } catch (err) {
-    console.error('disarmTestReminders error:', err);
+    console.error('disarmTestReminders error:', errorCode(err));
   }
 }
 
@@ -76,14 +77,14 @@ export async function reminderIdsFor(supabase: Client, invitationId: string): Pr
       .maybeSingle();
     if (error) {
       if (!isMissingTable(error) && !isMissingColumn(error)) {
-        console.error('reminderIdsFor failed:', error);
+        console.error('reminderIdsFor failed:', errorCode(error));
       }
       return NONE;
     }
     const row = data as { reminder_before_id?: string | null; reminder_after_id?: string | null } | null;
     return { before: row?.reminder_before_id ?? null, after: row?.reminder_after_id ?? null };
   } catch (err) {
-    console.error('reminderIdsFor error:', err);
+    console.error('reminderIdsFor error:', errorCode(err));
     return NONE;
   }
 }
@@ -120,13 +121,13 @@ export async function armTestReminders(
         .select('id')
         .single();
       if (error) {
-        console.error('armTestReminders insert failed:', error);
+        console.error('armTestReminders insert failed:', errorCode(error));
         continue;
       }
       const id = (data as { id?: string } | null)?.id;
       if (id) ids[reminder.which] = id;
     } catch (err) {
-      console.error('armTestReminders error:', err);
+      console.error('armTestReminders error:', errorCode(err));
     }
   }
   return ids;
@@ -146,7 +147,7 @@ async function inviteBehind(
       .maybeSingle();
     if (error) {
       if (!isMissingTable(error) && !isMissingColumn(error)) {
-        console.error('inviteBehind failed:', error);
+        console.error('inviteBehind failed:', errorCode(error));
       }
       return null;
     }
@@ -154,7 +155,7 @@ async function inviteBehind(
     if (!row) return null;
     return { status: String(row.status || ''), testId: row.test_id ?? null };
   } catch (err) {
-    console.error('inviteBehind error:', err);
+    console.error('inviteBehind error:', errorCode(err));
     return null;
   }
 }
@@ -193,7 +194,7 @@ export async function dispatchDueTestReminders(
       .eq('status', 'scheduled')
       .lte('next_run_at', now);
     if (error) {
-      if (!isMissingTable(error)) console.error('dispatchDueTestReminders read failed:', error);
+      if (!isMissingTable(error)) console.error('dispatchDueTestReminders read failed:', errorCode(error));
       return result;
     }
 
@@ -246,11 +247,11 @@ export async function dispatchDueTestReminders(
         result.sent += 1;
       } catch (err) {
         // One bad reminder must not block the rest, and must not block the tick.
-        console.error('dispatchDueTestReminders failed for', id, err);
+        console.error('dispatchDueTestReminders failed for', id, errorCode(err));
       }
     }
   } catch (err) {
-    console.error('dispatchDueTestReminders error:', err);
+    console.error('dispatchDueTestReminders error:', errorCode(err));
   }
   return result;
 }

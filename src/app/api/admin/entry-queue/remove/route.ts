@@ -10,6 +10,9 @@ import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
 import { neverLetIn } from '@/lib/admin/not-let-in';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
 import { endLeaveOnRecord } from '@/lib/lifecycle/events';
+import { errorCode } from '@/lib/errors/swallowed';
+import { easyWeekEnds } from '@/lib/plans/easy-week-end';
+import { endChatSession } from '@/lib/stream/end-chat';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,6 +96,9 @@ export async function POST(request: Request) {
       },
     );
     if (error) throw error;
+    // Out of the club, or back in it: an easy week does not go on from before.
+    if (written?.length) await (await easyWeekEnds(supabase, athlete.id, caller.athleteId))();
+    if (!restoring) await endChatSession(athleteId, supabase); // best effort, logged there
 
     // Their exemption from an open maintenance window goes with them. Leaving it
     // behind would mean a removed member is still on the list that lets people in,
@@ -122,7 +128,7 @@ export async function POST(request: Request) {
     // `waiting`: brought back to wait for an approval, so they are not in the club yet.
     return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed, waiting: waits && !!written?.length });
   } catch (err) {
-    console.error('Failed to update club membership:', err);
+    console.error('Failed to update club membership:', errorCode(err));
     return NextResponse.json({ error: 'Failed to update club membership' }, { status: 500 });
   }
 }

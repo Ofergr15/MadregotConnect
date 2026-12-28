@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { mayActFor, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { areaCutOn } from '@/lib/privacy/hidden-areas';
+import { onlyMeHidden } from '@/lib/feed/only-me';
 
 /**
  * ROLE-AUDIT S2, by id: a run its author marked "רק אני" (`feed_items.visibility = 'private'`,
@@ -14,6 +15,9 @@ import { areaCutOn } from '@/lib/privacy/hidden-areas';
  * a feed_items hiccup must not turn every teammate's run into a 404. The author and staff never
  * pay the read. With `route_area_cut` on (lib/privacy/hidden-areas.ts) a failed read hides the run
  * instead, on these by-id routes; opening it again asks again.
+ *
+ * With `only_me_everywhere` on (lib/feed/only-me) a second copy of a marked run is hidden here as the run is, and a failed read
+ * of the marks hides the run.
  */
 type Caller = Pick<VerifiedCaller, 'isSuperUser' | 'isStaff' | 'athleteId'>;
 
@@ -27,7 +31,10 @@ export async function runPrivateFromCaller(
 ): Promise<boolean> {
   if (ownerId && mayActFor(caller, ownerId)) return false;
   if (!ownerId && (caller.isStaff || caller.isSuperUser)) return false;
-  const { ids, failed } = await readPrivateIds(db, [activityId]);
+  const [{ ids, failed }, copies] = await Promise.all([
+    readPrivateIds(db, [activityId]), onlyMeHidden(db, caller, [{ id: activityId, athlete_id: ownerId }]),
+  ]);
+  if (copies.ids.has(activityId)) return true;
   return failed ? areaCutOn(db as SupabaseClient) : ids.has(activityId);
 }
 
@@ -37,10 +44,11 @@ export async function runPrivateFromCaller(
  * marks can't be read every other member's run is left out. Staff and the runner see all.
  */
 export async function runsToLeaveOut(
-  db: Db, caller: Caller, runs: Array<{ id: string; athlete_id: string }>,
+  db: Db, caller: Caller, runs: Array<{ id: string; athlete_id: string; start_time?: string; distance?: number; duration?: number }>,
 ): Promise<Set<string>> {
   if (caller.isStaff || caller.isSuperUser) return new Set();
   const others = runs.filter((r) => r.athlete_id !== caller.athleteId).map((r) => r.id);
+  const copiesRead = onlyMeHidden(db, caller, runs);
   const out = new Set<string>();
   try {
     for (let i = 0; i < others.length; i += 150) {
@@ -48,6 +56,7 @@ export async function runsToLeaveOut(
       if (error) return new Set(others);
       for (const f of (data || []) as Array<{ activity_id: string; visibility?: unknown }>) if (f.visibility === 'private') out.add(f.activity_id);
     }
+    for (const id of (await copiesRead).ids) out.add(id);
     return out;
   } catch {
     return new Set(others);

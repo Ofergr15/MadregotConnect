@@ -206,3 +206,20 @@ it("a POST of the club's week that sends a version is refused, not ignored; a PU
   expect((await call('POST', { ...base, parsed_workouts: { workouts: [run(1, 'x')] }, weekVersion: '' })).status).toBe(400);
   expect((await call('PUT', { plan_id: body.plans[0].id, parsed_workouts: { workouts: [run(1, 'x')] }, weekVersion: '' })).status).toBe(409);
 });
+
+it('a PUT without a version that waited for another coach\'s save: their day stays, and it is said whose', async () => {
+  const { body } = await call('POST', { coach_id: COACH_ID, week_start_date: WEEK, status: 'draft', athlete_id: A, parsed_workouts: { workouts: [run(1, 'mon'), run(3, 'wed')] } });
+  const lease = `watch-send:${A}:week-${WEEK}`;
+  leases.set(lease, 'other');
+  const client = db.client as unknown as { rpc: (fn: string, a: { p_name: string; p_holder: string }) => Promise<unknown> };
+  const rpc = client.rpc;
+  client.rpc = async (fn, a) => {
+    const got = await rpc(fn, a);
+    if (leases.get(lease) === 'other') { leases.delete(lease); row()[0].parsed_workouts = { workouts: [run(1, 'mon'), run(3, 'theirs')] }; }
+    return got;
+  };
+  const r = await call('PUT', { plan_id: row()[0].id, parsed_workouts: { workouts: [run(1, 'mine'), run(3, 'wed')] } });
+  expect(body.error).toBeUndefined();
+  expect([r.status, r.body.code, r.body.days, r.body.trainees?.map((t) => t.athleteId)]).toEqual([409, 'week_changed', [3], [A]]);
+  expect(names()).toEqual(['1 mon', '3 theirs']);
+});

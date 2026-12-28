@@ -22,7 +22,11 @@ import { InviteMailFailed } from './InviteMailFailed';
 // Each row says what moving them in will do besides adding them, before it is done; the
 // result says what happens next for each, and can be undone the same day, silently.
 
-interface MoveResult { athleteId: string; ok: boolean; unchanged?: boolean; error?: string; coachIds?: string[] }
+interface MoveResult {
+  athleteId: string; ok: boolean; unchanged?: boolean; error?: string; coachIds?: string[];
+  /** Item 142: their message waits for an approval / could not be put up for one, so it is not sent. */
+  messageWaits?: boolean; messageLost?: boolean;
+}
 
 const firstName = (name: string | null | undefined) => (name || '').trim().split(/\s+/)[0] || '';
 
@@ -56,7 +60,7 @@ function Box({ on }: { on: boolean }) {
 
 function Note({ tone, children }: { tone: 'info' | 'warn' | 'mute'; children: React.ReactNode }) {
   return (
-    <span className={cn('mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-bold',
+    <span className={cn('mt-1 inline-block rounded-md px-1.5 py-0.5 text-xs font-bold',
       tone === 'info' ? 'bg-band-2/15 text-band-2-ink' : tone === 'warn' ? 'bg-band-3/10 text-band-3-ink' : 'bg-page text-ink-500')}>
       {children}
     </span>
@@ -170,13 +174,17 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
   if (done) {
     const moved = done.filter((r) => r.ok && !r.unchanged && !undoneIds.includes(r.athleteId) && !outIds.includes(r.athleteId));
     const undone = undoneIds.length + outIds.length > 0 && !moved.length;
+    const waits = done.some((r) => r.messageWaits);
+    const lost = done.filter((r) => r.messageLost).length;
+    const held = waits || lost > 0;
+    const body = held ? [waits && t('done_waits'), lost > 0 && t('done_lost', { count: lost }), t('done_heldRest')].filter(Boolean).join(' ') : t('done_body');
     return (
       <div>
         <div className="rounded-card bg-card p-4 text-center">
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-accent-600/10"><Check className="h-6 w-6 text-accent-600" strokeWidth={3} /></span>
           <p className="mt-2 text-lg font-extrabold text-ink-700">{undone ? t('done_undone') : t('done_moved', { count: moved.length })}</p>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-400">
-            {!undone ? t('done_body') : outIds.length ? null : t('done_undoneBody')}
+            {!undone ? body : outIds.length ? null : t(held ? 'done_undoneHeld' : 'done_undoneBody')}
           </p>
         </div>
         <div className="mt-3 overflow-hidden rounded-card bg-card divide-y divide-page">
@@ -296,11 +304,11 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
   if (mode === 'invite') {
     const field = (key: 'name' | 'email' | 'phone', label: string, ph: string, ltr?: boolean, hint?: string) => (
       <label className="block">
-        <span className="mb-1 block px-1 text-2xs font-bold text-ink-400">{label}</span>
+        <span className="mb-1 block px-1 text-xs font-bold text-ink-400">{label}</span>
         <input value={inv[key]} onChange={(e) => setInv((v) => ({ ...v, [key]: e.target.value }))} placeholder={ph} dir={ltr ? 'ltr' : 'auto'}
           type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
           className={cn('w-full min-h-[46px] rounded-xl bg-card px-3 text-[16px] text-ink-700 placeholder:text-ink-400 focus:outline-none', ltr && 'text-end')} />
-        {hint && <span className="mt-1 block px-1 text-[11px] text-ink-400">{hint}</span>}
+        {hint && <span className="mt-1 block px-1 text-xs text-ink-400">{hint}</span>}
       </label>
     );
     return (
@@ -319,7 +327,7 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
               className="mt-1.5 min-h-[36px] text-[13px] font-extrabold text-brand-600">{t('twin_move')}</button>
           </div>
         )}
-        <p className="mb-1.5 mt-3 px-1 text-2xs font-bold text-ink-400">{t('invite_known')}</p>
+        <p className="mb-1.5 mt-3 px-1 text-xs font-bold text-ink-400">{t('invite_known')}</p>
         {settings}
         <p className="mt-1.5 px-1 text-xs leading-relaxed text-ink-400">{t('invite_packLater')}</p>
         {error && <p className="mt-2 px-1 text-[13px] font-bold text-accent-red-ink" role="alert">{error}</p>}
@@ -362,7 +370,7 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
         ))}
       </div>
 
-      <p className="mb-1.5 mt-3 px-1 text-2xs font-bold text-ink-400">
+      <p className="mb-1.5 mt-3 px-1 text-xs font-bold text-ink-400">
         {picked.size > 1 ? t('club_forAll', { count: picked.size }) : t('club_howToStart')}
       </p>
       {settings}

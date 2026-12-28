@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID as uuid } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
+import { onMovedClock } from './helpers/moved-clock';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let broken = '';
@@ -79,7 +80,7 @@ const FORM = { fullName: 'Noa Barak', birthDate: '1994-03-14', channel: 'app_ios
 const sendForm = async (email = NOA, more: object = {}) => (await call('request', { proof: (await verified(email)).proof, ...FORM, ...more })).json;
 const rows = () => db.tables.signup_requests;
 const flag = (feature: string, enabled = true) => db.tables.feature_enablements.push({ feature, scope_type: 'club', scope_id: '*', enabled });
-interface Person { id: string; email: string; name: string; status: string; approved: boolean; role: string; created_at: string; group_id?: string }
+interface Person { id: string; email: string; name: string; status: string; approved: boolean; role: string; created_at: string; group_id?: string; is_academy?: boolean }
 const person = (email: string, more: object = {}) => { const p: Person = { id: uuid(), email, name: 'Dana Levi', status: 'active', approved: true, role: 'runner', created_at: new Date().toISOString(), ...more }; db.tables.athletes.push(p as unknown as Record<string, unknown>); return p; };
 const approve = (row: Any) => { const p = person(row.email, { status: 'invited' }); Object.assign(row, { status: 'approved', approved_at: new Date().toISOString(), athlete_id: p.id }); return p; };
 
@@ -246,7 +247,7 @@ describe('checking the code', () => {
   });
   it.each([
     ['removed', { status: 'removed' }, 'closed'], ['disconnected', { status: 'disconnected' }, 'closed'],
-    ['never approved', { approved: false, status: 'invited' }, 'waiting'], ['declined and removed', { approved: false, status: 'removed' }, 'declined'],
+    ['never approved', { approved: false, status: 'invited' }, 'new'], ['never approved, in the academy', { approved: false, status: 'invited', is_academy: true }, 'waiting'], ['active and not approved', { approved: false }, 'waiting'], ['declined and removed', { approved: false, status: 'removed' }, 'declined'],
     ['a pause', { status: 'paused' }, 'member'],
   ])('%s', async (_n, more, state) => {
     person(NOA, more);
@@ -282,14 +283,16 @@ describe('today\'s email code next to the new flow', () => {
     ['cannot be read', () => { broken = 'feature_enablements:select'; }],
     ['answers nothing', () => { const from = db.client.from.bind(db.client); (db.client as Any).from = (t: string) => { if (t !== 'feature_enablements') return from(t); const q: Any = new Proxy({}, { get: (_o, k) => (k === 'then' ? () => {} : () => q) }); return q; }; }],
   ];
-  it.each(off)('switch %s: exactly as today: only the newest code is charged, and older ones still open', async (_n, set) => {
+  it.each(off)('switch %s: exactly as today: only the newest code is charged, and older ones still open', async (name, set) => {
+    // A switch that answers nothing holds up every one of these for 300 ms, and no longer; any other holds up none.
+    const typedNow = async (code: string) => { const { value, ms } = await onMovedClock(() => typed(code)); expect(ms).toBe(name === 'answers nothing' ? 300 : 0); return value; };
     const p = person(NOA); await send(); const first = codeOf(NOA); db.tables.login_codes[0].created_at = new Date(Date.now() - 60_000).toISOString(); await send(); set();
-    for (let i = 0; i < 4; i++) expect(await typed(wrong())).toMatchObject({ status: 401, json: { error: 'wrong-code', left: 4 - i } });
+    for (let i = 0; i < 4; i++) expect(await typedNow(wrong())).toMatchObject({ status: 401, json: { error: 'wrong-code', left: 4 - i } });
     expect(tries()).toEqual([0, 4]);
-    expect(await typed(first)).toMatchObject({ status: 200, json: { athleteId: p.id, session: { access_token: 'a' } } });
+    expect(await typedNow(first)).toMatchObject({ status: 200, json: { athleteId: p.id, session: { access_token: 'a' } } });
     expect(tries()).toEqual([]);
-    await send(); for (let i = 0; i < 5; i++) await typed(wrong());
-    expect(await typed(codeOf(NOA))).toMatchObject({ status: 401, json: { error: 'expired' } });
+    await send(); for (let i = 0; i < 5; i++) await typedNow(wrong());
+    expect(await typedNow(codeOf(NOA))).toMatchObject({ status: 401, json: { error: 'expired' } });
   });
   it('on: the same answers, a wrong try is charged to every live code, and an older code still opens', async () => {
     const p = person(NOA); await send(); const first = codeOf(NOA); db.tables.login_codes[0].created_at = new Date(Date.now() - 60_000).toISOString(); await send();
@@ -653,8 +656,7 @@ const READERS = [
   'app/api/admin/join-requests/route.ts',
   'app/api/onboarding/heard/route.ts',
   'app/api/public/signup/status/route.ts',
-  'lib/account/leftovers.ts',
-  'lib/auth/apple-signup.ts',
+  'lib/account/leftovers.ts', 'lib/auth/apple-signup.ts', 'lib/auth/member-password.ts', 'lib/auth/one-account.ts',
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',
   'lib/join-flow/requests.ts', 'lib/lifecycle/sources.ts',
@@ -713,5 +715,103 @@ describe('what is private stays private', () => {
     };
     walk('src/app'); walk('src/lib');
     expect(found.sort()).toEqual(READERS);
+  });
+});
+
+describe('an invited row that nobody approved, with no request behind it', () => {
+  const invited = (more: object = {}) => person(NOA, { status: 'invited', approved: false, ...more });
+  it.each([false, null])('approved %s: "new" as for a stranger, then one request, staff told, and the row untouched', async (approved) => {
+    const p = invited({ approved });
+    const before = { ...p };
+    expect(await verified()).toEqual({ ok: true, state: 'new', proof: expect.stringMatching(/^p1\./) });
+    ip = '10.0.0.2';
+    sent.length = 0;
+    const r = await sendForm();
+    expect(r).toMatchObject({ state: 'waiting', created: true, key: expect.stringMatching(/^k1\./) });
+    expect(rows()).toEqual([expect.objectContaining({ email: NOA, status: 'pending', athlete_id: null })]);
+    expect(sent.map((m) => m.template)).toEqual(['login_code', 'admin_new_signup_request', 'registration_received']);
+    expect(pushed).toHaveLength(1);
+    expect(p).toEqual(before);
+    expect(minted).toEqual([]);
+    // Another phone, and the waiting screen, read that request.
+    ip = '10.0.0.3';
+    expect(await verified()).toMatchObject({ state: 'waiting', key: expect.stringMatching(/^k1\./), details: { fullName: 'Noa Barak' } });
+    expect((await call('status', { key: r.key })).json.state).toBe('waiting');
+  });
+  it('approved after that: no session for the phone that sent it, they come in with a code', async () => {
+    const p = invited({ created_at: '2026-01-01T00:00:00Z' });
+    const { key, request } = await sendForm();
+    Object.assign(p, { approved: true }); Object.assign(rows()[0], { status: 'approved', approved_at: new Date().toISOString(), athlete_id: p.id });
+    const r = (await call('status', { key, request })).json;
+    expect([r.state, r.session]).toEqual(['approved', undefined]);
+    ip = '10.0.0.2';
+    expect((await verified()).state).toBe('member');
+  });
+  it('the academy, another spelling, or a request that carries the row (a joined Strava sign-in): they wait, nothing new', async () => {
+    const p = invited({ is_academy: true });
+    expect(await verified()).toMatchObject({ state: 'waiting', key: null });
+    Object.assign(p, { is_academy: false, email: 'Noa@example.test' });
+    expect(await verified()).toMatchObject({ state: 'waiting', key: null });
+    p.email = NOA;
+    rows().push({ id: uuid(), email: 'strava_5@strava.madregot.local', status: 'pending', athlete_id: p.id, intake: null, created_at: new Date().toISOString() });
+    ip = '10.0.0.2';
+    expect(await verified()).toMatchObject({ state: 'waiting', key: null });
+    expect(rows()).toHaveLength(1);
+    expect(pushed).toEqual([]);
+  });
+  it('an unproven form of somebody else at this address is replaced, not shown', async () => {
+    invited();
+    await call('oldForm', { email: NOA, fullName: 'Not Me', phone: '0501111111' });
+    expect((await verified()).state).toBe('new');
+    ip = '10.0.0.2';
+    await sendForm();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ full_name: 'Noa Barak', phone: null });
+  });
+  it('with Apple: a request, without the Apple ID; a stranger\'s keeps it', async () => {
+    invited();
+    const send = async (email: string) => {
+      apple = { ok: true, claims: { sub: `sub-${email}`, email, emailVerified: true, isPrivateEmail: false } };
+      return (await call('request', { apple: { identityToken: 't', nonce: 'n', fullName: 'Noa Barak' }, ...FORM })).json;
+    };
+    flag('apple_signin'); vi.stubEnv('APPLE_BUNDLE_ID', 'test.app');
+    expect(await send(NOA)).toMatchObject({ state: 'waiting', created: true });
+    expect(await send('new@example.test')).toMatchObject({ state: 'waiting', created: true });
+    expect(rows().map((r) => r.apple_sub)).toEqual([null, 'sub-new@example.test']);
+  });
+  it('a request moves to this address, as in the form of today: no Apple ID, and no session without a code', async () => {
+    const mine = await sendForm('other@example.test');
+    rows()[0].apple_sub = 'sub-other';
+    const p = invited();
+    const before = { ...p };
+    ip = '10.0.0.2';
+    const { proof } = await verified();
+    expect(await call('correct', { key: mine.key, proof })).toMatchObject({ status: 200, json: { state: 'waiting', details: { email: NOA } } });
+    expect(rows()).toEqual([expect.objectContaining({ email: NOA, status: 'pending', athlete_id: null, apple_sub: null, status_grant_used_at: expect.any(String) })]);
+    expect(p).toEqual(before);
+  });
+  it('an academy row: a request still cannot move to it', async () => {
+    const mine = await sendForm('other@example.test');
+    const p = invited();
+    ip = '10.0.0.2';
+    const { proof } = await verified();
+    p.is_academy = true;
+    expect(await call('correct', { key: mine.key, proof })).toMatchObject({ status: 409, json: { error: 'address-taken' } });
+    expect(rows()[0].email).toBe('other@example.test');
+  });
+  it('a declined Strava request that carries the row: "declined", not "new"; one that waits still waits', async () => {
+    const p = invited();
+    const strava = (status: string) => rows().push({ id: uuid(), email: 'strava_5@strava.madregot.local', status, athlete_id: p.id, intake: null, created_at: new Date().toISOString() });
+    strava('rejected');
+    expect((await verified()).state).toBe('declined');
+    strava('pending');
+    ip = '10.0.0.2';
+    expect(await verified()).toMatchObject({ state: 'waiting', key: null });
+  });
+  it('their requests cannot be read: failed, never "new"', async () => {
+    invited();
+    await call('code', { email: NOA });
+    broken = 'signup_requests:select';
+    expect((await call('verify', { email: NOA, code: codeOf(NOA) })).status).toBe(500);
   });
 });

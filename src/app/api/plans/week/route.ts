@@ -14,6 +14,8 @@ import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
+import { ownWeekOnlyFrom } from '@/lib/watch/easy-hold';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +73,7 @@ export async function GET(req: NextRequest) {
     // Everything this answer may need goes out at once (it was three waves in a row, on
     // every home and feed open): the row that says academy-only, the day sessions and the
     // reader's lane are read alongside the plan rows, and dropped when they turn out unused.
-    const [{ data: rowsRaw, error: rowsError }, ownCounts, whoseRead, daySessionsAll, laneRead, whoseYouth] = await Promise.all([
+    const [{ data: rowsRaw, error: rowsError }, ownCounts, whoseRead, daySessionsAll, laneRead, whoseYouth, ownFrom] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('parsed_workouts, status, created_at, athlete_id')
@@ -82,11 +84,13 @@ export async function GET(req: NextRequest) {
       ownPlanRowsCount(whose),
       laneParam ? supabase.from('athletes').select('is_academy, group_id').eq('id', whose).maybeSingle() : Promise.resolve(null),
       // Thrown below only for a reader whose week they are part of, as in /api/dashboard/weekly.
-      daySessionWorkouts(weekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
+      daySessionWorkouts(weekStart, forOther ? laneParam : caller.athleteId).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
       // Settled here and thrown only where the lane is used: a week of their own does not need it.
       laneOf ? groupNumberForAthlete(supabase, laneOf, weekStart).then((v) => ({ ok: true as const, v: v as Lane }), (e: unknown) => ({ ok: false as const, e })) : Promise.resolve(null),
       // A youth's week is only their own rows, on the Program page too (Y2, scope-server.ts).
       youthPlanReader(whose),
+      // On an easy week: after its last written week too, the pack's plan is not on their watch and not here.
+      !forOther || asTrainee ? ownWeekOnlyFrom(createServerClient(), whose) : Promise.resolve(null),
     ]);
     // Not `hasPlan: false`: that says the coach wrote nothing, and a phone keeps it as its saved copy.
     if (rowsError) throw rowsError;
@@ -100,7 +104,7 @@ export async function GET(req: NextRequest) {
     // Their row not read: whose week it is, is not known, and the club's would be shown to a trainee who has none.
     const ownWeek = !forOther || !!asTrainee;
     if (ownWeek && !whoseYouth && whoseRead?.error) throw whoseRead.error;
-    const academyOnly = ownWeek && (isAcademyOnly(whoseRead?.data) || !!whoseYouth);
+    const academyOnly = ownWeek && (isAcademyOnly(whoseRead?.data) || !!whoseYouth || (ownFrom !== null && weekStart >= ownFrom));
     // Not known whether they are a youth: an error, never the club's week and never "no plan".
     if (ownWeek && whoseYouth === null && !academyOnly) throw new YouthNotRead();
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
@@ -140,7 +144,7 @@ export async function GET(req: NextRequest) {
     // exists), but a reasonable proxy since a coach typically pushes once.
     return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt: plan.status === 'pushed' ? plan.created_at : null, lane, ownPlan: !!plan.athlete_id, ...breakdown });
   } catch (error) {
-    console.error('Plan week error:', error);
+    console.error('Plan week error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch week plan' }, { status: 500 });
   }
 }

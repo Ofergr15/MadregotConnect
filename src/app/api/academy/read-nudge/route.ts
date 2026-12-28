@@ -10,6 +10,7 @@ import { packMembers, planPublishedAt } from '@/lib/packs/server';
 import { eligibleFromPack, eligibleFromReceipts, nudgeCopy, parseNudgeBody } from '@/lib/academy/read-nudge';
 import { internalErrorBody } from '@/lib/api-error';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,7 +92,8 @@ export async function POST(request: Request) {
 
     const { data: me } = await db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
     const senderName = (me as { name?: string } | null)?.name;
-    const url = context.type === 'moment' ? `/dashboard/academy?moment=${context.momentId}` : '/dashboard/plan';
+    // A pack: the runner's own week, like "the plan is up". It was /dashboard/plan, the staff's builder, which has no page on the website.
+    const url = context.type === 'moment' ? `/dashboard/academy?moment=${context.momentId}` : '/dashboard';
     const tell = () => Promise.all(sent.map((a) => notifyAthlete({
       athleteId: a, kind: 'academy_read_nudge', actorAthleteId: caller.athleteId,
       copy: (locale) => nudgeCopy(senderName, context.type, locale), url, tag: `read-nudge-${contextId}`,
@@ -100,7 +102,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ sent, already, skipped });
   } catch (err: any) {
-    console.error('POST /api/academy/read-nudge error:', err);
+    console.error('POST /api/academy/read-nudge error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

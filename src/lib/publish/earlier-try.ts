@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createHash, randomUUID } from 'node:crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { AudienceTarget } from './model';
@@ -127,7 +128,7 @@ export async function closeTry(db: Db, sender: string, key: string, record: TryR
   const rows = record.rows.map((r) => (r.to === cut ? { ...r, unsure: true as const } : r));
   for (let i = 0; i < 2; i++) {
     try { await writeTry(db, sender, key, keep ? { ...record, rows, at: new Date().toISOString(), state: left ? 'failed' : 'done' } : null); return true; } catch (err) {
-      console.error('[publish/earlier-try] the end of a try was not kept:', err);
+      console.error('[publish/earlier-try] the end of a try was not kept:', errorCode(err));
     }
   }
   return false;

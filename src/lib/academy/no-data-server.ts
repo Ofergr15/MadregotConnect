@@ -1,6 +1,7 @@
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { activityLocalDateStr, addDaysToDateStr } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 import type { loadAthleteFeeds } from './data-feed-server';
 import { LOGS_WITHIN_DAYS } from './no-data';
 
@@ -33,7 +34,7 @@ export async function loadNoDataIds(db: Db, athleteIds: string[], today: string)
     }
     return out;
   } catch (err) {
-    console.error('who has nothing connected was not read (all are graded as before):', err);
+    console.error('who has nothing connected was not read (all are graded as before):', errorCode(err));
     return new Set();
   }
 }
@@ -54,7 +55,7 @@ export async function loadNotConnectedIds(db: Db, athleteIds: string[], today: s
     }
     return bare;
   } catch (err) {
-    console.error('who has an Apple Watch was not read (nobody is called not connected):', err);
+    console.error('who has an Apple Watch was not read (nobody is called not connected):', errorCode(err));
     return new Set();
   }
 }

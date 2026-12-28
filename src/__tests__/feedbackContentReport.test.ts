@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 const makeDb = () => createMemoryDb({
   schema: {
     feedback: ['id', 'athlete_id', 'athlete_name', 'athlete_email', 'group_name', 'message', 'category', 'priority', 'image_url', 'context', 'ticket_no', 'created_at'],
-    athletes: ['id', 'name', 'email'],
+    athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'approved'],
     feed_items: ['id', 'author_athlete_id'],
     feed_comments: ['id', 'athlete_id'],
   },
@@ -92,12 +92,13 @@ describe('POST /api/feedback: a content report from the app', () => {
     expect(inboxOf()).toEqual([STAFF]);
   });
 
-  it('the only one on the list is the one it is about: they still get the nameless alert, or nobody would hear', async () => {
+  it('the only one on the list is the one it is about: the other staff hear instead, and with nobody else only the mailbox', async () => {
     h.staff = [REPORTED];
     await post(report());
-    expect(heard()).toEqual([REPORTED]);
-    expect(inboxOf()).toEqual([REPORTED]);
-    expect(h.mails).toHaveLength(1);
+    expect([heard(), inboxOf(), h.mails.length]).toEqual([[], [], 1]);
+    Object.assign(db.tables.athletes.find((a) => a.id === STAFF)!, { role: 'coach' });
+    await post(report({ targetId: 'msg-10' }));
+    expect([heard(), inboxOf(), h.mails.length]).toEqual([[STAFF], [STAFF], 2]);
     for (const mine of [MY_NAME, MY_MAIL, ME]) expect(everythingSent()).not.toContain(mine);
   });
 

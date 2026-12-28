@@ -1,6 +1,8 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
+import { forgetDeclinedPassword } from '@/lib/join-flow/account';
 import {
   REJECT_REASONS,
   REJECT_REASON_LABELS_HE,
@@ -87,7 +89,7 @@ export async function GET(request: Request) {
       reasonStored,
     });
   } catch (error) {
-    console.error('[signup-queue] GET failed', error);
+    console.error('[signup-queue] GET failed', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the queue' }, { status: 500 });
   }
 }
@@ -110,7 +112,7 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const { data: row, error: findError } = await supabase
       .from('signup_requests')
-      .select('id, status, rejected_at')
+      .select('id, email, status, rejected_at')
       .eq('id', body.id)
       .maybeSingle();
     if (findError) throw findError;
@@ -142,6 +144,7 @@ export async function POST(request: Request) {
     }
 
     if (body.action === 'reject') {
+      await forgetDeclinedPassword(supabase as never, row.email);
       return NextResponse.json({
         ok: true,
         status: 'rejected',
@@ -151,7 +154,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ ok: true, status: 'pending', reasonStored });
   } catch (error) {
-    console.error('[signup-queue] POST failed', error);
+    console.error('[signup-queue] POST failed', errorCode(error));
     return NextResponse.json({ error: 'Failed to update the request' }, { status: 500 });
   }
 }

@@ -9,6 +9,7 @@ import {
 } from '@/lib/feed/top';
 import type { ReportActivity, WellnessNight } from '@/lib/reports/last-7-days';
 import type { FeedHighlight } from '@/lib/feed/highlight';
+import { errorCode } from '@/lib/errors/swallowed';
 import { GET as weeklyGET } from '@/app/api/dashboard/weekly/route';
 import { GET as myWatchGET } from '@/app/api/my-watch/route';
 import { GET as highlightGET } from '@/app/api/feed/highlight/route';
@@ -106,7 +107,7 @@ async function inner<T>(handler: (r: Request) => Promise<Response>, path: string
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch (err) {
-    console.error(`[feed/top] ${path} failed:`, err);
+    console.error(`[feed/top] ${path} failed:`, errorCode(err));
     return null;
   }
 }

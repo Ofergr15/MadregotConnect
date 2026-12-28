@@ -1,4 +1,7 @@
 import { awayById, readAway } from '@/lib/athletes/away-server';
+import { injuryList } from '@/lib/athletes/injury-list';
+import { handledSwitch, membersNoRun, withoutNoRun } from '@/lib/coach/no-run-handled';
+import { loadAppleAthleteIds } from '@/lib/watch/providers/apple';
 import { NextResponse } from 'next/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
@@ -13,17 +16,25 @@ import {
 import { computeAcademyWeekAdherence, isRosterTrainee, sundayOf } from '@/lib/academy/report';
 import {
   completionRateOf, deriveAttention, emptyTeamTotals, noCoachCountOf, rollupBands, rollupCoaches, rollupGroups, rollupTeam,
-  type AcademyCoachRef, type AcademyCoachSummary, type AcademyGroupSummary, type AcademyMember, type MembersPart,
+  type AcademyCoachRef, type AcademyCoachSummary, type AttentionReason, type AcademyGroupSummary, type AcademyMember, type MembersPart,
 } from '@/lib/academy/members';
 import { toBand, type AcademyBand } from '@/lib/academy/bands';
 import { isStaffRole, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { academyCoachIds } from '@/lib/academy/coaches';
 import { tracksFor } from '@/lib/academy/online-server';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { noPlanSaidOn } from '@/lib/academy/no-plan-said';
+import { withWeekDraft } from '@/lib/academy/week-draft';
+import { personalWeeks } from '@/lib/academy/personal-week';
+import type { CoachCover } from '@/lib/academy/coach-cover';
+import { limitationsOnFile, reportsOpenBefore, coveredTrainees } from '@/lib/academy/coach-cover-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -43,6 +54,13 @@ export const dynamic = 'force-dynamic';
  * coach gets the trainees dedicated to them. That's the point of the pairing
  * column — until it existed there was nothing to filter on, so every staff
  * caller was handed the whole academy including addresses.
+ *
+ * `covered` (only when there is somebody): the trainees of a coach this one covers for today, each with `covering`. Apart
+ * from `members`, so no total of the coach's own and no older client counts them as theirs.
+ *
+ * `?personalWeek=1`: each member also has `personalWeek`, what stands in their own week of `weekStart` (lib/academy/personal-week). Only
+ * for those this caller may write a week for (as requireTraineeAccess), so never on `covered`, and never on the caller's own row.
+ * Not there = not known. `personalWeekUnread: true` = somebody's was not read. Not asked for = nothing is read and nothing is said.
  */
 
 // The types and every "is this member in trouble?" rule live in
@@ -71,6 +89,15 @@ const inList = (a: { is_academy?: boolean | null; approved?: boolean | null; sta
 const COLS_PAIRED = 'id, name, email, avatar_url, status, role, approved, group_id, garmin_auth:has_garmin, strava_auth:has_strava, is_academy, created_at, academy_coach_id, academy_joined_on, academy_band_id, academy_pace_offset_sec, last_seen_at, groups!group_id(name)';
 const COLS_FULL = 'id, name, email, avatar_url, status, role, approved, group_id, garmin_auth:has_garmin, strava_auth:has_strava, is_academy, created_at, groups!group_id(name)';
 const COLS_MIN = 'id, name, email, status, group_id, garmin_auth:has_garmin, is_academy, created_at, groups!group_id(name)';
+
+/** The closed levels by id; null = the switch is off for this caller. A row that was not read keeps its id. */
+async function closedLevels(db: ReturnType<typeof createServerClient>, callerId: string | null | undefined, ids: string[]) {
+  if (!(await isFeatureEnabled('academy_level_people', callerId, db))) return null;
+  const { data, error } = await db.from('academy_bands').select('id, band_number, name').in('id', ids);
+  if (error) console.error('academy members: closed levels not read:', errorCode(error));
+  const rows = new Map(((data ?? []) as Array<{ id: string; band_number: number | null; name: string | null }>).map((b) => [b.id, b]));
+  return new Map(ids.map((id) => [id, { id, bandNumber: rows.get(id)?.band_number ?? null, name: rows.get(id)?.name ?? '' }]));
+}
 
 export async function GET(request: Request) {
   try {
@@ -120,7 +147,7 @@ export async function GET(request: Request) {
     const multiCoachRead = isManager
       // Not read: left out, which the screens take as "several". "false" would say the database update is missing.
       ? hasTraineeCoachesTable(supabase, { orThrow: true })
-        .catch((err: unknown) => { console.error('academy members: shared coaches table not read:', err); return undefined; })
+        .catch((err: unknown) => { console.error('academy members: shared coaches table not read:', errorCode(err)); return undefined; })
       : Promise.resolve(undefined);
     const paired = await supabase.from('athletes').select(COLS_PAIRED).eq('coach_id', COACH_ID);
     // Only a missing column steps down a tier. A read that failed is an error: the narrower
@@ -171,10 +198,14 @@ export async function GET(request: Request) {
     const coachNames = new Map<string, string>(rows.map((a) => [a.id, a.name]));
 
     const academyRows = rows.filter(inList);
+    const noDate = new Set<string>();
+    const covered = isManager ? new Map<string, CoachCover>() : await coveredTrainees(supabase, caller.athleteId, noDate);
+    // How many, never who: it may be that they are under 21.
+    const leftOut = noDate.size ? { coveredWithoutBirthDate: noDate.size } : {};
     const members = isManager
       ? academyRows
       // Shared trainees included: every coach of a trainee sees them.
-      : academyRows.filter((a) => coachesTrainee(coachMap, a.id, caller.athleteId));
+      : academyRows.filter((a) => coachesTrainee(coachMap, a.id, caller.athleteId) || (covered.has(a.id) && a.approved !== false));
     const scope: 'academy' | 'coach' = isManager ? 'academy' : 'coach';
     // Can a trainee have several coaches yet (migration 135)? The manager's
     // "שיבוץ מאמנים" picker says "one coach until the database update" when not.
@@ -192,11 +223,15 @@ export async function GET(request: Request) {
       if (!bandErr) {
         for (const b of bandRows || []) bandById.set(b.id, toBand(b));
       } else if (!isSchemaMissing(bandErr)) {
-        console.error('academy members: bands not read:', bandErr);
+        console.error('academy members: bands not read:', errorCode(bandErr));
         missing.push('bands');
       }
     }
     const allBands = [...bandById.values()];
+    // A level that was closed while somebody was in it (`inactiveBand`). Not known while the levels themselves were not read.
+    const closedIds = !hasPairing || missing.includes('bands') ? []
+      : [...new Set(members.map((a) => a.academy_band_id as string | null).filter((id): id is string => !!id && !bandById.has(id)))];
+    const closed = closedIds.length ? await closedLevels(supabase, caller.athleteId, closedIds) : null;
 
     if (!members.length) {
       return NextResponse.json({
@@ -209,9 +244,11 @@ export async function GET(request: Request) {
         pending: { registrations: 0, results: 0 },
         scope,
         multiCoach,
+        ...leftOut,
         ...(missing.length ? { missing } : {}),
         // F-03: nobody to count; null before pairing exists, as below.
         ...(isManager ? { noCoachCount: hasPairing ? 0 : null } : {}),
+        ...(isManager ? await messageApproval(false) : {}),
       });
     }
 
@@ -228,6 +265,19 @@ export async function GET(request: Request) {
     const academyHasBands = hasPairing && allBands.length > 0;
 
     const awayRead = readAway(supabase, memberIds);
+    const handlingRead = handledSwitch(supabase, caller.athleteId).catch(() => null);
+    // `academy_no_plan_said`, asked only when it could change something: somebody here has no club group.
+    const alone = members.filter((a) => a.group_id === null).map((a) => a.id as string);
+    const noPlanSaidRead = alone.length ? noPlanSaidOn(supabase) : Promise.resolve(false);
+    // Nobody is told of a draft of their own week, here neither.
+    const asked = new Set(alone.filter((id) => id !== caller.athleteId));
+    // With `native_watch_send_ready` on for the caller, of everybody in the list (their page of the watches asks it); off or not read = of `asked` alone.
+    const everyDraftRead = isFeatureEnabled('native_watch_send_ready', caller.athleteId, supabase).catch(() => false);
+    const draftsRead = everyDraftRead.then((every) => withWeekDraft(supabase, every ? memberIds.filter((id) => id !== caller.athleteId) : [...asked], weekStart));
+    // An account with no athlete row writes no week (plan-builder `gate`).
+    const ownWeeksRead = searchParams.get('personalWeek') === '1' && caller.athleteId
+      ? personalWeeks(supabase, members.filter((a) => !covered.has(a.id) && a.id !== caller.athleteId).map((a) => a.id as string), weekStart)
+      : null;
     // Only of the members already in this answer; a coach hears it only where the online academy is on for them.
     const tracksRead = tracksFor(supabase, { athleteId: caller.athleteId, manager: isAcademyManager(caller) }, memberIds);
     // Activity aggregation. Paged because PostgREST caps a response at 1000
@@ -236,7 +286,7 @@ export async function GET(request: Request) {
     const tailRead = Promise.all([
       // The list stands without the week's plan numbers; then nobody is flagged on them.
       computeAcademyWeekAdherence({ weekStart }).catch((err: unknown) => {
-        console.error('academy members: week not graded:', err);
+        console.error('academy members: week not graded:', errorCode(err));
         return null;
       }),
       supabase.from('benchmark_results').select('id', { count: 'exact', head: true })
@@ -258,7 +308,7 @@ export async function GET(request: Request) {
     // the totals are then unknown. If those fail too it is an error: with no runs everybody reads
     // as "inactive".
     const acts = await readRuns().catch((err: unknown) => {
-      console.error('academy members: runs of all time not read, reading the last weeks:', err);
+      console.error('academy members: runs of all time not read, reading the last weeks:', errorCode(err));
       missing.push('totals');
       const recent = addDaysToDateStr(israelToday(), -RECENT_DAYS);
       const week = addDaysToDateStr(weekStart, -1);
@@ -303,13 +353,21 @@ export async function GET(request: Request) {
     const adherenceById = new Map((adherence?.athletes ?? []).map((a) => [a.athleteId, a.week]));
     const pendingResults = pend.error ? 0 : pend.count || 0;
     if (pend.error && !isSchemaMissing(pend.error)) {
-      console.error('academy members: pending results not counted:', pend.error);
+      console.error('academy members: pending results not counted:', errorCode(pend.error));
       missing.push('results');
     }
     if (!adherence) missing.push('week');
     const personal = new Set<string>();
     const personalKnown = !plansRes.error;
     if (personalKnown) for (const r of (plansRes.data || []) as Array<{ athlete_id: string; manual?: unknown }>) if (r.manual !== true) personal.add(r.athlete_id); // a race is not their coach's week
+    // No club group today and no week their coach wrote: the club's workouts are nobody's plan for them, by the condition of the week
+    // board (api/academy/week-board, `ownWeek`). A week that is written and not out is not "no plan": it stays as it was. So do weeks
+    // or drafts that were not read. For this answer alone: the reports and the jobs that send grade the week by themselves
+    // (lib/academy/report).
+    const [everyDraft, drafts] = await Promise.all([everyDraftRead, draftsRead]);
+    const ownWeeks = await ownWeeksRead;
+    const noPlanSaid = personalKnown && await noPlanSaidRead;
+    const hasNoPlan = (a: { id: string; group_id?: string | null }) => noPlanSaid && a.group_id === null && !personal.has(a.id) && asked.has(a.id) && drafts?.has(a.id) === false;
     const tested = new Set<string>();
     const testsKnown = !testsRes.error;
     if (testsKnown) {
@@ -318,14 +376,20 @@ export async function GET(request: Request) {
 
     const tracks = await tracksRead;
     const awayRows = await awayRead;
-    // Every row here is of the caller's own trainee, or the caller runs the academy: they may know what kind of break it is.
-    const away = await awayById(supabase, awayRows ?? [], israelToday(), caller.athleteId, () => true);
+    const appleIds = await isFeatureEnabled('academy_resend_apple', caller.athleteId, supabase).catch(() => false)
+      ? await loadAppleAthleteIds(supabase, members.filter((a) => !a.garmin_auth).map((a) => a.id)) : null;
+    // The caller's own trainees, and everybody for whoever runs the academy: they may know what kind of break it is.
+    const away = await awayById(supabase, awayRows ?? [], israelToday(), caller.athleteId, (id) => !covered.has(id), (id) => covered.has(id));
+    const own = members.filter((a) => !covered.has(a.id)).map((a) => ({ id: a.id as string, coachIds: coachesOf(coachMap, a.id) }));
+    const [openBefore, limited, injuries] = await Promise.all([reportsOpenBefore(supabase, covered), limitationsOnFile(supabase, covered), injuryList(supabase, caller, own, awayRows, away)]);
+    // `no_run_alert_handled` (lib/coach/no-run-handled.ts). Off or not read = nobody, and every alert is as before.
+    const noRun = await membersNoRun(supabase, caller.athleteId, memberIds.map((id) => { const at = lastAt.get(id); return { id, lastRun: at ? activityLocalDateStr(at) : null }; }), away, await handlingRead);
     const nowMs = israelDateAnchor().getTime();
 
-    const result: AcademyMember[] = members.map((a) => {
+    const everybody: AcademyMember[] = members.map((a) => {
       const w = week.get(a.id) || zero();
       const t = all.get(a.id) || zero();
-      const adh = adherenceById.get(a.id);
+      const adh = hasNoPlan(a) ? undefined : adherenceById.get(a.id);
       const last = lastAt.get(a.id) || null;
       const daysSince = last
         ? Math.max(0, Math.floor((nowMs - new Date(last).getTime()) / 86_400_000))
@@ -341,6 +405,7 @@ export async function GET(request: Request) {
       const academyCoachId = academyCoachIds[0] ?? null;
       const band = a.academy_band_id ? bandById.get(a.academy_band_id) || null : null;
       const track = tracks?.get(a.id);
+      const cover = covered.get(a.id);
       const planOutside = isPlanOutside(outside, a.id, weekStart) && !personal.has(a.id);
       // A stored 0 is a real decision ("runs exactly at band pace"), so this
       // cannot be `|| null` — that would erase it and silently fall back to the
@@ -352,7 +417,7 @@ export async function GET(request: Request) {
       return {
         athleteId: a.id,
         name: a.name,
-        email: a.email,
+        email: cover ? '' : a.email,
         avatarUrl: a.avatar_url || null,
         groupId: a.group_id || null,
         groupName: a.groups?.name ? groupDisplayName(a.groups.name) : null,
@@ -361,12 +426,14 @@ export async function GET(request: Request) {
         academyCoachIds,
         academyCoachNames: academyCoachIds.map((id) => coachNames.get(id) || ''),
         band,
+        ...(closed?.has(a.academy_band_id) && !cover ? { inactiveBand: closed.get(a.academy_band_id) } : {}),
         paceOffsetSec,
         status: a.status || null,
         role: a.role || null,
         approved,
         hasWatch: hasGarmin || hasStrava,
         hasGarmin,
+        ...(appleIds?.has(a.id) ? { appleWatch: true as const } : {}),
         hasStrava,
         joinedAt: a.created_at || null,
         academyJoinedOn: a.academy_joined_on || null,
@@ -381,33 +448,43 @@ export async function GET(request: Request) {
         plannedCount: planned,
         hasPersonalPlan: personalKnown && !planOutside ? personal.has(a.id) : undefined,
         ...(planOutside ? { planOutside: true as const } : {}),
+        ...(drafts && (everyDraft ? a.id !== caller.athleteId : asked.has(a.id)) ? { weekDraft: drafts.has(a.id) } : {}),
+        ...(ownWeeks?.of.has(a.id) ? { personalWeek: ownWeeks.of.get(a.id) } : {}),
         hasTest: testsKnown ? tested.has(a.id) : undefined,
         ...(track === 'u21' ? { academyTrackOff: 'u21' as const } : track !== undefined ? { academyTrack: track } : {}),
         lastSeenAt: a.last_seen_at || null,
         ...away.get(a.id),
+        ...injuries?.of.get(a.id),
         completedCount: completed,
         // With the days' second workouts, when the week has any (same-day.ts): the same counts as the trainee's week.
         ...(adh?.all ? { all: { plannedCount: adh.all.plannedCount, completedCount: adh.all.completedCount } } : {}),
         completionRate,
-        attention: deriveAttention({
+        ...noRun.get(a.id),
+        attention: ((all: AttentionReason[]) => (noRun.has(a.id) ? withoutNoRun(all, w.runs) : all))(deriveAttention({
           approved,
           hasWatch: hasGarmin || hasStrava,
           daysSinceActivity: daysSince,
           weekRuns: w.runs,
           plannedCount: adherence ? planned : null,
           planOutside,
-          completionRate,
+          completionRate: adh?.all ? completionRateOf(adh.all.plannedCount, adh.all.completedCount) : completionRate,
           hasCoach: academyCoachIds.length > 0,
           academyHasCoaches,
           hasBand: academyHasBands ? !!band : undefined,
-        }),
+        })),
+        ...(cover ? { covering: { coachId: cover.coachId, coachName: coachNames.get(cover.coachId) || null, to: cover.to }, openReportBefore: openBefore && openBefore.has(a.id), limitationOnFile: limited && limited.has(a.id) } : {}),
       };
     });
 
+    const byKm = (x: AcademyMember, y: AcademyMember) => y.weekKm - x.weekKm || x.name.localeCompare(y.name);
+    const result = everybody.filter((m) => !m.covering);
+    const standing = everybody.filter((m) => m.covering);
     const trainees = result.filter((m) => m.approved);
     return NextResponse.json({
       weekStart,
-      members: result.sort((x, y) => y.weekKm - x.weekKm || x.name.localeCompare(y.name)),
+      members: result.sort(byKm),
+      ...(standing.length ? { covered: standing.sort(byKm) } : {}),
+      ...leftOut,
       groups: rollupGroups(trainees),
       coaches: rollupCoaches(trainees, coachRoster) as AcademyCoachSummary[],
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
@@ -417,15 +494,20 @@ export async function GET(request: Request) {
         registrations: result.filter((m) => !m.approved).length,
         results: pendingResults,
       },
+      ...(ownWeeks?.unread ? { personalWeekUnread: true } : {}),
+      ...(everyDraft && !drafts ? { weekDraftUnread: true } : {}),
       scope,
       ...(missing.length ? { missing } : {}),
       ...(awayRows ? {} : { availabilityUnread: true }),
+      ...(injuries?.unread ? { injuryListUnread: true } : {}),
       multiCoach,
       // F-03 "בלי מאמן": the manager's read only, from the members already in this payload.
       ...(isManager ? { noCoachCount: noCoachCountOf(result, academyHasCoaches) } : {}),
+      // Item 142: what is told to several trainees waits for an approval (POST …/members/bulk).
+      ...(isManager ? await messageApproval(false) : {}),
     });
   } catch (error: any) {
-    console.error('Academy members error:', error);
+    console.error('Academy members error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load members'), { status: 500 });
   }
 }

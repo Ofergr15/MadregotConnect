@@ -7,6 +7,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { hideWaiting } from '@/lib/admin/not-let-in';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { CORE_RUNNER_ROLE, isCoreRunner, isLegacyCoreRunner } from '@/lib/core-runner';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ migrated: true, athletes: (await hideWaiting(supabase, caller, data || [], (a) => a.id, 'by-name')).map(shapeFor) });
   } catch (error) {
-    console.error('Failed to load core runners:', error);
+    console.error('Failed to load core runners:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load core runners' }, { status: 500 });
   }
 }
@@ -135,6 +136,10 @@ export async function PUT(request: Request) {
     // silently does nothing is worse than no control. 'runner' is the right landing
     // place: it is the default for a club member (see /api/admin/users), and only a
     // row that holds role='core_runner' is touched, so a staff role is never overwritten.
+    // Switched on already: they were welcomed then. Not read = as a first time.
+    const { data: was } = body.isCoreRunner
+      ? await supabase.from('athletes').select('is_core_runner').eq('id', body.athleteId).maybeSingle() : { data: null };
+    const already = (was as { is_core_runner?: boolean | null } | null)?.is_core_runner === true;
     const [flagRes, legacyRes] = await Promise.all([
       supabase.from('athletes').update({ is_core_runner: body.isCoreRunner }).eq('id', body.athleteId).select('id'),
       body.isCoreRunner
@@ -161,7 +166,7 @@ export async function PUT(request: Request) {
     // Into the גרעין: one push, "ברוך/ה הבא/ה לגרעין", opening "הגרעין שלי" with the
     // welcome sheet (mockup core-perks, Ofer 10-21). Opt out per call with notify:false.
     let pushed = false;
-    if (body.isCoreRunner && body.notify !== false) {
+    if (body.isCoreRunner && !already && body.notify !== false) {
       try {
         const [{ data: who }, { count }] = await Promise.all([
           supabase.from('athletes').select('name, gender').eq('id', body.athleteId).maybeSingle(),
@@ -178,7 +183,7 @@ export async function PUT(request: Request) {
         });
         pushed = (r.delivered ?? 0) > 0;
       } catch (err) {
-        console.warn('core welcome push failed', err);
+        console.warn('core welcome push failed', errorCode(err));
       }
     }
     // The open store order, to this one person, when the sheet asked for it.
@@ -186,7 +191,8 @@ export async function PUT(request: Request) {
     if (body.isCoreRunner && body.podium) {
       try {
         const open = await openCoreRound(supabase);
-        if (open) {
+        const told = (open?.raw.notified_open_ids as string[] | null | undefined) ?? [];
+        if (open && !(already && told.includes(body.athleteId))) {
           const r = await notifyAthlete({
             athleteId: body.athleteId, kind: 'podium_round', url: PODIUM_URL, tag: `podium-open-${open.round.id}`, category: 'news',
             copy: (locale) => {
@@ -196,14 +202,13 @@ export async function PUT(request: Request) {
             pushCopy: openPushCopy(open.round),
           });
           void r; podiumSent = true;
-          const told = (open.raw.notified_open_ids as string[] | null) ?? [];
           if (!told.includes(body.athleteId)) await supabase.from('podium_rounds').update({ notified_open_ids: [...told, body.athleteId] }).eq('id', open.round.id);
         }
-      } catch (err) { console.warn('core podium push failed', err); }
+      } catch (err) { console.warn('core podium push failed', errorCode(err)); }
     }
     return NextResponse.json({ success: true, isCoreRunner: body.isCoreRunner, roleReset: clearingLegacy, pushed, podiumSent });
   } catch (error) {
-    console.error('Failed to update core-runner flag:', error);
+    console.error('Failed to update core-runner flag:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
   }
 }

@@ -11,6 +11,7 @@
  *     which the club records read official times from), quietly;
  *   - a staff decision (attach a run / no run / hide) → race_result_links. 503-style 'unavailable' before 404.
  */
+import { withoutOnlyMeRuns, type OnlyMeViewer } from '@/lib/feed/only-me';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
@@ -39,6 +40,8 @@ export interface Loaded {
   official: Map<string, CurrentFinish>;
   rows: DerivedRow[];
   linksReady: boolean;
+  /** The marks of `only_me_everywhere` were not read: other members' watch runs are not in `rows`. */
+  missing?: ['marks'];
 }
 
 export async function readEvent(db: Db, eventId: string): Promise<RaceEvent | null> {
@@ -135,8 +138,8 @@ export async function readDecisions(db: Db, eventId: string): Promise<{ ready: b
   return { ready: true, byAthlete };
 }
 
-/** Everything one race's results need, derived. null = no such event. */
-export async function loadRaceResultsV2(db: Db, eventId: string): Promise<Loaded | null> {
+/** Everything one race's results need, derived. null = no such event. `viewer`: runs marked "רק אני" are left out for them (`only_me_everywhere`, off). */
+export async function loadRaceResultsV2(db: Db, eventId: string, viewer?: OnlyMeViewer): Promise<Loaded | null> {
   const event = await readEvent(db, eventId);
   if (!event) return null;
   const [cfg, roster, official, decisions] = await Promise.all([readConfig(db, eventId), readRoster(db, eventId), readFinishes(db, eventId), readDecisions(db, eventId)]);
@@ -145,13 +148,17 @@ export async function loadRaceResultsV2(db: Db, eventId: string): Promise<Loaded
     ? { date, gunAt: cfg.gunAt, timeZone: raceTimeZone(event, cfg.zone), courseM: courseMeters(event) }
     : null;
   const attachedIds = [...decisions.byAthlete.values()].flatMap((d) => (d.kind === 'attach' ? [d.activityId] : []));
-  const runs = frame ? await readRuns(db, roster.map((e) => e.athleteId), frame.date) : [];
+  const read = frame ? await readRuns(db, roster.map((e) => e.athleteId), frame.date) : [];
   // A run staff attached may sit outside the ±1 day net: read those by id.
-  const missing = attachedIds.filter((id) => !runs.some((r) => r.id === id));
+  const missing = attachedIds.filter((id) => !read.some((r) => r.id === id));
   if (missing.length) {
     const { data } = await db.from('athlete_activities').select('id, athlete_id, start_time, distance, duration, garmin_activity_id, strava_activity_id').in('id', missing);
-    for (const r of (data || []) as unknown as ActivityRow[]) runs.push({ id: String(r.id), athleteId: String(r.athlete_id), startTime: String(r.start_time), distanceM: Number(r.distance) || 0, movingSec: Number(r.duration) || 0, elapsedSec: null, source: sourceOf(r), hasMap: false });
+    for (const r of (data || []) as unknown as ActivityRow[]) read.push({ id: String(r.id), athleteId: String(r.athlete_id), startTime: String(r.start_time), distanceM: Number(r.distance) || 0, movingSec: Number(r.duration) || 0, elapsedSec: null, source: sourceOf(r), hasMap: false });
   }
+  let unread = false as boolean;
+  const runs = viewer
+    ? await withoutOnlyMeRuns(db, viewer, read, (r) => ({ id: r.id, athlete_id: r.athleteId, start_time: r.startTime, distance: r.distanceM, duration: r.movingSec }), () => { unread = true; })
+    : read;
   const rows = frame
     ? roster.map((e) => {
       const fin = official.get(e.athleteId);
@@ -163,7 +170,7 @@ export async function loadRaceResultsV2(db: Db, eventId: string): Promise<Loaded
       }, frame);
     })
     : [];
-  return { event, frame, roster, official, rows, linksReady: decisions.ready };
+  return { event, frame, roster, official, rows, linksReady: decisions.ready, ...(unread && { missing: ['marks'] as ['marks'] }) };
 }
 
 // ─── staff writes ────────────────────────────────────────────────────────────

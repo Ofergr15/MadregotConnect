@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { resendInviteMail } from '@/lib/academy/invite-email';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
     const result = await resendInviteMail(createServerClient(), caller, cardId, kind);
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {
-    console.error('POST /api/academy/members/invite/resend error:', error);
+    console.error('POST /api/academy/members/invite/resend error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to resend' }, { status: 500 });
   }
 }

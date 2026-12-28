@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { saveOrFind } from '@/lib/http/save-or-find';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 import { FOLLOWUP_STATUSES, type FollowupStatus } from '@/lib/feedback/pain-followup';
 import { NOTE_MAX, errorKey, followupsFor, shortDate, showStaffPanel, type FollowupItem, type MeLite } from '@/lib/coach/staff-athlete-view';
@@ -19,8 +20,11 @@ import { NOTE_MAX, errorKey, followupsFor, shortDate, showStaffPanel, type Follo
 interface Note { id: string; body: string; createdAt: string; editedAt: string | null; authorName: string | null; canEdit: boolean }
 interface Thread { status: FollowupStatus; notes: Array<{ id: string; authorName: string | null; statusFrom: string | null; statusTo: string | null; note: string | null; createdAt: string }> }
 
+const request = async (url: string, method: string, body?: unknown) =>
+  fetch(url, { method, headers: await apiHeaders(true), body: body === undefined ? undefined : JSON.stringify(body) });
+
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number }> {
-  const res = await fetch(url, { method, headers: await apiHeaders(true), body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await request(url, method, body);
   return { ok: res.ok, status: res.status };
 }
 const failed = { ok: false, status: 0 };
@@ -58,6 +62,28 @@ function CoachNotes({ athleteId }: { athleteId: string }) {
     if (!r.ok) { setErr(t(`err_${errorKey(r.status)}`)); return false; }
     void mutate();
     return true;
+  };
+  const adding = useRef(saveOrFind<Note>());
+  /** A note whose save got no answer is looked for before it is said to have failed: the second press left it there twice. */
+  const add = async () => {
+    setBusy(true); setErr(null);
+    // The list was not on screen: an old note with these words can't be told from this one, so it is sent as before.
+    const known = data && new Set(data.notes.map((n) => n.id));
+    const body = text.trim();
+    const saved = await adding.current.save({
+      key: body,
+      send: () => request(key, 'POST', { body: text }),
+      find: async () => {
+        if (!known) return undefined;
+        const res = await fetch(key, { headers: await apiHeaders(), cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+        if (!res.ok) throw new Error(String(res.status));
+        return ((await res.json()) as { notes: Note[] }).notes.find((n) => n.canEdit && !known.has(n.id) && n.body === body);
+      },
+    });
+    setBusy(false);
+    void mutate();
+    if (saved.state === 'saved') setText('');
+    else setErr(t(`err_${errorKey(saved.state === 'refused' ? saved.status : 0)}`));
   };
   // Out of this coach's scope (an academy coach on another coach's trainee): the API says 403 — show nothing.
   if (!data && (error as { status?: number } | undefined)?.status === 403) return null;
@@ -104,7 +130,7 @@ function CoachNotes({ athleteId }: { athleteId: string }) {
           <label htmlFor={`note-${athleteId}`} className="sr-only">{t('noteLabel')}</label>
           <textarea id={`note-${athleteId}`} value={text} maxLength={NOTE_MAX} rows={2} dir="auto" placeholder={t('notePlaceholder')}
             onChange={(e) => setText(e.target.value)} className={cn(field, 'mt-2')} />
-          <button type="button" disabled={busy || !text.trim()} onClick={async () => { if (await run(key, 'POST', { body: text })) setText(''); }}
+          <button type="button" disabled={busy || !text.trim()} onClick={() => void add()}
             className="mt-1 min-h-[44px] rounded-full bg-brand-600 px-4 text-[13.5px] font-bold text-white disabled:opacity-40">{busy ? t('saving') : t('add')}</button>
         </>
       )}

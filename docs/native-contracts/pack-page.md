@@ -47,6 +47,10 @@ the club records snapshot (`app_settings`).
 | `members` | active members of the pack from the boards' roster (`readRoster`: no test accounts, no unapproved runners), sorted by name (he). |
 | `pb` | from the club records snapshot's per-athlete breaks: the best time at the **longest** distance the member has (מרתון > חצי מרתון > 10 ק״מ > 5 ק״מ). `distance` = `"fm"` | `"hm"` | `"10k"` | `"5k"`, the key the app reads. `label` = distance, plus ` · <run name>` when the run has one (≤ 60 chars). `time` = `h:mm:ss`, or `m:ss` under an hour. **`null`** when the member opts out of the boards or hides pace (same rule as the record tables), or has no record. |
 
+With the switch `only_me_everywhere` on (default off): a runner's `pb` leaves out runs they marked "רק אני", for everybody but
+themselves and staff. When those marks could not be read the answer also has `"missing": ["marks"]`: other members' `pb` is
+`null` because it was not read, not because there is no record.
+
 Never pace zones, HR, verdicts or pain.
 
 ## Errors

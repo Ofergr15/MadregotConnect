@@ -4,6 +4,7 @@ import { israelToday } from '@/lib/utils';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { ACTIVITY_LOAD_COLUMNS, activityLoadBreakdown } from '@/lib/academy/load-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
       parts: breakdown.parts,
     });
   } catch (error: unknown) {
-    console.error('Academy activity load error:', error);
+    console.error('Academy activity load error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the activity load' }, { status: 500 });
   }
 }

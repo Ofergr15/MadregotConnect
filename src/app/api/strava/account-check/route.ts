@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { revalidateTag, unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
@@ -146,7 +147,7 @@ async function askStrava(athleteId: string, stravaAthleteId: number | null, auth
       hasActivities: activities.length > 0,
     };
   } catch (err: any) {
-    console.error('Strava account-check failed:', err?.message || err);
+    console.error('Strava account-check failed:', errorCode(err));
     return { linked: true, stravaAthleteId, checkable: false, reason: 'api_error' };
   }
 }

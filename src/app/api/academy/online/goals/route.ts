@@ -3,6 +3,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { err, GOAL_COLS, mayManageGoals, onlineGate, readGoals } from '@/lib/academy/online-server';
 import { ACADEMY_ONLINE_GOALS_TABLE, GOALS_PER_ATHLETE_MAX, goalOut, isUuid, validGoalTitle, type GoalRow } from '@/lib/academy/online';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     if (!goals) return err(503, 'unavailable', 'Online goals are not available yet');
     return NextResponse.json({ goals });
   } catch (error) {
-    console.error('[academy/online/goals] GET failed:', error);
+    console.error('[academy/online/goals] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load goals'), { status: 500 });
   }
 }
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ goal: goalOut(data) }, { status: 201 });
   } catch (error) {
-    console.error('[academy/online/goals] POST failed:', error);
+    console.error('[academy/online/goals] POST failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to add the goal'), { status: 500 });
   }
 }

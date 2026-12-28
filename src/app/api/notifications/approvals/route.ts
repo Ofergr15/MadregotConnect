@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { logWeek, weekStartOf } from '@/lib/week-setup/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await view(createServerClient()));
   } catch (err) {
-    console.error('[notifications/approvals] GET failed:', err);
+    console.error('[notifications/approvals] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     if (action !== 'reset') await logWeek(supabase, weekStartOf(date), { athleteId, name: who }, 'notifications', action === 'approve' ? 'notif_approved' : 'notif_changed', action === 'skip' ? `לא לשלוח ל־${Number(date.slice(8, 10))}.${Number(date.slice(5, 7))}` : `${Number(date.slice(8, 10))}.${Number(date.slice(5, 7))}`);
     return NextResponse.json(await view(supabase));
   } catch (err) {
-    console.error('[notifications/approvals] POST failed:', err);
+    console.error('[notifications/approvals] POST failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }
@@ -90,7 +91,7 @@ export async function PUT(request: Request) {
     await saveApprovals(supabase, { ...store, mode });
     return NextResponse.json(await view(supabase));
   } catch (err) {
-    console.error('[notifications/approvals] PUT failed:', err);
+    console.error('[notifications/approvals] PUT failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }
@@ -134,7 +135,7 @@ async function view(supabase: ReturnType<typeof createServerClient>) {
       });
     };
     if (cfg.dayBefore.enabled) push('dayBefore', cfg.dayBefore.hour, trainingDayBeforeCopy('he', { day }), all);
-    if (cfg.eveningBefore.enabled) push('eveningBefore', cfg.eveningBefore.hour, trainingEveningBeforeCopy('he', { day, goingCount: 0 }), 'רק מי שלא אישר הגעה');
+    if (cfg.eveningBefore.enabled) push('eveningBefore', cfg.eveningBefore.hour, trainingEveningBeforeCopy('he', { day, goingCount: 0 }), 'רק מי שלא ענה');
     days.push({
       date, dayOfWeek: day, askAt: `${DAY_HE[(day + 5) % 7]} ${hh(ASK_HOUR)}`,
       workoutName: quality?.name || null,

@@ -77,6 +77,7 @@ const CARD: Shape = {
   vsPlan: { nullable: {
     planWeek: 'string', share: 'number', sessionsDone: NUM_OR_NULL, sessionsPlanned: NUM_OR_NULL,
     missed: [{ dayOfWeek: 'number', plannedKm: 'number' }],
+    plannedKm: NUM_OR_NULL, ranKm: NUM_OR_NULL,
   } },
   best: {
     longestRun: { nullable: { day: 'string', km: 'number' } },

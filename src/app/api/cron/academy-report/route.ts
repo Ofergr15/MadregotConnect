@@ -7,9 +7,11 @@ import { israelNow } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 import { createServerClient } from '@/lib/supabase/server';
+import { clubSwitchOn } from '@/lib/features/club-switch';
+import { tickLedger } from '@/lib/cron/tick-ledger';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
-import { describeSwallowed, noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, describeSwallowed, noteSwallowed } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -40,7 +42,7 @@ async function run(request: Request) {
     try {
       return await work();
     } catch (err) {
-      console.error('academy-report: weekly report failed:', err);
+      console.error('academy-report: weekly report failed:', errorCode(err));
       failure = err;
       return null;
     }
@@ -97,7 +99,7 @@ async function sweepLoads(): Promise<SweepResult | { error: string }> {
     const athletes = await allAcademyTraineeIds(supabase);
     return await sweepActivityLoads(supabase, { athletes, budgetMs: LOAD_SWEEP_BUDGET_MS });
   } catch (err) {
-    console.error('academy-report: activity load sweep failed:', err);
+    console.error('academy-report: activity load sweep failed:', errorCode(err));
     return { error: err instanceof Error ? err.message : String(err) };
   }
 }
@@ -124,16 +126,36 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   const weekStart = data.weekStart;
   // No athletes, or nothing planned for anyone → no mail (avoids empty digests in off-weeks).
   const skip = skipReason(data);
-  if (skip) return { sent: false, reason: skip, weekStart };
+  const db = skip === 'no planned workouts' ? createServerClient() : null;
+  if (skip && !(db && await clubSwitchOn('academy_report_no_plan', db))) return { sent: false, reason: skip, weekStart };
+  // A week nobody had a plan for is mailed once: its row is written before the mail, and only one run can write it.
+  const once = db && tickLedger(db, (step, err) => console.error(`academy-report: ${step}:`, errorCode(err)));
+  const tag = `academyReportNoPlan:${weekStart}`;
+  if (once && !(await once.claimFired(tag))) {
+    // Another run has the week, or the row was not written. The second is a failure: tried once more, and then said.
+    if ((await once.already(tag)) === true) return { sent: false, reason: 'sent already', weekStart };
+    await new Promise((r) => setTimeout(r, REPORT_RETRY_MS));
+    if (!(await once.claimFired(tag))) {
+      if ((await once.already(tag)) === true) return { sent: false, reason: 'sent already', weekStart };
+      throw new Error('the row that keeps it to one mail was not written');
+    }
+  }
 
   // Send to the coach-configured recipients (comma-joined for nodemailer);
   // falls back to ADMIN_EMAIL inside the mailer when none are set.
   const to = recipients.length > 0 ? recipients.join(', ') : undefined;
   // One key for both tries: whoever got the first one doesn't get a second.
   const mail = { ...mailParams(data), to, idempotencyKey: crypto.randomUUID() };
+  let tries = 0;
   const send = async (): Promise<Record<string, unknown>> => {
     // Nothing throws when the mail service refuses: the answer says so.
     const result = await sendAcademyWeeklyReport(mail);
+    tries += 1;
+    if (once) {
+      // Refused for sure: the week is free again. A rate limit keeps it for its second try; no clear answer keeps it for good.
+      if (result.ok || UNCLEAR.has(result.code)) await once.markFired(tag, result.ok ? 1 : 0);
+      else if (result.code !== 'rate_limit_exceeded' || tries > 1) await once.releaseFired(tag);
+    }
     // The dev deployment writes to nobody on purpose.
     if (!result.ok && result.code === 'dev-surface-guard') return { sent: false, reason: result.reason, weekStart };
     if (!result.ok) throw new MailNotTaken(result.code, result.code === 'rate_limit_exceeded' ? send : undefined);

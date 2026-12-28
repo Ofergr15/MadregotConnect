@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
+import * as loop from '@/lib/academy/loop-notify';
 
 /**
  * `/api/academy/test-analysis/send` — telling the trainee what their test meant.
@@ -137,6 +138,20 @@ describe('sending an approved summary', () => {
     expect(row.sent_summary).toBe('רצת 6.42 ק"מ');
   });
 
+  it('the same words again: the trainee is not told twice; a corrected sentence is told', async () => {
+    const tell = vi.spyOn(loop, 'notifyTestAnalysis').mockResolvedValue();
+    for (const _ of [1, 2]) expect((await send({ testId: 't1' })).status).toBe(200);
+    const about = () => tell.mock.calls.map(([, p]) => p.told!);
+    // Both ask; the second only for whoever has no row of the first (lib/notifications/told).
+    expect(about().map((t) => !!t.again)).toEqual([false, true]);
+    expect(about()[1].objectId).toBe(about()[0].objectId);
+    db.academy_test_analyses[0].summary = 'נוסח מתוקן';
+    await send({ testId: 't1' });
+    expect(about()[2].again).toBe(false);
+    expect(about()[2].objectId).not.toBe(about()[0].objectId);
+    tell.mockRestore();
+  });
+
   it('resends as an edit rather than a second summary of one test', async () => {
     await send({ testId: 't1' });
     postAcademyTestSummary.mockResolvedValue({ posted: true, updated: true });
@@ -169,6 +184,15 @@ describe('sending an approved summary', () => {
 });
 
 describe('what it refuses to send', () => {
+  it('words that another coach saved since the screen was read: nothing goes out', async () => {
+    db.academy_test_analyses[0].updated_at = '2026-12-27T09:00:00.456+00:00';
+    const res = await send({ testId: 't1', seen: '2026-12-27T08:00:00.123+00:00' });
+    expect([res.status, (await res.json()).code]).toEqual([409, 'analysis_changed']);
+    expect(postAcademyTestSummary).not.toHaveBeenCalled();
+    // The ones that were read, in the server's own writing of the same moment.
+    expect((await send({ testId: 't1', seen: '2026-12-27T09:00:00.456Z' })).status).toBe(200);
+  });
+
   it('refuses a draft', async () => {
     const res = await send({ testId: 't2' });
     expect(res.status).toBe(400);

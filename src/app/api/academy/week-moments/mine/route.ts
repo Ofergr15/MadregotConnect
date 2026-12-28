@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { planWeekStartOf } from '@/lib/utils';
 import { traineeWeek, MomentsNotMigrated } from '@/lib/academy/week-moments-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ weekStart, moments: await traineeWeek(createServerClient(), caller.athleteId, weekStart) });
   } catch (e) {
     if (e instanceof MomentsNotMigrated) return NextResponse.json({ weekStart: null, moments: [], code: e.code });
-    console.error('GET /api/academy/week-moments/mine', e);
+    console.error('GET /api/academy/week-moments/mine', errorCode(e));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

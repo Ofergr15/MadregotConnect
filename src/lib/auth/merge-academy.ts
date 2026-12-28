@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
@@ -40,7 +41,7 @@ export async function readAcademyOf(admin: SupabaseClient, duplicateId: string, 
 /** After the merge. Each part stands alone, and a failure is logged: the accounts are already one. */
 export async function carryAcademy(admin: SupabaseClient, duplicateId: string, realId: string, carry: AcademyCarry): Promise<void> {
   const part = async (name: string, run: () => Promise<void>) => {
-    try { await run(); } catch (err) { console.error(`merge: ${name} not carried from ${duplicateId} to ${realId}:`, err); }
+    try { await run(); } catch (err) { console.error(`merge: ${name} not carried from ${duplicateId} to ${realId}:`, errorCode(err)); }
   };
   await part('academy columns', () => carryColumns(admin, realId, carry));
   await part('plan versions', () => carryVersions(admin, duplicateId, realId));
@@ -57,7 +58,7 @@ async function carryColumns(admin: SupabaseClient, realId: string, carry: Academ
   // One at a time and only into an empty cell, so a write made meanwhile is not covered.
   for (const [column, value] of Object.entries(patch)) {
     const { error } = await admin.from('athletes').update({ [column]: value }).eq('id', realId).is(column, null);
-    if (error) console.error(`merge: ${column} not carried to ${realId}:`, error.message);
+    if (error) console.error(`merge: ${column} not carried to ${realId}:`, errorCode(error));
   }
 }
 

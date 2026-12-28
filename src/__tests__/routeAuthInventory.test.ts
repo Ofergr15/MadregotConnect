@@ -39,6 +39,11 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ['public/join/request', 'public-form'],
   ['public/join/status', 'public-form'],
   ['public/join/correct', 'public-form'],
+  ['public/join/password', 'public-form'],
+  // A password, then a mailed code (flag signin_password): 404 while it is off, never a session.
+  ['auth/password', 'login'],
+  ['auth/password/forgot', 'login'],
+  ['auth/password/link', 'login'],
   ['public/manifest', 'public'],
   ['public/groups', 'public'],
   ['public/qr', 'public'],

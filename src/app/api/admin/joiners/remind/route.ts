@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { joinersErr, joinersGate, remindJoiner } from '@/lib/onboarding/in-progress-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     if (!r.ok) return joinersErr(r.status, r.code);
     return NextResponse.json(r);
   } catch (error) {
-    console.error('[joiners/remind] POST failed:', error);
+    console.error('[joiners/remind] POST failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to send the reminder'), { status: 500 });
   }
 }

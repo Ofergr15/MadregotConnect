@@ -87,7 +87,7 @@ describe('the save says what was seen', () => {
     expect(h.sent[0]).toMatchObject({ updatedAt: 'T1', place: 'Mine' });
     expect(r.getByRole('alert').textContent).toContain(t.changedMeanwhile);
     // Still there, and theirs comes only when asked for.
-    fireEvent.click(r.getByText(`‹ ${t.back}`));
+    fireEvent.click(r.getByRole('button', { name: t.back }));
     expect(box(r).value).toBe('Mine');
     fireEvent.click(r.getByText(t.loadChanged));
     expect(box(r).value).toBe('Theirs');
@@ -120,6 +120,22 @@ describe('the save says what was seen', () => {
     await act(async () => {});
     expect(h.sent[1]).toMatchObject({ place: 'Mine', updatedAt: seen });
     expect(r.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('published, and the notification may not have gone out', () => {
+  it.each([['the form', false], ['the watch step', true]])('is said on %s, with no word about publishing again', async (_n, watch) => {
+    h.byKey[key(DATE)] = { setup: true, session: null };
+    const r = ui();
+    fireEvent.change(r.getByLabelText(t.workout), { target: { value: '8x400' } });
+    fireEvent.click(r.getByText(t.toNutrition));
+    if (watch) fireEvent.click(r.getByRole('switch', { name: t.toWatches }));
+    h.answer = () => ({ status: 200, body: { session: session('Park', 'T5').session, notified: false, notifyUnsure: 'push_failed' } });
+    fireEvent.click(r.getByText(`${t.publish} ·`, { exact: false }));
+    await waitFor(() => expect(h.sent).toHaveLength(1));
+    await waitFor(() => expect(r.getByText(t.notifyUnsure)).toBeTruthy());
+    expect(r.queryByText(t.notMarked)).toBeNull();
+    expect(r.queryAllByText(`${t.publish} ·`, { exact: false })).toHaveLength(watch ? 0 : 1);
   });
 });
 

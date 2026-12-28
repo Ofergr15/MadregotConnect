@@ -85,7 +85,7 @@ function fresh(withLibrary = true) {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'],
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
-      athletes: ['id', 'name', 'group_id', 'role', 'extra_roles', 'is_academy', 'garmin_auth', 'coach_id', 'status'],
+      athletes: ['id', 'name', 'group_id', 'role', 'extra_roles', 'is_academy', 'garmin_auth', 'coach_id', 'status', 'birth_date', 'is_youth'],
       workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
       // Read when a draft is saved again: was it ever sent (lib/plans/given-plan)?
       activity_plan_matches: ['weekly_plan_id', 'workout_key'],
@@ -99,7 +99,7 @@ function fresh(withLibrary = true) {
     },
   });
   db.client.storage = { from: () => ({ list: async () => ({ data: [], error: null }) }) };
-  db.tables.athletes.push(...[STAFF, OTHER, TRAINEE].map((id) => ({ id, name: 'x', group_id: null, role: id === TRAINEE ? 'athlete' : 'admin', extra_roles: [], is_academy: id === TRAINEE })));
+  db.tables.athletes.push(...[STAFF, OTHER, TRAINEE].map((id) => ({ id, name: 'x', group_id: null, role: id === TRAINEE ? 'athlete' : 'admin', extra_roles: [], is_academy: id === TRAINEE, birth_date: '1980-01-01', is_youth: false })));
   on({ person: STAFF });
 }
 // A row carries the time it was made, and the private paces are looked for in the whole row: at 11:24:11 the clock said "4:11".

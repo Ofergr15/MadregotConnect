@@ -5,10 +5,12 @@ import { isFeatureEnabled, enablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { internalErrorBody } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
+import { secondsOfPack } from '@/lib/day-session/second';
 import { israelToday, planWeekStartOf, addDaysToDateStr } from '@/lib/utils';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { readClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import { readRoster } from '@/lib/records/server';
 import { isOnTimeTable } from '@/lib/records/board';
 import { packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
@@ -45,7 +47,7 @@ export async function GET(request: Request) {
 
     const today = israelToday();
     const weekStart = planWeekStartOf(today);
-    const [coachRes, planRes, daysRes, roster, snapshot] = await Promise.all([
+    const [coachRes, planRes, daysRes, roster, whole, marks, seconds] = await Promise.all([
       db.from('coaches').select('name').eq('id', COACH_ID).maybeSingle(),
       db.from('weekly_plans').select('parsed_workouts, created_at')
         .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])
@@ -54,6 +56,8 @@ export async function GET(request: Request) {
         .gte('session_date', weekStart).lte('session_date', addDaysToDateStr(weekStart, 6)),
       readRoster(db, today, { keepId: caller.athleteId, viewer: caller }),
       readClubRecords(db).catch(() => null),
+      readBoardMarks(db, caller), // `only_me_everywhere` (off)
+      secondsOfPack(db, pack.id, weekStart, addDaysToDateStr(weekStart, 6)), // `day_session_second` (off)
     ]);
 
     // Not read is not "no plan": an error keeps the page the app has, with its retry.
@@ -68,13 +72,17 @@ export async function GET(request: Request) {
       return null;
     });
     // day_sessions is optional (migration 150): no table = no one-day sessions.
-    const daySessions = (daysRes.error ? [] : (daysRes.data || [])) as DaySessionLite[];
+    const daySessions = [
+      ...((daysRes.error ? [] : (daysRes.data || [])) as DaySessionLite[]).filter((d) => seconds.get(d.session_date)?.also !== false),
+      ...[...seconds.values()].map((s): DaySessionLite => ({ session_date: s.date, title: s.title, published_at: s.publishedAt })),
+    ];
     // No week for this pack = null, and the app leaves the card out. Seven empty days would read as a week of rest.
     const weekState = laneUnknown ? 'unknown' : workouts || daySessions.some((d) => d.published_at) ? 'known' : 'none';
     const coachName = (coachRes.data as { name?: string | null } | null)?.name?.trim();
 
-    const members = roster
-      .filter((p) => p.groupId === pack.id)
+    const inPack = roster.filter((p) => p.groupId === pack.id);
+    const snapshot = whole && await boardForViewer(db, whole, marks, inPack.map((p) => p.id));
+    const members = inPack
       .sort((a, b) => a.name.localeCompare(b.name, 'he'))
       .map((p) => ({
         athleteId: p.id,
@@ -89,6 +97,7 @@ export async function GET(request: Request) {
       weekState,
       week: weekState === 'known' ? { weekStart, days: weekDays(weekStart, workouts ?? [], daySessions) } : null,
       members,
+      ...(marksUnread(marks) && { missing: ['marks'] }), // other members' `pb` was not read
     });
   } catch (err: unknown) {
     console.error('GET /api/pack-page error:', err);

@@ -7,11 +7,12 @@ import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { ensureGroupChannel, groupChannelId } from '@/lib/group-chat/server';
-import { pushGroupChatMessage } from '@/lib/group-chat/push-server';
+import { chatPushWaits, pushGroupChatMessage } from '@/lib/group-chat/push-server';
 import {
   cleanClientId, cleanText, mayDelete, mayEdit,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,10 +121,12 @@ export async function POST(request: Request) {
     // same one the staff dry run (/api/group-chat/push-preview) answers with, and the photo send
     // uses. `muted` comes from the gate: one read of group_chat_mutes, fails open. S2
     // (group_chat_notif_kind, default off) picks the category inside pushGroupChatMessage.
-    await afterResponse(() => pushGroupChatMessage(db, { groupId, authorId, members, text, muted }));
-    return NextResponse.json({ ok: true, id: sentId });
+    // Item 142: `messageWaits` = the line is in the chat, and its push waits for an approval.
+    const waits = await chatPushWaits({ byStaff: caller.isStaff, authorId, members, muted, text });
+    await afterResponse(async () => { await pushGroupChatMessage(db, { groupId, authorId, members, text, muted, messageId: sentId }); });
+    return NextResponse.json({ ok: true, id: sentId, ...waits });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/messages error:', err);
+    console.error('POST /api/group-chat/messages error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -146,6 +149,8 @@ export async function PATCH(request: Request) {
     if (!message) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     // A deleted message is refused before the guard, so a refused edit writes no audit row.
     if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted', code: 'conflict' }, { status: 409 });
+    // The line that says who joined carries their name, and is not their words.
+    if (message.type === 'system') return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     const refused = await guardChatChange(g.db, { actor: caller, action: 'edit', groupId, message, newText: text });
     if (refused) return refused;
     if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
@@ -153,7 +158,7 @@ export async function PATCH(request: Request) {
     await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
-    console.error('PATCH /api/group-chat/messages error:', err);
+    console.error('PATCH /api/group-chat/messages error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -177,7 +182,7 @@ export async function DELETE(request: Request) {
     await stream.deleteMessage(messageId);
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
-    console.error('DELETE /api/group-chat/messages error:', err);
+    console.error('DELETE /api/group-chat/messages error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

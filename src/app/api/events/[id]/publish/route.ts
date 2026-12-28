@@ -10,10 +10,12 @@ import { withSendName } from '@/lib/notifications/send-approval';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
-import { newEventCopy } from '@/lib/notifications/copy';
+import { eventUpdatedCopy, newEventCopy } from '@/lib/notifications/copy';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
 import { eventCancelled } from '@/lib/events/cancelled';
 import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +27,8 @@ export const dynamic = 'force-dynamic';
  *  - draft → schedule: goes live at publishAt (evaluated on read). `notify` is NOT
  *    honoured for scheduled publishes yet — there is no job that fires at publishAt.
  *  - published with a pending version → now: the pending version goes live, version+1;
- *    `notify` pushes an update.
+ *    `notify` pushes the club once: in the words of a new event, or of an update with
+ *    `event_update_true_words` on (not for the first edit of an event that went live on schedule).
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireStaff(request);
@@ -68,34 +71,41 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       try {
         const r = await withEventRsvpLock(supabase, id, () => rebalanceWaitlist(supabase, id, data.capacity ?? null));
         if (!r.ok) console.warn('event waitlist rebalance skipped: RSVP lock busy', id);
-      } catch (e) { console.error('event waitlist rebalance failed:', e); }
+      } catch (e) { console.error('event waitlist rebalance failed:', errorCode(e)); }
     }
 
-    let notified = 0;
+    // Phones reached. A send that threw leaves it out of the answer: how many it reached is not known, and 0 would say nobody.
+    let notified: number | undefined = 0;
     if (body?.notify === true && res.kind !== 'schedule') {
       try {
+        // Still `scheduled` = it went live at its hour, with no message: this is the first one, so it is new to them.
+        const saysUpdate = res.kind === 'update' && row.status !== 'scheduled' && await clubSwitchOn('event_update_true_words', supabase);
         const push = (locale: NotificationLocale) => ({
-          ...newEventCopy(locale, { kind: data.kind, name: data.name, date: data.date }),
+          ...(saysUpdate ? eventUpdatedCopy(locale, { name: data.name, date: data.date }) : newEventCopy(locale, { kind: data.kind, name: data.name, date: data.date })),
           url: `/dashboard/calendar/${id}`,
           tag: `event-${id}-v${data.version ?? 1}`,
           category: 'events' as const,
         });
         // notif_unified_senders (d0112): the whole club, nothing sent to an empty audience — as before.
         if (await unifiedSendersOn()) {
-          const r = await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true });
+          const r = await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true, someWillDo: true });
           notified = r.sent;
         } else {
-          const subs = await resolveAudience('all', null);
+          const subs = await resolveAudience('all', null, { someWillDo: true });
           if (subs.length > 0) {
             const r = await withSendName('event_new', () => legacyPush.localized(subs, push));
             notified = (r as { sent?: number })?.sent ?? 0;
           }
         }
-      } catch { /* best-effort */ }
+      } catch (e) {
+        notified = undefined;
+        console.error('event published, the message failed:', errorCode(e));
+      }
     }
-    return NextResponse.json({ event: data, kind: res.kind, notified });
+    // `notifyFailed`: a message was asked for and the send broke, before anybody or partway.
+    return NextResponse.json({ event: data, kind: res.kind, notified, ...(notified === undefined ? { notifyFailed: true } : {}) });
   } catch (error) {
-    console.error('Failed to publish event:', error);
+    console.error('Failed to publish event:', errorCode(error));
     return NextResponse.json({ error: 'Failed to publish event' }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { trackIfAsked } from '@/lib/academy/track-audience-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -46,12 +47,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       if (!mayActFor(caller, athleteId)) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
-      const { data: resp } = await supabase
+      const { data: resp, error: respError } = await supabase
         .from('survey_responses')
         .select('option_index')
         .eq('survey_id', id)
         .eq('athlete_id', athleteId)
         .order('option_index');
+      // Not read is not "no answer": the next tap on it would take a real one off.
+      if (respError) throw respError;
       myResponses = ((resp || []) as Array<{ option_index: number }>).map((r) => r.option_index);
       myResponse = myResponses[0] ?? null;
 
@@ -59,7 +62,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       // question but not who answered what — they can't vote in it either (respond route).
       const staffView = caller.isStaff || caller.isSuperUser;
       const { data: viewer } = staffView ? { data: null } : await supabase.from('athletes').select('id, group_id, is_academy').eq('id', athleteId).maybeSingle();
-      const inAudience = staffView || (!!viewer && surveyAudienceAllows(survey, viewer as { id: string; group_id: string | null; is_academy: boolean | null }));
+      const inAudience = staffView || (!!viewer && surveyAudienceAllows(survey, { ...(viewer as { id: string; group_id: string | null; is_academy: boolean | null }), track: await trackIfAsked(supabase, athleteId, [survey.audience_type]) }));
       // WHO PICKED WHAT (feedback #91: "who is coming tomorrow and in which pack —
       // it'd be nice to see the results and who voted for which pack"). A signed-in
       // caller only, never the no-session path above — any signed-in member since

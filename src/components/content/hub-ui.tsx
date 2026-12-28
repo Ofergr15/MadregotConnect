@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { useContentLevels } from '@/components/content/use-hub';
 import { CONTENT_TYPES, resultChips, type ContentType, type PublishedPost, type ResultChip } from '@/lib/content/hub';
+import { BackNav } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The Content hub's pieces (mockup content-v4): a kind's icon tile, its home block,
@@ -36,12 +37,13 @@ export function TypeIcon({ type, size = 34 }: { type: ContentType; size?: number
 
 /** A kind's block on the hub's home: header (opens the kind's page) and whatever it holds. */
 export function TypeBlock({ type, children }: { type: ContentType; children?: ReactNode }) {
+  const tType = useTranslations('accessPeople');
   const m = CONTENT_TYPES[type];
   return (
     <section style={typeVars(type)} className="overflow-hidden rounded-[18px] bg-card">
       <Link href={m.href} className="flex min-h-[56px] items-center gap-[11px] px-3.5 pb-2.5 pt-3 active:opacity-70">
         <TypeIcon type={type} />
-        <b className="flex-1 text-[17px] font-bold tracking-[-0.2px] text-ink-900">{m.label}</b>
+        <b className="flex-1 text-[17px] font-bold tracking-[-0.2px] text-ink-900">{tType(`type_${type}`)}</b>
         <ChevronLeft className="h-5 w-5 text-[#c4c4c9]" />
       </Link>
       {children}
@@ -103,7 +105,7 @@ export function Chips({ chips, plain }: { chips: ResultChip[]; plain?: boolean }
 
 /** A kind's page: back to the hub, the big icon and title, and its one "＋". */
 export function TypePage({ type, action, children }: { type: ContentType; action?: ReactNode; children: ReactNode }) {
-  const m = CONTENT_TYPES[type];
+  const tType = useTranslations('accessPeople');
   const t = useTranslations('contentHub');
   // A part this account was not given (הרשאות): its page says so, instead of an empty shell.
   const { levels } = useContentLevels();
@@ -114,12 +116,12 @@ export function TypePage({ type, action, children }: { type: ContentType; action
   return (
     <div style={typeVars(type)} className="space-y-0 pb-8" dir="rtl">
       <div className="flex h-11 items-center justify-between">
-        <Link href="/dashboard/content" className="inline-flex min-h-[44px] items-center gap-0.5 text-[17px] text-[#007aff]">‹ {t('title')}</Link>
+        <BackNav label={t('title')} href="/dashboard/content" swipe={false} className="mb-0" />
         {action}
       </div>
       <div className="flex items-center gap-3 pb-1.5">
         <TypeIcon type={type} size={46} />
-        <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{m.label}</h1>
+        <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{tType(`type_${type}`)}</h1>
       </div>
       {children}
     </div>
@@ -167,6 +169,7 @@ export function DateTile({ date, up }: { date: string; up?: boolean }) {
 
 /** A published post's row: what it was, when, and its own numbers. Opens its results. */
 export function PublishedRow({ post, members }: { post: PublishedPost; members: number }) {
+  const t = useTranslations('contentHub');
   return (
     <Link href={`/dashboard/content/post/${post.id}`} className="flex min-h-[64px] items-center gap-3 px-3.5 py-2.5 active:bg-page">
       {post.thumb
@@ -176,7 +179,7 @@ export function PublishedRow({ post, members }: { post: PublishedPost; members: 
         <span dir="auto" className="block truncate text-[15px] font-semibold tracking-[-0.1px] text-ink-900">{post.text || '—'}</span>
         <span className="mt-1 flex items-center gap-1.5">
           <span className="text-12 text-ink-400">{postedLabel(post.at)}</span>
-          <Chips chips={resultChips(post, members)} />
+          <Chips chips={resultChips(post, members, t)} />
         </span>
       </span>
       <ChevronLeft className="h-5 w-5 shrink-0 text-[#c4c4c9]" />

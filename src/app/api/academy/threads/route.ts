@@ -12,6 +12,7 @@ import { ensureGroupChannel } from '@/lib/group-chat/server';
 import { ANY_PACK_CHAT_SWITCH } from '@/lib/group-chat/switch';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
       ...(shown ? { showRead: shown.has(trainee.id) } : {}),
     });
   } catch (err: unknown) {
-    console.error('POST /api/academy/threads error:', err);
+    console.error('POST /api/academy/threads error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

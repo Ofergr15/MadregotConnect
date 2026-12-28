@@ -5,6 +5,7 @@ import { loadPack, packMembers } from '@/lib/packs/server';
 import { countByPack, countedMembers } from '@/lib/packs/counted';
 import { internalErrorBody } from '@/lib/api-error';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     }))).filter(Boolean);
     return NextResponse.json({ packs });
   } catch (err: any) {
-    console.error('GET /api/packs/mine error:', err);
+    console.error('GET /api/packs/mine error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession, type SessionUser } from '@/lib/auth-session';
 import { levelsFor, readGrants, type ContentKind } from '@/lib/access/grants';
+import { APPROVER_NOT_READ, isApproval, MAY_NOT_APPROVE } from '@/lib/access/approving';
 import { addDraft, type DraftPath } from '@/lib/access/drafts';
 import { notifyAthlete } from '@/lib/push';
 import { draftRequestCopy } from '@/lib/notifications/catalog';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 
 /**
  * The gate of a Content publish route (lib/access/grants + drafts). The route's own rule
@@ -16,7 +17,7 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
  */
 export async function publishGate(request: Request, kind: ContentKind, path: DraftPath, legacy: (u: SessionUser) => boolean,
   /** A request that could never be published: told now, instead of being kept as a draft an admin then can't approve. */
-  refuse?: (body: unknown) => Response | null): Promise<
+  refuse?: (body: unknown, user: SessionUser) => Response | null | Promise<Response | null>): Promise<
   { denied: Response; user?: undefined } | { denied: null; user: SessionUser }
 > {
   const auth = await requireSession(request);
@@ -24,13 +25,23 @@ export async function publishGate(request: Request, kind: ContentKind, path: Dra
   const user = auth.user;
   if (legacy(user)) return { denied: null, user };
   const db = createServerClient();
-  const grant = user.athleteId ? (await readGrants(db))[user.athleteId] : undefined;
+  const approval = isApproval(request);
+  let grants: Awaited<ReturnType<typeof readGrants>> = {};
+  try {
+    if (user.athleteId) grants = await readGrants(db, { orThrow: approval });
+  } catch (err) {
+    console.error('[publish-gate] the approver\'s grants were not read:', errorCode(err));
+    return { denied: NextResponse.json(APPROVER_NOT_READ, { status: 409 }) };
+  }
+  const grant = user.athleteId ? grants[user.athleteId] : undefined;
   const level = levelsFor({ role: 'runner' }, grant)[kind];
   if (level >= 3) return { denied: null, user };
+  // Approving somebody's draft: it is published or it waits as it was, never kept a second time.
+  if (approval) return { denied: NextResponse.json(MAY_NOT_APPROVE, { status: 403 }) };
   if (level !== 2) return { denied: NextResponse.json({ error: 'Not authorized.' }, { status: 403 }) };
 
   const body = await request.clone().json().catch(() => null);
-  const refused = refuse?.(body);
+  const refused = await refuse?.(body, user);
   if (refused) return { denied: refused };
   const { data: me } = user.athleteId ? await db.from('athletes').select('name').eq('id', user.athleteId).maybeSingle() : { data: null };
   const byName = (me as { name?: string } | null)?.name ?? user.email ?? null;

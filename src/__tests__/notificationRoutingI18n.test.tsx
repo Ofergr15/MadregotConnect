@@ -25,7 +25,7 @@ const payload = (migrated: boolean) => ({
   roles: [{ role: 'admin', people: 1 }, { role: 'mystery_role', people: 2 }],
   kinds: [
     {
-      kind: 'bug', label: 'Bug', hint: 'hint', source: 'src', roles: { admin: true },
+      kind: 'bug', label: 'Bug', hint: 'hint', source: 'src', roles: { admin: true, mystery_role: true },
       recipients: [{ id: 'a', name: 'Dana', role: 'admin', devices: 0, muted: true }],
     },
     { kind: 'pain', label: 'Pain', hint: 'hint', source: 'src', roles: {}, recipients: [] },
@@ -53,6 +53,13 @@ describe('NotificationRouting i18n', () => {
     expect(html).toContain('1 club member<');
     expect(html).toContain('mystery_role');
     expect(html).not.toContain('dir="rtl"');
+  });
+
+  it('the routing is read here and changed in one place: a link per alert, to that alert, and no switch', () => {
+    const html = render('he');
+    expect(html).toContain('/dashboard/access?tab=alerts&amp;kind=bug&amp;from=notifRouting');
+    expect(html).toContain('/dashboard/access?tab=alerts&amp;kind=pain&amp;from=notifRouting');
+    expect(html).not.toContain('role="switch"');
   });
 
   it('names the migration file in both languages while the table is missing', () => {

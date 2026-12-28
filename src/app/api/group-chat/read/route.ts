@@ -5,6 +5,7 @@ import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { groupChannelId } from '@/lib/group-chat/server';
 import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,12 +35,12 @@ export async function POST(request: Request) {
       } catch (err) {
         // No channel yet (nobody has written) or the caller isn't a Stream member yet: there is
         // nothing unread, so the answer is the same. Logged, not surfaced.
-        console.warn('group-chat read: markRead skipped', String(err));
+        console.warn('group-chat read: markRead skipped', errorCode(err));
       }
     }
     return NextResponse.json({ ok: true, groupId, unread: 0 }, { headers: NO_STORE });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/read error:', err);
+    console.error('POST /api/group-chat/read error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
   }
 }

@@ -182,7 +182,8 @@ export async function approveSuggestion(g: Extract<SuggestGate, { denied: null }
     .order('created_at', { ascending: false }).limit(1);
   if (curErr) throw new Error(curErr.message);
   const existing = ((cur || []) as Array<{ id: string; status: string | null; parsed_workouts: unknown }>)[0] ?? null;
-  if (existing && SENT.has(String(existing.status))) return err(409, 'week_already_sent', 'That week was already sent; edit it in the plan builder');
+  const alreadySent = () => err(409, 'week_already_sent', 'That week was already sent; edit it in the plan builder');
+  if (existing && SENT.has(String(existing.status))) return alreadySent();
 
   // Claim the draft first, so two approvals can't both write the week.
   const stamp = new Date().toISOString();
@@ -197,11 +198,15 @@ export async function approveSuggestion(g: Extract<SuggestGate, { denied: null }
   const saved = await saveWeekPlanRow(db, {
     weekStart: week, parsed, status: 'draft', athleteId: null,
     originalInput: existing ? undefined : '[week suggestion]', by: caller.athleteId ?? null, kind: 'week_suggestion',
+    // Read again at the write: sent since the check above, or sent and a draft again, stays; not read = not written.
+    refuseSent: true,
+    // Nor over a coach's edit from a moment ago: what is written was made from `existing`.
+    madeFrom: existing,
   }).catch((error: unknown) => {
     console.error('week suggestion: writing the week threw:', id, error);
-    return { data: null, error };
+    return { data: null, error: error ?? new Error('save failed'), sent: undefined, changed: undefined };
   });
-  if (saved.error) {
+  if (saved.error || saved.sent) {
     // The week wasn't written: the draft goes back to being a draft.
     // Only this approval, and said when it stays approved with no week behind it: nobody can approve it again then.
     const back = () => db.from(WEEK_SUGGESTIONS_TABLE).update({ status: 'draft', approved_by: null, approved_at: null })
@@ -209,6 +214,12 @@ export async function approveSuggestion(g: Extract<SuggestGate, { denied: null }
     let { error: stuck } = await back();
     if (stuck) ({ error: stuck } = await back());
     if (stuck) console.error('week suggestion: no week was written, and it still reads as approved:', id, stuck.message);
+    if (!saved.error) {
+      if (SENT.has(String(saved.sent?.status))) return alreadySent();
+      // Only edited: a code of its own. The app says "refresh" to a code it doesn't know, and "already sent" to the other one.
+      if (saved.changed) return err(409, 'week_changed', 'That week was changed meanwhile; refresh and approve again');
+      return err(409, 'week_already_sent', 'That week was sent meanwhile; look at it in the plan builder');
+    }
     throw new Error('weekly_plans write failed');
   }
   const planId = String((saved.data as { id?: string } | null)?.id ?? '');

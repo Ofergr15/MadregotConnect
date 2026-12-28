@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { Drawer } from 'vaul';
 import { cn } from '@/lib/utils';
 import { useBackDismiss } from '@/lib/use-back-dismiss';
@@ -7,6 +8,8 @@ import { useBackDismiss } from '@/lib/use-back-dismiss';
 export interface SheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Asked before Escape, Back, a tap outside or a drag closes the sheet. False: it stays open, and the caller shows its question. */
+  beforeClose?: () => boolean;
   title?: React.ReactNode;
   leadingAction?: React.ReactNode;
   trailingAction?: React.ReactNode;
@@ -29,6 +32,7 @@ export interface SheetProps {
 export function SheetDrawer({
   open,
   onOpenChange,
+  beforeClose,
   title,
   leadingAction,
   trailingAction,
@@ -41,13 +45,26 @@ export function SheetDrawer({
   // vaul already handles Escape and the swipe-down drag; this adds the third way
   // out of a sheet, which on a phone is the main one — the back gesture. Every
   // sheet in the app renders through this component, so they all get it at once.
-  useBackDismiss(open, () => onOpenChange(false));
+  useBackDismiss(open, () => onOpenChange(false), beforeClose);
+
+  const content = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const change = (next: boolean) => {
+    if (!next && beforeClose && !beforeClose()) {
+      // A drag leaves the drawer where the finger let go, and vaul only moves it back when the drag was too short to close.
+      if (content.current?.style.transform) { content.current.style.transition = 'transform 0.3s'; content.current.style.transform = 'translate3d(0, 0, 0)'; }
+      if (overlay.current?.style.opacity) overlay.current.style.opacity = '1';
+      return;
+    }
+    onOpenChange(next);
+  };
 
   return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange} shouldScaleBackground>
+    <Drawer.Root open={open} onOpenChange={change} shouldScaleBackground>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-[300] bg-black/60 backdrop-blur-sm" />
+        <Drawer.Overlay ref={overlay} className="fixed inset-0 z-[300] bg-black/60 backdrop-blur-sm" />
         <Drawer.Content
+          ref={content}
           className={cn(
             'fixed bottom-0 inset-x-0 z-[310] flex flex-col outline-none',
             'rounded-t-card border-t border-page bg-card',

@@ -141,7 +141,7 @@ describe('the keys built at run time exist', () => {
     expect(tr('he', 'roleWelcome')('titleNamed', { name: 'נועה' })).toBe('ברוך הבא לצוות, נועה');
     expect(tr('he', 'memberSheet')('lastTest', { when: '5:10 · 12.8' })).toBe('אחרון: 5:10 · 12.8');
     expect(HE.academyThreadPanel.errFallback).toBe('לא הצלחנו לפתוח את השרשור. נסו לרענן בעוד רגע.');
-    expect(HE.academyThreadPanel.errNotAcademy).toBe('השרשור נפתח לחניכי האקדמיה בלבד.');
+    expect(HE.academyThreadPanel.errNotAcademy).toBe('השרשור נפתח למתאמני האקדמיה בלבד.');
     expect(HE.academyThreadPanel.sendFailed).toBe('ההודעה לא נשלחה');
   });
 });

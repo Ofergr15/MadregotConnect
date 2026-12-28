@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { readEmailConfig } from './config';
@@ -140,12 +141,12 @@ async function writeLog(row: Record<string, unknown>): Promise<string | null> {
     if (error) {
       // 42P01 = table missing, i.e. migration 096 has not been applied yet. Expected,
       // and not worth shouting about; anything else is a real problem worth a log line.
-      if (error.code !== '42P01') console.error('email_log insert failed:', error.message);
+      if (error.code !== '42P01') console.error('email_log insert failed:', errorCode(error));
       return null;
     }
     return (data?.id as string) ?? null;
   } catch (err) {
-    console.error('email_log insert threw:', err);
+    console.error('email_log insert threw:', errorCode(err));
     return null;
   }
 }
@@ -232,7 +233,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
       const code = error.name || 'resend_error';
       const reason = error.message || 'Resend refused the send';
       const logId = await writeLog({ ...base, status: 'refused', error_code: code, error_message: reason });
-      console.error(`Email refused (${msg.template}) → ${msg.logNoAddress ? 'unknown address' : to.join(', ')}: ${code}: ${reason}`);
+      console.error(`Email refused (${msg.template}): ${code}`);
       return { ok: false, status: 'refused', code, reason, logId };
     }
 
@@ -245,7 +246,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
     // Network, timeout, a bad key shape — anything that never reached the API.
     const reason = err instanceof Error ? err.message : 'Send failed';
     const logId = await writeLog({ ...base, status: 'failed', error_code: 'exception', error_message: reason });
-    console.error(`Email threw (${msg.template}) → ${msg.logNoAddress ? 'unknown address' : to.join(', ')}:`, err);
+    console.error(`Email threw (${msg.template}):`, errorCode(err));
     return { ok: false, status: 'failed', code: 'exception', reason, logId };
   }
 }

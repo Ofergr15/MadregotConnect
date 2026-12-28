@@ -10,12 +10,16 @@
  * the thread after the answer makes it wait again.
  */
 
+import { dayReportOf } from './day-report';
+
 /** How far back the tab and the dot look. Older unanswered feedback is history. */
 export const WAITING_DAYS = 60;
 
 export interface FeedbackLike {
   id: string;
   athleteId: string;
+  /** Its run's number; null = about no run. Left out = not read. */
+  activityId?: number | null;
   createdAt: string;
   pain: boolean | null;
   painDetail?: string | null;
@@ -25,8 +29,9 @@ export interface FeedbackLike {
   messages: Array<{ createdAt: string; fromStaff?: boolean }>;
 }
 
-export const asksForAnswer = (f: Pick<FeedbackLike, 'pain' | 'wantsFeedback' | 'comment'>) =>
-  f.pain === true || f.wantsFeedback === true || !!f.comment?.trim();
+/** "I did not run today" (./day-report) tells and asks nothing. */
+export const asksForAnswer = (f: Pick<FeedbackLike, 'pain' | 'wantsFeedback' | 'comment' | 'activityId'>) =>
+  f.pain === true || f.wantsFeedback === true || (!!f.comment?.trim() && !dayReportOf({ run: f.activityId, comment: f.comment }));
 
 /** When a coach last answered it (a reply, a staff message, or "handled"), or null. */
 export function answeredAt(f: FeedbackLike): string | null {
@@ -53,18 +58,21 @@ export function tabForFeedback(items: FeedbackLike[], id: string): 'waiting' | '
 }
 
 /** Pain that keeps coming back, by the body part a runner names. */
-const BODY_PARTS: Array<{ label: string; re: RegExp }> = [
-  { label: 'שין ספלינטס', re: /שין|shin/i },
-  { label: 'ברך', re: /ברך|ברכיים|knee/i },
-  { label: 'קרסול', re: /קרסול|ankle/i },
+const BODY_PARTS: Array<{ key: string; label: string; re: RegExp }> = [
+  { key: 'shin', label: 'שין ספלינטס', re: /שין|shin/i },
+  { key: 'knee', label: 'ברך', re: /ברך|ברכיים|knee/i },
+  { key: 'ankle', label: 'קרסול', re: /קרסול|ankle/i },
   // Not `גב\b`: JS `\b` knows only ASCII word characters, so it never matched "כאב גב"
   // (a space or the end after a Hebrew letter is not a boundary to it). "Not followed by
   // another Hebrew letter" keeps גבוה / גבעה out and lets גב, בגב, גב תחתון in.
-  { label: 'גב', re: /גב(?![\u05D0-\u05EA])|back/i },
-  { label: 'אכילס', re: /אכילס|achill/i },
-  { label: 'כף רגל', re: /כף רגל|כפות|plantar|foot/i },
-  { label: 'ירך', re: /ירך|המסטרינג|hamstring|hip/i },
+  { key: 'back', label: 'גב', re: /גב(?![\u05D0-\u05EA])|back/i },
+  { key: 'achilles', label: 'אכילס', re: /אכילס|achill/i },
+  { key: 'foot', label: 'כף רגל', re: /כף רגל|כפות|plantar|foot/i },
+  { key: 'hip', label: 'ירך', re: /ירך|המסטרינג|hamstring|hip/i },
 ];
+
+/** The message key (`feedbackInbox.part_<key>`) of a body part's name. */
+export const bodyPartKey = (label: string) => BODY_PARTS.find((p) => p.label === label)?.key ?? null;
 
 export function recurringPain(items: FeedbackLike[], now: Date = new Date()): { label: string; count: number } | null {
   const since = new Date(now.getTime() - 45 * 86_400_000).toISOString();

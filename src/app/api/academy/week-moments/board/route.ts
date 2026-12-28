@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { planWeekStartOf } from '@/lib/utils';
 import { managerBoard, MomentsNotMigrated } from '@/lib/academy/week-moments-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
     return NextResponse.json(await managerBoard(createServerClient(), weekStart, new Date().toISOString()));
   } catch (e) {
     if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: 'Internal error', code: e.code }, { status: 503 });
-    console.error('GET /api/academy/week-moments/board', e);
+    console.error('GET /api/academy/week-moments/board', errorCode(e));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

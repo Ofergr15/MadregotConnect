@@ -1,14 +1,17 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { apiError } from '@/lib/api-error';
 import { requireContentStaff } from '@/lib/auth/require-content-staff';
 import { dayWatchChanges, planWatchChanges } from '@/lib/watch/changes';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { createServerClient } from '@/lib/supabase/server';
 import { readPreviewWorkouts } from '@/lib/watch/send-preview';
 import { previewOn } from '@/lib/watch/send-preview-server';
 
 export const dynamic = 'force-dynamic';
 
+// ?planId= also gets `messageApproval` ('needed' | 'unread', switch `send_approval_gate`), as GET plan-builder/weeks/[week]: the planner says that the week's message waits. Not there = off.
 // GET ?planId= | ?date=YYYY-MM-DD -> { days: [{ key, dayOfWeek, date, stale }], staleAthletes }
 //   What on the watches is now the previous version, and whose (lib/watch/changes.ts).
 // &detail=1, with `watch_send_preview` on -> each day also has `detail` { was?, now } and `without`, and a week has `removed`; `holders` = how many have any of it.
@@ -20,11 +23,14 @@ export async function GET(request: Request) {
     const planId = q.get('planId');
     const date = q.get('date');
     const detail = q.get('detail') === '1' && await previewOn(athleteId, createServerClient());
-    if (planId) return NextResponse.json(detail ? await planWatchChanges(planId, undefined, undefined, { detail }) : await planWatchChanges(planId));
+    if (planId) {
+      const [changes, approval] = await Promise.all([detail ? planWatchChanges(planId, undefined, undefined, { detail }) : planWatchChanges(planId), messageApproval(false)]);
+      return NextResponse.json({ ...changes, ...approval });
+    }
     if (date && isCalendarDate(date)) return NextResponse.json(detail ? await dayWatchChanges(date, undefined, { detail }) : await dayWatchChanges(date));
     return apiError(400, 'planId or date required');
   } catch (err) {
-    console.error('[watch/changes] failed:', err);
+    console.error('[watch/changes] failed:', errorCode(err));
     return apiError(500, 'Failed');
   }
 }
@@ -43,7 +49,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await planWatchChanges(body.planId, db, undefined, { detail: true, workouts }));
   } catch (err) {
-    console.error('[watch/changes] failed:', err);
+    console.error('[watch/changes] failed:', errorCode(err));
     return apiError(500, 'Failed');
   }
 }

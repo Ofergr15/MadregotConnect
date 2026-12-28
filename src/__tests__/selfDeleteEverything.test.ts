@@ -119,7 +119,7 @@ describe('1. where they ran', () => {
 
   it.each([['athlete_activities', 'update', 'laps'], ['athlete_wellness', 'delete', 'athlete_wellness']])('%s cannot be written: not called deleted, and a repeat finishes it', async (table, op, said) => {
     fail = (q) => q.table === table && q.op === op;
-    expect(await selfDelete({})).toMatchObject({ ok: false, failed: [`${said}: db timeout`] });
+    expect(await selfDelete({})).toMatchObject({ ok: false, failed: [`${said}: db timeout [57014]`] });
     fail = () => false;
     expect((await selfDelete({ resume: true })).ok).toBe(true);
     expect(t().athlete_activities.find((a) => a.athlete_id === ME)!.laps).toBeNull();
@@ -155,7 +155,7 @@ describe('1. where they ran', () => {
 
   it('the runs could not be read: not called deleted', async () => {
     fail = (q) => q.table === 'athlete_activities' && q.op === 'select';
-    expect(await selfDelete({})).toMatchObject({ ok: false, failed: ['activities: db timeout', 'laps: db timeout'] });
+    expect(await selfDelete({})).toMatchObject({ ok: false, failed: ['activities: db timeout [57014]', 'laps: db timeout [57014]'] });
   });
 });
 
@@ -222,7 +222,7 @@ describe('2. pain, health and what they wrote', () => {
 
   it('a message that could not go keeps its report, so the next try finds it', async () => {
     fail = (q) => q.table === 'pain_report_messages' && q.op === 'delete';
-    expect((await selfDelete()).failed).toEqual(['pain_report_messages: db timeout']);
+    expect((await selfDelete()).failed).toEqual(['pain_report_messages: db timeout [57014]']);
     expect(of('pain_reports')).toHaveLength(2);
     expect(users).toHaveLength(2);
     fail = () => false;
@@ -326,7 +326,7 @@ describe('3. their name in what stays', () => {
   it.each(['select', 'update'])('a list whose %s fails still stops it', async (op) => {
     store(lists());
     fail = (q) => q.table === 'app_settings' && q.op === op && q.filters.join().includes('access_log');
-    expect((await selfDelete()).failed).toEqual(['app_settings access_log: db timeout']);
+    expect((await selfDelete()).failed).toEqual(['app_settings access_log: db timeout [57014]']);
     expect(users).toHaveLength(2);
     fail = () => false;
     expect((await selfDelete()).ok).toBe(true);
@@ -514,7 +514,7 @@ describe('safety', () => {
   it('a failure on the way back in is reported and stops nothing', async () => {
     fail = (q) => q.table === 'race_positions';
     const r = await selfDelete({ everything: true, resume: true });
-    expect(r).toMatchObject({ ok: false, failed: ['race_positions: db timeout'] });
+    expect(r).toMatchObject({ ok: false, failed: ['race_positions: db timeout [57014]'] });
     expect(row().status).toBe('removed');
   });
 
@@ -589,7 +589,7 @@ describe('what coaches wrote on tests and on a change of coach', () => {
 
   it.each([['academy_tests', 2], ['academy_coach_history', 1]])('%s cannot be written: said, the login stays, and the next try finishes', async (table, times) => {
     fail = (q) => q.table === table && q.op === 'update';
-    expect(await selfDelete()).toMatchObject({ ok: false, failed: Array(times).fill(`${table}: db timeout`) });
+    expect(await selfDelete()).toMatchObject({ ok: false, failed: Array(times).fill(`${table}: db timeout [57014]`) });
     expect(users).toHaveLength(2);
     fail = () => false;
     expect((await selfDelete()).ok).toBe(true);
@@ -609,6 +609,29 @@ describe.each([['switched off', {}], ['everything', { everything: true }]])('wha
   it('goes, only theirs', async () => {
     expect(await selfDelete(opts)).toMatchObject({ ok: true, failed: [] });
     expect(t().result_approvals.map((r) => r.id)).toEqual(['r2']);
+  });
+  it('a champions or 2000 m result that waits or was turned down: only that stays, with nothing of the person', async () => {
+    const item = (id: string, table_key: string, status: string) => ({ id, version: 2, table_key, bucket_key: '10k', athlete_id: ME, runner_name: null, result_key: `${table_key}:${id}`, activity_id: `run-${id}`, start_at: '2026-12-20T06:00:00',
+      distance_m: 10000, duration_s: 2300, seconds: 2300, from_segment: false, status, origin: 'new', waiting_since: '2026-12-21T08:00:00Z', decided_at: '2026-12-22T08:00:00Z', decided_by: OTHER, told_at: null, reminded_at: null, created_at: '2026-12-21T08:00:00Z', updated_at: '2026-12-22T08:00:00Z' });
+    t().result_approvals.push(item('c-no', 'champions', 'rejected'), item('t-open', 'test2000', 'waiting'), item('c-yes', 'champions', 'approved'), item('t-gone', 'test2000', 'withdrawn'), item('rec-no', 'records', 'rejected'));
+    for (const [i, id] of ['c-no', 't-open', 'r2'].entries()) t().result_approval_events.push({ id: i, approval_id: id, action: 'rejected', seconds: 2300, by_athlete: OTHER, note: 'Dana cut the course', at: '2026-12-22T08:00:00Z' });
+    expect(await selfDelete(opts)).toMatchObject({ ok: true, failed: [] });
+    const kept = t().result_approvals.filter((r) => r.id !== 'r2');
+    expect(kept.map((r) => [r.id, r.status])).toEqual([['c-no', 'rejected'], ['t-open', 'waiting']]);
+    // Every column that still has a value. The account pages promise a full erase: a new one here is a decision, not a detail.
+    for (const r of kept) expect(Object.keys(r).filter((k) => r[k] !== null).sort()).toEqual(['bucket_key', 'created_at', 'from_segment', 'id', 'origin', 'reminded_at', 'result_key', 'runner_name', 'seconds', 'status', 'table_key', 'told_at', 'updated_at', 'version', 'waiting_since']);
+    expect(new Set(kept.map((r) => r.runner_name))).toEqual(new Set(['חשבון שנמחק']));
+    expect(JSON.stringify(kept)).not.toMatch(new RegExp(`${ME}|${OTHER}|Dana|run-`));
+    expect(t().result_approval_events.map((e) => e.approval_id)).toEqual(['r2']);
+  });
+  it.each(['select', 'update'])('the kept ones could not be cleared (%s): it stops with the login alive, and asking again finishes', async (op) => {
+    t().result_approvals.push({ id: 'c-no', table_key: 'champions', athlete_id: ME, status: 'rejected' });
+    fail = (q) => q.table === 'result_approvals' && q.op === op;
+    expect(await selfDelete(opts)).toMatchObject({ ok: false, failed: ['result_approvals: db timeout'] });
+    expect(users).toHaveLength(2);
+    fail = () => false;
+    expect((await selfDelete(opts)).ok).toBe(true);
+    expect(t().result_approvals.map((r) => [r.id, r.athlete_id])).toEqual([['r2', OTHER], ['c-no', null]]);
   });
   it('could not go: it stops with the login alive, and asking again finishes', async () => {
     fail = (q) => q.table === 'result_approvals' && q.op === 'delete';
@@ -638,9 +661,21 @@ describe('cut off after the login is gone', () => {
     expect((await selfDelete({ everything: true, resume: true })).ok).toBe(true);
     expect(requests()).toEqual([['done', expect.stringMatching(/^self-service: deleted/)]]);
   });
-  it('switched off: as it was, nothing is left open', async () => {
+  it('switched off: a failed step leaves one open request, and the retry closes it', async () => {
     fail = (q) => q.table === 'activity_streams' && q.op === 'delete';
     expect((await selfDelete({})).ok).toBe(false);
-    expect(requests().map((r) => r[0])).toEqual(['done']);
+    expect(requests()).toEqual([['pending', expect.stringMatching(/the login is gone and a step is left/)]]);
+    fail = () => false;
+    expect((await selfDelete({ resume: true })).ok).toBe(true);
+    expect(requests()).toEqual([['done', expect.stringMatching(/^self-service: deleted/)]]);
+  });
+  it.each([true, false])('which requests are open is not read at the end (full deletion %s): not done, and the retry closes the open one', async (everything) => {
+    let once = false;
+    fail = (q) => { if (once || q.table !== 'account_deletion_requests' || q.op !== 'select' || row().status !== 'removed') return false; once = true; return true; };
+    expect(await selfDelete({ everything })).toMatchObject({ ok: false, audit: 'failed', failed: ['audit'] });
+    expect(once).toBe(true);
+    expect(requests()).toEqual([['pending', expect.stringMatching(/to be finished/)]]);
+    expect((await selfDelete({ everything, resume: true })).ok).toBe(true);
+    expect(requests()).toEqual([['done', expect.stringMatching(/^self-service: deleted/)]]);
   });
 });

@@ -1,3 +1,7 @@
+import { audienceTrack, type TrackAudience } from '@/lib/academy/track-audience';
+import { markedTracks } from '@/lib/academy/track-audience-server';
+import { withoutOverCovers } from '@/lib/academy/coach-cover-server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { createServerClient } from '@/lib/supabase/server';
@@ -153,8 +157,10 @@ type SentRow = Record<string, any>;
 interface SentAnswer { data: SentRow[] | null; error: { code?: string } | null }
 /** One audience a sent row can be addressed to; `id` for a group's or one athlete's. */
 type Audience = { type: 'all' | 'academy' } | { type: 'group' | 'athlete'; id: string };
+/** Either track of the academy, in one read. */
+const TRACKS: TrackAudience[] = ['academy_teams', 'academy_online'];
 
-const SENT_COLUMNS = 'id, kind, title_he, body_he, url, last_sent_at, audience_type';
+const SENT_COLUMNS = 'id, kind, title_he, body_he, url, last_sent_at, audience_type, created_by';
 
 /**
  * The newest INBOX_WINDOW sent rows of ONE audience.
@@ -171,14 +177,17 @@ const SENT_COLUMNS = 'id, kind, title_he, body_he, url, last_sent_at, audience_t
  * 150, not 50: the page folds each day's "X finished a run" into one row (lib/notifications/history
  * foldRuns), and at ~30 of those a day a 50-row window was under two days of history (2026-10-11).
  */
-async function readSent(supabase: ReturnType<typeof createServerClient>, to: Audience): Promise<SentAnswer> {
+async function readSent(supabase: ReturnType<typeof createServerClient>, to: Audience | TrackAudience[]): Promise<SentAnswer> {
   const read = (columns: string) => {
     let q = supabase
       .from('scheduled_notifications')
       .select(columns)
-      .eq('status', 'sent')
-      .eq('audience_type', to.type);
-    if ('id' in to) q = q.eq('audience_id', to.id);
+      .eq('status', 'sent');
+    if (Array.isArray(to)) q = q.in('audience_type', to);
+    else {
+      q = q.eq('audience_type', to.type);
+      if ('id' in to) q = q.eq('audience_id', to.id);
+    }
     return q
       .not('url', 'like', '#ledger:%')
       .order('last_sent_at', { ascending: false })
@@ -189,6 +198,20 @@ async function readSent(supabase: ReturnType<typeof createServerClient>, to: Aud
   // actor_athlete_id not migrated yet — degrade to the pre-071 shape.
   if (error?.code === '42703' || error?.code === 'PGRST200') ({ data, error } = await read(SENT_COLUMNS));
   return { data, error };
+}
+
+/** What was sent to this person's own track of the academy. The track is read only when something was sent to one. Not read = without these, and the rest of the inbox as it is. */
+async function readTrackSent(supabase: ReturnType<typeof createServerClient>, athleteId: string): Promise<SentRow[]> {
+  try {
+    const { data, error } = await readSent(supabase, TRACKS);
+    if (error) throw error;
+    if (!data?.length) return [];
+    const track = (await markedTracks(supabase, [athleteId])).get(athleteId);
+    return track ? data.filter((r) => audienceTrack(r.audience_type as string) === track) : [];
+  } catch (err) {
+    console.error('inbox: the messages to one track were not read:', errorCode(err));
+    return [];
+  }
 }
 
 /** The audiences' reads as the one list they were: newest first (a row with no time first, as Postgres orders it), one window. */
@@ -288,10 +311,14 @@ export async function GET(request: Request) {
     const audiences: Audience[] = [...always];
     if (a.group_id) audiences.push({ type: 'group', id: String(a.group_id) });
     if (a.is_academy) audiences.push({ type: 'academy' });
+    const trackRead = a.is_academy ? readTrackSent(supabase, athleteId) : null;
     const sent = await Promise.all(audiences.map(sentTo));
     const failed = sent.find((r) => r.error);
     if (failed) throw failed.error;
-    let data = newestSent(sent.map((r) => r.data));
+    let data = newestSent([...sent.map((r) => r.data), ...(trackRead ? [await trackRead] : [])]);
+
+    // What came to a coach who covered for another one goes when the cover does.
+    data = await withoutOverCovers(supabase, athleteId, data);
 
     // App Review (01.12): a test-account caller's inbox is its own one-to-one rows only, from no
     // actor or one in its demo group. Club-wide/group/academy broadcasts and club posts name real
@@ -331,7 +358,7 @@ export async function GET(request: Request) {
   } catch (err: unknown) {
     // The real error goes to the log only: a PostgrestError's text names columns,
     // filters and ids (T111).
-    console.error('GET /api/notifications/inbox error:', err);
+    console.error('GET /api/notifications/inbox error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load notifications', code: 'internal', items: [], unread: 0 }, { status: 500 });
   }
 }

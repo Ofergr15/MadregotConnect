@@ -12,6 +12,14 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  * Same visibility as /api/activities/stream: any verified member; the heart-rate pieces only
  * for whoever may see this runner's heart-rate line.
  * The similar sessions (the runner's comparable workouts) only for the runner and staff (ROLE-AUDIT S1).
+ *
+ * `include=record_line` adds `recordLine`: the records this run set, [{ bucket, seconds, current, previous? }] (lib/prs/run-record-line),
+ * read off the same stored table as `prs`. `previous` = { seconds } of the record before it, for a teammate by the same rule as `prs`.
+ * Never where the pace is hidden from this caller; not read = the field is not there. Asked for only by an app with
+ * `native_run_record_line` on.
+ *
+ * `include=main_run` adds `mainRun`, `linked` seen from the other side: on a warm-up or a cool-down (up to 6 km), the longer run within
+ * 45 minutes of it, in the shape of `linked`, by the same mark rule. null = none, or not for this caller.
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -27,7 +35,9 @@ import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-priva
 import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import { runsWithToldTime } from '@/lib/prs/earlier-run';
+import { mayHoldRecord, readRecordLine, type RunRecordLine } from '@/lib/prs/run-record-line';
 import { ownPriorRecord, priorRecordFromSnapshot, priorRecordRunId } from '@/lib/prs/prior-record';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { mayShowAsRecord, ownBreaks, readContext } from '@/lib/result-approval/readers';
@@ -39,10 +49,13 @@ import { bestEffort, heatCostSec, readWorkout, recoveries, technique, withoutVer
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { UUID_RE, activityCacheControl, badActivityId } from '@/lib/activities/activity-id';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 
 const EFFORTS: Array<[string, number]> = [['400', 400], ['1k', 1000], ['mile', 1609], ['5k', 5000], ['10k', 10000]];
 const PR_RANGE = { '5k': 5000, '10k': 10000 };
+/** A warm-up or a cool-down is no longer than this. */
+const PIECE_M = 6000;
 /** How many recent runs the similar-sessions search looks at. */
 const SIMILAR_WINDOW = 120;
 /** Laps are read for this many candidates at a time. */
@@ -88,14 +101,15 @@ async function plannedHard(supabase: ReturnType<typeof createServerClient>, acti
 }
 
 async function handleGET(request: Request) {
-  const activityId = new URL(request.url).searchParams.get('activityId');
+  const query = new URL(request.url).searchParams;
+  const activityId = query.get('activityId');
   if (!activityId || !UUID_RE.test(activityId)) return badActivityId();
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const supabase = createServerClient();
   try {
     const { data: row, error } = await supabase.from('athlete_activities')
-      .select('id, athlete_id, start_time, distance, duration, average_pace, start_lat, start_lng, laps, executed_workout')
+      .select('id, athlete_id, activity_type, start_time, distance, duration, average_pace, start_lat, start_lng, laps, executed_workout')
       .eq('id', activityId).maybeSingle();
     if (error) throw error;
     if (!row) return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
@@ -157,15 +171,27 @@ async function handleGET(request: Request) {
     const wanted = Object.keys(PR_RANGE).filter((k) => efforts.some((e) => e!.key === k));
     // The records, the similar sessions and the "was this planned hard" read depend on
     // the first wave only, not on each other: one more wave, not three.
+    let priorUnread = false;
+    // One read of the stored table, for the records beside the run and for the run's own.
+    const readBoard = async () => {
+      const [whole, marks, approvals] = await Promise.all([readClubRecords(supabase).catch(() => null), selfOrStaff ? null : readBoardMarks(supabase, caller), approvalMode(supabase)]);
+      priorUnread = marksUnread(marks);
+      const snapshot = whole && await boardForViewer(supabase, whole, marks, row.athlete_id ? [row.athlete_id] : []);
+      return { whole, snapshot, approvals };
+    };
+    let board: ReturnType<typeof readBoard> | null = null;
     const prsWork = (async () => { if (wanted.length) {
-      const [snapshot, approvals] = await Promise.all([readClubRecords(supabase).catch(() => null), approvalMode(supabase)]);
+      const { whole, snapshot, approvals } = await (board ??= readBoard());
       for (const k of wanted) prs[k] = priorRecordFromSnapshot(snapshot, row.athlete_id, k, row.id);
       // A teammate gets it when they may be told of the run it is from (earlier-run). When not, there is none: an older one is not
       // the record this run is held against. A stated time has no run.
       if (row.athlete_id && !selfOrStaff) {
-        const from = new Map(wanted.map((k) => [k, prs[k] ? priorRecordRunId(snapshot, row.athlete_id, k, row.id) : null]));
-        const told = await runsWithToldTime(supabase, caller, row.athlete_id, [...from.values()].flatMap((id) => id ?? []));
-        for (const [k, id] of from) if (id && !told.has(id)) prs[k] = null;
+        const from = new Map(wanted.map((k) => [k, priorRecordRunId(whole, row.athlete_id, k, row.id)]));
+        const told = await runsWithToldTime(supabase, caller, row.athlete_id, wanted.flatMap((k) => (prs[k] && from.get(k)) || []));
+        for (const k of wanted) {
+          const id = from.get(k) ?? null;
+          if (id !== priorRecordRunId(snapshot, row.athlete_id, k, row.id) || (id && !told.has(id))) prs[k] = null;
+        }
       }
       if (approvals === 'off' || (approvals === 'unknown' && snapshot && !snapshot.approvals)) return;
       // `club_result_approval`: the club table lacks what still waits. The runner and staff compare with their real record; for
@@ -181,15 +207,32 @@ async function handleGET(request: Request) {
       if (ctx) for (const k of beats) if (!mayShowAsRecord(ctx, row.athlete_id, k, { ...run, seconds: efforts.find((e) => e!.key === k)!.seconds })) prs[k] = null;
     } })();
 
+    const asks = (query.get('include') ?? '').split(',');
+    const asksLine = asks.includes('record_line');
+    const readsLine = asksLine && !!row.athlete_id && !hidePace && mayHoldRecord(row);
+    const lineWork: Promise<RunRecordLine[] | null> = !readsLine ? Promise.resolve(asksLine ? [] : null) : (async () => {
+      const { whole, snapshot, approvals } = await (board ??= readBoard());
+      if (priorUnread) return null;
+      const waits = !(approvals === 'off' || (approvals === 'unknown' && snapshot && !snapshot.approvals));
+      const own = waits && selfOrStaff ? await ownBreaks(supabase, row.athlete_id) : undefined;
+      return readRecordLine(supabase, { run: row, athleteId: row.athlete_id, snapshot, own, publicOnly: waits && !selfOrStaff,
+        teammate: selfOrStaff ? undefined : { whole, told: (ids) => runsWithToldTime(supabase, caller, row.athlete_id, ids) } });
+    })();
+
     const startMs = Date.parse(String(row.start_time).slice(0, 19) + 'Z');
     const endMs = startMs + (row.duration || 0) * 1000;
     const sameDay = sameDayRes.data;
-    const linked = (sameDay || []).map((a) => ({ ...a, s: Date.parse(String(a.start_time).slice(0, 19) + 'Z') }))
-      .find((a) => (a.distance || 0) <= 6000 && ((a.s >= endMs - 60_000 && a.s - endMs <= 45 * 60_000) || (a.s + (a.duration || 0) * 1000 <= startMs + 60_000 && startMs - (a.s + (a.duration || 0) * 1000) <= 45 * 60_000)));
-    const extra = linked ? { id: linked.id, start: String(linked.start_time).slice(11, 16), km: Math.round((linked.distance || 0) / 100) / 10, after: linked.s >= endMs - 60_000 } : null;
+    const beside = (sameDay || []).map((a) => ({ ...a, s: Date.parse(String(a.start_time).slice(0, 19) + 'Z') }))
+      .filter((a) => ((a.s >= endMs - 60_000 && a.s - endMs <= 45 * 60_000) || (a.s + (a.duration || 0) * 1000 <= startMs + 60_000 && startMs - (a.s + (a.duration || 0) * 1000) <= 45 * 60_000)));
+    const linked = beside.find((a) => (a.distance || 0) <= PIECE_M);
+    const main = asks.includes('main_run') && total <= PIECE_M ? beside.find((a) => (a.distance || 0) > PIECE_M) : undefined;
+    const told = (a: (typeof beside)[number] | undefined) => a ? { id: a.id, start: String(a.start_time).slice(11, 16), km: Math.round((a.distance || 0) / 100) / 10, after: a.s >= endMs - 60_000 } : null;
+    const extra = told(linked);
+    const mainRun = told(main);
 
     // It has a mark of its own: read by the rule of every list, and not read = left out.
-    const leftOutRead = linked && !selfOrStaff ? runsToLeaveOut(supabase, caller, [{ id: linked.id, athlete_id: row.athlete_id }]) : null;
+    const others = [linked, main].flatMap((a) => a ? [{ id: a.id, athlete_id: row.athlete_id }] : []);
+    const leftOutRead = others.length && !selfOrStaff ? runsToLeaveOut(supabase, caller, others) : null;
 
     // Workouts like this one in the last nine weeks: reps within 25% of today's length.
     let similar: Array<{ id: string; date: string; title: string; avgPace: number }> = [];
@@ -227,8 +270,9 @@ async function handleGET(request: Request) {
     // quality session or a long run (Ofer, 2026-10-21) — not every easy jog.
     // The records this run is held against are the runner's record TIMES: hidden from a
     // teammate when the runner hides pace at all (2026-11-23, lib/records/pace-privacy.ts).
-    const [, , cond, recordsHidden] = await Promise.all([prsWork, similarWork, condRead,
-      !selfOrStaff && wanted.length ? athleteHidesPace(supabase, row.athlete_id) : Promise.resolve(false)]);
+    const [, , cond, recordsHidden, line] = await Promise.all([prsWork, similarWork, condRead,
+      !selfOrStaff && (wanted.length || readsLine) ? athleteHidesPace(supabase, row.athlete_id) : Promise.resolve(false), lineWork]);
+    const recordLine = hidePace || recordsHidden ? asksLine ? [] : null : line;
     const hard = !workout && total < LONG_RUN_M && cond ? await plannedHard(supabase, row.id) : false;
     const paceMatters = !!workout || total >= LONG_RUN_M || hard;
     const pace = row.average_pace || (total ? (row.duration || 0) / (total / 1000) : 0);
@@ -251,9 +295,11 @@ async function handleGET(request: Request) {
     return NextResponse.json({
       workout: shownWorkout,
       linked: extra && !(await leftOutRead)?.has(extra.id) ? extra : null,
+      ...(asks.includes('main_run') ? { mainRun: mainRun && !(await leftOutRead)?.has(mainRun.id) ? mainRun : null } : {}),
       similar: hidePace || !selfOrStaff ? [] : similar,
       efforts: hidePace ? [] : efforts, prs: hidePace || recordsHidden ? {} : prs,
-      ...(recordsHidden && !hidePace ? { prsPaceHidden: true } : {}),
+      ...(recordsHidden && !hidePace && wanted.length ? { prsPaceHidden: true } : {}),
+      ...(recordLine ? { recordLine } : {}),
       recovery: tr && workout ? recoveries(tr, workout) : [],
       technique: tr && workout ? technique(tr, workout) : [],
       conditions: cond ? { ...cond, costSec: hidePace ? null : workout ? heatCostSec(cond.tempC, cond.dewC, workout.avgPace) : heatCostSec(cond.tempC, cond.dewC, pace), calc: hidePace ? false : paceMatters } : null,
@@ -261,10 +307,10 @@ async function handleGET(request: Request) {
       hrVisible: hrOk,
       ...(hidePace ? { paceHidden: true } : {}),
       ...(shownWorkout && noVerdict ? { verdictHidden: true } : {}),
-    // Without the trace (it lands minutes after the run) or the pack the answer is partial: never kept.
-    }, { headers: { 'Cache-Control': tr && packIndex != null ? activityCacheControl(selfOrStaff) : 'no-store' } });
+    // Without the trace (it lands minutes after the run), the pack or the marks (`only_me_everywhere`) the answer is partial: never kept.
+    }, { headers: { 'Cache-Control': tr && packIndex != null && !priorUnread ? activityCacheControl(selfOrStaff && !recordLine?.length) : 'no-store' } });
   } catch (err) {
-    console.error('[activities/analysis] failed:', err);
+    console.error('[activities/analysis] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

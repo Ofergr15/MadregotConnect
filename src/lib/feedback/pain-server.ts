@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { openFrom } from '@/lib/academy/coach-cover';
+import { coveringFrom, withCoverers, type At, type CoverTo } from '@/lib/academy/coach-cover-server';
 import { coachIdsByTrainee, coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 import { academyMembership, adminRecipientIds, isFixtureEmail } from '@/lib/notifications/feedback-recipients';
 import { rolesForKind } from '@/lib/notifications/routing';
-import { notifyAthlete } from '@/lib/push';
+import { notifyOnce, type Once } from '@/lib/notifications/once';
 import { neutralReportCopy, painReportCopy } from '@/lib/notifications/copy';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { viewingOwnOf } from '@/lib/auth/view-as';
@@ -52,8 +54,9 @@ async function readAgain<T>(read: () => Promise<T>): Promise<T> {
  *
  * `onUnread` is for an alert that goes out once: a source that failed is read again first, and one
  * that still fails is named to it, because somebody may be missing from the ids.
+ * `at`: when what is told was written; whoever covers hears only of what came in their days (coach-cover-server.ts). Left out: now.
  */
-export async function painRecipientIds(db: Db, runnerId: string, opts: { onUnread?: (source: string) => void } = {}): Promise<{ ids: string[]; isAcademy: boolean }> {
+export async function painRecipientIds(db: Db, runnerId: string, opts: { onUnread?: (source: string) => void; at?: At } = {}): Promise<{ ids: string[]; isAcademy: boolean; /** Who of them hears only by a cover, to which day. */ coverTo?: CoverTo }> {
   const { onUnread } = opts;
   /** `mustRead` throws when the read failed; `anyway` takes what there is. */
   const source = <T>(name: string, mustRead: () => Promise<T>, anyway: () => Promise<T>): Promise<T> =>
@@ -74,10 +77,11 @@ export async function painRecipientIds(db: Db, runnerId: string, opts: { onUnrea
     const [admins, routed] = await Promise.all([adminRecipientIds(db, onUnread && (() => onUnread('admins'))), routedRead()]);
     return { ids: routed && !routed.length ? [] : admins.filter((id) => id !== runnerId), isAcademy: false };
   }
-  const [academyCoaches, managers, routedRoles] = await Promise.all([
+  const [{ ids: academyCoaches, coverTo }, managers, routedRoles] = await Promise.all([
     isAcademy
       ? source('coaches', () => coachIdsOf(db, runnerId, undefined, { orThrow: true }), () => coachIdsOf(db, runnerId).catch(() => [] as string[]))
-      : Promise.resolve([] as string[]),
+        .then((ids) => withCoverers(db, runnerId, ids, opts.at))
+      : Promise.resolve({ ids: [] as string[], coverTo: new Map() as CoverTo }),
     isAcademy
       ? source('managers', () => academyManagerAthleteIds(db, { strict: true }), () => academyManagerAthleteIds(db))
       : Promise.resolve([] as string[]),
@@ -112,6 +116,7 @@ export async function painRecipientIds(db: Db, runnerId: string, opts: { onUnrea
   return {
     ids: resolvePainRecipients({ runnerId, isAcademy, academyCoaches, managers, clubCoaches, rolesOf, routedRoles }),
     isAcademy,
+    ...(coverTo.size ? { coverTo } : {}),
   };
 }
 
@@ -128,27 +133,28 @@ export async function painRecipientNames(db: Db, runnerId: string): Promise<stri
  * It goes out once and nothing sends it later, so a failed read is tried again before the send. Whoever is
  * known by then is told; the log says which read failed and for which report, with nothing about the pain.
  */
-export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'area' | 'severity' | 'effect' | 'id'>): Promise<number> {
+export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'area' | 'severity' | 'effect' | 'id'> & { created_at?: string }, once: Once | null = null): Promise<number> {
   const unread: string[] = [];
   try {
-    const [{ ids }, { data: athlete }] = await Promise.all([
-      painRecipientIds(db, row.athlete_id, { onUnread: (source) => unread.push(source) }),
+    const [{ ids, coverTo }, { data: athlete }] = await Promise.all([
+      painRecipientIds(db, row.athlete_id, { onUnread: (source) => unread.push(source), at: row.created_at }),
       db.from('athletes').select('name, avatar_url').eq('id', row.athlete_id).maybeSingle(),
     ]);
     if (unread.length) console.error(`[pain] report ${row.id}: somebody may not be told, not read: ${unread.join(', ')}`);
     const neutral = await neutralPainWords(db, ids, row.athlete_id);
-    await Promise.all(ids.map((id) => notifyAthlete({
+    await Promise.all(ids.map((id) => notifyOnce({
       athleteId: id,
       kind: 'pain_report',
       url: `/coach/pain/${row.id}`,
       tag: `pain-${row.id}`,
       category: 'management',
       actorAthleteId: row.athlete_id,
+      ...(coverTo?.has(id) ? { coverTo: coverTo.get(id) } : {}),
       ...(neutral.has(id) ? { hideActor: true } : {}),
       icon: neutral.has(id) ? undefined : athlete?.avatar_url?.trim() || undefined,
       copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painReportCopy(locale, { athleteName: nameOr(locale, athlete?.name, 'fallback.clubMember'), severe: isSevere(row) }),
       pushCopy: neutral.has(id) ? undefined : (locale) => neutralPainReportCopy(locale, { name: nameOr(locale, athlete?.name, 'fallback.clubMember') }),
-    }).catch(swallowAs('feedback.pain.notify', null))));
+    }, once).catch(swallowAs('feedback.pain.notify', null))));
     return ids.length;
   } catch (err) {
     console.error(`[pain] report ${row.id}: nobody was told:`, (err as { code?: string } | null)?.code ?? (err as Error)?.name);
@@ -160,9 +166,11 @@ const seesAllPain = (caller: VerifiedCaller) => caller.isSuperUser || (caller.ro
 
 /**
  * May this verified caller read / answer this runner's pain? Owner always; admins without a read;
- * other staff by scope. Not knowing whose runner it is (a failed read, no such row) is a no.
+ * other staff by scope. `cover`: also whoever covers for the trainee's coach today (lib/academy/coach-cover-server.ts), only
+ * where a pain alert opens: the report, its list and the answers of a run. `at` is when the thing asked about was written:
+ * before the cover began, or not known, is a no. Not knowing whose runner it is (a failed read, no such row) is a no.
  */
-export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId: string): Promise<'owner' | 'staff' | null> {
+export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId: string, opts: { cover?: { at: string | null | undefined } } = {}): Promise<'owner' | 'staff' | null> {
   // In "view as" the caller's id is the viewed person's: their pain is not the reader's own.
   if (viewingOwnOf(caller, runnerId)) return null;
   if (caller.athleteId && caller.athleteId === runnerId) return 'owner';
@@ -170,7 +178,8 @@ export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId:
   if (seesAllPain(caller)) return 'staff';
   const isAcademy = await academyMembership(db, runnerId);
   if (isAcademy === null) return null;
-  const academyCoachIds = isAcademy ? await coachIdsOf(db, runnerId).catch(() => [] as string[]) : [];
+  let academyCoachIds = isAcademy ? await coachIdsOf(db, runnerId).catch(() => [] as string[]) : [];
+  if (opts.cover) academyCoachIds = (await withCoverers(db, runnerId, academyCoachIds, opts.cover.at ?? null)).ids;
   const roles = caller.roles ?? [caller.role];
   return staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds })
     ? 'staff' : null;
@@ -186,11 +195,16 @@ export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId:
  * A runner the read did not return is not known, so nobody but an admin sees them.
  */
 export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<Set<string>> {
-  const out = new Set<string>();
+  return new Set((await runnersSeenFrom(db, caller, runnerIds)).keys());
+}
+
+/** The same, each with the moment (ms) it is open from: null = all of it. `cover`: and whom the caller covers today, from its first day on (`openFrom`); `coverTo` is filled with the last day of each. */
+export async function runnersSeenFrom(db: Db, caller: VerifiedCaller, runnerIds: string[], opts: { cover?: boolean; coverTo?: Map<string, string> } = {}): Promise<Map<string, number | null>> {
+  const out = new Map<string, number | null>();
   if (!caller.isStaff && !caller.isSuperUser) return out;
   const ids = [...new Set(runnerIds)].filter((id) => id && id !== caller.athleteId);
   if (!ids.length) return out;
-  if (seesAllPain(caller)) return new Set(ids);
+  if (seesAllPain(caller)) return new Map(ids.map((id) => [id, null]));
   const { data, error } = await db.from('athletes').select('id, is_academy').in('id', ids);
   if (error) throw error;
   const rows = (data || []) as Array<{ id: string; is_academy: boolean | null }>;
@@ -198,10 +212,13 @@ export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, r
   const academy = new Set(rows.filter((r) => r.is_academy).map((r) => r.id));
   const coaches = academy.size ? await coachIdsByTrainee(db, [...academy]).catch(() => new Map<string, string[]>()) : new Map<string, string[]>();
   const roles = caller.roles ?? [caller.role];
+  // Only an academy coach can be covering (whoMayCover), so nobody else needs it read.
+  const covering = opts.cover && academy.size && roles.includes('academy_coach') ? await coveringFrom(db, caller.athleteId, coaches) : null;
   for (const id of ids) {
     if (!known.has(id)) continue;
     const isAcademy = academy.has(id);
-    if (staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds: isAcademy ? coaches.get(id) ?? [] : [] })) out.add(id);
+    if (staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds: isAcademy ? coaches.get(id) ?? [] : [] })) out.set(id, null);
+    else if (covering?.has(id)) { out.set(id, covering.get(id)!.from); opts.coverTo?.set(id, covering.get(id)!.to); }
   }
   return out;
 }
@@ -210,21 +227,23 @@ export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, r
  * Whose pain this staff caller may see, for a route that answers about many runners: at most
  * three reads whatever their number, none for an admin. The caller's own is theirs. A failed
  * read hides, it never shows: the rest of the answer must not fail over it.
+ * With `cover` the question says when the thing was written (`at`): without it, whoever only covers does not see it.
  */
-export async function painEyes(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<(id: string | null | undefined) => boolean> {
+export async function painEyes(db: Db, caller: VerifiedCaller, runnerIds: string[], opts: { cover?: boolean } = {}): Promise<(id: string | null | undefined, at?: string | null) => boolean> {
   if (seesAllPain(caller)) return (id) => !viewingOwnOf(caller, id);
-  const seen = await runnersCallerSeesAsStaff(db, caller, runnerIds).catch((err: unknown) => {
+  const seen = await runnersSeenFrom(db, caller, runnerIds, opts).catch((err: unknown) => {
     console.error('[pain] scope unreadable, pain hidden:', (err as { code?: string } | null)?.code ?? (err as Error)?.name);
-    return new Set<string>();
+    return new Map<string, number | null>();
   });
-  return (id) => !!id && !viewingOwnOf(caller, id) && (id === caller.athleteId || seen.has(id));
+  return (id, at) => !!id && !viewingOwnOf(caller, id) && (id === caller.athleteId || (seen.has(id) && openFrom(seen.get(id), at)));
 }
 
 /**
  * Of these staff, who may see this runner's pain: for an alert that goes by role or by name and
- * says "pain". An unreadable fact leaves out whoever depends on it.
+ * says "pain". An unreadable fact leaves out whoever depends on it. `at` as in painRecipientIds.
+ * `coverTo` is filled with who covers for a coach of this runner, for the inbox rows of the same send.
  */
-export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: string, onFailedRead?: () => void): Promise<string[]> {
+export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: string, onFailedRead?: () => void, at?: At, coverTo?: Map<string, string | null>): Promise<string[]> {
   if (!staffIds.length) return [];
   const [membership, { data, error }] = await Promise.all([
     academyMembership(db, runnerId),
@@ -232,7 +251,9 @@ export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: s
   ]);
   if (error) console.error('[pain] staff roles unreadable:', error.code);
   if (error || membership === null) onFailedRead?.();
-  const academyCoachIds = membership ? await coachIdsOf(db, runnerId).catch(() => [] as string[]) : [];
+  const coaches = membership ? await withCoverers(db, runnerId, await coachIdsOf(db, runnerId).catch(() => [] as string[]), at) : null;
+  const academyCoachIds = coaches?.ids ?? [];
+  if (coverTo) for (const [id, day] of coaches?.coverTo ?? []) coverTo.set(id, day);
   return ((data || []) as Array<{ id: string; email?: string | null; role: string | null; extra_roles?: string[] | null; is_super_user?: boolean | null }>)
     .filter((r) => {
       const roles = [r.role || '', ...(r.extra_roles || [])];

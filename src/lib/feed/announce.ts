@@ -28,6 +28,7 @@
  * nothing in the meantime.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isTrackAudience } from '@/lib/academy/track-audience';
 import { packAudienceColumns, packFeedAudienceOn } from './audience';
 
 /** The subset of a `scheduled_notifications` row this needs. */
@@ -54,6 +55,8 @@ export function isFeedWorthyAnnouncement(n: AnnouncementSource): boolean {
   // A push to one person is theirs: posting it to the club's feed published his
   // private release rehearsal to everyone (2026-10-18).
   if (n.audience_type === 'athlete') return false;
+  // Nor what went to one track of the academy: the feed has no post that only they can see.
+  if (isTrackAudience(n.audience_type)) return false;
   return (n.kind ?? 'custom') === 'custom' && n.schedule_type !== 'recurring';
 }
 

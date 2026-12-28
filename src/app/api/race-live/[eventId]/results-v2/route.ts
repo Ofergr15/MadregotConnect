@@ -8,6 +8,7 @@ import { youthWorldActive } from '@/lib/youth/world';
 import { internalErrorBody } from '@/lib/api-error';
 import { loadRaceResultsV2 } from '@/lib/race-results/server';
 import { memberView, pickLocale, staffView } from '@/lib/race-results/view';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!(await isFeatureEnabled('race_results_v2', caller.athleteId, db).catch(() => false))) {
       return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
     }
-    const loaded = await loadRaceResultsV2(db, eventId);
+    const loaded = await loadRaceResultsV2(db, eventId, caller);
     if (!loaded) return NextResponse.json({ error: 'event not found', code: 'not_found' }, { status: 404 });
     const locale = pickLocale(request);
     const staff = caller.isStaff || caller.isSuperUser;
@@ -45,9 +46,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       if (sees) return sees(r.athleteId);
       return !testIds.has(r.athleteId) || self;
     });
-    return NextResponse.json({ enabled: true, ...memberView(visible, loaded.frame, locale) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ enabled: true, ...memberView(visible, loaded.frame, locale), ...(loaded.missing && { missing: loaded.missing }) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
-    console.error('race results v2 failed', eventId, error);
+    console.error('race results v2 failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('results unavailable'), { status: 500 });
   }
 }

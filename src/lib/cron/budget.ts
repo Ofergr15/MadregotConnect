@@ -9,6 +9,8 @@
  */
 
 /** maxDuration is 300 s; stop at 270 so the summary and cursor writes still land. */
+import { errorCode } from '@/lib/errors/swallowed';
+
 export const SWEEP_BUDGET_MS = 270_000;
 
 export function deadlineFrom(startMs: number = Date.now(), budgetMs: number = SWEEP_BUDGET_MS): () => boolean {
@@ -47,8 +49,8 @@ export async function saveCursor(supabase: Db, key: string, cursor: string | nul
       { key, value: cursor ?? '', updated_at: new Date().toISOString() },
       { onConflict: 'key' },
     );
-    if (error) console.error(`${key} not saved:`, error);
+    if (error) console.error(`${key} not saved:`, errorCode(error));
   } catch (err) {
-    console.error(`${key} not saved:`, err);
+    console.error(`${key} not saved:`, errorCode(err));
   }
 }

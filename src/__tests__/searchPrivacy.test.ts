@@ -63,8 +63,9 @@ describe('search privacy', () => {
   it('runs: staff still see the pace', async () => {
     expect((await paces({ athleteId: 'me', isStaff: true })).r1).toBe(270);
   });
-  it('runs: a failed hidden-fields read hides the pace (fails closed)', async () => {
+  it('runs: when the feed read fails only my own runs are listed; staff do not depend on it', async () => {
     state.feedError = true;
-    expect(await paces({ athleteId: 'me' })).toEqual({ r1: null, r2: 300 });
+    expect(await paces({ athleteId: 'me' })).toEqual({ r2: 300 });
+    expect(await paces({ athleteId: 'me', isStaff: true })).toEqual({ r1: 270, r2: 300 });
   });
 });

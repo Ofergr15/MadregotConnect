@@ -1,5 +1,7 @@
 'use client';
 
+import { readHeadline } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { showTesterBar, useStoryAccess } from '@/lib/stories/client';
 import { StoryTesterBar } from '@/components/stories/StoryTesterBar';
 import Link from 'next/link';
@@ -14,8 +16,6 @@ import { AttendanceRSVP } from '@/components/AttendanceRSVP';
 import { ShareSheet } from '@/components/ShareSheet';
 import type { Last7Report } from '@/lib/reports/last-7-days';
 import { WORKOUT_TYPE_COLORS, planDayKey, type WeekSession } from '@/lib/plans/workout-parsing';
-import { sessionHeadline } from '@/lib/plans/session-summary';
-import type { StepUnits } from '@/lib/plans/step-display';
 import { roundKm } from '@/lib/plans/week-summary';
 import { type WeekPlanTotals } from '@/lib/plans/week-target';
 import { plannedMin as plannedMinOf, ringNumbers } from '@/lib/plans/week-tab';
@@ -107,7 +107,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   const tErr = useTranslations('trainee.week');
   const locale = useLocale();
   const typeLabel = useWorkoutTypeLabel();
-  const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
+  const words = useLineWords();
   const dayNames = tc.raw('dayNames') as string[];
   const dayShort = tc.raw('dayNamesShort') as string[];
 
@@ -242,7 +242,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
           ) : tomorrow ? (
             <>
               <span>{t('myWeekTomorrow')}</span>
-              <span className="text-xs font-semibold text-ink-400"><bdi dir="ltr">{sessionHeadline(tomorrow.steps ?? [], units) || tomorrow.name}</bdi></span>
+              <span className="text-xs font-semibold text-ink-400"><bdi dir="ltr">{readHeadline(tomorrow.steps ?? [], words) || tomorrow.name}</bdi></span>
             </>
           ) : <span>{t('myWeekDays')}</span>}
         </div>
@@ -318,7 +318,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
             {open.sessions.length === 0 ? (
               <p className="py-2 text-sm text-ink-500">{typeLabel('rest')}</p>
             ) : open.sessions.map((s) => {
-              const hl = sessionHeadline(s.steps ?? [], units);
+              const hl = readHeadline(s.steps ?? [], words);
               const kind = s.kind === 'morning' ? t('weekMorning') : s.kind === 'evening' ? t('weekEvening') : '';
               return (
                 <div key={s.key} className="flex gap-2.5 border-b border-page py-2.5">

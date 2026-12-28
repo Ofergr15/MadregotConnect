@@ -8,7 +8,8 @@ import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { loadLeaflet } from '@/lib/leaflet';
 import { BASEMAP_ATTRIBUTION, BASEMAP_MAX_ZOOM, BASEMAP_URL_TEMPLATE } from '@/lib/basemap';
-import { addDaysIso, dayHeading, KIND_LABEL, paceToSeconds, secondsToPace, type MeetupKind, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
+import { useDayWords } from '@/components/run-together/use-day-words';
+import { addDaysIso, dayHeading, paceToSeconds, secondsToPace, type MeetupKind, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 import { RunCard, packHex } from './parts';
 
 // "+ New run" (mockup screen 3): one screen, the card exactly as others will see it
@@ -26,6 +27,8 @@ export function NewRunSheet({ open, onClose, onPosted, spots, today, me, myPace 
   spots: Spot[]; today: string; me: MeetupPerson | null; myPace: string | null;
 }) {
   const t = useTranslations('newRunSheet');
+  const tRun = useTranslations('runTogether');
+  const words = useDayWords();
   const [kind, setKind] = useState<MeetupKind>('easy');
   const [date, setDate] = useState(addDaysIso(today, 1));
   const [time, setTime] = useState('06:00');
@@ -94,7 +97,7 @@ export function NewRunSheet({ open, onClose, onPosted, spots, today, me, myPace 
           {preview && (
             <div className="rounded-[20px] bg-page p-2">
               <p className="mx-1.5 mb-1.5 text-[11px] font-extrabold text-ink-400">{t('previewLabel')}</p>
-              <div className="pointer-events-none" aria-hidden><RunCard m={preview} myPace={myPace} dayLabel={dayHeading(date, today).title} /></div>
+              <div className="pointer-events-none" aria-hidden><RunCard m={preview} myPace={myPace} dayLabel={dayHeading(date, today, words).title} /></div>
             </div>
           )}
 
@@ -103,7 +106,7 @@ export function NewRunSheet({ open, onClose, onPosted, spots, today, me, myPace 
             {KINDS.map(({ k, e }) => (
               <button key={k} type="button" onClick={() => pickKind(k)} aria-pressed={kind === k}
                 className={cn('flex h-[64px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[13px] font-extrabold', kind === k ? 'bg-brand-600/10 text-brand-600 ring-2 ring-inset ring-brand-600' : 'bg-page text-ink-700')}>
-                <span className="text-xl">{e}</span>{KIND_LABEL[k]}
+                <span className="text-xl">{e}</span>{tRun(`kind_${k}`)}
               </button>
             ))}
           </div>
@@ -111,7 +114,7 @@ export function NewRunSheet({ open, onClose, onPosted, spots, today, me, myPace 
           <p className={label}>{t('whenLabel')}</p>
           <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
             {days.map((d) => {
-              const h = dayHeading(d, today);
+              const h = dayHeading(d, today, words);
               return (
                 <button key={d} type="button" onClick={() => setDate(d)} aria-pressed={date === d}
                   className={cn('flex h-[58px] w-[54px] shrink-0 flex-col items-center justify-center rounded-2xl', date === d ? 'bg-ink-900 text-white' : 'bg-page text-ink-900')}>

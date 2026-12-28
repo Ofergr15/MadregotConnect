@@ -2,7 +2,8 @@
  * What each kind of push is called in the push-health list (GET /api/admin/push-health): in Hebrew, about the kind and not about
  * one person, neutral in gender. The app has a list of its own (PushKindLabel) and shows its own word where it has one; a few of
  * those differ from these (like, follow, custom, academy_applicant, academy_trainee_removed, core_welcome).
- * A new kind needs a line here: pushKindNames.test.ts looks for every kind the code sends.
+ * The same names in English are in kind-names-en.ts, for the website's own page only: the server answers in Hebrew.
+ * A new kind needs a line in both: pushKindNames.test.ts looks for every kind the code sends.
  */
 export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   // Training.
@@ -94,12 +95,13 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   birthday_year: '🎂 סיפור יום הולדת',
   annual_story: '🎉 סיכום שנתי',
   core_welcome: '⭐ הצטרפות לגרעין',
-  champions_pending: '🏆 הזמנות פודיום',
+  champions_pending: '🏆 אלופי המדרגות: תוצאות לאישור',
   result_approval: '🏅 תוצאה ממתינה לאישור',
   // Account, packs, money and running the club.
   approval: '🎉 ההרשמה אושרה',
   'account-linked': '✅ חשבון חובר',
   email_added: '✉️ כתובת מייל נוספה לחשבון',
+  sign_in_changed: '🔐 שינוי בכניסה לחשבון',
   role_granted: '🔑 תפקיד חדש',
   story_editor: '📸 הרשאה לשתף אימונים',
   pack_moved: '🔀 שינוי דבוקה',
@@ -155,6 +157,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   academy_plan_saved: '📋 תוכנית אישית',
   academy_missed_week: '📋 סידור מחדש של התוכנית',
   academy_missed_streak: '🎓 אימונים שלא בוצעו ברצף',
+  academy_link_broken: '⌚ חיבור Garmin שהופסק, למאמני האקדמיה',
   academy_questions_answered: '📝 תשובות על שאלות ההתאמה',
   academy_goal_set: '🎯 מטרה חדשה למתאמן',
   academy_goal_changed: '🎯 עדכון מטרה',
@@ -170,6 +173,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   academy_test_rejected: '🎯 תוצאת טסט לא נשמרה',
   academy_test_analysis: '🎯 ניתוח טסט',
   ask_coach_leader: '🎓 שאלה למאמן, לראש הדבוקה',
+  missed_streak_leader: '👥 אימונים שלא בוצעו ברצף, לראש הדבוקה',
   ask_coach_unhandled: '🎓 שאלה למאמן שמחכה לתשובה',
   // A push with no kind of its own is recorded by its category.
   news: '📣 הודעות',
@@ -189,5 +193,5 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** The kind's name. A kind with none keeps the push's own title, and then the key. */
-export const pushKindName = (kind: string | null, title: string | null): string | null =>
-  (kind && Object.hasOwn(PUSH_KIND_NAMES, kind) ? PUSH_KIND_NAMES[kind] : null) ?? title ?? kind;
+export const pushKindName = (kind: string | null, title: string | null, names = PUSH_KIND_NAMES): string | null =>
+  (kind && Object.hasOwn(names, kind) ? names[kind] : null) ?? title ?? kind;

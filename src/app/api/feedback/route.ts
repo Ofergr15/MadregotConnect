@@ -7,19 +7,21 @@ import {
   findDuplicate, mergeContext, rateLimit, type RecentReport,
 } from '@/lib/feedback/submit-guard';
 import { createServerClient } from '@/lib/supabase/server';
-import { selectKnownColumns } from '@/lib/supabase/schema-drift';
-import { requireStaff, requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isMissingColumn, selectKnownColumns } from '@/lib/supabase/schema-drift';
+import { requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { filedContentReportCopy, problemReportCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { TECH_EMAIL, notifyTechProblemReport } from '@/lib/email';
 import { contentReportOf, isAddressOf, reportedAthleteId } from '@/lib/feedback/content-report';
-import { feedbackWithoutMyReporters } from '@/lib/moderation/reporter';
+import { feedbackLeftOut, feedbackWithoutMyReporters, inTheirFeedback, mayHandleFeedback, mayMoveInFeedback, ownReport } from '@/lib/moderation/reporter';
+import { tellStaff } from '@/lib/moderation/tell-staff';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 import { internalErrorBody } from '@/lib/api-error';
 import { NOT_DELETION, isDeletionLine } from '@/lib/account/request-line';
 import { isAdminCaller } from '@/lib/auth/require-admin';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,7 +113,7 @@ export async function POST(request: Request) {
           );
         }
       } else {
-        console.error('Feedback recent-reports read failed (dedupe/rate limit skipped):', recent.error.message);
+        console.error('Feedback recent-reports read failed (dedupe/rate limit skipped):', errorCode(recent.error));
       }
     }
 
@@ -177,12 +179,8 @@ export async function POST(request: Request) {
     // and the mail name nobody, and the person it is about is left out. The saved row above keeps who filed it.
     const report = contentReportOf(context);
     const reported = report ? await reportedAthleteId(supabase, report) : null;
-    // The only one on the list still hears, or nobody would: the alert names nobody.
-    const notTheReported = async (ids: string[]) => {
-      const others = ids.filter((x) => x.toLowerCase() !== reported);
-      return others.length ? others : ids;
-    };
-    await notifyStaff({
+    // Who hears about a content report: lib/moderation/tell-staff. The mail below goes in any case.
+    const tell = (who: { narrow?: (ids: string[]) => Promise<string[]>; extraRecipientIds?: string[] } = {}) => notifyStaff({
       kind: 'problem_report',
       url: '/dashboard/review',
       // Per-reporter rather than per-report: a second report from the same
@@ -194,11 +192,12 @@ export async function POST(request: Request) {
       category: 'management',
       actorAthleteId: caller.athleteId || null,
       ...(report ? { hideActor: true } : {}),
-      ...(reported ? { narrow: notTheReported } : {}),
+      ...who,
       copy: (locale) => (report
         ? filedContentReportCopy(locale, report.reason)
         : problemReportCopy(locale, { athleteName: athleteName, preview: row.message })),
     });
+    await (report ? tellStaff(supabase, { type: report.targetType, authorId: reported, reporterId: caller.athleteId }, tell) : tell());
 
     // Owner 2026-12-12: every report also lands in the technical mailbox. Same
     // rule as the push above — a mail failure must never fail a saved report.
@@ -212,12 +211,12 @@ export async function POST(request: Request) {
         });
       }
     } catch (mailError) {
-      console.error('Tech problem-report mail failed:', mailError);
+      console.error('Tech problem-report mail failed:', errorCode(mailError));
     }
 
     return NextResponse.json({ success: true, ticket_no: ticketNo });
   } catch (error: any) {
-    console.error('Feedback submit error:', error);
+    console.error('Feedback submit error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to submit'), { status: 500 });
   }
 }
@@ -279,25 +278,24 @@ export async function GET(request: Request) {
         const all = supabase.from('feedback').select('id', { count: 'exact', head: true });
         return seesAll ? all : all.or(NOT_DELETION);
       };
-      const [total, fresh] = await Promise.all([
+      const [total, fresh, out] = await Promise.all([
         counted(),
         counted().or('status.is.null,status.eq.new'),
+        feedbackLeftOut(supabase, caller),
       ]);
       if (total.error) throw total.error;
-      return NextResponse.json({ total: total.count ?? 0, new: fresh.count ?? 0 });
+      return NextResponse.json({ total: Math.max(0, (total.count ?? 0) - out.total), new: Math.max(0, (fresh.count ?? 0) - out.fresh) });
     }
 
     // `?image=<id>` — one report's screenshot, fetched only when a staff member
     // actually opens that report. See the list below for why it isn't inlined.
     const imageId = new URL(request.url).searchParams.get('image');
     if (imageId) {
-      const { data, error } = await supabase
-        .from('feedback')
-        .select('image_url, category')
-        .eq('id', imageId)
-        .maybeSingle();
+      const picture = (cols: string) => supabase.from('feedback').select(cols).eq('id', imageId).maybeSingle<Record<string, unknown>>();
+      let { data, error } = await picture('image_url, category, context');
+      if (isMissingColumn(error, 'context')) ({ data, error } = await picture('image_url, category'));
       if (error) throw error;
-      if (!seesAll && isDeletionLine(data)) return NextResponse.json({ image_url: null });
+      if (data && ((!seesAll && isDeletionLine(data)) || !(await inTheirFeedback(supabase, caller, data)))) return NextResponse.json({ image_url: null });
       return NextResponse.json({ image_url: data?.image_url ?? null });
     }
 
@@ -328,17 +326,17 @@ export async function GET(request: Request) {
       ...row,
       has_image: withImage.has(row.id as string),
     }));
-    // A content report about the caller comes without who filed it.
+    // A content report about the caller is not in their list.
     return NextResponse.json({ feedback: await feedbackWithoutMyReporters(supabase, caller, feedback) });
   } catch (error: any) {
-    console.error('Feedback fetch error:', error);
+    console.error('Feedback fetch error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Internal error'), { status: 500 });
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
     const { id } = await request.json();
@@ -348,6 +346,7 @@ export async function DELETE(request: Request) {
     }
 
     const supabase = createServerClient();
+    if (!(await mayHandleFeedback(supabase, caller, id))) return ownReport();
     const { error } = await supabase
       .from('feedback')
       .delete()
@@ -356,14 +355,14 @@ export async function DELETE(request: Request) {
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('Feedback delete error:', error);
+    console.error('Feedback delete error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to delete'), { status: 500 });
   }
 }
 
 export async function PATCH(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
     const body = await request.json();
@@ -374,10 +373,13 @@ export async function PATCH(request: Request) {
     // could land half an order if the phone dropped off mid-way.
     if (Array.isArray(body.order)) {
       const supabase = createServerClient();
-      const valid = (body.order as { id?: unknown; sort_order?: unknown; priority?: unknown }[])
+      const asked = (body.order as { id?: unknown; sort_order?: unknown; priority?: unknown }[])
         .filter(u => typeof u.id === 'string' && Number.isInteger(u.sort_order)
           && parsePriority(u.priority) !== null)
         .slice(0, 200);
+      // A report about the caller stays where it is.
+      const may = await mayMoveInFeedback(supabase, caller, asked.map(u => u.id as string));
+      const valid = asked.filter(u => may.has(u.id as string));
       const results = await Promise.all(valid.map(u => supabase
         .from('feedback')
         .update({ sort_order: u.sort_order, priority: u.priority })
@@ -394,6 +396,7 @@ export async function PATCH(request: Request) {
     }
 
     const supabase = createServerClient();
+    if (!(await mayHandleFeedback(supabase, caller, id))) return ownReport();
     const updateData: any = {};
     if (status !== undefined) updateData.status = status;
     if (priority !== undefined) {
@@ -424,7 +427,6 @@ export async function PATCH(request: Request) {
     // Who decided, stamped by the server whenever a decision is being recorded.
     // `admin_notes` alone is a note, not a decision, so it doesn't stamp.
     if (status !== undefined || body.triage_note !== undefined) {
-      const { caller } = await resolveVerifiedCaller(request);
       lifecycle.triaged_by = caller?.email || 'staff';
       lifecycle.triaged_at = new Date().toISOString();
     }
@@ -453,7 +455,7 @@ export async function PATCH(request: Request) {
       const { error: lifecycleError } = await supabase.from('feedback').update(lifecycle).eq('id', id);
       if (lifecycleError) {
         lifecycleSaved = false;
-        console.error('Feedback lifecycle update failed (migration 116 applied?):', lifecycleError.message);
+        console.error('Feedback lifecycle update failed (migration 116 applied?):', errorCode(lifecycleError));
       }
     }
 
@@ -509,13 +511,13 @@ export async function PATCH(request: Request) {
           fixed_in_version: lifecycleSaved ? (body.fixed_in_version ?? null) : null,
         });
       } catch (pushError) {
-        console.error('Feedback resolved notify failed:', pushError);
+        console.error('Feedback resolved notify failed:', errorCode(pushError));
       }
     }
 
     return NextResponse.json({ success: true, lifecycleSaved });
   } catch (error: any) {
-    console.error('Feedback update error:', error);
+    console.error('Feedback update error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to update'), { status: 500 });
   }
 }
@@ -560,7 +562,7 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('Feedback verify error:', error);
+    console.error('Feedback verify error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to verify'), { status: 500 });
   }
 }

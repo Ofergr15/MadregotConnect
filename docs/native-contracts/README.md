@@ -9,6 +9,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | pack-only coach posts | #526 | `feed-pack-posts.md` | `pack_feed_audience` |
 | "לא טופל" list | #527 | `academy-threads-unhandled.md` | `ask_coach_unhandled` |
 | "לא טופל" reminder hours (G8) | this PR | `academy-threads-unhandled.md` § settings | `ask_coach_unhandled` |
+| "בלי ריצה X ימים": בטיפול (item 150) | this PR | `no-run-handled.md` | `no_run_alert_handled` |
 | workout library | #528 | `workouts-library.md` | `workout_library` |
 | pack-leader status (8) | #532 | `packs-leader-status.md` | `pack_leader_status` |
 | "השבוע שלי" (5) | #533 | `feed-my-week.md` | `feed_my_week` |
@@ -18,7 +19,9 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
 | correct a waiting join request | S15 | `signup-correction.md` | none (only with `request`) |
 | pack page — Sub 3 (17) | this PR | `pack-page.md` | `native_pack_page` |
+| the pack's evening on one map (R52) | this PR | `pack-evening-map.md` | `native_pack_evening_map` (migration 469; needs `route_area_cut`) |
 | pro tab: focus / strength / nutrition (4) | this PR | `pro-week.md` | `native_pro_tab` |
+| pro tab: white papers, summaries and posters (R140) | this PR | `pro-white-papers.md` | `native_white_papers` |
 | sponsors (18) | #550 | `sponsors.md` | `native_sponsors` |
 | sponsors staff add / edit / remove (13.12 B6) | this PR | `sponsors.md` | `native_sponsors` |
 | club board day bars `groupDayKm` + `lastWeek` (13.12) | #562 + this PR | `club-board-days.md` | `native_club_day_bars` (native-only; fields always sent) |
@@ -27,6 +30,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
 | choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |
 | pack leader: who is new, and the welcome (Q11, 25.12) | this PR | `packs-newcomers.md` | `pack_leader_welcome` |
+| who may manage the club's packs, and a pack's goal line (160, 28.12, staff) | this PR | `packs-manage.md` | `pack_manage_right`, `academy_manages_club_packs` |
 | pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
 | pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |
@@ -50,6 +54,9 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
 | youth photos: no location, closed world (Y3, 14.12) | this PR | `youth-media.md` | — (data-based, `athletes.is_youth`) |
 | own track: `auth/me?setup=1` `academyTrack` `online` / `frontal`; an academy member nobody marked is `frontal`; absent = not read, null = under 21, no label (item 152, 25.12) | this PR | — (this row) | — (own row only) |
+| reports about content: `noteHeld`, and none about the reader | this PR | `content-reports.md` | none |
+| a coach is away, another one covers (item 83, 27.12) | this PR | `academy-coach-cover.md` | `coach_cover` (club scope) |
 | Apple link: `auth/me` `appleLinked` + link 409 `already-linked-self` / `apple-taken` (M-1, 15.12) | this PR | `apple-link.md` | `apple_signin` (link only; `appleLinked` always sent) |
+| a password, "forgot", the staff's link, one account (28.12) | this PR | `signin-v2.md` | `signin_password`, `staff_password_reset`, `join_account_first` |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

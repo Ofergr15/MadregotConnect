@@ -16,6 +16,7 @@
 // ~/.cache/madregot/planner-flow/v3.html. Shadow mode: it reports, it does not
 // block publishing yet.
 
+import { byPlace } from '@/lib/plans/day-order';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { formatPace, parsePace } from '@/lib/pace/format';
 
@@ -258,7 +259,7 @@ function stepTokens(s: WorkoutStep, out: PlanTok[]) {
 
 export function planTokens(workouts: ParsedWorkout[]): PlanTok[] {
   const out: PlanTok[] = [];
-  for (const w of [...workouts].sort((a, b) => (a.partIndex ?? 1) - (b.partIndex ?? 1))) for (const s of w.steps || []) stepTokens(s, out);
+  for (const w of [...workouts].sort(byPlace)) for (const s of w.steps || []) stepTokens(s, out);
   return out;
 }
 

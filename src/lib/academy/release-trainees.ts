@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { notifyAthlete } from '@/lib/push';
 import { academyCoachRoleRemovedCopy } from '@/lib/notifications/copy';
 import { academyManagerIds } from '@/lib/notifications/staff';
+import { errorCode } from '@/lib/errors/swallowed';
 import { removePairCoach } from './add-coaches-server';
 import { traineeIdsOfCoach } from './trainee-coaches';
 
@@ -50,7 +51,7 @@ export async function releaseTrainees(
         tag: `academy-coach-removed-${coach.id}${stays ? '-part' : ''}`,
       }).catch(() => null)));
     } catch (err) {
-      console.error('Trainees released: coach-removed push failed:', err);
+      console.error('Trainees released: coach-removed push failed:', errorCode(err));
     }
   }
   return { released, orphaned, kept };
@@ -72,7 +73,7 @@ export async function releaseBeforeLeaving(
 ): Promise<{ error: string; code: 'trainees_not_released' } | null> {
   const refusal = { error: TRAINEES_NOT_RELEASED, code: 'trainees_not_released' as const };
   const held = await traineeIdsOfCoach(supabase, coach.id, { orThrow: true }).catch((err: unknown) => {
-    console.error(`Leaving the club: the trainees of ${coach.id} were not read:`, err);
+    console.error(`Leaving the club: the trainees of ${coach.id} were not read:`, errorCode(err));
     return null;
   });
   if (!held) return refusal;

@@ -17,7 +17,7 @@ import { useApi } from '@/lib/api';
 import { useFeatureState } from '@/lib/features/use-feature';
 import { israelNow, israelToday } from '@/lib/utils';
 import { lastClosedWindow } from '@/lib/week-story/summary';
-import { SkeletonList } from '@/components/ui';
+import { LoadError, SkeletonList } from '@/components/ui';
 import { WeekSummaryCard } from '@/components/week-story/WeekSummaryCard';
 import { cleanWeekParam, nextWeek, prevWeek, type WeekCard } from '@/lib/week-story/web-card';
 
@@ -25,7 +25,7 @@ function MyWeek() {
   const t = useTranslations('weekCard');
   const on = useFeatureState('week_summary');
   const week = cleanWeekParam(useSearchParams().get('week'), israelToday());
-  const { data, error } = useApi<{ card: WeekCard | null }>(on ? `/api/week-story/card${week ? `?weekStart=${week}` : ''}` : null);
+  const { data, error, mutate } = useApi<{ card: WeekCard | null }>(on ? `/api/week-story/card${week ? `?weekStart=${week}` : ''}` : null);
 
   if (on === false) return <p className="p-6 text-center text-ink-400">{t('off')}</p>;
   const shown = week ?? lastClosedWindow(israelToday(), israelNow().hour).weekStart;
@@ -45,7 +45,9 @@ function MyWeek() {
         ) : <span className="h-11 w-11" aria-hidden />}
       </div>
       {(on === null || (!data && !error)) && <SkeletonList count={3} />}
-      {error && <p className="text-sm font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {error && (data
+        ? <p className="text-sm font-bold text-accent-red-ink">{t('loadFail')}</p>
+        : <LoadError onRetry={() => { void mutate(); }} />)}
       {data && !data.card && <p className="rounded-2xl bg-card px-4 py-6 text-center text-ink-400">{t('empty')}</p>}
       {data?.card && <WeekSummaryCard card={data.card} />}
     </div>

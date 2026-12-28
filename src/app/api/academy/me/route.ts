@@ -18,6 +18,7 @@ import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { testStateOf, type TestRow } from '@/lib/academy/test-state';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { readPaceAlerts } from '@/lib/academy/pace-alerts';
+import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { toBand, bandMeaning } from '@/lib/academy/bands';
 import { thresholdPaceSec } from '@/lib/academy/tests';
@@ -42,6 +43,7 @@ import {
 
 import { internalErrorBody } from '@/lib/api-error';
 import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -130,10 +132,11 @@ export async function GET(request: Request) {
     }
 
     // The PLAN week (Sunday) — what the ← → arrows step through and what the coach
-    // published against. Never later than this week: there is nothing to grade yet.
+    // published against. Never later than the week trainees see now: next week opens on Saturday at 20:00.
     const currentWeek = planWeekStartOf();
     const asked = searchParams.get('weekStart') ? sundayOf(searchParams.get('weekStart')) : currentWeek;
-    const weekStart = asked > currentWeek ? currentWeek : asked;
+    const newest = getDisplayWeekStart(new Date());
+    const weekStart = asked > newest ? newest : asked;
     const today = israelToday();
 
     const supabase = createServerClient();
@@ -178,8 +181,8 @@ export async function GET(request: Request) {
       // the rings, and the raw plan kept for today's steps.
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
       // The km chart and the journey only: without it the week itself still answers, and `missing` says so.
-      computeAthleteWeekHistory({ athleteId, fromWeek: historyFrom, toWeek: currentWeek }).catch((err: unknown) => {
-        console.error('academy me: week history not read:', err);
+      computeAthleteWeekHistory({ athleteId, fromWeek: historyFrom, toWeek: weekStart > currentWeek ? weekStart : currentWeek }).catch((err: unknown) => {
+        console.error('academy me: week history not read:', errorCode(err));
         return null;
       }),
       loadJourneyActivities(supabase, athleteId, joinedOn),
@@ -357,12 +360,18 @@ export async function GET(request: Request) {
         if ((out.optional || out.notJudged) && out.status.kind === 'missed') out.status = { kind: 'upcoming' };
         return out;
       });
-      return Object.assign(toHome(w, sized[i]), strengthRowFields(w, strength.byDate), rowGradeFields(sized[i], gradeUnread), sameDay.length ? { sameDay } : {});
+      const row = Object.assign(toHome(w, sized[i]), strengthRowFields(w, strength.byDate), rowGradeFields(sized[i], gradeUnread), sameDay.length ? { sameDay } : {});
+      if (w.notJudged && !row.strengthActivityId) {
+        row.notJudged = true;
+        if (row.compliance) row.compliance = { color: 'grey', caret: null };
+        if (row.status.kind === 'missed') row.status = { kind: 'upcoming' };
+      }
+      return row;
     });
-    const plannedM = workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0);
+    const plannedM = workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' || w.notJudged ? sum : sum + w.plannedM), 0);
     const plannedKm = round1(plannedM);
 
-    const plannedEnds = plannedKmEnds(workouts.filter((_, i) => sized[i].excuse !== 'optional' && sized[i].excuse !== 'beforeJoin'));
+    const plannedEnds = plannedKmEnds(workouts.filter((w, i) => !w.notJudged && sized[i].excuse !== 'optional' && sized[i].excuse !== 'beforeJoin'));
 
     // ── The km chart: twelve plan weeks ending at the week on screen ──
     const chartWeeks = (history ?? [])
@@ -374,7 +383,7 @@ export async function GET(request: Request) {
       }));
 
     // ── The journey ──
-    const journeyWeeks = (history ?? []).filter((h) => h.weekStart >= journeyFrom);
+    const journeyWeeks = (history ?? []).filter((h) => h.weekStart >= journeyFrom && h.weekStart <= currentWeek);
     const { planPct, streakWeeks } = journeyPlanStats(journeyWeeks, currentWeek);
     // Over every workout, when a day of these weeks has two.
     const journeyAll = journeyWeeks.some((h) => h.all) ? journeyPlanStats(journeyWeeks.map((h) => ({ ...h, ...h.all })), currentWeek) : null;
@@ -418,6 +427,10 @@ export async function GET(request: Request) {
         plannedCount: adherence.athletes[0]?.week.plannedCount ?? rows.length,
         completedCount: adherence.athletes[0]?.week.completedCount ?? rows.filter((w) => w.completed).length,
         workouts,
+        unplanned: (adherence.athletes[0]?.week.unmatched ?? []).map((a) => ({
+          activityId: String(a.id), date: a.date, distanceM: a.distance || null,
+          ...(others.some((o) => o.actual?.id != null && String(o.actual.id) === String(a.id)) ? { sameDay: true as const } : {}),
+        })),
         ...(adherence.athletes[0]?.week.all ? { all: { ...adherence.athletes[0].week.all, plannedKm: round1(plannedM + othersM) } } : {}),
       },
       journey: {
@@ -432,7 +445,7 @@ export async function GET(request: Request) {
     };
     return NextResponse.json(body);
   } catch (error: any) {
-    console.error('Academy me error:', error);
+    console.error('Academy me error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load academy view'), { status: 500 });
   }
 }

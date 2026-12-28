@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
 
     if (error) {
       // Includes 42P01 until migration 098 is applied by hand.
-      console.error('claim-confirm: lookup failed', error);
+      console.error('claim-confirm: lookup failed', errorCode(error));
       return NextResponse.json({ error: 'unavailable' }, { status: 503 });
     }
     // Expired, already used, or never existed — one answer for all three, because
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, athleteName: target.name });
   } catch (err) {
-    console.error('claim-confirm failed:', err);
+    console.error('claim-confirm failed:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

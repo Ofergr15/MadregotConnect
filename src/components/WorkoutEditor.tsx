@@ -1,5 +1,6 @@
 'use client';
 
+import { lineWords, stepLength, toLineStep, workoutLine, type LineStep } from '@/lib/plans/workout-line';
 import { useState, useEffect, useRef, useMemo, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
@@ -8,14 +9,14 @@ import { cn } from '@/lib/utils';
 import { paletteGesture } from '@/lib/workout/palette-gesture';
 import { Plus, Minus, Pencil, Save, AlertCircle, X, Undo2 } from 'lucide-react';
 import { Sheet, ConfirmSheet, SegmentedControl, Button } from '@/components/ui';
-import { groupPaceTokens, joinGroupPaces } from '@/lib/garmin/pace';
+import { formatPaceRange, joinGroupPaces } from '@/lib/garmin/pace';
 import { workoutDurationSec, stepDurationSec } from '@/lib/workout-duration';
 import { workoutDistanceMeters } from '@/lib/workout-distance';
 import {
   withIds, stripIds, locate, moveStep, insertAt, removeStep, updateStep, duplicateStep, unwrapRepeat,
   remapAutoFixes, parseDistance, parseTime, parsePace, durationBoxText, durationNudge,
   defaultDistanceUnit, defaultTimeUnit, chartSeconds, chartIntensity, mmss, newId,
-  packPaces, allPacksSame, setPackPaces, clearPace, type PackPaces,
+  PACK_MARK, packPaces, allPacksSame, samePackPace, setPackPaces, clearPace, type PackPaces,
   type DraftStep, type Slot, type DistanceUnit, type TimeUnit,
   originsOf, type StepOrigin,
 } from '@/lib/plans/step-tree';
@@ -58,29 +59,10 @@ function durationTypeLabel(type: string, t: T): string {
   }
 }
 
-function formatSingleDuration(step: WorkoutStep, t: T): string {
-  if (step.durationType === 'open') return t('lap');
-  if (step.durationType === 'distance') {
-    const m = step.durationValue || 0;
-    return m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)} ${t('unitKm')}` : `${m} ${t('unitM')}`;
-  }
-  if (step.durationType === 'time') {
-    const s = step.durationValue || 0;
-    if (s === 0) return '';
-    if (s >= 3600) {
-      const h = Math.floor(s / 3600);
-      const min = Math.floor((s % 3600) / 60);
-      return min > 0 ? `${h}:${min.toString().padStart(2, '0')}:00` : `${h}:00:00`;
-    }
-    if (s >= 60) {
-      const min = Math.floor(s / 60);
-      const sec = s % 60;
-      return sec > 0 ? `${min}:${sec.toString().padStart(2, '0')}` : `${min}:00`;
-    }
-    return `0:${s.toString().padStart(2, '0')}`;
-  }
-  return '';
-}
+const editorUnits = (t: T) => ({ km: t('unitKm'), m: t('unitM'), sec: t('unitSec'), min: t('unitMin'), openAlone: t('stepOpen'), noAmount: t('stepNoAmount') });
+
+/** A length in the list of changes, said as the pages that read the plan say it. */
+const changedLength = (step: WorkoutStep, t: T): string => stepLength({ ...step, notes: undefined }, editorUnits(t));
 
 function formatPaceTarget(step: WorkoutStep, t: T): string {
   if (step.targetZone && step.targetZone !== 'no_target') {
@@ -101,32 +83,33 @@ function formatPaceTarget(step: WorkoutStep, t: T): string {
 // from formatPaceTarget: the confirm-changes diff view uses that one and
 // wants a clean single-group before/after, not three brackets repeated on
 // both sides of the arrow when only one group's pace actually changed.
-function formatBracketPaceTarget(step: WorkoutStep, t: T): string {
-  if (step.targetZone && step.targetZone !== 'no_target') {
-    return zoneLabel(step.targetZone, t);
-  }
-  if (!step.targetPaceMinPerKm) return '';
-  const tokens = groupPaceTokens(
-    { min: step.targetPaceMinPerKm, max: step.targetPaceMaxPerKm ?? step.targetPaceMinPerKm },
-    step.group2Pace,
-    step.group3Pace,
+//
+// A pack with nothing written runs as ❶; one kept with no numbers has no pace. Then the brackets
+// would say "3:50", as for a pace of all three, so each pack is said by its mark.
+function StepPace({ step, t }: { step: WorkoutStep; t: T }) {
+  const look = 'text-brand-600 font-semibold tabular-nums';
+  if (step.targetZone && step.targetZone !== 'no_target') return <span dir="ltr" className={look}>@{zoneLabel(step.targetZone, t)}</span>;
+  const first = { min: step.targetPaceMinPerKm, max: step.targetPaceMaxPerKm ?? step.targetPaceMinPerKm };
+  const paces = [first, step.group2Pace ?? first, step.group3Pace ?? first].map((p) => formatPaceRange(p.min, p.max)) as [string, string, string];
+  if (paces.every((p) => !p)) return null;
+  if (paces.every(Boolean)) return <span dir="ltr" className={look}>@{joinGroupPaces(paces)}</span>;
+  return (
+    <span className={cn('inline-flex gap-2', look)}>
+      {paces.map((p, i) => p && <bdi key={i} dir="ltr">{PACK_MARK[i]} {p}</bdi>)}
+      <span className="text-ink-400">{PACK_MARK.filter((_, i) => !paces[i]).join(' ')} {t('noPace')}</span>
+    </span>
   );
-  return joinGroupPaces(tokens);
 }
 
-/** One-line human summary of a single step, for the diff view. */
+/** One step, or a whole repeat, in one line for the list of changes: its zone where there is no pace, and the note as written. */
 function describeStep(step: WorkoutStep, t: T): string {
-  if (step.repeatCount && step.repeatSteps) {
-    const inner = step.repeatSteps.map((s) => describeStep(s, t)).join(' + ');
-    return `${step.repeatCount}× (${inner})`;
-  }
-  const parts: string[] = [stepLabel(step.type, t)];
-  const dur = formatSingleDuration(step, t);
-  if (dur) parts.push(dur);
-  const pace = formatPaceTarget(step, t);
-  if (pace) parts.push(`@${pace}`);
-  if (step.notes) parts.push(`“${step.notes}”`);
-  return parts.join(' ');
+  const line = (s: WorkoutStep): LineStep => {
+    const of = toLineStep({ ...s, notes: undefined, group2Pace: undefined, group3Pace: undefined });
+    if (s.repeatSteps?.length) return { ...of, inner: s.repeatSteps.map(line) };
+    const zone = of.pace ? '' : formatPaceTarget(s, t);
+    return { ...of, said: [zone, s.notes && `“${s.notes}”`].filter(Boolean).join(' ') };
+  };
+  return workoutLine(line(step), lineWords(t, editorUnits(t)), { pace: true });
 }
 
 interface StepChange {
@@ -143,10 +126,19 @@ function paceTargetLabel(step: WorkoutStep, t: T): string {
 function fieldChanges(b: WorkoutStep, a: WorkoutStep, t: T): { label: string; from: string; to: string }[] {
   const out: { label: string; from: string; to: string }[] = [];
   if (b.type !== a.type) out.push({ label: t('type'), from: stepLabel(b.type, t), to: stepLabel(a.type, t) });
-  const bDur = formatSingleDuration(b, t), aDur = formatSingleDuration(a, t);
+  const bDur = changedLength(b, t), aDur = changedLength(a, t);
   if (bDur !== aDur) out.push({ label: t('duration'), from: bDur || '—', to: aDur || '—' });
   const bPace = paceTargetLabel(b, t), aPace = paceTargetLabel(a, t);
-  if (bPace !== aPace) out.push({ label: t('pace'), from: bPace, to: aPace });
+  const [bPacks, aPacks] = [packPaces(b), packPaces(a)];
+  if ((!bPacks || allPacksSame(bPacks)) && (!aPacks || allPacksSame(aPacks))) {
+    if (bPace !== aPace) out.push({ label: t('pace'), from: bPace, to: aPace });
+  } else { // the packs differ: each one whose pace changed, by its mark
+    PACK_MARK.forEach((mark, i) => {
+      const [from, to] = [bPacks?.[i] ?? null, aPacks?.[i] ?? null];
+      const said = (p: typeof from) => (p ? formatPaceRange(p.min, p.max) : t('noPace'));
+      if (!samePackPace(from, to)) out.push({ label: `${t('pace')} ${mark}`, from: said(from), to: said(to) });
+    });
+  }
   if ((b.notes || '') !== (a.notes || '')) out.push({ label: t('notes'), from: b.notes || '—', to: a.notes || '—' });
   return out;
 }
@@ -335,7 +327,6 @@ function StepCard({ step, selected, onPick, onHandleDown, dragging, t }: {
   step: DraftStep; selected: boolean; onPick?: () => void; dragging?: boolean; t: T;
   onHandleDown?: (e: React.PointerEvent) => void;
 }) {
-  const pace = formatBracketPaceTarget(step, t);
   return (
     <div
       data-id={step._id}
@@ -359,12 +350,10 @@ function StepCard({ step, selected, onPick, onHandleDown, dragging, t }: {
           <span className="text-xs font-bold" style={{ color: step.type === 'rest' ? '#5F5F5F' : TYPE_COLOR[step.type] }}>{stepLabel(step.type, t)}</span>
           <span className="text-lg font-extrabold text-ink-900 tabular-nums">{cardDuration(step, t)}</span>
         </div>
-        {(pace || step.notes) && (
-          <div className="flex gap-2 text-xs text-ink-400 truncate">
-            {pace && <span dir="ltr" className="text-brand-600 font-semibold tabular-nums">@{pace}</span>}
-            {step.notes && <span className="truncate">{step.notes}</span>}
-          </div>
-        )}
+        <div className="flex gap-2 text-xs text-ink-400 truncate empty:hidden">
+          <StepPace step={step} t={t} />
+          {step.notes && <span className="truncate">{step.notes}</span>}
+        </div>
       </div>
       <button
         type="button"
@@ -446,23 +435,23 @@ function UnitSwitch<U extends string>({ value, options, onChange }: { value: U; 
   );
 }
 
-const PACK_MARK = ['❶', '❷', '❸'];
-
 /**
  * The pace of a step, for all three packs. One row while the packs share a pace (a
  * warm-up) — typing there sets all three; "לפי דבוקה" opens a row per pack. A range
  * ("+ טווח") applies to every pack. Editing the numbers drops the pace text from the
  * note, so the note can never disagree with them.
+ *
+ * Each pack opens on what is stored for it. One with no pace says so, and gets one only by its own button
+ * (or by "one pace for all").
  */
 function PackPaceEditor({ step, onPatch }: { step: DraftStep; onPatch: (fn: (s: DraftStep) => DraftStep) => void }) {
   const t = useTranslations('workoutEditor');
   const paces = packPaces(step);
-  const [split, setSplit] = useState(() => !!paces && !allPacksSame(paces));
-  useEffect(() => {
-    const p = packPaces(step);
-    setSplit(!!p && !allPacksSame(p));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step._id]);
+  const [opened, setOpened] = useState(false);
+  useEffect(() => setOpened(false), [step._id]);
+  // Packs that differ always have a row each (also after an undo): one row would write over two of them.
+  // The rows stay when an edit makes them equal, so the next press is still one pack's.
+  const split = opened || (!!paces && !allPacksSame(paces));
 
   if (!paces) {
     return (
@@ -480,55 +469,73 @@ function PackPaceEditor({ step, onPatch }: { step: DraftStep; onPatch: (fn: (s: 
     );
   }
 
-  const isRange = paces.some((p) => p.max !== p.min);
+  const isRange = paces.some((p) => p && p.max !== p.min);
+  const anyPace = paces.find(Boolean)!;
   const rows = split ? [0, 1, 2] : [0];
-  const write = (fn: (p: PackPaces) => void) => onPatch((s) => {
-    const next = (packPaces(s) ?? paces).map((x) => ({ ...x })) as PackPaces;
-    fn(next);
-    return setPackPaces(s, next);
-  });
+  const write = (fn: (p: PackPaces) => void) => {
+    if (split) setOpened(true);
+    onPatch((s) => {
+      const next = (packPaces(s) ?? paces).map((x) => x && { ...x }) as PackPaces;
+      fn(next);
+      return setPackPaces(s, next);
+    });
+  };
   // A row edits its own pack once split; before that, the one row is every pack.
   const set = (row: number, field: 'min' | 'max', v: number) => write((next) => {
     for (const j of split ? [row] : [0, 1, 2]) {
-      next[j][field] = v;
-      if (!isRange) next[j].max = next[j].min;
-      if (next[j].max < next[j].min) { if (field === 'min') next[j].max = v; else next[j].min = v; }
+      const p = next[j];
+      if (!p) continue;
+      p[field] = v;
+      if (!isRange) p.max = p.min;
+      if (p.max < p.min) { if (field === 'min') p.max = v; else p.min = v; }
     }
   });
 
   return (
     <div className="mb-2.5">
-      {rows.map((row) => (
+      {rows.map((row) => {
+        const pace = paces[row];
+        return (
         <div key={row} className="flex items-center gap-2 mb-1.5">
           <span className="text-xs font-semibold text-ink-400 w-12">{split ? PACK_MARK[row] : t('pace')}</span>
-          <div dir="ltr" className="flex items-center gap-1">
+          {!pace ? (
+            <>
+              <span className="text-sm text-ink-400">{t('noPace')}</span>
+              <button type="button" aria-label={`${PACK_MARK[row]} ${t('addPace')}`}
+                onClick={() => write((next) => { next[row] = { ...anyPace }; })}
+                className="rounded-xl border-[1.5px] border-dashed border-ink-300 px-3 py-1.5 text-xs font-semibold text-ink-500">
+                {t('addPace')}
+              </button>
+            </>
+          ) : <div dir="ltr" className="flex items-center gap-1">
             <TypedNumber
-              label={`${PACK_MARK[row]} ${isRange ? t('fromFast') : t('pacePerKm')}`} text={fmtPace(paces[row].min)}
-              onNudge={(d) => set(row, 'min', Math.max(120, paces[row].min + d * 5))}
+              label={`${PACK_MARK[row]} ${isRange ? t('fromFast') : t('pacePerKm')}`} text={fmtPace(pace.min)}
+              onNudge={(d) => set(row, 'min', Math.max(120, pace.min + d * 5))}
               onCommit={(txt) => { const v = parsePace(txt); if (v === null) return false; set(row, 'min', v); return true; }}
             />
             {isRange && (
               <>
                 <span className="text-ink-400 px-0.5">–</span>
                 <TypedNumber
-                  label={`${PACK_MARK[row]} ${t('toSlow')}`} text={fmtPace(paces[row].max)}
-                  onNudge={(d) => set(row, 'max', Math.max(paces[row].min, paces[row].max + d * 5))}
+                  label={`${PACK_MARK[row]} ${t('toSlow')}`} text={fmtPace(pace.max)}
+                  onNudge={(d) => set(row, 'max', Math.max(pace.min, pace.max + d * 5))}
                   onCommit={(txt) => { const v = parsePace(txt); if (v === null) return false; set(row, 'max', v); return true; }}
                 />
               </>
             )}
-          </div>
+          </div>}
         </div>
-      ))}
+        );
+      })}
       <div className="flex gap-3 ps-14 flex-wrap">
         <button type="button" className="text-xs font-semibold text-ink-400"
-          onClick={() => write((next) => next.forEach((x) => { x.max = isRange ? x.min : x.min + 10; }))}>
+          onClick={() => write((next) => next.forEach((x) => { if (x) x.max = isRange ? x.min : x.min + 10; }))}>
           {isRange ? t('single') : t('addRange')}
         </button>
         <button type="button" className="text-xs font-semibold text-brand-600"
           onClick={() => {
-            if (split) { write((next) => { next[1] = { ...next[0] }; next[2] = { ...next[0] }; }); setSplit(false); }
-            else setSplit(true);
+            if (split) { write((next) => { const one = next[0] ?? anyPace; next.forEach((_, i) => { next[i] = { ...one }; }); }); setOpened(false); }
+            else setOpened(true);
           }}>
           {split ? t('onePaceForAll') : t('paceByPack')}
         </button>
@@ -1029,7 +1036,7 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
             <AlertCircle className="h-4 w-4 text-brand-600" /> {t('confirmChangesTitle')}
           </span>
         }
-        className="max-h-[85vh]"
+        className="max-h-[85dvh]"
         footer={
           <div className="px-4 py-3 border-t border-page shrink-0 flex items-center justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setConfirmingSave(false)}>{t('keepEditing')}</Button>

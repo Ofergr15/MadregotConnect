@@ -16,7 +16,7 @@ import { COACH_ID } from '@/lib/constants';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
-const h = vi.hoisted(() => ({ me: '', on: true, sent: [] as Array<{ kind: string; to: string[]; url: string }> }));
+const h = vi.hoisted(() => ({ me: '', owner: false, on: true, sent: [] as Array<{ kind: string; to: string[]; url: string }> }));
 vi.mock('@/lib/notifications/send', () => ({ sendNotification: async (kind: string, to: string[], p: { url: string }) => { h.sent.push({ kind, to: [...to], url: p.url }); } }));
 vi.mock('@/lib/features/server', async (orig) => ({ ...(await orig<object>()), isFeatureEnabled: async (k: string) => k === 'plan_timed_stopped_notice' && h.on }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
@@ -24,7 +24,7 @@ vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async () => {}), notifyAthle
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 vi.mock('@/lib/ai/parser', () => ({ parseWorkoutPlan: vi.fn(), EmptyParseError: class extends Error {} }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>()), requireStaffCaller: async () => ({ denied: null, caller: { athleteId: h.me, isStaff: true, isSuperUser: false } }) }));
-vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<object>()), requireSession: async () => ({ ok: true, user: { athleteId: h.me, isStaff: true, name: 'C' } }) }));
+vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<object>()), requireSession: async () => ({ ok: true, user: { athleteId: h.me, isStaff: true, isSuperUser: h.owner, name: 'C' } }) }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 // The page.
@@ -157,7 +157,9 @@ describe('the two imports of the program', () => {
       expect((await publishRoute.POST(req('POST', { mode: 'scheduled', publishAt: AT }), of)).status).toBe(200);
       vi.mocked(parseWorkoutPlan).mockResolvedValue({ workouts: [run(0, 'program')] } as never);
       h.me = by;
+      h.owner = true; // the two routes are the owner's
       const { results } = await (await route.POST(req('POST', { weekStart: PROGRAM }))).json();
+      h.owner = false;
       expect(results[0]).toMatchObject({ status, timedCancelled: true });
       for (const r of results.slice(1)) expect(r).not.toHaveProperty('timedCancelled');
       expect(timed().state).toBe('draft');

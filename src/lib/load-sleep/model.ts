@@ -33,6 +33,11 @@ export interface OwnLoad {
   stravaOnlyRuns: number;
 }
 export interface OwnSleep { date: string; seconds: number; usualSeconds: number | null }
+/**
+ * What the watch gave, as it came: the nights with sleep of the last seven days, oldest first, and the newest one of `NIGHTS_READ`
+ * days. `lastDate` null = none in all of them, which is not the same as a week with none.
+ */
+export interface OwnNights { week: SleepNight[]; lastDate: string | null }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
@@ -87,10 +92,23 @@ export function buildOwnLoad(all: LoadRun[], today: string): OwnLoad {
   return { ...base, status: 'ready', week: usualKm > 0 ? { km, usualKm, word: weekWord(km, usualKm) } : null, longest };
 }
 
+/** The nights with sleep in them, newest first. A night that was asked for and came empty is stored too, and is not one of them. */
+const withSleep = (nights: SleepNight[], today: string) => nights
+  .filter((n) => n.seconds > 0 && n.date <= today && n.date > addDaysToDateStr(today, -NIGHTS_READ))
+  .sort((a, b) => b.date.localeCompare(a.date));
+
+export function buildOwnNights(nights: SleepNight[], today: string): OwnNights {
+  const known = withSleep(nights, today);
+  const from = addDaysToDateStr(today, -6);
+  return {
+    week: known.filter((n) => n.date >= from).reverse().map((n) => ({ date: n.date, seconds: n.seconds })),
+    lastDate: known[0]?.date ?? null,
+  };
+}
+
 /** The last night, today's or yesterday's: an older one is not "last night". The usual is of the nights before it. */
 export function buildOwnSleep(nights: SleepNight[], today: string): OwnSleep | null {
-  const known = nights.filter((n) => n.seconds > 0 && n.date <= today && n.date > addDaysToDateStr(today, -NIGHTS_READ))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const known = withSleep(nights, today);
   const last = known[0];
   if (!last || last.date < addDaysToDateStr(today, -1)) return null;
   const rest = known.slice(1);

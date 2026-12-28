@@ -3,6 +3,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { mayEditDaySession } from '@/lib/day-session/model';
 import { removeFromOneWatch, watchHolders } from '@/lib/day-session/watch';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // One runner per call: a Garmin login, the delete and the check back.
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     const holders = await watchHolders(date);
     return NextResponse.json({ holders: holders.map(({ athleteId, name, apple }) => ({ athleteId, name, apple })) });
   } catch (err) {
-    console.error('[day-session/remove] GET failed:', err);
+    console.error('[day-session/remove] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
   }
 }
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await removeFromOneWatch(date, athleteId));
   } catch (err) {
-    console.error('[day-session/remove] POST failed:', err);
+    console.error('[day-session/remove] POST failed:', errorCode(err));
     return NextResponse.json({ athleteId, status: 'failed', error: 'השרת נכשל, נסו שוב' });
   }
 }

@@ -14,6 +14,8 @@ const subs = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => []));
 vi.mock('@/lib/push', () => ({ localesForAthletes: vi.fn(), subscriptionsForAthletes: subs }));
 const youth = vi.hoisted(() => ({ ids: new Set<string>(), failed: false }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => youth }));
+let apart = false;
+vi.mock('@/lib/features/club-switch', async (orig) => ({ ...(await orig<object>()), clubSwitchOn: async (k: string) => k === 'academy_online_apart' && apart }));
 const { claimNotify, daySessionDevices, daySessionRecipients } = await import('@/lib/day-session/server');
 const { whoOfTheseSees } = await import('@/lib/day-session/who-sees');
 
@@ -28,10 +30,10 @@ const week = (athlete_id: string | null, day: number, over: Record<string, unkno
 const told = async () => (await daySessionRecipients('coach', DATE, true)).sort();
 
 beforeEach(() => {
-  down = null; youth.ids = new Set(); youth.failed = false;
+  down = null; apart = false; youth.ids = new Set(); youth.failed = false;
   mem = createMemoryDb({
     schema: {
-      athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'approved', 'is_academy', 'is_youth', 'group_id', 'coach_id'],
+      athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'approved', 'is_academy', 'is_youth', 'group_id', 'coach_id', 'academy_track'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
     },
     fail: (q) => (down && `${q.table}:${q.columns ?? ''}`.includes(down) ? { code: '57014', message: 'timeout' } : null),
@@ -68,6 +70,20 @@ describe('who hears about a one-day session', () => {
     person('mine'); person('clubs');
     week('mine', 3, {}, { manual: true, personalDays: [3] }); week('clubs', 3, {}, { manual: true, personalDays: [5] });
     expect(await told()).toEqual(['clubs', 'coach', 'runner']);
+  });
+
+  it('academy_online_apart: whom staff marked online is not asked about the practice; a one-day session is as before', async () => {
+    const people = ['coach', 'on', 'teams', 'none', 'runner'];
+    person('on', { is_academy: true, academy_track: 'online' }); person('teams', { is_academy: true, academy_track: 'frontal' }); person('none', { is_academy: true });
+    const asked = () => whoOfTheseSees(mem.client as never, people, DATE, { practice: true });
+    expect(await asked()).toEqual(people);
+    apart = true;
+    expect(await asked()).toEqual(['coach', 'teams', 'none', 'runner']);
+    expect(await whoOfTheseSees(mem.client as never, people, DATE)).toEqual(people);
+    // Who is online was not read: asked, as before.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    down = 'athletes:id, is_youth, role, extra_roles';
+    expect(await asked()).toEqual(people);
   });
 
   it('a day the club\'s own week has a session on silences nobody', async () => {

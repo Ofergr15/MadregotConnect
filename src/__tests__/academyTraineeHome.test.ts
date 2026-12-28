@@ -70,7 +70,7 @@ describe('stepTiles — today, side by side', () => {
     });
     expect(tiles).toEqual([
       { kind: 'warmup', label: 'חימום 2 ק״מ', pace: 340 },
-      { kind: 'main', label: '6 × 800 · מנוחה 1:30', pace: 250 },
+      { kind: 'main', label: '6 × 800 מ׳ · מנוחה 1:30 דק׳', pace: 250 },
       { kind: 'cooldown', label: 'שחרור 1.5 ק״מ', pace: 350 },
     ]);
   });
@@ -145,6 +145,17 @@ describe('goalCard', () => {
   it('with no race shows the goal alone', () => {
     expect(goalCard({ goalType: '10k', targetRace: null, targetRaceDate: null }, { goal: 'סאב 50', paceProfile: {} }, '2026-10-06'))
       .toEqual({ title: '10 ק״מ', subtitle: 'היעד: סאב 50', daysLeft: null });
+  });
+
+  it('a goal with a day and no race name sends the day beside its count, and nothing that makes it a race banner', () => {
+    const on = (date: string | null, today: string) => goalCard({ goalType: 'half', targetRace: null, targetRaceDate: date }, null, today);
+    expect(on('2026-11-20', '2026-10-06')).toEqual({ title: 'חצי מרתון', subtitle: null, daysLeft: 45, raceDate: '2026-11-20', named: false });
+    expect(on('2026-11-20', '2026-11-20')).toMatchObject({ daysLeft: 0, raceDate: '2026-11-20' });
+    // Over, unreadable or never set: as it was. A date with no count would hide the goal.
+    for (const g of [on('2026-11-20', '2026-11-21'), on('soon', '2026-10-06'), on(null, '2026-10-06')]) {
+      expect(g).toEqual({ title: 'חצי מרתון', subtitle: null, daysLeft: null });
+    }
+    expect(goalCard({ goalType: 'half', targetRace: 'טבריה', targetRaceDate: '2026-11-20' }, null, '2026-10-06')).not.toHaveProperty('named');
   });
 
   it('with nothing said there is no card, and a race already run has no countdown', () => {

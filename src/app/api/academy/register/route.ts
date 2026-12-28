@@ -21,6 +21,7 @@ import { NOT_APPROVED, NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inac
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ const LOOKUP_MS = 10_000;
 async function alone<T>(what: string, job: () => Promise<T>, ms?: number): Promise<T | null> {
   try { return await (ms ? withTimeout(job(), ms, what) : job()); } catch (err) {
     if (err instanceof TimeoutError) console.error(`Academy register: ${what}: no answer in ${ms} ms, not known whether it went`);
-    else console.error(`Academy register: ${what} failed:`, err);
+    else console.error(`Academy register: ${what} failed:`, errorCode(err));
     return null;
   }
 }
@@ -96,9 +97,9 @@ export async function claimFormMail(supabase: SupabaseClient, candidateId: strin
       .or(`form_mail_claimed_at.is.null,form_mail_claimed_at.lt.${since}`)
       .select('id');
     if (!error && Array.isArray(data)) return data.length > 0;
-    if (error && !isMissingColumn(error)) console.error('Academy register: mail claim failed:', error.message);
+    if (error && !isMissingColumn(error)) console.error('Academy register: mail claim failed:', errorCode(error));
   } catch (err) {
-    console.error('Academy register: mail claim threw:', err);
+    console.error('Academy register: mail claim threw:', errorCode(err));
   }
   return !(await receivedRecently(supabase, candidateId, now));
 }
@@ -110,7 +111,7 @@ export async function claimFormMail(supabase: SupabaseClient, candidateId: strin
  */
 async function claimAddressNotice(supabase: SupabaseClient, candidateId: string): Promise<boolean> {
   const { error } = await supabase.from('academy_candidate_events').insert({ candidate_id: candidateId, stage: ADDRESS_NOTICE, recorded_by: 'academy-form' });
-  if (error && error.code !== '23505') console.error('Academy register: address notice not claimed:', error.message);
+  if (error && error.code !== '23505') console.error('Academy register: address notice not claimed:', errorCode(error));
   return !error;
 }
 
@@ -286,7 +287,7 @@ export async function POST(request: Request) {
       // And only with the card's own address, not the row's (an earlier send may have changed that): another one is for staff to decide.
       if (imported && candidateId && candidateId === linkCardId && !returning && (linkEmail === null || linkEmail === normEmail)) {
         const r: Awaited<ReturnType<typeof acceptImported>> = await acceptImported(supabase, candidateId).catch((err: unknown) => {
-          console.error('Academy register: import accept failed:', err);
+          console.error('Academy register: import accept failed:', errorCode(err));
           return { accepted: false };
         });
         if (r.accepted || r.reason === 'already') {
@@ -354,10 +355,10 @@ export async function POST(request: Request) {
       if (intakeObj) details.academy_intake = mergeIntake(row.academy_intake, intakeObj);
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
       const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', row.id).or(NOT_REMOVED);
-      if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
+      if (detailsError) console.error('Academy register: details refresh failed:', errorCode(detailsError));
       if (byCard && linkCardId) {
         const { data: own, error: ownError } = await supabase.from('academy_candidates').select('accepted_at').eq('id', linkCardId).maybeSingle();
-        if (ownError) console.error('Academy register: card not read:', ownError.message);
+        if (ownError) console.error('Academy register: card not read:', errorCode(ownError));
         if ((own as { accepted_at?: string | null } | null)?.accepted_at) { alreadyIn = true; if (imported) letIn = true; }
       }
       return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
@@ -424,7 +425,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
   } catch (error: any) {
-    console.error('Academy register error:', error);
+    console.error('Academy register error:', errorCode(error));
     // Public route, and the form shows `error` to the applicant: the database's own
     // message stays in the log above.
     return NextResponse.json({ error: 'Registration failed' }, { status: 500 });

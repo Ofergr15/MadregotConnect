@@ -82,11 +82,11 @@ describe('WorkoutFeedback copy', () => {
 
   it('the trainee report, in both languages', () => {
     const heOut = html('he', <TraineeReportBlock report={TRAINEE} />);
-    for (const s of ['>מה המתאמן דיווח<', '🙂 חזק · קושי 7/10 · 🩹 כאב: calf', '״felt good״']) expect(heOut).toContain(s);
-    expect(html('he', <TraineeReportBlock report={{ ...TRAINEE, painDetail: null }} />)).toContain('· 🩹 כאב<');
+    for (const s of ['>מה המתאמן דיווח<', '🙂 חזק · קושי 7/10 · <svg', '</svg> כאב: calf', '״felt good״']) expect(heOut).toContain(s);
+    expect(html('he', <TraineeReportBlock report={{ ...TRAINEE, painDetail: null }} />)).toContain('</svg> כאב<');
 
     const enOut = html('en', <TraineeReportBlock report={TRAINEE} />);
-    for (const s of ['>What the trainee reported<', '🙂 Strong · Difficulty 7/10 · 🩹 Pain: calf', '“felt good”']) expect(enOut).toContain(s);
+    for (const s of ['>What the trainee reported<', '🙂 Strong · Difficulty 7/10 · <svg', '</svg> Pain: calf', '“felt good”']) expect(enOut).toContain(s);
     expect(enOut).not.toMatch(/[֐-׿]/);
   });
 

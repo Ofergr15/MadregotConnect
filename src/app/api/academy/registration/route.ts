@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { isRegistrationOpen, mayRegister, REGISTRATION_KEY } from '@/lib/academy/registration';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ export async function PUT(request: Request) {
     if (error) throw error;
     return NextResponse.json({ open: body.open });
   } catch (error) {
-    console.error('Academy registration PUT error:', error);
+    console.error('Academy registration PUT error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

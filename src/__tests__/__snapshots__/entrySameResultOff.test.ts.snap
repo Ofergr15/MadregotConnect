@@ -1,0 +1,43 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`entry_same_result off: byte for byte > loose 1`] = `
+{
+  "answer": "20a2445db01d718e",
+  "asked": [
+    "c4f19b5842966522",
+  ],
+  "status": 200,
+  "way": "loose",
+}
+`;
+
+exports[`entry_same_result off: byte for byte > pdf 1`] = `
+{
+  "answer": "20a2445db01d718e",
+  "asked": [
+    "6134aff6c2e80fc7",
+  ],
+  "status": 200,
+  "way": "pdf",
+}
+`;
+
+exports[`entry_same_result off: byte for byte > photo 1`] = `
+{
+  "answer": "20a2445db01d718e",
+  "asked": [
+    "d770409a73c45a7f",
+  ],
+  "status": 200,
+  "way": "photo",
+}
+`;
+
+exports[`entry_same_result off: byte for byte > typed 1`] = `
+{
+  "answer": "3b87f05b93eb36c2",
+  "asked": [],
+  "status": 200,
+  "way": "typed",
+}
+`;

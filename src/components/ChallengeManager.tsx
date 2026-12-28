@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Trophy, Loader2, Plus, Pencil, Trash2 } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
 import { pickLocalized } from '@/lib/badges/localize';
@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, ConfirmSheet, Switch } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
+import { REQUEST_TIMEOUT_MS } from '@/lib/api';
+import { saveOrFind } from '@/lib/http/save-or-find';
 
 interface Challenge {
   id: string;
@@ -44,6 +46,9 @@ function metricLabel(c: Challenge, t: (key: string, v?: Record<string, number>) 
  */
 export function ChallengeManager() {
   const t = useTranslations('challengeManager');
+  const tPublish = useTranslations('publish'); // the one "no answer" sentence
+  /** A new one whose save got no answer may be there: it is looked for, now and before a second press. */
+  const adding = useRef(saveOrFind<Challenge>());
   const locale = useLocale();
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,8 +82,8 @@ export function ChallengeManager() {
    * staff access, and the `challenges` table not existing because migration 062
    * was never run by hand. Only the first of those is fixed by using the form.
    */
-  const fetchChallenges = useCallback(() => {
-    setLoading(true);
+  const fetchChallenges = useCallback((quietly = false) => {
+    if (!quietly) setLoading(true);
     setLoadError(null);
     authedFetch('/api/admin/challenges')
       .then(async (r) => {
@@ -155,16 +160,28 @@ export function ChallengeManager() {
         endDate,
         ...(editingId ? { active: activeState } : {}),
       };
-      const res = await authedFetch(
-        editingId ? `/api/admin/challenges/${editingId}` : '/api/admin/challenges',
-        {
-          method: editingId ? 'PATCH' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || (editingId ? t('updateError') : t('createError')));
+      const init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+      if (editingId) {
+        const res = await authedFetch(`/api/admin/challenges/${editingId}`, { method: 'PATCH', ...init });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || data.error || t('updateError'));
+      } else {
+        const known = new Set(challenges.map((x) => x.id));
+        const saved = await adding.current.save({
+          key: JSON.stringify(payload),
+          send: () => authedFetch('/api/admin/challenges', { method: 'POST', ...init }),
+          find: async () => {
+            const res = await authedFetch('/api/admin/challenges', { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+            if (!res.ok) throw new Error(String(res.status));
+            const now = ((await res.json()) as { challenges: Challenge[] }).challenges;
+            return now.find((x) => !known.has(x.id) && x.nameHe === payload.nameHe && x.nameEn === payload.nameEn && (x.descriptionHe ?? undefined) === payload.descriptionHe
+              && (x.descriptionEn ?? undefined) === payload.descriptionEn
+              && x.metric === metric && Number(x.targetValue) === payload.targetValue && x.scope === scope && x.startDate === startDate && x.endDate === endDate);
+          },
+        });
+        if (saved.state === 'unclear') { setError(tPublish('noAnswer')); fetchChallenges(true); return; }
+        if (saved.state === 'refused') throw new Error(saved.body.message || saved.body.error || t('createError'));
+      }
 
       setSheetOpen(false);
       resetForm();

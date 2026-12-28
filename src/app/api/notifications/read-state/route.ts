@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { readStateFor, unreadCounts, type UnreadCounts } from '@/lib/notifications/read-sync';
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     const unread: UnreadCounts | null = res.ok && Array.isArray(body?.items) ? unreadCounts(body.items) : null;
     return NextResponse.json({ inboxes: state, unread });
   } catch (error) {
-    console.error('[notifications/read-state] GET failed:', error);
+    console.error('[notifications/read-state] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load the read state'), { status: 500 });
   }
 }

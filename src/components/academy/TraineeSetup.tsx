@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardList } from 'lucide-react';
+import { Check, ClipboardList } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { isNoAnswer } from '@/lib/no-answer';
@@ -10,6 +10,8 @@ import { PartialNote, Sheet } from '@/components/ui';
 import type { Characterization } from '@/lib/academy/characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
 import { loadCharacterization, saveCharacterization } from '@/lib/academy/load-characterization';
+import { trackFromForm, type AcademyTrack } from '@/lib/academy/online';
+import type { SetupTrack } from '@/lib/academy/setup-track';
 import { COACHING_TYPES, type SetupMissing } from '@/lib/academy/trainee-setup';
 import { CharacterizationForm } from './CharacterizationForm';
 import { ZoneRows } from './ZoneRows';
@@ -42,6 +44,8 @@ interface Setup {
   suggestion?: { pick: BaselineDistance; sec: number; outliers: BaselineDistance[] } | null;
   fromTrainee: { medicalHistory: string | null; medicalDetails: string | null };
   missing: SetupMissing[];
+  /** The track the staff chose (null = nobody yet). Absent = not said. */
+  track?: SetupTrack;
 }
 
 /** The banner on the trainee's card; nothing for anybody who is not their coach. */
@@ -80,7 +84,7 @@ export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
         <ClipboardList className={cn('h-5 w-5 shrink-0', left ? 'text-[#8A5A00]' : 'text-accent-600')} />
         <span className="min-w-0 flex-1">
           <b className={cn('block text-[14.5px]', left ? 'text-[#7A4E00]' : 'text-ink-900')}>
-            {left ? t('bannerMissing', { count: left }) : t('bannerDone')}
+            {left ? t('bannerMissing', { count: left }) : <>{t('bannerDone')} <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /></>}
           </b>
           <small className={cn('block truncate text-[12px]', left ? 'text-[#8A5A00]' : 'text-ink-400')}>
             {left ? data.missing.map((m) => t(`missing_${m}`)).join(', ') : t('bannerDoneHint')}
@@ -167,6 +171,7 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
               </button>
             ))}
           </div>
+          {setup.track && <TrackBeside athleteId={athleteId} track={setup.track} coachingType={coachingType} onSaved={onSaved} />}
         </section>
 
         <section>
@@ -225,6 +230,45 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
         </section>
       </div>
     </Sheet>
+  );
+}
+
+/** The track itself, under the form's answer: said to whoever fills the form, chosen only by whoever may (PUT online/track). */
+function TrackBeside({ athleteId, track, coachingType, onSaved }: {
+  athleteId: string; track: SetupTrack; coachingType: string | null; onSaved: () => void;
+}) {
+  const t = useTranslations('traineeSetup');
+  const [value, setValue] = useState(track.value);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setValue(track.value); }, [track]);
+  const asked = trackFromForm(coachingType);
+  const choose = async (next: AcademyTrack) => {
+    if (busy || next === value) return;
+    setBusy(true); setFailed(false); setValue(next);
+    const res = await fetch('/api/academy/online/track', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, track: next }) }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) { setFailed(true); setValue(track.value); }
+    // No answer: it may be stored after all, so what is stored is read.
+    if (!res || res.ok || isNoAnswer(res.status)) onSaved();
+  };
+  return (
+    <div className="mt-3 px-1">
+      <p className="text-[13.5px] text-ink-700">{t('track')}: <b>{value ? t(`track_${value}`) : t('trackNone')}</b></p>
+      {value && asked && value !== asked && <p className="mt-1 text-[13px] font-bold text-[#8A5A00]">{t('trackDiffers')}</p>}
+      {track.canSet && (
+        <div className="mt-2 flex gap-2" role="group" aria-label={t('track')}>
+          {(['frontal', 'online'] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={value === k} disabled={busy} onClick={() => void choose(k)}
+              className={cn('min-h-[44px] flex-1 rounded-xl border-[1.5px] px-2 text-[13.5px] font-bold',
+                value === k ? 'border-[#FFE2A8] bg-[#FFF7E6] text-[#7A4E00]' : 'border-[#E4E5EC] bg-card text-ink-700')}>
+              {t(`track_${k}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      {failed && <p className="mt-1.5 text-[13px] font-bold text-accent-red-ink" role="alert">{t('saveFailed')}</p>}
+    </div>
   );
 }
 
@@ -308,13 +352,13 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
     <section className="rounded-2xl border-[1.5px] border-brand-600/20 bg-[#F7F8FF] p-3.5">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[15px] font-bold text-ink-900">{t('baselineTitle')} <span className="font-semibold text-ink-400">{t('baselineInsteadOfTest')}</span></p>
-        <span className="shrink-0 rounded-pill bg-white px-2 py-0.5 text-[11.5px] font-extrabold text-brand-600">{t('coachDecides')}</span>
+        <span className="shrink-0 rounded-pill bg-white px-2 py-0.5 text-xs font-extrabold text-brand-600">{t('coachDecides')}</span>
       </div>
       <p className="mb-2.5 mt-0.5 text-[12.5px] text-ink-500">{t('baselineHint')}</p>
 
       {sheet && (
         <div className="mb-2.5 rounded-xl bg-white px-3 py-2 text-[12.5px] text-ink-700">
-          <b className="block text-[11.5px] text-ink-400">{t('fromAcademyFile')}</b>
+          <b className="block text-xs text-ink-400">{t('fromAcademyFile')}</b>
           <span className="flex flex-wrap gap-x-3 gap-y-0.5">
             {(Object.keys(BASELINE_DISTANCES) as BaselineDistance[]).filter((d) => sheet[d]).map((d) => (
               <button key={d} type="button" onClick={() => pick(d)} className={cn('min-h-[32px]', d === distance && 'font-extrabold text-brand-600')}>
@@ -348,7 +392,7 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
           const shown = m === mode ? text : ok ? (m === 'time' ? clockOf(sec) : formatPace(sec / km)) : '';
           return (
             <label key={m} className={cn('rounded-xl border-[1.5px] bg-white px-3 py-2', mode === m ? 'border-brand-600' : 'border-[#E4E5EC]')}>
-              <span className="block text-[11.5px] font-bold text-ink-400">{m === 'time' ? t('finishTime') : t('pacePerKm')}</span>
+              <span className="block text-xs font-bold text-ink-400">{m === 'time' ? t('finishTime') : t('pacePerKm')}</span>
               <input value={shown} dir="ltr" inputMode="numeric" aria-label={m === 'time' ? t('finishTime') : t('pacePerKm')}
                 onFocus={() => { if (mode !== m) { setMode(m); setText(shown); } }}
                 onChange={(e) => { setMode(m); setText(typeClock(e.target.value, m === 'time' ? 6 : 4)); setDirty(true); if (origin === 'sheet') setOrigin('race'); }}
@@ -357,7 +401,7 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
           );
         })}
       </div>
-      <p className="mt-1.5 px-0.5 text-[11.5px] text-ink-400">{t('fillOne')}</p>
+      <p className="mt-1.5 px-0.5 text-xs text-ink-400">{t('fillOne')}</p>
       <div className="mb-2.5 mt-1.5 flex gap-1.5" role="group" aria-label={t('resultOriginAria')}>
         {(['sheet', 'race', 'estimate'] as const).filter((o) => o !== 'sheet' || !!sheet).map((o) => (
           <button key={o} type="button" aria-pressed={origin === o} onClick={() => { setOrigin(o); setDirty(true); }}

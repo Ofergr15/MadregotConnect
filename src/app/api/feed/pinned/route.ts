@@ -6,6 +6,7 @@ import { loadFeedContext } from '@/lib/feed/context';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { isMissingColumn } from '@/lib/publish/pin';
 import { oncePerMessage, withoutOtherPacks } from '@/lib/feed/audience';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     const items = rows.map((r) => ({ ...projectFeedItem(r as never, ctx), pinnedUntil: r.pinned_until }));
     return NextResponse.json({ items });
   } catch (err) {
-    console.error('[feed/pinned] failed:', err);
+    console.error('[feed/pinned] failed:', errorCode(err));
     return NextResponse.json({ items: [] });
   }
 }

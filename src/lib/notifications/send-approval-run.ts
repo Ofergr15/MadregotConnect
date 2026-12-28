@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { errorCode } from '@/lib/errors/swallowed';
+import { sessionStands } from '@/lib/day-session/stands';
 import { createHash } from 'crypto';
 import {
   notifyAthletes, persistNotifications, sendPushDetailed, sendPushLocalized, subscriptionsForAthletes, type NotifyAthleteOptions, type PushPayload,
@@ -10,12 +11,14 @@ import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { isPeopleNotRead } from '@/lib/notifications/people-not-read';
 import { nextRecurrence } from '@/lib/notifications/scheduling';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
+import { claimApproved, recordedBy } from '@/lib/plan-builder/week-told';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
+import { stillSo } from '@/lib/notifications/send-approval-still';
 import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { surveyAudienceIds } from '@/lib/surveys';
 import { pushKindName } from '@/lib/notifications/kind-names';
 import {
-  ASK_AHEAD_MS, BODY_PREFIX, SEND_APPROVAL_KIND, askTexts, counted, dropLeft, heldWrites, isLate, isStopped, readBodies, readHeld, saveHeld, sendApprovalOn, takeUnasked, withApproval, type Held, type HeldPart, type HeldRow, type Say,
+  ASK_AHEAD_MS, BODY_PREFIX, FINISH_MS, PartMissing, SEND_APPROVAL_KIND, askTexts, counted, dropLeft, heldWrites, isLate, isStopped, readBodies, readHeld, saveHeld, sendApprovalOn, takeUnasked, withApproval, type Held, type HeldPart, type HeldRow, type Say,
 } from './send-approval';
 
 /**
@@ -29,19 +32,20 @@ export const HELD_URL = '/dashboard/staff/send-approvals';
 const SETTLED_MS = 15_000;
 /** A run that began to send and is not heard of: the function's own limit is 60 s. */
 const CUT_MS = 3 * 60_000;
-/** An approved captured send that could not be finished in this time stays unfinished. */
-const FINISH_MS = 2 * 3_600_000;
 const CHUNK = 25;
 const ASK_TRIES = 5;
 
 // ── rows of scheduled_notifications ──
 export interface DueRow {
   id: string; kind: string | null; title_he: string | null; body_he: string | null; title_en?: string | null; body_en?: string | null; url?: string | null; image_url?: string | null;
-  audience_type: string; audience_id: string | null; next_run_at: string; survey_id?: string | null; created_at?: string | null;
+  audience_type: string; audience_id: string | null; next_run_at: string; survey_id?: string | null; created_at?: string | null; schedule_type?: string | null;
 }
 const TEN_MIN = 600_000;
-/** One message to three packs is three rows: one question. */
-const rowGroup = (n: DueRow) => `row:${createHash('sha256').update(JSON.stringify([n.kind, n.title_he, n.body_he, n.title_en ?? null, n.body_en ?? null, n.url ?? null, n.image_url ?? null, Math.floor(Date.parse(n.next_run_at) / TEN_MIN)])).digest('hex').slice(0, 24)}`;
+/**
+ * One message to three packs is three rows: one question. The same words at another hour are another question, so each is stopped until its own hour.
+ * "Send now" has no hour: its rows are due from the moment each was written, seconds apart.
+ */
+const rowGroup = (n: DueRow) => `row:${createHash('sha256').update(JSON.stringify([n.kind, n.title_he, n.body_he, n.title_en ?? null, n.body_en ?? null, n.url ?? null, n.image_url ?? null, n.schedule_type === 'now' ? Math.floor(Date.parse(n.next_run_at) / TEN_MIN) : Date.parse(n.next_run_at)])).digest('hex').slice(0, 24)}`;
 const rowRule = (n: DueRow) => [n.id, Date.parse(n.next_run_at), n.audience_type, n.audience_id, n.title_he, n.body_he, n.title_en ?? null, n.body_en ?? null, n.url ?? null, n.image_url ?? null];
 
 /** What the owner said about this row. Not read = wait. Only looks, never asks: `askRows` does. */
@@ -95,7 +99,7 @@ async function askRows(db: Db, held: HeldRow[], now: number): Promise<void> {
 }
 
 /** A due row that was stopped, or that nobody answered: cancelled; a repeating one goes on to its next time. Nothing was sent. */
-export async function dropRow(db: Db, n: DueRow & { schedule_type?: string; recur_interval?: number | null; recur_unit?: string | null }, now: number): Promise<void> {
+export async function dropRow(db: Db, n: DueRow & { recur_interval?: number | null; recur_unit?: string | null }, now: number): Promise<void> {
   const again = n.schedule_type === 'recurring' && n.recur_interval && n.recur_unit;
   const { error } = await db.from('scheduled_notifications')
     .update({ ...(again ? { next_run_at: nextRecurrence(n.next_run_at, n.recur_interval!, n.recur_unit!, now) } : { status: 'cancelled' }), updated_at: new Date(now).toISOString() })
@@ -151,12 +155,28 @@ const optsOf = (p: Extract<HeldPart, { t: 'one' }>): NotifyAthleteOptions => ({
   ...(p.phe ? { pushCopy: (l) => (l === 'en' ? p.pen ?? p.phe! : p.phe!) } : {}),
 });
 
+/** Of the parts marked `once`: those that say again what an earlier one says to the same person. By their place, which never changes. */
+function saidBefore(parts: HeldPart[]): Set<number> {
+  const seen = new Set<string>(), out = new Set<number>();
+  parts.forEach((p, i) => {
+    if (p.t !== 'one' || !p.once) return;
+    const key = JSON.stringify([p.o.athleteId, p.o.kind, p.o.url, p.he.title, p.he.body, p.en.title, p.en.body]);
+    if (seen.has(key)) out.add(i); else seen.add(key);
+  });
+  return out;
+}
+
 /**
  * Sends an approved captured send, part by part. How far it got is written BEFORE each group of 25, so a run that is cut is finished
  * by the next one and nobody gets it twice; whoever was in the group that was cut does not get it.
  */
 async function release(db: Db, row: HeldRow, until: number): Promise<void> {
-  const { parts } = await readBodies(db, row.held.bodies ?? []);
+  if (!(await sessionStands(db, row.held))) {
+    console.warn('[send-approval] its session is gone, so it is not sent:', row.held.id, row.held.kind);
+    await saveHeld(db, row, { state: row.held.state === 'sending' ? 'cut' : 'changed' });
+    return;
+  }
+  const { parts } = await readBodies(db, row.held.bodies ?? []), again = saidBefore(parts);
   let at: HeldRow | null = await saveHeld(db, row, { state: 'sending', sendingAt: new Date().toISOString() });
   if (!at) return; // stopped, or another run has it
   const byAthlete: Record<string, number> = {};
@@ -173,7 +193,12 @@ async function release(db: Db, row: HeldRow, until: number): Promise<void> {
     try {
       await withApproval(async () => {
         if (p.t === 'one') {
-          for (const r of await notifyAthletes(parts.slice(i, next).map((x) => optsOf(x as Extract<HeldPart, { t: 'one' }>)))) if (r.status === 'fulfilled') sent += r.value.delivered ?? 0;
+          const list = parts.slice(i, next).filter((_, n) => !again.has(i + n)).map((x) => optsOf(x as Extract<HeldPart, { t: 'one' }>));
+          // Still so first: whoever is left out here is not recorded as told.
+          const so = await stillSo(db, list);
+          // But whom an earlier try of this release recorded hears it: they count as told, and nobody else would tell them.
+          const mine = await recordedBy(db, row.held.id, list.filter((_, n) => !so[n]));
+          for (const r of await notifyAthletes(await claimApproved(db, row.held.id, list.filter((x, n) => so[n] || mine.has(x))))) if (r.status === 'fulfilled') sent += r.value.delivered ?? 0;
         } else if (p.t === 'push') {
           const r = await sendPushDetailed(await subscriptionsForAthletes(p.ids, { orThrow: true }), p.payload as unknown as PushPayload);
           sent += r.sent; add(r.byAthlete);
@@ -196,16 +221,45 @@ async function keptKeys(db: Db): Promise<string[]> {
   return ((data ?? []) as Array<{ key: string }>).map((r) => r.key);
 }
 
+/** Nobody answered in time, or nobody was asked and it is too old to go: not sent. One that was not on the owner's list yet gets there now, with its people; without them when a part of it is missing. */
+async function closeUnsent(db: Db, r: HeldRow, now: number, why: { unread?: true } = {}): Promise<void> {
+  const h = r.held, unseen = h.source === 'captured' && (!h.readyAt || h.state === 'approved');
+  const people = unseen ? await countedOf(db, h).catch((err) => { if (err instanceof PartMissing) return {}; throw err; }) : {};
+  await saveHeld(db, r, { state: 'expired', ...why, ...(unseen ? { ...people, readyAt: new Date(now).toISOString() } : {}) });
+}
+const countedOf = async (db: Db, h: Held) => {
+  const { ids } = await readBodies(db, h.bodies ?? []);
+  return counted(db, h.texts.map((t) => ({ ...t, ids: ids.get(t.hash) ?? [] })));
+};
+
 /** Of the captured sends: puts a settled one on the owner's list, sends an approved one, goes on with one that was cut. */
 async function moveCaptured(db: Db, r: HeldRow, now: number, until: number): Promise<void> {
   const h = r.held;
   if (h.state === 'waiting' && !h.readyAt) {
     if (now - Date.parse(h.touchedAt) < SETTLED_MS) return;
-    const { ids } = await readBodies(db, h.bodies ?? []);
     // An hour from now, not from the first part.
-    await saveHeld(db, r, { ...(await counted(db, h.texts.map((t) => ({ ...t, ids: ids.get(t.hash) ?? [] })))), readyAt: new Date(now).toISOString(), answerBy: new Date(now + ASK_AHEAD_MS).toISOString() });
+    await saveHeld(db, r, { ...(await countedOf(db, h)), readyAt: new Date(now).toISOString(), answerBy: new Date(now + ASK_AHEAD_MS).toISOString() });
   } else if ((h.state === 'approved' && now >= Date.parse(h.dueAt)) || (h.state === 'sending' && now - Date.parse(h.sendingAt ?? '') > CUT_MS)) {
-    if (now - Date.parse(h.decidedAt ?? h.dueAt) > FINISH_MS) { console.error('[send-approval] not finished in time:', h.id, h.kind); await saveHeld(db, r, { state: 'cut' }); } else await release(db, r, until);
+    const over = now - Date.parse(h.decidedAt ?? h.dueAt) > FINISH_MS;
+    if (over && h.state === 'approved' && !h.decidedAt) await closeUnsent(db, r, now); // nobody said yes to it, and nothing of it went
+    else if (over) { console.error('[send-approval] not finished in time:', h.id, h.kind); await saveHeld(db, r, { state: 'cut' }); } else await release(db, r, until);
+  }
+}
+
+/**
+ * The switch is not read. What is too old to go or to be asked about, whether it is on or off, is closed as "not sent" already now, so it is on the
+ * owner's list also while the switch stays unread. Everything else waits. Nothing is sent here and nobody is asked. Throws when it is not read.
+ */
+async function closeUnread(db: Db, now: number, until: number): Promise<void> {
+  const kept = await keptKeys(db);
+  if (!kept.length || Date.now() >= until) return;
+  await takeUnasked(db, await readHeld(db, now), kept, null, now);
+  for (const r of await readHeld(db, now)) {
+    const h = r.held;
+    if (Date.now() >= until) return;
+    if (h.source !== 'captured' || !h.bodies?.some((k) => kept.includes(k))) continue;
+    const old = isLate(h, now) ? !h.readyAt : h.state === 'approved' && !h.decidedAt && now - Date.parse(h.dueAt) > FINISH_MS;
+    if (old) await closeUnsent(db, r, now, { unread: true }).catch((err) => console.error('[send-approval]', h.id, errorCode(err)));
   }
 }
 
@@ -214,9 +268,13 @@ async function moveCaptured(db: Db, r: HeldRow, now: number, until: number): Pro
  * The list is read once, and again only after something was written.
  */
 export async function runSendApprovals(db: Db, now = Date.now(), until = now + 25_000): Promise<{ held: HeldRow[] | null } | null> {
-  let on = true;
+  let on: boolean;
+  try { on = await sendApprovalOn(); } catch (err) {
+    console.error('[send-approval] not read, so group sends wait:', errorCode(err));
+    await closeUnread(db, now, until).catch((e) => console.error('[send-approval] what is too old was not closed:', errorCode(e)));
+    return { held: null };
+  }
   try {
-    on = await sendApprovalOn();
     const kept = await keptKeys(db).catch((err) => { console.error('[send-approval] what is kept was not read:', errorCode(err)); return [] as string[]; });
     if (!on && !kept.length) return null;
     let at = heldWrites(), held = await readHeld(db, now);
@@ -225,7 +283,7 @@ export async function runSendApprovals(db: Db, now = Date.now(), until = now + 2
     if (kept.length) await takeUnasked(db, held, kept, on, now);
     if (!on) {
       // Nobody has to be asked: what was not asked about, or approved before, goes now.
-      for (const r of await fresh()) if (r.held.bodies?.some((k) => kept.includes(k))) await (isLate(r.held, now) ? saveHeld(db, r, { state: 'expired' }) : moveCaptured(db, r, now, until)).catch((err) => console.error('[send-approval]', r.held.id, errorCode(err)));
+      for (const r of await fresh()) if (r.held.bodies?.some((k) => kept.includes(k))) await (isLate(r.held, now) ? closeUnsent(db, r, now) : moveCaptured(db, r, now, until)).catch((err) => console.error('[send-approval]', r.held.id, errorCode(err)));
       return null;
     }
     await askRows(db, await fresh(), now).catch((err) => console.error('[send-approval] rows not read, so they wait:', errorCode(err)));
@@ -233,7 +291,7 @@ export async function runSendApprovals(db: Db, now = Date.now(), until = now + 2
       const h = r.held;
       try {
         if (h.source === 'captured' && !isLate(h, now)) await moveCaptured(db, r, now, until);
-        else if (isLate(h, now)) await saveHeld(db, r, { state: 'expired' });
+        else if (isLate(h, now)) await closeUnsent(db, r, now);
         else if (h.state === 'sending' && now - Date.parse(h.sendingAt ?? '') > FINISH_MS) await saveHeld(db, r, { state: 'cut' });
       } catch (err) { console.error('[send-approval]', h.id, errorCode(err)); }
     }
@@ -260,8 +318,8 @@ export interface SendApprovalItem {
   dueAt: string | null; answerBy: string;
   audience: { total: number; roles: Array<{ key: 'runner' | 'academy' | 'staff'; count: number }> };
   decidedAt: string | null; sentAt: string | null; sentCount: number | null;
-  /** Did the question reach a phone of the owner's. `reason`: why it was not sent. */
-  asked: boolean; reason: 'no_answer' | 'not_asked' | 'replaced' | 'unfinished' | null; decidedBy: string | null; kind: string;
+  /** Did the question reach a phone of the owner's. `reason`: why it was not sent (`not_read`: whether it needs an approval could not be read, for too long). */
+  asked: boolean; reason: 'no_answer' | 'not_asked' | 'not_read' | 'replaced' | 'unfinished' | null; decidedBy: string | null; kind: string;
   /** The total is what is known now: the people are picked when it is sent, by the rule that was approved. False = a fixed list. */
   countMayGrow: boolean;
 }
@@ -274,7 +332,7 @@ export function itemOf(h: Held, now = Date.now()): SendApprovalItem {
     dueAt: h.source === 'captured' ? null : h.dueAt, answerBy: h.answerBy,
     audience: { total: h.people, roles: (['runner', 'academy', 'staff'] as const).flatMap((key) => (h.roles[key] ? [{ key, count: h.roles[key]! }] : [])) },
     decidedAt: h.decidedAt, sentAt: h.sentAt, sentCount: h.sent,
-    asked: !!h.askedAt, reason: h.state === 'changed' ? 'replaced' : h.state === 'cut' ? 'unfinished' : expired ? (h.askedAt ? 'no_answer' : 'not_asked') : null,
+    asked: !!h.askedAt, reason: h.state === 'changed' ? 'replaced' : h.state === 'cut' ? 'unfinished' : expired ? (h.askedAt ? 'no_answer' : h.unread ? 'not_read' : 'not_asked') : null,
     decidedBy: h.decidedBy, kind: h.kind, countMayGrow: (h.source !== 'captured' || !!h.mayGrow) && (state === 'waiting' || state === 'approved'),
   };
 }

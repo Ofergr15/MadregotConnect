@@ -5,6 +5,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { planWeekStartOf } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +83,7 @@ export async function PUT(request: Request) {
     }
     return NextResponse.json({ ok: true, saved: rows.length, cleared: unmark.length });
   } catch (err: any) {
-    console.error('attendance/presence failed:', err);
+    console.error('attendance/presence failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save presence'), { status: 500 });
   }
 }

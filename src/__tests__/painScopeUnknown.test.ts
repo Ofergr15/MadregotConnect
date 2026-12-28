@@ -67,7 +67,7 @@ describe('may they see it', () => {
       expect([...await runnersCallerSeesAsStaff(db, c, ['trainee'])]).toEqual(['trainee']);
     }
     const sees = await painEyes(db, who.coach, ['trainee', 'club']);
-    expect(['trainee', 'club', 'cc'].map(sees)).toEqual([false, false, true]);
+    expect(['trainee', 'club', 'cc'].map((id) => sees(id))).toEqual([false, false, true]);
   });
 
   it('one failure is read again, not refused', async () => {

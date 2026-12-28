@@ -7,6 +7,7 @@ import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-s
 import { REMINDABLE, monthKey } from '@/lib/finance/summary';
 import { neutralPaymentCopy } from '@/lib/notifications/neutral-push';
 import { notifyAthlete } from '@/lib/push';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     // Any read error → 503 and nothing sent. A failed read must never look like "unpaid" / "awaiting_link"
     // (QA 25.11 #2: someone who already paid could get a reminder).
     if (billing.error) {
-      if (!isMissingTable(billing.error)) console.error('remind: academy_billing read failed:', billing.error.message);
+      if (!isMissingTable(billing.error)) console.error('remind: academy_billing read failed:', errorCode(billing.error));
       return NextResponse.json({ error: isMissingTable(billing.error) ? 'payments not set up' : 'payments unavailable' }, { status: 503 });
     }
     const roster = (await loadRoster(db)).filter((t) => t.athleteId === athleteId);
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
     const period = `${month}-01`;
     const paid = await db.from('academy_payments').select('athlete_id, period, amount_ils, source').eq('athlete_id', athleteId).eq('period', period);
     if (paid.error) {
-      console.error('remind: academy_payments read failed:', paid.error.message);
+      console.error('remind: academy_payments read failed:', errorCode(paid.error));
       return NextResponse.json({ error: 'payments unavailable' }, { status: 503 });
     }
     const payments: PaymentRecord[] = (paid.data || []).map((r) => ({
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
       .eq('kind', 'payment_reminder').eq('audience_type', 'athlete').eq('audience_id', athleteId)
       .gte('last_sent_at', `${period}T00:00:00Z`).limit(1);
     if (prior.error) {
-      console.error('remind: dedupe read failed:', prior.error.message);
+      console.error('remind: dedupe read failed:', errorCode(prior.error));
       return NextResponse.json({ error: 'reminders unavailable' }, { status: 503 });
     }
     if (prior.data?.length) {
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true, state: row.state, delivered: result.delivered, subscriptions: result.subscriptions });
   } catch (err) {
-    console.error('POST /api/admin/finance/remind failed:', err);
+    console.error('POST /api/admin/finance/remind failed:', errorCode(err));
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }

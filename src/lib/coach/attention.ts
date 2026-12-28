@@ -123,6 +123,16 @@ export function stripCell(i: StripInput): StripState {
   return i.date === i.today ? 'today' : 'missed';
 }
 
+/**
+ * The one cell of a day with two workouts, out of each one's own; null for any other day. One still open keeps today open,
+ * and one done beside one missed is part of the day, neither "done" nor "missed".
+ */
+export function dayOfTwo(states: StripState[]): StripState | null {
+  if (states.length < 2) return null;
+  if (states.every((s) => s === states[0])) return states[0];
+  return states.includes('today') ? 'today' : 'partial';
+}
+
 // ── Missed in a row ──────────────────────────────────────────────────────────
 
 export interface SessionOutcome {

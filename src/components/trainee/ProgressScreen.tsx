@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { hrEstimateKey } from '@/lib/academy/test-state';
-import { PartialNote, SkeletonList } from '@/components/ui';
+import { LoadError, PartialNote, SkeletonList } from '@/components/ui';
 import { FORM_BANDS, signed, type FormBandKey } from '@/lib/academy/form-bands';
 import type { LoadPayload, LoadRange } from '@/lib/academy/load-payload';
 import { LEARNING_DAYS } from '@/lib/academy/pmc';
@@ -55,7 +55,7 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
   const setSheet = (m: Metric) => { setMetric(m); setOpen(true); };
   const { data, error, mutate } = useApi<LoadPayload>(`/api/academy/load?athleteId=${encodeURIComponent(athleteId)}&range=${range}`, { keepPreviousData: true });
 
-  if (!data) return error ? <p className="py-8 text-center text-sm text-ink-400">{tt('trainee.loadSheetUi.none')}</p> : <SkeletonList count={4} />;
+  if (!data) return error ? <LoadError onRetry={() => { void mutate(); }} /> : <SkeletonList count={4} />;
 
   const now = data.today;
   const ramp = rampSentence(data);

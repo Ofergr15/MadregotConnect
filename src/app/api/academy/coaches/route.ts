@@ -10,6 +10,7 @@ import { notifyAthlete } from '@/lib/push';
 import { roleGrantedCopy } from '@/lib/notifications/copy';
 import { WELCOME_PARAM } from '@/lib/role-views';
 import { isRosterTrainee } from '@/lib/academy/report';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +77,7 @@ export async function GET(request: Request) {
     };
     return NextResponse.json(body);
   } catch (error) {
-    console.error('Academy coaches GET error:', error);
+    console.error('Academy coaches GET error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the coaches' }, { status: 500 });
   }
 }
@@ -164,12 +165,12 @@ export async function PUT(request: Request) {
           tag: 'role-granted',
         });
       } catch (err) {
-        console.error('Academy coaches: role-granted push failed:', err);
+        console.error('Academy coaches: role-granted push failed:', errorCode(err));
       }
     }
     return NextResponse.json({ success: true, coach: body.coach });
   } catch (error) {
-    console.error('Academy coaches PUT error:', error);
+    console.error('Academy coaches PUT error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

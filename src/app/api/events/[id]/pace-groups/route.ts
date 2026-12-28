@@ -5,6 +5,8 @@ import { isMissingSchema } from '@/lib/events/lifecycle';
 import { loadBlocks } from '@/lib/events/server';
 import { suggestPaceGroup } from '@/lib/events/pace-groups';
 import { chosenBand, eventDistanceM, loadPaceGroups, loadRunnerData } from '@/lib/events/runner-data';
+import { placeSeen, seenOf, type SeenPlacement } from '@/lib/events/pace-group-placing';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       supabase.from('event_group_assignments').select('athlete_id, group_id, source, approved').eq('event_id', id),
       supabase.from('event_registrations').select('athlete_id').eq('event_id', id).neq('status', 'cancelled'),
     ]);
+    // Not read is not "nobody is placed": the coach would approve over everybody's placement.
+    if (asgRes.error && !isMissingSchema(asgRes.error)) throw asgRes.error;
     const answers = (ansRes.data ?? []) as any[];
     const asg = new Map(((asgRes.data ?? []) as any[]).map((a) => [a.athlete_id, a]));
     const answeredIds = new Set(answers.map((a) => a.athlete_id));
@@ -52,7 +56,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
     return NextResponse.json({ groups, runners, answered: answers.length, notAnswered, eventDistanceM: D || null, migrated: true });
   } catch (e) {
-    console.error('pace-groups GET', e);
+    console.error('pace-groups GET', errorCode(e));
     return NextResponse.json({ error: 'Failed to load pace groups' }, { status: 500 });
   }
 }
@@ -85,12 +89,17 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     if (error) throw error;
     return NextResponse.json({ groups: await loadPaceGroups(supabase, id) });
   } catch (e) {
-    console.error('pace-groups PUT', e);
+    console.error('pace-groups PUT', errorCode(e));
     return NextResponse.json({ error: 'Failed to save pace groups' }, { status: 500 });
   }
 }
 
-/** POST { assignments: [{ athleteId, groupId, approved }] } — staff. Coach placement / approval. */
+/**
+ * POST { assignments: [{ athleteId, groupId, approved, was? }] } — staff. Coach placement / approval.
+ * `was` = that runner's placement as this screen read it, { groupId, approved } or null for none. When another coach
+ * changed it meanwhile: 409 `groups_changed` with `changed` (the runners), and their placement stays. Without `was`:
+ * not checked, as before.
+ */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireStaff(request);
   if (denied) return denied;
@@ -103,21 +112,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const groups = await loadPaceGroups(supabase, id);
     if (groups === null) return NextResponse.json({ error: 'Pace groups need migration 184' }, { status: 409 });
     const valid = new Set(groups.map((g) => g.id));
-    const rows = [];
+    const rows: SeenPlacement['row'][] = [], checked: SeenPlacement[] = [];
     for (const a of list) {
       if (typeof a?.athleteId !== 'string' || !valid.has(a?.groupId)) {
         return NextResponse.json({ error: 'each assignment needs athleteId + a groupId of this event' }, { status: 400 });
       }
-      rows.push({ event_id: id, athlete_id: a.athleteId, group_id: a.groupId, source: 'coach', approved: a.approved !== false, updated_at: new Date().toISOString() });
+      const row = { event_id: id, athlete_id: a.athleteId as string, group_id: a.groupId as string, source: 'coach', approved: a.approved !== false, updated_at: new Date().toISOString() };
+      const was = seenOf(a.was);
+      if (was === undefined) rows.push(row); else checked.push({ row, was });
     }
-    const { error } = await supabase.from('event_group_assignments').upsert(rows, { onConflict: 'event_id,athlete_id' });
+    const placed = await placeSeen(supabase, id, checked);
+    if (placed.changed?.length) {
+      return NextResponse.json({ error: 'The groups were changed meanwhile', code: 'groups_changed', changed: placed.changed }, { status: 409 });
+    }
+    const { error } = placed.error || (checked.length && !rows.length) ? placed
+      : await supabase.from('event_group_assignments').upsert(rows, { onConflict: 'event_id,athlete_id' });
     if (error) {
       if (isMissingSchema(error)) return NextResponse.json({ error: 'Pace groups need migration 184' }, { status: 409 });
       throw error;
     }
-    return NextResponse.json({ saved: rows.length });
+    return NextResponse.json({ saved: rows.length + checked.length });
   } catch (e) {
-    console.error('pace-groups POST', e);
+    console.error('pace-groups POST', errorCode(e));
     return NextResponse.json({ error: 'Failed to save assignments' }, { status: 500 });
   }
 }

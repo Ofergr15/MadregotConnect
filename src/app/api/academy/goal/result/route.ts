@@ -9,6 +9,7 @@ import { goalTimeText } from '@/lib/academy/goal';
 import { notifyGoalResult } from '@/lib/academy/loop-notify';
 import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ athleteId, resultSec, activityId });
   } catch (err) {
-    console.error('POST /api/academy/goal/result error:', err);
+    console.error('POST /api/academy/goal/result error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

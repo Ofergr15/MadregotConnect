@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, authError } from '@/lib/auth-session';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     if (error) throw error;
     return NextResponse.json({ athleteIds: (data || []).map((r: { favorite_athlete_id: string }) => r.favorite_athlete_id) });
   } catch (err: unknown) {
-    console.error('Favorites fetch error:', err);
+    console.error('Favorites fetch error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load favorites' }, { status: 500 });
   }
 }
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ favorited: true });
   } catch (err: unknown) {
-    console.error('Favorite add error:', err);
+    console.error('Favorite add error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to update favorites' }, { status: 500 });
   }
 }
@@ -115,7 +116,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ favorited: false });
   } catch (err: unknown) {
-    console.error('Favorite remove error:', err);
+    console.error('Favorite remove error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to update favorites' }, { status: 500 });
   }
 }

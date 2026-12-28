@@ -65,6 +65,13 @@ describe('sendApns', () => {
     expect(seen!.headers).toMatchObject({ 'apns-topic': 'app.madregot.ios', 'apns-push-type': 'alert', 'apns-collapse-id': 'tag1' });
     expect(seen!.headers.authorization).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
   });
+  it('410 with a time says when the token died; no time, or no such time, is null', async () => {
+    const at = async (body: string, status = 410) => sendApns(cfg, 'aa', {}, { transport: async () => ({ status, body }) });
+    expect(await at('{"reason":"Unregistered","timestamp":1796500000000}')).toMatchObject({ dead: true, diedAt: 1796500000000 });
+    for (const body of ['{"reason":"Unregistered"}', '{"timestamp":0}', '{"timestamp":1796500000}', '{"timestamp":"1796500000000"}', '{"timestamp":null}', '']) expect(await at(body), body).toMatchObject({ dead: true, diedAt: null });
+    expect(await at('{"reason":"BadDeviceToken","timestamp":1796500000000}', 400)).not.toHaveProperty('diedAt');
+  });
+
   it('410 Unregistered is dead; BadDeviceToken is a failure but NOT dead (env mismatch must not wipe tokens)', async () => {
     const gone = await sendApns(cfg, 'aa', {}, { transport: async () => ({ status: 410, body: '{"reason":"Unregistered"}' }) });
     expect(gone).toMatchObject({ ok: false, dead: true, reason: 'Unregistered' });

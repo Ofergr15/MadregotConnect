@@ -29,7 +29,7 @@ import { shouldSyncOnOpen, stravaOpenSyncKey } from '@/lib/providers/open-sync';
 // The goal race lived here as three consts until the designer's Profile frame
 // put the same countdown on a second screen — see src/lib/goal-race.ts. The
 // h/m/s tick below stays local: only this strip counts down by the second.
-import { GOAL_RACE } from '@/lib/goal-race';
+import { GOAL_RACE, goalRaceOver } from '@/lib/goal-race';
 import { homeDayState, planUploadCta } from '@/lib/academy/trainee-today';
 import { useTraineeV2 } from '@/lib/trainee/v2';
 
@@ -704,10 +704,10 @@ export default function DashboardPage() {
             <h1 className="text-[22px] font-black leading-tight text-ink-900">{greeting}{firstName ? `, ${firstName}` : ''}</h1>
             <p className="text-13 font-semibold text-ink-400">{new Date().toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' })}</p>
           </div>
-          <div className="flex-none rounded-2xl bg-card px-3 py-1.5 text-center leading-tight shadow-sm">
+          {!goalRaceOver() && <div className="flex-none rounded-2xl bg-card px-3 py-1.5 text-center leading-tight shadow-sm">
             <p className="text-xs text-ink-700">🏆 <b className="text-[15px] text-brand-600 tabular-nums">{countdown.d}</b> {tc('days')}</p>
             <p className="text-2xs text-ink-400">{t(GOAL_RACE.nameKey)}{week > 0 && <> · <bdi dir="ltr">{week}/{GOAL_RACE.totalWeeks}</bdi></>}</p>
-          </div>
+          </div>}
         </div>
       )}
 

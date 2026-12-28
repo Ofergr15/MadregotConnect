@@ -21,6 +21,8 @@ import type { AcademyMember, AcademyMembersResponse } from './types';
 import { joinHebrewList, memberCoachIds, memberCoachNames } from '@/lib/academy/members';
 import { ASSIGN_COACHES_LABEL, bidiNames } from '@/lib/academy/coach-picker';
 import { CoachAvatarStack } from './CoachAvatarStack';
+import { QuietLineText } from './QuietLineText';
+import { useFeature } from '@/lib/features/use-feature';
 import { personMatches } from '@/lib/search/match';
 
 // The members tab, as the approved mockup (academy-manage-members.html) draws it.
@@ -331,6 +333,7 @@ export function AcademyMembers({
             members={coachSheet ?? []}
             coaches={coaches}
             multiCoach={data?.multiCoach}
+            approval={data?.messageApproval}
             onDone={async () => { await refreshAll(); exitSelect(); }}
           />
           <BandSheet
@@ -402,6 +405,7 @@ function MemberRow({
 }) {
   const t = useTranslations('academyMembers');
   const line = rowLine(m, today);
+  const quiet = useFeature('web_quiet_line') && line.kind === 'inactive';
   const since = monthOf(m.academyJoinedOn, locale);
   // "גם אצל Guy" — the trainee's other coaches, seen from this section.
   const others = otherCoachNames(m, sectionCoachId).map((n) => n.trim().split(/\s+/)[0]);
@@ -410,7 +414,7 @@ function MemberRow({
   const attention = line.kind === 'inactive' || line.kind === 'no_watch' || line.kind === 'never_ran';
   const sub = (() => {
     switch (line.kind) {
-      case 'inactive': return <>{t.rich('inactiveDays', { n: line.days, num: ltrNum })}</>;
+      case 'inactive': return quiet ? <QuietLineText member={m} today={today} /> : <>{t.rich('inactiveDays', { n: line.days, num: ltrNum })}</>;
       case 'no_watch': return <>{t('noWatch')}</>;
       case 'never_ran': return <>{t('neverRan')}</>;
       case 'new': return line.days === 0 ? <>{t('joinedToday')}</> : <>{t.rich('joinedDaysAgo', { n: line.days, num: ltrNum })}</>;
@@ -421,7 +425,7 @@ function MemberRow({
 
   return (
     <button type="button" onClick={onTap} aria-pressed={selecting ? checked : undefined}
-      className="flex w-full min-h-[56px] items-center gap-2.5 px-3 text-start active:bg-page/60">
+      className={cn('flex w-full min-h-[56px] items-center gap-2.5 px-3 text-start active:bg-page/60', quiet && 'py-2')}>
       {selecting && (
         <span aria-hidden className={cn('grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2',
           checked ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300')}>
@@ -431,7 +435,7 @@ function MemberRow({
       <MemberAvatar name={m.name} url={m.avatarUrl} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] font-bold text-ink-700" dir="auto">{m.name}</span>
-        <span className={cn('block truncate text-xs', attention ? 'font-semibold text-band-3-ink' : 'text-ink-400')}>
+        <span className={cn('block text-xs', !quiet && 'truncate', attention ? 'font-semibold text-band-3-ink' : 'text-ink-400')}>
           {others.length ? <>{t('alsoWith')} {bidiNames(others)}</> : sub}
         </span>
       </span>
@@ -440,13 +444,13 @@ function MemberRow({
         <CoachAvatarStack size={22} coaches={coachIdsOf.map((id, i) => ({ id, name: coachNamesOf[i] || '' }))} />
       )}
       {others.length ? (
-        <span className="shrink-0 rounded-md bg-violet-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-violet-600">{t('shared')}</span>
+        <span className="shrink-0 rounded-md bg-violet-600/10 px-1.5 py-0.5 text-xs font-extrabold text-violet-600">{t('shared')}</span>
       ) : memberCoachIds(m).length === 0 ? (
-        <span className="shrink-0 rounded-md bg-band-3/15 px-1.5 py-0.5 text-[11px] font-extrabold text-band-3-ink">{t('noCoach')}</span>
+        <span className="shrink-0 rounded-md bg-band-3/15 px-1.5 py-0.5 text-xs font-extrabold text-band-3-ink">{t('noCoach')}</span>
       ) : m.band ? (
-        <span className="shrink-0 rounded-md bg-brand-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600">{levelName(m.band.name)}</span>
+        <span className="shrink-0 rounded-md bg-brand-600/10 px-1.5 py-0.5 text-xs font-extrabold text-brand-600">{levelName(m.band.name)}</span>
       ) : (
-        <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-[11px] font-extrabold text-ink-500">{t('noBand')}</span>
+        <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-xs font-extrabold text-ink-500">{t('noBand')}</span>
       )}
       {!selecting && <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />}
     </button>
@@ -520,7 +524,7 @@ function PendingList({
                     {when && <>{t('filledForm')} {when} · </>}{p.clubMember ? t('clubMember') : t('notClubMember')}
                   </span>
                 </span>
-                <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold',
+                <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-xs font-extrabold',
                   p.clubMember ? 'bg-brand-600/10 text-brand-600' : 'bg-accent-600/15 text-accent-900')}>
                   {p.clubMember ? t('fromClub') : t('newApplicant')}
                 </span>

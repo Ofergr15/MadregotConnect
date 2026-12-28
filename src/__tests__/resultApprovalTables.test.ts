@@ -59,6 +59,7 @@ vi.mock('@/lib/academy/staff-scope', () => ({ staffAthleteScope: async () => nul
 const told = vi.hoisted(() => [] as Array<string | undefined>);
 vi.mock('@/lib/notifications/staff', async (orig) => ({ ...(await orig<object>()), notifyStaff: async (p: { tag?: string }) => { told.push(p.tag); return { recipients: 1, sent: 1 }; } }));
 
+import { clearResultApprovals } from '@/lib/account/self-delete';
 import { COACH_ID } from '@/lib/constants';
 import { decide, publicLists } from '@/lib/result-approval/admin';
 import { postApprovedChampions } from '@/lib/champions/approval';
@@ -264,6 +265,17 @@ describe('somebody who left the club or deleted their account', () => {
     leave('a3'); await all();
     expect(top((await read(reads.champions())).json)).toEqual(['c1', 'c2']); expect((await read(reads.records())).text).not.toContain('390');
     expect(waiting()).toEqual(['race:open', 'test:slow']); expect(told).toEqual([]);
+  });
+  it('they deleted the account themselves: what was turned down or waits stays out, and nobody is asked or told', async () => {
+    turn(true); await all();
+    h.t.race_results.push(race('no', 'a3', 2300, late)); h.t.benchmark_results.push(test2k('slow', 'a3', 390, late)); await all();
+    Object.assign(h.t.result_approvals.find((r) => r.result_key === 'race:no')!, { status: 'rejected', version: 2, decided_at: ON }); told.length = 0;
+    expect(await clearResultApprovals(db as never, 'a3')).toBeNull(); leave('a3');
+    await all();
+    expect(top((await read(reads.champions())).json)).toEqual(['c1', 'c2']);
+    for (const k of ['records', 'board', 'stats'] as const) expect((await read(reads[k]())).text, k).not.toContain('390');
+    expect(h.t.result_approvals.filter((r) => ['race:no', 'test:slow'].includes(r.result_key)).map((r) => [r.status, r.athlete_id])).toEqual([['rejected', null], ['waiting', null]]);
+    expect(told).toEqual([]); expect(h.t.result_approvals.some((r) => r.athlete_id === 'a3')).toBe(false);
   });
   it('a 2000 m time that its own approval never passed is not let in by it; who left was not read: no list', async () => {
     h.t.benchmark_results.push(test2k('open', 'a3', 390, { status: 'pending' })); leave('a3'); turn(true); await all();

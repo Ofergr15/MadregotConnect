@@ -34,7 +34,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 
 const ds = vi.hoisted(() => ({
-  readDaySession: vi.fn(), setLate: vi.fn(), lateRecipients: vi.fn(), sendLatePush: vi.fn(),
+  readDaySession: vi.fn(), callOffLate: vi.fn(), setLate: vi.fn(), lateRecipients: vi.fn(), sendLatePush: vi.fn(),
 }));
 vi.mock('@/lib/day-session/server', () => ds);
 

@@ -127,7 +127,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
           <X className="h-5 w-5" />
         </button>
       }
-      className="h-[80vh]"
+      className="h-[80dvh]"
       bodyClassName="flex-1 min-h-0 p-0 flex flex-col"
       footer={
         <div className="flex-none flex items-end gap-2 px-4 pt-2 pb-3 border-t border-page">

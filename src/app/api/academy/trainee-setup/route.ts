@@ -6,12 +6,14 @@ import { mayCoach } from '@/lib/academy/pairing-server';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isCoachingType, setupMissing } from '@/lib/academy/trainee-setup';
+import { setupTrack } from '@/lib/academy/setup-track';
 import { israelToday } from '@/lib/utils';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import {
   BASELINE_DISTANCES, BASELINE_PROTOCOL, baselineNotes, baselineTestRow, isBaselineDistance, parseBaselineNotes,
   readSheetResults, suggestFromSheet, thresholdFromRace, validResult, type BaselineSource,
 } from '@/lib/academy/coach-baseline';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,17 +26,21 @@ export const dynamic = 'force-dynamic';
  *     { distance, km?, sec, origin } is the pace baseline instead of a test (coach-baseline.ts):
  *     one `academy_tests` row per trainee, protocol 'coach_baseline', written as its 30-minute
  *     equivalent; `baseline: null` removes it.
+ *     `fromBandId` (id or null), only with `bandId` alone: the level the coach was shown. Somebody changed it since, or the
+ *     trainee is no longer in the academy: 409 `level_changed` / `not_in_academy`, and nothing is written. It may be a level that is
+ *     no longer active; `bandId` may not (400 `level_inactive`), so out of such a level there is no way back. The page of the
+ *     people by level sends it, for a move and for its undo (app switch `academy_level_people`). Nobody is notified.
  */
 async function gate(request: Request, athleteId: string) {
   const { denied, caller } = await resolveVerifiedCaller(request);
-  if (denied) return { denied, callerId: null, viewing: false };
-  const refused = () => ({ denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null, viewing: false });
+  if (denied) return { denied, caller: null, callerId: null, viewing: false };
+  const refused = () => ({ denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), caller: null, callerId: null, viewing: false });
   if (!athleteId || caller.athleteId === athleteId) return refused();
   // mayCoach throws when the pairing could not be read: said as our own error, not a bare 500.
-  const mine = await mayCoach(caller, athleteId).catch((err: unknown) => { console.error('[academy/trainee-setup] pairing not read:', err); return null; });
-  if (mine === null) return { denied: apiError(503, 'Could not read whose trainee this is. Nothing was changed.'), callerId: null, viewing: false };
+  const mine = await mayCoach(caller, athleteId).catch((err: unknown) => { console.error('[academy/trainee-setup] pairing not read:', errorCode(err)); return null; });
+  if (mine === null) return { denied: apiError(503, 'Could not read whose trainee this is. Nothing was changed.'), caller: null, callerId: null, viewing: false };
   if (!mine) return refused();
-  return { denied: null as null, callerId: caller.athleteId ?? null, viewing: !!caller.viewingAsBy };
+  return { denied: null as null, caller, callerId: caller.athleteId ?? null, viewing: !!caller.viewingAsBy };
 }
 
 /**
@@ -50,7 +56,7 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
   if (raw === null) {
     const { error } = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL);
     if (!error) return null;
-    console.error('[academy/trainee-setup] baseline clear failed:', error);
+    console.error('[academy/trainee-setup] baseline clear failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
   const v = raw as { distance?: unknown; km?: unknown; sec?: unknown; origin?: unknown } | null;
@@ -75,11 +81,11 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
     updated_at: new Date().toISOString(),
   }, { onConflict: 'athlete_id,test_date,protocol' });
   if (error) {
-    console.error('[academy/trainee-setup] baseline save failed:', error);
+    console.error('[academy/trainee-setup] baseline save failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
   const old = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL).neq('test_date', today);
-  if (old.error) console.error('[academy/trainee-setup] older baseline not removed, the new one is in force:', old.error);
+  if (old.error) console.error('[academy/trainee-setup] older baseline not removed, the new one is in force:', errorCode(old.error));
   return null;
 }
 
@@ -92,6 +98,25 @@ function notRead(...errors: unknown[]): Response | null {
   if (!error) return null;
   console.error('[academy/trainee-setup] form not read:', (error as { code?: string }).code);
   return apiError(503, 'Could not read the form. Nothing was changed.');
+}
+
+/** The level, only while it is still the one that was shown: the check and the write are one statement. */
+async function moveLevel(db: ReturnType<typeof createServerClient>, athleteId: string, from: string | null, to: string | null): Promise<NextResponse> {
+  const failed = (step: string, error: unknown) => {
+    console.error(`[academy/trainee-setup] level ${step} failed:`, errorCode(error));
+    return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+  };
+  const write = db.from('athletes').update({ academy_band_id: to }).eq('id', athleteId).eq('coach_id', COACH_ID).eq('is_academy', true);
+  const { data, error } = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');
+  if (error) return failed('save', error);
+  if (data?.length) return NextResponse.json({ ok: true, bandId: to });
+  const now = await db.from('athletes').select('is_academy, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+  if (now.error) return failed('re-read', now.error);
+  const row = now.data as { is_academy: boolean | null; academy_band_id: string | null } | null;
+  if (!row?.is_academy) return NextResponse.json({ error: 'Not in the academy', code: 'not_in_academy' }, { status: 409 });
+  // The same press twice (the first answer was lost): it is where it was asked to be.
+  if ((row.academy_band_id ?? null) === to) return NextResponse.json({ ok: true, bandId: to });
+  return NextResponse.json({ error: 'The level was changed since', code: 'level_changed', bandId: row.academy_band_id ?? null }, { status: 409 });
 }
 
 export async function GET(request: Request) {
@@ -127,7 +152,7 @@ export async function GET(request: Request) {
       const againUnread = notRead(againErr);
       if (againUnread) return againUnread;
       candidateId = (again as { id: string } | null)?.id ?? null;
-      if (!candidateId) console.warn('[academy/trainee-setup] existing card not created:', ins.error.message);
+      if (!candidateId) console.warn('[academy/trainee-setup] existing card not created:', errorCode(ins.error));
     }
   }
   let goalType: string | null = null;
@@ -152,9 +177,12 @@ export async function GET(request: Request) {
     source: parseBaselineNotes(baseRow.notes),
   } : null;
   const sheetResults = readSheetResults(intake);
+  const track = await setupTrack(db, g.caller, athleteId);
   return NextResponse.json({
     name: row.name,
     coachingType,
+    // Beside the form's answer, the track the staff chose (`academy_track_from_form`; absent while off).
+    ...(track ? { track } : {}),
     bandId: row.academy_band_id,
     bands: ((bands || []) as Array<{ id: string; name: string; pace_profile?: { description?: unknown } | null }>).map((b) => ({
       id: b.id, name: b.name,
@@ -182,13 +210,17 @@ export async function PUT(request: Request) {
   if (g.denied) return g.denied;
   const db = createServerClient();
   const patch: Record<string, unknown> = {};
+  const shown = b && 'fromBandId' in b ? { level: b.fromBandId as unknown } : null;
+  if (shown && ((shown.level !== null && !(typeof shown.level === 'string' && shown.level)) || !('bandId' in b!) || 'coachingType' in b! || 'baseline' in b!)) {
+    return NextResponse.json({ error: 'fromBandId is a level or null, with bandId alone', code: 'bad_request' }, { status: 400 });
+  }
   if (b && 'coachingType' in b) {
     if (b.coachingType !== null && !isCoachingType(b.coachingType)) return NextResponse.json({ error: 'bad coaching type' }, { status: 400 });
     // Into the same answers the form writes, so every screen that shows "מה מדבר אליו" agrees.
     const { data: a, error: readError } = await db.from('athletes').select('academy_intake').eq('id', athleteId).maybeSingle();
     // Written back whole below: unread answers would be replaced by the coaching type alone.
     if (readError) {
-      console.error('[academy/trainee-setup] answers read failed:', readError);
+      console.error('[academy/trainee-setup] answers read failed:', errorCode(readError));
       return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
     }
     const intake = { ...((a as { academy_intake?: Record<string, unknown> | null } | null)?.academy_intake || {}) };
@@ -198,8 +230,13 @@ export async function PUT(request: Request) {
   if (b && 'bandId' in b) {
     if (b.bandId !== null) {
       if (typeof b.bandId !== 'string') return NextResponse.json({ error: 'bad band' }, { status: 400 });
-      const { data: band } = await db.from('academy_bands').select('id, active').eq('id', b.bandId).maybeSingle();
-      if (!band || (band as { active?: boolean }).active === false) return NextResponse.json({ error: 'No such band' }, { status: 400 });
+      const { data: band, error: bandError } = await db.from('academy_bands').select('id, active').eq('id', b.bandId).maybeSingle();
+      // `level_inactive` is an answer about the level, so a read that failed is not said as one.
+      if (bandError && shown) {
+        console.error('[academy/trainee-setup] level read failed:', errorCode(bandError));
+        return NextResponse.json({ error: 'Failed to save' }, { status: 503 });
+      }
+      if (!band || (band as { active?: boolean }).active === false) return NextResponse.json({ error: 'No such band', ...(shown ? { code: 'level_inactive' } : {}) }, { status: 400 });
     }
     patch.academy_band_id = b.bandId;
   }
@@ -208,9 +245,10 @@ export async function PUT(request: Request) {
     if (res) return res;
   }
   if (!Object.keys(patch).length) return NextResponse.json({ ok: true });
+  if (shown) return moveLevel(db, athleteId, shown.level as string | null, b!.bandId as string | null);
   const { error } = await db.from('athletes').update(patch).eq('id', athleteId).eq('coach_id', COACH_ID);
   if (error) {
-    console.error('[academy/trainee-setup] save failed:', error);
+    console.error('[academy/trainee-setup] save failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
   return NextResponse.json({ ok: true });

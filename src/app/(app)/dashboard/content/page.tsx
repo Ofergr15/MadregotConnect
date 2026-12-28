@@ -30,16 +30,18 @@ import { useCheerSuggestions, useHubContent, useLive, usePhotosStatus } from '@/
 // bottom, unchanged.
 // ═════════════════════════════════════════════════════════════════════════════
 
-const NEW_CHOICES: Array<{ type: ContentType; title: string; sub: string; href: string }> = [
-  { type: 'messages', title: 'הודעה', sub: 'לפיד, עם או בלי התראה', href: '/dashboard/content/publish?type=message' },
-  { type: 'photos', title: 'תיקיית תמונות', sub: 'עכשיו, או ביום ושעה', href: '/dashboard/content/photos?new=1' },
-  { type: 'surveys', title: 'סקר', sub: 'שאלה עם תשובות', href: '/dashboard/content/publish?type=survey' },
-  { type: 'cheers', title: 'ברכה', sub: 'מרתון, שיא, יום הולדת', href: '/dashboard/content/publish?type=cheer' },
-  { type: 'circle', title: 'עיגול מדרגות', sub: 'בראש הפיד, בשקט', href: '/dashboard/content/publish?type=message&place=circle' },
+const NEW_CHOICES: Array<{ type: Exclude<ContentType, 'share'>; href: string }> = [
+  { type: 'messages', href: '/dashboard/content/publish?type=message' },
+  { type: 'photos', href: '/dashboard/content/photos?new=1' },
+  { type: 'surveys', href: '/dashboard/content/publish?type=survey' },
+  { type: 'cheers', href: '/dashboard/content/publish?type=cheer' },
+  { type: 'circle', href: '/dashboard/content/publish?type=message&place=circle' },
 ];
 
 export default function ContentPage() {
   const t = useTranslations('contentHub');
+  const tCommon = useTranslations('common');
+  const DAY_NAME = tCommon.raw('dayNames') as string[];
   const { data } = useHubContent();
   const { data: live } = useLive();
   const { data: photos } = usePhotosStatus();
@@ -58,9 +60,9 @@ export default function ContentPage() {
   const newest = (type: ContentType) => postsOf(posts, type)[0];
 
   const waiting = {
-    photos: photosWaiting(photos?.status),
-    surveys: surveyWaiting(items.filter((r) => r.source === 'survey').map((r) => ({ id: r.id, title: r.title, until: r.until, day: r.day, answers: r.answers ?? 0 })), members, today),
-    cheers: cheerWaiting(sug?.suggestions ?? []),
+    photos: photosWaiting(photos?.status, t),
+    surveys: surveyWaiting(items.filter((r) => r.source === 'survey').map((r) => ({ id: r.id, title: r.title, until: r.until, day: r.day, answers: r.answers ?? 0 })), members, today, t),
+    cheers: cheerWaiting(sug?.suggestions ?? [], t),
   };
   const { data: share } = useShareDays();
   const { data: drafts } = useDrafts();
@@ -75,18 +77,18 @@ export default function ContentPage() {
     if (levels && (levels[type] ?? 0) < 1) return null;
     if (type === 'share') return <ShareBlock key={type} />;
     const last = newest(type);
-    const lastLine = last && <LastLine label="אחרון" title={last.text} chips={resultChips(last, members).slice(0, 2)} href={`/dashboard/content/post/${last.id}`} />;
+    const lastLine = last && <LastLine label={t('last')} title={last.text} chips={resultChips(last, members, t).slice(0, 2)} href={`/dashboard/content/post/${last.id}`} />;
     switch (type) {
       case 'photos': {
         const w = waiting.photos;
         return (
           <TypeBlock key={type} type={type}>
-            {w && w.type === 'photos' && may('photos', 3) && <WaitRow kicker={w.sub} title={w.title} thumb={w.previews[0]} action="לפרסם" href="/dashboard/content/photos?publish=1" />}
+            {w && w.type === 'photos' && may('photos', 3) && <WaitRow kicker={w.sub} title={w.title} thumb={w.previews[0]} action={t('publish')} href="/dashboard/content/photos?publish=1" />}
             {/* Today's and tomorrow's folder, once open: straight to Drive, or its link. */}
             {(folders?.made ?? []).filter((f) => f.link && f.date >= today).slice(0, 2).map((f) => (
               <div key={f.date} className="mx-2.5 mb-2 flex min-h-[48px] items-center gap-2.5 rounded-[13px] bg-page/70 px-3 py-1.5">
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[11px] font-extrabold text-[#a3410a]">התיקייה נפתחה</span>
+                  <span className="block text-[11px] font-extrabold text-[#a3410a]">{t('folderOpened')}</span>
                   <span dir="auto" className="block truncate text-[14px] font-semibold text-ink-900">{f.name}</span>
                 </span>
                 <FolderLinks link={f.link} name={f.name} />
@@ -100,7 +102,7 @@ export default function ContentPage() {
         const queued = onAir('scheduled')[0];
         return (
           <TypeBlock key={type} type={type}>
-            {queued && <LastLine first={!lastLine} label="מתוזמן" title={`${queued.title} · ${atLabel(queued.at)}`} href="/dashboard/content/messages" />}
+            {queued && <LastLine first={!lastLine} label={t('scheduled')} title={`${queued.title} · ${atLabel(queued.at, DAY_NAME)}`} href="/dashboard/content/messages" />}
             {lastLine}
           </TypeBlock>
         );
@@ -109,7 +111,7 @@ export default function ContentPage() {
         const w = waiting.surveys;
         return (
           <TypeBlock key={type} type={type}>
-            {w && w.type === 'surveys' && <WaitRow kicker={w.opened ? `${t('surveyOpened', { date: dowDay(w.opened) })} · ${w.sub}` : w.sub} title={w.title} action="לפתוח" href="/dashboard/content/surveys" />}
+            {w && w.type === 'surveys' && <WaitRow kicker={w.opened ? `${t('surveyOpened', { date: dowDay(w.opened, tCommon.raw('dayNamesShort') as string[]) })} · ${w.sub}` : w.sub} title={w.title} action={t('open')} href="/dashboard/content/surveys" />}
             {lastLine}
           </TypeBlock>
         );
@@ -119,8 +121,8 @@ export default function ContentPage() {
         const now = onAir('feed')[0];
         return (
           <TypeBlock key={type} type={type}>
-            {w && w.type === 'cheers' && may('cheers', 2) && <WaitRow kicker={w.sub} title={w.title} action="לאשר" href={`/dashboard/content/publish?type=cheer&athlete=${w.athleteId}`} />}
-            {now ? <LastLine label="באוויר" title={now.title} chips={now.likes ? [{ key: 'likes', text: String(now.likes) }] : undefined} href="/dashboard/content/cheers" /> : lastLine}
+            {w && w.type === 'cheers' && may('cheers', 2) && <WaitRow kicker={w.sub} title={w.title} action={t('approve')} href={`/dashboard/content/publish?type=cheer&athlete=${w.athleteId}`} />}
+            {now ? <LastLine label={t('onAir')} title={now.title} chips={now.likes ? [{ key: 'likes', text: String(now.likes) }] : undefined} href="/dashboard/content/cheers" /> : lastLine}
           </TypeBlock>
         );
       }
@@ -129,10 +131,10 @@ export default function ContentPage() {
         return (
           <TypeBlock key={type} type={type}>
             {now
-              ? <LastLine first label="באוויר" title={now.title} href="/dashboard/content/circle" />
+              ? <LastLine first label={t('onAir')} title={now.title} href="/dashboard/content/circle" />
               : may('circle', 2)
-                ? <LastLine first label="באוויר" title="אין כרגע · להוסיף" href="/dashboard/content/publish?type=message&place=circle" />
-                : <LastLine first label="באוויר" title="אין כרגע" />}
+                ? <LastLine first label={t('onAir')} title={t('noneAdd')} href="/dashboard/content/publish?type=message&place=circle" />
+                : <LastLine first label={t('onAir')} title={t('none')} />}
           </TypeBlock>
         );
       }
@@ -146,11 +148,11 @@ export default function ContentPage() {
     <div className="space-y-2.5 pb-8" dir="rtl">
       <div className="flex items-center justify-between px-0.5 pt-1">
         <h1 className="text-[34px] font-extrabold leading-tight tracking-[-0.4px] text-ink-900">{t('title')}</h1>
-        {choices.length > 0 && <button type="button" onClick={() => setAdding(true)} className="inline-flex min-h-[38px] items-center rounded-full bg-ink-900 px-3.5 text-[14px] font-bold text-white">＋ חדש</button>}
+        {choices.length > 0 && <button type="button" onClick={() => setAdding(true)} className="inline-flex min-h-[38px] items-center rounded-full bg-ink-900 px-3.5 text-[14px] font-bold text-white">{t('addNew')}</button>}
       </div>
       <div className="px-0.5">
         <p className="pb-2 text-[14px] text-ink-400">
-          {today ? dayTitle(today) : ''}{data && live ? (count ? ` · ${count === 1 ? 'דבר אחד מחכה לך' : `${count} דברים מחכים לך`}` : ' · אין משהו שמחכה לך') : ''}
+          {today ? dayTitle(today, DAY_NAME) : ''}{data && live ? ` · ${t('waiting', { n: count })}` : ''}
         </p>
       </div>
 
@@ -161,9 +163,9 @@ export default function ContentPage() {
 
       {TYPE_ORDER.map(block)}
 
-      {full && <InsetSection header="עוד בתוכן" className="pt-3">
+      {full && <InsetSection header={t('moreHeader')} className="pt-3">
         <InsetRow icon={Trophy} iconBg="bg-[#F5B83D]" label={t('challenges')}
-          sublabel={data ? (active || scheduled ? `${active} פעילים${scheduled ? ` · ${scheduled} מתוכננים` : ''}` : 'אין פעילים') : undefined}
+          sublabel={data ? (active || scheduled ? t(scheduled ? 'challengesBoth' : 'challengesActive', { n: active, s: scheduled }) : t('challengesNone')) : undefined}
           href="/dashboard/settings?tab=challenges" />
         <InsetRow icon={CalendarDays} iconBg="bg-accent-900" label={t('events')}
           sublabel={data?.events[0] ? t('eventsNext', { name: data.events[0].name, date: shortDay(data.events[0].date) }) : data ? t('eventsNone') : undefined}
@@ -181,14 +183,14 @@ export default function ContentPage() {
           sublabel={data?.latestNote ? t('whatsNewSub', { title: data.latestNote.title }) : undefined} href="/dashboard/whats-new" />
       </InsetSection>}
 
-      <Sheet open={adding} onOpenChange={setAdding} title="מה לפרסם?">
+      <Sheet open={adding} onOpenChange={setAdding} title={t('whatToPublish')}>
         <div className="space-y-2 px-4 pb-6" dir="rtl">
           {choices.map((c) => (
             <Link key={c.type} href={c.href} onClick={() => setAdding(false)} className="flex min-h-[60px] items-center gap-3 rounded-[16px] bg-page px-3.5 py-2.5 active:opacity-70">
               <TypeIcon type={c.type} size={38} />
               <span className="min-w-0 flex-1">
-                <b className="block text-[16px] text-ink-900">{c.title}</b>
-                <small className="block text-13 text-ink-400">{c.sub}</small>
+                <b className="block text-[16px] text-ink-900">{t(`new_${c.type}`)}</b>
+                <small className="block text-13 text-ink-400">{t(`newSub_${c.type}`)}</small>
               </span>
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: CONTENT_TYPES[c.type].color }} />
             </Link>
@@ -199,13 +201,12 @@ export default function ContentPage() {
   );
 }
 
-const DAY_NAME = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-function dayTitle(day: string): string {
+function dayTitle(day: string, DAY_NAME: string[]): string {
   if (!validDay(day)) return '';
   const d = new Date(`${day}T12:00:00Z`);
   return `${DAY_NAME[d.getUTCDay()]} ${shortDay(day)}`;
 }
-function atLabel(iso?: string): string {
+function atLabel(iso: string | undefined, DAY_NAME: string[]): string {
   if (!iso || Number.isNaN(Date.parse(iso))) return '';
   const d = new Date(iso);
   const day = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });

@@ -31,6 +31,28 @@ export const MONITOR_NOT_READ_MESSAGE = 'לא נשלח לשעון: לא הצלח
 /** The same, to the runner whose send it was: they are not told of a mark. */
 export const MONITOR_NOT_READ_RUNNER = 'לא הצלחנו לבדוק, אפשר לנסות שוב';
 
+/** A runner whose week staff wrote (lib/watch/easy-hold.ts). It is read by whoever sends, so no reason is said. */
+export const EASY_WEEK_MESSAGE = 'לא נשלח לשעון: יש תוכנית אישית, ואימוני הדבוקה לא נשלחים בינתיים.';
+/** The machine word of the same, in the answer of a send to several. */
+export const OWN_WEEK = 'own-week';
+export const EASY_NOT_READ_MESSAGE = 'לא נשלח לשעון: לא הצלחנו לבדוק אם יש תוכנית אישית. אפשר לנסות שוב בעוד כמה דקות.';
+
+/** A send that asked for a given week only (`publishedOnly`, or `resend_published_only`): the saved week was not published to the trainee. */
+export const WEEK_NOT_GIVEN = 'week-not-given';
+export const WEEK_NOT_GIVEN_MESSAGE = 'לא נשלח לשעון: השבוע הזה לא פורסם. אפשר לפרסם אותו ואז לשלוח.';
+/** The same, when it could not be read. Nothing was sent. */
+export const WEEK_NOT_READ = 'week-not-read';
+export const WEEK_NOT_READ_MESSAGE = 'לא נשלח לשעון: לא הצלחנו לבדוק אם השבוע פורסם. אפשר לנסות שוב בעוד כמה דקות.';
+/** The same, for a week that was published and saved again since, when what was published is not kept. Nothing was sent. */
+export const WEEK_AS_PUBLISHED_UNKNOWN = 'week-published-unknown';
+export const WEEK_AS_PUBLISHED_UNKNOWN_MESSAGE = 'לא נשלח לשעון: השבוע נשמר שוב אחרי שפורסם, ולא ידוע מה פורסם. אפשר לפרסם אותו שוב ואז לשלוח.';
+/** Why a trainee's saved week does not go when only a given one may (lib/plans/given-plan.ts `givenWeekOf`). */
+export const NO_GIVEN_WEEK = {
+  none: { code: WEEK_NOT_GIVEN, message: WEEK_NOT_GIVEN_MESSAGE },
+  unread: { code: WEEK_NOT_READ, message: WEEK_NOT_READ_MESSAGE },
+  untold: { code: WEEK_AS_PUBLISHED_UNKNOWN, message: WEEK_AS_PUBLISHED_UNKNOWN_MESSAGE },
+} as const;
+
 /** In what a screen reads before a week is sent again: days that passed are left alone. An app that does not see it says they go too. */
 export const PAST_DAYS_STAY = { pastDaysStay: true } as const;
 

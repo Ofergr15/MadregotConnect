@@ -65,7 +65,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));
 let denied: Response | null = null;
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
-  requireStaff: async () => denied,
+  requireStaffCaller: async () => ({ denied, caller: { athleteId: 'staff', isStaff: true, isSuperUser: false, role: 'coach', roles: ['coach'] } }),
 }));
 vi.mock('next/cache', async (orig) => ({
   ...(await orig<typeof import('next/cache')>()),

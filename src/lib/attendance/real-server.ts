@@ -14,7 +14,7 @@ export interface SessionDay {
   /** The morning's runs could not be read: `groups` and `came` are empty because not known. Absent = they were read. */
   runsMissing?: true;
 }
-export interface Person { id: string; name: string; avatarUrl: string | null; pack: number | null; academy: boolean; active: boolean }
+export interface Person { id: string; name: string; avatarUrl: string | null; pack: number | null; academy: boolean; active: boolean; /** Online, not expected at the club's sessions (`academy_online_apart`). Absent = not said. */ online?: true }
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -101,7 +101,7 @@ export async function presenceBetween(db: Db, from: string, to: string): Promise
   }
 }
 
-export interface RosterEntry { id: string; name: string }
+export interface RosterEntry { id: string; name: string; /** As on Person. They stay on the academy's list: an app that does not know this field still shows them. */ online?: true }
 export type Roster = Record<'1' | '2' | '3' | 'academy', RosterEntry[]>;
 
 /**

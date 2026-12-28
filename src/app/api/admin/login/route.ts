@@ -1,3 +1,4 @@
+import { errorWord } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash, timingSafeEqual } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -5,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { isClosedRow } from '@/lib/auth/closed-row';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
+import { sharedPasswordClosed } from '@/lib/auth/shared-password';
 import { clearAttempts, isThrottled, recordFailedAttempt } from '@/lib/auth/password-login-throttle';
 
 // Throttle: lib/auth/password-login-throttle.ts (per email + global, ROLE-AUDIT S13).
@@ -14,6 +16,9 @@ const digest = (v: string) => createHash('sha256').update(v, 'utf8').digest();
 function samePassword(given: unknown, expected: string): boolean {
   return timingSafeEqual(digest(String(given)), digest(expected));
 }
+
+/** One answer for a wrong password and for a right one that is closed: they cannot be told apart. */
+const wrong = () => NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
 
 export async function POST(req: NextRequest) {
   try {
@@ -35,17 +40,26 @@ export async function POST(req: NextRequest) {
 
     if (!samePassword(password, adminPassword)) {
       recordFailedAttempt(normalizedEmail);
-      return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
+      return wrong();
     }
-    clearAttempts(normalizedEmail);
 
     // Verify user exists and has admin/coach role
     const supabase = createServerClient();
-    const { data: athlete } = await supabase
-      .from('athletes')
-      .select('id, email, name, role, group_id, status')
-      .eq('email', email.toLowerCase())
-      .maybeSingle();
+    // The switch is read beside the member, so it adds no wait.
+    const [{ data: athlete }, closed] = await Promise.all([
+      supabase
+        .from('athletes')
+        .select('id, email, name, role, group_id, status')
+        .eq('email', email.toLowerCase())
+        .maybeSingle(),
+      sharedPasswordClosed(supabase as never),
+    ]);
+    // Closed (`staff_shared_password_closed`): the right one is a wrong one, in the answer and in the count of tries.
+    if (closed) {
+      recordFailedAttempt(normalizedEmail);
+      return wrong();
+    }
+    clearAttempts(normalizedEmail);
 
     if (!athlete) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -72,7 +86,7 @@ export async function POST(req: NextRequest) {
       name: athlete.name,
     }, { way: 'staff_password', headers: req.headers });
     if (authResult.error || !authResult.session) {
-      console.error('admin login session mint failed:', authResult.error);
+      console.error('admin login session mint failed:', errorWord(authResult.error));
       return NextResponse.json({ error: 'Could not establish session' }, { status: 500 });
     }
 

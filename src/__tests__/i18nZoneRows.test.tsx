@@ -34,7 +34,7 @@ describe('zoneRows copy', () => {
   it('renders the Hebrew zone names and hint as before', async () => {
     await mount('he');
     const s = text();
-    for (const w of ['קל', 'קצב מרתון', 'טמפו', 'סף', 'אינטרוולים', 'ספרינט', 'קצב מוצע', '✎ אחרי שמירת הבסיס']) {
+    for (const w of ['קל', 'קצב מרתון', 'טמפו', 'סף', 'אינטרוולים', 'ספרינט', 'קצב מוצע', 'אחרי שמירת הבסיס']) {
       expect(s).toContain(w);
     }
     expect(document.querySelector('button[aria-label="עריכת טמפו"]')).not.toBeNull();
@@ -44,7 +44,7 @@ describe('zoneRows copy', () => {
   it('renders English with no Hebrew', async () => {
     await mount('en');
     const s = text();
-    for (const w of ['Easy', 'Marathon pace', 'Tempo', 'Threshold', 'Intervals', 'Sprint', 'Suggested pace', 'After saving the baseline']) {
+    for (const w of ['Easy', 'Marathon pace', 'Tempo', 'Threshold', 'Intervals', 'Sprint', 'Suggested pace', 'after the baseline is saved']) {
       expect(s).toContain(w);
     }
     expect(document.querySelector('button[aria-label="Edit Tempo"]')).not.toBeNull();

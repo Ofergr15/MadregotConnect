@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { routeReportHook } from '@/lib/sentry/route-report-hook';
 import { createErrorGrouper, fromConsoleArgs, type ErrorGroupWriter } from './error-groups';
 
 /**
@@ -45,7 +46,7 @@ export function installErrorGrouping(target: Console = console, write: ErrorGrou
     original(...args);
     if (busy) return;
     busy = true;
-    try { g.capture(fromConsoleArgs(args)); } catch { /* never break logging */ } finally { busy = false; }
+    try { g.capture(fromConsoleArgs(args, routeReportHook()?.behind(args))); } catch { /* never break logging */ } finally { busy = false; }
   };
   holder[INSTALLED] = g;
   return g;

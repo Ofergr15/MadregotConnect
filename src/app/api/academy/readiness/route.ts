@@ -15,6 +15,7 @@ import {
   inputsWithoutBody, inputsWithoutPain, projectionOf, readinessAlert, readinessRows, weeklySeries,
   type ReadinessDetailResponse, type ReadinessInputs, type ReadinessListResponse,
 } from '@/lib/academy/readiness-board';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
     const athleteId = new URL(request.url).searchParams.get('athleteId') || '';
     return athleteId ? await detail(request, athleteId) : await list(request);
   } catch (error) {
-    console.error('readiness error:', error);
+    console.error('readiness error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the readiness' }, { status: 500 });
   }
 }

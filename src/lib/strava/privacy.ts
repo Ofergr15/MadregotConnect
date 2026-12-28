@@ -14,6 +14,7 @@
  *
  * "Followers only" is not private, as before.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findStoredMatch, type StoredActivity } from '@/lib/activity-dedup';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -115,7 +116,7 @@ export async function syncStravaPrivacy(
       try {
         await applyStravaPrivacy(db, id, was, is);
       } catch (e) {
-        console.error('strava privacy: not applied, next sync repeats it:', id, e);
+        console.error('strava privacy: not applied, next sync repeats it:', id, errorCode(e));
       }
     }
     for (const is of [true, false]) {
@@ -123,10 +124,10 @@ export async function syncStravaPrivacy(
       for (let i = 0; i < ids.length; i += CHUNK) {
         const { error } = await db.from('athlete_activities').update({ strava_private: is })
           .in('id', ids.slice(i, i + CHUNK)).is('strava_private', null);
-        if (error) console.warn('strava privacy: first comparison not stored:', error.message);
+        if (error) console.warn('strava privacy: first comparison not stored:', errorCode(error));
       }
     }
   } catch (e) {
-    if (!isMissingColumn(e)) console.error('strava privacy: comparison skipped:', e);
+    if (!isMissingColumn(e)) console.error('strava privacy: comparison skipped:', errorCode(e));
   }
 }

@@ -22,6 +22,9 @@ vi.mock('@/lib/publish/server', () => ({ publishClubPost: async () => {} }));
 vi.mock('@/lib/notifications/approval-server', () => ({ loadApprovals: async () => ({ mode: 'off' }), qualityOf: async () => null }));
 vi.mock('@/lib/quality-session/photos-server', () => ({ readFolderLedger: async () => ({}), folderName: (d: string) => d }));
 
+const approval = vi.hoisted(() => ({ is: {} as object }));
+vi.mock('@/lib/plan-builder/message-approval', () => ({ messageApproval: async () => approval.is }));
+
 const { OVERRIDES_KEY, OWNERS_KEY } = await import('@/lib/week-setup/model');
 const { LOG_KEY } = await import('@/lib/week-setup/log');
 const { PLANNED_POLLS_KEY } = await import('@/lib/week-setup/planned-polls');
@@ -145,6 +148,14 @@ describe('the week screen', () => {
       expect((await week.GET(req('GET', undefined, `?week=${WEEK}`))).status).toBe(500);
     });
 
+  it.each([[{ messageApproval: 'needed' }], [{ messageApproval: 'unread' }], [{}]])('the week says that its message waits for an approval, and nothing when it does not: %j', async (is) => {
+    approval.is = is;
+    try {
+      const r = await week.GET(req('GET', undefined, `/week-setup?week=${WEEK}`));
+      const body = await r.json();
+      expect([r.status, body.weekStart, body.messageApproval, 'messageApproval' in body]).toEqual([200, WEEK, (is as { messageApproval?: string }).messageApproval, 'messageApproval' in is]);
+    } finally { approval.is = {}; }
+  });
   it('everything read, and no plan: "none", as before', async () => {
     const res = await week.GET(req('GET', undefined, `?week=${WEEK}`));
     expect(res.status).toBe(200);

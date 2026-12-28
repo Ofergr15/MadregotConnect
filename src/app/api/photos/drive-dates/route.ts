@@ -3,6 +3,7 @@ import { verifyRequest, isStaff } from '@/lib/auth/verify';
 import { listRunFolders } from '@/lib/google-drive/client';
 import { createServerClient } from '@/lib/supabase/server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest) {
       }),
     });
   } catch (error: unknown) {
-    console.error('GET /api/photos/drive-dates error:', error);
+    console.error('GET /api/photos/drive-dates error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

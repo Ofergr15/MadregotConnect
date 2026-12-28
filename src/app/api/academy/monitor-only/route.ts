@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 import { ENABLEMENTS_TABLE, ENABLEMENT_AUDIT_TABLE } from '@/lib/features/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { MONITOR_MARK, marksOf, monitorSwitchOn } from '@/lib/watch/monitor-only';
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     if (!(await monitorSwitchOn(db))) return say(200, { available: false, on: false });
     return say(200, { available: true, on: (await marksOf(db, [athleteId])).has(athleteId) });
   } catch (err) {
-    console.error('[academy/monitor-only] GET failed:', err);
+    console.error('[academy/monitor-only] GET failed:', errorCode(err));
     return say(503, { error: 'Failed to read', code: 'not_read' });
   }
 }
@@ -62,12 +63,12 @@ export async function PUT(request: Request) {
     // Who set it is part of the mark: without that line it goes back to what it was, and the page says it was not saved.
     if (logged.error) {
       const back = await db.from(ENABLEMENTS_TABLE).upsert({ ...row, enabled: was?.enabled ?? false, set_by: was?.set_by ?? setBy, set_at: was?.set_at ?? now }, { onConflict: 'feature,scope_type,scope_id' });
-      console.error('[academy/monitor-only] not logged', logged.error.message, back.error ? 'and NOT put back' : 'put back');
+      console.error('[academy/monitor-only] not logged', errorCode(logged.error), back.error ? 'and NOT put back' : 'put back');
       return say(500, { error: 'Failed to save', code: 'not_logged' });
     }
     return say(200, { available: true, on });
   } catch (err) {
-    console.error('[academy/monitor-only] PUT failed:', err);
+    console.error('[academy/monitor-only] PUT failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save'), { status: 500, headers: NO_STORE });
   }
 }

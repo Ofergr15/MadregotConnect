@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { EmptyParseError, ParseTimeoutError, parseWorkoutPlan } from '@/lib/ai/parser';
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
     const { plan, partsFree } = await readWeekFreed(supabase, week_start_date, parsed);
     return NextResponse.json({ ...plan, dateRange: programWeek.date_range ?? null, ...(partsFree ? { partsFree } : {}) });
   } catch (error: any) {
-    console.error('Sync-from-program error:', error);
+    console.error('Sync-from-program error:', errorCode(error));
 
     const rawMessage: string = error?.message || '';
 

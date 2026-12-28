@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Flag, Hourglass, Target, Watch } from 'lucide-react';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { PartialNote } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { TestState } from '@/lib/academy/test-state';
 import { hasGoal, type Goal } from '@/lib/academy/goal';
@@ -54,7 +57,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
   const t = useTranslations('completion.self');
   const tg = useTranslations('completion.goal');
   const readOnly = useViewAsReadOnly();
-  const { data, mutate } = useApi<EntryResponse>(`/api/academy/tests/entry?athleteId=${encodeURIComponent(athleteId)}`);
+  const { data, error: readError, mutate } = useApi<EntryResponse>(`/api/academy/tests/entry?athleteId=${encodeURIComponent(athleteId)}`);
   const [mode, setMode] = useState<'closed' | 'type'>('closed');
   const [draft, setDraft] = useState<TestDraft>(emptyDraft);
   const [watchOpen, setWatchOpen] = useState(false);
@@ -80,6 +83,8 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
     boxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [raise, shown]);
 
+  // The screens leave "a test is missing" to this card, so a card that was not read says so.
+  if (!data && readError) return <PartialNote text={t('notRead')} onRetry={() => { void mutate(); }} />;
   if (!shown || !data) return null;
   const coach = data.coach?.name.split(' ')[0] ?? null;
   const m = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
@@ -88,7 +93,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
   if (data.show === 'pending' && data.test?.kind === 'pending') {
     return (
       <div ref={boxRef} id={TEST_ENTRY_ID} className={cn(BOX, 'flex min-h-[56px] items-center gap-[11px] px-3.5 py-2.5')} role="status">
-        <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">⏳</span>
+        <Hourglass className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
         <span className="min-w-0 flex-1">
           <b className="block text-[14.5px] font-extrabold text-ink-900">{t.rich('pendingTitle', { date: shortDay(data.test.date), m })}</b>
           <small className="mt-px block text-[12.5px] leading-snug text-ink-400">
@@ -141,7 +146,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
     <div ref={boxRef} id={TEST_ENTRY_ID} className="scroll-mt-3 space-y-2.5">
       <section className={cn(BOX, 'border-2 border-brand-600 px-4 py-[15px]')}>
         <div className="flex items-start gap-3">
-          <span aria-hidden className="text-[26px] leading-none">🎯</span>
+          <Target className="mt-0.5 h-6 w-6 shrink-0 text-brand-600" aria-hidden />
           <span className="min-w-0 flex-1">
             <h2 className="text-[19px] font-black leading-tight text-ink-900">{old ? t('titleOld') : data.test?.kind === 'baseline' ? t('titleBaseline') : data.test?.kind === 'none' ? t('titleNone') : t('title')}</h2>
             <p className="mt-1 text-[14.5px] leading-snug text-ink-500">
@@ -157,7 +162,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
         <div className="mt-3 flex gap-2.5">
           <button type="button" onClick={() => setWatchOpen(true)} disabled={readOnly}
             className="flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-[15px] bg-brand-600 text-[16px] font-extrabold text-white disabled:opacity-50">
-            <span aria-hidden>⌚</span> {best && data.show === 'missing' ? t('checkRun') : t('find')}
+            <InlineIcon icon={Watch} /> {best && data.show === 'missing' ? t('checkRun') : t('find')}
           </button>
           <button type="button" onClick={() => setMode(mode === 'type' ? 'closed' : 'type')} aria-expanded={mode === 'type'} disabled={readOnly}
             className={cn(BOX, 'flex h-[52px] flex-1 items-center justify-center text-[16px] font-extrabold text-brand-600 disabled:opacity-50')}>
@@ -171,7 +176,7 @@ export function TestEntryCard({ athleteId, onSent, onTyping, raise = false }: {
           <TestFields draft={draft} onChange={setDraft} self sendTo={coach} />
           {!data.goalUnreadable && <button type="button" onClick={() => setGoalOpen(true)} disabled={readOnly || data.goalsStored === false}
             className={cn(BOX, 'flex min-h-[64px] w-full items-center gap-3 px-4 py-2.5 text-start disabled:opacity-60')}>
-            <span aria-hidden className="text-[22px]">🏁</span>
+            <Flag className="h-5 w-5 shrink-0 text-brand-600" aria-hidden />
             <span className="min-w-0 flex-1">
               <b className="block text-[16px] font-extrabold text-ink-900">{t('goalTitle')}</b>
               <small className="mt-0.5 block truncate text-[13.5px] text-ink-400">{goal && hasGoal(goal) && goalText ? <bdi>{goalText}</bdi> : t('goalSub')}</small>

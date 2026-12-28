@@ -66,9 +66,13 @@ export function annotatePlan(plan: ParsedWeeklyPlan): AnnotatedPlan {
   const order = [...new Set(plan.workouts.map((w) => w.dayOfWeek))].sort((a, b) => a - b);
   const workouts = plan.workouts.map((w) => {
     const cell: SourceCell = { page: 1, row: order.indexOf(w.dayOfWeek), col: null, approximate: true };
-    return { ...w, steps: w.steps.map((s) => annotateStep(s, cell)) };
+    const steps = w.steps.map((s) => annotateStep(s, cell));
+    // The day itself was not read: asked about like a part that was not.
+    if (w.dayUnsure && steps[0] && !steps[0].flags.includes('unread')) steps[0].flags.push('unread');
+    return { ...w, steps };
   });
-  const present = new Set([...plan.workouts.map((w) => w.dayOfWeek), ...(plan.restDays ?? [])]);
+  // A workout that only stands on a day until its own is known does not make that day read.
+  const present = new Set([...plan.workouts.filter((w) => !w.dayUnsure).map((w) => w.dayOfWeek), ...(plan.restDays ?? [])]);
   const missingDays = [0, 1, 2, 3, 4, 5, 6].filter((d) => !present.has(d));
   const count = (steps: AnnotatedStep[]): number =>
     steps.reduce((n, s) => n + (s.flags.length ? 1 : 0) + count(s.repeatSteps || []), 0);
@@ -81,5 +85,5 @@ export function stripAnnotations(plan: { workouts: AnnotatedWorkout[] | ParsedWo
     const { flags: _f, source: _s, ...rest } = s;
     return { ...rest, repeatSteps: rest.repeatSteps?.map(clean) } as WorkoutStep;
   };
-  return { workouts: plan.workouts.map((w) => ({ ...w, steps: (w.steps ?? []).map(clean) })) as ParsedWorkout[] };
+  return { workouts: plan.workouts.map(({ dayUnsure: _d, ...w }) => ({ ...w, steps: (w.steps ?? []).map(clean) })) as ParsedWorkout[] };
 }

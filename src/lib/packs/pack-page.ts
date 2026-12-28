@@ -4,6 +4,7 @@
 // member's one best time. Contract: docs/native-contracts/pack-page.md. No pace zones, HR,
 // verdicts or pain — a best time is already on the club records for every member.
 
+import { byPlace } from '@/lib/plans/day-order';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { ClubSnapshotBreak } from '@/lib/prs/club-records-store';
 import { addDaysToDateStr } from '@/lib/utils';
@@ -41,7 +42,7 @@ export function weekDays(weekStart: string, workouts: ParsedWorkout[], daySessio
     if (s) return { date, title: s.title?.trim() || null };
     const w = workouts
       .filter((x) => x.dayOfWeek === dow)
-      .sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0))[0];
+      .sort(byPlace)[0];
     const title = (w?.workoutName || w?.name || '').trim();
     return { date, title: title || null };
   });

@@ -30,6 +30,7 @@ vi.mock('@/lib/academy/pairing-server', async (orig) => ({
 
 const { FEATURES, SERVER_READ_FEATURES, isAdminOnlyFeature, isPersonalFeature } = await import('@/lib/features/flags');
 const { CLUB_STOPS_TOO, forgetSwitch, planOutsideFrom, MONITOR_MARK, MONITOR_SWITCH, MonitorNotRead, markStops, monitorOnlyOf, monitorStop } = await import('@/lib/watch/monitor-only');
+const { easyMarks, forgetEasyUse } = await import('@/lib/watch/easy-hold');
 const { MONITOR_NOT_READ_MESSAGE, MONITOR_NOT_READ_RUNNER, MONITOR_ONLY_MESSAGE } = await import('@/lib/watch/send-words');
 const { pushWeekToAthlete } = await import('@/lib/garmin/push-week');
 const { pushToAthletes, pushSummary, retryPush, runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
@@ -89,7 +90,7 @@ const breakReads = (key?: string) => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW }); // Wednesday
-  forgetSwitch();
+  forgetSwitch(); forgetEasyUse();
   for (const k of ['info', 'warn', 'error'] as const) vi.spyOn(console, k).mockImplementation(() => {});
   h.notify.mockClear(); h.staff.mockClear(); h.later.length = 0; Object.assign(h, { apple: false, me: 'a', session: null, deletes: 0 });
   w = watchWorld();
@@ -369,6 +370,7 @@ describe('the switch could not be read', () => {
   it('it was read as off a moment ago: the send goes', async () => {
     turn();
     expect(await monitorOnlyOf(db(), ['a'])).toEqual(new Set());
+    await easyMarks(db(), ['a']); // the other question of every send (easy-hold.ts): nobody uses it, a moment ago
     breakReads();
     vi.setSystemTime(NOW.getTime() + 9 * 60_000);
     expect((await press()).status).toBe('ok');
@@ -403,7 +405,8 @@ describe('the switch could not be read', () => {
     const t = performance.now();
     expect(await planOutsideFrom(slow, ['a'])).toEqual(new Map());
     const took = performance.now() - t;
-    expect(asked).toBe(1);
+    // The mark and the easy week (question 28), side by side: each asked once and never again.
+    expect(asked).toBe(2);
     expect(took).toBeGreaterThan(1900);
     expect(took).toBeLessThan(4000);
   });

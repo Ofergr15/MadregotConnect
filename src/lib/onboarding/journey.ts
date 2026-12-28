@@ -56,6 +56,8 @@ export interface JourneyPerson {
   strava?: boolean;
   /** Club: their pace group (the athlete's, else the one the request asked for) — an approve needs one. */
   groupId?: string | null;
+  /** Club, at the approval: the mark of the member's row, else of the request; goes back with it (lib/onboarding/request-mark). */
+  requestMark?: string;
 }
 
 export interface LaneStage { key: string; reached: number; at: number; stuck: number; medianHours: number | null }

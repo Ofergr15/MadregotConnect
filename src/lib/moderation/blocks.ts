@@ -9,7 +9,12 @@ import { NextResponse } from 'next/server';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
-export const TARGET_TYPES = ['feed_item', 'comment', 'run_chat_message', 'academy_message', 'photo'] as const;
+/** Accepted by the table since 203. */
+const TYPES_203 = ['feed_item', 'comment', 'run_chat_message', 'academy_message', 'photo'] as const;
+/** The pack chat, a run-together chat message, the message on a shared workout: the table takes them from
+ *  migration 462, and the route only while `chat_reports_in_list` is on. */
+export const TYPES_462 = ['group_chat_message', 'meetup_message', 'workout_share'] as const;
+export const TARGET_TYPES = [...TYPES_203, ...TYPES_462] as const;
 export const REASONS = ['offensive', 'harassment', 'spam', 'privacy', 'other'] as const;
 export const NOTE_MAX = 500;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,6 +28,12 @@ export function moderationUnmigrated(e: { code?: string; message?: string } | nu
 /** The 503 the native client reads as "fall back to /api/feedback". */
 export const unmigratedResponse = () =>
   NextResponse.json({ error: 'moderation not migrated yet (203)', migrated: false }, { status: 503 });
+
+/** The table refused a 462 type: its CHECK (23514) is still 203's. Same 503 as an unmigrated table, so the app falls back. */
+export const typeUnmigrated = (targetType: string, e: { code?: string } | null | undefined): boolean =>
+  e?.code === '23514' && (TYPES_462 as readonly string[]).includes(targetType);
+export const typeUnmigratedResponse = () =>
+  NextResponse.json({ error: 'this report type is not migrated yet (462)', migrated: false }, { status: 503 });
 
 /**
  * Everyone `viewerId` has blocked. Fails OPEN: no viewer, a missing table or a
@@ -47,9 +58,14 @@ export interface ReportInput {
   note: string | null;
 }
 
-export function validateReport(body: unknown): { ok: true; value: ReportInput } | { ok: false; error: string } {
+/** Does the body ask for one of the 462 types? Only then is the switch read. */
+export const asksChatType = (body: unknown): boolean =>
+  (TYPES_462 as readonly unknown[]).includes((body as { targetType?: unknown } | null)?.targetType);
+
+/** `chats`: the 462 types are taken too. Without it they are refused like every unknown type, and the app sends the report to /api/feedback. */
+export function validateReport(body: unknown, chats = false): { ok: true; value: ReportInput } | { ok: false; error: string } {
   const b = (body ?? {}) as Record<string, unknown>;
-  if (!TARGET_TYPES.includes(b.targetType as never)) return { ok: false, error: 'invalid targetType' };
+  if (!(chats ? TARGET_TYPES : TYPES_203).includes(b.targetType as never)) return { ok: false, error: 'invalid targetType' };
   const targetId = typeof b.targetId === 'string' ? b.targetId.trim() : '';
   if (!targetId || targetId.length > 200) return { ok: false, error: 'invalid targetId' };
   if (!REASONS.includes(b.reason as never)) return { ok: false, error: 'invalid reason' };

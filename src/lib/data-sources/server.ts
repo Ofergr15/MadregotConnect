@@ -2,6 +2,7 @@
  * Database half of the native data-sources routes. Self-only: every function
  * takes the athlete id the ROUTE resolved from the JWT — never one from a request.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
@@ -41,17 +42,22 @@ export async function readSourceRow(db: Db, athleteId: string): Promise<AthleteS
 /**
  * The status the screen draws. Reads the blob columns to answer "is there one",
  * and nothing derived from them leaves except booleans and timestamps.
+ *
+ * Runs that were not read are not "no runs yet": it throws. `done`: for the answer to something that was already
+ * done (connected, disconnected, synced), which must not read as failed for that: the runs are left out and `runsUnread` says so.
  */
-export async function loadDataSourcesStatus(db: Db, athleteId: string): Promise<DataSourcesPayload | null> {
+export async function loadDataSourcesStatus(db: Db, athleteId: string, opts: { done?: boolean } = {}): Promise<DataSourcesPayload | null> {
   const row = await readSourceRow(db, athleteId);
   if (!row) return null;
 
-  const { data: runRows } = await db
+  const { data: runRows, error: runsError } = await db
     .from('athlete_activities')
     .select('id, activity_name, start_time, distance, duration, source').or(RUNS_ONLY_OR)
     .eq('athlete_id', athleteId)
     .order('start_time', { ascending: false })
     .limit(3);
+  if (runsError && !opts.done) throw runsError;
+  if (runsError) console.error('data-sources: the last runs were not read:', errorCode(runsError));
   const runs: RecentRun[] = (runRows ?? []).map((r: any) => ({
     id: String(r.id),
     name: r.activity_name ?? null,
@@ -69,7 +75,7 @@ export async function loadDataSourcesStatus(db: Db, athleteId: string): Promise<
   } catch {
     // History is a nicety on this screen; its absence must not blank the status.
   }
-  return buildDataSourcesPayload(row, runs, history);
+  return { ...buildDataSourcesPayload(row, runs, history), ...(runsError ? { runsUnread: true as const } : {}) };
 }
 
 /**

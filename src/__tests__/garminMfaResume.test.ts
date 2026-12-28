@@ -46,7 +46,7 @@ vi.mock('axios', () => {
 
 vi.useFakeTimers({ toFake: ['setTimeout'] });
 const mod = await import('@/lib/garmin/auth-mfa');
-const { encryptSession, garminVerifyMfa, garminResumeMfa, GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR, MFA_RESUME_EXPIRED_ERROR } = mod;
+const { encryptSession, garminVerifyMfa, garminResumeMfa, GARMIN_BRAKE_ERROR, garminFinishLaterError, MFA_RESUME_EXPIRED_ERROR } = mod;
 const { resetGarminBrake, tripGarminBrake } = await import('@/lib/garmin/auth-guard');
 
 const session = () => encryptSession({ cookies: ['SESSION=a'], csrf: 'c', signinParams: 'id=gauth-widget' });
@@ -56,11 +56,18 @@ async function settle<T>(p: Promise<T>) {
   return p;
 }
 
+/** Garmin limited the exchange and the sign-in is kept: the sentence says until when it can be finished. */
+function expectFinishLater(r: unknown) {
+  const until = (r as { resumeUntil?: number }).resumeUntil!;
+  expect(until).toBeGreaterThan(Date.now());
+  expect(r).toMatchObject({ error: garminFinishLaterError(until), why: { code: 'rate_limited', askedGarmin: true } });
+}
+
 /** First tap: Garmin accepts the code, the exchange is 429. */
 async function firstTapRateLimited() {
   preauthStatuses = [429];
   const r = await settle(garminVerifyMfa(session(), '123456'));
-  expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR });
+  expectFinishLater(r);
   const resume = (r as { resumeSessionId?: string }).resumeSessionId;
   expect(resume).toBeTruthy();
   return resume!;
@@ -99,7 +106,7 @@ describe('garminResumeMfa (Q-191)', () => {
     resetGarminBrake();
     preauthStatuses = [429];
     const r = await settle(garminResumeMfa(resume));
-    expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR });
+    expectFinishLater(r);
     expect((r as { resumeSessionId?: string }).resumeSessionId).toBeTruthy();
     expect(preauthStatuses).toHaveLength(0);
     expect(ssoPosts).toBe(1);

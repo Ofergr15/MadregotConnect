@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAIN_SHA_URL, notesUrlAt } from '@/lib/release-notes';
+import { onMovedClock } from './helpers/moved-clock';
 
 /**
  * R22 G2 follow-up (tickets 189/188) — GET /api/whats-new for staff: GitHub never holds
@@ -48,9 +49,8 @@ type Body = { mainSha: string | null; pending: { id: string }[]; releases: unkno
 const { GET } = await import('@/app/api/whats-new/route');
 const { GITHUB_PAGE_BUDGET_MS } = await import('@/lib/release-server');
 const read = async () => {
-  const t0 = Date.now();
-  const res = await GET(new Request('https://madregot.app/api/whats-new'));
-  return { status: res.status, ms: Date.now() - t0, body: (await res.json()) as Body };
+  const { value: res, ms } = await onMovedClock(() => GET(new Request('https://madregot.app/api/whats-new')));
+  return { status: res.status, ms, body: (await res.json()) as Body };
 };
 
 /** A fetch that answers per URL; `hang` never answers until its signal aborts. */
@@ -96,19 +96,19 @@ describe('whats-new: the GitHub calls for staff', () => {
     stubGithub({ [MAIN_SHA_URL]: 'hang' });
     const { status, ms, body } = await read();
     expect(status).toBe(200);
-    expect(ms).toBeLessThan(GITHUB_PAGE_BUDGET_MS + 1500);
+    expect(ms).toBe(GITHUB_PAGE_BUDGET_MS); // held until the limit, and no longer
     expect(body.mainSha).toBeNull();
     expect(body.pending.map((n) => n.id)).not.toContain(MAIN_NOTE.id);
     expect(Array.isArray(body.releases)).toBe(true);
-  }, 10_000);
+  });
 
   it('a head that answers but notes that hang: the deadline covers both, and the sha is dropped too', async () => {
     stubGithub({ [MAIN_SHA_URL]: () => new Response(SHA), [notesUrlAt(SHA)]: 'hang' });
     const { status, ms, body } = await read();
     expect(status).toBe(200);
-    expect(ms).toBeLessThan(GITHUB_PAGE_BUDGET_MS + 1500);
+    expect(ms).toBe(GITHUB_PAGE_BUDGET_MS);
     expect(body.mainSha).toBeNull();   // never a sha to approve beside notes that were not read at it
-  }, 10_000);
+  });
 
   it('GitHub down (network error): same fallback, no wait', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));

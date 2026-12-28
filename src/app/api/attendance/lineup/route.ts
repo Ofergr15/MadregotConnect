@@ -6,6 +6,7 @@ import { buildLineup, comingWithoutPack, isClosedAccount, namesAllOpen, type Lin
 import { isCalendarDate } from '@/lib/calendar-date';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { errorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ...buildLineup(rows, me, Infinity), withoutPack: comingWithoutPack(rows, me), homeIndex });
   } catch (err: unknown) {
     // The real error goes to the log; the body is fixed (a PostgrestError's text can name rows).
-    console.error('[attendance/lineup]', err);
+    console.error('[attendance/lineup]', errorCode(err));
     return NextResponse.json(errorBody(500, 'Could not load the lineup', 'internal'), { status: 500 });
   }
 }

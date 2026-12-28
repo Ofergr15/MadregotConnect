@@ -1,13 +1,16 @@
+import { errorCode, failedSteps } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { invalidateToken } from '@/lib/auth-session';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { featureKnown, isFeatureEnabled } from '@/lib/features/server';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { reportChats } from '@/lib/account/chat-staff';
 import { formNote } from '@/lib/account/form-note';
+import { stoppedNotice, type Left } from '@/lib/account/stopped-notice';
 import { onlyProvenAddress } from '@/lib/account/proven-address';
-import { DELETED_EMAIL, anonymiseAvailable, facesLeft, facesLeftAfterLogin, keepRequestOpen, leftAfterLogin, onlyPlacesLate, selfDeleteAccount, selfDeleteRefusal, SELF_DELETE_UNFINISHED_REASON, type SelfRow } from '@/lib/account/self-delete';
+import { DELETED_EMAIL, anonymiseAvailable, facesHeld, facesLeft, facesLeftAfterLogin, facesUnread, keepRequestOpen, leftAfterLogin, onlyPlacesLate, selfDeleteAccount, selfDeleteRefusal, SELF_DELETE_UNFINISHED_REASON, SELF_DELETE_UNREAD_REASON, type SelfDeleteResult, type SelfRow } from '@/lib/account/self-delete';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -48,11 +51,17 @@ async function tellStaff(athleteId: string, kept: boolean, unfinished = false, c
  *  - Migration 193 missing → 503 before anything is touched.
  *  - Idempotent: an already-anonymised row answers 200 { deleted: true, alreadyDeleted: true }.
  *
- * 500 `finish_later` (only with that switch): the face data could not be erased (Amazon, storage). The request stays open and the
- *    staff are told; trying again carries on. `retry: false`: the login is gone already, so only the technical team can finish it.
+ * 500 `finish_later` (only when it started with that switch): the face data could not be erased (Amazon, storage). The request stays open and the
+ *    staff are told; trying again carries on. `retry: false`: only the technical team can finish it, mostly because the login is gone already.
  *    An app that doesn't know the code shows its text for `failed`.
+ *    Also with the switch off, when an earlier try stopped there: nothing is touched, or the ids at Amazon would be lost. The staff are
+ *    told of that only with `deletion_left_open_notice` on.
+ *    Not when the face rows could not be read: that is `failed`, an open request stays as it was, and the next try starts fresh.
+ *    With the login gone already the rest is finished, and the open request says that the face rows are left.
  *    Also, with `retry: false`, for any other step that failed after the login was gone. Not when only the time for the second look at
  *    the places was over: that is a 200, and the staff are told.
+ * 500 `failed` with the full deletion off, once the login is gone: a request is open and says so, and nobody is told unless
+ *    `deletion_left_open_notice` is on (the daily count, lib/account/left-open).
  * 200 → { deleted: true, alreadyDeleted?, stravaDeauthorized: boolean | null, signedOut: true, formNote?: { he, en } }
  * `formNote` (`self_delete_form_note`, off by default): one line, the same in every 200 (lib/account/form-note).
  */
@@ -91,8 +100,9 @@ export async function POST(request: Request) {
     const again = await selfDeleteAccount(db, self, caller.email || null, { resume: true, everything });
     await reportChats(db, self.id, again);
     if (!again.ok) {
-      console.error('[account/delete] resume failed:', again.error);
-      if (facesLeft(again)) return finishLater(db, self.id, false);
+      console.error('[account/delete] resume failed:', failedSteps(again.failed));
+      if (facesUnread(again)) return finishLater(db, self.id, false, 'unread', everything || await clubSwitchOn('deletion_left_open_notice', db));
+      if (facesLeft(again)) return finishLater(db, self.id, false, 'faces', await tellAbout(db, again));
       if (leftAfterLogin(again)) return finishLater(db, self.id, false, 'rest');
       return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
     }
@@ -108,9 +118,10 @@ export async function POST(request: Request) {
   await reportChats(db, self.id, placesLate ? { ...r, ok: true } : r); // nothing, unless the chats were asked for
   const kept = !!r.youthFormsKept?.length; // which ones: the ids are in the log
   if (!r.ok) {
-    console.error('[account/delete] failed:', r.error, kept ? `under-21 forms kept: ${r.youthFormsKept!.join(', ')}` : '');
+    console.error('[account/delete] failed:', failedSteps(r.failed.length ? r.failed : [r.error]), kept ? `under-21 forms kept: ${r.youthFormsKept!.join(', ')}` : '');
     // The retry may no longer have the address, and then it cannot find these forms again: said now.
     if (kept) await tellStaff(self.id, true, true);
+    if (facesHeld(r)) return finishLater(db, self.id, false, 'held', await tellAbout(db, r));
     if (facesLeft(r)) return finishLater(db, self.id, !facesLeftAfterLogin(r));
     // Deleted, as far as the member goes. What may be left is one run that arrived meanwhile: for the staff.
     if (placesLate) {
@@ -123,46 +134,32 @@ export async function POST(request: Request) {
   }
   if (token) invalidateToken(token);
   // Ids and counts only — never the name or the address.
-  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, chats: r.chats, audit: r.audit, failed: r.failed, youthForms: r.youthFormsErased, youthFormsKept: r.youthFormsKept }));
+  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, chats: r.chats, audit: r.audit, analytics: r.analytics, failed: r.failed, youthForms: r.youthFormsErased, youthFormsKept: r.youthFormsKept }));
 
   await tellStaff(self.id, kept, false, !!r.chatsLeft?.length);
 
   return NextResponse.json({ deleted: true, stravaDeauthorized: r.stravaDeauthorized, signedOut: true, ...note });
 }
 
-/** One notice to each of the staff in this time, however often the member tries: the days there are to finish it. */
-const TOLD_FOR_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** `faces`: stopped at the face data. `rest`: the login is gone, and one of the steps after it failed; which one is in the log. */
-type Left = 'faces' | 'rest';
+/** Face rows that are only held, because the full deletion is off: a notice about that goes only with `deletion_left_open_notice` on. */
+const tellAbout = async (db: ReturnType<typeof createServerClient>, r: SelfDeleteResult): Promise<boolean> => !facesHeld(r) || clubSwitchOn('deletion_left_open_notice', db);
 
 /** Nobody is left to find out by themselves: the request stays open, and the staff get no name, only that it happened.
- * `retry` false: their login is gone, so another try is not possible, and neither text offers one. */
-async function leaveOpen(db: ReturnType<typeof createServerClient>, athleteId: string, retry: boolean, left: Left) {
-  const open = await (left === 'rest' ? keepRequestOpen(db, athleteId, SELF_DELETE_UNFINISHED_REASON) : keepRequestOpen(db, athleteId));
+ * `retry` false: another try is not possible (their login is gone) or would not help (`held`), and neither text offers one. */
+async function leaveOpen(db: ReturnType<typeof createServerClient>, athleteId: string, retry: boolean, left: Left, tell = true) {
+  const open = await keepRequestOpen(db, athleteId, left === 'rest' ? SELF_DELETE_UNFINISHED_REASON : left === 'unread' ? SELF_DELETE_UNREAD_REASON : undefined);
   let told = false;
+  if (!tell) return { open, told };
   try {
-    const r = await notifyStaff({
-      kind: 'account_delete_request',
-      url: `/dashboard/settings?athlete=${athleteId}`,
-      tag: `account-delete-stopped-${athleteId}`,
-      category: 'management',
-      objectId: `${left === 'rest' ? 'rest-after-login' : retry ? 'faces' : 'faces-after-login'}:${athleteId}`, // a notice of its own: the first one says to try again
-      dedupWindowMs: TOLD_FOR_MS,
-      copy: (locale) => left === 'rest' ? (locale === 'en'
-        ? { title: 'Account deletion not finished', body: 'A member deleted their account from the app, and one of the last steps did not finish. It needs the technical team.' }
-        : { title: 'מחיקת חשבון לא הושלמה', body: 'חשבון במועדון נמחק מהאפליקציה, ואחד השלבים האחרונים לא הסתיים. צריך את הצוות הטכני.' }) : locale === 'en'
-        ? { title: 'Account deletion not finished', body: 'A request to delete an account came in, and the deletion stopped: the face data was not erased. ' + (retry ? 'Another try by the member finishes it. Do not finish it from the management screens or with SQL: the face data would stay. If it stops again, it needs the technical team.' : 'It needs the technical team.') }
-        : { title: 'מחיקת חשבון לא הושלמה', body: 'התקבלה בקשה למחיקת חשבון, והמחיקה נעצרה: נתוני זיהוי הפנים לא נמחקו. ' + (retry ? 'לסיום: ניסיון מחיקה נוסף מהאפליקציה. לא למחוק ממסכי הניהול או ב-SQL, כי נתוני הפנים יישארו. אם זה נעצר שוב, צריך את הצוות הטכני.' : 'צריך את הצוות הטכני.') },
-    });
+    const r = await notifyStaff(stoppedNotice(athleteId, retry, left));
     told = r.recipients > 0 || (r.deduped ?? 0) > 0; // they already have it
-  } catch (e) { console.error('[account/delete] staff not told:', e); }
+  } catch (e) { console.error('[account/delete] staff not told:', errorCode(e)); }
   return { open, told };
 }
 
 /** The answer to a member whose deletion the staff finish. */
-async function finishLater(db: ReturnType<typeof createServerClient>, athleteId: string, retry: boolean, left: Left = 'faces') {
-  const { open, told } = await leaveOpen(db, athleteId, retry, left);
+async function finishLater(db: ReturnType<typeof createServerClient>, athleteId: string, retry: boolean, left: Left = 'faces', tell = true) {
+  const { open, told } = await leaveOpen(db, athleteId, retry, left, tell);
   // Nobody knows about it: don't promise.
   if (!open && !told) return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
   return NextResponse.json({ error: `המחיקה עוד לא הושלמה. ${open ? 'הבקשה נשמרה והצוות ישלים אותה' : 'הצוות קיבל הודעה וישלים אותה'}.${retry ? ' אפשר גם לנסות שוב.' : ''}`, code: 'finish_later', requestOpen: open, ...(retry ? {} : { retry: false }) }, { status: 500 });

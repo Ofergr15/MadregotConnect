@@ -5,7 +5,7 @@ import { StructureText } from '@/components/trainee/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { ChevronRight } from 'lucide-react';
+import { BookOpen, ChevronRight, Pencil, Star } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { openTraineeSetup } from '@/components/academy/TraineeSetup';
 import { cn } from '@/lib/utils';
@@ -16,7 +16,7 @@ import {
 } from '@/lib/academy/book-steps';
 import type { LibraryEntry } from '@/lib/academy/library';
 import type { SeniorWorkout } from '@/lib/academy/senior-pick';
-import { PartialNote } from '@/components/ui';
+import { LoadError, PartialNote, Spinner } from '@/components/ui';
 import { BarButton, CARD, FlowOverlay, FlowScreen, N, PrimaryButton, ProfileBar, RICH, SectionLabel, clockText, kmText } from './ui';
 import { BookPicker } from './BookPicker';
 import { AdjustScreen } from './AdjustScreen';
@@ -185,8 +185,8 @@ export function DayPlanner({ athleteId, date, onClose, onDone, fromGroup = false
   if (!data) {
     return (
       <FlowOverlay label={label}>
-        <FlowScreen title={t('loading')} leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back.week')}</BarButton>}>
-          <p className="py-10 text-center text-sm text-ink-400">{error ? t('error.load') : t('loading')}</p>
+        <FlowScreen title={error ? label : t('loading')} leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back.week')}</BarButton>}>
+          {error ? <LoadError title={t('error.load')} onRetry={() => { void mutate(); }} /> : <div className="flex justify-center py-10"><Spinner /></div>}
         </FlowScreen>
       </FlowOverlay>
     );
@@ -359,7 +359,7 @@ function ChooseScreen({
         <div className={cn(CARD, 'px-[18px] py-4')}>
           <span className="text-13 font-extrabold text-ink-400">{t('existingSent', { name: first })}</span>
           <b className="mt-1 block text-[22px] font-black leading-tight text-ink-900"><StructureText text={data.existingEdit.name} /></b>
-          <PrimaryButton onClick={() => onAdjust(data.existingEdit!)} className="mt-3">✎ {t('editExisting')}</PrimaryButton>
+          <PrimaryButton onClick={() => onAdjust(data.existingEdit!)} className="mt-3"><Pencil className="h-4 w-4" aria-hidden /> {t('editExisting')}</PrimaryButton>
         </div>
       )}
 
@@ -371,7 +371,7 @@ function ChooseScreen({
                 the three versions are the same session at this trainee's pace. The route still
                 takes `?lane=` for a coach who wants another squad's version. */}
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] px-[11px] py-[5px] text-13 font-extrabold text-brand-600">
-              ★ {t('seniorRan', { day })}
+              <Star className="h-3.5 w-3.5 fill-current" aria-hidden /> {t('seniorRan', { day })}
             </span>
             <button type="button" onClick={() => onAdjust(today)} className="mt-3 block w-full text-start">
               <span className="block text-[32px] font-black leading-tight text-ink-900"><bdi>{today.name}</bdi></span>
@@ -401,8 +401,8 @@ function ChooseScreen({
       )}
 
       <div className="flex gap-2.5">
-        <PrimaryButton secondary onClick={onBook} className="h-[50px] flex-1 text-[15.5px]">📖 {t('fromBook')}</PrimaryButton>
-        <PrimaryButton secondary onClick={onQuick} className="h-[50px] flex-1 text-[15.5px]">✎ {t('writeQuick')}</PrimaryButton>
+        <PrimaryButton secondary onClick={onBook} className="h-[50px] flex-1 text-[15.5px]"><BookOpen className="h-4 w-4" aria-hidden /> {t('fromBook')}</PrimaryButton>
+        <PrimaryButton secondary onClick={onQuick} className="h-[50px] flex-1 text-[15.5px]"><Pencil className="h-4 w-4" aria-hidden /> {t('writeQuick')}</PrimaryButton>
       </div>
 
       {data.senior.others.length > 0 && (

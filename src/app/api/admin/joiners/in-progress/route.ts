@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { joinersErr, joinersGate, loadInProgress } from '@/lib/onboarding/in-progress-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
     if (!board) return joinersErr(503, 'youth_unknown');
     return NextResponse.json({ ...board, at: now.toISOString() });
   } catch (error) {
-    console.error('[joiners/in-progress] GET failed:', error);
+    console.error('[joiners/in-progress] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load the joiners'), { status: 500 });
   }
 }

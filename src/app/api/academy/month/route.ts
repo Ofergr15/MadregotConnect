@@ -16,6 +16,9 @@ import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { feedBroken } from '@/lib/academy/data-feed';
 import { loadNoDataIds, NEVER_CAME } from '@/lib/academy/no-data-server';
+import { weeksWithNoPlan } from '@/lib/academy/own-week';
+import { clubSwitchOn } from '@/lib/features/club-switch';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,16 +57,22 @@ export async function GET(request: Request) {
     for (let w = weekStartOf(dates[0]); w <= dates[dates.length - 1]; w = shiftDate(w, 7)) weeks.push(w);
     const supabase = createServerClient();
     const noDataP = loadNoDataIds(supabase, [athleteId], today);
-    const [reports, raceDate, thresholds, me, feeds] = await Promise.all([
+    const [graded, raceDate, thresholds, me, feeds] = await Promise.all([
       Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }))),
       loadRaceDate(supabase, athleteId),
       // The sizes only; a failure here grades on the adherence row's own estimate.
       loadThresholds(supabase, [athleteId]).catch(() => ({} as Record<string, number | null>)),
       // The excuses only; a read that fails grades every day as before.
-      Promise.resolve().then(() => supabase.from('athletes').select('academy_joined_on').eq('id', athleteId).maybeSingle())
+      Promise.resolve().then(() => supabase.from('athletes').select('academy_joined_on, group_id').eq('id', athleteId).maybeSingle())
         .catch(() => ({ data: null, error: true })),
       loadAthleteFeeds(supabase, athleteId),
     ]);
+    // The report may grade a trainee with no pack and no week of their own by the club's. None of that is drawn (`month_no_club_week`):
+    // the runs its workouts took are runs beside a plan, each once.
+    const group = me.error ? null : me.data as { group_id?: string | null } | null;
+    const noPlan = group?.group_id === null && await clubSwitchOn('month_no_club_week', supabase) ? await weeksWithNoPlan(supabase, athleteId, group, weeks) : new Set<string>();
+    const reports = graded.map((r, i) => (!noPlan.has(weeks[i]) ? r : { ...r, athletes: r.athletes.map((a) => ({ ...a, week: { ...a.week, workouts: [], sameDay: [],
+      unmatched: [...new Map([...(a.week.unmatched ?? []), ...a.week.workouts.flatMap((w) => (w.actual ? [w.actual] : []))].map((run) => [String(run.id), run])).values()] } })) }));
     // The week board's excuses (board.ts rowExcuse): before joining, optional, no data.
     const joinedOn = me.error ? null : ((me.data as { academy_joined_on?: string | null } | null)?.academy_joined_on ?? null)?.slice(0, 10) ?? null;
     const feedLostOn = (await noDataP).has(athleteId) ? NEVER_CAME : feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
@@ -80,31 +89,32 @@ export async function GET(request: Request) {
       .map(({ row, basis }) => {
         const optional = !!row.detail?.workout.optional;
         const referenceSec = basis?.referenceSec ?? thresholdSec ?? DISPLAY_REFERENCE;
-        const graded = boardRow(row, today, sessionSize(row.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
+        const judged = boardRow(row, today, sessionSize(row.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
           optional, joinedOn, feedLostOn,
         });
-        return { date: row.date, name: row.name, color: graded.compliance.color, actualM: graded.actualM, excuse: graded.excuse, optional, notJudged: !!row.notJudged };
+        return { date: row.date, name: row.name, color: row.notJudged ? 'grey' as const : judged.compliance.color, actualM: judged.actualM, excuse: judged.excuse, optional, notJudged: !!row.notJudged };
       });
     const sessions = readRows((r) => r.athletes[0]?.week.workouts ?? []);
     // The days' other workouts (same-day.ts): under their day, each with its own colour. Their km are in `unplanned`, as every run no row claimed.
     const others = readRows((r) => r.athletes[0]?.week.sameDay ?? []).filter((s) => s.excuse !== 'beforeJoin').map((s): MonthOther => ({
-      date: s.date, name: s.name, color: s.notJudged ? 'grey' : s.color,
+      date: s.date, name: s.name, color: s.color,
       ...(s.optional ? { optional: true as const } : {}), ...(s.notJudged ? { notJudged: true as const } : {}),
     }));
     const unplanned = reports.flatMap(r => (r.athletes[0]?.week.unmatched ?? []).map(a => ({ date: a.date, distanceM: a.distance || 0 })));
     const days = monthDays({ month, today, sessions, unplanned, raceDate });
+    const unsure = new Set(sessions.filter((s) => s.notJudged && s.excuse !== 'beforeJoin').map((s) => s.date));
     const body: MonthBoardPayload = {
       month,
       today,
-      days: days.map(({ date, color, race, today: isToday }) => {
+      days: days.map(({ date, color, race, today: isToday, ran }) => {
         const sameDay = others.filter((o) => o.date === date).map(({ name, color: its, optional, notJudged }) => ({ name, color: its, ...(optional ? { optional } : {}), ...(notJudged ? { notJudged } : {}) }));
-        return { date, color, race, today: isToday, ...(sameDay.length ? { sameDay } : {}) };
+        return { date, color, race, today: isToday, ...(ran ? { ran } : {}), ...(unsure.has(date) ? { notJudged: true as const } : {}), ...(sameDay.length ? { sameDay } : {}) };
       }),
       summary: monthSummary(days, others.filter((o) => tellsWorkoutsApart(o.date) && !o.optional && !o.notJudged)),
     };
     return NextResponse.json(body);
   } catch (error) {
-    console.error('academy month error:', error);
+    console.error('academy month error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the month' }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { onlineApart } from '@/lib/academy/online-apart';
 import { isClosedAthlete } from '@/lib/auth/closed-row';
 import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { NextResponse } from 'next/server';
@@ -10,6 +11,7 @@ import { ACTION_TOKEN_HEADER, rsvpScope, verifyActionToken } from '@/lib/auth/ac
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 interface RsvpDbRow {
   athlete_id: string;
@@ -120,7 +122,7 @@ export async function GET(request: Request) {
     // Admin roster: start from ALL athletes, then attach each one's RSVP (if any)
     // so the view can show "לא ענו" (no-response) as a first-class bucket.
     if (roster === 'full') {
-      const [{ data: athletes, error: aErr }, { data: rsvps, error: rErr }] = await Promise.all([
+      const [{ data: athletes, error: aErr }, { data: rsvps, error: rErr }, online] = await Promise.all([
         supabase
           .from('athletes')
           .select('id, name, avatar_url, group_id, groups!group_id(name), onboarding_status, approved, status')
@@ -130,6 +132,7 @@ export async function GET(request: Request) {
           .select('athlete_id, attending, group_label')
           .eq('week_start_date', weekStart)
           .eq('day_of_week', Number(day)),
+        onlineApart(supabase),
       ]);
       if (aErr) throw aErr;
       if (rErr) throw rErr;
@@ -184,13 +187,15 @@ export async function GET(request: Request) {
             groupLabel: r?.group_label || a.groups?.name || null,
             // Only meaningful when attending === true; null otherwise.
             confirmed: r?.attending === true ? confirmedIds.has(a.id) : null,
+            // Online, and not expected at the club's sessions (`academy_online_apart`).
+            ...(online.has(a.id) ? { online: true as const } : {}),
           };
         });
       return NextResponse.json({
         roster: rows,
         goingCount: rows.filter((r) => r.attending === true).length,
         notGoingCount: rows.filter((r) => r.attending === false).length,
-        noResponseCount: rows.filter((r) => !r.responded).length,
+        noResponseCount: rows.filter((r) => !r.responded && !online.has(r.athleteId)).length,
         confirmedCount: rows.filter((r) => r.confirmed === true).length,
         total: rows.length,
       });
@@ -235,7 +240,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ error: 'athleteId or roster required' }, { status: 400 });
   } catch (err: unknown) {
-    console.error('GET /api/attendance error:', err);
+    console.error('GET /api/attendance error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -309,7 +314,7 @@ export async function POST(request: Request) {
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    console.error('POST /api/attendance error:', err);
+    console.error('POST /api/attendance error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

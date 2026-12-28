@@ -12,11 +12,27 @@ export type TryDoor = 'app' | 'website';
 export type KeyFileCode = 'key_file' | 'key_file_limited';
 export const keyFileCode = (status: number | undefined): KeyFileCode => (status === 429 ? 'key_file_limited' : 'key_file');
 /** Why a try failed. `askedGarmin: false` = it never reached Garmin: our own brake, or the key's file. */
-export interface TryFailure { code: ConnectFailureCode | KeyFileCode; askedGarmin: boolean }
+export interface TryFailure { code: ConnectFailureCode | KeyFileCode | 'account_locked'; askedGarmin: boolean }
 /** A try that ended on a limit, whoever set it: a 429 to the member. */
 export const isLimit = (why: TryFailure | undefined): boolean => why?.code === 'rate_limited' || why?.code === 'key_file_limited';
 
+/**
+ * Our own brake refused, and a member may go on tapping: one row a minute for each. In memory, as the brake itself is, so per server
+ * instance. A try Garmin or the key's file ended is always written.
+ */
+const HELD_EVERY_MS = 60_000;
+const heldAt = new Map<string, number>();
+function heldAlready(athleteId: string, now = Date.now()): boolean {
+  for (const [id, at] of heldAt) if (now - at >= HELD_EVERY_MS || at > now) heldAt.delete(id);
+  if (heldAt.has(athleteId)) return true;
+  heldAt.set(athleteId, now);
+  return false;
+}
+/** Tests only. */
+export const resetHeldTries = (): void => heldAt.clear();
+
 export async function noteGarminTryFailed(athleteId: string, via: TryDoor, { code, askedGarmin }: TryFailure): Promise<void> {
+  if (code === 'rate_limited' && !askedGarmin && heldAlready(athleteId)) return;
   try {
     await recordOnbEvent({ step: 'garmin_connect_failed', athleteId, meta: { code, via, askedGarmin } });
   } catch { /* counting must never break a connect */ }

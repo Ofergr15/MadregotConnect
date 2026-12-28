@@ -19,6 +19,7 @@ import { MoveInPanel } from './MoveInPanel';
 import { personMatches } from '@/lib/search/match';
 import { usableAvatarUrl } from '@/lib/avatar-url';
 import { SizedImg } from '@/components/SizedImg';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 
 // The manager's sheets on the members tab: move to a coach (one trainee or many),
 // set the band for many, and add somebody — a club member, or someone new. Every
@@ -36,7 +37,7 @@ export async function postBulk(t: ManageMembersT, body: {
   coachIds?: string[];
   bandId?: string | null;
   notify?: boolean;
-}): Promise<{ ok: boolean; failed: number; error?: string }> {
+}): Promise<{ ok: boolean; failed: number; error?: string; /** Item 142: saved, and this many are not told. */ lost?: number }> {
   try {
     const res = await fetch('/api/academy/members/bulk', {
       method: 'POST',
@@ -50,7 +51,8 @@ export async function postBulk(t: ManageMembersT, body: {
     // server refuses a set of more than one, and says so per trainee.
     const noSchema = Array.isArray(json.results) && json.results.some((r: { error?: string }) => r?.error === 'no_schema');
     if (noSchema) return { ok: false, failed: json.failed ?? 0, error: t('noSchema') };
-    return { ok: (json.failed ?? 0) === 0, failed: json.failed ?? 0, error: json.failed ? t('notUpdated', { count: json.failed }) : undefined };
+    const lost = Array.isArray(json.results) ? json.results.filter((r: { messageLost?: boolean }) => r?.messageLost === true).length : 0;
+    return { ok: (json.failed ?? 0) === 0, failed: json.failed ?? 0, error: json.failed ? t('notUpdated', { count: json.failed }) : undefined, ...(lost ? { lost } : {}) };
   } catch {
     return { ok: false, failed: body.athleteIds.length, error: t('saveFailed') };
   }
@@ -164,13 +166,15 @@ function PrimaryButton({ children, onClick, disabled, busy }: { children: React.
 export { saveCoachesLabel, sameCoachSet };
 
 export function CoachAssignPanel({
-  members, coaches, multiCoach, preset, recommendedId = null, onDone, onSaved,
+  members, coaches, multiCoach, approval, preset, recommendedId = null, onDone, onSaved,
 }: {
   /** One trainee, or several. Remount (key) to start over. */
   members: AcademyMember[];
   coaches: AcademyCoachSummary[];
   /** `false` before migration 135: one coach per trainee, and the picker says so. */
   multiCoach?: boolean;
+  /** Item 142: what several trainees are told waits for an approval (the members read). */
+  approval?: MessageApproval;
   /** Coaches ticked to start with when nobody has one yet (a suggestion, a preset). */
   preset?: string[];
   recommendedId?: string | null;
@@ -180,6 +184,7 @@ export function CoachAssignPanel({
   onSaved?: (coachIds: string[]) => void;
 }) {
   const t = useTranslations('manageMembersSheets');
+  const tw = useTranslations('webAdmin.week.send');
   const locale = useLocale();
   const multi = multiCoach !== false;
   const single = members.length === 1 ? members[0] : null;
@@ -193,6 +198,8 @@ export function CoachAssignPanel({
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Saved, but the message to this many could not be put up for an approval. */
+  const [lost, setLost] = useState(0);
   const showModes = !single && anyCoached && multi;
 
   const nameOf = (id: string) => coaches.find((c) => c.coachId === id)?.coachName || '';
@@ -211,6 +218,8 @@ export function CoachAssignPanel({
     setBusy(false);
     if (!r.ok) { setError(r.error || t('saveFailed')); if (r.failed < members.length) await onDone(); return; }
     await onDone();
+    // Stays open to say it: closing reads as "done, and they were told".
+    if (r.lost) { setLost(r.lost); return; }
     onSaved?.(none ? [] : picked);
   };
 
@@ -268,7 +277,7 @@ export function CoachAssignPanel({
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold text-ink-700">{t('notify')}</span>
           <span className="block text-xs text-ink-400">
-            {single ? t('notifySingle') : t('notifyMany')}
+            {single ? t('notifySingle') : approval === 'needed' ? t('notifyManyWaits') : approval ? `${t('notifyMany')}. ${tw('messageUnread')}` : t('notifyMany')}
           </span>
         </span>
         <Switch
@@ -283,7 +292,8 @@ export function CoachAssignPanel({
         {t('threadHint')}
       </p>
       {error && <p className="mt-2 px-1 text-sm text-accent-red-ink" role="alert">{error}</p>}
-      <PrimaryButton onClick={() => void submit()} disabled={unchanged} busy={busy}>
+      {lost > 0 && <p className="mt-2 px-1 text-sm text-accent-red-ink" role="alert">{t('savedNotTold', { count: lost })}</p>}
+      <PrimaryButton onClick={() => void submit()} disabled={unchanged || lost > 0} busy={busy}>
         {cta}
       </PrimaryButton>
     </div>
@@ -292,7 +302,7 @@ export function CoachAssignPanel({
 
 /** The panel in a sheet — the member card's "שיבוץ מאמנים · לשנות", and the members tab. */
 export function ChangeCoachSheet({
-  open, onOpenChange, members, coaches, multiCoach, onDone,
+  open, onOpenChange, members, coaches, multiCoach, approval, onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -300,6 +310,7 @@ export function ChangeCoachSheet({
   members: AcademyMember[];
   coaches: AcademyCoachSummary[];
   multiCoach?: boolean;
+  approval?: MessageApproval;
   onDone: () => void | Promise<void>;
 }) {
   const t = useTranslations('manageMembersSheets');
@@ -317,6 +328,7 @@ export function ChangeCoachSheet({
           members={members}
           coaches={coaches}
           multiCoach={multiCoach}
+          approval={approval}
           onDone={onDone}
           onSaved={() => onOpenChange(false)}
         />
@@ -657,7 +669,7 @@ export function AddMemberSheet({
               ))}
             </div>
 
-            <p className="mb-1.5 mt-3 px-1 text-2xs font-bold text-ink-400">{t('howToStart')}</p>
+            <p className="mb-1.5 mt-3 px-1 text-xs font-bold text-ink-400">{t('howToStart')}</p>
             {picker === 'coach' ? (
               <div>
                 <p className="mb-1.5 px-1 text-xs text-ink-400">{multiCoach === false ? t('pickCoach') : t('pickCoachesOrNone')}</p>
@@ -782,7 +794,7 @@ function Field({ label, value, onChange, placeholder, type = 'text', ltr }: {
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block px-1 text-2xs font-bold text-ink-400">{label}</span>
+      <span className="mb-1 block px-1 text-xs font-bold text-ink-400">{label}</span>
       <input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
         dir={ltr ? 'ltr' : 'auto'}
         className={cn('w-full min-h-[46px] rounded-xl bg-card px-3 text-[16px] text-ink-700 placeholder:text-ink-400 focus:outline-none', ltr && 'text-end')} />

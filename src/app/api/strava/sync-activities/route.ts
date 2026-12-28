@@ -10,6 +10,7 @@
  * handler's own comment — the POST path only reaches an athlete's backlog when
  * that athlete personally opens the app.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { NextResponse } from 'next/server';
 import { isStravaStrength } from '@/lib/activities/kinds';
@@ -256,7 +257,7 @@ export async function runStravaSyncRequest(request: Request) {
         try {
           strengthInserted = await syncStravaStrength(supabase, athlete.id, activities.filter(isStravaStrength) as never);
         } catch (e) {
-          console.error('Strava strength sync failed (runs continue):', e);
+          console.error('Strava strength sync failed (runs continue):', errorCode(e));
         }
 
         type ExistingRow = StoredActivity & { id: string; strava_activity_id: number | null; garmin_activity_id?: number | null; source: string | null; laps: unknown; strava_gpx_url?: string | null };
@@ -315,7 +316,7 @@ export async function runStravaSyncRequest(request: Request) {
           .returns<Array<{ strava_activity_id: number | null; has_polyline: boolean | null }>>();
         if (routelessError) {
           // Repairing old rows is a bonus pass; never fail the whole sync for it.
-          console.warn(`Routeless lookup for ${athlete.id} skipped:`, routelessError.message);
+          console.warn(`Routeless lookup for ${athlete.id} skipped:`, errorCode(routelessError));
         }
         for (const r of routelessRows || []) {
           if (r.strava_activity_id != null) routeless.set(r.strava_activity_id, !!r.has_polyline);
@@ -338,7 +339,7 @@ export async function runStravaSyncRequest(request: Request) {
         let skippedDistanceless = 0;
         let skippedPrivate = 0;
         // A failed write is repeated by the next sync's comparison; the other runs still import.
-        const hideNow = (id: string) => hideRun(supabase, id).catch((e) => console.error('strava privacy: not hidden, next sync repeats it:', id, e));
+        const hideNow = (id: string) => hideRun(supabase, id).catch((e) => console.error('strava privacy: not hidden, next sync repeats it:', id, errorCode(e)));
         let storedPrivate = 0;
         const insertErrors: string[] = [];
         // Post-workout feedback nudge (same purpose as Garmin sync's) needs
@@ -372,7 +373,7 @@ export async function runStravaSyncRequest(request: Request) {
                   )
                   .eq('id', known.id);
                 if (routeError) {
-                  console.warn(`Route repair for Strava activity ${a.id} failed:`, routeError.message);
+                  console.warn('Route repair for a Strava activity failed:', errorCode(routeError));
                 } else if (route) {
                   routesAdded++;
                 }
@@ -528,7 +529,7 @@ export async function runStravaSyncRequest(request: Request) {
           }
           if (insertError) {
             insertErrors.push(`${a.id}: ${insertError.message}`);
-            console.error('Strava activity insert failed:', a.id, insertError);
+            console.error('Strava activity insert failed:', errorCode(insertError));
             continue;
           }
           // Another overlapping sync inserted it after our initial lookup.
@@ -562,7 +563,7 @@ export async function runStravaSyncRequest(request: Request) {
               durationSeconds: row.duration,
             });
           } catch (notifyErr) {
-            console.warn(`Teammate notify for Strava activity ${a.id} failed:`, notifyErr);
+            console.warn('Teammate notify for a Strava activity failed:', errorCode(notifyErr));
           }
 
           if (shouldEnrich(a.start_date_local)) {
@@ -624,18 +625,18 @@ export async function runStravaSyncRequest(request: Request) {
           try {
             await checkAndAwardBadges(athlete.id, { privateCard: storedPrivate > 0, ...(quiet ? { quiet } : {}) });
           } catch (badgeError) {
-            console.warn(`Badge check for ${athlete.id} skipped:`, badgeError);
+            console.warn(`Badge check for ${athlete.id} skipped:`, errorCode(badgeError));
           }
           // A record this sync just broke: push + the in-app sheet (lib/prs/new-record-alert.ts).
           try {
             if (!quiet) await notifyNewRecords(athlete.id);
           } catch (recordError) {
-            console.warn(`New-record check for ${athlete.id} skipped:`, recordError);
+            console.warn(`New-record check for ${athlete.id} skipped:`, errorCode(recordError));
           }
           try {
             await checkAndAwardChallenges(athlete.id, { privateCard: storedPrivate > 0, ...(quiet ? { quiet } : {}) });
           } catch (challengeError) {
-            console.warn(`Challenge check for ${athlete.id} skipped:`, challengeError);
+            console.warn(`Challenge check for ${athlete.id} skipped:`, errorCode(challengeError));
           }
         }
 
@@ -665,7 +666,7 @@ export async function runStravaSyncRequest(request: Request) {
         if (authFailed) await markProviderAuthFailed(supabase, athlete.id, 'strava');
         // R12: this was the only record of the failure, and the webhook and the poll
         // discard the response body — a 429 or a 5xx here left no trace anywhere.
-        console.error('Strava sync failed for athlete', athlete.id, { status: (e as { status?: unknown } | null)?.status ?? null, authFailed }, message);
+        console.error('Strava sync failed for athlete', athlete.id, { status: (e as { status?: unknown } | null)?.status ?? null, authFailed, error: errorCode(e) });
         results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), ...((e as { status?: unknown } | null)?.status === 429 ? { rateLimited: true } : {}), error: message });
       }
     }
@@ -681,7 +682,7 @@ export async function runStravaSyncRequest(request: Request) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Sync failed';
-    console.error('Strava sync error:', error);
+    console.error('Strava sync error:', errorCode(error));
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
@@ -743,7 +744,7 @@ export async function PATCH(request: Request) {
     );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Route backfill failed';
-    console.error('Strava route backfill error:', error);
+    console.error('Strava route backfill error:', errorCode(error));
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { ChevronLeft } from 'lucide-react';
+import { Check, ChevronLeft, ClipboardList } from 'lucide-react';
 
 /**
  * The door into "השלמת פרטים" from People → trainees: how many are ready, how many are missing
@@ -13,12 +13,12 @@ export function CompletionEntry({ ready, total, missing, onOpen }: { ready: numb
   return (
     <button type="button" onClick={onOpen}
       className="mb-2.5 flex min-h-[56px] w-full items-center gap-3 rounded-card bg-card px-3.5 py-2 text-start active:bg-page/40">
-      <span aria-hidden className={missing ? 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#FDF0E2] text-[18px]' : 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#E5F6EC] text-[18px]'}>
-        {missing ? '📝' : '✓'}
+      <span aria-hidden className={missing ? 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-band-3/10 text-band-3-ink' : 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-600/15 text-accent-900'}>
+        {missing ? <ClipboardList className="h-5 w-5" /> : <Check className="h-5 w-5" />}
       </span>
       <span className="min-w-0 flex-1">
         <b className="block text-[14.5px] font-extrabold text-ink-700">{t('title')}</b>
-        <small className="block text-2xs text-ink-400">
+        <small className="block text-xs text-ink-400">
           {missing ? t.rich('missing', { ready, total, missing, m }) : t.rich('allReady', { total, m })}
         </small>
       </span>

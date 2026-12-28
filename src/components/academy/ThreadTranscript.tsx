@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { enterSends } from '@/lib/chat/composer-enter';
 import { chipFades } from '@/lib/academy/chip-row';
-import { MessageCircle, Send, ShieldCheck } from 'lucide-react';
+import { Check, CheckCheck, MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
 import type { AcademyFeedbackAttachment } from '@/lib/academy/thread';
 import type { SegmentVerdict } from '@/lib/academy/segments';
@@ -87,12 +87,15 @@ export function ThreadTranscript({
   readOnly,
   seenAt = null,
   quickReplies,
+  sinceCover = false,
 }: {
   messages: ThreadMessage[];
   /** When the trainee last read the thread: "נקרא ✓✓" under the viewer's newest message. */
   seenAt?: string | null;
   /** Chips above the composer that fill it with a ready line (the chat mockup's quick row). */
   quickReplies?: string[];
+  /** The viewer covers for a coach, and reads only from the start of the cover: an empty transcript is then not a conversation nobody opened. */
+  sinceCover?: boolean;
   /** Which seat is looking. Their own messages are the ones that sit on the end. */
   viewerSeat: ThreadSeat;
   /**
@@ -188,7 +191,7 @@ export function ThreadTranscript({
           {/* Named for what it is, not "no messages": an empty thread with a coach and
               a manager in it is a thread waiting for somebody to start, and saying so
               is the nudge. */}
-          {t('emptyThread')}
+          {sinceCover ? t('emptyCover') : t('emptyThread')}
         </div>
       ) : (
         <div className="space-y-1 py-1">
@@ -210,7 +213,7 @@ export function ThreadTranscript({
 
       </div>
 
-      {error && <p className="mt-1 text-[11px] text-accent-red-ink">{error}</p>}
+      {error && <p className="mt-1 text-xs text-accent-red-ink">{error}</p>}
 
       {readOnly && (
         <button
@@ -340,10 +343,11 @@ function Bubble({
           <BidiText text={text} />
         </p>
         {/* 11px, not 10: the audit's floor. */}
-        <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-[#667781]">
+        <div className="mt-0.5 flex items-center justify-end gap-1 text-xs text-[#667781]">
           {label && ticks && <span>{tickWord}</span>}
           <bdi dir="ltr">{fmtTime(at)}</bdi>
-          {ticks && <b className={ticks === 'read' ? 'text-[#2f8fdb]' : undefined} aria-label={tickWord}>{ticks === 'read' ? '✓✓' : '✓'}</b>}
+          {ticks === 'read' && <CheckCheck role="img" aria-label={tickWord} className="h-3.5 w-3.5 text-[#2f8fdb]" />}
+          {ticks === 'sent' && <Check role="img" aria-label={tickWord} className="h-3.5 w-3.5" />}
         </div>
       </div>
     </div>

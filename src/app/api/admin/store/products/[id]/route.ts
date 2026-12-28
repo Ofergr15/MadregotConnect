@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return NextResponse.json({ product: data });
   } catch (error) {
-    console.error('Failed to update product:', error);
+    console.error('Failed to update product:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update product' }, { status: 500 });
   }
 }

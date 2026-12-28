@@ -6,6 +6,7 @@ import { STRENGTH_TYPE } from '@/lib/activities/kinds';
 import { activityLocalDateStr } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({ sessions });
   } catch (err: unknown) {
-    console.error('GET /api/activities/strength/week error:', err);
+    console.error('GET /api/activities/strength/week error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

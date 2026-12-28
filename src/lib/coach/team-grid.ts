@@ -105,7 +105,7 @@ export function gridCells(
     // One that can't be judged is grey, never "not done".
     const sameDay = others.filter((w) => w.date === date).map((w): GridCell => {
       const [cell] = gridCells([date], today, [w], [], [], withRunKm);
-      return w.notJudged ? { ...cell, color: 'grey', caret: null, pct: null, measure: null, notJudged: true } : cell;
+      return cell;
     });
     const onDay = workouts.filter((w) => w.date === date);
     const w = onDay.find((x) => !x.planned.optional) ?? onDay[0] ?? null;
@@ -129,6 +129,7 @@ export function gridCells(
         plannedKm: km1(row.plannedM),
         ...(low != null && high != null ? { plannedKmMin: low, plannedKmMax: high } : {}),
         doneKm: w.completed ? km1(row.actualM) : null,
+        ...(w.notJudged ? { color: 'grey' as const, caret: null, pct: null, measure: null, notJudged: true as const } : {}),
         ...(sameDay.length ? { sameDay } : {}),
         ...(withRunKm ? { runKm: w.completed && w.actual && isKmRun(w.actual) ? km1(row.actualM) : null } : {}),
       };

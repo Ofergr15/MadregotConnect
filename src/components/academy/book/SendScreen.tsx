@@ -5,7 +5,7 @@ import { KIND_REQUIRED_TEXT, kindChosen, kindHint, type KindChoice } from '@/lib
 import { LIBRARY_KINDS } from '@/lib/academy/library';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Check, ChevronRight } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { academyTestUrl } from '@/lib/academy/deep-links';
@@ -13,6 +13,7 @@ import { mainStepIndex } from '@/lib/academy/book-steps';
 import { BarButton, CARD, FlowScreen, PrimaryButton, RICH, SectionLabel, clockText, initials } from './ui';
 import { draftSteps, mainPace } from './DayPlanner';
 import type { DayPlanData, Draft, SendResult } from './types';
+import { ApprovalAfter, ApprovalAhead } from '../ApprovalNote';
 import { useTourPractice } from '@/lib/tour/store';
 import { sendToFreeDays, type PostAnswer } from '@/lib/academy/day-expected';
 import { isNoAnswer } from '@/lib/no-answer';
@@ -86,6 +87,8 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
               recipients: to,
               workout: { name: draft.name, notes: draft.notes, steps: draftSteps(draft) },
               entryId: draft.entryId,
+              // The first trainee has it already: these are the rest of one send to many, also when only one is left (item 142).
+              partOfMany: true,
               ...(data.checksExpected ? { expected } : {}),
             }),
           }).catch(() => null);
@@ -140,7 +143,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
           'mx-auto grid h-[76px] w-[76px] place-items-center rounded-full text-[40px] font-black',
           primary.status === 'failed' ? 'bg-[#FDF0E2] text-[#8A4308]' : 'bg-[#E5F6EC] text-[#0E7A3C]',
         )}>
-          {primary.status === 'failed' ? '!' : '✓'}
+          {primary.status === 'failed' ? <AlertTriangle className="h-9 w-9" aria-hidden /> : <Check className="h-10 w-10" strokeWidth={3} aria-hidden />}
         </div>
         <p className="mt-2.5 text-[24px] font-black leading-tight text-ink-900"><bdi>{draft.name}</bdi> · {day}</p>
         <p className="mt-1 text-[16px] text-ink-500">{primaryLine}</p>
@@ -207,6 +210,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
               );
             })}
           </div>
+          {!practice && (finished ? <ApprovalAfter results={Object.values(results)} /> : picked.size > 0 && <ApprovalAhead approval={data.messageApproval} />)}
         </>
       )}
 
@@ -254,7 +258,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
 function ResultLine({ result }: { result: SendResult }) {
   const t = useTranslations('workoutBook');
   const band = result.paceBasis === 'band' ? <> · {t('result.bandPace')}</> : result.paceBasis === 'coach' ? <> · {t('result.coachPace')}</> : null;
-  if (result.status === 'sent') return <span className="font-bold text-[#0E7A3C]">✓ {t('result.sent')}{band}</span>;
+  if (result.status === 'sent') return <span className="font-bold text-[#0E7A3C]"><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('result.sent')}{band}</span>;
   if (result.status === 'saved') return <span className="font-bold text-ink-500">{t('result.saved')}{band}</span>;
   if (result.status === 'skipped') return <span>{t(`result.skip.${result.reason === 'has-workout' || result.reason === 'no-test' || result.reason === 'day-changed' ? result.reason : 'other'}`)}</span>;
   if (result.reason === 'no-answer') return <span className="font-bold text-[#8A4308]">{t('error.noAnswer')}</span>;

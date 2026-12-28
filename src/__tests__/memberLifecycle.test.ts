@@ -28,7 +28,7 @@ function query(table: string) {
     if (order) { const { key, up } = order; rows = rows.map((r, i) => ({ r, i })).sort((a, b) => (String(a.r[key]).localeCompare(String(b.r[key])) || a.i - b.i) * (up ? 1 : -1)).map((x) => x.r); }
     if (span) rows = rows.slice(span[0], span[1] + 1);
     // What `intake->>x` answers.
-    const asked = (r: Row) => { const i = (r.intake ?? {}) as Row; return table === 'signup_requests' && op === 'select' ? { ...r, heard: i.heardFrom, who: i.heardWho, staff: i.staffSource } : { ...r }; };
+    const asked = (r: Row) => { const i = (r.intake ?? {}) as Row; return table === 'signup_requests' && op === 'select' ? { ...r, heard: i.heardFrom, who: i.heardWho, staff: i.staffSource, door: r.source } : { ...r }; };
     return { data: rows.map(asked), error: null };
   };
   const one = () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; };
@@ -277,6 +277,21 @@ describe('a break', () => {
     expect(events().map((e) => e.kind)).toEqual(['paused']);
     expect((await say('dana', { action: 'returned' })).body.state.availability).toBe('active');
   });
+  it('with days says from when and until when, also before it begins, and never its kind', async () => {
+    const day = (n: number) => israelToday(new Date(Date.now() + n * 86_400_000));
+    const plan = (from: string, until: string | null) => Object.assign(dana(), { availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'mild_illness', from, until }) });
+    caller = COACH;
+    plan(day(5), day(9));
+    const ahead = await see('dana');
+    expect(ahead.body.state).toMatchObject({ availability: 'active', availabilityFrom: day(5), availabilityUntil: day(9) });
+    expect(JSON.stringify(ahead.body)).not.toContain('mild_illness');
+    plan(day(-2), null);
+    expect((await see('dana')).body.state).toMatchObject({ availability: 'paused', availabilityFrom: day(-2), availabilityUntil: null });
+    plan(day(-9), day(-5));
+    expect((await see('dana')).body.state).not.toHaveProperty('availabilityFrom');
+    plan(day(5), day(9)); dana().birth_date = '2010-01-01';
+    expect((await see('dana')).body.state).not.toHaveProperty('availabilityFrom');
+  });
   it('of an under-21 is marked as today, and nothing about it is kept', async () => {
     dana().birth_date = '2010-01-01'; caller = COACH;
     expect((await say('dana', { action: 'paused', reason: 'injury', note: 'x' })).status).toBe(200);
@@ -308,6 +323,16 @@ describe('where they came from', () => {
     expect(await read('dana')).toEqual({ available: false, canEdit: false, acquisition: null });
     dana().email = 'deleted+dana@invalid'; expect((await write('dana', { source: 'web' })).body.code).toBe('deleted_account');
     expect(writes).toEqual([]);
+  });
+  it('is the door on their request when nobody said: an invite or Strava, and nothing for the plain form', async () => {
+    const r = tables.signup_requests[0];
+    const door = async (more: Row) => { Object.assign(r, { intake: null, source: 'public-form', channel: null }, more); return (await read('dana')).acquisition; };
+    expect(await door({ channel: 'invite' })).toMatchObject({ source: 'invite', via: 'signup', note: null, setBy: null });
+    expect(await door({ source: 'strava-login' })).toMatchObject({ source: 'strava', via: 'signup' });
+    expect(await door({ channel: 'web' })).toBeNull();
+    expect(await door({ channel: 'app_ios' })).toBeNull();
+    expect(await door({ channel: 'invite', intake: { heardFrom: 'race' } })).toMatchObject({ source: 'event' });
+    expect((await write('dana', { source: 'org' })).body).toMatchObject({ acquisition: { source: 'org', via: 'staff' } });
   });
   it('who joined and who stayed, by source; an under-21 is not counted', async () => {
     tables.athletes.push(person('young', { is_youth: true }));

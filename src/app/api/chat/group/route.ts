@@ -5,6 +5,7 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { CHANNEL_TYPE } from '@/lib/stream/constants';
 import { isGroupChannelId, parseGroupEdit } from '@/lib/stream/group-edit';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,7 @@ export async function PATCH(req: NextRequest) {
     }
     return NextResponse.json({ ok: true, channelId, ...parsed.patch });
   } catch (error: any) {
-    console.error('chat/group PATCH failed', error);
+    console.error('chat/group PATCH failed', errorCode(error));
     return NextResponse.json(internalErrorBody('update failed'), { status: 500 });
   }
 }

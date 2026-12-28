@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { randomBytes } from 'crypto';
 import { rowsAtAddress } from '@/lib/db/exact-address';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,6 +10,9 @@ import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { groupDisplayName } from '@/lib/utils';
 import { recordOnbEvent } from '@/lib/onboarding/events';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
+
+interface OpenRequest { id: string; created_at?: string | null }
 
 /**
  * One approval, whichever door it came through (2026-10-19).
@@ -62,7 +66,7 @@ async function tellLetBackIn(
   try {
     await notifyAthlete({ athleteId: athlete.id, kind: 'approval', copy: (locale) => approvalCopy(locale, { name: athlete.name }), url: '/dashboard', tag: 'approval' });
   } catch (err) {
-    console.error('Approval push notification failed:', err);
+    console.error('Approval push notification failed:', errorCode(err));
   }
   return out;
 }
@@ -79,12 +83,12 @@ export async function syncApprovedJoiner(input: {
   try {
     const db = createServerClient();
     const { data: a } = await db.from('athletes')
-      .select('id, email, name, status, approved, approved_at, approved_by, invite_token, group_id, first_seen_at, strava_auth:has_strava')
+      .select('id, email, name, status, approved, approved_at, approved_by, invite_token, group_id, created_at, first_seen_at, strava_auth:has_strava')
       .eq('id', input.athleteId).maybeSingle();
     const athlete = a as {
       id: string; email: string | null; name: string | null; status: string | null; approved: boolean | null;
       approved_at: string | null; approved_by: string | null; invite_token: string | null; group_id: string | null;
-      first_seen_at: string | null; strava_auth: boolean | null;
+      created_at?: string | null; first_seen_at: string | null; strava_auth: boolean | null;
     } | null;
     if (!athlete || athlete.approved === false) return out;
     const nowIso = new Date().toISOString();
@@ -96,11 +100,11 @@ export async function syncApprovedJoiner(input: {
     }
 
     // Every open request that is this person: theirs by id, or the form they filled in by address.
-    const open: Array<{ id: string }> = [];
-    const byId = await db.from('signup_requests').select('id').eq('athlete_id', athlete.id).eq('status', 'pending');
-    open.push(...((byId.data ?? []) as Array<{ id: string }>));
+    const open: OpenRequest[] = [];
+    const byId = await db.from('signup_requests').select('id, created_at').eq('athlete_id', athlete.id).eq('status', 'pending');
+    open.push(...((byId.data ?? []) as OpenRequest[]));
     if (realEmail) {
-      const byMail = await rowsAtAddress<{ id: string }>(db.from('signup_requests').select('id, email').eq('status', 'pending').is('athlete_id', null), 'email', email);
+      const byMail = await rowsAtAddress<OpenRequest>(db.from('signup_requests').select('id, email, created_at').eq('status', 'pending').is('athlete_id', null), 'email', email);
       // Not read is not "never asked": nothing is closed or mailed, and staff are told the mail did not go.
       if (byMail.error) {
         // With `noEmail` the caller sends the mail and says how it went.
@@ -125,6 +129,14 @@ export async function syncApprovedJoiner(input: {
       if (!token && !athlete.first_seen_at && !athlete.strava_auth) {
         token = randomBytes(16).toString('hex');
         await db.from('athletes').update({ invite_token: token }).eq('id', athlete.id);
+      }
+      // An account that was here before the request is not the sender's to open: the form proved no address. Written before
+      // the approval shows, so that no poll of theirs comes in between. They sign in by code.
+      const before = open.filter((r) => Date.parse(athlete.created_at ?? '') < Date.parse(r.created_at ?? '')).map((r) => r.id);
+      if (before.length) {
+        const { error: grantError } = await db.from('signup_requests').update({ status_grant_used_at: nowIso }).in('id', before);
+        // Before migration 189 there is no such column, and nothing to give. Otherwise the poll's own check still stands.
+        if (grantError && !isMissingColumn(grantError, 'status_grant_used_at')) console.error('Approval: the one-time entry was not closed:', grantError.code ?? '');
       }
       const { error } = await db.from('signup_requests').update({
         status: 'approved', approved_at: nowIso, approved_by: input.approverEmail ?? null,
@@ -162,7 +174,7 @@ export async function syncApprovedJoiner(input: {
     out.emailReason = mail.ok ? null : 'failed';
     return out;
   } catch (err) {
-    console.error('Failed to sync an approval:', err);
+    console.error('Failed to sync an approval:', errorCode(err));
     return out;
   }
 }

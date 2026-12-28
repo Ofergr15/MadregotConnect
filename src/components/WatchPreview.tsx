@@ -25,7 +25,7 @@ function Line({ l, t }: { l: PreviewLine; t: (k: string) => string }) {
       <div className="min-w-0 flex-1">
         <div className="flex gap-2 items-baseline">
           <span className="text-[11px] font-bold text-white/75">{t(TYPE_KEY[l.type] || 'stepActive')}</span>
-          <span className="text-base font-extrabold tabular-nums text-white">{l.duration ?? t('lap')}</span>
+          <span className="text-base font-extrabold tabular-nums text-white">{l.duration ?? t('stepOpen')}</span>
         </div>
         {l.text && (
           // <bdi>, not dir="auto" on the block: a pace line is LTR text, and an LTR block

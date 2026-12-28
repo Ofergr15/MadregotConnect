@@ -1,3 +1,4 @@
+import he from '../../messages/he.json';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { qsAccessFrom } from '@/lib/quality-session/use-access';
@@ -48,10 +49,12 @@ describe('the quality session screen', () => {
   const src = readFileSync('src/app/(app)/dashboard/quality-session/page.tsx', 'utf8');
   it('never renders nothing when the screen is closed to this view', () => {
     expect(src).not.toMatch(/if \(!allowed\) return null/);
-    expect(src).toContain('לחזור לתצוגה שלי ולפתוח');
+    expect(src).toContain("tr('exitView')");
+    expect(he.qualitySession.exitView).toBe('לחזור לתצוגה שלי ולפתוח');
   });
   it('offers a retry when the session fails to load', () => {
-    expect(src).toContain('לנסות שוב');
+    expect(src).toContain("{ void mutate(); }}>{tr('retry')}");
+    expect(he.qualitySession.retry).toBe('לנסות שוב');
   });
   it('the 7:30 push and the photo folder use the same recipient list', () => {
     expect(readFileSync('src/app/api/cron/tick/route.ts', 'utf8')).toContain('qualitySessionRecipientIds(supabase, SUPER_USER_EMAIL)');

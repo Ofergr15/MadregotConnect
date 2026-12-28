@@ -6,13 +6,13 @@ import { GuideEntryCard } from '@/components/academy/GuideEntryCard';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flag, GraduationCap, MessageCircle } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
 import { EmptyState, LoadError, PartialNote, Sheet, SkeletonList } from '@/components/ui';
 import { fmtKm, fmtPace } from '@/lib/academy/pace-verdict';
-import { weekDates, type HomeWorkout, type TraineeHome } from '@/lib/academy/trainee-home';
+import { weekDates, type HomeUnplanned, type HomeWorkout, type TraineeHome } from '@/lib/academy/trainee-home';
 import type { TestInvitation } from '@/lib/academy/testInvite';
 import { initialsOf, shiftWeek, sundayOf } from './types';
 import { AcademyThreadPanel } from './AcademyThreadPanel';
@@ -31,7 +31,9 @@ import { PaceUpdateCard } from './tools/PaceUpdateCard';
 import { KmCard } from '@/components/trainee/KmCard';
 import { JourneyTiles } from '@/components/trainee/JourneyTiles';
 import { WEEKDAY_KEYS } from '@/components/trainee/ui';
+import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { withoutParam } from '@/lib/academy/strip-param';
+import { weekRanM } from '@/lib/academy/both-workouts';
 import { afterOverlayClosed } from '@/lib/use-back-dismiss';
 
 // The academy as one of its trainees sees it — mockup academy-trainee-home-v4.
@@ -97,7 +99,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   const tb = useTranslations('workoutBook');
   const locale = useLocale();
   const router = useRouter();
-  const [weekStart, setWeekStart] = useState(() => (openDate ? sundayOf(new Date(`${openDate}T12:00:00`)) : sundayOf(new Date())));
+  const [weekStart, setWeekStart] = useState(() => (openDate ? sundayOf(new Date(`${openDate}T12:00:00`)) : getDisplayWeekStart(new Date())));
   const [today] = useState(() => israelToday());
   /** Set by `MyInvitation`, so the top slot only takes room when there is a card in it. */
   const [hasInvitation, setHasInvitation] = useState(false);
@@ -113,15 +115,21 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   const [raceChanged, setRaceChanged] = useState(false);
   const tRace = useTranslations('raceResult');
   const [sheetDate, setSheetDate] = useState<string | null>(null);
+  /** Which of that day's workouts: null = its own row. Kept while the sheet closes. */
+  const [sheetKey, setSheetKey] = useState<string | null>(null);
   const [threadOpen, setThreadOpen] = useState(false);
   /** The dot clears as soon as the conversation has been opened once. */
   const [threadSeen, setThreadSeen] = useState(false);
   const testsRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading, error, mutate } = useApi<TraineeHome>(
+  const { data: answer, isLoading, error, mutate } = useApi<TraineeHome>(
     athleteId ? `/api/academy/me?athleteId=${encodeURIComponent(athleteId)}&weekStart=${weekStart}` : null,
+    // Another week waits in the week's own part: the rest, and what is typed in it, stays on screen.
+    { keepPreviousData: true },
   );
+  // Kept from another person's home: not shown.
+  const data = answer?.athlete && answer.athlete.athleteId !== athleteId ? undefined : answer;
 
   const openConversation = useCallback(() => {
     setSheetDate(null);
@@ -137,6 +145,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   useEffect(() => {
     if (!openDate) return;
     setWeekStart(sundayOf(new Date(`${openDate}T12:00:00`)));
+    setSheetKey(null);
     setSheetDate(openDate);
   }, [openDate]);
 
@@ -152,7 +161,12 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
     return () => clearTimeout(id);
   }, [raiseTest, loaded, hasInvitation]);
 
-  const isCurrentWeek = weekStart === sundayOf(new Date());
+  /** Read, and the server answered with another week (this device's clock is ahead): that week is the one drawn. */
+  const answeredWeek = data?.weekStart && !isLoading && !error ? data.weekStart : null;
+  const drawnWeek = answeredWeek ?? weekStart;
+  const isCurrentWeek = drawnWeek === sundayOf(new Date());
+  /** The newest week that is open: the next one from Saturday at 20:00 (getDisplayWeekStart). */
+  const isNewestWeek = weekStart >= getDisplayWeekStart(new Date()) || drawnWeek < weekStart;
 
   if (athleteId === null || (!!athleteId && isLoading && !data)) {
     return <div className="p-4"><SkeletonList count={6} /></div>;
@@ -176,10 +190,18 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   const coachFirst = coachList.length ? joinNames(locale, coachList.map((c) => firstOf(c.name))) : null;
   const multi = coachList.length > 1;
   const unread = !threadSeen && (data?.unread ?? 0) > 0;
-  const week = data?.week;
+  const otherWeek = !!data && data.weekStart !== weekStart;
+  const weekFailed = otherWeek && !!error && !isLoading;
+  const weekWaits = otherWeek && isLoading;
+  const week = weekWaits || weekFailed ? undefined : data?.week;
   const historyMissing = !!data?.missing?.includes('history');
   const byDate = new Map((week?.workouts ?? []).map((w) => [w.date, w]));
-  const doneKm = (week?.workouts ?? []).reduce((sum, w) => sum + (w.actualM ?? 0), 0);
+  const doneKm = weekRanM(week);
+  /** Runs with no workout: rows of their own, as on the week board. */
+  const extraRuns = (week?.unplanned ?? []).filter((u) => !u.sameDay);
+  /** The week's counts, over both workouts of a day that has two. */
+  const counts = week?.all ?? week;
+  const openRow = (w: HomeWorkout, other: boolean) => { setSheetKey(other ? w.workoutKey ?? null : null); setSheetDate(w.date); };
 
   return (
     <div className="flex flex-col gap-[7px]" dir="rtl" ref={topRef}>
@@ -225,13 +247,13 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
             {/* RTL, not auto, for "Dana ו־Guy": auto would read the Latin first name and
                 lay the ו־ out left-to-right, glued to the wrong name. */}
             {coachFirst && <>{tm.rich('withCoach', { name: coachFirst, coach: (chunks) => <span dir={multi ? 'rtl' : 'auto'}>{chunks}</span> })} · </>}
-            {isCurrentWeek ? tm('thisWeek') : tm('week')} <bdi dir="ltr">{weekRange(weekStart)}</bdi>
+            {isCurrentWeek ? tm('thisWeek') : tm('week')} <bdi dir="ltr">{weekRange(drawnWeek)}</bdi>
           </p>
         </div>
         <div className="flex shrink-0 gap-1">
           <button
             type="button"
-            onClick={() => setWeekStart(shiftWeek(weekStart, -1))}
+            onClick={() => setWeekStart(shiftWeek(drawnWeek, -1))}
             aria-label={t('previousWeek')}
             className="grid h-11 w-11 place-items-center rounded-full bg-card text-ink-500 active:scale-95"
           >
@@ -239,8 +261,8 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
           </button>
           <button
             type="button"
-            onClick={() => setWeekStart(shiftWeek(weekStart, 1))}
-            disabled={isCurrentWeek}
+            onClick={() => setWeekStart(shiftWeek(drawnWeek, 1))}
+            disabled={isNewestWeek}
             aria-label={t('nextWeek')}
             className="grid h-11 w-11 place-items-center rounded-full bg-card text-ink-500 active:scale-95 disabled:opacity-30"
           >
@@ -280,7 +302,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
         />
       ) : data?.goal && (
         <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-l from-brand-600 to-[#3B49FF] px-2.5 py-[7px] text-white">
-          <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-xl bg-white/20 text-lg" aria-hidden>🏁</span>
+          <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-xl bg-white/20" aria-hidden><Flag className="h-[18px] w-[18px]" /></span>
           <div className="min-w-0 flex-1">
             <b className="block truncate text-[14.5px] font-black leading-5"><BidiText text={data.goal.title} /></b>
             {data.goal.subtitle && <small className="block truncate text-xs leading-4 opacity-90"><BidiText text={data.goal.subtitle} /></small>}
@@ -288,7 +310,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
           {data.goal.daysLeft != null && (
             <div className="shrink-0 rounded-xl bg-white/15 px-2.5 py-1 text-center">
               <b className="block text-xl font-black leading-none tabular-nums">{data.goal.daysLeft}</b>
-              <span className="block text-3xs leading-3 opacity-85">{tm('days')}</span>
+              <span className="block text-xs leading-3 opacity-85">{tm('days')}</span>
             </div>
           )}
         </div>
@@ -309,45 +331,51 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
 
       {/* ── Twelve weeks of kilometres ── */}
       {historyMissing && <PartialNote onRetry={() => { void mutate(); }} />}
+      {weekWaits && <div aria-hidden className="h-[122px] animate-pulse rounded-2xl bg-card" />}
       {data?.km && week && !historyMissing && (
         <KmCard
           weeks={data.km.weeks}
-          plannedKm={data.km.plannedKm}
+          plannedKm={week.all?.plannedKm ?? data.km.plannedKm}
           avgKm={data.km.avgKm}
           doneKm={Math.round(doneKm / 100) / 10}
           isCurrentWeek={isCurrentWeek}
-          completed={week.completedCount}
-          planned={week.plannedCount}
+          completed={counts!.completedCount}
+          planned={counts!.plannedCount}
         />
       )}
 
       {/* ── This week, Sunday to Saturday ── */}
+      {weekFailed && <PartialNote onRetry={() => { void mutate(); }} />}
       <div className="overflow-hidden rounded-2xl bg-card">
-        {!week || week.workouts.length === 0 ? (
-          <div className="px-4 py-6 text-center text-xs text-ink-400">
-            {t('noPlannedWorkouts')}
-            <EmptyPlanCoach className="mt-1.5" onOpen={openConversation} />
-          </div>
+        {weekWaits ? <div className="p-3"><SkeletonList count={5} /></div> : weekFailed ? null : !week || week.workouts.length === 0 ? (
+          <>
+            <div className="px-4 py-6 text-center text-xs text-ink-400">
+              {t('noPlannedWorkouts')}
+              <EmptyPlanCoach className="mt-1.5" onOpen={openConversation} />
+            </div>
+            {extraRuns.map((u) => <UnplannedRow key={u.activityId} u={u} />)}
+          </>
         ) : (
-          weekDates(weekStart).map((date) => {
+          weekDates(drawnWeek).map((date) => {
             const w = byDate.get(date);
             const day = tb(`dayShort.${WEEKDAY_KEYS[new Date(`${date}T12:00:00Z`).getUTCDay()]}`);
+            const runs = extraRuns.filter((u) => u.date === date).map((u) => <UnplannedRow key={u.activityId} u={u} />);
             if (!w) {
-              return (
+              return runs.length ? runs : (
                 <div key={date} className="flex min-h-[26px] items-center gap-2.5 border-b border-page/60 px-3 last:border-0">
                   <span className="w-8 shrink-0 text-center text-[12.5px] font-black text-ink-300">{day}</span>
                   <span className="text-xs text-ink-300">{tm('rest')}</span>
                 </div>
               );
             }
-            return (
-              <WorkoutRow key={date} w={w} day={day} isToday={date === today} onOpen={() => setSheetDate(date)} />
-            );
+            return [...[w, ...(w.sameDay ?? [])].map((x, i) => (
+              <WorkoutRow key={i ? `${date}-${i}` : date} w={x} day={day} isToday={date === today} unsure={!!x.notJudged && date <= today} onOpen={() => openRow(x, i > 0)} />
+            )), ...runs];
           })
         )}
         {/* The whole week (book v3): totals, the colour strips, what is on the watch. */}
         <Link
-          href={`/dashboard/academy/week?weekStart=${weekStart}`}
+          href={`/dashboard/academy/week?weekStart=${drawnWeek}`}
           className="flex min-h-[44px] items-center justify-center gap-0.5 border-t border-page/60 text-[12.5px] font-extrabold text-brand-600"
         >
           {t('openWeek')} <ChevronLeft className="h-3.5 w-3.5" />
@@ -371,8 +399,11 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
 
       {data?.athlete?.athleteId && (
         <WorkoutPlanSheet
+          // Another workout of the day is another sheet: the last one's answer is not kept under it.
+          key={sheetKey ?? 'day'}
           athleteId={data.athlete.athleteId}
           date={sheetDate}
+          workoutKey={sheetKey}
           coachName={coach?.name ?? null}
           onOpenChange={(open) => { if (!open) setSheetDate(null); }}
           onOpenThread={openConversation}
@@ -419,7 +450,7 @@ export function MyJourney({ journey, historyMissing = false, athlete, invitation
 }) {
   return (
     <section className="mt-5 flex flex-col gap-[7px]">
-      <JourneyTiles journey={journey} historyMissing={historyMissing} />
+      <JourneyTiles journey={journey.all ? { ...journey, ...journey.all } : journey} historyMissing={historyMissing} />
       {athlete?.athleteId && (
         <MyTestsCard
           ref={testsRef}
@@ -439,17 +470,19 @@ function PaceTile({ value, label, highlight }: { value: string; label: string; h
       <b className={cn('block text-[14.5px] font-black leading-[19px] tabular-nums', highlight ? 'text-brand-600' : 'text-ink-700')}>
         <bdi dir="ltr">{value}</bdi>
       </b>
-      <span className="block text-3xs text-ink-400">{label}</span>
+      <span className="block text-xs text-ink-400">{label}</span>
     </div>
   );
 }
 
 // ── One day of the week ─────────────────────────────────────────────────────
 
-function WorkoutRow({ w, day, isToday, onOpen }: {
+function WorkoutRow({ w, day, isToday, unsure = false, onOpen }: {
   w: HomeWorkout;
   day: string;
   isToday: boolean;
+  /** Neither done nor missed: the day's run may have been both workouts. */
+  unsure?: boolean;
   onOpen: () => void;
 }) {
   const tm = useTranslations('academyMyView');
@@ -472,6 +505,8 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
     );
   } else if (s.kind === 'missed') {
     sub = <span>{tm.rich('kmMissed', { km: km(w.plannedM), bdi })}</span>;
+  } else if (unsure) {
+    sub = <span>{tm.rich('km', { km: km(w.plannedM), bdi })} · {tm('notKnown')}</span>;
   } else if (w.noData) {
     sub = <span>{tm.rich('km', { km: km(w.plannedM), bdi })} · {tw('excuse.noData')}</span>;
   } else if (isToday && w.plannedDurationSec) {
@@ -496,20 +531,20 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
     >
       <span className="w-8 shrink-0 text-center leading-[1.05]">
         <b className={cn('block text-sm font-black', isToday ? 'text-brand-600' : 'text-ink-700')}>{day}</b>
-        <span className="text-3xs text-ink-400"><bdi dir="ltr">{dm(w.date)}</bdi></span>
+        <span className="text-xs text-ink-400"><bdi dir="ltr">{dm(w.date)}</bdi></span>
       </span>
       <span className="min-w-0 flex-1">
         <b className="flex items-center text-[14.5px] font-extrabold text-ink-700">
           {/* Pinned number runs: "6×800" otherwise renders as "800×6" in this RTL line. */}
           <span className="truncate"><BidiText text={w.name} /></span>
-          {isToday && <span className="ms-1.5 shrink-0 rounded-[5px] bg-brand-600 px-1.5 text-3xs font-black leading-[15px] text-white">{tm('today')}</span>}
+          {isToday && <span className="ms-1.5 shrink-0 rounded-[5px] bg-brand-600 px-1.5 text-xs font-black leading-[15px] text-white">{tm('today')}</span>}
         </b>
         <span className="mt-px flex items-center gap-1.5 text-xs text-ink-400">
           <span className="min-w-0 truncate">{sub}</span>
-          {w.hasFeedback && <span className="shrink-0 rounded-md bg-brand-600/10 px-1 text-2xs font-extrabold text-brand-600" aria-label={tm('hasFeedback')}>💬</span>}
+          {w.hasFeedback && <span role="img" className="grid h-4 w-5 shrink-0 place-items-center rounded-md bg-brand-600/10 text-brand-600" aria-label={tm('hasFeedback')}><MessageCircle className="h-3 w-3" strokeWidth={2.6} aria-hidden /></span>}
         </span>
       </span>
-      <span className="w-[42px] shrink-0 text-center"><RowMark status={s} noData={w.noData} /></span>
+      <span className="w-[42px] shrink-0 text-center"><RowMark status={s} noData={w.noData} unsure={unsure} /></span>
       {isToday && w.steps && w.steps.length > 0 && (
         <span
           className="mt-1.5 grid basis-full gap-1 ps-[42px]"
@@ -519,11 +554,11 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
             <span
               key={i}
               className={cn(
-                'flex flex-col items-center rounded-[9px] px-1 py-1 text-center text-2xs leading-tight',
+                'flex flex-col items-center rounded-[9px] px-1 py-1 text-center text-xs leading-tight',
                 st.kind === 'main' ? 'bg-brand-600 text-white' : 'bg-card text-ink-700',
               )}
             >
-              <span className="line-clamp-1">{st.label}</span>
+              <span className="line-clamp-2">{st.label}</span>
               {st.pace != null && <b className="text-sm font-black"><bdi dir="ltr">{fmtPace(st.pace)}</bdi></b>}
             </span>
           ))}
@@ -533,8 +568,28 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
   );
 }
 
+/** A run with no workout: its own page (map, laps), as from the week board. */
+function UnplannedRow({ u }: { u: HomeUnplanned }) {
+  const tm = useTranslations('academyMyView');
+  const tw = useTranslations('trainee.week');
+  const tb = useTranslations('workoutBook');
+  return (
+    <Link href={`/dashboard/activities/${u.activityId}`} className="flex min-h-[47px] w-full items-center gap-x-2.5 border-b border-page/60 px-3 text-start last:border-0 active:bg-page/30">
+      <span className="w-8 shrink-0 text-center leading-[1.05]">
+        <b className="block text-sm font-black text-ink-700">{tb(`dayShort.${WEEKDAY_KEYS[new Date(`${u.date}T12:00:00Z`).getUTCDay()]}`)}</b>
+        <span className="text-xs text-ink-400"><bdi dir="ltr">{dm(u.date)}</bdi></span>
+      </span>
+      <span className="min-w-0 flex-1">
+        <b className="block truncate text-[14.5px] font-extrabold text-ink-700">{tw('unplanned')}</b>
+        {u.distanceM ? <span className="mt-px block text-xs text-ink-400">{tm.rich('km', { km: fmtKm(u.distanceM), bdi })}</span> : null}
+      </span>
+      <ChevronLeft className="h-4 w-4 shrink-0 text-ink-400" aria-hidden />
+    </Link>
+  );
+}
+
 /** The mark at the end of a row — a ring for what was run, ✕ for what was missed, an empty circle for what is to come. */
-function RowMark({ status, noData }: { status: HomeWorkout['status']; noData?: true }) {
+function RowMark({ status, noData, unsure = false }: { status: HomeWorkout['status']; noData?: true; unsure?: boolean }) {
   const tm = useTranslations('academyMyView');
   const tw = useTranslations('trainee.week');
   if (status.kind === 'missed') {
@@ -543,7 +598,7 @@ function RowMark({ status, noData }: { status: HomeWorkout['status']; noData?: t
     );
   }
   if (status.kind === 'upcoming') {
-    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={noData ? tw('excuse.noData') : tm('upcoming')} />;
+    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={unsure ? tm('notKnown') : noData ? tw('excuse.noData') : tm('upcoming')} />;
   }
   const partial = status.kind === 'partial';
   const donePct = partial ? status.rangePct ?? status.pct : null;

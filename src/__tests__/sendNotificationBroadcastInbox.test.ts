@@ -77,7 +77,7 @@ describe('SC-3: broadcast inbox rows', () => {
     const resolve = vi.fn(async () => [{ athlete_id: B, id: 's3' }] as never);
     const { deps, calls } = fakes({ resolveAudience: resolve });
     await sendNotification('club_story', { audience: 'group', id: 'g2' }, { title: 't', body: 'b', url: '/feed' }, deps);
-    expect(resolve).toHaveBeenCalledWith('group', 'g2');
+    expect(resolve).toHaveBeenCalledWith('group', 'g2', { someWillDo: true });
     expect(calls.rows[0].rows.map((r) => r.athleteId)).toEqual([B]);
     expect(calls.notifyAthlete).toBe(0);
   });

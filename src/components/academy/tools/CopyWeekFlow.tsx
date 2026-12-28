@@ -1,5 +1,6 @@
 'use client';
 
+import { byDayAndPlace } from '@/lib/plans/day-order';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, ChevronRight } from 'lucide-react';
@@ -13,6 +14,7 @@ import { ESTIMATE_THRESHOLD_SEC } from '@/lib/academy/book-steps';
 import type { CopyWeekCandidate, CopyWeekResponse } from '@/lib/academy/coach-tools-payload';
 import { BarButton, CARD, FlowOverlay, FlowScreen, PrimaryButton, RICH, SectionLabel, clockText, initials, kmText } from '../book/ui';
 import { WEEKDAY_KEYS } from '../book/WeekBoard';
+import { ApprovalAfter, ApprovalAhead, type MessageAnswer } from '../ApprovalNote';
 import { ChangeWords, Nums, Segmented, WeekSquares, signed, weekRange } from './shared';
 
 // ── להעתיק שבוע (mockup academy-coach-tools.html, phones 4 and 5) ───────────────────────
@@ -54,7 +56,9 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
   const [send, setSend] = useState(true);
   const [busy, setBusy] = useState(false);
   /** `changed`: nothing was copied over a week that somebody else changed since it was read here. `unclear`: no answer came. */
-  const [done, setDone] = useState<{ ok: number; failed: number; sent: boolean; changed?: string[]; again?: string[]; unclear?: true } | null>(null);
+  const [done, setDone] = useState<{ ok: number; failed: number; sent: boolean; changed?: string[]; again?: string[]; unclear?: true; results?: MessageAnswer[] } | null>(null);
+  /** A copy to more than one was made here, and what follows is for those it left out: the rest of one send to many, also when one is left (item 142). */
+  const [rest, setRest] = useState(false);
   /** The weeks as they were on the first step, which says what is replaced. A later read behind the review is not what was seen. */
   const seen = useRef<Record<string, Record<string, string>>>({});
 
@@ -125,6 +129,7 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
         body: JSON.stringify({
           sourceAthleteId: src.id, sourceWeek: src.weekStart, weeks: weeks.length,
           recipients: chosen.map(c => c.id), mode, send, weekVersions: seen.current,
+          ...(rest ? { partOfMany: true } : {}),
         }),
       }).catch(() => null);
       const body = await res?.json().catch(() => null);
@@ -132,10 +137,10 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
       if (!res || gotNoAnswer(res, body)) { setDone({ ok: 0, failed: 0, sent: false, unclear: true }); onDone(); return; }
       const stopped = res.status === 409 && body?.code === 'week_changed';
       if (!res.ok && !stopped) throw new Error(body?.error || String(res.status));
-      const results = (body.results ?? []) as Array<{ athleteId: string; status: string; code?: string }>;
+      const results = (body.results ?? []) as Array<MessageAnswer & { athleteId: string; code?: string }>;
       const changed = [...new Set(results.filter(r => r.code === 'week_changed').map(r => r.athleteId))];
       const failed = results.filter(r => r.status === 'failed' && r.code !== 'week_changed').length;
-      setDone({ ok: new Set(results.filter(r => r.status !== 'failed').map(r => r.athleteId)).size, failed, sent: results.some(r => r.status === 'sent'), changed, again: [...new Set(results.filter(r => r.status === 'failed').map(r => r.athleteId))] });
+      setDone({ ok: new Set(results.filter(r => r.status !== 'failed').map(r => r.athleteId)).size, failed, sent: results.some(r => r.status === 'sent'), changed, results, again: [...new Set(results.filter(r => r.status === 'failed').map(r => r.athleteId))] });
       onDone();
     } catch {
       setDone({ ok: 0, failed: chosen.length * weeks.length, sent: false });
@@ -146,6 +151,7 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
 
   /** Theirs is read, and the first step says again what would be replaced, for whoever was not copied. */
   const readAgain = (ids: string[]) => {
+    if (chosen.length > 1) setRest(true);
     setPicked(new Set(ids));
     setDone(null);
     setStep('where');
@@ -233,7 +239,7 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
   const modeWord = t.rich(`copy.mode.${mode}`, RICH);
   // The row says which session it is the way the squares do (`6×800`, `טמפו`, `ארוכה`); the
   // words under it say what changed.
-  const sourceSorted = [...src.workouts].sort((a, b) => a.dayOfWeek - b.dayOfWeek || (a.partIndex ?? 0) - (b.partIndex ?? 0));
+  const sourceSorted = [...src.workouts].sort(byDayAndPlace);
   const rowLabel = (i: number) => {
     const w = sourceSorted[i];
     if (!w) return '';
@@ -316,7 +322,7 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
 
         {done && (
           <p className={cn(CARD, 'px-4 py-3 text-[16px] font-extrabold', done.failed || done.unclear || done.changed?.length ? 'text-[#8A4308]' : 'text-[#0E7A3C]')} role="status">
-            {done.ok > 0 && <>✓ {t.rich('copy.done', { ...RICH, count: done.ok })}{done.sent && t('copy.doneSent')}</>}
+            {done.ok > 0 && <><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t.rich('copy.done', { ...RICH, count: done.ok })}{done.sent && t('copy.doneSent')}</>}
             {done.failed > 0 && <> {t.rich('copy.doneFailed', { ...RICH, count: done.failed })}</>}
             {done.unclear && tb('error.noAnswer')}
             {!!done.changed?.length && (
@@ -327,6 +333,8 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
             )}
           </p>
         )}
+        {/* To one trainee alone it goes at once (api/academy/copy-week), unless they are the rest of many. */}
+        {done ? <ApprovalAfter results={done.results ?? []} /> : (rest || chosen.length > 1) && <ApprovalAhead approval={data.messageApproval} />}
       </FlowScreen>
     </FlowOverlay>
   );

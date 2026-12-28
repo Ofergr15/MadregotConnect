@@ -363,7 +363,7 @@ describe('week=plan counts Sunday to Saturday', () => {
     mem.tables.athletes.push(person('aaaaaaaa-0000-4000-8000-000000000005', 'Runner U'));
     mem.tables.athlete_activities.push(run('u1', 'aaaaaaaa-0000-4000-8000-000000000005', '2026-12-16T06:00:00+00:00', 2));
     const { card } = await plan('week-story/card', 'weekStart=2026-12-13');
-    expect(card).toMatchObject({ weekStart: '2026-12-13', weekEnd: '2026-12-19', km: 12, vsPlan: { planWeek: '2026-12-13', share: 1 }, group: { runners: 4, myKm: 12, myRank: 1 } });
+    expect(card).toMatchObject({ weekStart: '2026-12-13', weekEnd: '2026-12-19', km: 12, vsPlan: { planWeek: '2026-12-13', share: 1, plannedKm: 12, ranKm: 12 }, group: { runners: 4, myKm: 12, myRank: 1 } });
     expect((await plan('week-story/card')).card).toEqual(card);
     const { compare } = await plan('week-story/compare', 'weekStart=2026-12-13');
     expect(compare.trend.weeks.map((w: { weekStart: string; km: number }) => [w.weekStart, w.km]).slice(-2)).toEqual([['2026-12-06', 5], ['2026-12-13', 12]]);

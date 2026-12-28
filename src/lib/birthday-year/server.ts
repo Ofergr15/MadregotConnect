@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { areTwins } from '@/lib/academy/twins';
 import { COACH_ID } from '@/lib/constants';
 import { nextBirthday } from '@/lib/events/upcoming';
+import { onlyMeOn, readOnlyMeRuns, type OnlyMeRun, type OnlyMeViewer } from '@/lib/feed/only-me';
 import { isExcluded, readPrExclusions, readPrExclusionsFor, type PrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { addDaysIso, computeYearStats, daysBetweenIso, momentOf, yearWindow, type YearActivityRow, type YearStats } from './stats';
+import { addDaysIso, computeYearStats, daysBetweenIso, momentOf, shiftedTwin, yearWindow, type YearActivityRow, type YearStats } from './stats';
 
 /**
  * The birthday story's server side: which birthday a story is for, the year's rows, and
@@ -215,17 +217,60 @@ function yearStats(supabase: Db, athleteId: string, window: { from: string; to: 
       fromPool(pool, athleteId, window) ?? loadRows(supabase, athleteId, window.from, window.to),
       pooledExclusions(pool, athleteId) ?? readPrExclusions(supabase as never, athleteId).catch(() => null),
     ]);
-    const s = computeYearStats(rows, window);
-    // A run the athlete took out of their records stays out of the year's bests too.
-    // Which those are was not read: the story goes out without its bests, not with a run they took out.
-    if (excluded === null) s.bests = [];
-    else if (excluded) s.bests = s.bests.filter((b) => !isExcluded(excluded, b.activityId, b.key));
-    await attachMoment(supabase, s, rows);
-    return s;
+    return statsOf(supabase, rows, excluded, window);
   })();
   yearCache.set(k, { at: Date.now(), stats });
   stats.catch(() => yearCache.delete(k));
   return stats;
+}
+
+async function statsOf(supabase: Db, rows: YearActivityRow[], excluded: PrExclusions | null, window: { from: string; to: string }): Promise<YearStats> {
+  const s = computeYearStats(rows, window);
+  // A run the athlete took out of their records stays out of the year's bests too.
+  // Which those are was not read: the story goes out without its bests, not with a run they took out.
+  if (excluded === null) s.bests = [];
+  else if (excluded) s.bests = s.bests.filter((b) => !isExcluded(excluded, b.activityId, b.key));
+  await attachMoment(supabase, s, rows);
+  return s;
+}
+
+/** A marked run or a copy of it; the year also joins copies whose clocks are whole hours apart (shiftedTwin), so those count here too. */
+function isMarkedRow(marks: OnlyMeRun[], r: YearActivityRow): boolean {
+  return marks.some((m) => {
+    if (m.id === r.id) return true;
+    if (!m.start) return false;
+    const run = { id: m.id, start_time: m.start, distance: Number(m.distance) || 0, duration: Number(m.duration) || 0 };
+    return areTwins(run, r) || shiftedTwin(run, r);
+  });
+}
+
+/**
+ * The year for one viewer, behind `only_me_everywhere` (lib/feed/only-me): somebody who is neither the runner nor staff gets it
+ * counted without the marked runs and their copies. `shared` is the year everybody else gets: it is never changed here, and what
+ * is counted here is never kept. The marks were not read: no single run is named (bests, longest, the run of the year).
+ */
+async function yearForViewer(
+  supabase: Db, athleteId: string, window: { from: string; to: string }, shared: YearStats, viewer: OnlyMeViewer | undefined,
+): Promise<YearStats> {
+  if (!viewer || viewer.isStaff || viewer.isSuperUser || viewer.athleteId === athleteId || !(await onlyMeOn(supabase))) return shared;
+  const read = await readOnlyMeRuns(supabase, [athleteId]);
+  if (!read) return { ...shared, bests: [], longest: null, moment: null };
+  const marks = read.get(athleteId);
+  if (!marks) return shared;
+  const [rows, excluded] = await Promise.all([
+    loadRows(supabase, athleteId, window.from, window.to),
+    readPrExclusions(supabase as never, athleteId).catch(() => null),
+  ]);
+  const open = rows.filter((r) => !isMarkedRow(marks, r));
+  return statsOf(supabase, open, excluded, window);
+}
+
+/** What the admin wrote about the run of the year, for a viewer who gets another one or none: its time, its name and its photo go with it. */
+function configWithoutMoment(config: BirthdayConfig): BirthdayConfig {
+  const { momentSeconds: _seconds, momentTitle: _title, photos, ...rest } = config;
+  if (!photos) return rest;
+  const { moment: _photo, ...others } = photos;
+  return { ...rest, photos: others };
 }
 
 function pooledExclusions(pool: YearRowsPool | null | undefined, athleteId: string): PrExclusions | null {
@@ -262,7 +307,8 @@ export interface BirthdayStory {
   shareHidden?: string[];
 }
 
-export async function loadStory(supabase: Db, athleteId: string, today: string, opts: { preview?: boolean; lookbackDays?: number; pool?: YearRowsPool | null } = {}): Promise<BirthdayStory | null> {
+/** `viewer`: whoever the answer is for, when it goes to one person (yearForViewer). Without it the story is the runner's own. */
+export async function loadStory(supabase: Db, athleteId: string, today: string, opts: { preview?: boolean; lookbackDays?: number; pool?: YearRowsPool | null; viewer?: OnlyMeViewer } = {}): Promise<BirthdayStory | null> {
   const athlete = await storyAthlete(supabase, athleteId, 'id, name, avatar_url, birth_date, gender', opts.pool);
   if (!athlete?.birth_date) return null;
   const birthday = storyBirthday(athlete.birth_date, today, opts);
@@ -270,10 +316,13 @@ export async function loadStory(supabase: Db, athleteId: string, today: string, 
   // A preview before the birthday stops at yesterday: days still to come are not rest days.
   const full = yearWindow(birthday);
   const window = { from: full.from, to: full.to < today ? full.to : addDaysIso(today, -1) };
-  const [stats, config] = await Promise.all([
+  const [shared, prepared] = await Promise.all([
     yearStats(supabase, athleteId, window, opts.pool),
     readConfig(supabase, athleteId, birthday),
   ]);
+  const stats = await yearForViewer(supabase, athleteId, window, shared, opts.viewer);
+  const sameMoment = stats === shared || (!!stats.moment && stats.moment.activityId === shared.moment?.activityId);
+  const config = sameMoment ? prepared : configWithoutMoment(prepared);
   if (stats.moment && config.momentSeconds) stats.moment = { ...stats.moment, seconds: config.momentSeconds };
   return {
     athleteId,

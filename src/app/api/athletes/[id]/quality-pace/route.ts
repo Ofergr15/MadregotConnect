@@ -10,6 +10,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { qualityPace, qualityWeeksParam, type QualityRun } from '@/lib/profile/quality-pace';
 import { internalErrorBody } from '@/lib/api-error';
 import { weekChoiceOf } from '@/lib/week-choice';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +70,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
     return NextResponse.json({ athleteId: id, ...qualityPace(runs, { today, weeks, startDay: choice.startDay }), ...choice.echo });
   } catch (err) {
-    console.error('[quality-pace] failed:', err);
+    console.error('[quality-pace] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

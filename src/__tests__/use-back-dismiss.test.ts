@@ -32,9 +32,9 @@ function fakeHistory(initial: unknown) {
   return h;
 }
 
-type Sheet = { open: boolean; onDismiss: () => void };
-function Overlay({ open, onDismiss }: Sheet) {
-  useBackDismiss(open, onDismiss);
+type Sheet = { open: boolean; onDismiss: () => void; mayDismiss?: () => boolean };
+function Overlay({ open, onDismiss, mayDismiss }: Sheet) {
+  useBackDismiss(open, onDismiss, mayDismiss);
   return null;
 }
 
@@ -207,6 +207,19 @@ describe('useBackDismiss', () => {
       expect(hist.state).toMatchObject({ __overlayDepth: 1 });
     },
   );
+
+  it('refused: Back leaves it open with its entry put back, and the next Back asks again', () => {
+    const onDismiss = vi.fn(); let may = false;
+    render({ open: true, onDismiss, mayDismiss: () => may });
+    flush();
+    const at = hist.at;
+    act(() => { hist.back(); }); flush();
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(hist.at).toBe(at);
+    may = true;
+    act(() => { hist.back(); }); flush();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 
   it('stops listening once unmounted', () => {
     const onDismiss = vi.fn();

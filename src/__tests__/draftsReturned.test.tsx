@@ -6,17 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 import { localField, returnedStart, returnedText, type Returned } from '@/lib/publish/returned';
 
-const h = vi.hoisted(() => ({ on: true, returned: [] as unknown[], asked: [] as Array<string | null>, sent: [] as Array<{ url: string; body: Record<string, unknown> }>, status: {} as Record<string, number> }));
+const h = vi.hoisted(() => ({ on: true, returned: [] as unknown[], asked: [] as Array<string | null>, sent: [] as Array<{ url: string; body: Record<string, unknown> }>, status: {} as Record<string, number>, tracks: false, counts: undefined as unknown }));
 const MINE = '/api/admin/content/drafts/mine';
 vi.mock('@/lib/api', async (orig) => {
   const { useMemo } = await import('react');
   return {
     ...(await orig<object>()), apiHeaders: async () => ({}),
-    useApi: (key: string | null) => { h.asked.push(key); return { data: useMemo(() => (key === '/api/admin/content/drafts/mine' ? { returned: h.returned } : undefined), [key]), mutate: async () => undefined }; },
+    useApi: (key: string | null) => { h.asked.push(key); return { data: useMemo(() => (key === '/api/admin/content/drafts/mine' ? { returned: h.returned } : key === '/api/academy/track-audience' ? h.counts : undefined), [key, h.counts]), mutate: async () => undefined }; },
   };
 });
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
-vi.mock('@/lib/features/use-feature', () => ({ useFeature: (k: string) => k === 'native_draft_returned' && h.on }));
+vi.mock('@/lib/features/use-feature', () => ({ useFeature: (k: string) => (k === 'native_draft_returned' && h.on) || (k === 'academy_track_audience' && h.tracks) }));
 vi.mock('@/components/content/use-hub', () => ({ useContentLevels: () => ({ levels: { messages: 2, cheers: 2, surveys: 2, circle: 1 } }) }));
 // The sheet itself is animated in a portal; here it is plain.
 vi.mock('@/components/ui', async (orig) => ({
@@ -37,7 +37,7 @@ const tap = (el: HTMLElement) => act(async () => { fireEvent.click(el); });
 const openWith = (d: Returned) => { h.returned = [d]; window.history.replaceState(null, '', '/dashboard/content/publish?returned=r1'); return show(<PublishPage />); };
 
 beforeEach(() => {
-  h.on = true; h.returned = []; h.asked = []; h.sent = []; h.status = {};
+  h.on = true; h.tracks = false; h.counts = undefined; h.returned = []; h.asked = []; h.sent = []; h.status = {};
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string }) => { h.sent.push({ url, body: JSON.parse(init?.body ?? '{}') }); return Response.json({ draft: true }, { status: h.status[url] ?? 200 }); }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
@@ -97,6 +97,41 @@ describe('correcting it', () => {
     await tap(screen.getByText('לשלוח לאישור'));
     await vi.waitFor(() => expect(h.sent.length).toBeGreaterThan(0));
     expect(h.sent[0].body).toMatchObject({ question_he: 'מתי?', options_he: ['א', 'ב', 'ג'], closesAt: null, audience_type: 'academy', multi: true, anonymous: true, reminders: { picked: ['day'] } });
+  });
+
+  // Who it was for is not known, or can't be chosen here: nobody is chosen, and it is not sent until somebody is.
+  const POLL = { question_he: 'מתי?', options_he: ['א', 'ב'], closesAt: null, push: true };
+  const sendIt = () => tap(screen.getByText('לשלוח לאישור'));
+  const COUNTS = { teams: 4, online: 2, unmarked: 1 };
+  it.each([
+    ['a survey with an unknown audience', row('/api/admin/surveys', { ...POLL, audience_type: 'someday' })],
+    ['a survey with none', row('/api/admin/surveys', POLL)],
+    ['a message with an unknown audience', row('/api/admin/publish/message', { text: 'x', audience: { mode: 'someday', groupIds: ['g1'] } })],
+    ['a message with none', row('/api/admin/publish/message', { text: 'x' })],
+    ['a survey to a track, tracks off', row('/api/admin/surveys', { ...POLL, audience_type: 'academy_online' })],
+  ])('%s: nobody is chosen; everybody only when picked', async (_n, d) => {
+    h.counts = COUNTS;
+    await openWith(d);
+    await sendIt();
+    expect(h.sent).toEqual([]);
+    await tap(screen.getByText(he.publish.audAll));
+    await sendIt();
+    await vi.waitFor(() => expect(h.sent.length).toBeGreaterThan(0));
+    expect(h.sent[0].body).toMatchObject(d.path === '/api/admin/surveys' ? { audience_type: 'all' } : { audience: { mode: 'all' } });
+  });
+  it('a survey to a track whose numbers did not load, or that this account may not use: nobody is chosen', async () => {
+    h.tracks = true;
+    await openWith(row('/api/admin/surveys', { ...POLL, audience_type: 'academy_teams' }));
+    expect(h.asked).toContain('/api/academy/track-audience');
+    await sendIt();
+    expect(h.sent).toEqual([]);
+  });
+  it.each(['academy_teams', 'academy_online'])('%s with its numbers: that track is chosen, and goes again as it was', async (audience_type) => {
+    h.tracks = true; h.counts = COUNTS;
+    await openWith(row('/api/admin/surveys', { ...POLL, audience_type }));
+    await sendIt();
+    await vi.waitFor(() => expect(h.sent.length).toBeGreaterThan(0));
+    expect(h.sent[0].body).toMatchObject({ audience_type, feed: false });
   });
 
   it('one that is not there any more says so', async () => {

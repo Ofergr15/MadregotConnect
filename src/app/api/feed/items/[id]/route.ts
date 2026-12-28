@@ -14,14 +14,21 @@ import { loadFeedContext } from '@/lib/feed/context';
 import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
 import { visibleToViewer } from '@/lib/feed/audience';
+import { onlyMeOn, withoutOnlyMeCards, type CardRow } from '@/lib/feed/only-me';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
+import { forgetEveningRun } from '@/lib/evening-map/store';
 
 export const dynamic = 'force-dynamic';
 
-/** Who sees this post, told to its author only: the editor must show it and not reset it. */
-const withVisibility = <T extends object>(item: T, row: unknown, viewerId: string | null | undefined) => {
+/**
+ * Who sees this post, told to its author only: the editor must show it and not reset it. `visibilityEnforced` beside it while
+ * `only_me_everywhere` is on (lib/feed/only-me); absent while it is off.
+ */
+const withVisibility = async <T extends object>(db: ReturnType<typeof createServerClient>, item: T, row: unknown, viewerId: string | null | undefined) => {
   const r = row as { author_athlete_id?: string | null; visibility?: string };
-  return viewerId && r.author_athlete_id === viewerId ? { ...item, visibility: r.visibility } : item;
+  if (!viewerId || r.author_athlete_id !== viewerId) return item;
+  return { ...item, visibility: r.visibility, ...((await onlyMeOn(db)) && { visibilityEnforced: true as const }) };
 };
 
 /** The run's whole stored track. */
@@ -79,20 +86,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     let query = supabase.from('feed_items').select(FEED_SELECT).is('deleted_at', null);
     query = by === 'activity' ? query.eq('activity_id', id) : query.eq('id', id);
 
-    const { data, error } = await query.maybeSingle();
+    const { data: found, error } = await query.maybeSingle();
     if (error) throw error;
-    if (!data) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    if (!found) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
     // Same rule as the feed: a pending runner's post reads as not there (#77).
-    const author = (data as { author_athlete_id?: string | null }).author_athlete_id;
+    const author = (found as { author_athlete_id?: string | null }).author_athlete_id;
     // App Review (01.12): a test-account caller sees only its demo group's items — a club post
     // (no author) included — and hiddenFromCaller hides every real author from it.
     if (author ? await hiddenFromCaller(supabase, auth.user, author) : await isTestCaller(supabase, auth.user)) {
       return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
     }
     // T121: another pack's post reads as not there (lib/feed/audience.ts).
-    if (!visibleToViewer(data as { payload?: unknown; author_athlete_id?: string | null }, auth.user)) {
+    if (!visibleToViewer(found as { payload?: unknown; author_athlete_id?: string | null }, auth.user)) {
       return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
+    // A card about a record follows its run's own mark (`only_me_everywhere`, off).
+    const [shownRow] = await withoutOnlyMeCards(supabase, auth.user, [found as CardRow]);
+    if (!shownRow) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
+    const data = shownRow as unknown as typeof found;
 
     // The same likes/comments/plan-verdict context the club feed builds. This card
     // is usually reached from a push notification, and passing a bare
@@ -121,7 +132,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           ...act, routePreview: preview, hasRoute: !!preview, routeCut: true as const,
           ...(track && preview && track.length > preview.length ? { routeFull: track } : {}),
         };
-        return NextResponse.json({ item: withVisibility({ ...item, activity }, data, auth.user.athleteId) }, { headers: { 'Cache-Control': 'private, no-store' } });
+        return NextResponse.json({ item: await withVisibility(supabase, { ...item, activity }, data, auth.user.athleteId) }, { headers: { 'Cache-Control': 'private, no-store' } });
       }
     }
 
@@ -136,9 +147,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (shown && shown.length > item.activity.routePreview.length) item.activity.routeFull = shown;
     }
 
-    return NextResponse.json({ item: withVisibility(item, data, auth.user.athleteId) });
+    return NextResponse.json({ item: await withVisibility(supabase, item, data, auth.user.athleteId) });
   } catch (err: unknown) {
-    console.error('Feed item fetch error:', err);
+    console.error('Feed item fetch error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
@@ -287,7 +298,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           isStaff: auth.user.isStaff,
         }),
       );
-      return NextResponse.json({ item: withVisibility(item, refetched, auth.user.athleteId) });
+      return NextResponse.json({ item: await withVisibility(supabase, item, refetched, auth.user.athleteId) });
     }
 
     const write = () => supabase.from('feed_items').update(update).eq('id', id).select(FEED_SELECT).single();
@@ -297,6 +308,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       ({ data: updated, error } = await write());
     }
     if (error) throw error;
+    // Its line leaves the pack's evening map now, not at the next look.
+    if (update.visibility === 'private' && existing.activity_id) await forgetEveningRun(supabase, existing.activity_id);
 
     // Same context as the GET above: the sync editor re-renders the real card from
     // this response, so an edit must not blank the likes it already had.
@@ -308,9 +321,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }),
     );
 
-    return NextResponse.json({ item: withVisibility(item, updated, auth.user.athleteId) });
+    return NextResponse.json({ item: await withVisibility(supabase, item, updated, auth.user.athleteId) });
   } catch (err: unknown) {
-    console.error('Feed item update error:', err);
+    console.error('Feed item update error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

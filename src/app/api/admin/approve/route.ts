@@ -15,8 +15,10 @@ import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatc
 import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { rowGivesMore } from '@/lib/auth/row-powers';
 import { syncApprovedJoiner, type SyncResult } from '@/lib/onboarding/approval-sync';
+import { requestMark } from '@/lib/onboarding/request-mark';
 import { NOT_APPROVED } from '@/lib/auth/account-inactive';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
@@ -29,7 +31,8 @@ export async function POST(req: NextRequest) {
 
     const supabase = createServerClient();
     // `confirmedEmail`: which address is right, when an academy card and its account hold two.
-    const { athleteId, confirmedEmail } = await req.json();
+    // `shownMark`: the mark the approver's list gave (lib/onboarding/request-mark). Not sent = not checked.
+    const { athleteId, confirmedEmail, shownMark } = await req.json();
 
     if (!athleteId) {
       return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
@@ -73,6 +76,18 @@ export async function POST(req: NextRequest) {
 
     if (!athlete) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+
+    // The row holds another address or name than the one on the approver's list: nobody is approved.
+    if (!athlete.approved && typeof shownMark === 'string' && shownMark) {
+      // Through Strava: the mail goes to the address they left, so it is part of the mark (the same rows the list reads).
+      const left = isSynthetic(athlete.email) ? await supabase.from('signup_requests').select('notify_email').eq('athlete_id', athlete.id)
+        .neq('source', 'club-backfill').not('notify_email', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle() : null;
+      const notify_email = !left || left.error ? undefined : (left.data as { notify_email?: string | null } | null)?.notify_email ?? null;
+      const mark = requestMark({ id: athlete.id, email: athlete.email, full_name: athlete.name, notify_email });
+      if (mark && mark !== shownMark) {
+        return NextResponse.json({ error: 'request-changed', code: 'request-changed', message: 'הפרטים בבקשה השתנו עכשיו. כדאי לרענן ולבדוק אותה שוב.' }, { status: 409 });
+      }
     }
 
     // A club runner is let in to a pack, never to none: the pack decides the plan,
@@ -122,7 +137,7 @@ export async function POST(req: NextRequest) {
       } catch (releaseErr) {
         // Never fails the approval: the row change is the durable half and the
         // allowlist can be edited from the roster. Reported, so it isn't silent.
-        console.error('Failed to release from maintenance:', releaseErr);
+        console.error('Failed to release from maintenance:', errorCode(releaseErr));
       }
     };
 
@@ -180,7 +195,7 @@ export async function POST(req: NextRequest) {
     await release(athlete.email);
     if (card && forCard) {
       const { error: cardError } = await supabase.from('academy_candidates').update({ email: forCard }).eq('id', card.id);
-      if (cardError) console.error('Approve: the chosen address is not on the card:', card.id, cardError.message);
+      if (cardError) console.error('Approve: the chosen address is not on the card:', card.id, errorCode(cardError));
     }
     // This request let them in: what the club sent while they waited.
     sendWaitingAfterApproval(athleteId);
@@ -243,7 +258,7 @@ export async function POST(req: NextRequest) {
             await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email }, mailed);
           }
         } catch (emailErr) {
-          console.error('Email notification failed:', emailErr);
+          console.error('Email notification failed:', errorCode(emailErr));
         }
       })(),
       // Push as a second, faster channel — email can sit unread for hours, and
@@ -262,7 +277,7 @@ export async function POST(req: NextRequest) {
             // waiting for since signup; it must never be mutable.
           });
         } catch (pushErr) {
-          console.error('Approval push notification failed:', pushErr);
+          console.error('Approval push notification failed:', errorCode(pushErr));
         }
       })(),
     ]);
@@ -271,11 +286,13 @@ export async function POST(req: NextRequest) {
       success: true,
       released,
       maintenance: maintenanceOn,
+      // The account signs in with another address from now on: a phone already in with the old one has to sign in again.
+      ...(newEmail ? { signInEmailChanged: true } : {}),
       athlete: { id: athlete.id, email: athlete.email, approved: true },
       sync: own ? { ...sync, ...own } : sync,
     });
   } catch (error) {
-    console.error('Failed to approve user:', error);
+    console.error('Failed to approve user:', errorCode(error));
     return NextResponse.json({ error: 'Failed to approve user' }, { status: 500 });
   }
 }

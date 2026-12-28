@@ -11,6 +11,7 @@ import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { MISSED_STREAK_FEATURE, missedForScreen } from '@/lib/academy/missed-streak-server';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     const { threshold, people, noData } = await missedForScreen(db, [athleteId], today);
     return NextResponse.json({ today, threshold, person: people[0] ?? null, noData: noData[0] ?? null });
   } catch (error) {
-    console.error('missed-streak error:', error);
+    console.error('missed-streak error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to read the missed workouts' }, { status: 500 });
   }
 }

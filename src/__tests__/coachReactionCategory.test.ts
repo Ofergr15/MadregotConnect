@@ -52,7 +52,7 @@ beforeEach(() => {
       scheduled_notifications: ['id', 'audience_type', 'audience_id', 'actor_athlete_id', 'url', 'kind'],
       feed_comments: ['id', 'feed_item_id', 'athlete_id', 'body', 'created_at', 'deleted_at'],
       // visibility: migration 047; loadFeedItemMeta reads it for the "רק אני" rule (ROLE-AUDIT S2).
-      feed_items: ['id', 'author_athlete_id', 'type', 'payload', 'deleted_at', 'comment_count', 'visibility'],
+      feed_items: ['id', 'author_athlete_id', 'activity_id', 'type', 'payload', 'deleted_at', 'comment_count', 'visibility'],
     },
   });
   db.tables.athletes = [
@@ -121,6 +121,13 @@ describe("a coach reacting to a runner's run", () => {
       { to: RUNNER, kind: 'coach_comment', category: 'coach' },
       { to: MATE, kind: 'mention', category: 'teammates' },
     ]);
+    // 27.12: the tag in a comment names the comments; the coach's comment keeps the url of the other comment rows.
+    expect(pushed.map((p) => p.url)).toEqual([`/feed?item=${ITEM}`, `/feed?item=${ITEM}&comments=1`]);
+  });
+
+  it('a tag in a post itself keeps the bare item: there is no comment to open', async () => {
+    await notifyMentions({ feedItemId: ITEM, body: `@[M](${MATE}) hi`, actorAthleteId: RUNNER, actorName: 'X', kind: 'post' });
+    expect(pushed.map((p) => [p.kind, p.url])).toEqual([['mention', `/feed?item=${ITEM}`]]);
   });
 });
 

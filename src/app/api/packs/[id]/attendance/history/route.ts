@@ -4,6 +4,7 @@ import { requirePackLeader } from '@/lib/auth/self-or-staff';
 import { attendanceHistory, packMembers } from '@/lib/packs/server';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const members = await packMembers(db, id);
     return NextResponse.json(forLeader({ sessions: await attendanceHistory(db, id, last, members.length, members) }));
   } catch (err: any) {
-    console.error('GET /api/packs/[id]/attendance/history error:', err);
+    console.error('GET /api/packs/[id]/attendance/history error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

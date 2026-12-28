@@ -8,6 +8,7 @@ import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
 import { MERGE_WORDS } from '@/lib/auth/merge-apple';
 import { notifyAthlete } from '@/lib/push';
 import { accountLinkedCopy } from '@/lib/notifications/copy';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,7 +139,7 @@ export async function POST(request: Request) {
       .eq('id', id);
     if (updateError) {
       // The accounts ARE merged at this point, which is the part that matters.
-      console.error('Linked the account but failed to close the request:', updateError);
+      console.error('Linked the account but failed to close the request:', errorCode(updateError));
     }
 
     // Tell the person. This route used to send NOTHING — no push, no mail, no
@@ -169,7 +170,7 @@ export async function POST(request: Request) {
         // signed in, and it must not be mutable by a preference.
       });
     } catch (pushErr) {
-      console.error('Account-linked notification failed:', pushErr);
+      console.error('Account-linked notification failed:', errorCode(pushErr));
     }
 
     return NextResponse.json({
@@ -179,7 +180,7 @@ export async function POST(request: Request) {
       requestClosed: !updateError,
     });
   } catch (err) {
-    console.error('Failed to link a signup request to an existing member:', err);
+    console.error('Failed to link a signup request to an existing member:', errorCode(err));
     return NextResponse.json({ error: 'Failed to link the account' }, { status: 500 });
   }
 }

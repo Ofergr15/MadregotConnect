@@ -9,6 +9,7 @@ import {
 } from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ ok: true, groupId, muted: true, mutedUntil });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/mute error:', err);
+    console.error('POST /api/group-chat/mute error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -71,7 +72,7 @@ export async function DELETE(request: Request) {
     if (r === 'failed') return NextResponse.json(internalErrorBody(), { status: 500 });
     return NextResponse.json({ ok: true, groupId, muted: false });
   } catch (err: unknown) {
-    console.error('DELETE /api/group-chat/mute error:', err);
+    console.error('DELETE /api/group-chat/mute error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -101,7 +102,7 @@ export async function PUT(request: Request) {
     if (r === 'failed') return NextResponse.json(internalErrorBody(), { status: 500 });
     return NextResponse.json({ ok: true, muted: body.muted });
   } catch (err: unknown) {
-    console.error('PUT /api/group-chat/mute error:', err);
+    console.error('PUT /api/group-chat/mute error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

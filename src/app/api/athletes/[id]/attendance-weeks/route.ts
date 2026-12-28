@@ -13,6 +13,7 @@ import type { Lane } from '@/lib/academy/group-lane';
 import { attendanceDayCounts, attendanceSeries, attendanceWeekStarts, attendanceWeeksParam, dayOfWorkoutKey } from '@/lib/profile/attendance-weeks';
 import { loadJoinedOn } from '@/lib/athletes/joined';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,7 +91,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json({ athleteId: id, ...attendanceSeries({ currentWeek, weeks, planned, attended }) });
   } catch (err) {
-    console.error('[attendance-weeks] failed:', err);
+    console.error('[attendance-weeks] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

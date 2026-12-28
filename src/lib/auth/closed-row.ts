@@ -44,6 +44,13 @@ export async function isClosedLogin(db: Db, authEmail: string | null | undefined
   }
 }
 
+/** Of these people, who was removed from the club. A failed read names nobody. */
+export async function closedAmong(db: Db, athleteIds: readonly string[]): Promise<string[]> {
+  if (!athleteIds.length) return [];
+  const { data } = await db.from('athletes').select('id, email, status').in('id', [...athleteIds]);
+  return ((data ?? []) as Array<{ id: string; status?: string | null; email?: string | null }>).filter((row) => isClosedRow(row)).map((row) => row.id);
+}
+
 /** The same for one athlete id: an action token in an old notification outlives the membership. */
 export async function isClosedAthlete(db: Db, athleteId: string): Promise<boolean> {
   try {

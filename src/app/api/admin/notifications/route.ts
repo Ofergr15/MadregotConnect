@@ -14,6 +14,7 @@ import {
 } from '@/lib/notifications/routing';
 import { openToNewMessage } from '@/lib/notifications/new-message';
 import { hasRole, heldRoles } from '@/lib/auth/roles';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
       // Paged: past 1000 devices the cut ones would read as "0 מכשירים" for real people.
       fetchAllRows<{ athlete_id: string }>((from, to) => supabase
         .from('push_subscriptions').select('athlete_id').order('id').range(from, to))
-        .catch((err: unknown) => { console.error('[admin/notifications] devices read failed:', err); return []; }),
+        .catch((err: unknown) => { console.error('[admin/notifications] devices read failed:', errorCode(err)); return []; }),
     ]);
     if (athletesResult.error) throw athletesResult.error;
 
@@ -145,7 +146,7 @@ export async function GET(request: Request) {
       }),
     });
   } catch (error) {
-    console.error('Failed to load notification routing:', error);
+    console.error('Failed to load notification routing:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load notification routing' }, { status: 500 });
   }
 }
@@ -191,7 +192,7 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ success: true, kind: body.kind, role: body.role, enabled: body.enabled });
   } catch (error) {
-    console.error('Failed to update notification routing:', error);
+    console.error('Failed to update notification routing:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
   }
 }

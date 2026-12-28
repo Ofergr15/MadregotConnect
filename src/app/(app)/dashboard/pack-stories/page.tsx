@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useTranslations } from 'next-intl';
 import { createPortal } from 'react-dom';
 import { useApi } from '@/lib/api';
 import { useIsSuperUser, getViewMode, MAINTENANCE_MODE } from '@/lib/impersonation';
 import { GROUP_HEX } from '@/lib/utils';
+import { Sheet as BottomSheet } from '@/components/ui';
 import { ShareSheet } from '@/components/ShareSheet';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
 import { useFeatureKnown } from '@/lib/features/use-feature';
@@ -12,7 +14,7 @@ import { withoutHeartRate, type FeedItem } from '@/lib/feed/project';
 import {
   PACKS, LAYOUTS, METRICS, METRIC_ORDER,
   initialState, newPack, runsFor, unassigned, dups, ranked, chartRun, slots,
-  metricPreview, metricAvailable, sessionLabel, fmtKm, fmtPace, SESSION_ENDS,
+  metricPreview, metricAvailable, fmtKm, fmtPace, SESSION_ENDS,
   type Pack, type PackSession, type StoryState, type MetricKey, type LogoKind, type Variant,
 } from '@/lib/pack-stories/model';
 import {
@@ -33,7 +35,7 @@ import './pack-stories.css';
 // pack-stories-proto); the pure selection rules are lib/pack-stories/model.ts, the canvas is render.ts.
 
 const DAYS_BACK = 8;
-const STEPS = ['אימון', 'תמונה'];
+const STEPS = [0, 1] as const;
 const VARIANT_FILE: Record<Variant, string> = { full: 'full', noMap: 'nomap', splits: 'splits' };
 
 /** Today and the days before it, as Israel calendar dates. */
@@ -57,6 +59,8 @@ const loadImage = (src: string) => new Promise<HTMLImageElement | null>(res => {
 type Sheet = null | { kind: 'slot'; i: number } | { kind: 'chart' } | { kind: 'runner' } | { kind: 'export' } | { kind: 'numbers' | 'design' | 'caption' };
 
 export default function PackStoriesPage() {
+  const t = useTranslations('packStories');
+  const tc = useTranslations('common');
   const isSuper = useIsSuperUser();
   const viewMode = getViewMode();
   // Previewing "admin" is the admin home, not someone else's app (use-access previewHidesShare).
@@ -92,22 +96,23 @@ export default function PackStoriesPage() {
   }, [allowed]);
 
   const [sheet, setSheet] = useState<Sheet>(null);
+  // Something typed in the value's sheet that is not saved: closing it by Escape, Back, a drag or a tap outside asks first.
+  const typed = useRef(false);
+  const [asking, setAsking] = useState(false);
   const [X, setX] = useState<{ variant: Variant; all: boolean }>({ variant: 'full', all: false });
   const [toastMsg, setToastMsg] = useState('');
   // A runner's own run, open in the workout share editor: the story is exactly their share.
   const [shareItem, setShareItem] = useState<FeedItem | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const toast = (t: string) => {
-    setToastMsg(t);
+  const toast = (text: string) => {
+    setToastMsg(text);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(''), 2200);
   };
 
   const rootRef = useRef<HTMLDivElement>(null);
   const cvRef = useRef<HTMLCanvasElement>(null);
-  const thRef = useRef<HTMLCanvasElement>(null);
-  const xthRefs = useRef<Partial<Record<Variant, HTMLCanvasElement | null>>>({});
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState(0);
@@ -117,20 +122,17 @@ export default function PackStoriesPage() {
   useEffect(() => {
     if (!scene) return;
     if (cvRef.current) drawStory(cvRef.current, scene, p);
-    if (thRef.current) drawStory(thRef.current, scene, p);
   });
 
-  useEffect(() => {
-    if (!scene || sheet?.kind !== 'export') return;
-    (Object.entries(xthRefs.current) as Array<[Variant, HTMLCanvasElement | null]>).forEach(([v, cv]) => {
-      if (!cv) return;
-      const src = renderExport(scene, p, v);
-      cv.width = src.width / 3; cv.height = src.height / 3;
-      const x = cv.getContext('2d')!;
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(src, 0, 0, cv.width, cv.height);
-    });
-  });
+  // The sheet draws its content later than this page (its code loads on the first opening), so its pictures are drawn when they appear.
+  const drawThumb = (cv: HTMLCanvasElement | null, v: Variant) => {
+    if (!cv || !scene) return;
+    const src = renderExport(scene, p, v);
+    cv.width = src.width / 3; cv.height = src.height / 3;
+    const x = cv.getContext('2d')!;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(src, 0, 0, cv.width, cv.height);
+  };
 
   // Nothing at all rather than "no access": the super-user answer arrives after the
   // first render, and a flash of a refusal reads like a bug. The API is the real gate.
@@ -144,13 +146,18 @@ export default function PackStoriesPage() {
 
   // The app scrolls an inner column, not the window, so bring the page's own top back.
   const go = (n: number) => { setStep(n); rootRef.current?.scrollIntoView({ block: 'start' }); };
-  const title = <h1 className="text-3xl font-extrabold text-ink-700 tracking-tight" dir="rtl">סטוריז לדבוקות</h1>;
+  const title = <h1 className="text-3xl font-extrabold text-ink-700 tracking-tight" dir="rtl">{t('title')}</h1>;
+  /** "2026-09-22" → "שלישי · 22.9", in the reader's language (the picture's own label is model.ts sessionLabel). */
+  const dayLabel = (iso: string) => {
+    const [y, mo, d] = iso.split('-').map(Number);
+    return `${(tc.raw('dayNames') as string[])[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()]} · ${d}.${mo}`;
+  };
   const days = (
     <>
-      <div className="sec">איזה אימון?</div>
+      <div className="sec">{t('whichWorkout')}</div>
       <div className="days">
         {dates.map(d => (
-          <button key={d} className={d === date ? 'on' : ''} onClick={() => pickDate(d)}>{sessionLabel(d).replace('אימון ', '')}</button>
+          <button key={d} className={d === date ? 'on' : ''} onClick={() => pickDate(d)}>{dayLabel(d)}</button>
         ))}
       </div>
     </>
@@ -161,7 +168,7 @@ export default function PackStoriesPage() {
       <div className="psx" dir="rtl">
         {title}
         {days}
-        <div className="empty">{error ? 'הטעינה נכשלה.' : isLoading ? 'טוען…' : ''}</div>
+        <div className="empty">{error ? t('loadFailed') : isLoading ? t('loading') : ''}</div>
       </div>
     );
   }
@@ -170,18 +177,18 @@ export default function PackStoriesPage() {
   const summ = S.layout === 'summary', fr = chartRun(S, sess, p), max = LAYOUTS[S.layout].max;
   const counts = PACKS.map(n => runsFor(S, sess, n).length);
   const SHOW: Array<[keyof StoryState['show'], string]> = [
-    ['pill', summ ? 'דבוקה למעלה' : 'דבוקה ותאריך למעלה'],
-    ...(summ ? [['date', 'תאריך'] as [keyof StoryState['show'], string]] : []),
-    ['title', 'כותרת ליד כל מספר'],
-    ['name', 'שם הרץ ליד שיא'],
-    ...(summ ? [] : [['chartName', 'שם הרץ על הגרף'] as [keyof StoryState['show'], string]]),
+    ['pill', summ ? t('showPill') : t('showPillDate')],
+    ...(summ ? [['date', t('showDate')] as [keyof StoryState['show'], string]] : []),
+    ['title', t('showTitle')],
+    ['name', t('showName')],
+    ...(summ ? [] : [['chartName', t('showChartName')] as [keyof StoryState['show'], string]]),
   ];
 
   // The numbers and the graph are one choice for all three stories, so the three
   // packs read the same; hand edits stay per pack.
   const toggleMetric = (k: MetricKey) => {
     const list = cfg.metrics[S.layout];
-    if (!list.includes(k) && list.length >= max) { toast(`נכנסים עד ${max} מספרים. בטלו אחד קודם`); return; }
+    if (!list.includes(k) && list.length >= max) { toast(t('maxNumbers', { max })); return; }
     const next = list.includes(k) ? list.filter(x => x !== k) : [...list, k];
     up(s => PACKS.forEach(n => { s.packs[n].metrics[s.layout] = [...next]; delete s.packs[n].edits[k]; }));
   };
@@ -191,16 +198,16 @@ export default function PackStoriesPage() {
     const f = e.target.files?.[0];
     if (!f) return;
     const im = await loadImage(URL.createObjectURL(f));
-    if (!im) { toast('לא הצלחתי לקרוא את התמונה'); return; }
+    if (!im) { toast(t('pictureUnread')); return; }
     setAssets(a => ({ ...a, myBg: im }));
     up(s => { s.bg = 'mine'; });
   };
 
   // ── export ──
   const exportOpts: Array<{ k: Variant; t: string; d: string }> = [
-    { k: 'full', t: `עם ${summ ? 'המפה' : 'הגרף'}`, d: 'הסטורי המלא' },
-    { k: 'noMap', t: `בלי ${summ ? 'המפה' : 'הגרף'}`, d: 'המספרים והלוגו על התמונה' },
-    { k: 'splits', t: 'רק הספליטים', d: 'הכרטיס התחתון, רקע שקוף' },
+    { k: 'full', t: summ ? t('withMap') : t('withChart'), d: t('fullStory') },
+    { k: 'noMap', t: summ ? t('noMap') : t('noChart'), d: t('numbersOnPicture') },
+    { k: 'splits', t: t('splitsOnly'), d: t('splitsSub') },
   ];
   const noLaps = !chartRun(S, sess, p, 'laps');
   const canCopy = !X.all && typeof window !== 'undefined' && !!navigator.clipboard && 'ClipboardItem' in window;
@@ -210,9 +217,9 @@ export default function PackStoriesPage() {
     try {
       // The blob goes in as a promise so Safari still counts this as part of the tap.
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPngBlob(renderExport(scene, p, X.variant)) })]);
-      toast('הועתק — אפשר להדביק באינסטגרם');
+      toast(t('copiedInstagram'));
     } catch {
-      toast('הדפדפן לא איפשר העתקה — השתמשו בשיתוף');
+      toast(t('copyBlocked'));
     }
   };
 
@@ -232,7 +239,7 @@ export default function PackStoriesPage() {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(f); a.download = f.name; a.click();
     }
-    toast(files.length > 1 ? `${files.length} תמונות נשמרו` : 'התמונה נשמרה');
+    toast(files.length > 1 ? t('picturesSaved', { n: files.length }) : t('pictureSaved'));
   };
 
   // The same card the runner gets from "Share" on the run: the feed item comes from
@@ -246,7 +253,7 @@ export default function PackStoriesPage() {
       setSheet(null);
       setShareItem(withoutHeartRate(item));
     } catch {
-      toast('לא הצלחתי לפתוח את הריצה הזו');
+      toast(t('runNotOpened'));
     } finally {
       setOpening(null);
     }
@@ -257,7 +264,7 @@ export default function PackStoriesPage() {
   if (sheet?.kind === 'runner') {
     sheetBody = (
       <>
-        <h3>דבוקה {p} · משתפים ריצה של</h3>
+        <h3>{t('shareRunOf', { n: p })}</h3>
         <div className="pick">
           {rs.slice().sort((a, b) => b.dist - a.dist).map(r => (
             <button key={r.id} disabled={!!opening} onClick={() => openRunner(r.id)}>
@@ -266,14 +273,14 @@ export default function PackStoriesPage() {
             </button>
           ))}
         </div>
-        <div className="src">נפתח עורך השיתוף של הריצה, עם כל התצוגות והעריכה, בדיוק כמו שהרץ היה משתף אותה.</div>
-        <div className="seg" style={{ marginTop: 14 }}><button className="on" onClick={() => setSheet(null)}>חזרה</button></div>
+        <div className="src">{t('shareRunSub')}</div>
+        <div className="seg" style={{ marginTop: 14 }}><button className="on" onClick={() => setSheet(null)}>{tc('back')}</button></div>
       </>
     );
   } else if (sheet?.kind === 'chart') {
     sheetBody = (
       <>
-        <h3>דבוקה {p} · הריצה המוצגת</h3>
+        <h3>{t('runShown', { n: p })}</h3>
         <div className="pick">
           {rs.filter(summ ? r => !!r.route : r => r.laps.length > 0).map(r => (
             <button key={r.id} className={fr && r.id === fr.id ? 'on' : ''} onClick={() => { up(s => { s.packs[p].chartRun = r.id; }); setSheet({ kind: 'numbers' }); }}>
@@ -282,8 +289,8 @@ export default function PackStoriesPage() {
             </button>
           ))}
         </div>
-        <div className="src">{summ ? 'המסלול, המרחק, הקצב והזמן בסטורי נלקחים מהריצה הזו.' : 'ברירת מחדל: הריצה עם הכי הרבה הקפות — זו ששמרה את מבנה האימון.'}</div>
-        <div className="seg" style={{ marginTop: 14 }}><button className="on" onClick={() => setSheet({ kind: 'numbers' })}>חזרה</button></div>
+        <div className="src">{summ ? t('runShownMap') : t('runShownChart')}</div>
+        <div className="seg" style={{ marginTop: 14 }}><button className="on" onClick={() => setSheet({ kind: 'numbers' })}>{tc('back')}</button></div>
       </>
     );
   } else if (sheet?.kind === 'slot' && sl[sheet.i]) {
@@ -296,7 +303,8 @@ export default function PackStoriesPage() {
         hasValueEdit={ed.value != null}
         onPick={id => up(st => { const e = { ...(st.packs[p].edits[s.key] || {}), runId: id }; delete e.value; st.packs[p].edits[s.key] = e; })}
         onRestore={() => up(st => { delete st.packs[p].edits[s.key]!.value; })}
-        onCancel={() => setSheet(null)}
+        typed={typed} asking={asking} onStay={() => setAsking(false)}
+        onCancel={() => { setAsking(false); setSheet(null); }}
         onSave={(v, ti) => {
           up(st => {
             const e = { ...(st.packs[p].edits[s.key] || {}) };
@@ -304,6 +312,7 @@ export default function PackStoriesPage() {
             if (ti && ti !== m.title) e.title = ti; else delete e.title;
             st.packs[p].edits[s.key] = e;
           });
+          setAsking(false);
           setSheet(null);
         }}
       />
@@ -311,10 +320,10 @@ export default function PackStoriesPage() {
   } else if (sheet?.kind === 'export') {
     sheetBody = (
       <>
-        <div className="xhead"><h3>שיתוף והעתקה</h3><button className="xclose" aria-label="סגירה" onClick={() => setSheet(null)}>✕</button></div>
+        <div className="xhead"><h3>{t('shareAndCopy')}</h3><button className="xclose" aria-label={t('close')} onClick={() => setSheet(null)}>✕</button></div>
         <div className="seg" style={{ marginTop: 10 }}>
-          <button className={!X.all ? 'on' : ''} onClick={() => setX(x => ({ ...x, all: false }))}><i style={{ background: GROUP_HEX[p - 1] }} />דבוקה {p}</button>
-          <button className={X.all ? 'on' : ''} onClick={() => setX(x => ({ ...x, all: true }))}>כל השלוש</button>
+          <button className={!X.all ? 'on' : ''} onClick={() => setX(x => ({ ...x, all: false }))}><i style={{ background: GROUP_HEX[p - 1] }} />{t('pack', { n: p })}</button>
+          <button className={X.all ? 'on' : ''} onClick={() => setX(x => ({ ...x, all: true }))}>{t('allThree')}</button>
         </div>
         <div className="xopts">
           {exportOpts.map(o => {
@@ -322,22 +331,22 @@ export default function PackStoriesPage() {
             return (
               <button key={o.k} className={`xopt ${X.variant === o.k ? 'on' : ''}`} disabled={dis} onClick={() => setX(x => ({ ...x, variant: o.k }))}>
                 <span className={`xth ${o.k === 'splits' ? 'stk' : ''}`}>
-                  <canvas ref={el => { xthRefs.current[o.k] = el; }} />
+                  <canvas ref={el => { drawThumb(el, o.k); }} />
                   {X.all && <em>×3</em>}
                 </span>
                 <b>{o.t}</b>
-                <small>{dis ? 'אין הקפות בדבוקה הזו' : o.d}</small>
+                <small>{dis ? t('noLapsInPack') : o.d}</small>
                 <span className="rad" />
               </button>
             );
           })}
         </div>
         <div className="xact">
-          <button className="btn b2" disabled={!canCopy} onClick={doCopy}>העתקה</button>
-          <button className="btn b1" onClick={doShare}>{X.all ? 'שיתוף 3 תמונות' : 'שיתוף / שמירה'}</button>
+          <button className="btn b2" disabled={!canCopy} onClick={doCopy}>{t('copy')}</button>
+          <button className="btn b1" onClick={doShare}>{X.all ? t('shareThree') : t('shareSave')}</button>
         </div>
         <div className="src" style={{ textAlign: 'center' }}>
-          {X.all ? 'העתקה עובדת על תמונה אחת — לשלוש משתמשים בשיתוף.' : 'אחרי העתקה: בסטורי באינסטגרם לוחצים ארוך ← "הדבקה", והתמונה נכנסת כמדבקה.'}
+          {X.all ? t('copyOne') : t('afterCopy')}
         </div>
       </>
     );
@@ -348,18 +357,18 @@ export default function PackStoriesPage() {
 
   const numbersBody = (
     <>
-      <div className="sec">סוג הסטורי · לכל הדבוקות</div>
+      <div className="sec">{t('storyKind')}</div>
       <div className="seg">
         {(Object.keys(LAYOUTS) as Array<keyof typeof LAYOUTS>).map(k => (
           <button key={k} className={`lay ${S.layout === k ? 'on' : ''}`} onClick={() => up(s => { s.layout = k; })}>
             <span className="mini">{k === 'chart' ? <><b className="a" /><b className="b" /></> : <><b className="r" /><b className="s" /></>}</span>
-            {LAYOUTS[k].name}
-            <small>{k === 'chart' ? 'מספר גדול והקפות' : 'מסלול ושורת מספרים'}</small>
+            {t(`layout_${k}`)}
+            <small>{k === 'chart' ? t('kindChartSub') : t('kindMapSub')}</small>
           </button>
         ))}
       </div>
 
-      <div className="sec">מה ייכתב על הסטורי · לכל שלוש הדבוקות</div>
+      <div className="sec">{t('whatWritten')}</div>
       <div className="card">
         {METRIC_ORDER[S.layout].map(k => {
           const on = cfg.metrics[S.layout].includes(k);
@@ -368,8 +377,8 @@ export default function PackStoriesPage() {
             <button key={k} className={`opt ${on ? 'on' : ''}`} disabled={dis} onClick={() => toggleMetric(k)}>
               <span className="ck">{on ? '✓' : ''}</span>
               <span className="tx">
-                <span className="tt">{METRICS[k].title}</span>
-                <span className="ds" style={{ display: 'block' }}>{METRICS[k].desc}</span>
+                <span className="tt">{t(`metric_${k}`)}</span>
+                <span className="ds" style={{ display: 'block' }}>{t(`metricDesc_${k}`)}</span>
                 <span className="vals">
                   {PACKS.map(n => (
                     <span key={n}><i style={{ background: GROUP_HEX[n - 1] }} /><bdi dir="ltr">{metricPreview(S, sess, n, k)}</bdi></span>
@@ -381,14 +390,14 @@ export default function PackStoriesPage() {
         })}
       </div>
 
-      <div className="sec">{summ ? 'המסלול' : 'הגרף'}</div>
+      <div className="sec">{summ ? t('route') : t('chart')}</div>
       <div className="card">
         <button className={`opt ${cfg.chart ? 'on' : ''}`} onClick={toggleChart}>
           <span className="ck">{cfg.chart ? '✓' : ''}</span>
           <span className="tx">
-            <span className="tt">{summ ? 'מסלול הריצה' : 'גרף ניתוח אימון'}</span>
+            <span className="tt">{summ ? t('runRoute') : t('workoutChart')}</span>
             <span className="ds" style={{ display: 'block' }}>
-              {summ ? 'המסלול של רץ אחד מהדבוקה, מה-GPS.' : 'ההקפות של רץ אחד מהדבוקה. ברירת המחדל: מי ששמר הכי הרבה הקפות.'}
+              {summ ? t('routeOf') : t('lapsOf')}
             </span>
           </span>
         </button>
@@ -397,20 +406,20 @@ export default function PackStoriesPage() {
           return (
             <button key={n} className="fr" disabled={!r} onClick={() => { up(s => { s.pack = n; }); setSheet({ kind: 'chart' }); }}>
               <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />
-              <span className="nm">{r ? <><bdi dir="ltr">{r.name}</bdi> · {summ ? <><bdi dir="ltr">{fmtKm(r.dist)}</bdi> ק״מ</> : <>{r.laps.length} הקפות</>}</> : (summ ? 'אין מסלול' : 'אין הקפות')}</span>
-              {r && <span className="x">החלפה ‹</span>}
+              <span className="nm">{r ? <><bdi dir="ltr">{r.name}</bdi> · {summ ? <><bdi dir="ltr">{fmtKm(r.dist)}</bdi> {tc('km')}</> : t('laps', { n: r.laps.length })}</> : (summ ? t('noRoute') : t('noLaps'))}</span>
+              {r && <span className="x">{t('swap')}</span>}
             </button>
           );
         })}
       </div>
       <div className="lim">
         {summ
-          ? `נכנסים עד ${max} מספרים, בשורה אחת מתחת ללוגו. מרחק, קצב וזמן הם של הריצה שהמסלול שלה מוצג.`
-          : `נכנסים עד ${max} מספרים: הראשון גדול, השני קטן מתחתיו.`}
+          ? t('limMap', { max })
+          : t('limChart', { max })}
       </div>
       {rankedOn >= 2 && (
         <button className={`tg ${S.nextInLine ? 'on' : ''}`} style={{ marginTop: 8 }} onClick={() => up(s => { s.nextInLine = !s.nextInLine; })}>
-          <span>אם אותו רץ זוכה בשניהם, השני עובר לבא בתור</span><i />
+          <span>{t('nextInLine')}</span><i />
         </button>
       )}
     </>
@@ -418,31 +427,31 @@ export default function PackStoriesPage() {
 
   const designBody = (
     <>
-      <div className="sec">רקע</div>
+      <div className="sec">{t('background')}</div>
       <div className="seg">
-        <button className={S.bg === 'club' ? 'on' : ''} onClick={() => up(s => { s.bg = 'club'; })}>תמונת המועדון</button>
-        <button className={S.bg === 'mine' ? 'on' : ''} onClick={() => fileRef.current?.click()}>{assets.myBg ? 'התמונה שלי' : 'תמונה שלי…'}</button>
-        <button className={S.bg === 'clear' ? 'on' : ''} onClick={() => up(s => { s.bg = 'clear'; })}>שקוף</button>
+        <button className={S.bg === 'club' ? 'on' : ''} onClick={() => up(s => { s.bg = 'club'; })}>{t('bgClub')}</button>
+        <button className={S.bg === 'mine' ? 'on' : ''} onClick={() => fileRef.current?.click()}>{assets.myBg ? t('bgMine') : t('bgPick')}</button>
+        <button className={S.bg === 'clear' ? 'on' : ''} onClick={() => up(s => { s.bg = 'clear'; })}>{t('bgClear')}</button>
       </div>
 
-      <div className="sec">לוגו</div>
+      <div className="sec">{t('logo')}</div>
       <div className="logos">
         {(Object.keys(LOGO_KINDS) as LogoKind[]).map(k => (
           <button key={k} className={`lgo ${S.logo.kind === k ? 'on' : ''}`} onClick={() => up(s => { s.logo.kind = k; })}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {LOGO_KINDS[k].src ? <img src={LOGO_KINDS[k].src} alt="" className={S.logo.color} /> : <span className="nolg">✕</span>}
-            <small>{LOGO_KINDS[k].name}</small>
+            <small>{t(`logo_${k}`)}</small>
           </button>
         ))}
       </div>
       {S.logo.kind !== 'none' && (
         <div className="seg" style={{ marginTop: 8 }}>
-          <button className={S.logo.color === 'white' ? 'on' : ''} onClick={() => up(s => { s.logo.color = 'white'; })}>לוגו לבן</button>
-          <button className={S.logo.color === 'black' ? 'on' : ''} onClick={() => up(s => { s.logo.color = 'black'; })}>לוגו שחור</button>
+          <button className={S.logo.color === 'white' ? 'on' : ''} onClick={() => up(s => { s.logo.color = 'white'; })}>{t('logoWhite')}</button>
+          <button className={S.logo.color === 'black' ? 'on' : ''} onClick={() => up(s => { s.logo.color = 'black'; })}>{t('logoBlack')}</button>
         </div>
       )}
 
-      <div className="sec">מה רואים על התמונה</div>
+      <div className="sec">{t('whatSeen')}</div>
       <div className="card">
         {SHOW.map(([k, n]) => (
           <button key={k} className={`tg sw ${S.show[k] ? 'on' : ''}`} onClick={() => up(s => { s.show[k] = !s.show[k]; })}>
@@ -455,11 +464,11 @@ export default function PackStoriesPage() {
 
   const captionBody = (
     <>
-      <div className="sec">כיתוב לכל דבוקה (לא חובה)</div>
+      <div className="sec">{t('captionPer')}</div>
       {PACKS.map(n => (
         <div key={n} className="capin">
           <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />
-          <input className="inp" aria-label={`כיתוב לדבוקה ${n}`} placeholder={`דבוקה ${n}`} value={S.packs[n].caption}
+          <input className="inp" aria-label={t('captionFor', { n })} placeholder={t('pack', { n })} value={S.packs[n].caption}
             onChange={e => { const v = e.target.value; up(s => { s.packs[n].caption = v; }); }} />
         </div>
       ))}
@@ -472,33 +481,33 @@ export default function PackStoriesPage() {
     sheetBody = (
       <>
         <div className="shead">
-          <canvas ref={thRef} className="lth" width={STORY_W} height={STORY_H} />
+          <canvas ref={el => { if (el && scene) drawStory(el, scene, p); }} className="lth" width={STORY_W} height={STORY_H} />
           <div>
-            <h3>{sheet.kind === 'numbers' ? 'מספרים' : sheet.kind === 'design' ? 'עיצוב' : 'כיתוב'}</h3>
-            <div className="src">דבוקה {p} · מתעדכן תוך כדי</div>
+            <h3>{sheet.kind === 'numbers' ? t('numbers') : sheet.kind === 'design' ? t('design') : t('caption')}</h3>
+            <div className="src">{t('liveUpdate', { n: p })}</div>
           </div>
         </div>
         {sheet.kind === 'numbers' ? numbersBody : sheet.kind === 'design' ? designBody : captionBody}
-        <button className="btn b1 done" onClick={() => setSheet(null)}>סיום</button>
+        <button className="btn b1 done" onClick={() => setSheet(null)}>{tc('done')}</button>
       </>
     );
   }
 
   const on = cfg.metrics[S.layout];
-  const numbersChip = on.length ? `${METRICS[on[0]].title}${on.length > 1 ? ` +${on.length - 1}` : ''}` : 'בלי';
-  const bgName = S.bg === 'club' ? 'תמונת המועדון' : S.bg === 'mine' ? 'התמונה שלי' : 'שקוף';
+  const numbersChip = on.length ? `${t(`metric_${on[0]}`)}${on.length > 1 ? ` +${on.length - 1}` : ''}` : t('none');
+  const bgName = S.bg === 'club' ? t('bgClub') : S.bg === 'mine' ? t('bgMine') : t('bgClear');
 
   let body: React.ReactNode;
   if (step === 0) {
     body = (
       <>
         {days}
-        <div className="sec">מי רץ בכל דבוקה</div>
+        <div className="sec">{t('whoRan')}</div>
         <div className="card">
           {PACKS.map((n, i) => (
             <div key={n} className="pk">
               <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />
-              <span className="n">דבוקה {n}</span>
+              <span className="n">{t('pack', { n })}</span>
               <span className="who" dir="ltr">{firstNames(n)}</span>
               <span className="c">{counts[i]}</span>
             </div>
@@ -506,14 +515,14 @@ export default function PackStoriesPage() {
         </div>
         {un.length > 0 && (
           <>
-            <div className="sec">{un.length} רצו ולא ידוע לאיזו דבוקה. הקישו מספר</div>
+            <div className="sec">{t('unknownPack', { n: un.length })}</div>
             <div className="card">
               {un.map(r => (
                 <div key={r.id} className="un">
                   <span className="nm" dir="ltr">{r.name}</span>
-                  <span className="km"><bdi dir="ltr">{fmtKm(r.dist)}</bdi> ק״מ</span>
+                  <span className="km"><bdi dir="ltr">{fmtKm(r.dist)}</bdi> {tc('km')}</span>
                   {PACKS.map(n => (
-                    <button key={n} style={{ color: GROUP_HEX[n - 1] }} aria-label={`${r.name} לדבוקה ${n}`} onClick={() => up(s => { s.assign[r.id] = n; })}>{n}</button>
+                    <button key={n} style={{ color: GROUP_HEX[n - 1] }} aria-label={t('toPack', { name: r.name, n })} onClick={() => up(s => { s.assign[r.id] = n; })}>{n}</button>
                   ))}
                 </div>
               ))}
@@ -521,11 +530,11 @@ export default function PackStoriesPage() {
           </>
         )}
         <div className="hint">
-          נספרות רק ריצות הבוקר, שהתחילו לפני <bdi dir="ltr">{SESSION_ENDS}</bdi>.
-          {du.length > 0 && <> הוסתרו {du.length} ריצות כפולות (אותה ריצה על שני פרופילים).</>}
-          {' '}המספרים והעיצוב משתנים על התמונה עצמה.
+          {t.rich('onlyMorning', { time: SESSION_ENDS, bdi: (c) => <bdi dir="ltr">{c}</bdi> })}
+          {du.length > 0 && <> {t('duplicates', { n: du.length })}</>}
+          {' '}{t('changeOnPicture')}
         </div>
-        <div className="stepfoot"><button className="btn b1" onClick={() => go(1)}>יצירת התמונה</button></div>
+        <div className="stepfoot"><button className="btn b1" onClick={() => go(1)}>{t('makePicture')}</button></div>
       </>
     );
   } else {
@@ -534,24 +543,24 @@ export default function PackStoriesPage() {
         <div className="ptabs">
           {PACKS.map((n, i) => (
             <button key={n} className={n === p ? 'on' : ''} onClick={() => up(s => { s.pack = n; })}>
-              <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />דבוקה {n} <small>{counts[i]}</small>
+              <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />{t('pack', { n })} <small>{counts[i]}</small>
             </button>
           ))}
         </div>
-        {rs.length > 0 && <button className="runShare" onClick={() => setSheet({ kind: 'runner' })}>משתפים ריצה של רץ מהדבוקה ‹</button>}
+        {rs.length > 0 && <button className="runShare" onClick={() => setSheet({ kind: 'runner' })}>{t('shareRunner')}</button>}
         <div className="prev">
-          {!rs.length && <div className="hint">אין ריצות בוקר בדבוקה הזו.</div>}
+          {!rs.length && <div className="hint">{t('noMorningRuns')}</div>}
           <div className="canvasBox"><canvas ref={cvRef} width={STORY_W} height={STORY_H} /></div>
         </div>
         <div className="chips">
-          <button onClick={() => setSheet({ kind: 'numbers' })}>מספרים: <b>{numbersChip}</b> ‹</button>
-          <button onClick={() => setSheet({ kind: 'design' })}>עיצוב: <b>{LAYOUTS[S.layout].name} · {bgName}</b> ‹</button>
-          <button onClick={() => setSheet({ kind: 'caption' })}>כיתוב: <b>{cfg.caption || 'בלי'}</b> ‹</button>
-          {sl.map((s, i) => <button key={s.key} onClick={() => setSheet({ kind: 'slot', i })}>עריכת {s.title} ‹</button>)}
+          <button onClick={() => setSheet({ kind: 'numbers' })}>{t.rich('chipNumbers', { value: numbersChip, b: (c) => <b>{c}</b> })}</button>
+          <button onClick={() => setSheet({ kind: 'design' })}>{t.rich('chipDesign', { value: `${t(`layout_${S.layout}`)} · ${bgName}`, b: (c) => <b>{c}</b> })}</button>
+          <button onClick={() => setSheet({ kind: 'caption' })}>{t.rich('chipCaption', { value: cfg.caption || t('none'), b: (c) => <b>{c}</b> })}</button>
+          {sl.map((s, i) => <button key={s.key} onClick={() => setSheet({ kind: 'slot', i })}>{t('editSlot', { title: s.title === METRICS[s.key].title ? t(`metric_${s.key}`) : s.title })}</button>)}
         </div>
         <div className="stepfoot">
-          <button className="btn back" onClick={() => { setX(x => ({ ...x, all: true })); setSheet({ kind: 'export' }); }}>כל השלוש</button>
-          <button className="btn b1" onClick={() => { setX(x => ({ ...x, all: false })); setSheet({ kind: 'export' }); }}>שיתוף / העתקה</button>
+          <button className="btn back" onClick={() => { setX(x => ({ ...x, all: true })); setSheet({ kind: 'export' }); }}>{t('allThree')}</button>
+          <button className="btn b1" onClick={() => { setX(x => ({ ...x, all: false })); setSheet({ kind: 'export' }); }}>{t('shareCopy')}</button>
         </div>
       </>
     );
@@ -561,9 +570,9 @@ export default function PackStoriesPage() {
     <div className="psx" dir="rtl" ref={rootRef}>
       {title}
       <div className="steps">
-        {STEPS.map((t, i) => (
-          <button key={t} className={i === step ? 'on' : i < step ? 'done' : ''} onClick={() => go(i)}>
-            <i />{i + 1} · {t}
+        {STEPS.map((i) => (
+          <button key={i} className={i === step ? 'on' : i < step ? 'done' : ''} onClick={() => go(i)}>
+            <i />{i + 1} · {t(`step_${i}`)}
           </button>
         ))}
       </div>
@@ -572,13 +581,12 @@ export default function PackStoriesPage() {
 
       {/* On <body>, not in the page: the app's content column is transformed, which
           would pin `position: fixed` to the column instead of the screen. */}
+      <BottomSheet open={!!sheet} onOpenChange={(o) => { if (!o) setSheet(null); }} beforeClose={() => { if (!typed.current) return true; setAsking(true); return false; }} className="mx-auto max-w-[520px]" title={<span className="sr-only">{t('storyOf', { n: p })}</span>}>
+        {/* Not dragged closed from inside: there are pictures and fields to press here. */}
+        <div className="psx insheet" dir="rtl" data-vaul-no-drag="">{sheetBody}</div>
+      </BottomSheet>
       {createPortal(
         <div className="psx" dir="rtl">
-          <div className={`dim ${sheet ? 'show' : ''}`} onClick={() => setSheet(null)} />
-          <div className={`edit ${sheet ? 'show' : ''}`}>
-            <div className="grab" />
-            {sheetBody}
-          </div>
           <div className={`toast ${toastMsg ? 'show' : ''}`}>{toastMsg}</div>
         </div>,
         document.body,
@@ -588,24 +596,47 @@ export default function PackStoriesPage() {
   );
 }
 
-function SlotEditor({ pack, slot, runners, hasValueEdit, onPick, onRestore, onCancel, onSave }: {
+function SlotEditor({ pack, slot, runners, hasValueEdit, typed, asking, onStay, onPick, onRestore, onCancel, onSave }: {
   pack: Pack;
   slot: ReturnType<typeof slots>[number];
   runners: Array<{ id: string; name: string; val: string }> | null;
   hasValueEdit: boolean;
+  /** Told whether something here is typed and not saved. */
+  typed: MutableRefObject<boolean>;
+  asking: boolean;
+  onStay: () => void;
   onPick: (runId: string) => void;
   onRestore: () => void;
   onCancel: () => void;
   onSave: (value: string, title: string) => void;
 }) {
+  const t = useTranslations('packStories');
+  const tc = useTranslations('common');
+  const tu = useTranslations('unsaved');
   const [value, setValue] = useState(slot.value);
   const [title, setTitle] = useState(slot.title);
+  const changed = value.trim() !== slot.value.trim() || title.trim() !== slot.title.trim();
+  useEffect(() => { typed.current = changed; return () => { typed.current = false; }; }, [typed, changed]);
+  const save = () => onSave(value.trim(), title.trim());
+  if (asking) {
+    return (
+      <div role="alertdialog" aria-label={tu('change')}>
+        <h3>{tu('change')}</h3>
+        <div className="src">{t('unsavedSub')}</div>
+        <div className="seg" style={{ marginTop: 16 }}>
+          <button onClick={onCancel}>{tu('changeLeave')}</button>
+          <button onClick={onStay}>{tu('changeStay')}</button>
+          <button className="on" style={{ background: 'var(--brand)', color: '#fff' }} onClick={save}>{tc('save')}</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
-      <h3>דבוקה {pack} · {slot.title}</h3>
+      <h3>{t('pack', { n: pack })} · {slot.title}</h3>
       {runners && (
         <>
-          <div className="sec">מי</div>
+          <div className="sec">{t('who')}</div>
           <div className="pick">
             {runners.map(r => (
               <button key={r.id} className={slot.run && r.id === slot.run.id ? 'on' : ''} onClick={() => onPick(r.id)}>
@@ -613,23 +644,23 @@ function SlotEditor({ pack, slot, runners, hasValueEdit, onPick, onRestore, onCa
               </button>
             ))}
           </div>
-          <div className="src">מסודר לפי הנתונים מהשעון.</div>
+          <div className="src">{t('sortedByWatch')}</div>
         </>
       )}
-      <div className="sec">הערך שיופיע</div>
+      <div className="sec">{t('valueShown')}</div>
       <div className="row2">
         <input className="inp" value={value} onChange={e => setValue(e.target.value)} />
         <span style={{ fontSize: 12, color: '#6b7280' }}><bdi dir="ltr">{slot.unit}</bdi></span>
       </div>
       <div className="src">
-        מהשעון: <b dir="ltr">{slot.auto}</b>
-        {hasValueEdit && <> · <button onClick={onRestore}>החזר לערך מהשעון</button></>}
+        {t.rich('fromWatch', { value: slot.auto, b: (c) => <b dir="ltr">{c}</b> })}
+        {hasValueEdit && <> · <button onClick={onRestore}>{t('restoreWatch')}</button></>}
       </div>
-      <div className="sec">כותרת</div>
+      <div className="sec">{t('slotTitle')}</div>
       <input className="inp" value={title} onChange={e => setTitle(e.target.value)} />
       <div className="seg" style={{ marginTop: 16 }}>
-        <button onClick={onCancel}>ביטול</button>
-        <button className="on" style={{ background: 'var(--brand)', color: '#fff' }} onClick={() => onSave(value.trim(), title.trim())}>שמירה</button>
+        <button onClick={onCancel}>{tc('cancel')}</button>
+        <button className="on" style={{ background: 'var(--brand)', color: '#fff' }} onClick={save}>{tc('save')}</button>
       </div>
     </>
   );

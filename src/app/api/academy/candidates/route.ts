@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { hasStar, STAR_HE } from '@/lib/signup';
+import { endChatSession } from '@/lib/stream/end-chat';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -14,6 +15,8 @@ import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server
 import { canTakeTrainees } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 import { isRosterTrainee } from '@/lib/academy/report';
+import { errorCode } from '@/lib/errors/swallowed';
+import { readAllRows } from '@/lib/supabase/paginate';
 
 export const dynamic = 'force-dynamic';
 
@@ -263,15 +266,13 @@ export async function GET(request: Request) {
     if (gate.denied) return gate.denied;
 
     const supabase = createServerClient();
-    let { data: rows, error } = (await supabase
+    const cards = (columns: string) => readAllRows<CandidateDbRow>((from, to) => supabase
       .from('academy_candidates')
-      .select(CANDIDATE_COLUMNS + INVITE_COLUMNS)
-      .order('created_at', { ascending: true })) as unknown as { data: CandidateDbRow[] | null; error: { code?: string; message?: string } | null };
+      .select(columns)
+      .order('created_at', { ascending: true }).order('id').range(from, to));
+    let { data: rows, error } = await cards(CANDIDATE_COLUMNS + INVITE_COLUMNS);
     if (error && isMissingColumn(error)) {
-      ({ data: rows, error } = (await supabase
-        .from('academy_candidates')
-        .select(CANDIDATE_COLUMNS)
-        .order('created_at', { ascending: true })) as unknown as { data: CandidateDbRow[] | null; error: { code?: string; message?: string } | null });
+      ({ data: rows, error } = await cards(CANDIDATE_COLUMNS));
     }
 
     if (error) {
@@ -282,11 +283,11 @@ export async function GET(request: Request) {
     // board ("מעבר לאפליקציה"), not the funnel: 57 not-yet-invited trainees are not applicants.
     rows = (rows || []).filter((r: { source?: string | null }) => r.source !== 'import');
 
-    const { data: eventRows, error: eventError } = await supabase
+    const { data: eventRows, error: eventError } = await readAllRows<CandidateEventDbRow>((from, to) => supabase
       .from('academy_candidate_events')
       .select('candidate_id, stage, occurred_at, recorded_by, note')
       .neq('stage', ADDRESS_NOTICE)
-      .order('occurred_at', { ascending: true });
+      .order('occurred_at', { ascending: true }).order('id').range(from, to));
 
     if (eventError) {
       if (isMissingTable(eventError)) return NextResponse.json(NOT_SET_UP);
@@ -296,7 +297,7 @@ export async function GET(request: Request) {
     const caller = gate.caller!;
     const canAdmit = canAdmitToAcademy(caller);
     const notRead = new Set<Part>();
-    const unread: Unread = (part, err) => { notRead.add(part); console.error(`candidates: ${part} not read:`, err); };
+    const unread: Unread = (part, err) => { notRead.add(part); console.error(`candidates: ${part} not read:`, errorCode(err)); };
     const emails = await emailsByCandidate(supabase, rows || [], unread).catch((err: unknown) => { unread('mails', err); return {}; });
     const details = await cardDetails(supabase, rows || [], unread);
     // A runner already in the club who came through the form: most often a Strava signup,
@@ -313,9 +314,9 @@ export async function GET(request: Request) {
     let coaches: Array<{ id: string; name: string; trainees?: number }> = [];
     let multiCoach: boolean | undefined;
     if (canAdmit) {
-      let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await supabase.from('athletes').select('id, name, role, extra_roles, is_academy, approved, status, academy_coach_id').eq('coach_id', COACH_ID);
+      let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await readAllRows<StaffDbRow>((from, to) => supabase.from('athletes').select('id, name, role, extra_roles, is_academy, approved, status, academy_coach_id').eq('coach_id', COACH_ID).order('id').range(from, to));
       const hasExtra = !(staffRes.error && isMissingColumn(staffRes.error));
-      if (!hasExtra) staffRes = await supabase.from('athletes').select('id, name, role').eq('coach_id', COACH_ID);
+      if (!hasExtra) staffRes = await readAllRows<StaffDbRow>((from, to) => supabase.from('athletes').select('id, name, role').eq('coach_id', COACH_ID).order('id').range(from, to));
       // An empty choice would say that the academy has no coaches, and accepting replaces a trainee's whole set.
       if (staffRes.error) throw staffRes.error;
       const staff: StaffDbRow[] = staffRes.data || [];
@@ -332,7 +333,7 @@ export async function GET(request: Request) {
         .sort((a, b) => a.name.localeCompare(b.name));
       // Not read: left out, which the screens take as "several". "false" would let the manager pick one coach only.
       multiCoach = await hasTraineeCoachesTable(supabase, { orThrow: true })
-        .catch((err: unknown) => { console.error('candidates: shared coaches table not read:', err); return undefined; });
+        .catch((err: unknown) => { console.error('candidates: shared coaches table not read:', errorCode(err)); return undefined; });
     }
 
     return NextResponse.json({
@@ -355,7 +356,7 @@ export async function GET(request: Request) {
       rejectLeavesQueue: true,
     });
   } catch (error) {
-    console.error('candidates GET error:', error);
+    console.error('candidates GET error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to read the funnel' }, { status: 500 });
   }
 }
@@ -657,6 +658,7 @@ export async function PATCH(request: Request) {
         else {
           const { error: removeError } = await supabase.from('athletes').update({ status: 'removed' }).eq('id', previousId);
           removedDuplicate = !removeError;
+          if (!removeError && previousId) await endChatSession(previousId, supabase); // best effort, logged there
         }
       }
 

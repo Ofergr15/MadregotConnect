@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Check } from 'lucide-react';
+import { Check, Flag } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { sendJson } from '@/components/academy/completion/shared';
 import { EMPTY_GOAL, distanceLabel, goalTimeText, type Goal } from '@/lib/academy/goal';
@@ -70,7 +70,7 @@ export function RaceResultCard({ athleteId, race, onDone, onRaceChanged }: {
   return (
     <div className="rounded-[22px] bg-white p-4 shadow-[0_1px_2px_rgba(20,22,40,.04),0_8px_22px_rgba(20,22,40,.06)]">
       <div className="text-center">
-        <p className="text-[28px]" aria-hidden>🏁</p>
+        <Flag className="mx-auto h-7 w-7 text-ink-900" aria-hidden />
         <p className="mt-0.5 text-[17px] font-extrabold text-ink-900">{saved ? t('savedTitle') : t('title')}</p>
         <p className="mt-0.5 text-xs text-ink-400">
           <span dir="auto">{race.name}</span>

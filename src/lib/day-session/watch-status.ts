@@ -95,18 +95,36 @@ export function countsOf(list: Pick<RunnerStatus, 'state'>[]): WatchCounts {
 /** The reason that says nothing more: every text not known here. */
 export const GENERAL_REASON = 'גרמין לא קיבל את האימון';
 
+const REASONS = {
+  none: 'לא הגיע',
+  earlier_account: 'נשלח לחשבון גרמין קודם',
+  send_running: SEND_RUNNING_MESSAGE,
+  not_approved: NOT_APPROVED_MESSAGE,
+  login_expired: 'החיבור לגרמין פג. צריך להתחבר מחדש',
+  garmin_busy: 'גרמין עמוס. לנסות שוב עוד כמה דקות',
+  no_answer: 'גרמין לא ענה. לנסות שוב',
+  no_watch: 'אין שעון מחובר',
+  other: GENERAL_REASON,
+};
+
+/** The reason as one fixed word: what the log says of it. 'ours' is a sentence of ours. */
+export function reasonWord(error: string | null | undefined): keyof typeof REASONS | 'ours' {
+  if (!error) return 'none';
+  if (/[א-ת]/.test(error)) return 'ours';
+  if (error === EARLIER_ACCOUNT) return 'earlier_account';
+  if (error.startsWith(SEND_RUNNING)) return 'send_running';
+  if (error === NOT_APPROVED_ERROR) return 'not_approved';
+  if (/auth|token|401|403|unauthori/i.test(error)) return 'login_expired';
+  if (/429|rate|too many/i.test(error)) return 'garmin_busy';
+  if (/5\d\d|timeout|ETIMEDOUT|ECONN|network/i.test(error)) return 'no_answer';
+  if (/No Garmin auth/i.test(error)) return 'no_watch';
+  return 'other';
+}
+
 /** Garmin's errors in words a coach can act on. A sentence of ours is already that. */
 export function reasonText(error: string | null): string {
-  if (!error) return 'לא הגיע';
-  if (/[א-ת]/.test(error)) return error;
-  if (error === EARLIER_ACCOUNT) return 'נשלח לחשבון גרמין קודם';
-  if (error.startsWith(SEND_RUNNING)) return SEND_RUNNING_MESSAGE;
-  if (error === NOT_APPROVED_ERROR) return NOT_APPROVED_MESSAGE;
-  if (/auth|token|401|403|unauthori/i.test(error)) return 'החיבור לגרמין פג. צריך להתחבר מחדש';
-  if (/429|rate|too many/i.test(error)) return 'גרמין עמוס. לנסות שוב עוד כמה דקות';
-  if (/5\d\d|timeout|ETIMEDOUT|ECONN|network/i.test(error)) return 'גרמין לא ענה. לנסות שוב';
-  if (/No Garmin auth/i.test(error)) return 'אין שעון מחובר';
-  return GENERAL_REASON;
+  const word = reasonWord(error);
+  return word === 'ours' ? error! : REASONS[word];
 }
 
 /**

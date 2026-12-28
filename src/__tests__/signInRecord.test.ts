@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { onMovedClock } from './helpers/moved-clock';
 
 /** `signin_ledger`: off, not known or no table = the sign-in as before; on = recorded, or no sign-in. */
 type Row = Record<string, unknown>;
@@ -10,7 +11,7 @@ vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));   // here, not only below: ROW is 
 const h = vi.hoisted(() => ({ session: null as unknown }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { verifyOtp: async () => ({ data: { session: h.session, user: { id: 'u1' } }, error: null }) } }) }));
 const { createSyntheticSession } = await import('@/lib/auth/synthetic-session');
-const { sessionIdOf, SWITCH_WAIT_MS } = await import('@/lib/auth/sign-in-record');
+const { sessionIdOf, RECORD_WAIT_MS, SWITCH_WAIT_MS } = await import('@/lib/auth/sign-in-record');
 const { signInAddressHash } = await import('@/lib/auth/sign-in-erase');
 const { FEATURES } = await import('@/lib/features/flags');
 
@@ -75,15 +76,19 @@ describe('off: a sign-in as it always was', () => {
   it('on for the club, and off for this person by name', async () => { switches = [on(), { ...on('athlete', 'a1'), enabled: false }]; asBefore(await signIn()); });
   it.each(['', 'short'])('on, and the server has no key (%j): signed in, and nothing written in clear', async (key) => { vi.stubEnv('ENCRYPTION_KEY', key); switches = [on()]; asBefore(await signIn()); });
   it('on for the club, and the member does not answer: the sign-in goes on after a moment', async () => {
-    switches = [on()]; memberHangs = true; const t = Date.now(); asBefore(await signIn());
-    expect(Date.now() - t).toBeLessThan(SWITCH_WAIT_MS + 1000);
+    switches = [on()]; memberHangs = true; const { value, ms } = await onMovedClock(() => signIn()); asBefore(value);
+    expect(ms).toBe(SWITCH_WAIT_MS);
   });
   it('on for another, and this member could not be read', async () => { switches = [on('athlete', 'somebody-else')]; memberFails = { code: '57014' }; asBefore(await signIn({})); });
   it('the switch could not be read', async () => { readFails = { code: '57014' }; asBefore(await signIn()); });
   it('the switches have no table', async () => { readFails = { code: '42P01' }; asBefore(await signIn()); });
+  it('the limits themselves stay short', () => {
+    expect(SWITCH_WAIT_MS).toBeLessThanOrEqual(500);
+    expect(RECORD_WAIT_MS).toBeLessThanOrEqual(5000);
+  });
   it('the switch does not answer: the sign-in goes on after a moment', async () => {
-    hangs = true; const t = Date.now(); asBefore(await signIn());
-    expect(Date.now() - t).toBeLessThan(SWITCH_WAIT_MS + 1000);
+    hangs = true; const { value, ms } = await onMovedClock(() => signIn()); asBefore(value);
+    expect(ms).toBe(SWITCH_WAIT_MS);
   });
   it.each(['42P01', 'PGRST205'])('on, and the table is not there yet (%s)', async (code) => { switches = [on()]; answers = [{ code }]; asBefore(await signIn()); });
   it('a client that can read nothing at all', async () => {
@@ -108,7 +113,7 @@ describe('on: recorded, or no sign-in', () => {
   });
   it('the record does not answer: no session is given', async () => {
     switches = [on()]; writeHangs = true;
-    expect(await signIn()).toEqual({ error: 'sign_in_not_recorded' });
+    expect(await onMovedClock(() => signIn())).toEqual({ value: { error: 'sign_in_not_recorded' }, ms: RECORD_WAIT_MS });
     expect(ended).toHaveLength(1);
   });
   it('a way that knows only the address finds the member', async () => { switches = [on('athlete', 'a1')]; await signIn({}); expect(written).toEqual([ROW]); });
@@ -147,7 +152,7 @@ describe('every door says which way it is', () => {
       'app/api/admin/login/route.ts staff_password', 'app/api/auth/apple/route.ts apple', 'app/api/auth/claim-login/route.ts parked_login',
       'app/api/auth/email-code/route.ts email_code', 'app/api/auth/reviewer/route.ts reviewer', 'app/api/auth/silent-session/route.ts remembered_browser',
       'app/api/dev/test-signin/route.ts dev', 'app/api/public/join/verify/route.ts join_code', 'app/api/public/signup/status/route.ts approved_request',
-      'app/api/strava/callback/route.ts strava', 'app/api/strava/callback/route.ts strava_join', 'lib/auth/member-session.ts passed on',
+      'app/api/strava/callback/route.ts strava', 'app/api/strava/callback/route.ts strava_join', 'lib/auth/member-session.ts passed on', 'lib/join-flow/account.ts join_code',
     ]);
   });
   it('and no other file makes a session by itself', () => {

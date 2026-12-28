@@ -19,6 +19,7 @@ import {
   ALBUM_PHOTOS_PAGE_DEFAULT, ALBUM_PHOTOS_PAGE_MAX, clampLimit, eventAlbums, pageOffset, parseAlbumKey, weekAlbums,
   type ClubEvent,
 } from '@/lib/photos/albums';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
       nextOffset: page.nextOffset,
     }, { headers: PRIVATE });
   } catch (error) {
-    console.error('photos album photos failed:', error);
+    console.error('photos album photos failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the album', code: 'internal' }, { status: 500 });
   }
 }

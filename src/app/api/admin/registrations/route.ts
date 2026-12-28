@@ -12,9 +12,21 @@ import {
 import { movesAppleFor } from '@/lib/auth/merge-apple';
 import { lifecycleOn } from '@/lib/lifecycle/events';
 import { isOldJoin } from '@/lib/lifecycle/extras';
+import { errorCode } from '@/lib/errors/swallowed';
+import { fetchAllRows, readAllRows } from '@/lib/supabase/paginate';
+import { readIn } from '@/lib/cron/tick-batch';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+interface RequestRow {
+  id: string; email: string; group_id: string | null; status: string; created_at: string; approved_at: string | null; approved_by: string | null;
+  rejected_at: string | null; rejected_by: string | null; athlete_id: string | null; invite_token: string | null;
+}
+interface AthleteRow {
+  id: string; email: string | null; name: string | null; status: string | null; strava_athlete_id: number | string | null;
+  strava_auth: boolean | null; garmin_auth: boolean | null; onboarding_status: string | null; last_seen_at: string | null;
+}
 
 /**
  * GET /api/admin/registrations — the approval queue behind /dashboard/registrations.
@@ -44,17 +56,15 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const asksOld = lifecycleOn(supabase, auth.user.athleteId);
 
-    let query = supabase
-      .from('signup_requests')
-      .select('id, email, group_id, status, created_at, approved_at, approved_by, rejected_at, rejected_by, athlete_id, invite_token')
+    const { data: rows, error } = await readAllRows<RequestRow>((from, to) => {
+      const query = supabase
+        .from('signup_requests')
+        .select('id, email, group_id, status, created_at, approved_at, approved_by, rejected_at, rejected_by, athlete_id, invite_token');
       // Oldest first for the queue: whoever has been waiting longest is the one
       // to deal with. (An approved/rejected list is nicer newest-first, so it is
       // reversed below rather than ordered twice in SQL.)
-      .order('created_at', { ascending: true });
-
-    if (status !== 'all') query = query.eq('status', status);
-
-    const { data: rows, error } = await query;
+      return (status !== 'all' ? query.eq('status', status) : query).order('created_at', { ascending: true }).order('id').range(from, to);
+    });
     if (error) {
       // The table only exists once 083 has been pasted into the SQL editor —
       // migrations here are applied by hand. Say so plainly instead of 500ing,
@@ -80,7 +90,8 @@ export async function GET(request: Request) {
       ? supabase.from('groups').select('id, name').in('id', groupIds).then(r => r)
       : null;
     const namedRead = rows?.length
-      ? supabase.from('signup_requests').select('id, full_name').in('id', rows.map(r => r.id)).then(r => r)
+      ? readIn<{ id: string; full_name: string | null }>('names on the form', rows.map(r => r.id), (chunk, from, to) =>
+        supabase.from('signup_requests').select('id, full_name').in('id', chunk).order('id').range(from, to))
       : null;
 
     // ── WHERE DID THEY GET TO? ────────────────────────────────────────────────
@@ -110,17 +121,15 @@ export async function GET(request: Request) {
     const byId = new Map<string, AthleteState>();
     const byEmail = new Map<string, AthleteState>();
     if (athleteIds.length || emails.length) {
-      // `.or()` rather than two round trips. Never select the credentials
+      // By id and by email at once, a hundred at a time. Never select the credentials
       // themselves — `strava_auth`/`garmin_auth` are encrypted at rest and a
       // boolean is all this screen can use.
-      const filters: string[] = [];
-      if (athleteIds.length) filters.push(`id.in.(${athleteIds.join(',')})`);
-      if (emails.length) filters.push(`email.in.(${emails.map(e => `"${e}"`).join(',')})`);
-      const { data: athletes } = await supabase
+      // Not read = no list: every row would say "emailed", and a sign-in nobody placed would look like a stranger.
+      const read = (column: 'id' | 'email', values: string[]) => readIn<AthleteRow>('registrations', values, (chunk, from, to) => supabase
         .from('athletes')
         .select('id, email, name, status, strava_athlete_id, strava_auth:has_strava, garmin_auth:has_garmin, onboarding_status, last_seen_at')
-        .or(filters.join(','));
-      for (const a of athletes || []) {
+        .in(column, chunk).order('id').range(from, to), { orThrow: true });
+      for (const a of (await Promise.all([read('id', athleteIds), read('email', emails)])).flat()) {
         const state: AthleteState = {
           id: a.id,
           status: a.status ?? null,
@@ -193,10 +202,11 @@ export async function GET(request: Request) {
     type Candidate = { id: string; name: string | null; confidence: CandidateConfidence; movesAll?: true };
     const candidates = new Map<string, Candidate[]>();
     if (unplaced.length) {
-      const { data: rosterRows } = await supabase
+      // The whole roster. Not read = no list: "nobody like this in the club" is what gets a second row approved.
+      const roster = await fetchAllRows<IdentityRow>((from, to) => supabase
         .from('athletes')
-        .select('id, name, email, role, status, created_at, strava_athlete_id');
-      const roster = (rosterRows || []) as unknown as IdentityRow[];
+        .select('id, name, email, role, status, created_at, strava_athlete_id')
+        .order('id').range(from, to) as unknown as PromiseLike<{ data: IdentityRow[] | null; error: unknown }>);
       for (const r of unplaced) {
         const a = (r.athlete_id ? byId.get(r.athlete_id) : null) || byEmail.get(String(r.email).toLowerCase());
         if (!a) continue;
@@ -221,8 +231,7 @@ export async function GET(request: Request) {
     // the column still gets the queue, only without names.
     const fullNames = new Map<string, string>();
     if (namedRead) {
-      const { data: named } = await namedRead;
-      for (const n of (named || []) as Array<{ id: string; full_name: string | null }>) {
+      for (const n of await namedRead) {
         if (n.full_name?.trim()) fullNames.set(n.id, n.full_name.trim());
       }
     }
@@ -280,7 +289,7 @@ export async function GET(request: Request) {
       migrated: true,
     });
   } catch (err) {
-    console.error('Failed to load signup requests:', err);
+    console.error('Failed to load signup requests:', errorCode(err));
     reportRouteError('admin/registrations', err);
     return NextResponse.json({ error: 'Failed to load registrations' }, { status: 500 });
   }

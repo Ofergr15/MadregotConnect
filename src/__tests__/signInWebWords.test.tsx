@@ -91,6 +91,8 @@ it('the sheet in English: one attempt, no Hebrew', async () => {
 });
 
 describe('the join form', () => {
+  // Each test is a visit of its own: the form keeps its step and what was typed for the tab.
+  beforeEach(() => { sessionStorage.clear(); window.history.replaceState(null, ''); });
   const sendForm = async () => {
     await show(<JoinFlow initialPath="club" />);
     const inputs = document.querySelectorAll('input');

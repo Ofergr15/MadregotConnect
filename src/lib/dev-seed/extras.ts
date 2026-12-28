@@ -13,7 +13,7 @@
  *               already cover them; these rows are the durable history.
  *   academy   — the second staff member becomes an `academy_coach`, the first a club `coach`;
  *               six runners are academy trainees paired with that coach (legacy column and
- *               academy_trainee_coaches), and a three-workout library.
+ *               academy_trainee_coaches; four in the packs track, one online, one not chosen), and a three-workout library.
  *   chat      — a few messages per group channel. Chat lives in Stream, not in the database,
  *               so these are written only when the script is given a dev Stream app
  *               explicitly (see scripts/seed-dev.mts); the default run never touches Stream.
@@ -74,13 +74,18 @@ export function buildSeedExtras(club: SeedClub, opts: { anchor: string }): SeedE
   const staff = club.athletes.filter((a) => !a.group_id);
   const [clubCoach, academyCoach] = staff;
   const trainees = new Set(runners.slice(0, ACADEMY_TRAINEES).map((a) => a.id));
+  // All three of the academy's tracks (athletes.academy_track, migration 411): the packs, one online, one nobody chose for.
+  const trackOf = (id: unknown) => {
+    const i = [...trainees].indexOf(id as string);
+    return i === ACADEMY_TRAINEES - 1 ? null : i === ACADEMY_TRAINEES - 2 ? 'online' : 'frontal';
+  };
   const joined = addDays(opts.anchor, -60);
 
   const athletes = club.athletes.map((a) => {
     if (a.id === clubCoach?.id) return { ...a, role: 'coach' };
     if (a.id === academyCoach?.id) return { ...a, role: 'academy_coach' };
     if (trainees.has(a.id)) {
-      return { ...a, is_academy: true, academy_joined_on: joined, academy_coach_id: academyCoach?.id ?? null };
+      return { ...a, is_academy: true, academy_joined_on: joined, academy_coach_id: academyCoach?.id ?? null, academy_track: trackOf(a.id) };
     }
     return a;
   });

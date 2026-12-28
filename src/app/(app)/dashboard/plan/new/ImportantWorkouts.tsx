@@ -4,12 +4,12 @@
 // quality days card while `important_workout_mark` is on. What it starts does not happen here: the question after the run and
 // the staff's summary read the mark (lib/plans/marked-workout.ts).
 
+import { readHeadline } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useTranslations } from 'next-intl';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isMarkedWorkout, markChosen, presetMark } from '@/lib/plans/marked-workout';
 import { isTogether } from '@/lib/plans/preset-marks';
-import { sessionHeadline } from '@/lib/plans/session-summary';
-import type { StepUnits } from '@/lib/plans/step-display';
 import { cn } from '@/lib/utils';
 
 /** An edit from a screen that does not know the mark keeps the one the workout had; a workout that is new gets its starting one,
@@ -23,10 +23,11 @@ export function keepMark(before: ParsedWorkout[], index: number, workout: Parsed
   return { ...workout, important: presetMark(workout, { together: isTogether(all, all.length - 1, teamDays) }) };
 }
 
-export function ImportantWorkouts({ workouts, teamDays, units, onMark }: {
-  workouts: ParsedWorkout[]; teamDays: number[]; units: StepUnits; onMark: (index: number, workout: ParsedWorkout) => void;
+export function ImportantWorkouts({ workouts, teamDays, onMark }: {
+  workouts: ParsedWorkout[]; teamDays: number[]; onMark: (index: number, workout: ParsedWorkout) => void;
 }) {
   const t = useTranslations('importantWorkouts');
+  const words = useLineWords();
   const rows = workouts.map((w, i) => ({ w, i })).filter(({ w }) => w.steps?.length > 0).sort((a, b) => a.w.dayOfWeek - b.w.dayOfWeek);
   if (!rows.length) return null;
   return (
@@ -37,7 +38,7 @@ export function ImportantWorkouts({ workouts, teamDays, units, onMark }: {
         {rows.map(({ w, i }) => {
           const on = isMarkedWorkout(w);
           const name = w.workoutName || w.name;
-          const what = sessionHeadline(w.steps, units);
+          const what = readHeadline(w.steps, words);
           const day = t(`day.${w.dayOfWeek}`);
           return (
             <li key={i} className="grid min-h-[64px] grid-cols-[54px_1fr_auto_52px] items-center gap-2.5 border-t border-[#ECECEF]">

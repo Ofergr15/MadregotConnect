@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { ownWeekOnlyFrom } from '@/lib/watch/easy-hold';
 import { planRowsFilter, prefersPlan, rowsForReader, withoutDraftsFor } from '@/lib/plans/scope';
 import { academyOnlyReader, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { extractWorkouts, getWorkoutKm } from '@/lib/plans/workout-parsing';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +33,7 @@ export async function GET(request: Request) {
     const weeks = Number.isFinite(n) ? Math.min(MAX_WEEKS, Math.max(1, Math.floor(n))) : 12;
 
     const db = createServerClient();
-    const [{ data, error }, ownCounts, academyOnly] = await Promise.all([
+    const [{ data, error }, ownCounts, academyOnly, ownFrom] = await Promise.all([
       db.from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
         .eq('coach_id', COACH_ID)
@@ -41,12 +43,14 @@ export async function GET(request: Request) {
         .limit(weeks * 3),
       ownPlanRowsCount(me),
       academyOnlyReader(me),
+      ownWeekOnlyFrom(db, me),
     ]);
     if (error) {
-      console.error('[api/me/plan-history]', error);
+      console.error('[api/me/plan-history]', errorCode(error));
       return NextResponse.json({ error: 'failed' }, { status: 500 });
     }
-    const rows = withoutDraftsFor(rowsForReader(withoutOwnRows(data ?? [], ownCounts), me, academyOnly), false);
+    const rows = withoutDraftsFor(rowsForReader(withoutOwnRows(data ?? [], ownCounts), me, academyOnly), false)
+      .filter((r) => r.athlete_id || ownFrom === null || r.week_start_date < ownFrom);
     const byWeek = new Map<string, (typeof rows)[number]>();
     for (const r of [...rows].reverse()) if (prefersPlan(r, byWeek.get(r.week_start_date), me)) byWeek.set(r.week_start_date, r);
 
@@ -74,7 +78,7 @@ export async function GET(request: Request) {
       });
     return NextResponse.json({ weeks: out });
   } catch (err) {
-    console.error('[api/me/plan-history]', err);
+    console.error('[api/me/plan-history]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

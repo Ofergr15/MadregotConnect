@@ -100,6 +100,7 @@ describe('rules', () => {
   });
   it('hideable targets', () => {
     expect(['feed_item', 'comment', 'run_chat_message', 'academy_message', 'group_chat_message'].every(isHideable)).toBe(true);
+    expect(['meetup_message', 'workout_share'].every(isHideable)).toBe(true);
     expect(isHideable('photo')).toBe(false);
   });
 });

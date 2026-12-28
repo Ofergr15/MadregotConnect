@@ -19,7 +19,7 @@
  *    the trainee is never counted under "עוד אין תוכנית".
  */
 
-import { DAYS_NOT_READ_ERROR, MONITOR_ONLY, MONITOR_ONLY_MESSAGE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
+import { DAYS_NOT_READ_ERROR, MONITOR_ONLY, MONITOR_ONLY_MESSAGE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE, WEEK_AS_PUBLISHED_UNKNOWN, WEEK_AS_PUBLISHED_UNKNOWN_MESSAGE, WEEK_NOT_GIVEN, WEEK_NOT_GIVEN_MESSAGE, WEEK_NOT_READ, WEEK_NOT_READ_MESSAGE } from '@/lib/watch/send-words';
 import type { ConnectionState } from '../providers/health';
 import type { DispatchReport, DispatchRow } from './dispatch';
 
@@ -39,6 +39,8 @@ export interface DispatchRosterEntry {
   sendableWorkouts?: number | null;
   /** Marked "monitoring only" (lib/watch/monitor-only.ts): their week stays off the watch on purpose, so it is not undelivered. */
   monitorOnly?: true;
+  /** Only when the answer has `publishedOnly`: a week is saved and was not given to them, so `planWorkouts` is 0. */
+  weekNotGiven?: true;
 }
 
 /** `{ workouts: [...] }` (an academy plan) or the club's grouped shape — the count either way. */
@@ -58,6 +60,8 @@ export type WeekStatusKind = 'delivered' | 'undelivered' | 'no_plan';
 
 export interface WeekStatusRow {
   athleteId: string;
+  /** The week this row was read for: the only one its button may send. */
+  weekStart: string;
   name: string;
   kind: Exclude<WeekStatusKind, 'delivered'>;
   /** The one line under the name, in Hebrew. */
@@ -101,7 +105,7 @@ function daysBetween(from: string, to: string): number {
 
 /** The reason line for a trainee whose week did not reach the watch. */
 export function undeliveredReason(entry: DispatchRosterEntry, failing: DispatchRow[]): string {
-  if (!entry.hasGarmin) return 'אין Garmin מחובר, התוכנית לא יכולה להגיע לשעון';
+  if (!entry.hasGarmin) return 'אין Garmin מחובר, אי אפשר לשלוח לשעון';
   const worst = failing[0];
   if (!worst) return 'התוכנית נשמרה ולא נשלחה לשעון';
   const many = failing.length > 1 ? ` · ${failing.length} אימונים` : '';
@@ -114,11 +118,11 @@ export function undeliveredReason(entry: DispatchRosterEntry, failing: DispatchR
       if (worst.blame === 'ours') return `תקלה אצל Garmin או אצלנו${many}`;
       return `השליחה נכשלה${many}`;
     case 'unconfirmed':
-      return `Garmin קיבל ולא אישר${many}`;
+      return `עוד לא ידוע אם נשלח${many}`;
     case 'not_sent':
       return `לא נשלח לשעון${many}`;
     default:
-      return 'לא הגיע לשעון';
+      return 'לא נשלח לשעון';
   }
 }
 
@@ -147,7 +151,7 @@ export function buildPlanWeekStatus(
     // anything else is left out of every tile rather than guessed.
     if (entry.planWorkouts === null) {
       if (failing.length) {
-        undelivered.push({ athleteId: entry.athleteId, name: entry.name, kind: 'undelivered', reason: undeliveredReason(entry, failing), canResend: entry.hasGarmin });
+        undelivered.push({ athleteId: entry.athleteId, weekStart: opts.weekStart, name: entry.name, kind: 'undelivered', reason: undeliveredReason(entry, failing), canResend: entry.hasGarmin });
       } else if (rows.length) delivered += 1;
       continue;
     }
@@ -158,9 +162,10 @@ export function buildPlanWeekStatus(
       const isNew = !!extra?.academyJoinedOn && daysBetween(extra.academyJoinedOn, opts.weekStart) <= NEW_DAYS;
       noPlan.push({
         athleteId: entry.athleteId,
+        weekStart: opts.weekStart,
         name: entry.name,
         kind: 'no_plan',
-        reason: extra?.hasBand === false
+        reason: entry.weekNotGiven ? 'יש שבוע שמור שעוד לא פורסם' : extra?.hasBand === false
           ? 'עוד אין רמה ועוד אין תוכנית'
           : isNew ? 'חדש באקדמיה, עוד אין תוכנית' : 'עוד אין תוכנית לשבוע הזה',
         canResend: false,
@@ -176,6 +181,7 @@ export function buildPlanWeekStatus(
     if (failing.length || rows.length === 0) {
       undelivered.push({
         athleteId: entry.athleteId,
+        weekStart: opts.weekStart,
         name: entry.name,
         kind: 'undelivered',
         reason: undeliveredReason(entry, failing),
@@ -208,6 +214,9 @@ export function resendErrorText(code: string | null | undefined, said?: string |
     case RACE_KEEPS_DAY: return said || RACE_KEEPS_DAY_MESSAGE;
     case SEND_RUNNING: return SEND_RUNNING_MESSAGE;
     case MONITOR_ONLY: return MONITOR_ONLY_MESSAGE;
+    case WEEK_NOT_GIVEN: return WEEK_NOT_GIVEN_MESSAGE;
+    case WEEK_NOT_READ: return WEEK_NOT_READ_MESSAGE;
+    case WEEK_AS_PUBLISHED_UNKNOWN: return WEEK_AS_PUBLISHED_UNKNOWN_MESSAGE;
     default: return 'השליחה נכשלה';
   }
 }

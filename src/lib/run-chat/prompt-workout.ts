@@ -5,6 +5,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import type { PlannedWorkout, WorkoutSegment } from './mock-workout';
 import { formatPace } from '@/lib/pace/format';
+import { errorCode } from '@/lib/errors/swallowed';
 
 interface ParsedSegment {
   kind: WorkoutSegment['kind'];
@@ -423,7 +424,7 @@ export async function parsePromptWorkout(plannedText: string): Promise<PlannedWo
     }
     return parsePromptWorkoutJson(text, plannedText);
   } catch (error) {
-    console.warn('Prompt workout parsing fell back to deterministic plan:', error);
+    console.warn('Prompt workout parsing fell back to deterministic plan:', errorCode(error));
     return fallbackPromptWorkout(plannedText);
   }
 }

@@ -4,6 +4,7 @@
  * run chat, which enriches on demand when it opens an activity that the sync
  * has not reached yet.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt, encrypt } from '@/lib/encryption';
 import { ensureGpxBucket, GPX_BUCKET, gpxRef } from './gpx-store';
@@ -193,7 +194,7 @@ export async function enrichStravaActivity(
     // already in the response.
     const detail = await client.getActivity(stravaActivityId).catch((detailErr) => {
       note(detailErr);
-      console.warn(`Strava detail for ${stravaActivityId} unavailable:`, detailErr);
+      console.warn('Strava detail unavailable:', errorCode(detailErr));
       return null;
     });
 
@@ -287,7 +288,7 @@ export async function enrichStravaActivity(
       ({ error } = await applyPatch(corePatch));
     }
     if (error) {
-      console.warn(`enrichStravaActivity ${stravaActivityId} update failed:`, error.message);
+      console.warn('enrichStravaActivity update failed:', errorCode(error));
       return null;
     }
 
@@ -297,7 +298,7 @@ export async function enrichStravaActivity(
     return storedLaps.length;
   } catch (err) {
     note(err);
-    console.warn(`enrichStravaActivity ${stravaActivityId} failed:`, err);
+    console.warn('enrichStravaActivity failed:', errorCode(err));
     return null;
   }
 }
@@ -344,7 +345,7 @@ async function applyStravaCaption(
     .eq('activity_id', activityId)
     .is('body', null);
   if (error) {
-    console.warn(`Strava caption for activity ${activityId} not stored:`, error.message);
+    console.warn('Strava caption not stored:', errorCode(error));
   }
 }
 

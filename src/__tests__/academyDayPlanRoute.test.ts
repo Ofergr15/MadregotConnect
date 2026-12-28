@@ -895,6 +895,24 @@ describe('POST /api/academy/day-plan', () => {
       expect((await ask(true)).status).toBe(403);
     });
 
+    // Item 144: what a coach sees before adding from the book is what the day's send would write.
+    it.each([1, 2, 3])('pack %i: the preview from the book has the paces of the send, with a pace update too', async (lane) => {
+      switches = [{ feature: 'book_club_to_trainee', scope_type: 'club', scope_id: '*', enabled: true }];
+      update({ reps: -7 });
+      const { POST: fit } = await import('@/app/api/academy/day-plan/club-fit/route');
+      const workout = { name: 'אימון שלישי', notes: 'בערב', steps: club, paceLane: lane };
+      const seen = await (await fit(new Request('http://x/api/academy/day-plan/club-fit', { method: 'POST', body: JSON.stringify({ athleteId: 'shahar', date: DATE, workout }) }))).json();
+      expect(seen).toMatchObject({ fits: true, lane, thresholdSec: 270, paceBasis: 'test' });
+      expect(seen.preview.paceAdjust, 'the pace update is in it').toBeTruthy();
+      expect(writes).toEqual([]);
+      await send(lane, { notes: 'בערב' });
+      const [sent] = normalizeParsedWorkouts({ workouts: [seen.preview] }).workouts;
+      expect(tuesday().steps).toEqual(sent.steps);
+      // And the relative steps, put in the week as a workout of the academy's book, come to the same.
+      expect(applyPaceAdjust(resolveLibraryWorkout(seen.workout, { thresholdPaceSec: 270, dayOfWeek: 2 })!, 270, seen.preview.paceAdjust ?? {})).toEqual(seen.preview);
+      switches = [];
+    });
+
     it('a name that holds the pack’s pace is said by the structure', async () => {
       await send(1, { name: '5 × 1 ק״מ ב-3:20' });
       expect(tuesday().name).not.toMatch(/\d:\d{2}/);

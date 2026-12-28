@@ -295,19 +295,29 @@ export function chartIntensity(s: WorkoutStep): number {
 // group2Pace/group3Pace. The builder always reads and writes all three, so a new
 // block or an edited pace never leaves ❷/❸ behind (the editor used to set ❶ only,
 // and the watch then had nothing to show the other packs).
+//
+// Nothing written for ❷/❸ = as ❶. Written with no numbers in it = that pack has no pace
+// (splitGroups NONE), and it stays without one until the coach gives it one: null here.
 
-export type PackPaces = [GroupPace, GroupPace, GroupPace];
+export const PACK_MARK = ['❶', '❷', '❸'] as const;
+export type PackPaces = [GroupPace | null, GroupPace | null, GroupPace | null];
 
+const NO_PACE = { min: null, max: null } as unknown as GroupPace;
+
+/** Each pack's pace as it is stored; null when no pack has one. */
 export function packPaces(s: WorkoutStep): PackPaces | null {
-  if (!s.targetPaceMinPerKm) return null;
-  const g1 = { min: s.targetPaceMinPerKm, max: s.targetPaceMaxPerKm ?? s.targetPaceMinPerKm };
-  // An empty pack (no numbers in it) opens on ❶'s pace: the editor must never write 0:00 back.
-  const or1 = (p?: GroupPace | null) => (p?.min ? p : g1);
-  return [g1, or1(s.group2Pace), or1(s.group3Pace)];
+  const band = (min?: number | null, max?: number | null): GroupPace | null => {
+    const [a, b] = [min || max, max || min];
+    return a && b ? { min: a, max: b } : null;
+  };
+  const g1 = band(s.targetPaceMinPerKm, s.targetPaceMaxPerKm);
+  const of = (p?: GroupPace | null) => (p ? band(p.min, p.max) : g1);
+  const all: PackPaces = [g1, of(s.group2Pace), of(s.group3Pace)];
+  return all.some(Boolean) ? all : null;
 }
 
-export const allPacksSame = (p: PackPaces): boolean =>
-  p.every((x) => x.min === p[0].min && x.max === p[0].max);
+export const samePackPace = (a: GroupPace | null, b: GroupPace | null): boolean => a?.min === b?.min && a?.max === b?.max;
+export const allPacksSame = (p: PackPaces): boolean => p.every((x) => samePackPace(x, p[0]));
 
 // Pace text in a note ("4:15 (4:25) ((4:35))", "4:40-5:15"). Durations ("1:40:00")
 // are not paces and are left alone.
@@ -325,13 +335,22 @@ export function stripPaceText(notes: string | undefined): string | undefined {
   return out || undefined;
 }
 
+/** Writes the packs' paces. A pack whose pace is the one it had keeps what is stored for it, none included. */
 export function setPackPaces<S extends WorkoutStep>(s: S, p: PackPaces): S {
+  const was = packPaces(s);
   const norm = (x: GroupPace): GroupPace => ({ min: Math.min(x.min, x.max), max: Math.max(x.min, x.max) });
-  const [a, b, c] = p.map(norm) as PackPaces;
+  const kept = (i: number) => !!was && samePackPace(was[i], p[i]);
+  const other = (i: 1 | 2, stored: GroupPace | undefined): GroupPace | undefined => {
+    if (stored && kept(i)) return stored;
+    const x = p[i];
+    return x ? norm(x) : p[0] ? NO_PACE : undefined;
+  };
+  const out: S = { ...s, group2Pace: other(1, s.group2Pace), group3Pace: other(2, s.group3Pace), notes: stripPaceText(s.notes) };
+  if (!p[0]) return { ...out, targetPaceMinPerKm: undefined, targetPaceMaxPerKm: undefined };
+  const first = norm(p[0]);
   return {
-    ...s, targetType: 'pace', targetZone: undefined,
-    targetPaceMinPerKm: a.min, targetPaceMaxPerKm: a.max, group2Pace: b, group3Pace: c,
-    notes: stripPaceText(s.notes),
+    ...out, targetType: 'pace', targetZone: undefined,
+    ...(kept(0) ? {} : { targetPaceMinPerKm: first.min, targetPaceMaxPerKm: first.max }),
   };
 }
 

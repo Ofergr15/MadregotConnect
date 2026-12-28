@@ -399,7 +399,7 @@ function ClassicShareSheet({ subject, onClose, onShared, note }: { subject: Shar
           <X className="h-5 w-5" />
         </button>
       }
-      className="max-h-[92vh]"
+      className="max-h-[92dvh]"
       bodyClassName="flex-1 min-h-0 p-0"
       footer={
         <div className="flex-none border-t border-page px-5 pb-4 pt-2">

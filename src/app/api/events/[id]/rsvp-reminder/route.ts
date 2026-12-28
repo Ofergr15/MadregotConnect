@@ -7,6 +7,7 @@ import { israelToday } from '@/lib/utils';
 import { isRemindable, reminderCopy, rsvpCounts, unansweredFor } from '@/lib/events/rsvp-reminder';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn } from '@/lib/notifications/seen';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       push: { ...reminderCopy('he', { name: e.name, date: e.date }), url: `/dashboard/calendar/${encodeURIComponent(e.id)}` },
     }, { headers: NO_STORE });
   } catch (err) {
-    console.error('GET /api/events/[id]/rsvp-reminder failed:', err);
+    console.error('GET /api/events/[id]/rsvp-reminder failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
   }
 }

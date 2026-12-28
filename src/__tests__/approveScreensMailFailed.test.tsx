@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 import { mailNotSentKey, mailWent, reminderWent, requestAnswer } from '@/lib/onboarding/approve-mail';
 
-const h = vi.hoisted(() => ({ reads: {} as Record<string, unknown> }));
-const mutate = async () => undefined;
+const h = vi.hoisted(() => ({ reads: {} as Record<string, unknown>, again: 0 }));
+const mutate = async () => { h.again += 1; };
 vi.mock('@/lib/api', () => ({ useApi: (k: string | null) => ({ data: k ? h.reads[k] : undefined, error: undefined, isLoading: false, mutate }), apiHeaders: async () => ({}) }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), canApprove: () => true }));
@@ -129,6 +129,22 @@ describe('onboarding funnel: what it claims', () => {
     approveAnswer = { ok: true, alreadyHandled };
     await funnel({ athleteId: null, requestId: 'q1' });
     await waitFor(() => expect(text()).toContain(he.onbFunnel.j.actFailed));
+    expect(button()).toEqual([]);
+  });
+  it.each([
+    ['a request', { athleteId: null, requestId: 'q1' }, { id: 'q1', groupId: 'g1' }],
+    ['a member', { athleteId: 'm1', requestId: null }, { athleteId: 'm1' }],
+  ])('%s: its mark goes along; one that changed is said, and the list is read again', async (_n, who, body) => {
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ error: 'request-changed', message: 'x' }), { status: 409 });
+    }));
+    h.again = 0;
+    await funnel({ ...who, requestMark: 'm-1' });
+    await waitFor(() => expect(text()).toContain(he.registrationsQueue.errorRequestChanged));
+    expect(sent).toEqual([{ ...body, shownMark: 'm-1' }]);
+    expect(h.again).toBe(1);
     expect(button()).toEqual([]);
   });
   it('a member: the link is said to be sent only when a mail went', async () => {

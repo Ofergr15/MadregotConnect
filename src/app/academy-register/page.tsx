@@ -15,6 +15,8 @@ import { HONEYPOT_FIELD, looksLikeToken, numberOnly, phoneProblem, splitName } f
 import { GROUP_DISPLAY, GROUP_TINT } from '@/lib/academy/intake-display';
 import { GENDER_OPTIONS, STILL_HEALTHY_CHANGED, STILL_HEALTHY_YES, maskPhone } from '@/lib/academy/import-form';
 import { levelName } from '@/lib/academy/bands';
+import { JOIN_DRAFT_KEY, academyDraftKey, clearDraft, readDraft, saveDraft, withoutMedical } from '@/lib/form-draft';
+import { useStepHistory } from '@/lib/use-step-history';
 
 // Mirrors the current Google Form "שאלון אישי להצטרפות אל Madregot Academy".
 // Structured name/email/phone are lifted into columns; everything else is stored
@@ -280,6 +282,23 @@ export default function AcademyRegisterPage() {
   // left the applicant unable to sign up. Clamped, they land on the one page, filled in.
   const step = Math.min(rawStep, STEPS.length - 1);
   const [honeypot, setHoneypot] = useState('');
+  // The phone's back goes one page of the form back.
+  const { go: goStep, resume, finish } = useStepHistory<number>(0, (s) => { setError(null); setTried(null); setStep(s); window.scrollTo({ top: 0 }); });
+  /** Where this form's draft is kept; null until it was read. */
+  const [draftKey, setDraftKey] = useState<string | null>(null);
+  /** The unified sign-up's details this form was filled from. */
+  const [handoff, setHandoff] = useState<string | null>(null);
+  useEffect(() => {
+    if (!draftKey || done) return;
+    const kept = withoutMedical(values);
+    saveDraft(draftKey, { values: kept, handoff }, Object.values(kept));
+  }, [draftKey, done, values, handoff]);
+  // Sent: nothing is kept.
+  useEffect(() => {
+    if (!done || !draftKey) return;
+    clearDraft(draftKey, JOIN_HANDOFF_KEY, JOIN_DRAFT_KEY);
+    finish();
+  }, [done, draftKey, finish]);
   // The manager's open/closed switch (lib/academy/registration.ts), answered for
   // this visitor: a personal invitation (?i=) gets through a closed door. Null
   // until known, so a closed academy never flashes the form first.
@@ -289,17 +308,31 @@ export default function AcademyRegisterPage() {
     const q = new URLSearchParams(window.location.search);
     const i = q.get('i');
     setSrc(q.get('src') || (q.get('from') === 'join' ? 'join' : null));
+    // A reload, or Back into the form: what was typed in this tab, without the medical answers.
+    const key = academyDraftKey(looksLikeToken(i) ? i : null);
+    const draft = readDraft<{ values?: Record<string, unknown>; handoff?: string | null }>(key);
+    if (draft?.values) {
+      const kept = draft.values;
+      setValues(prev => ({ ...kept, ...prev }));
+      const at = resume();
+      if (at != null) setStep(at);
+    }
+    setDraftKey(key);
     // From the unified sign-up (components/join/JoinFlow): the details were typed there,
     // so they arrive filled in — the academy's own questions follow, every one of them.
     if (q.get('from') === 'join') {
       try {
-        const d = JSON.parse(sessionStorage.getItem(JOIN_HANDOFF_KEY) || 'null') as { firstName?: string; lastName?: string; email?: string; phone?: string; heard?: string | null; who?: string } | null;
+        const handed = sessionStorage.getItem(JOIN_HANDOFF_KEY);
+        setHandoff(handed);
+        // Handed over again with other details: they are newer than what was kept here. The same ones: what was kept, it may have been corrected.
+        const newer = !!draft && draft.handoff !== handed;
+        const d = JSON.parse(handed || 'null') as { firstName?: string; lastName?: string; email?: string; phone?: string; heard?: string | null; who?: string } | null;
         if (d) {
           const hear = d.heard === 'instagram' ? 'אינסטגרם' : d.heard === 'facebook' ? 'פייסבוק' : d.heard === 'club-member' ? 'חברים' : d.heard ? 'אחר' : undefined;
           setValues(prev => ({
             ...prev,
-            firstName: prev.firstName || d.firstName, lastName: prev.lastName || d.lastName,
-            email: prev.email || d.email, phone: prev.phone || d.phone,
+            firstName: newer ? d.firstName || prev.firstName : prev.firstName || d.firstName, lastName: newer ? d.lastName || prev.lastName : prev.lastName || d.lastName,
+            email: newer ? d.email || prev.email : prev.email || d.email, phone: newer ? d.phone || prev.phone : prev.phone || d.phone,
             ...(hear ? { hearAbout: prev.hearAbout || hear } : {}),
             ...(hear === 'אחר' || d.who ? { hearAboutOther: prev.hearAboutOther || [d.heard === 'saw-us' ? 'ראו אותנו רצים' : d.heard === 'race' ? 'מרוץ' : '', d.who].filter(Boolean).join(' · ') } : {}),
           }));
@@ -391,9 +424,7 @@ export default function AcademyRegisterPage() {
   const next = () => {
     setError(null);
     if (problemOn(step)) { setTried(step); return; }
-    setTried(null);
-    setStep(Math.min(step + 1, STEPS.length - 1));
-    window.scrollTo({ top: 0 });
+    goStep(Math.min(step + 1, STEPS.length - 1));
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -401,7 +432,7 @@ export default function AcademyRegisterPage() {
     // Enter on an early page moves on rather than submitting half a form.
     if (step < STEPS.length - 1) { next(); return; }
     for (let i = 0; i < STEPS.length; i++) {
-      if (problemOn(i)) { setStep(i); setTried(i); return; }
+      if (problemOn(i)) { goStep(i); setTried(i); return; }
     }
     setTried(null);
     if (inFlight.current) return;
@@ -707,7 +738,7 @@ export default function AcademyRegisterPage() {
           <div className="flex gap-2.5 px-[18px] pb-3 pt-3">
             {step > 0 && (
               <button type="button" disabled={submitting}
-                onClick={() => { setError(null); setTried(null); setStep(Math.max(0, step - 1)); window.scrollTo({ top: 0 }); }}
+                onClick={() => goStep(Math.max(0, step - 1))}
                 className="h-[54px] w-24 shrink-0 rounded-[15px] border border-[#E6E6EC] bg-white text-[16.5px] font-extrabold text-[#4A4B57] disabled:opacity-50">
                 חזרה
               </button>

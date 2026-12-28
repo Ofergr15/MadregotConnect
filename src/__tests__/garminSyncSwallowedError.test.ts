@@ -54,12 +54,12 @@ beforeEach(() => {
 const logged = () => (errorLog.mock.calls as unknown[][]).find((c) => c[0] === 'Garmin sync failed for athlete');
 
 describe('garmin sync: the per-athlete catch-all', () => {
-  it('logs a non-auth failure with the athlete id and message, answers Internal error, marks nothing', async () => {
+  it('logs a non-auth failure with the athlete id and the kind of error, answers Internal error, marks nothing', async () => {
     h.thrown = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
     const body = await sync();
     expect(body.results[0]).toEqual({ athleteId: 'ath-1', name: 'Noa', synced: 0, error: 'Internal error' });
     expect(h.marked).toEqual([]);
-    expect(logged()).toEqual(['Garmin sync failed for athlete', 'ath-1', { status: null, authFailed: false, error: 'Error' }, 'canceling statement due to statement timeout']);
+    expect(logged()).toEqual(['Garmin sync failed for athlete', 'ath-1', { status: null, authFailed: false, error: '57014' }]);
   });
 
   it('a refusal there → marked, authFailed in the answer, and the Authorization header never reaches the log', async () => {
@@ -71,7 +71,7 @@ describe('garmin sync: the per-athlete catch-all', () => {
     const body = await sync();
     expect(h.marked).toEqual(['ath-1']);
     expect(body.results[0]).toMatchObject({ authFailed: true, error: 'Internal error' });
-    expect(logged()?.[2]).toEqual({ status: 401, authFailed: true, error: 'AxiosError' });
+    expect(logged()?.[2]).toEqual({ status: 401, authFailed: true, error: 'AxiosError 401' });
     expect(JSON.stringify(errorLog.mock.calls)).not.toContain('SECRET-TOKEN');
   });
 });

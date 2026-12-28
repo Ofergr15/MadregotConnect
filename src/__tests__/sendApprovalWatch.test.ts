@@ -119,3 +119,20 @@ describe('the switch is not read', () => {
     expect([onAccount().length, said().length]).toEqual([2, n]);
   });
 });
+
+describe('what is remembered of the switch, when it does not answer', () => {
+  it.each([
+    ['off, 6 seconds ago', false, 6, false], ['off, over a minute ago', false, 61, true], ['on, an hour ago', true, 3600, true],
+  ])('%s', async (_n, was, sec, waits) => {
+    for (const read of [() => new Promise<null>(() => {}), async () => null]) {
+      A.resetSendApprovalMemo(); vi.setSystemTime(NOW); gate = async () => was; await A.sendApprovalOn();
+      vi.setSystemTime(NOW.getTime() + sec * 1000); gate = read;
+      expect(await A.watchMessageHeld()).toBe(waits);
+    }
+  });
+  it('reads that keep failing do not keep an old "off" alive', async () => {
+    gate = async () => false; await A.sendApprovalOn(); gate = async () => null;
+    const at = async (sec: number) => { vi.setSystemTime(NOW.getTime() + sec * 1000); return A.watchMessageHeld(); };
+    expect([await at(20), await at(40), await at(59), await at(66)]).toEqual([false, false, false, true]);
+  });
+});

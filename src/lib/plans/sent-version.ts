@@ -42,7 +42,7 @@ export async function sentGroupWeek(db: SupabaseClient, weekStart: string): Prom
 }
 
 /** The sent copy pack by pack, or null when it holds only pack 1's paces. */
-function packsOf(version: SentVersion): GroupedWeeklyPlans | null {
+export function packsOf(version: SentVersion): GroupedWeeklyPlans | null {
   const packs = splitIntoGroups({ ...version.body, workouts: version.body.workouts.map((w) => ({ ...w, steps: w.steps ?? [] })) });
   const onePaceForAll = sameWeek(packs.group1.workouts, packs.group2.workouts) && sameWeek(packs.group1.workouts, packs.group3.workouts);
   return version.source?.kind && onePaceForAll ? null : packs;

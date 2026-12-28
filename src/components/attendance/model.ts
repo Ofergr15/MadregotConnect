@@ -8,7 +8,7 @@ export interface AttendanceData {
   today: string;
   days: SessionDay[];
   people: Record<string, Person>;
-  sizes: { 1: number; 2: number; 3: number; academy: number };
+  sizes: { 1: number; 2: number; 3: number; academy: number; /** Of the academy's, online and not expected. */ online?: number };
 }
 
 export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -29,11 +29,15 @@ export function counts(days: SessionDay[]): Map<string, number> {
   return m;
 }
 
-/** A person's row in the screens: a pack 1–3, or the academy. */
-export type Lane = 1 | 2 | 3 | 'academy';
-export const laneOf = (p: Person | undefined): Lane | null => (!p ? null : p.academy ? 'academy' : (p.pack as Lane | null));
-export const LANE_HEX: Record<string, string> = { 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2], academy: '#8E7CFF' };
-export const laneLabel = (l: Lane) => (l === 'academy' ? 'אקדמיה' : `דבוקה ${l}`);
+/** A person's row in the screens: a pack 1–3, the academy, or its online trainees (only when the answer says who they are). */
+export type Lane = 1 | 2 | 3 | 'academy' | 'online';
+export const laneOf = (p: Person | undefined): Lane | null => (!p ? null : p.academy ? (p.online ? 'online' : 'academy') : (p.pack as Lane | null));
+export const LANE_HEX: Record<string, string> = { 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2], academy: '#8E7CFF', online: '#B9AEFF' };
+export const laneLabel = (l: Lane) => (l === 'academy' ? 'אקדמיה' : l === 'online' ? 'אקדמיה אונליין' : `דבוקה ${l}`);
+
+/** How many people a lane has. Whoever trains online is not expected at the club's sessions, so they are not in the academy's. */
+export const laneSize = (sizes: AttendanceData['sizes'], lane: Lane) =>
+  (lane === 'online' ? sizes.online ?? 0 : lane === 'academy' ? sizes.academy - (sizes.online ?? 0) : sizes[lane]);
 
 /** Average per session of one lane's people. */
 export const laneAvg = (days: SessionDay[], people: Record<string, Person>, lane: Lane) =>
@@ -49,7 +53,7 @@ export function week(data: AttendanceData) {
   const ahead = days.filter((d) => !d.held && d.date <= addDays(today, 6));
   const c7 = counts(last7);
   const prior = counts(held(days.filter((d) => d.date > addDays(today, -35) && d.date <= addDays(today, -7))));
-  const missing = unread.length ? [] : [...prior.entries()].filter(([id, n]) => n >= 3 && !c7.has(id) && people[id]?.active).map(([id, n]) => ({ id, n }));
+  const missing = unread.length ? [] : [...prior.entries()].filter(([id, n]) => n >= 3 && !c7.has(id) && people[id]?.active && !people[id].online).map(([id, n]) => ({ id, n }));
   const weeks = new Map<string, number[]>();
   for (const d of held(days)) weeks.set(sundayOf(d.date), [...(weeks.get(sundayOf(d.date)) ?? []), d.came.length]);
   const trend = [...weeks.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-8).map(([w, xs]) => ({ week: w, avg: avg(xs) }));

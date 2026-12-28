@@ -7,8 +7,9 @@ import { CalendarPlus, ChevronRight, MapPin, MessageCircle, Plus, Send } from 'l
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Spinner, SaveFailed } from '@/components/ui';
-import { dayHeading, KIND_LABEL, paceToSeconds, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
+import { dayHeading, KIND_LABEL, paceToSeconds, type DayWords, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 import { Face, KindChip, MatchChip, PackChip, StaticMap, firstName, packHex } from '@/components/run-together/parts';
+import { useDayWords } from '@/components/run-together/use-day-words';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 // One run (mockup screen 4): where on a map, the host and what they said, who is
@@ -25,9 +26,10 @@ function WhatsAppIcon({ className }: { className?: string }) {
   return <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden><path d={WA_ICON} /></svg>;
 }
 
-function dateLine(m: RunMeetup, today: string) {
-  const h = dayHeading(m.date, today);
-  return `${h.title} ${h.title === 'היום' || h.title === 'מחר' ? '' : `${h.sub} `}· ${m.startTime}`.replace('  ', ' ');
+/** The page says it in the reader's words; the WhatsApp text, which goes to other people, in Hebrew. */
+function dateLine(m: RunMeetup, today: string, words?: DayWords) {
+  const h = dayHeading(m.date, today, words);
+  return `${h.title} ${h.title === (words?.today ?? 'היום') || h.title === (words?.tomorrow ?? 'מחר') ? '' : `${h.sub} `}· ${m.startTime}`.replace('  ', ' ');
 }
 
 /** An .ics for the phone's calendar — built here, so it needs no signed-in download. */
@@ -52,6 +54,7 @@ function downloadIcs(m: RunMeetup) {
 export default function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const t = useTranslations('runTogether');
+  const words = useDayWords();
   const router = useRouter();
   const { data, mutate } = useApi<Detail>(`/api/runs/meetups/${id}`);
   const { data: board, mutate: mutateBoard } = useApi<{ today: string; viewer: { pace: string | null } | null }>('/api/runs/meetups');
@@ -85,7 +88,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
       await Promise.all([mutate(), mutateBoard()]);
     } catch { setFailed('join'); } finally { setBusy(false); }
   };
-  const cancel = () => ask('לבטל את הריצה? מי שהצטרף יראה שהיא בוטלה.', () => void doCancel(), 'כן, לבטל');
+  const cancel = () => ask(t('cancelAsk'), () => void doCancel(), t('cancelYes'));
   const doCancel = async () => {
     setBusy(true);
     setFailed(null);
@@ -123,22 +126,22 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           ? <StaticMap lat={m.lat} lng={m.lng} zoom={16} color={color} pinSize={30} className="absolute inset-0" />
           : <div className="absolute inset-0 bg-gradient-to-b from-brand-600/20 to-page" />}
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-page" />
-        <button type="button" onClick={() => router.push('/dashboard/run-together')} aria-label="חזרה"
+        <button type="button" onClick={() => router.push('/dashboard/run-together')} aria-label={t('back')}
           className="absolute start-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/95 text-ink-900 shadow-md"><ChevronRight className="h-6 w-6" /></button>
-        <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer" aria-label="שליחה בוואטסאפ"
+        <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer" aria-label={t('sendWa')}
           className="absolute end-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/95 text-[#128C4A] shadow-md"><WhatsAppIcon className="h-5 w-5" /></a>
       </div>
       <div className="relative -mt-6 px-4">
         <div className="flex flex-wrap gap-1.5"><KindChip m={m} /><PackChip pack={m.pack} small /><MatchChip m={m} myPace={board?.viewer?.pace} /></div>
-        <h1 className="mt-2 text-[26px] font-black leading-tight tracking-tight text-ink-900"><bdi>{dateLine(m, today)}</bdi></h1>
+        <h1 className="mt-2 text-[26px] font-black leading-tight tracking-tight text-ink-900"><bdi>{dateLine(m, today, words)}</bdi></h1>
         <p className="mt-1 flex items-center gap-1 text-[15px] text-ink-700"><MapPin className="h-4 w-4 shrink-0 text-[#FF5315]" /><b className="font-extrabold"><bdi>{m.location}</bdi></b></p>
-        {closed && <p className="mt-2 rounded-xl bg-ink-900/[0.06] px-3 py-2 text-sm font-bold text-ink-500">{m.status === 'cancelled' ? 'הריצה בוטלה' : 'הריצה כבר הייתה'}</p>}
+        {closed && <p className="mt-2 rounded-xl bg-ink-900/[0.06] px-3 py-2 text-sm font-bold text-ink-500">{t(m.status === 'cancelled' ? 'cancelled' : 'past')}</p>}
 
         {(m.distanceKm || m.plannedPace) && (
           <div className="mt-3 flex rounded-2xl bg-card py-2.5">
-            {m.distanceKm != null && <Stat label="מרחק" value={`${m.distanceKm} ק״מ`} />}
-            {m.plannedPace && <Stat label="קצב" value={m.plannedPace} />}
-            {eta && <Stat label="זמן משוער" value={eta} />}
+            {m.distanceKm != null && <Stat label={t('distance')} value={t('kmN', { km: String(m.distanceKm) })} />}
+            {m.plannedPace && <Stat label={t('pace')} value={m.plannedPace} />}
+            {eta && <Stat label={t('eta')} value={eta} />}
           </div>
         )}
 
@@ -146,24 +149,24 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           <Face p={m.host} size={44} ring />
           <div className="min-w-0">
             <b className="block text-[15px] font-black text-ink-900"><bdi>{m.host.name}</bdi></b>
-            <small className="text-xs font-bold text-ink-400">אירוח{m.host.pack ? ` · דבוקה ${m.host.pack}` : ''}</small>
+            <small className="text-xs font-bold text-ink-400">{t('host')}{m.host.pack ? ` · ${t('packChip', { pack: m.host.pack })}` : ''}</small>
             {m.notes && <p className="mt-1.5 text-[14px] leading-relaxed text-ink-700" dir="auto">{m.notes}</p>}
           </div>
           {m.host.hasWhatsApp && (
-            <button type="button" onClick={() => void waTo(m.host.id)} aria-label={`וואטסאפ ל${firstName(m.host.name)}`}
+            <button type="button" onClick={() => void waTo(m.host.id)} aria-label={t('waTo', { name: firstName(m.host.name) })}
               className="-m-1 ms-auto flex h-11 w-11 shrink-0 items-center justify-center self-start rounded-full text-[#128C4A] active:bg-[#128C4A]/10"><WhatsAppIcon className="h-[22px] w-[22px]" /></button>
           )}
         </div>
 
         {failed === 'whatsapp' && <SaveFailed action className="mt-2 px-0.5" />}
-        <p className="mb-2 mt-4 px-0.5 text-[13px] font-extrabold text-ink-400">מגיעים · {m.going.length}</p>
+        <p className="mb-2 mt-4 px-0.5 text-[13px] font-extrabold text-ink-400">{t('comingN', { n: m.going.length })}</p>
         <div className="flex flex-wrap gap-3">
           {m.going.map((p) => (
             <div key={p.id} className="w-[54px] text-center">
               <span className="relative mx-auto block w-fit">
                 <Face p={p} size={44} ring />
                 {p.hasWhatsApp && (
-                  <button type="button" onClick={() => void waTo(p.id)} aria-label={`וואטסאפ ל${firstName(p.name)}`}
+                  <button type="button" onClick={() => void waTo(p.id)} aria-label={t('waTo', { name: firstName(p.name) })}
                     className="absolute -bottom-3 -end-3 flex h-11 w-11 items-center justify-center">
                     <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[#25D366] text-white ring-2 ring-page"><WhatsAppIcon className="h-[13px] w-[13px]" /></span>
                   </button>
@@ -175,20 +178,20 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           {!m.joined && !m.isHost && !closed && (
             <button type="button" onClick={() => void join(true)} className="w-[54px] text-center">
               <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border-2 border-dashed border-brand-600/40 text-brand-600"><Plus className="h-5 w-5" /></span>
-              <small className="mt-1.5 block text-[11.5px] font-extrabold text-brand-600">גם אני?</small>
+              <small className="mt-1.5 block text-[11.5px] font-extrabold text-brand-600">{t('meToo')}</small>
             </button>
           )}
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2">
           <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer"
-            className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-card text-[14px] font-extrabold text-[#0B6E38]"><WhatsAppIcon className="h-[18px] w-[18px]" />וואטסאפ</a>
-          <button type="button" onClick={() => downloadIcs(m)} className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-card text-[14px] font-extrabold text-brand-600"><CalendarPlus className="h-[18px] w-[18px]" />ליומן</button>
+            className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-card text-[14px] font-extrabold text-[#0B6E38]"><WhatsAppIcon className="h-[18px] w-[18px]" />{t('whatsapp')}</a>
+          <button type="button" onClick={() => downloadIcs(m)} className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-card text-[14px] font-extrabold text-brand-600"><CalendarPlus className="h-[18px] w-[18px]" />{t('toCalendar')}</button>
         </div>
 
-        <p className="mb-2 mt-5 flex items-center gap-1.5 px-0.5 text-[13px] font-extrabold text-ink-400"><MessageCircle className="h-4 w-4" />הודעות{data.messages.length ? ` · ${data.messages.length}` : ''}</p>
+        <p className="mb-2 mt-5 flex items-center gap-1.5 px-0.5 text-[13px] font-extrabold text-ink-400"><MessageCircle className="h-4 w-4" />{t('messages')}{data.messages.length ? ` · ${data.messages.length}` : ''}</p>
         <div className="space-y-1.5">
-          {data.messages.length === 0 && <p className="rounded-2xl bg-card px-3.5 py-3 text-[13.5px] text-ink-400">{canWrite ? 'כתבו משהו למי שמגיע — איפה בדיוק נפגשים, מים, קצב.' : 'מי שמגיע יכול לכתוב כאן.'}</p>}
+          {data.messages.length === 0 && <p className="rounded-2xl bg-card px-3.5 py-3 text-[13.5px] text-ink-400">{t(canWrite ? 'messagesFirst' : 'messagesLocked')}</p>}
           {data.messages.map((x) => (
             <div key={x.id} className={cn('flex items-end gap-2', x.mine && 'flex-row-reverse')}>
               <Face p={x.from} size={28} />
@@ -200,15 +203,15 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         </div>
         {canWrite && !closed && (
           <div className="mt-2 flex items-end gap-2 rounded-2xl bg-card p-1.5 ps-3.5">
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={400} placeholder="הודעה למי שמגיע…" aria-label="הודעה"
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={400} placeholder={t('messagePlaceholder')} aria-label={t('message')}
               className="min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-base text-ink-900 placeholder:text-ink-400 focus:outline-none" />
-            <button type="button" onClick={() => void send()} disabled={sending || !text.trim()} aria-label="שליחה"
+            <button type="button" onClick={() => void send()} disabled={sending || !text.trim()} aria-label={t('send')}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white disabled:opacity-40"><Send className="h-[18px] w-[18px]" /></button>
           </div>
         )}
         {failed === 'send' && <SaveFailed action className="mt-1.5 px-1" />}
         {m.isHost && !closed && (
-          <button type="button" onClick={() => void cancel()} disabled={busy} className="mt-6 min-h-[44px] w-full text-[14px] font-extrabold text-accent-red">ביטול הריצה</button>
+          <button type="button" onClick={() => void cancel()} disabled={busy} className="mt-6 min-h-[44px] w-full text-[14px] font-extrabold text-accent-red">{t('cancelRun')}</button>
         )}
         {failed === 'cancel' && <SaveFailed action className="text-center" />}
       </div>
@@ -217,14 +220,14 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+72px)] z-40 mx-auto flex max-w-xl items-center justify-between gap-3 border-t border-ink-900/[0.06] bg-card/95 px-4 py-3 backdrop-blur">
           {m.joined ? (
             <>
-              <div><b className="block text-[15px] font-black text-accent-900">✓ אגיע</b>{failed === 'join' ? <SaveFailed action /> : <small className="text-xs font-bold text-ink-400">עדכנו את {firstName(m.host.name)}</small>}</div>
-              <button type="button" onClick={() => void join(false)} disabled={busy} className="h-11 rounded-xl px-4 text-[14px] font-extrabold text-ink-500">לא אוכל להגיע</button>
+              <div><b className="block text-[15px] font-black text-accent-900">{t('imGoing')}</b>{failed === 'join' ? <SaveFailed action /> : <small className="text-xs font-bold text-ink-400">{t('hostTold', { name: firstName(m.host.name) })}</small>}</div>
+              <button type="button" onClick={() => void join(false)} disabled={busy} className="h-11 rounded-xl px-4 text-[14px] font-extrabold text-ink-500">{t('cantCome')}</button>
             </>
           ) : (
             <>
-              <div><b className="block text-[15px] font-black text-ink-900">מצטרפים?</b>{failed === 'join' ? <SaveFailed action /> : failed === 'declined' ? <SaveFailed text={t('notApproved')} /> : <small className="text-xs font-bold text-ink-400">התראה תגיע ל{firstName(m.host.name)}</small>}</div>
+              <div><b className="block text-[15px] font-black text-ink-900">{t('joining')}</b>{failed === 'join' ? <SaveFailed action /> : failed === 'declined' ? <SaveFailed text={t('notApproved')} /> : <small className="text-xs font-bold text-ink-400">{t('hostWillKnow', { name: firstName(m.host.name) })}</small>}</div>
               <button type="button" onClick={() => void join(true)} disabled={busy}
-                className="h-[50px] rounded-2xl bg-brand-600 px-6 text-base font-black text-white shadow-[0_8px_18px_-8px_rgba(21,37,255,0.7)] disabled:opacity-60">{busy ? '…' : 'אצטרף'}</button>
+                className="h-[50px] rounded-2xl bg-brand-600 px-6 text-base font-black text-white shadow-[0_8px_18px_-8px_rgba(21,37,255,0.7)] disabled:opacity-60">{busy ? '…' : t('join')}</button>
             </>
           )}
         </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
@@ -132,6 +133,12 @@ export function FlowOverlay({ children, label }: { children: ReactNode; label: s
     </div>,
     host,
   );
+}
+
+/** Up or down next to a number, said in words to a screen reader. */
+export function TrendMark({ up, label }: { up: boolean; label: string }) {
+  const Icon = up ? ArrowUp : ArrowDown;
+  return <span role="img" aria-label={label} className="inline-block align-[-2px]"><Icon className="h-[1em] w-[1em]" strokeWidth={3} aria-hidden /></span>;
 }
 
 /** The top bar's text buttons: `‹ השבוע`, `ביטול`, `סיום`. 44px tall. */

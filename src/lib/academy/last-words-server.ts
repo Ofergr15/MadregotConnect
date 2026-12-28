@@ -1,4 +1,5 @@
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { academyChannelId, snapshotFromMessages } from './thread';
 
 /** Only the newest message per side decides — same window as the inbox. */
@@ -50,7 +51,7 @@ export async function readLastWords(athleteIds: string[]): Promise<Map<string, L
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${TIMEOUT_MS} ms`)), TIMEOUT_MS); }),
     ]);
   } catch (err) {
-    console.error('[academy hub] the chat was not read, counting without it:', err);
+    console.error('[academy hub] the chat was not read, counting without it:', errorCode(err));
     return none;
   } finally {
     clearTimeout(timer);

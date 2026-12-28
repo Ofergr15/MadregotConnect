@@ -57,6 +57,7 @@ function builder() {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => builder() }) }));
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => (flagOn ? [{ feature: 'apple_signin', scope_type: 'club', scope_id: '*', enabled: true }] : []),
+  readClubEnablementRows: async () => ({ rows: flagOn ? [{ feature: 'apple_signin', scope_type: 'club', scope_id: '*', enabled: true }] : [], failed: false }),
 }));
 vi.mock('@/lib/auth/member-session', () => ({
   mintMemberSession: async (_db: unknown, member: Row) => {

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr } from '@/lib/utils';
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
 import { coachDays, newestMarks } from '@/lib/attendance/newest-mark';
+import { errorCode } from '@/lib/errors/swallowed';
 import { attendanceRows, coachDayCount, packChannelId, packMembers, savedPractice } from './server';
 import { summariseWeek, type ChatMessage } from './summary';
 
@@ -42,7 +43,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
             createdAt: new Date(m.created_at).toISOString(),
           }));
         } catch (err) {
-          console.warn('[pack-summary] Stream read failed', g.id, err);
+          console.warn('[pack-summary] Stream read failed', g.id, errorCode(err));
         }
       }
       const [members, { data: att, error: attError }] = await Promise.all([
@@ -50,7 +51,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
         db.from('pack_attendance').select('session_date').eq('pack_id', g.id)
           .gte('session_date', weekStart).lt('session_date', weekEnd),
       ]);
-      if (attError) { console.error('[pack-summary] attendance not read', g.id, attError); continue; }
+      if (attError) { console.error('[pack-summary] attendance not read', g.id, errorCode(attError)); continue; }
       const ids = new Set(members.map((m) => m.athleteId));
       const byCoach = coachDays(newest, g.id, (id) => ids.has(id));
       if (!messages.length && !(att || []).length && !byCoach.length) continue; // nothing happened: no row
@@ -70,7 +71,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
         }))).flat();
         if (!messages.length && !attendance.length) continue;
       } catch (err) {
-        console.error('[pack-summary] attendance not read', g.id, err);
+        console.error('[pack-summary] attendance not read', g.id, errorCode(err));
         continue;
       }
       const s = summariseWeek(weekStart, messages, attendance);
@@ -80,7 +81,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
       if (!error) written++;
     }
   } catch (err) {
-    console.error('[pack-summary] failed', err);
+    console.error('[pack-summary] failed', errorCode(err));
   }
   return { written };
 }

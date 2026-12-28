@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { featureResolutions } from '@/lib/features/server';
@@ -71,7 +72,7 @@ async function run(request: Request) {
 
     return NextResponse.json({ dryRun: true, sunday, windows: w, active: ids.length, optedIn: optedIn.length, wouldSend });
   } catch (err: unknown) {
-    console.error('GET /api/cron/your-week error:', err);
+    console.error('GET /api/cron/your-week error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

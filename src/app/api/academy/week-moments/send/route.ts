@@ -6,6 +6,7 @@ import { planWeekStartOf } from '@/lib/utils';
 import { isMomentKind } from '@/lib/academy/week-moments';
 import { cancelScheduled, sendMoment, MomentsNotMigrated } from '@/lib/academy/week-moments-server';
 import { HOUR_PASSED } from '@/lib/publish/passed-hour';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // Shorter than the two minutes after which the tick goes on with a send that was cut (finishCutSends).
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ sentAt: now.toISOString(), recipients: r.sent, ...(r.waiting ? { waiting: r.waiting } : {}) });
   } catch (e) {
     if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: 'Internal error', code: e.code }, { status: 503 });
-    console.error('POST /api/academy/week-moments/send', e);
+    console.error('POST /api/academy/week-moments/send', errorCode(e));
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }
@@ -92,7 +93,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'already sent', code: 'sent', sentAt: r.sentAt }, { status: 409 });
   } catch (e) {
     if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: 'Internal error', code: e.code }, { status: 503 });
-    console.error('DELETE /api/academy/week-moments/send', e);
+    console.error('DELETE /api/academy/week-moments/send', errorCode(e));
     return NextResponse.json({ error: 'Failed to cancel' }, { status: 500 });
   }
 }

@@ -31,6 +31,9 @@ vi.mock('next/cache', async (orig) => ({
   revalidatePath: () => {},
 }));
 
+// Loaded here once: on a busy machine it takes seconds, and they are not to come out of the first test's five.
+await import('@/app/api/academy/coach-tools/route');
+
 beforeAll(() => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
 });

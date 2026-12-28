@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { reviewResolvedCopy } from '@/lib/notifications/copy';
@@ -191,7 +192,7 @@ export async function reconcileResolvedReports(
     } catch (err) {
       // One unreachable athlete must not stop the rest of the pass — and no
       // ledger row was written, so the next tick tries them again.
-      console.error('[feedback] resolved notify failed for', row.id, err);
+      console.error('[feedback] resolved notify failed for', row.id, errorCode(err));
     }
   }
 

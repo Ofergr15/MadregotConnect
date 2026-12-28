@@ -21,7 +21,7 @@ vi.mock('@/lib/cron/auth', () => ({ cronAuthDenied: () => null }));
 vi.mock('@/lib/sentry/cron', () => ({ monitorCron: (_n: string, fn: unknown) => fn }));
 
 const { claimJoinedPolls, createAndSendSurvey } = await import('@/lib/surveys');
-const { savePlannedPolls, sendDuePolls } = await import('@/lib/week-setup/planned-polls-server');
+const { changePlannedPolls, sendDuePolls } = await import('@/lib/week-setup/planned-polls-server');
 const cron = async () => (await import('@/app/api/cron/notifications/route')).GET(new Request('http://x/api/cron/notifications') as never);
 const create = (extra: object = {}) => createAndSendSurvey({ questionHe: 'שאלה', optionsHe: ['א', 'ב'], audienceType: 'all', ...extra });
 const row = () => db.tables.scheduled_notifications[0];
@@ -101,7 +101,7 @@ describe('a poll that rides inside the day-before push', () => {
 describe('a poll timed for later', () => {
   const poll = { id: 'p1', question: 'שאלה', options: ['א', 'ב'], closesAt: null, multi: false, anonymous: false, audienceType: 'all', audienceId: null, sendAt: '2026-12-01T10:30:00.000Z', feed: false, by: 'Coach', byId: null, email: null, createdAt: NOW };
   const tick = () => sendDuePolls(db.client as never, new Date());
-  beforeEach(() => savePlannedPolls(db.client as never, { '2026-11-29': [poll] } as never));
+  beforeEach(() => changePlannedPolls(db.client as never, () => ({ '2026-11-29': [poll] }) as never));
   it('not before its time, and then exactly once, with the job running meanwhile', async () => {
     await tick(); await cron();
     expect(h.sends).toHaveLength(0);

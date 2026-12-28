@@ -10,7 +10,9 @@ import { cn, israelToday } from '@/lib/utils';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useHideShellHeader } from '@/lib/shell-chrome';
 import { useApi } from '@/lib/api';
-import { LoadError, PartialNote, Sheet } from '@/components/ui';
+import { useFeature } from '@/lib/features/use-feature';
+import { QuietLineText } from './QuietLineText';
+import { BackNav, LoadError, PartialNote, Sheet } from '@/components/ui';
 import { WeeklyReview } from '@/components/academy/WeeklyReview';
 import { AcademyPlanComposer } from '@/components/AcademyPlanComposer';
 import { AcademyResults } from '@/components/AcademyResults';
@@ -33,6 +35,7 @@ import { AcademyHome, type QuickKey, type SquareKey } from './AcademyHome';
 import { AcademyMembers } from './AcademyMembers';
 import { AcademyThreads } from './AcademyThreads';
 import { WatchDispatch } from './WatchDispatch';
+import { usePlanWeek, useRunningWeek, useWatchWeek } from './use-plan-week';
 import { CandidateFunnel } from './CandidateFunnel';
 import { WorkoutBook } from './WorkoutBook';
 import { TestRegistry } from './TestRegistry';
@@ -64,11 +67,12 @@ import { hasDetail } from './completion/TestApprovalCard';
 import { CompletionEntry } from './completion/CompletionEntry';
 import { MigrationBoard } from './MigrationBoard';
 import { MigrationEntry } from './MigrationEntry';
+import { TrackPacks } from './TrackPacks';
 import { AcademyImportFlow, ImportEntry } from './AcademyImportFlow';
-import { memberCoachIds, memberCoachNames } from '@/lib/academy/members';
+import { memberCoachIds, memberCoachNames, membersOfAll } from '@/lib/academy/members';
 import { scoped, setAcademyCoachScope } from '@/lib/academy/client-scope';
 import {
-  fmtRate, initialsOf, shiftWeek, sundayOf,
+  fmtRate, initialsOf, shiftWeek,
   type AcademyCoachSummary, type AcademyMember, type AcademyMembersResponse,
 } from './types';
 import { CoachTourOffer } from '@/components/tour/CoachTourOffer';
@@ -116,14 +120,16 @@ export function AcademyShell({
   /** `?thread=<traineeId>` for staff. */
   linkThread: string | null;
 }) {
-  const [now] = useState(() => new Date());
-  const thisWeek = sundayOf(now);
   const [section, setSection] = useState<AcademySection>('overview');
+  // `planWeek`: next week from Saturday 20:00 in Israel, as on the trainee's own home. `plans.week`: the one the plans are open on.
+  const plans = usePlanWeek(section === 'plans');
+  const { planWeek, setWeek: setPlansWeek } = plans;
   // C1 on a phone is one screen under one title row (mockup): the app header folds away
   // there, as on the trainee's own screens. Not while an admin views the app as somebody.
   const [viewingAs] = useState(isViewingPerson);
   useHideShellHeader(section === 'readiness' && !viewingAs);
-  const [dispatchWeek, setDispatchWeek] = useState(thisWeek);
+  const watches = useWatchWeek(section === 'dispatch');
+  const { week: dispatchWeek, setWeek: setDispatchWeek } = watches;
 
   // Sheets and jumps.
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -160,6 +166,10 @@ export function AcademyShell({
   const [migrationOpen, setMigrationOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [correctFor, setCorrectFor] = useState<string | null>(null);
+  // The week that runs now, also on a page left open past Sunday 00:00. A sheet or a send stands on the week it was opened on.
+  const inUse = plans.busy || assigning || saving !== null || addOpen || coachesOpen || registrationsOpen || completionOpen || migrationOpen || importOpen
+    || [selectedId, coachMove, quick, more, paceOpen, missedOpen, copyOpen, readinessOpen, correctFor].some((x) => x !== null);
+  const { now, week: thisWeek } = useRunningWeek(inUse);
   const tt = useTranslations('academyTools');
   const tr = useTranslations('readiness');
   const tm = useTranslations('manageMembersSheets');
@@ -173,15 +183,19 @@ export function AcademyShell({
   setAcademyCoachScope(scopeCoach);
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  const { data: members, isLoading: membersLoading, error: membersError, mutate: refreshMembers } = useApi<AcademyMembersResponse>(
+  const { data: membersRead, isLoading: membersLoading, error: membersError, mutate: refreshMembers } = useApi<AcademyMembersResponse>(
     `/api/academy/members?weekStart=${thisWeek}${scopeQ ? `&${scopeQ}` : ''}`,
   );
-  const { data: prev } = useApi<AcademyMembersResponse>(
+  const members = useMemo(() => membersRead && membersOfAll(membersRead), [membersRead]);
+  const { data: prevRead } = useApi<AcademyMembersResponse>(
     section === 'overview' ? `/api/academy/members?weekStart=${shiftWeek(thisWeek, -1)}${scopeQ ? `&${scopeQ}` : ''}` : null,
   );
+  // Just after the week turned the roster on screen is still the last one's: it is titled, and compared, by its own week.
+  const rosterWeek = members?.weekStart ?? thisWeek;
+  const prev = prevRead?.weekStart && prevRead.weekStart !== shiftWeek(rosterWeek, -1) ? undefined : prevRead;
   const { data: home, error: homeError, mutate: refreshHome } = useApi<AcademyHomeResponse>(`/api/academy/home${scopeQ ? `?${scopeQ}` : ''}`);
   const { data: inbox, error: inboxError, mutate: refreshInbox } = useApi<Inbox>(scoped('/api/academy/threads/inbox', scopeCoach));
-  const { data: dispatch, error: dispatchError, mutate: refreshDispatch } = useApi<DispatchReport>(section === 'overview' ? scoped(`/api/academy/dispatch?weekStart=${thisWeek}`, scopeCoach) : null);
+  const { data: dispatch, error: dispatchError, mutate: refreshDispatch } = useApi<DispatchReport>(section === 'overview' ? scoped(`/api/academy/dispatch?weekStart=${thisWeek}`, scopeCoach) : null, { keepPreviousData: false });
   const { data: tools, error: toolsError, mutate: refreshTools } = useApi<CoachToolsResponse>(
     section === 'overview' || section === 'readiness' ? `/api/academy/coach-tools${scopeQ ? `?${scopeQ}` : ''}` : null,
   );
@@ -191,7 +205,7 @@ export function AcademyShell({
   );
   // The roster is here and something beside it is not: said on the home, where it would read as "nothing waiting".
   const homeUnread = section === 'overview' && !!members && ((!home && !!homeError) || (!tools && !!toolsError) || (!readiness && !!readinessError)
-    || (!inbox && !!inboxError) || (!dispatch && !!dispatchError));
+    || (!inbox && !!inboxError) || (!dispatch && !!dispatchError) || (rosterWeek !== thisWeek && !!membersError));
   const heldIds = useMemo(() => new Set((tools?.paused ?? []).map((p) => p.athleteId)), [tools]);
   const manager = isManager && members?.scope !== 'coach' && !scopeCoach;
   const { data: people, mutate: refreshPeople } = useApi<AcademyPeopleResponse>(manager && addOpen ? '/api/academy/members/people' : null);
@@ -210,6 +224,14 @@ export function AcademyShell({
   const selected = useMemo(() => roster.find((m) => m.athleteId === selectedId) ?? null, [roster, selectedId]);
 
   const reload = useCallback(async () => { await Promise.all([refreshMembers(), refreshHome()]); }, [refreshMembers, refreshHome]);
+
+  // A new week began on an open page: what the server counts by week is read once more.
+  const readWeek = useRef(thisWeek);
+  useEffect(() => {
+    if (readWeek.current === thisWeek) return;
+    readWeek.current = thisWeek;
+    void refreshHome(); void refreshTools(); void refreshReadiness();
+  }, [thisWeek, refreshHome, refreshTools, refreshReadiness]);
 
   // ── Deep links ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -301,7 +323,8 @@ export function AcademyShell({
     setSection('funnel');
   }, []);
   const openThread = useCallback((id: string) => { setSelectedId(null); setThreadAthlete(id); setSection('threads'); }, []);
-  const openPlan = useCallback((id: string) => { setSelectedId(null); setPlanAthlete(id); setSection('plans'); }, []);
+  /** `week`: the one the button stands under. Without it, the week that is planned now. */
+  const openPlan = useCallback((id: string, week?: string) => { setSelectedId(null); setPlanAthlete(id); setPlansWeek(week); setSection('plans'); }, [setPlansWeek]);
   const openCoach = useCallback((id: string | null) => { setFocusCoach(id); setCoachesOpen(true); }, []);
 
   const removeFromAcademy = async (athleteId: string) => {
@@ -498,7 +521,7 @@ export function AcademyShell({
   const coachCount = coaches.filter((c) => c.coachId).length;
   const approvedCount = roster.filter((m) => m.approved).length;
   const today = todayLine(home?.today);
-  const week = t.rich('week', { range: shortWeek(section === 'dispatch' ? dispatchWeek : thisWeek), bdi });
+  const week = t.rich('week', { range: shortWeek(section === 'dispatch' ? dispatchWeek : section === 'plans' ? plans.week : rosterWeek), bdi });
   const subtitle: React.ReactNode =
     area === 'home' ? <>{week}{today && <> · <span className="font-extrabold text-[#5B21D6]">{today}</span></>}</>
     : area === 'people' ? (manager
@@ -507,7 +530,7 @@ export function AcademyShell({
     : area === 'threads' ? t.rich('threadsWaiting', { n: awaiting.length, bdi })
     : area ? week
     : t('manage');
-  const title = area ? AREA_TITLE[area] : section === 'payments' ? t('payments') : t('settings');
+  const title = area ? t(AREA_TITLE[area]) : section === 'payments' ? t('payments') : t('settings');
   const searchHint = area === 'threads' ? t('searchHintThreads') : area === 'plans' ? t('searchHintPlans') : undefined;
 
   const subTabs = area ? subTabsOf(area, manager) : [];
@@ -535,7 +558,7 @@ export function AcademyShell({
         {section === 'dispatch' && (
           <span className="flex shrink-0 items-center gap-1">
             <RoundButton label={t('prevWeek')} onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, -1))}><ChevronRight className="h-5 w-5" /></RoundButton>
-            <RoundButton label={t('nextWeek')} onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, 1))} disabled={dispatchWeek >= thisWeek}><ChevronLeft className="h-5 w-5" /></RoundButton>
+            <RoundButton label={t('nextWeek')} onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, 1))} disabled={dispatchWeek >= planWeek}><ChevronLeft className="h-5 w-5" /></RoundButton>
           </span>
         )}
         {searchButton}
@@ -562,12 +585,12 @@ export function AcademyShell({
         <div className={cn('mt-2.5 flex items-center gap-2', compact && 'hidden md:flex')}>
           <div className="flex flex-1 rounded-[13px] bg-ink-300/30 p-[3px]" role="tablist">
             {subTabs.map((tab) => {
-              const on = tab.section === section;
-              const n = subCount[tab.section];
+              const on = tab === section;
+              const n = subCount[tab];
               return (
-                <button key={tab.section} type="button" role="tab" aria-selected={on} onClick={() => go(tab.section)}
+                <button key={tab} type="button" role="tab" aria-selected={on} onClick={() => go(tab)}
                   className={cn('min-h-[44px] flex-1 rounded-[10px] text-[13px] font-extrabold', on ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-400')}>
-                  {tab.label}{n !== undefined && <em className="ms-1 not-italic opacity-55 tabular-nums">{n}</em>}
+                  {t(`sub_${tab}`)}{n !== undefined && <em className="ms-1 not-italic opacity-55 tabular-nums">{n}</em>}
                 </button>
               );
             })}
@@ -581,9 +604,7 @@ export function AcademyShell({
           && <PartialNote onRetry={() => { void refreshMembers(); void refreshTools(); void refreshHome(); if (homeUnread || readiness?.gateUnread) void refreshReadiness(); if (homeUnread) { void refreshInbox(); void refreshDispatch(); } }} />}
         {/* Opened from a trainee or from Home: one tap back there (coach-area audit #4, #5, #9). */}
         {cameFrom && section !== 'overview' && (
-          <button type="button" onClick={back} className="mb-2 inline-flex min-h-[40px] items-center gap-1 rounded-full bg-card px-3.5 text-[14px] font-bold text-[#007aff] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-            {cameFrom.name === null ? t('backHomeChip') : t('backTo', { name: cameFrom.name })}
-          </button>
+          <BackNav label={cameFrom.name === null ? t('backHomeChip') : t('backTo', { name: cameFrom.name })} onBack={back} swipe={false} className="mb-2" />
         )}
         {/* The roster is what every area draws from; without it the home rendered an
             empty academy (the "empty main" a manager saw). Say it failed instead. */}
@@ -634,11 +655,12 @@ export function AcademyShell({
           />
         ) : section === 'members' ? (
           traineeFilter ? (
-            <FilteredTrainees members={roster} filter={traineeFilter} onClear={() => { if (cameFrom) back(); else setTraineeFilter(null); }} onSelect={(m) => setSelectedId(m.athleteId)} />
+            <FilteredTrainees members={roster} filter={traineeFilter} onClear={() => { if (cameFrom) back(); else setTraineeFilter(null); }} onSelect={(m) => setSelectedId(m.athleteId)} onWrite={openThread} />
           ) : (
             <>
             {manager && <ImportEntry onOpen={() => setImportOpen(true)} />}
             {manager && <MigrationEntry onOpen={() => setMigrationOpen(true)} />}
+            {manager && <TrackPacks onSelect={setSelectedId} />}
             {completion && completion.summary.total > 0 && (
               <CompletionEntry
                 ready={completion.summary.ready}
@@ -677,18 +699,35 @@ export function AcademyShell({
           <CoachesBoard members={roster} onSelectMember={(m) => setSelectedId(m.athleteId)} onOpenCoach={(id) => openCoach(id)} canManage={manager} />
         ) : section === 'plans' ? (
           <>
+          {/* The week turned while the board was in use: it stayed, and here is the way on. */}
+          {plans.held && (
+            <div role="status" className="mb-2.5 flex items-center gap-3 rounded-card bg-card px-3.5 py-2">
+              <p className="flex-1 text-[13px] font-semibold text-ink-700">
+                {t.rich(plans.held.begun ? (plans.held.edits ? 'weekBegunEdits' : 'weekBegun') : plans.held.edits ? 'weekTurnedEdits' : 'weekTurned', { range: shortWeek(plans.week), bdi })}
+              </p>
+              <button type="button" onClick={() => setPlansWeek()} disabled={plans.held.sending}
+                className="min-h-[44px] shrink-0 text-[13px] font-bold text-brand-600 disabled:opacity-50">{t(plans.held.begun ? 'toNewWeek' : 'toNextWeek')}</button>
+            </div>
+          )}
           {/* Who still needs something this week, above the composer that fixes it. */}
-          {!planAthlete && <div className="mb-3"><PlansWeekStatus weekStart={sundayOf(new Date())} members={roster} onBuild={openPlan} /></div>}
+          {!planAthlete && (
+            <div className="mb-3">
+              <PlansWeekStatus key={plans.week} weekStart={plans.week} members={roster} onBuild={(id) => openPlan(id, plans.week)} onSending={plans.onSending} />
+            </div>
+          )}
           <AcademyPlanComposer
             key={planAthlete ?? 'plans'}
             athletes={roster.map((m) => ({ id: m.athleteId, name: m.name, hasGarmin: m.hasGarmin, band: m.band, paceOffsetSec: m.paceOffsetSec }))}
             initialAthleteId={planAthlete}
+            week={plans.week}
+            onWeek={setPlansWeek}
+            onHold={plans.onBoard}
           />
           </>
         ) : section === 'book' ? (
           <WorkoutBook />
         ) : section === 'dispatch' ? (
-          <WatchDispatch weekStart={dispatchWeek} onBuild={openPlan} />
+          <WatchDispatch weekStart={dispatchWeek} onBuild={(id) => openPlan(id, dispatchWeek)} onSending={watches.onSending} />
         ) : section === 'compliance' ? (
           <WeeklyReview />
         ) : section === 'tests' ? (
@@ -798,6 +837,7 @@ export function AcademyShell({
             coaches={coaches}
             capacity={capacity}
             multiCoach={members?.multiCoach}
+            approval={members?.messageApproval}
             onDone={reload}
             onAddTrainee={() => setAddOpen(true)}
             onNewCoach={() => openCoach(null)}
@@ -810,6 +850,7 @@ export function AcademyShell({
             coaches={coaches}
             capacity={capacity}
             multiCoach={members?.multiCoach}
+            approval={members?.messageApproval}
             onDone={reload}
             onOpenMember={setSelectedId}
             onOpenThread={openThread}
@@ -848,6 +889,7 @@ export function AcademyShell({
             members={coachMove ? [coachMove] : []}
             coaches={coaches}
             multiCoach={members?.multiCoach}
+            approval={members?.messageApproval}
             onDone={reload}
           />
         </>
@@ -906,7 +948,8 @@ export function AreasBar({ value, badges, onChange }: {
   const t = useTranslations('academyShell');
   return (
     <nav className="grid grid-cols-5 gap-0.5 rounded-[18px] bg-card p-1" aria-label={t('areasAria')}>
-      {AREAS.map(({ key, label }) => {
+      {AREAS.map((key) => {
+        const label = t(`area_${key}`);
         const Icon = AREA_ICON[key];
         const on = value === key;
         const n = badges[key] ?? 0;
@@ -914,10 +957,10 @@ export function AreasBar({ value, badges, onChange }: {
           <button key={key} type="button" onClick={() => { if (!on) { try { navigator.vibrate?.(6); } catch { /* no-op */ } onChange(key); } }}
             aria-current={on ? 'page' : undefined}
             aria-label={n ? t('areaWaitingAria', { label, n }) : label}
-            className={cn('relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-[14px] text-[11px] font-extrabold',
+            className={cn('relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-[14px] text-xs font-extrabold',
               on ? 'bg-brand-600 text-white shadow-[0_4px_12px_rgba(21,37,255,.28)]' : 'text-ink-400')}>
             {n > 0 && (
-              <b className={cn('absolute top-0.5 h-[17px] min-w-[17px] rounded-[9px] border-2 bg-[#E5484D] px-1 text-center text-[10px] leading-[13px] text-white tabular-nums',
+              <b className={cn('absolute top-0.5 h-[17px] min-w-[17px] rounded-[9px] border-2 bg-[#E5484D] px-1 text-center text-xs leading-[13px] text-white tabular-nums',
                 on ? 'border-brand-600' : 'border-card')} style={{ left: 'calc(50% - 22px)' }}>{n}</b>
             )}
             <Icon className="h-5 w-5" />
@@ -945,10 +988,19 @@ function RoundButton({ label, onClick, children, primary, disabled }: {
 
 const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
-function FilteredTrainees({ members, filter, onClear, onSelect }: {
-  members: AcademyMember[]; filter: SquareKey; onClear: () => void; onSelect: (m: AcademyMember) => void;
+/** " · Dana, Avi": whose trainee this is, after the row's line. */
+const coachesOf = (m: AcademyMember) => {
+  const names = memberCoachNames(m).filter(Boolean).map((n) => n.split(' ')[0]);
+  return names.length ? ` · ${names.join(', ')}` : '';
+};
+
+function FilteredTrainees({ members, filter, onClear, onSelect, onWrite }: {
+  members: AcademyMember[]; filter: SquareKey; onClear: () => void; onSelect: (m: AcademyMember) => void; onWrite: (id: string) => void;
 }) {
   const t = useTranslations('academyShell');
+  // `web_quiet_line`: whoever did not run is said in one sentence, with a way to write to them.
+  const quiet = useFeature('web_quiet_line') && filter === 'notRun';
+  const today = israelToday();
   const list = weekSquares(members)[filter];
   return (
     <div className="space-y-2.5">
@@ -960,17 +1012,32 @@ function FilteredTrainees({ members, filter, onClear, onSelect }: {
         <button type="button" onClick={onClear} className="ms-auto min-h-[44px] px-1 text-xs font-bold text-brand-600">{t('allTrainees')}</button>
       </div>
       <div className="overflow-hidden rounded-card bg-card">
-        {list.map((m) => (
+        {list.map((m) => quiet ? (
+          <div key={m.athleteId} className="flex items-center border-b border-page/70 last:border-0">
+            <button type="button" onClick={() => onSelect(m)}
+              className="flex min-h-[54px] min-w-0 flex-1 items-center gap-2.5 py-2 ps-3 text-start active:bg-page/40">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600/15 text-xs font-black text-brand-600">{initialsOf(m.name)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14.5px] font-extrabold text-ink-700" dir="auto">{m.name}</span>
+                <span className="block text-xs text-ink-500"><QuietLineText member={m} today={today} />{coachesOf(m)}</span>
+              </span>
+            </button>
+            <button type="button" onClick={() => onWrite(m.athleteId)} aria-label={t('writeTo', { name: m.name })}
+              className="grid h-11 w-11 shrink-0 place-items-center text-brand-600 active:bg-page/40">
+              <MessageSquare className="h-5 w-5" aria-hidden />
+            </button>
+          </div>
+        ) : (
           <button key={m.athleteId} type="button" onClick={() => onSelect(m)}
             className="flex h-[54px] w-full items-center gap-2.5 border-b border-page/70 px-3 text-start last:border-0 active:bg-page/40">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600/15 text-xs font-black text-brand-600">{initialsOf(m.name)}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14.5px] font-extrabold text-ink-700" dir="auto">{m.name}</span>
-              <span className="block truncate text-2xs text-ink-400">
+              <span className="block truncate text-xs text-ink-400">
                 {m.weekRuns === 0
                   ? (m.daysSinceActivity !== null ? t('notRunDays', { n: m.daysSinceActivity }) : t('notRunWeek'))
                   : m.plannedCount > 0 ? t.rich('doneOfPlanned', { done: m.completedCount, planned: m.plannedCount, bdi }) : t('runsThisWeek', { n: m.weekRuns })}
-                {memberCoachNames(m).filter(Boolean).length ? ` · ${memberCoachNames(m).filter(Boolean).map((n) => n.split(' ')[0]).join(', ')}` : ''}
+                {coachesOf(m)}
               </span>
             </span>
             <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />

@@ -67,7 +67,7 @@ export function Header() {
   const permissions = permsData?.permissions || [];
   const permissionsLoaded = !permsLoading;
 
-  const { data: meData } = useApi<{ role?: string; roles?: string[]; isAcademy?: boolean; isSuper?: boolean; isCoreRunner?: boolean }>(
+  const { data: meData } = useApi<{ role?: string; roles?: string[]; isAcademy?: boolean; academyOnly?: boolean; isSuper?: boolean; isCoreRunner?: boolean }>(
     userEmail ? '/api/auth/me' : null,
   );
   const userRole = meData?.role || null;
@@ -78,7 +78,9 @@ export function Header() {
   const isAcademyMember = !!meData?.isAcademy;
   const isCoreRunner = !!meData?.isCoreRunner;
   // The trainee experience v2 names a trainee's academy tab "לוח" (lib/nav-items.ts).
-  const traineeV2 = useTraineeV2();
+  // An academy-only trainee has it regardless of the switch, as in useNavIdentity (the phone's bar).
+  const traineeV2Switch = useTraineeV2();
+  const traineeV2 = traineeV2Switch || !!meData?.academyOnly;
 
   // Also shared — NotificationCenter and the profile page ask for it too.
   const { data: groupsData } = useApi<{ groups?: Array<{ id: string; name: string }> } | Array<{ id: string; name: string }>>(

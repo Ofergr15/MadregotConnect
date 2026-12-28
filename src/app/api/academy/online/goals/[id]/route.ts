@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { err, GOAL_COLS, mayManageGoals, onlineGate, readGoal } from '@/lib/academy/online-server';
 import { ACADEMY_ONLINE_GOALS_TABLE, goalOut, isUuid, type GoalRow } from '@/lib/academy/online';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (error) throw error;
     return NextResponse.json({ goal: goalOut(data) });
   } catch (error) {
-    console.error('[academy/online/goals/:id] PATCH failed:', error);
+    console.error('[academy/online/goals/:id] PATCH failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to update the goal'), { status: 500 });
   }
 }
@@ -53,7 +54,7 @@ export async function DELETE(request: Request, ctx: Ctx) {
     if (error) throw error;
     return new NextResponse(null, { status: 204 });
   } catch (error) {
-    console.error('[academy/online/goals/:id] DELETE failed:', error);
+    console.error('[academy/online/goals/:id] DELETE failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to delete the goal'), { status: 500 });
   }
 }

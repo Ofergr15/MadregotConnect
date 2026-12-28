@@ -282,3 +282,13 @@ describe('the switch is off: as today', () => {
     expect((await get(id)).status).toBe(404);
   });
 });
+
+describe('a pain report that marks an injury', () => {
+  const report = async (area = 'knee') => (await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ area, side: 'left', severity: 5, since: 'today', effect: 'altered', markInjured: true }) }))).status;
+  it('is told every time, whoever marked one before: it may be another injury, and not everybody hears of the pain', async () => {
+    off(); caller = as('club', ['runner']);
+    expect([await report(), await report('ankle')]).toEqual([200, 200]);
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+});

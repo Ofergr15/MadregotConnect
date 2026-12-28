@@ -8,6 +8,7 @@ const K = '11111111-1111-4111-8111-111111111111';
 const T1 = '22222222-2222-4222-8222-222222222222'; // their trainee
 let db: ReturnType<typeof createMemoryDb>;
 let onQuery: (q: { table: string; op: string; payload: unknown }) => void = () => {};
+let failing: (q: { op: string; columns?: string }) => boolean = () => false;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
@@ -28,8 +29,8 @@ const save = async (body: object) => {
 
 beforeEach(() => {
   vi.stubEnv('STREAM_API_KEY', '');
-  push.mockClear(); onQuery = () => {};
-  db = createMemoryDb({ fail: (q) => { onQuery(q as never); return null; }, schema: {
+  push.mockClear(); onQuery = () => {}; failing = () => false;
+  db = createMemoryDb({ fail: (q) => { onQuery(q as never); return failing(q) ? { message: 'timeout' } : null; }, schema: {
     athletes: ['id', 'coach_id', 'name', 'status', 'approved', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
@@ -70,6 +71,31 @@ describe('the roles changed since the admin saw them', () => {
 });
 
 describe('the last admin', () => {
+  it('stays when two are taken off at one moment, and nobody they coach is released', async () => {
+    Object.assign(person(), { role: 'admin', extra_roles: ['academy_coach'] });
+    db.tables.athletes.push({ ...person(), id: 'second', extra_roles: [] });
+    const both = await Promise.all([save({ roles: [] }), save({ athleteId: 'second', roles: [] })]);
+    expect(both.map((r) => r.body.code)).toContain('last_admin');
+    const admins = db.tables.athletes.filter((a) => a.role === 'admin' || a.extra_roles.includes('admin'));
+    expect(admins.length).toBeGreaterThan(0);
+    if (admins.some((a) => a.id === K)) expect(pairs()).toBe(1);
+  });
+  it.each(['there is none', 'the admins were not read'])('%s after the save, and the role can not go back: said, with the trainees nobody was released from', async (why) => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    Object.assign(person(), { role: 'admin', extra_roles: ['academy_coach'] });
+    const second = { ...person(), id: 'second', extra_roles: [] };
+    db.tables.athletes.push(second);
+    let updates = 0;
+    failing = (q) => {
+      if (q.op === 'update') { updates += 1; if (why === 'there is none') db.tables.athletes.find((a) => a.id === 'second')!.status = 'paused'; return updates > 1; }
+      return why !== 'there is none' && updates > 0 && q.op === 'select' && q.columns === 'id, status, approved';
+    };
+    const r = await save({ roles: [] });
+    expect(r).toEqual({ status: 500, body: { error: 'Failed to update roles', notPutBack: true, roleRemoved: true, notReleased: ['Dana'] } });
+    expect(updates).toBe(3); // the save, and two tries to put it back
+    expect(pairs()).toBe(1);
+    quiet.mockRestore();
+  });
   it('stays one, and is taken off once there is another', async () => {
     Object.assign(person(), { role: 'admin' });
     expect(await save({ roles: ['coach'], academy: false })).toMatchObject({ status: 400, body: { code: 'last_admin' } });

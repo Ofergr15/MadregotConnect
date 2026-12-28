@@ -42,7 +42,7 @@ function diffAfterDeletingAll(locale: 'he' | 'en') {
     click(m.common.delete);
   }
   click(m.common.save);
-  return document.body.textContent ?? '';
+  return (document.body.textContent ?? '').replace(/[\u2066-\u2069]/g, '');
 }
 
 afterEach(cleanup);
@@ -50,15 +50,15 @@ afterEach(cleanup);
 describe('WorkoutEditor diff units', () => {
   it('Hebrew', () => {
     const t = diffAfterDeletingAll('he');
-    expect(t).toContain('ריצה 5 ק״מ @4:45/ק״מ');
-    expect(t).toContain('אינטרוול 400 מ׳ @3:40-3:50/ק״מ');
+    expect(t).toContain('ריצה 5 ק״מ 4:45 לק״מ');
+    expect(t).toContain('400 מ׳ 3:40-3:50 לק״מ');
     expect(t).not.toMatch(/\bkm\b/);
   });
 
   it('English', () => {
     const t = diffAfterDeletingAll('en');
-    expect(t).toContain('Run 5 km @4:45/km');
-    expect(t).toContain('Interval 400 m @3:40-3:50/km');
+    expect(t).toContain('Run 5 km 4:45/km');
+    expect(t).toContain('400 m 3:40-3:50/km');
     expect(t).not.toMatch(/[\u0590-\u05FF]/);
   });
 });

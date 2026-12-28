@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { notifyAthlete } from '@/lib/push';
 import {
   academyCoachAddedCopy, academyCoachAssignedCopy, academyTraineeRemovedCopy, academyTraineesAssignedCopy, type PushCopy,
@@ -53,5 +54,5 @@ export async function notifyCoachChange(o: {
   const names = [o.traineeName];
   for (const c of o.change.removed) toCoach(c, 'academy_trainee_removed', (locale) => academyTraineeRemovedCopy(locale, { names }));
   for (const c of o.change.added) toCoach(c, 'academy_trainee_assigned', (locale) => academyTraineesAssignedCopy(locale, { names }));
-  for (const r of await Promise.allSettled(sends)) if (r.status === 'rejected') console.error('Academy coach change: push failed:', r.reason);
+  for (const r of await Promise.allSettled(sends)) if (r.status === 'rejected') console.error('Academy coach change: push failed:', errorCode(r.reason));
 }

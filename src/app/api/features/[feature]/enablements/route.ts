@@ -8,6 +8,7 @@ import {
 import { ENABLEMENTS_TABLE, ENABLEMENT_AUDIT_TABLE } from '@/lib/features/server';
 import { athleteToggleFacts, managedAthletes, toggleCaller } from '@/lib/features/manage-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { EASY_MARK } from '@/lib/watch/easy-hold';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,6 +59,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
+  // Written only with the weeks and the watch (api/staff/easy-week): the row alone would send the pack's workouts, or stop them with nothing in their place.
+  if (feature === EASY_MARK) return NextResponse.json({ error: 'set on the runner\'s page only', code: 'not_here' }, { status: 409 });
   try {
     const body = await request.json().catch(() => ({}));
     const scopeType = body?.scopeType;

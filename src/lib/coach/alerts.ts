@@ -7,7 +7,7 @@
  *  - `notOnWatch`  the next session (today's while not yet run, else tomorrow's) has no
  *                  confirmed delivery to a connected Garmin (`workout_deliveries` status
  *                  'success', the read-back push-week.ts writes); runners with no Garmin are
- *                  not judged;
+ *                  not judged, nor whoever's plan is written outside the system (nothing is to go);
  *  - `sleepLow`    last night below the runner's own normal range ('less' / 'veryLittle');
  *  - `rhrHigh`     this morning's resting HR above it ('bitHigh' / 'high'), or the 3-morning rule.
  *
@@ -27,11 +27,13 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { buildBodyPayload } from '@/lib/academy/body';
 import { RANGE_DAYS, isLearning, type WellnessNight } from '@/lib/academy/normal-range';
 import { loadNoDataIds } from '@/lib/academy/no-data-server';
-import { computeQuiet } from './quiet';
-import { loadGradedWeeks } from './graded-weeks-server';
+import { computeQuiet, type QuietRunner } from './quiet';
+import { loadGradedWeeks, type GradedWeek } from './graded-weeks-server';
+import { hasSteps } from '@/lib/plans/workout-parsing';
 import type { Availability } from './attention';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { notPackSend } from '@/lib/watch/pack-row';
+import { monitorOnlyOf } from '@/lib/watch/monitor-only';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -95,17 +97,67 @@ export function healthAlerts(nights: WellnessNight[], today: string): CoachAlert
   return out;
 }
 
+/** One workout of a day that has two or more. */
+export interface DayWorkout {
+  name: string | null;
+  /** The keys of its parts. */
+  keys: ReadonlySet<string>;
+  optional: boolean;
+  /** Run, or a run of the day may have been it: nothing is waiting for it. */
+  past: boolean;
+}
+
+/** The days of a graded week that have two workouts (academy/same-day.ts), for the watch. Empty while the start day is not set. */
+export function daysWithTwo(week: Pick<GradedWeek, 'apart' | 'others' | 'adh'>): Map<string, DayWorkout[]> {
+  const out = new Map<string, DayWorkout[]>();
+  for (const [date, workouts] of week.apart ?? []) {
+    const rows = [...week.adh.workouts, ...(week.others ?? [])].filter((r) => r.date === date);
+    const list = workouts.filter((parts) => parts.some(hasSteps)).flatMap((parts): DayWorkout[] => {
+      const keys = new Set(parts.flatMap((w) => (w.workoutKey ? [w.workoutKey] : [])));
+      const row = rows.find((r) => r.planned.workoutKey && keys.has(r.planned.workoutKey));
+      if (!row) return [];
+      const unsure = !!row.notJudged;
+      return [{ name: row.name, keys, optional: !!row.planned.optional, past: row.completed || unsure }];
+    });
+    if (rows.length) out.set(date, list);
+  }
+  return out;
+}
+
+/**
+ * Of a day's workouts, one that still waits to be run and is not on the watch. A key says the place on the day and can have
+ * changed since the send: a delivery of a key the day no longer has stands for one workout too (academy/unsent-days.ts).
+ */
+function notDelivered(day: DayWorkout[], waiting: DayWorkout[], delivered: ReadonlySet<string | null> | undefined): DayWorkout | null {
+  if (delivered?.has(null)) return null;
+  const sent = [...(delivered ?? [])].filter((k): k is string => k !== null);
+  // One that is optional is expected nowhere, so it is not missing and takes no other's delivery.
+  const without = day.filter((w) => !w.optional && !sent.some((k) => w.keys.has(k)));
+  const strays = sent.filter((k) => !day.some((w) => w.keys.has(k))).length;
+  if (without.length <= strays) return null;
+  return waiting.find((w) => without.includes(w)) ?? null;
+}
+
 /**
  * The next session not confirmed on the watch, or null (pure): today's while it is not yet
  * run, else tomorrow's. Optional sessions are not expected on the watch.
+ * `two`: the days with two workouts, each asked for by itself, with the keys delivered on each day.
  */
 export function watchAlert(
   sessions: Array<{ date: string; name: string | null; completed: boolean; optional?: boolean }>,
   onWatch: Set<string>,
   today: string,
+  two?: { days: ReadonlyMap<string, DayWorkout[]>; keysOn: ReadonlyMap<string, ReadonlySet<string | null>> },
 ): CoachAlert | null {
   const tomorrow = addDaysToDateStr(today, 1);
   for (const date of [today, tomorrow]) {
+    const day = two?.days.get(date);
+    if (day) {
+      const waiting = day.filter((w) => !w.optional && !(date === today && w.past));
+      if (!waiting.length) continue;
+      const lost = notDelivered(day, waiting, two!.keysOn.get(date));
+      return lost ? { kind: 'notOnWatch', date, workout: lost.name || null } : null;
+    }
     const s = sessions.find((x) => x.date === date && !x.optional);
     if (!s || (date === today && s.completed)) continue;
     return onWatch.has(date) ? null : { kind: 'notOnWatch', date, workout: s.name || null };
@@ -122,6 +174,8 @@ export async function computeCoachAlerts(
     health: AlertsPayload['health'];
     noRunDays: number;
     now?: Date;
+    /** Given = it is told who of the scope is injured or on a break and without a run as long (./no-run-handled). They are not in the answer. */
+    onAway?: (away: QuietRunner[]) => void;
   },
 ): Promise<AlertsPayload> {
   const today = israelToday(opts.now);
@@ -132,11 +186,12 @@ export async function computeCoachAlerts(
   const [runners, quiet] = await Promise.all([
     // Published weeks only: a draft was never sent, so it is not "missing from the watch".
     loadGradedWeeks(db, { weeks, runsTo: today, scope: opts.scope, statuses: PLAN_STATUSES }),
-    computeQuiet(db, { days: opts.noRunDays, now: opts.now }),
+    computeQuiet(db, { days: opts.noRunDays, now: opts.now, ...(opts.onAway ? { away: true } : {}) }),
   ]);
   const empty: AlertsPayload = { today, noRunDays: opts.noRunDays, health: opts.health, counts, runners: [] };
   if (!runners.length) return empty;
   const ids = runners.map((r) => r.id);
+  opts.onAway?.((quiet.away ?? []).filter((q) => ids.includes(q.id)));
   const active = runners.filter((r) => r.availability === 'active').map((r) => r.id);
   const healthIds = opts.health === 'none' ? [] : ids.filter((id) => !opts.healthIds || opts.healthIds.has(id));
 
@@ -165,10 +220,14 @@ export async function computeCoachAlerts(
 
   const quietById = new Map(quiet.quiet.map((q) => [q.id, q]));
   const onWatchBy = new Map<string, Set<string>>();
+  const keysBy = new Map<string, Map<string, Set<string | null>>>();
   for (const d of (deliveries || []).filter(notPackSend)) {
     const set = onWatchBy.get(d.athlete_id) || new Set<string>();
     set.add(String(d.workout_date).slice(0, 10));
     onWatchBy.set(d.athlete_id, set);
+    const day = String(d.workout_date).slice(0, 10);
+    const keys = keysBy.get(d.athlete_id) ?? new Map<string, Set<string | null>>();
+    keysBy.set(d.athlete_id, keys.set(day, (keys.get(day) ?? new Set<string | null>()).add(d.workout_key ?? null)));
   }
   const nightsBy = new Map<string, WellnessNight[]>();
   for (const n of nights) {
@@ -178,15 +237,18 @@ export async function computeCoachAlerts(
   }
 
   const noData = await noDataP;
+  // Not read: as without the marks.
+  const watchless = garmin.size ? await monitorOnlyOf(db, [...garmin]).catch(() => new Set<string>()) : new Set<string>();
   const out: AlertRunner[] = [];
   for (const r of runners) {
     const alerts: CoachAlert[] = [];
     const q = quietById.get(r.id);
     if (q && r.availability === 'active' && !noData.has(r.id)) alerts.push({ kind: 'noRun', lastRun: q.lastRun, daysSince: q.daysSince });
     // A failed delivery read judges nobody: "not on the watch" must be a fact, not a read error.
-    if (deliveries && r.availability === 'active' && garmin.has(r.id)) {
-      const sessions = r.weeks.flatMap((g) => g.adh.workouts.filter((w) => !w.planned.restRow).map((w) => ({ date: w.date, name: w.name, completed: w.completed, optional: w.planned.optional })));
-      const w = watchAlert(sessions, onWatchBy.get(r.id) || new Set(), today);
+    if (deliveries && r.availability === 'active' && garmin.has(r.id) && !watchless.has(r.id)) {
+      const sessions = r.weeks.flatMap((g) => g.adh.workouts.filter((w) => !w.planned.restRow).map((w) => ({ date: w.date, name: w.name, completed: w.completed || !!w.notJudged, optional: w.planned.optional })));
+      const two = new Map(r.weeks.flatMap((g) => [...daysWithTwo(g)]));
+      const w = watchAlert(sessions, onWatchBy.get(r.id) || new Set(), today, { days: two, keysOn: keysBy.get(r.id) ?? new Map() });
       if (w) alerts.push(w);
     }
     if (healthIds.includes(r.id)) alerts.push(...healthAlerts(nightsBy.get(r.id) || [], today));

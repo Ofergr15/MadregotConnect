@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
         .range(from, to));
   } catch (err) {
     if (isMissingColumn(err, 'garmin_')) return NextResponse.json({ ready: false }, { headers: { 'Cache-Control': 'private, no-store' } });
-    console.error('[admin/garmin-health] read failed:', err);
+    console.error('[admin/garmin-health] read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read connections' }, { status: 500 });
   }
 

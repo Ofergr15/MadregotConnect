@@ -91,7 +91,7 @@ describe('strava sync: a failure after the refresh', () => {
     const body = await sync();
     expect(h.marked).toEqual(['ath-1']);
     expect(body.results[0]).toMatchObject({ authFailed: true, synced: 0 });
-    expect(errorLog).toHaveBeenCalledWith('Strava sync failed for athlete', 'ath-1', { status: 401, authFailed: true }, expect.stringContaining('401'));
+    expect(errorLog).toHaveBeenCalledWith('Strava sync failed for athlete', 'ath-1', { status: 401, authFailed: true, error: expect.stringMatching(/^\w+ 401$/) });
   });
 
   it('429 on the activity list → not marked, no authFailed, but logged', async () => {
@@ -99,6 +99,6 @@ describe('strava sync: a failure after the refresh', () => {
     const body = await sync();
     expect(h.marked).toEqual([]);
     expect(body.results[0].authFailed).toBeUndefined();
-    expect(errorLog).toHaveBeenCalledWith('Strava sync failed for athlete', 'ath-1', { status: 429, authFailed: false }, expect.stringContaining('429'));
+    expect(errorLog).toHaveBeenCalledWith('Strava sync failed for athlete', 'ath-1', { status: 429, authFailed: false, error: expect.stringMatching(/^\w+ 429$/) });
   });
 });

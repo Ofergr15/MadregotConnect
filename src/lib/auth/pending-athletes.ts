@@ -13,6 +13,7 @@
  * The data is kept: once approved, everything they synced shows up.
  */
 
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSuperUser, STAFF_ROLES } from '@/lib/constants';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
@@ -24,13 +25,13 @@ export async function pendingAthleteIds(supabase: SupabaseClient): Promise<Set<s
   try {
     const { data, error } = await supabase.from('athletes').select('id').eq('approved', false);
     if (error) {
-      console.error('pendingAthleteIds:', error.message);
+      console.error('pendingAthleteIds:', errorCode(error));
       return new Set();
     }
     return new Set((data || []).map((r: { id: string }) => r.id));
   } catch (err) {
     // A thrown read is the same as an errored one: fail open, never take a whole screen down.
-    console.error('pendingAthleteIds:', (err as Error)?.message);
+    console.error('pendingAthleteIds:', errorCode(err));
     return new Set();
   }
 }

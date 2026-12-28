@@ -27,6 +27,7 @@ describe('security headers', () => {
     expect(d['img-src']).toContain('https:'); // tiles, Strava CloudFront avatars, Drive
     expect(d['connect-src']).toEqual(expect.arrayContaining(['https://*.supabase.co', 'wss://*.supabase.co', 'https://*.posthog.com']));
     expect(d['media-src']).toContain('https://*.mux.com');
+    for (const part of ['media-src', 'frame-src']) expect(d[part]).toContain('https://*.supabase.co'); // the file library's videos and PDFs
     expect(d['frame-ancestors']).toEqual(["'self'"]);
     expect(d['object-src']).toEqual(["'none'"]);
   });

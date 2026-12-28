@@ -9,11 +9,14 @@ import { cn, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { academyTestUrl, academyThreadUrl } from '@/lib/academy/deep-links';
 import type { TraineeToday as TodayPayload } from '@/lib/academy/trainee-today';
 import type { WeekBoard } from '@/lib/academy/week-board';
-import { Bell } from 'lucide-react';
+import { Bell, GraduationCap } from 'lucide-react';
+import { EmptyState, LoadError, PartialNote } from '@/components/ui';
+import { OpenPolls } from '@/components/home/OpenPolls';
 import { SetupPill } from '@/components/onboarding/SetupPill';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useHideShellHeader } from '@/lib/shell-chrome';
 import { PaceUpdateCard } from '@/components/academy/tools/PaceUpdateCard';
+import { boardOfAll } from '@/lib/academy/both-workouts';
 import { TraineeWorkout } from '@/components/academy/book/TraineeWorkout';
 import { BodyChips } from './BodyChips';
 import { FormCard } from './FormCard';
@@ -63,6 +66,7 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
   academyOnly?: boolean;
 }) {
   const t = useTranslations('trainee.home');
+  const ta = useTranslations('academy');
   const tb = useTranslations('workoutBook');
   const ts = useTranslations('trainee.loadSheet');
   const td = useTranslations('trainee.done');
@@ -71,16 +75,25 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
   // The workout screen (4/5) is the board's own overlay, so it opens on the board's row
   // for that day — the same payload the week screen hands it.
   const [opening, setOpening] = useState<string | null>(null);
+  /** The day's other workout, by its key; null = the day's own row. */
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
   const [entryTyping, setEntryTyping] = useState(false);
   // `?test=entry` (the "לבקש מכולם" push, deep-links.ts): raise the entry card. Read once on
   // mount from window.location — the dashboard page has no Suspense boundary.
   const [raiseEntry, setRaiseEntry] = useState(false);
   useEffect(() => { setRaiseEntry(new URLSearchParams(window.location.search).get('test') === 'entry'); }, []);
-  const { data: board } = useApi<WeekBoard>(
+  const { data: board, error: boardError, isValidating: boardReading, mutate: rereadBoard } = useApi<WeekBoard>(
     opening ? `/api/academy/week-board?athleteId=${encodeURIComponent(athleteId)}&weekStart=${planWeekStartOf(opening)}` : null,
   );
+  // The week was not read: the button works again and says so, instead of turning for ever.
+  const openFailed = !!opening && !board && !!boardError && !boardReading;
+  const openDay = (date: string, key: string | null = null) => {
+    setOpeningKey(key);
+    setOpening(date);
+    if (openFailed) void rereadBoard();
+  };
   // The rest of this week, under today's card (academy-dash.html): the board the week screen reads.
-  const { data: week } = useApi<WeekBoard>(`/api/academy/week-board?athleteId=${encodeURIComponent(athleteId)}&weekStart=${planWeekStartOf(israelToday())}`);
+  const { data: week, error: weekError, mutate: rereadWeek } = useApi<WeekBoard>(`/api/academy/week-board?athleteId=${encodeURIComponent(athleteId)}&weekStart=${planWeekStartOf(israelToday())}`);
   const [loadOf, setLoadOf] = useState<string | null>(null);
   const [viewingAs] = useState(isViewingPerson);
   useHideShellHeader(!viewingAs);
@@ -89,7 +102,8 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
   const [greeting, setGreeting] = useState<'morning' | 'afternoon' | 'evening'>('morning');
   useEffect(() => setGreeting(greetingKey()), []);
 
-  const workout = opening && board ? board.workouts.find(w => w.date === opening) ?? null : null;
+  const row = opening && board ? board.workouts.find(w => w.date === opening) ?? null : null;
+  const workout = (openingKey ? row?.sameDay?.find(w => w.workoutKey === openingKey) : null) ?? row;
   useEffect(() => {
     // The board answered without that day (the plan changed under us): nothing to open.
     if (opening && board && board.weekStart === planWeekStartOf(opening) && !workout) setOpening(null);
@@ -135,12 +149,16 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
     return (
       <div className="space-y-2.5" dir="rtl">
         {header}
-        <p className={cn(CARD, 'px-4 py-6 text-center text-sm text-ink-400')}>{error ? t('error') : t('loading')}</p>
+        {data ? <EmptyState icon={GraduationCap} title={ta('notMemberTitle')} description={ta('notMemberDesc')} />
+          : error ? <LoadError onRetry={() => { void mutate(); }} />
+            : <p className={cn(CARD, 'px-4 py-6 text-center text-sm text-ink-400')}>{t('loading')}</p>}
       </div>
     );
   }
 
   const when = data.focus;
+  // Their plan is written outside the system: the cards say nothing of the watch.
+  const saysWatch = <C extends { onWatch: boolean }>(card: C): C => (data.monitorOnly ? { ...card, onWatch: false } : card);
   const today = israelToday();
   const invite = data.invitation ? slotParts(data.invitation.slot) : null;
   const entryCard = !!data.test && (data.test.kind !== 'ok' || data.test.old);
@@ -169,9 +187,16 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
       )}
 
       {data.dayState === 'workout' && data.card ? (
-        <TodayWorkoutCard card={data.card} when={when} coachName={coachFirst} test={data.test} needsTestLine={!entryCard} />
+        <>
+          <TodayWorkoutCard card={saysWatch(data.card)} when={when} coachName={coachFirst} test={data.test} needsTestLine={!entryCard} />
+          {data.card.sameDay?.map((other, i) => (
+            <button key={other.workoutKey ?? i} type="button" onClick={() => openDay(other.date, other.workoutKey ?? null)} className="block w-full text-start">
+              <TodayWorkoutCard card={saysWatch(other)} when={when} coachName={coachFirst} test={data.test} needsTestLine={false} />
+            </button>
+          ))}
+        </>
       ) : data.dayState === 'rest' ? (
-        <RestCard date={data.date} when={when} next={data.next} prevKind={data.prevKind} test={data.test} needsTestLine={!entryCard} />
+        <RestCard date={data.date} when={when} next={data.next && saysWatch(data.next)} prevKind={data.prevKind} test={data.test} needsTestLine={!entryCard} />
       ) : (
         <section className={cn('rounded-[22px] bg-white px-4 py-[15px]', SHADOW)}>
           {academyOnly ? (
@@ -188,6 +213,9 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
           )}
         </section>
       )}
+
+      {/* A survey waiting for an answer, as on the club runner's home. It answers for the signed-in person only. */}
+      {!viewingAs && <OpenPolls />}
 
       {/* No Garmin yet: the coach's workouts cannot reach the watch — say so, with the one fix. */}
       {!data.canWatch && (
@@ -216,17 +244,18 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
       </Link>
 
       {/* What else this week: the days after today, and whether each is on the watch. */}
+      {!week && !!weekError && !openFailed && <PartialNote onRetry={() => { void rereadWeek(); }} />}
       {(() => {
-        const ahead = (week?.workouts ?? []).filter((w) => w.date > today && !w.optional);
+        const ahead = (week ? boardOfAll(week).workouts : []).filter((w) => w.date > today && !w.optional);
         if (!ahead.length) return null;
         return (
           <section className={cn(CARD, 'px-3.5 py-2.5')} aria-label={t('restOfWeek')}>
             <b className="block text-[13px] font-extrabold text-ink-500">{t('restOfWeek')}</b>
             {ahead.slice(0, 4).map((w) => (
-              <div key={`${w.date}-${w.name}`} className="flex min-h-[40px] items-center gap-2.5 border-b border-page last:border-b-0">
+              <div key={`${w.date}-${w.name}${w.workoutKey ?? ''}`} className="flex min-h-[40px] items-center gap-2.5 border-b border-page last:border-b-0">
                 <span className="w-9 shrink-0 text-[13px] font-extrabold text-[#7C3AED]">{tb(`day.${WEEKDAY_KEYS[w.dayOfWeek]}`)}</span>
                 <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink-900"><StructureText text={w.name} /></span>
-                <span className="shrink-0 text-[12px] text-ink-400">{w.onWatch ? t('onWatch') : t('notOnWatchYet')}</span>
+                {!week?.monitorOnly && <span className="shrink-0 text-[12px] text-ink-400">{w.onWatch ? t('onWatch') : t('notOnWatchYet')}</span>}
               </div>
             ))}
           </section>
@@ -289,23 +318,24 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
         // !-mb-4 (over the parent's space-y): the scroll box's own bottom padding taken back,
         // so a home that fits ends at the button instead of scrolling 16px of nothing.
         <div className="pointer-events-none sticky bottom-0 z-10 -mx-4 !-mb-4 bg-gradient-to-t from-page from-70% to-transparent px-4 pb-1 pt-3 md:!mb-0">
+          {openFailed && <p role="alert" className="mb-1.5 text-center text-[13px] font-bold text-accent-red-ink">{tb('error.load')}</p>}
           <button
             type="button"
-            onClick={() => setOpening(openDate)}
-            disabled={!!opening && !workout}
+            onClick={() => openDay(openDate)}
+            disabled={!!opening && !workout && !openFailed}
             className={cn(
               'pointer-events-auto flex h-[52px] w-full items-center justify-center gap-1.5 rounded-[15px] text-[16px] font-extrabold disabled:opacity-60',
               data.dayState === 'rest' ? cn('bg-white text-brand-600', SHADOW) : 'bg-brand-600 text-white',
             )}
           >
-            {opening && !workout
+            {opening && !workout && !openFailed
               ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
               : data.dayState === 'rest' ? t('openTomorrow') : data.card?.done ? t('openDone') : t('open')}
           </button>
         </div>
       )}
 
-      {workout && board && <TraineeWorkout workout={workout} board={board} onClose={() => setOpening(null)} />}
+      {workout && board && <TraineeWorkout workout={workout} board={board} traineeV2 onClose={() => setOpening(null)} />}
       <LoadSheet open={!!loadOf} onOpenChange={o => { if (!o) setLoadOf(null); }} athleteId={athleteId} activityId={loadOf} />
     </div>
   );

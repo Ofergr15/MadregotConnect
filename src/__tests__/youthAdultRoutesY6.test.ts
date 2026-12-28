@@ -296,10 +296,12 @@ describe('Y6: per route, an adult gets no youth row', () => {
     await worlds(() => GET(req('/api/academy/benchmarks')));
   });
 
-  it('GET /api/public/stats: no youth name on the public page', async () => {
+  it('GET /api/public/stats: no youth result and no name on the public page', async () => {
     const { GET } = await import('@/app/api/public/stats/route');
-    const s = JSON.stringify(await (await GET()).json());
-    expect(s).toContain(REAL);
+    const body = await (await GET()).json();
+    const s = JSON.stringify(body);
+    expect(body.topResults.map((r: { timeSeconds: number }) => r.timeSeconds)).toEqual([400]);
+    expect(s).not.toContain(REAL);
     expect(s).not.toContain(NOA_NAME);
     expect(s).not.toContain(YAEL_NAME);
   });

@@ -1,10 +1,13 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { issueRefreshToken, revokeDevice, signAccessToken } from './device-auth';
 import { WATCH_TABLES } from './schema';
 import { bool, str } from './http';
 import type { Db } from './types';
 
-/** Live devices an athlete may hold at once; registering past it retires the oldest. */
+/** Live devices an athlete may hold at once; registering past it retires those without a push token first (see `rank`). */
 export const MAX_LIVE_DEVICES = 5;
+/** Seen this lately, a device without a push token still counts as in use. For today's app that is the day it registered. */
+const IN_USE_MS = 30 * 86_400_000;
 
 export interface DeviceStatePatch {
   app_version?: string | null;
@@ -35,6 +38,8 @@ export function devicePatchFrom(body: Record<string, unknown>): DeviceStatePatch
 /**
  * One phone, one member: whoever registers this push token now has the phone in hand, so a live row of somebody else with the
  * same token is a sign-out that never arrived, and that person's notices would land here. The token is compared exactly.
+ * The installation id alone ends nothing of somebody else's: it is copied to another phone with a backup, and whoever knew it
+ * could silence its owner. With another token there is nothing to end: the old token no longer reaches this phone.
  * There is one APNs environment per server (APNS_ENV) and no column for it, so the same table is the same environment.
  * Never throws and never stops the registration: what failed is only logged, and the next registration tries again.
  */
@@ -52,7 +57,7 @@ async function endOthersOnThisPhone(db: Db, athleteId: string, apnsToken: string
     }
     if (failed) console.error('[device/register] another member may still be live on this phone', { failed });
   } catch (e) {
-    console.error('[device/register] another member may still be live on this phone', (e as Error)?.message);
+    console.error('[device/register] another member may still be live on this phone', errorCode(e));
   }
 }
 
@@ -75,17 +80,14 @@ export async function registerDevice(
   const at = new Date(now).toISOString();
 
   // Re-installing (or re-signing-in on) the same app instance replaces its old
-  // registration instead of stacking a second one.
+  // registration instead of stacking a second one. The old one ends only when the new one is complete: a failure on the way
+  // leaves the phone with its notifications. Read before the insert, so two registrations at once never end each other.
   const { data: same } = await db
     .from(WATCH_TABLES.devices)
     .select('id')
     .eq('athlete_id', athleteId)
     .eq('installation_id', installationId)
     .is('revoked_at', null);
-  for (const d of (same || []) as Array<{ id: string }>) {
-    await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', d.id);
-    await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', d.id).is('revoked_at', null);
-  }
 
   const patch = devicePatchFrom(body);
   const { data: created, error } = await db
@@ -109,17 +111,26 @@ export async function registerDevice(
     return { error: 'Device credentials unavailable', status: 500 };
   }
 
+  // Until here both are live with one push token, and the sender takes one row for a token (lib/push.ts).
+  for (const d of (same || []) as Array<{ id: string }>) {
+    await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', d.id);
+    await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', d.id).is('revoked_at', null);
+  }
+
   await endOthersOnThisPhone(db, athleteId, patch.apns_token, now);
 
-  // Keep the newest MAX_LIVE_DEVICES.
+  // Keep MAX_LIVE_DEVICES: one that can still get a notification first, then one seen lately, then the newest.
   const { data: live } = await db
     .from(WATCH_TABLES.devices)
-    .select('id, created_at')
+    .select('id, created_at, apns_token, last_seen_at')
     .eq('athlete_id', athleteId)
     .is('revoked_at', null)
     .order('created_at', { ascending: false });
-  // The one just created is kept whatever the clock says; the rest newest first.
-  const others = ((live || []) as Array<{ id: string }>).map((d) => d.id).filter((id) => id !== deviceId);
+  // The one just created is kept whatever the clock says.
+  const rest = ((live || []) as Array<{ id: string; apns_token: string | null; last_seen_at: string | null }>).filter((d) => d.id !== deviceId);
+  const inUse = (d: (typeof rest)[number]) => !!d.last_seen_at && now - Date.parse(d.last_seen_at) <= IN_USE_MS;
+  const rank = (d: (typeof rest)[number]) => (d.apns_token ? 0 : inUse(d) ? 1 : 2);
+  const others = [0, 1, 2].flatMap((n) => rest.filter((d) => rank(d) === n)).map((d) => d.id);
   const extra = others.slice(MAX_LIVE_DEVICES - 1);
   for (const id of extra) {
     await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', id);
@@ -158,9 +169,9 @@ export async function nativeDevicesForAthletes(db: Db, athleteIds: string[]): Pr
 }
 
 /**
- * APNs said these tokens are dead (410 Unregistered, 400 BadDeviceToken / DeviceTokenNotForTopic):
- * clear them so they are not tried again. The device row itself stays — the app re-registers a new
- * token on its next launch (POST /api/device/token carries apnsToken). Best effort.
+ * Clear these push tokens so they are not tried again. The device row itself stays, and gets no notification until the app
+ * registers again (POST /api/device/register): it does not do that at every launch. Nothing calls this today: the sender clears
+ * a dead token itself, by the time in Apple's answer (lib/push.ts). Best effort.
  */
 export async function clearApnsTokens(db: Db, deviceIds: string[]): Promise<void> {
   if (deviceIds.length === 0) return;

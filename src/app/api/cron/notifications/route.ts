@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -210,7 +211,7 @@ async function run(request: Request) {
     } catch (e: unknown) {
       // Don't let one bad notification block the rest. A claimed row that failed to
       // send is not retried: a missed push is better than the same one twice.
-      console.error('[cron/notifications] failed for', n.id, (e as Error).message);
+      console.error('[cron/notifications] failed for', n.id, errorCode(e));
       // Unless who to send to was not read: then nobody got it, and the claim is given back for the next run.
       if (claimed && isPeopleNotRead(e) && mayTryAgain(n, Date.now())) {
         const timeoutMs = n.kind === QUIET_DEFERRED_KIND ? GIVE_BACK_MS : Math.max(GIVE_BACK_MS, Math.min(GIVE_BACK_MAX_MS, started + GIVE_BACK_END_MS - Date.now()));
@@ -236,7 +237,7 @@ async function giveBack(
     .eq('status', claimed.status ?? 'scheduled')
     .eq('next_run_at', claimed.next_run_at ?? n.next_run_at)
     .eq('last_sent_at', nowIso);
-  if (error) console.error('[cron/notifications] not given back, so not sent:', n.id, error.message);
+  if (error) console.error('[cron/notifications] not given back, so not sent:', n.id, errorCode(error));
 }
 
 async function surveyReminder(n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {

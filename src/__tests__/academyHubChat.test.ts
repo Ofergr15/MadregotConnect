@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
+import { onMovedClock } from './helpers/moved-clock';
 import { COACH_ID } from '@/lib/constants';
 
 /**
@@ -89,7 +90,9 @@ describe('F-01: contact and answers count the chat', () => {
   it.each(['down', 'hangs'] as const)('Stream %s: the home still answers, from the tables alone', async (state) => {
     stream = state;
     mem.tables.academy_workout_feedback.push({ athlete_id: 'noa', author_id: 'dan', created_at: ago(50), sent_at: null });
-    expect(await noa()).toMatchObject({ daysSinceContact: 2, waitingHours: null });
+    const { value, ms } = await onMovedClock(noa);
+    expect(value).toMatchObject({ daysSinceContact: 2, waitingHours: null });
+    expect(ms).toBe(state === 'hangs' ? 2500 : 0); // Stream is waited for this long, no longer
   });
 });
 

@@ -140,6 +140,8 @@ export function QueueList({ week, unmigrated }: { week: QueueWeek; unmigrated?: 
   const t = useTranslations('weeklyQueue');
   const [open, setOpen] = useState<string | null>(null);
   const { rows, totals } = week;
+  // With the missed second workouts, which the rows' own counts leave out for the phones.
+  const missed = rows.some(r => r.all) ? rows.reduce((n, r) => n + (r.all?.missedCount ?? r.missedCount), 0) : totals.missed;
 
   return (
     <>
@@ -150,9 +152,9 @@ export function QueueList({ week, unmigrated }: { week: QueueWeek; unmigrated?: 
         <span className="rounded-pill bg-brand-600/10 px-2.5 py-1 font-semibold text-brand-600">
           {t('totalsPending', { count: totals.pending })}
         </span>
-        {totals.missed > 0 && (
+        {missed > 0 && (
           <span className="rounded-pill bg-accent-red/10 px-2.5 py-1 font-semibold text-accent-red-ink">
-            {t('totalsMissed', { count: totals.missed })}
+            {t('totalsMissed', { count: missed })}
           </span>
         )}
         <span className="rounded-pill bg-accent-600/10 px-2.5 py-1 font-semibold text-accent-900">
@@ -211,7 +213,7 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-ink-900 truncate" dir="auto">{row.name}</span>
-            {(h || !row.noPlan) && <span className={cn('shrink-0 inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', reason.chip)}>
+            {(h || !row.noPlan) && <span className={cn('shrink-0 inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-xs font-semibold', reason.chip)}>
               <Icon className="h-3 w-3" /> {t(`reason_${row.reason}`)}
             </span>}
           </div>
@@ -242,9 +244,9 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
         </div>
         <div className="shrink-0 text-end">
           <div className="text-sm font-bold tabular-nums text-ink-700">
-            <bdi dir="ltr">{row.completedCount}/{row.plannedCount}</bdi>
+            <bdi dir="ltr">{(row.all ?? row).completedCount}/{(row.all ?? row).plannedCount}</bdi>
           </div>
-          <div className="text-[11px] text-ink-400">{t('completedLabel')}</div>
+          <div className="text-xs text-ink-400">{t('completedLabel')}</div>
         </div>
       </button>
 

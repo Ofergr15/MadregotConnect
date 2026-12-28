@@ -43,7 +43,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'role', 'extra_roles', 'is_super_user', 'email', 'is_youth', 'is_test_account', 'approved', 'group_id', 'status'],
-      feed_items: ['id', 'type', 'author_athlete_id', 'payload', 'visibility', 'deleted_at'],
+      feed_items: ['id', 'type', 'author_athlete_id', 'activity_id', 'payload', 'visibility', 'deleted_at'],
       feed_comments: ['id', 'feed_item_id', 'athlete_id', 'body', 'created_at', 'deleted_at'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
     },
@@ -188,7 +188,7 @@ it('reads each fact once, so no second read can fail and five people cost what o
   const before = db.log.length;
   await recipientsWhoMaySee(db.client as never, M_ITEM, [ADULT, YOUTH, MATE, COACH2, OWNER]);
   expect(db.log.slice(before).map((q) => q.columns).sort()).toEqual([
-    'author_athlete_id, payload, visibility',
+    'author_athlete_id, payload, visibility, activity_id',
     'id, approved, role, extra_roles', 'id, group_id, role, extra_roles, is_super_user, email', 'id, is_test_account', 'id, is_youth',
   ].sort());
 });

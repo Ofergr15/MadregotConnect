@@ -9,12 +9,14 @@ const ME = '00000000-0000-4000-8000-0000000000c1';
 const EMAIL = 'noa@example.com';
 let row: Record<string, unknown>;
 let trackRead: 'ok' | 'missing' | 'throws' = 'ok';
+let byForm = false;
 let asked: Array<{ cols: string; id: unknown }> = [];
 
 vi.mock('@/lib/auth/local-jwt', async (orig) => ({
   ...(await orig<object>()),
   verifyAccessTokenLocally: async () => ({ kind: 'valid', email: EMAIL }),
 }));
+vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (k: string) => k === 'academy_track_from_form' && byForm }));
 vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => null, maintenanceBlocks: () => false }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/server')>()), after: () => undefined }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -59,6 +61,7 @@ const me = async (query = '?setup=1') => {
 
 beforeEach(() => {
   trackRead = 'ok';
+  byForm = false;
   asked = [];
   row = {
     id: ME, name: 'Noa', email: EMAIL, role: 'runner', extra_roles: [], group_id: 'g1', status: 'active', approved: true,
@@ -79,6 +82,23 @@ describe('GET /api/auth/me academyTrack', () => {
   it('an academy member nobody marked is told the packs, as migration 411 reads an empty column', async () => {
     row = { ...row, academy_track: null };
     expect((await me()).academyTrack).toBe('frontal');
+  });
+
+  it('academy_track_from_form: nobody chose, so the form says it; no answer = no field, never a word the app can not read', async () => {
+    byForm = true;
+    for (const [focus, said] of [['רק תכנית אימון און ליין ומעקב', 'online'], ['שילוב של תכנית און ליין עם מפגשים פיזיים', 'frontal']]) {
+      row = { ...row, academy_track: null, academy_intake: { focus } };
+      expect((await me()).academyTrack).toBe(said);
+    }
+    for (const academy_intake of [null, {}, { focus: 'אחר' }]) {
+      row = { ...row, academy_intake };
+      expect(await me()).not.toHaveProperty('academyTrack');
+    }
+    // The staff's choice wins, and under-21 is not read by the form.
+    row = { ...row, academy_track: 'frontal', academy_intake: { focus: 'רק תכנית' } };
+    expect((await me()).academyTrack).toBe('frontal');
+    row = { ...row, academy_track: null, is_youth: true };
+    expect((await me()).academyTrack).toBeNull();
   });
 
   it('absent for an unknown value and outside the academy', async () => {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { coreOnlyNotYet } from '@/lib/perks/core-only';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const supabase = createServerClient();
     let { data, error } = await supabase.from('club_perks').update(updates).eq('id', id).select().single();
     if ((error?.code === '42703' || error?.code === 'PGRST204') && 'tier' in updates) {
+      if (updates.tier === 'core_runner') return coreOnlyNotYet();
       // tier column not migrated yet — drop it and retry the rest of the update.
       const { tier: _tier, ...coreUpdates } = updates;
       if (Object.keys(coreUpdates).length === 0) {

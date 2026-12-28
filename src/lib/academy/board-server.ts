@@ -22,6 +22,7 @@ import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { RECORD_DAYS, RECORD_MIN_M } from './records';
 import { feedbackKeysOf } from '@/lib/feedback/keys';
+import { errorCode } from '@/lib/errors/swallowed';
 import { readAll } from './load-server';
 import { academyChannelId, replyDates, type StreamMessageLike } from './thread';
 import { personalRecord } from './workout-extras';
@@ -104,7 +105,7 @@ async function readThread(athleteId: string): Promise<StreamMessageLike[] | null
     );
     return (channel?.state.messages ?? []) as unknown as StreamMessageLike[];
   } catch (err) {
-    console.error('week-board: thread unavailable, counting reviews only:', err);
+    console.error('week-board: thread unavailable, counting reviews only:', errorCode(err));
     return null;
   }
 }
@@ -146,7 +147,7 @@ export async function loadBoardMarks(
 
   const failed = (...results: Array<{ error: unknown }>) => {
     const errors = results.map((r) => r.error).filter((e) => e && !isSchemaMissing(e));
-    if (errors.length) console.error('week-board marks: not read:', errors[0]);
+    if (errors.length) console.error('week-board marks: not read:', errorCode(errors[0]));
     return errors.length > 0;
   };
   // Without the runs neither what was said about them nor their records can be read.

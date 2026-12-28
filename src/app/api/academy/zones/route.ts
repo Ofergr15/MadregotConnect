@@ -7,6 +7,7 @@ import { loadTrainees } from '@/lib/academy/book-server';
 import { resolveThreshold } from '@/lib/academy/day-send';
 import { ZONE_INTENSITY, zoneCentrePace } from '@/lib/academy/library';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
       lapsed: r.lapsed,
     });
   } catch (err) {
-    console.error('[academy/zones] read failed:', err);
+    console.error('[academy/zones] read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
   }
 }
@@ -90,7 +91,7 @@ export async function PUT(request: Request) {
     if (!ok) return NextResponse.json({ error: 'Not set up' }, { status: 503 });
     return NextResponse.json({ ok: true, zones });
   } catch (err) {
-    console.error('[academy/zones] save failed:', err);
+    console.error('[academy/zones] save failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

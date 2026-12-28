@@ -28,7 +28,8 @@ const db = {
     Object.assign(chain, {
       select: () => chain, eq: () => chain,
       lte: (_c: string, v: string) => { cutoff = v; return chain; },
-      order: async () => (readFails ? { data: null, error: new Error('read') } : { data: requests.filter((r) => r.created_at <= cutoff), error: null }),
+      order: () => chain,
+      range: async () => (readFails ? { data: null, error: new Error('read') } : { data: requests.filter((r) => r.created_at <= cutoff), error: null }),
       in: async () => ({ data: athletes, error: null }),
     });
     void table;

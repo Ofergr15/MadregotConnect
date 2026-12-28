@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
 import { whenIL } from '@/components/podium/parts';
 import { reasonText } from '@/lib/day-session/watch-status';
 import { DEFAULT_SUMMARY } from '@/lib/stories/instances';
@@ -17,7 +16,7 @@ import { DEFAULT_SUMMARY } from '@/lib/stories/instances';
  * the watch send (RecipientPicker, WatchChoose, WatchTrack), the admin's ניהול and the
  * stories admin parts. Their copy lives in messages/{he,en}.json under `academyMoveIn`,
  * `storeAdmin`, `watchSend`, `adminManage` and `storyAdmin`. Hebrew renders as before;
- * English has no Hebrew left except what still comes from lib (MANAGE_GROUPS, the Podium
+ * English has no Hebrew left except what still comes from lib (the Podium
  * dates in parts.tsx, the Garmin failure reasons).
  */
 
@@ -314,20 +313,22 @@ async function watch(locale: Locale) {
   await mount(locale, <><WatchChoose roster={ROSTER} paces={['3:15', null, null]} session={null} busy={false} onSend={() => {}} /><WatchTrack data={TRACK} busy={false} onResend={() => {}} /></>);
 }
 
+/** The three ways to choose, by their word: the icon beside it is a picture and not text. */
+const modeTab = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
 describe('WatchSend', () => {
   it('renders the Hebrew copy as before, on every tab', async () => {
     await watch('he');
     // The send opens by name with nobody picked (24.12), so everyone's copy is behind its tab.
     expect(text()).toContain('לשלוח ל־0');
-    await act(async () => { fireEvent.click(button('👥')); });
+    await act(async () => { fireEvent.click(modeTab(he.watchSend.mode_all)); });
     for (const s of ['כולם', 'דבוקה', 'יחידים', 'יגיע לשעון אצל', 'רצים, כל אחד בקצב של הדבוקה שלו', 'דבוקה 1 · 3:15', '1 בלי שעון מחובר', '1 לא בדבוקה 1–3',
-      'לא יקבלו', 'לשלוח לכולם · 1', 'נשלח ל־Garmin אצל 1 מתוך 2', 'נשלח 20:00', 'בשעון', 'ממתין', 'נכשל', 'בלי שעון', 'צריך טיפול', 'Gil Or · דבוקה 2',
-      '🌙 תזכורת ב־20:00, ואחרי שיתחבר יישלח לבד', 'שוב', 'הכל', '✓ הצליחו', '✕ נכשלו', 'בדרך', '✓ בשעון', '✕ לא הגיע', 'בלי שעון מחובר: Noa Levi',
+      'לא יקבלו', 'לשלוח לכולם · 1', 'נשלח ל־Garmin אצל 1 מתוך 2', 'נשלח 20:00', 'נשלח', 'ממתין', 'נכשל', 'בלי שעון', 'צריך טיפול', 'Gil Or · דבוקה 2',
+      '🌙 תזכורת ב־20:00, ואחרי שיתחבר יישלח לבד', 'שוב', 'הכל', '✓ הצליחו', '✕ נכשלו', 'בדרך', '✓ נשלח', '✕ לא הגיע', 'בלי שעון מחובר: Noa Levi',
       'לשלוח שוב רק למי שלא קיבל · 1']) expect(text()).toContain(s);
-    await act(async () => { fireEvent.click(button('🎽')); });
+    await act(async () => { fireEvent.click(modeTab(he.watchSend.mode_pack)); });
     expect(text()).toContain('לבחור דבוקה אחת או יותר');
     expect(text()).toContain('חזרות ב־3:15 · 1 מתוך 1 עם שעון');
-    await act(async () => { fireEvent.click(button('👤')); });
+    await act(async () => { fireEvent.click(modeTab(he.watchSend.mode_one)); });
     expect(attrs()).toContain('חיפוש לפי שם');
     for (const s of ['● דבוקה 1', 'גרמין', 'אין שעון מחובר', '● לא בדבוקה 1–3', 'לא בדבוקה 1–3 — לא יקבל', 'לשלוח ל־0']) expect(text()).toContain(s);
     await act(async () => { fireEvent.click(button('Dana Cohen')); });
@@ -343,20 +344,18 @@ describe('WatchSend', () => {
   });
   it('renders in English with no Hebrew but the Garmin reason', async () => {
     await watch('en');
-    await act(async () => { fireEvent.click(button('👥')); });
+    await act(async () => { fireEvent.click(modeTab(en.watchSend.mode_all)); });
     for (const s of ['Everyone', 'Pack 1 · 3:15', 'Send to everyone · 1', 'Sent to Garmin for 1 of 2', 'Needs attention', 'Gil Or · Pack 2', 'Resend only to those who didn\'t get it · 1']) expect(text()).toContain(s);
     expect(strip(text(), [reasonText('boom')])).not.toMatch(HEBREW);
-    await act(async () => { fireEvent.click(button('🎽')); });
+    await act(async () => { fireEvent.click(modeTab(en.watchSend.mode_pack)); });
     expect(text()).toContain('Reps at 3:15 · 1 of 1 with a watch');
     expect(strip(text(), [reasonText('boom')])).not.toMatch(HEBREW);
-    await act(async () => { fireEvent.click(button('👤')); });
+    await act(async () => { fireEvent.click(modeTab(en.watchSend.mode_one)); });
     expect(strip(text() + attrs(), [reasonText('boom')])).not.toMatch(HEBREW);
   });
 });
 
 // ── AdminManage ─────────────────────────────────────────────────────────────────────
-
-const LIB = MANAGE_GROUPS.flatMap((g) => [g.title, ...g.items.map((i) => i.label)]).concat(MANAGE_GROUPS.map((g) => g.items.map((i) => i.label).join(', ')));
 
 describe('AdminManage', () => {
   beforeEach(() => { api['/api/admin/needs-you'] = { join: 0, joinOldestDays: 0, reports: 3 }; api['/api/coach-space/switch'] = { on: false }; api['/api/admin/podium'] = { round: null, products: [], core: [], people: {}, orders: [] }; });
@@ -370,14 +369,17 @@ describe('AdminManage', () => {
     expect(text()).toContain('הזמנת פודיום');
     expect(text()).toContain('לחפש "ג׳לים" באנשים');
   });
-  it('renders in English with no Hebrew but the shared groups, and searches in English', async () => {
+  it('renders in English with no Hebrew, the shared groups included, and searches in English', async () => {
     const { AdminManage } = await import('@/components/admin/AdminManage');
     await mount('en', <AdminManage />);
-    for (const s of ['Management', 'Coach space', 'Off for coaches · preview', '3 new', 'Also in the app', 'Report a problem']) expect(text()).toContain(s);
-    expect(strip(text() + attrs(), LIB)).not.toMatch(HEBREW);
+    for (const s of ['Management', 'Coach space', 'Off for coaches · preview', '3 new', 'Also in the app', 'Report a problem', 'Staff tools', 'Waiting for you, ']) expect(text()).toContain(s);
+    expect(text() + attrs()).not.toMatch(HEBREW);
     await act(async () => { fireEvent.change(document.querySelector('input')!, { target: { value: 'gels' } }); });
     expect(text()).toContain('Podium order');
     expect(text()).toContain('Search "gels" in people');
+    await act(async () => { fireEvent.change(document.querySelector('input')!, { target: { value: 'Clothing' } }); });
+    expect(text()).toContain('Clothing and shoe sizes');
+    expect(text()).not.toMatch(HEBREW);
   });
 });
 

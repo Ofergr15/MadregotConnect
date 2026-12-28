@@ -189,6 +189,28 @@ describe('POST /api/admin/join-requests/{id}/decision', () => {
     expect((await res.json()).error).toBe('no-suggestion');
     expect(forwardedBodies).toEqual([]);
   });
+  it('the address the approver saw goes on to approve, and a changed one is a 409 with no audit row', async () => {
+    await decide({ action: 'approve', groupId: 'g1', shownEmail: 'new@example.test' });
+    expect(forwardedBodies[0]).toEqual({ id: 'r1', action: 'approve', groupId: 'g1', shownEmail: 'new@example.test' });
+    inserted = [];
+    approveReply = { status: 409, body: { error: 'request-changed', message: 'x' } };
+    const res = await decide({ action: 'approve', groupId: 'g1', shownEmail: 'old@example.test' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'request-changed', message: 'x' });
+    expect(inserted).toEqual([]);
+  });
+  it('no address, or an empty one, is forwarded as before; a decline never carries it', async () => {
+    await decide({ action: 'approve', groupId: 'g1' });
+    await decide({ action: 'approve', groupId: 'g1', shownEmail: '' });
+    await decide({ action: 'approve', groupId: 'g1', shownEmail: null });
+    await decide({ action: 'reject', reason: 'dup', shownEmail: 'new@example.test' });
+    expect(forwardedBodies.some((b) => 'shownEmail' in b)).toBe(false);
+    expect(forwardedBodies).toHaveLength(4);
+  });
+  it('an address that is not text is a 400, nothing decided', async () => {
+    expect((await decide({ action: 'approve', groupId: 'g1', shownEmail: 7 })).status).toBe(400);
+    expect(forwardedBodies).toEqual([]);
+  });
   it('already handled → no audit row', async () => {
     approveReply = { status: 200, body: { ok: true, alreadyHandled: 'approved' } };
     await decide({ action: 'approve', groupId: 'g1' });

@@ -3,6 +3,7 @@ import { notifyStaff } from '@/lib/notifications/staff';
 import { pendingReminderCopy } from '@/lib/notifications/copy';
 import { israelToday } from '@/lib/utils';
 import { notifyAdminPendingDigest } from '@/lib/email';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { swallowAs } from '@/lib/errors/swallowed';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
 
@@ -43,12 +44,12 @@ export async function runPendingReminders(
   const day = israelToday(now);
   const tag = `pendingReminder:${day}${slot === 'evening' ? ':evening' : ''}`;
   if ((await ledger.already(tag)) !== false) return 0;
-  const { data, error } = await supabase
+  const { data, error } = await readAllRows((from, to) => supabase
     .from('signup_requests')
     .select('id, full_name, created_at, athlete_id')
     .eq('status', 'pending')
     .lte('created_at', new Date(now.getTime() - (slot === 'evening' ? ESCALATE_MS : WAIT_MS)).toISOString())
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: true }).order('id').range(from, to));
   // Not read is not "nobody waits": unmarked, the next run of this hour asks again.
   if (error) throw error;
   if (!data?.length) { await ledger.markFired(tag, 0); return 0; }

@@ -1,7 +1,8 @@
 'use client';
 
 // Client-side read of GET /api/features/me for the WEB app. One request per page
-// load, shared by every caller (module-level promise). Fails closed — any error,
+// load, shared by every caller (module-level promise). An answer that failed is
+// given to whoever asked and not kept: the next one to ask tries again. Fails closed — any error,
 // signed-out caller or unknown key reads as OFF — a flag is a rollout gate, so
 // "couldn't tell" must look exactly like "not enabled".
 
@@ -15,12 +16,14 @@ let answered: Record<string, boolean> | null = null;
 
 export function loadFeatures(): Promise<Record<string, boolean>> {
   if (!pending) {
+    let kept = false;
     const mine = (async () => {
       try {
         const res = await fetch('/api/features/me', { headers: await apiHeaders(), cache: 'no-store' });
         // 503 = the switches were not read: its body has the fallback, with what is on by default still on.
         if (!res.ok && res.status !== 503) return {};
         const body = (await res.json()) as { features?: Record<string, boolean> };
+        kept = res.ok;
         return body.features ?? {};
       } catch {
         // Fail closed (see header) — nothing to report; the flag simply stays off.
@@ -28,7 +31,10 @@ export function loadFeatures(): Promise<Record<string, boolean>> {
       }
     })();
     pending = mine;
-    void mine.then((f) => { if (pending === mine) answered = f; });
+    void mine.then((f) => {
+      if (pending !== mine) return;
+      if (kept) answered = f; else pending = null;
+    });
   }
   return pending;
 }

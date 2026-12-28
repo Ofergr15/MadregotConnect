@@ -15,6 +15,7 @@
  *  - the draft = the template's workouts with the copy-specific fields stripped (keys, published
  *    artifacts, auto-fix notes) — the save re-derives workoutKey and the matcher hints.
  */
+import { byDayAndPlace } from '@/lib/plans/day-order';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 export const WEEK_SUGGEST_FEATURE = 'ai_week_suggest' as const;
@@ -80,8 +81,8 @@ export function buildSuggestion(weeks: BasisWeek[], shape: SourceShape): { worko
   const measured = used.map((w) => w.completionPct).filter((p): p is number => p !== null);
   const workouts = template.workouts
     .filter(hasSteps)
-    .map(draftWorkout)
-    .sort((a, b) => Number(a.dayOfWeek ?? 9) - Number(b.dayOfWeek ?? 9) || Number(a.partIndex ?? 0) - Number(b.partIndex ?? 0));
+    .sort(byDayAndPlace)
+    .map(draftWorkout);
   return {
     workouts,
     basis: {

@@ -4,6 +4,7 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { recomputeRaceMatches } from '@/lib/races/match-athlete-races';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
       // Migration 058 may not be applied yet (hand-pasted convention) — race
       // count is an optional add-on, so degrade to "no races" instead of
       // failing the whole request.
-      console.warn(`Race matching for ${athleteId} skipped:`, matchError);
+      console.warn(`Race matching for ${athleteId} skipped:`, errorCode(matchError));
       return NextResponse.json({ races: [], totalRaces: 0 });
     }
 
@@ -87,7 +88,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ races, totalRaces: races.length });
   } catch (err: any) {
-    console.error('Races error:', err);
+    console.error('Races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to compute races'), { status: 500 });
   }
 }
@@ -152,7 +153,7 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ match });
   } catch (err: any) {
-    console.error('Race match update error:', err);
+    console.error('Race match update error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to update race match'), { status: 500 });
   }
 }

@@ -8,6 +8,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { israelToday } from '@/lib/utils';
 import { prTrend } from '@/lib/profile/pr-trend';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const runs = await attachLapsForPrs(supabase, id, filterQualifyingRuns(acts));
     return NextResponse.json({ athleteId: id, ...prTrend(runs, { today: israelToday(), excluded }) });
   } catch (err) {
-    console.error('[pr-trend] failed:', err);
+    console.error('[pr-trend] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

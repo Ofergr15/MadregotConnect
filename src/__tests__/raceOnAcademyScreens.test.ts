@@ -97,7 +97,7 @@ describe('a workout that changed after it was sent', () => {
   const now = (change?: number) => [row('own', ME, workouts.map((w, i) => (i === change ? { ...w, steps: [{ ...w.steps[0], durationValue: 9000 }] } : w)))];
   const ask = (planRows: ReturnType<typeof now>, deliveries: ReturnType<typeof sentAs>[], today = at(1)) => ({
     dates: [...watchDates({ dates: [at(2)], athleteId: ME, planRows, deliveries, weekStartOf: () => WEEK, today })],
-    keys: [...watchKeys({ planRows, deliveries, today })],
+    keys: [...watchKeys({ athleteId: ME, planRows, deliveries, today })],
   });
   const key = (i: number) => `${at(2)}|${workouts[i].workoutKey}`;
 

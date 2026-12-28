@@ -77,9 +77,35 @@ describe('neverPersisted', () => {
     '/api/pain-reports?athleteId=a1',
     '/api/workout-feedback',
     '/api/feedback-prompts',
+    '/api/health-declaration?locale=he',
+    '/api/admin/health-declaration/a1',
+    '/api/coach/health-declaration',
+    '/api/academy/coach-today?coachId=c1',
+    '/api/academy/candidates',
+    '/api/academy/registrations',
+    '/api/academy/migration',
+    '/api/admin/people',
+    '/api/admin/entry-queue',
+    '/api/admin/registrations?status=all',
+    '/api/admin/roles',
+    '/api/admin/users',
+    '/api/athletes',
+    '/api/athletes?coach_id=c1',
   ])('keeps %s off the device', async (key) => {
     const { neverPersisted } = await openPage();
     expect(neverPersisted(key)).toBe(true);
+  });
+
+  it('a trainee\'s page stays off the device for everybody but the trainee', async () => {
+    const key = '/api/academy/me?athleteId=a1&weekStart=2026-12-27';
+    localStorage.setItem('athlete_id', 'a1');
+    const { neverPersisted } = await openPage();
+    expect(neverPersisted(key)).toBe(false);
+    localStorage.setItem('athlete_id', 'coach-1');
+    expect(neverPersisted(key)).toBe(true);
+    localStorage.removeItem('athlete_id'); // known by the email alone
+    expect(neverPersisted(key)).toBe(true);
+    expect(neverPersisted('/api/academy/members?weekStart=2026-12-27')).toBe(false);
   });
 
   it.each(['/api/feed', '/api/auth/me', '/api/feedback', ''])('allows %j', async (key) => {

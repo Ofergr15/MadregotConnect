@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
+import { accountFirstOn } from '@/lib/auth/one-account';
 import { mintMemberSession } from '@/lib/auth/member-session';
+import { openAccount } from '@/lib/join-flow/account';
 import { matchCode, putCodeBack, takeCode } from '@/lib/join-flow/codes';
 import { answer, joinRoute, refuse } from '@/lib/join-flow/http';
 import { standingOf, waitingBody } from '@/lib/join-flow/person';
@@ -32,8 +34,11 @@ const handle = joinRoute('public/join/verify', async (db, body, request) => {
       return response;
     }
     if (standing.is === 'closed') return answer({ ok: true, state: 'closed' });
-    if (standing.is === 'waiting') return answer(waitingBody(standing.row, email, Date.now()));
-    return answer({ ok: true, state: standing.is, proof: signProof(email) });
+    // `join_account_first`: an account that waits, and its session, before the form. After a "no" there is none from here.
+    const account = (standing.is === 'waiting' || standing.is === 'new') && await accountFirstOn(db) ? await openAccount(db, email, request.headers) : null;
+    if (account) made = true;
+    if (standing.is === 'waiting') return answer({ ...waitingBody(standing.row, email, Date.now()), ...account });
+    return answer({ ok: true, state: standing.is, proof: signProof(email), ...account });
   } catch (err) {
     if (!made) await putCodeBack(db, spent);
     throw err;
@@ -43,7 +48,8 @@ const handle = joinRoute('public/join/verify', async (db, body, request) => {
 /**
  * POST /api/public/join/verify { email, code } — PUBLIC, flag native_join_flow.
  * One error for every wrong code. After the right one, what is true about the address: `member` gets the
- * session that today's email code gives, by the same rule and the same function; nobody else gets one.
+ * session that today's email code gives, by the same rule and the same function; nobody else gets one. With join_account_first,
+ * `new` and `waiting` also carry { athleteId, email, session }: an account that waits (lib/join-flow/account), open to no club content.
  */
 export async function POST(request: Request) {
   return handle(request);

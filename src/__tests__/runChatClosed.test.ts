@@ -5,26 +5,30 @@ import { createMemoryDb } from './helpers/memory-db';
 let db: ReturnType<typeof createMemoryDb>;
 let user: Record<string, unknown>;
 let broken: (q: { table: string }) => boolean = () => false;
-const h = vi.hoisted(() => ({ calls: [] as string[], outside: vi.fn(), apply: vi.fn(async (_p: { plannedWorkout: { title: string } }) => ({ id: 'c1' })) }));
-vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
+const h = vi.hoisted(() => ({ calls: [] as string[], users: [] as string[], later: [] as Array<() => Promise<void>>, outside: vi.fn(), apply: vi.fn(async (_p: { plannedWorkout: { title: string } }) => ({ id: 'c1' })) }));
+vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (f: () => Promise<void>) => { h.later.push(f); } }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<object>()), requireSession: async () => ({ ok: true, user }) }));
 vi.mock('@/lib/stream/server', async (orig) => ({
   ...(await orig<object>()),
   getStreamServerClient: () => ({
-    upsertUser: async () => ({}), upsertUsers: async () => ({}),
+    upsertUser: async () => ({}), upsertUsers: async (list: Array<{ id: string }>) => { h.users.push(...list.map((u) => u.id)); return {}; },
     channel: (_t: string, id: string) => ({ create: async () => { h.calls.push(`create ${id}`); }, addMembers: async (ids: string[]) => { h.calls.push(`add ${ids.join()}`); } }),
   }),
 }));
 vi.mock('@/lib/run-chat/seed-chat', () => ({ ensureChatSeeded: async () => {}, applyEditedChatPlan: h.apply }));
 vi.mock('@/lib/run-chat/prompt-workout', async (orig) => ({ ...(await orig<object>()), parsePromptWorkout: h.outside }));
 
+vi.mock('@/lib/plans/matched-workout', () => ({ ensureMatchedWorkout: async () => null }));
+
 const { POST } = await import('@/app/api/run-chat/route');
+const { AI_USER_ID } = await import('@/lib/stream/server');
 const plan = await import('@/app/api/run-chat/[chatId]/plan/route');
 const ATHLETE = ['id', 'name', 'email', 'role', 'extra_roles', 'is_youth', 'birth_date', 'coach_id', 'avatar_url', 'group_id', 'is_academy'];
 const post = (body: object) => new Request('http://x/y', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const open = () => POST(post({ activityId: 'a1' }));
 const edit = () => plan.POST(post({ plannedText: '5x1000' }), { params: Promise.resolve({ chatId: 'c1' }) });
+const AI = AI_USER_ID;
 const RUNNER = { athleteId: 'kid', email: 'kid@x', isStaff: false, role: 'runner' }, COACH = { athleteId: 'coach', email: 'coach@x', isStaff: true, role: 'coach' };
 
 function reset(row: Record<string, unknown>, athlete = ATHLETE) {
@@ -46,7 +50,7 @@ const withChat = () => db.tables.run_chats.push({ id: 'c1', activity_id: 'a1', a
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  broken = () => false; user = RUNNER; h.calls.length = 0; h.outside.mockReset(); h.apply.mockClear();
+  broken = () => false; user = RUNNER; h.calls.length = 0; h.users.length = 0; h.later.length = 0; h.outside.mockReset(); h.apply.mockClear();
   h.outside.mockResolvedValue({ title: 'outside', prompt: '', segments: [] });
 });
 
@@ -84,6 +88,70 @@ describe('whose run has a chat', () => {
     expect((await open()).status).toBe(200);
     db.tables.athletes[0].birth_date = young;
     expect((await open()).status).toBe(403);
+  });
+});
+
+describe('somebody the club closed is not put in a chat', () => {
+  const COLS = [...ATHLETE, 'status'];
+  const CREATED = 'create run-a1';
+  const setup = (runner: object, coach: object, existing: boolean) => {
+    reset({ status: 'active', coach_id: 'club-coach', ...runner }, COLS);
+    db.tables.coaches.push({ id: 'club-coach', email: 'coach@x', name: 'c' });
+    Object.assign(db.tables.athletes[1], { status: 'active', ...coach });
+    db.tables.athletes.push({ id: 'boss', name: 'b', email: 'boss@x', role: 'admin', extra_roles: [], birth_date: null, coach_id: null, group_id: null, is_academy: false, status: 'active' });
+    db.tables.athlete_activities[0].laps = null; // the upkeep after the answer runs on every open
+    h.calls.length = 0; h.users.length = 0; h.later.length = 0;
+    if (existing) withChat();
+  };
+  const added = () => h.calls.filter((c) => c.startsWith('add ')).map((c) => c.slice(4).split(',').sort());
+  const all = async () => { const r = await open(); for (const f of h.later) await f(); return r.status; };
+  const BOSS = { athleteId: 'boss', email: 'boss@x', isStaff: true, role: 'admin' };
+
+  it('the runner was removed: staff open the chat, the runner stays out of it', async () => {
+    setup({ status: 'removed' }, {}, false); user = BOSS;
+    expect(await all()).toBe(200);
+    expect(h.calls[0]).toBe(CREATED);
+    expect(added()).toEqual([[AI, 'boss', 'coach']]);
+    expect(h.users).not.toContain('kid');
+    expect(db.tables.run_chats).toHaveLength(1);
+  });
+  it('the same in the upkeep of a chat that is there already', async () => {
+    setup({ status: 'removed' }, {}, true); user = COACH;
+    expect(await all()).toBe(200);
+    expect(added()).toEqual([['coach'], [AI, 'coach']]);
+    expect(h.users).toEqual(['coach']);
+  });
+  it('the coach was removed: the runner is in, the coach is not', async () => {
+    for (const existing of [false, true]) {
+      setup({}, { status: 'removed' }, existing); user = RUNNER;
+      expect(await all()).toBe(200);
+      expect(added().at(-1)).toEqual([AI, 'kid']);
+      expect(added().flat()).not.toContain('coach');
+      expect(h.users).toEqual(['kid']);
+    }
+  });
+  it('whoever opens the chat has a session: in it, whatever their row says', async () => {
+    setup({ status: 'removed' }, { status: 'removed' }, false); user = COACH;
+    expect(await all()).toBe(200);
+    expect(added()).toEqual([[AI, 'coach']]);
+    expect(h.users).toEqual(['coach']);
+    setup({ status: 'removed' }, {}, false); user = RUNNER;
+    expect(await all()).toBe(200);
+    expect(added()).toEqual([[AI, 'coach', 'kid']]);
+  });
+  it('nobody was removed, or only paused: as before', async () => {
+    for (const status of ['active', 'inactive', null]) {
+      setup({ status }, {}, false); user = BOSS;
+      expect(await all()).toBe(200);
+      expect(added()).toEqual([[AI, 'boss', 'coach', 'kid']]);
+      expect([...h.users].sort()).toEqual(['boss', 'coach', 'kid']);
+    }
+  });
+  it('that was not read: closed only on proof, so as before', async () => {
+    setup({ status: 'removed' }, {}, false); user = BOSS;
+    broken = (q) => q.table === 'athletes' && String((q as { columns?: unknown }).columns) === 'status, email';
+    expect(await all()).toBe(200);
+    expect(added()).toEqual([[AI, 'boss', 'coach', 'kid']]);
   });
 });
 

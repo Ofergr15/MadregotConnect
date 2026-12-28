@@ -1,3 +1,4 @@
+import { withCode } from '@/lib/errors/swallowed';
 import { DRAFTS_KEY, RETURNED_KEY } from '@/lib/access/drafts';
 import { LOG_KEY as ACCESS_LOG_KEY } from '@/lib/access/grants';
 import { storedRow } from '@/lib/access/stored-json';
@@ -49,7 +50,7 @@ async function eraseSettingNames(e: Eraser): Promise<void> {
     } catch (err) {
       // One broken list is broken for everybody, and another try will not mend it: nobody is kept from leaving by it.
       if (['bad_json', 'bad_shape'].includes((err as { code?: string } | null)?.code ?? '')) { e.left.push(`app_settings ${key} (not readable)`); continue; }
-      e.failed.push(`app_settings ${key}: ${(err as { message?: string } | null)?.message || 'failed'}`);
+      e.failed.push(`app_settings ${key}: ${withCode(err)}`);
     }
   }
 }

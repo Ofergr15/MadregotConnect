@@ -171,6 +171,14 @@ describe('what is in it', () => {
     expect(packs!.packs.map((p) => [p.index, p.members, p.leaders])).toEqual([[1, 10, []], [2, 3, ['Lead']]]);
     expect(packs!.noPack).toBe(1);
   });
+
+  it('academy_track_from_form: "no pack" also counts a trainee the staff put in the packs track', async () => {
+    const free = (id: string) => { db.tables.athletes.find((a) => a.id === id)!.group_id = null; };
+    free(ids.t1); free(ids.t3);   // t2 is online and has none already; nobody chose for t3
+    expect((await map()).packs!.noPack).toBe(1);
+    row('academy_track_from_form', 'club', '*');
+    expect((await map()).packs!.noPack).toBe(2);
+  });
 });
 
 describe('what the review of 25.12 found', () => {

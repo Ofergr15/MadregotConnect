@@ -9,6 +9,8 @@ import { thresholdPaceSec } from '@/lib/academy/tests';
 import type { AcademyBand } from '@/lib/academy/bands';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { changedSince } from '@/lib/academy/test-analysis-version';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +19,8 @@ export const dynamic = 'force-dynamic';
  *
  *   GET  /api/academy/test-analysis?testId=x   → the draft, and the saved decision if there is one
  *   POST /api/academy/test-analysis            → save the draft, or approve it
+ *        `seen` = `analysis.updatedAt` as this screen read it (null = none was saved). Another one stands now, and not
+ *        the one sent: 409 `analysis_changed`, nothing written. Without it: not checked, as before.
  *
  * STAFF ONLY, both ways, and scoped like every other academy staff route: a manager may analyse
  * anyone in the academy, a coach only their own trainees. Deliberately not readable by the
@@ -257,6 +261,7 @@ export async function GET(request: Request) {
         recommendedBandId: (row.recommended_band_id as string) ?? null,
         summary: (row.summary as string) ?? null,
         status: String(row.status),
+        updatedAt: (row.updated_at as string) ?? null,
         approvedAt: (row.approved_at as string) ?? null,
         sentAt: (row.sent_at as string) ?? null,
         /**
@@ -276,6 +281,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Failed to read the analysis' }, { status: 500 });
   }
 }
+
+const analysisChanged = () => NextResponse.json({ error: 'The analysis was changed meanwhile', code: 'analysis_changed' }, { status: 409 });
+/** The same numbers, whatever order the database keeps the keys in. */
+const sameNumbers = (a: unknown, b: Record<string, number>) => {
+  const said = (x: unknown) => JSON.stringify(Object.entries((x ?? {}) as object).sort(([k], [l]) => k.localeCompare(l)));
+  return said(a) === said(b);
+};
 
 export async function POST(request: Request) {
   try {
@@ -361,41 +373,56 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const summary = typeof body?.summary === 'string' ? body.summary : null;
-    const { data: saved, error } = await supabase
-      .from('academy_test_analyses')
-      .upsert({
-        test_id: testId,
-        athlete_id: String(test.athlete_id),
-        // The audit trail: what the formula said at the moment of the signature. See migration
-        // 113 — a coefficient change later must not rewrite the thresholds a plan was written to.
-        derived: {
-          thresholdPaceSec: derived.thresholdPaceSec,
-          thresholdAdjusted: derived.thresholdAdjusted,
-          avgHrBpm: derived.avgHrBpm,
-          easyPaceSec: derived.easyPaceSec,
-          intervalPaceSec: derived.intervalPaceSec,
-          predictions: derived.predictions,
-        },
-        approved,
-        recommended_band_id: recommendation.band?.id ?? null,
-        band_id: bandId,
-        summary,
-        status: approving ? 'approved' : 'draft',
-        author_id: caller.athleteId || null,
-        approved_by: approving ? caller.athleteId || null : null,
-        approved_at: approving ? now : null,
-        updated_at: now,
-      }, { onConflict: 'test_id' })
-      .select(ANALYSIS_COLUMNS)
-      .maybeSingle();
+    const row = {
+      test_id: testId,
+      athlete_id: String(test.athlete_id),
+      // The audit trail: what the formula said at the moment of the signature. See migration
+      // 113 — a coefficient change later must not rewrite the thresholds a plan was written to.
+      derived: {
+        thresholdPaceSec: derived.thresholdPaceSec,
+        thresholdAdjusted: derived.thresholdAdjusted,
+        avgHrBpm: derived.avgHrBpm,
+        easyPaceSec: derived.easyPaceSec,
+        intervalPaceSec: derived.intervalPaceSec,
+        predictions: derived.predictions,
+      },
+      approved,
+      recommended_band_id: recommendation.band?.id ?? null,
+      band_id: bandId,
+      summary,
+      status: approving ? 'approved' : 'draft',
+      author_id: caller.athleteId || null,
+      approved_by: approving ? caller.athleteId || null : null,
+      approved_at: approving ? now : null,
+      updated_at: now,
+    };
+    const checked = body?.seen === null || typeof body?.seen === 'string';
+    let stands: { updated_at: string } | null = null;
+    if (checked) {
+      const read = await supabase.from('academy_test_analyses')
+        .select('approved, band_id, summary, status, updated_at').eq('test_id', testId).maybeSingle();
+      if (read.error && !isMissingTable(read.error)) throw read.error;
+      const now = read.data as { approved: unknown; band_id: string | null; summary: string | null; status: string; updated_at: string } | null;
+      const same = !!now && sameNumbers(now.approved, approved) && now.band_id === bandId && now.summary === summary && now.status === row.status;
+      if (changedSince(body.seen, now?.updated_at) && !same) return analysisChanged();
+      stands = now;
+    }
+    const table = () => supabase.from('academy_test_analyses');
+    // Checked: written only while it is still the row that was read, so a save in the same moment is not lost either.
+    const { data: saved, error } = !checked ? await table().upsert(row, { onConflict: 'test_id' }).select(ANALYSIS_COLUMNS).maybeSingle()
+      : stands ? await table().update(row).eq('test_id', testId).eq('updated_at', stands.updated_at).select(ANALYSIS_COLUMNS).maybeSingle()
+        : await table().insert(row).select(ANALYSIS_COLUMNS).maybeSingle();
 
     if (error) {
       if (isMissingTable(error)) {
         return NextResponse.json({ error: 'The analyses table is not set up yet' }, { status: 503 });
       }
-      console.error('test analysis upsert failed:', error);
+      if (checked && error.code === '23505') return analysisChanged();
+      console.error('test analysis upsert failed:', errorCode(error));
       return NextResponse.json({ error: 'Failed to save the analysis' }, { status: 500 });
     }
+
+    if (stands && !saved) return analysisChanged();
 
     // The effect of the signature, and the only write that leaves this table. Reported separately
     // from the save: a band that could not be written is not a failed approval — the analysis is
@@ -408,13 +435,14 @@ export async function POST(request: Request) {
         .update({ academy_band_id: bandId })
         .eq('id', String(test.athlete_id));
       bandAssigned = !bandError;
-      if (bandError) console.error('band assignment failed:', bandError);
+      if (bandError) console.error('band assignment failed:', errorCode(bandError));
     }
 
     return NextResponse.json({
       analysis: saved
         ? { id: String((saved as unknown as Record<string, unknown>).id), status: approving ? 'approved' : 'draft' }
         : null,
+      updatedAt: saved ? String((saved as unknown as Record<string, unknown>).updated_at) : null,
       bandAssigned,
     });
   } catch {

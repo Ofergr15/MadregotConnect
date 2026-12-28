@@ -195,7 +195,7 @@ export function InviteSheet({
           {t('inviteHint')}
         </p>
         <label className="mt-3 block">
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('personalNote')}</span>
+          <span className="mb-1 block text-xs font-semibold text-ink-500">{t('personalNote')}</span>
           <textarea
             value={note}
             onChange={e => setNote(e.target.value)}
@@ -317,11 +317,12 @@ export function AcceptSheet({
       }
       if (!ok) { setMessage({ ok: false, text: sendError(t, json, t('acceptFailed')) }); return; }
       onDone();
+      const again = json.signInEmailChanged ? ` ${t('signInAgain')}` : '';
       if (json.email && json.email.ok === false) {
-        setMessage({ ok: false, text: t('acceptedEmailFailed', { reason: json.email.reason }) });
+        setMessage({ ok: false, text: t('acceptedEmailFailed', { reason: json.email.reason }) + again });
         return;
       }
-      setMessage({ ok: true, text: t('acceptedWith', { coach: json.coachName }) });
+      setMessage({ ok: true, text: t('acceptedWith', { coach: json.coachName }) + (again && `.${again}`) });
     } catch {
       setMessage({ ok: false, text: t('acceptFailed') });
     } finally {
@@ -342,7 +343,7 @@ export function AcceptSheet({
           </p>
         ) : (
           <>
-            <p className="mb-1.5 px-1 text-[11px] font-semibold text-ink-500">{t('assignCoaches')}</p>
+            <p className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{t('assignCoaches')}</p>
             {isManager ? (
               <CoachesPicker
                 coaches={pickerCoaches}
@@ -366,7 +367,7 @@ export function AcceptSheet({
                   <label key={label} className="mt-2 flex min-h-[44px] items-center gap-2.5 text-sm text-ink-700">
                     <input type="radio" name="confirmed-email" className="h-5 w-5 shrink-0" checked={confirmed === email} disabled={busy || message?.ok === true} onChange={() => { setMessage(null); setConfirmed(email); }} />
                     <span className="min-w-0">
-                      <span className="block text-[11px] font-semibold text-ink-500">{t(label)}</span>
+                      <span className="block text-xs font-semibold text-ink-500">{t(label)}</span>
                       <bdi dir="ltr" className="block break-all">{email}</bdi>
                     </span>
                   </label>

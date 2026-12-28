@@ -7,6 +7,7 @@ import { forLeader } from '@/lib/packs/leader-safe';
 import { toMoment } from '@/lib/packs/moments';
 import { internalErrorBody } from '@/lib/api-error';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,11 +38,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const [members, read, published, { data: moments, error: momentsError }] = await Promise.all([
       packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
       packSession(db, today, id, { strict: true }).then((session) => ({ ok: true, session }), (err: unknown) => {
-        console.error('[packs] home: the session was not read:', id, err);
+        console.error('[packs] home: the session was not read:', id, errorCode(err));
         return { ok: false, session: { date: today, title: NOT_LOADED, paceText: null, time: null, place: null } };
       }),
       planPublishedAt(db, today, { strict: true }).then((at) => ({ at, state: at ? 'out' : 'not_out' }), (err: unknown) => {
-        console.error('[packs] home: the plan\'s publish time was not read:', id, err);
+        console.error('[packs] home: the plan\'s publish time was not read:', id, errorCode(err));
         return { at: null, state: 'not_read' };
       }),
       db.from('pack_moments').select('id, kind, body, send_at, sent_at, ready_by').eq('pack_id', id)
@@ -71,7 +72,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       moments: ((moments || []) as any[]).map(toMoment),
     }));
   } catch (err: any) {
-    console.error('GET /api/packs/[id]/home error:', err);
+    console.error('GET /api/packs/[id]/home error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

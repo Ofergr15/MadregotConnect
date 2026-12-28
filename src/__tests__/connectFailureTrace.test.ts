@@ -40,7 +40,7 @@ import { GET as stravaCallback } from '@/app/api/strava/callback/route';
 import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
 import { BRAKE_MS, garminBrakeRemaining, resetGarminBrake, tripGarminBrake } from '@/lib/garmin/auth-guard';
 import { ALERT_EVERY_MS, connectFailureKey, parseConnectFailure, recordConnectFailure } from '@/lib/data-sources/connect-failure';
-import { tryAnswer } from '@/lib/garmin/connect-tries';
+import { noteGarminTryFailed, resetHeldTries, tryAnswer } from '@/lib/garmin/connect-tries';
 import { buildDataSourcesPayload } from '@/lib/data-sources/native';
 import { garminReconnect, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 
@@ -63,7 +63,7 @@ beforeEach(() => {
   process.env.STRAVA_CLIENT_ID = 'c'; process.env.STRAVA_CLIENT_SECRET = 's';
   h.sent.length = 0; h.preauth.length = 0; h.calls.length = 0;
   h.me = ''; h.afterStrava = null; h.key = null;
-  resetGarminBrake();
+  resetGarminBrake(); resetHeldTries();
   db.tables.app_settings.length = 0; db.tables.athletes.length = 0; db.tables.onboarding_events.length = 0;
   for (const id of [ME, OTHER]) db.tables.athletes.push({ id, garmin_auth: null, garmin_auth_failed_at: null, garmin_last_sync_at: null, strava_auth: null, strava_auth_failed_at: null, strava_athlete_id: null, data_source: null });
   for (const m of ['error', 'info', 'warn'] as const) vi.spyOn(console, m).mockImplementation(() => {});
@@ -71,6 +71,30 @@ beforeEach(() => {
 afterEach(() => {
   for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   vi.unstubAllGlobals(); vi.useRealTimers();
+});
+
+describe('our own brake, and a member who goes on tapping', () => {
+  const held = { code: 'rate_limited', askedGarmin: false } as const;
+  it('one row a minute for each member', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00Z') });
+    for (let i = 0; i < 5; i++) await noteGarminTryFailed(ME, 'app', held);
+    await noteGarminTryFailed(ME, 'website', held);
+    await noteGarminTryFailed(OTHER, 'app', held);
+    expect(tries().map((r) => r[0])).toEqual([ME, OTHER]);
+    vi.setSystemTime(new Date('2026-12-28T10:00:59Z'));
+    await noteGarminTryFailed(ME, 'app', held);
+    expect(tries()).toHaveLength(2);
+    vi.setSystemTime(new Date('2026-12-28T10:01:00Z'));
+    await noteGarminTryFailed(ME, 'app', held);
+    expect(tries()).toHaveLength(3);
+  });
+  it('every other failed try is written, also within that minute', async () => {
+    await noteGarminTryFailed(ME, 'app', held);
+    await noteGarminTryFailed(ME, 'app', { code: 'rate_limited', askedGarmin: true });
+    await noteGarminTryFailed(ME, 'app', { code: 'key_file', askedGarmin: false });
+    await noteGarminTryFailed(ME, 'app', { code: 'account_locked', askedGarmin: true });
+    expect(tries().map((r) => (r[2] as { code: string }).code)).toEqual(['rate_limited', 'rate_limited', 'key_file', 'account_locked']);
+  });
 });
 
 describe('Garmin', () => {

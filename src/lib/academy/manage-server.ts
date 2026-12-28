@@ -4,7 +4,8 @@ import { COACH_ID } from '@/lib/constants';
 import { type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, type NotifyAthleteOptions } from '@/lib/push';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
 import { clearMark } from '@/lib/watch/monitor-only';
 import {
   academyCoachAssignedCopy, academyJoinedCopy, academyMovedInCopy, academyTraineeLeftCopy, academyTraineeRemovedCopy,
@@ -13,12 +14,14 @@ import {
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { addPairCoaches, removePairCoach } from './add-coaches-server';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 import { canTakeTrainees } from './coaches';
-import { LEFT_REASON, applyAcademyMembership, coachesBeforeLeaving, leaveThread } from './membership-server';
+import { LEFT_REASON, applyAcademyMembership, coachesBeforeLeaving, leaveThread, reasonOnly } from './membership-server';
 import { pairLookupError, setPairCoaches, writeCoachPair } from './pairing-server';
 import { traineeCoachMessage } from './coach-change-notify';
 import { coachIdsByTrainee, coachIdsForWrite, coachesOf, hasTraineeCoachesTable, joinHebrewList, traineeIdsOfCoach } from './trainee-coaches';
-import { notifyBandSet, notifyRemoved } from './loop-notify';
+import { bandSetMessage, notifyBandSet, notifyRemoved, removedMessage } from './loop-notify';
+import { holdBulk } from './bulk-ask';
 import {
   applicationDeletable, deriveLeft,
   type AcademyPeopleResponse, type AddableMember, type ApplicantRow, type BulkRequest, type DeleteRefusal,
@@ -183,6 +186,9 @@ export interface BulkResult {
   coachId?: string | null;
   /** The trainee's coaches after the write ('coach' / 'addCoach' / 'removeCoach'). */
   coachIds?: string[];
+  /** Item 142: it is saved, and their message waits for an approval / could not be put up for one, so it is not sent. */
+  messageWaits?: true;
+  messageLost?: true;
 }
 
 /** May this account be handed a trainee? Only an academy coach (the role, primary or extra) who is in the club. */
@@ -222,7 +228,11 @@ async function previousCoaches(supabase: Db, ids: string[]): Promise<Map<string,
   return out;
 }
 
-export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise<Response> {
+/**
+ * Switch `send_approval_gate` on, and more than one trainee is told: their messages wait for an approval as one question (`messageWaits` on
+ * the row). To one, to the coaches, and with the switch off: at once. `partOfMany`: one of several calls that are one press.
+ */
+export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { partOfMany?: boolean } = {}): Promise<Response> {
   const supabase = createServerClient();
 
   const { data: rowData, error: rowError } = await supabase
@@ -305,7 +315,8 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
   const toCoaches = new Map<string, { trainees: string[] }>();
   /** coachId → trainee names, for the coaches taken off someone. */
   const fromCoaches = new Map<string, { trainees: string[] }>();
-  const toTrainees: Array<{ athleteId: string; kind: string; copy: (locale: NotificationLocale) => PushCopy }> = [];
+  /** `coachIds`: the coaches it names, all of theirs. */
+  const toTrainees: Array<{ athleteId: string; kind: string; copy: (locale: NotificationLocale) => PushCopy; coachIds?: string[]; /** Item 142: the words when it waits for an approval, if others. */ heldCopy?: (locale: NotificationLocale) => PushCopy }> = [];
   // Out of the academy is not a change of coach, and a club coach may do it too.
   const lostCopy = req.action === 'remove' ? academyTraineeLeftCopy : academyTraineeRemovedCopy;
   /** Trainees removed / given a band here: each is told, notify or not (launch BL8, N13). */
@@ -357,7 +368,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
       for (const c of r.added) pushTo(toCoaches, c, row.name);
       for (const c of r.removed) pushTo(fromCoaches, c, row.name);
       const told = traineeCoachMessage(r, nameOf);
-      if (told) toTrainees.push({ athleteId: id, ...told });
+      if (told) toTrainees.push({ athleteId: id, ...told, coachIds: r.after });
       continue;
     }
 
@@ -416,7 +427,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
         if (!(await pairNow(joinedToday ? reason : 'מנהל האקדמיה'))) { results.push({ athleteId: id, ok: false, error: 'pairing_failed' }); continue; }
         for (const c of startWith) if (!has.includes(c.id)) pushTo(toCoaches, c.id, row.name);
         const names = joinHebrewList(startWith.map((c) => c.name));
-        toTrainees.push({ athleteId: id, kind: 'academy_coach_assigned', copy: (locale) => academyCoachAssignedCopy(locale, { coach: names }) });
+        toTrainees.push({ athleteId: id, kind: 'academy_coach_assigned', copy: (locale) => academyCoachAssignedCopy(locale, { coach: names }), coachIds: startWith.map((c) => c.id) });
         results.push({ athleteId: id, ok: true, coachId: startWith[0].id, coachIds: startWith.map((c) => c.id) });
         continue;
       }
@@ -446,21 +457,33 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
       copy: (locale) => (req.existing
         ? academyMovedInCopy(locale, { coach: pairName })
         : pairName ? academyCoachAssignedCopy(locale, { coach: pairName }) : academyJoinedCopy(locale, { by })),
+      // Waiting, it names no coach: one may be taken off before the yes, and whoever joined is to hear of it all the same.
+      ...(pairName ? { heldCopy: (locale) => (req.existing ? academyMovedInCopy(locale, { coach: null }) : academyJoinedCopy(locale, { by })) } : {}),
     });
     results.push(paired
       ? { athleteId: id, ok: true, coachId: pairWith?.id ?? null, coachIds: startWith.map((c) => c.id) }
       : { athleteId: id, ok: false, error: 'pairing_failed' });
   }
 
+  // Item 142: the trainees' messages, when they wait for an approval together. Null = each goes at once.
+  const toldNow = removedTrainees.length + bandTrainees.length + (req.notify ? toTrainees.length : 0);
+  const held: NotifyAthleteOptions[] | null = (toldNow > 1 || (toldNow > 0 && opts.partOfMany)) && (await watchMessageHeld()) ? [] : null;
+
   // Always, whatever `notify` says: leaving the academy and getting a band change what the
   // trainee's app shows, and the coaches losing a trainee must not just watch them vanish.
   {
     const sends: Promise<unknown>[] = [];
-    for (const id of removedTrainees) sends.push(notifyRemoved({ athleteId: id, actorId: caller.athleteId }));
+    for (const id of removedTrainees) {
+      const p = { athleteId: id, actorId: caller.athleteId };
+      if (held) held.push({ ...removedMessage(p), still: { of: 'academy', member: false } }); else sends.push(notifyRemoved(p));
+    }
     if (bandTrainees.length && req.bandId) {
       const { data: band } = await supabase.from('academy_bands').select('name').eq('id', req.bandId).maybeSingle();
       const bandName = (band as { name?: string } | null)?.name ?? null;
-      for (const id of bandTrainees) sends.push(notifyBandSet({ athleteId: id, actorId: caller.athleteId, band: bandName }));
+      for (const id of bandTrainees) {
+        const p = { athleteId: id, actorId: caller.athleteId, band: bandName };
+        if (held) held.push({ ...bandSetMessage(p), still: { of: 'academy', member: true, bandId: req.bandId } }); else sends.push(notifyBandSet(p));
+      }
     }
     if (req.action === 'remove' && !req.notify) {
       for (const [coachId, { trainees }] of fromCoaches) {
@@ -483,14 +506,15 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
     // move that failed.
     const sends: Promise<unknown>[] = [];
     for (const t of toTrainees) {
-      sends.push(notifyAthlete({
+      const message: NotifyAthleteOptions = {
         athleteId: t.athleteId,
         kind: t.kind,
         actorAthleteId: caller.athleteId,
         copy: t.copy,
         url: '/dashboard/academy',
         tag: 'academy-coach',
-      }));
+      };
+      if (held) held.push({ ...message, ...(t.heldCopy ? { copy: t.heldCopy } : {}), still: { of: 'academy', member: true, ...(t.coachIds ? { coachIds: t.coachIds } : {}) } }); else sends.push(notifyAthlete(message));
     }
     for (const [coachId, { trainees }] of fromCoaches) {
       if (coachId === caller.athleteId) continue;
@@ -515,8 +539,13 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
       }));
     }
     await Promise.allSettled(sends).then((all) => {
-      for (const r of all) if (r.status === 'rejected') console.error('Academy bulk: push failed:', r.reason);
+      for (const r of all) if (r.status === 'rejected') console.error('Academy bulk: push failed:', errorCode(r.reason));
     });
+  }
+
+  if (held?.length) {
+    const { waits, lost } = await holdBulk(req.action, caller.athleteId ?? null, held);
+    for (const r of results) { if (waits.has(r.athleteId)) r.messageWaits = true; if (lost.has(r.athleteId)) r.messageLost = true; }
   }
 
   return NextResponse.json({
@@ -617,7 +646,7 @@ export async function deleteApplication(p: { athleteId: string | null; candidate
     try {
       coSharing = (await traineeIdsOfCoach(supabase, athleteId, { orThrow: true })).length;
     } catch (err) {
-      console.error('Academy application delete: trainees not read:', err);
+      console.error('Academy application delete: trainees not read:', errorCode(err));
       return NextResponse.json({ error: 'Cannot verify this account, so it was not deleted' }, { status: 409 });
     }
     const dataRows = await countApplicantData(supabase, athleteId);
@@ -695,7 +724,8 @@ async function readMoveOfToday(
     supabase.from('academy_candidates').select(UNDO_CARD).eq('athlete_id', athleteId).maybeSingle(),
   ]);
   if (trail.error || cards.error) return 'unread';
-  const history = (trail.data || []) as Array<{ started_on: string; ended_on: string | null; reason?: string | null }>;
+  const history = ((trail.data || []) as Array<{ started_on: string; ended_on: string | null; reason?: string | null }>)
+    .map((h) => ({ ...h, reason: reasonOnly(h.reason) }));
   const card = cards.data as UndoCard | null;
   const before = history.filter((h) => h.started_on !== today);
   const ofToday = history.filter((h) => h.started_on === today);
@@ -788,11 +818,11 @@ async function keepMove(supabase: Db, id: string, move: MoveOfToday): Promise<Ke
 async function putBack(supabase: Db, { links, card }: KeptMove): Promise<void> {
   if (links.length) {
     const { error } = await supabase.from('academy_trainee_coaches').upsert(links as never, { onConflict: 'athlete_id,coach_id', ignoreDuplicates: true });
-    if (error) console.error('academy undo: coaches not put back:', error.message);
+    if (error) console.error('academy undo: coaches not put back:', errorCode(error));
   }
   if (card) {
     const { error } = await supabase.from('academy_candidates').upsert(card as never, { onConflict: 'id' });
-    if (error) console.error('academy undo: card not put back:', error.message);
+    if (error) console.error('academy undo: card not put back:', errorCode(error));
   }
 }
 
@@ -802,7 +832,7 @@ async function putBack(supabase: Db, { links, card }: KeptMove): Promise<void> {
  */
 async function clearMove(supabase: Db, id: string, move: MoveOfToday, coaches: string[] | null, today: string): Promise<boolean> {
   const done = (what: string, error: { message?: string } | null) => {
-    if (error) console.error(`academy undo: ${what} not cleared:`, error.message);
+    if (error) console.error(`academy undo: ${what} not cleared:`, errorCode(error));
     return !error;
   };
   const clearLinks = async () => {
@@ -861,10 +891,10 @@ async function closeAsExisting(
     }
     if (trainingSince) {
       const { error } = await supabase.from('athletes').update({ academy_training_since: trainingSince }).eq('id', athleteId);
-      if (error && !isMissingColumn(error)) console.warn('academy_training_since not set:', error.message);
+      if (error && !isMissingColumn(error)) console.warn('academy_training_since not set:', errorCode(error));
     }
   } catch (e) {
-    console.warn('move-in card not closed:', e);
+    console.warn('move-in card not closed:', errorCode(e));
   }
 }
 

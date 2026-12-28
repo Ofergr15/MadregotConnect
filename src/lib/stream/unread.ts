@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { getStreamServerClient } from './server';
 
 // ── Chat unread, for the app badge ──────────────────────────────────────────
@@ -46,7 +47,7 @@ export async function streamUnreadForAthlete(athleteId: string): Promise<number>
     }
     // Fails to 0 rather than propagating: this is one addend of a badge count, and a
     // Stream outage must not take the notification half of the number down with it.
-    console.error('streamUnreadForAthlete failed:', err);
+    console.error('streamUnreadForAthlete failed:', errorCode(err));
     return 0;
   }
 }
@@ -69,7 +70,7 @@ export async function streamUnreadForAthletes(athleteIds: string[]): Promise<Map
       out.set(id, counts?.total_unread_count ?? 0);
     }
   } catch (err) {
-    console.error('streamUnreadForAthletes failed:', err);
+    console.error('streamUnreadForAthletes failed:', errorCode(err));
   }
   return out;
 }

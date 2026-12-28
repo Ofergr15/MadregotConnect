@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlarmClock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { apiHeaders, useApi } from '@/lib/api';
+import { REQUEST_TIMEOUT_MS, apiHeaders, useApi } from '@/lib/api';
+import { saveOrFind } from '@/lib/http/save-or-find';
 import { cn, israelToday, memberPackName } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
@@ -12,6 +13,7 @@ import { composerErrorKey, draftBody, draftFrom, emptyDraft, previewPost, repeat
 import { useFeature } from '@/lib/features/use-feature';
 import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
 import { draftItem, FeedPreview, LockPreview, PreviewStage } from '@/components/publish/PublishPreview';
+import { BackNav } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← כלי צוות ← הודעות מתוזמנות (task 253) over /api/admin/scheduled-composer (#267):
@@ -24,10 +26,17 @@ import { draftItem, FeedPreview, LockPreview, PreviewStage } from '@/components/
 type Item = ComposerItem & { id: string; nextRunAt: string | null };
 interface Preview { nextRuns: string[]; audience: number; pushDevices: number; push: boolean; sent: 0 }
 
+const LIST_URL = '/api/admin/scheduled-composer';
+/** The words and the hour: what the server fills in by itself (a poll's options, the next run) is not compared. */
+const sameItem = (i: Item, b: ReturnType<typeof draftBody>) => i.kind === b.kind && i.titleHe === b.titleHe.trim() && (i.bodyHe ?? '').trim() === (b.bodyHe ?? '').trim()
+  && i.audienceType === b.audienceType && (i.audienceId ?? null) === (b.audienceId ?? null) && i.sendTime.slice(0, 5) === b.sendTime && (i.onceDate ?? null) === (b.onceDate ?? null)
+  && [...i.repeatDays].sort().join() === [...b.repeatDays].sort().join();
+
 export default function ScheduledPage() {
   const t = useTranslations('staffScheduled');
   const th = useTranslations('staffHub');
-  const { data, error, mutate } = useApi<{ items: Item[] }>('/api/admin/scheduled-composer');
+  const tPublish = useTranslations('publish'); // the one "no answer" sentence
+  const { data, error, mutate } = useApi<{ items: Item[] }>(LIST_URL);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const { ask, confirmUi } = useConfirm();
@@ -36,10 +45,34 @@ export default function ScheduledPage() {
 
   const call = async (url: string, method: string, body?: unknown) => {
     setErr(null);
-    const res = await fetch(url, { method, headers: await apiHeaders(true), body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await apiHeaders(true)
+      .then((headers) => fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })).catch(() => null);
+    // The connection dropped. A change may have arrived, so the list is read again.
+    if (!res) { setErr(t('err_failed')); if (!url.endsWith('/preview')) void mutate(); return null; }
     const out = await res.json().catch(() => null);
     if (!res.ok) { setErr(t(`err_${composerErrorKey(res.status, out)}`)); return null; }
     return out;
+  };
+
+  /** A new one whose save got no answer may be there: it is looked for, now and before a second press. */
+  const adding = useRef(saveOrFind<Item>());
+  const add = async (d: Draft): Promise<boolean> => {
+    setErr(null);
+    const known = new Set(data?.items.map((i) => i.id));
+    const body = draftBody(d);
+    const saved = await adding.current.save({
+      key: JSON.stringify(body),
+      send: async () => fetch(LIST_URL, { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify(body) }),
+      find: async () => {
+        const res = await fetch(LIST_URL, { headers: await apiHeaders(), cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        if (!res.ok) throw new Error(String(res.status));
+        const { items } = (await res.json()) as { items: Item[] };
+        return items.find((i) => !known.has(i.id) && sameItem(i, body));
+      },
+    });
+    if (saved.state === 'unclear') { setErr(tPublish('noAnswer')); void mutate(); }
+    if (saved.state === 'refused') setErr(t(`err_${composerErrorKey(saved.status, saved.body)}`));
+    return saved.state === 'saved';
   };
 
   if (error && !data) {
@@ -54,7 +87,7 @@ export default function ScheduledPage() {
   }
 
   if (draft) {
-    return <Editor draft={draft} setDraft={setDraft} err={err} call={call} when={when}
+    return <Editor draft={draft} setDraft={setDraft} err={err} call={call} add={add} when={when}
       onSaved={() => { setDraft(null); void mutate(); }} onCancel={() => { setDraft(null); setErr(null); }} />;
   }
 
@@ -103,9 +136,10 @@ export default function ScheduledPage() {
   );
 }
 
-function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
+function Editor({ draft: d, setDraft, err, call, add, when, onSaved, onCancel }: {
   draft: Draft; setDraft: (d: Draft) => void; err: string | null;
   call: (url: string, method: string, body?: unknown) => Promise<unknown>;
+  add: (d: Draft) => Promise<boolean>;
   when: (iso: string) => string; onSaved: () => void; onCancel: () => void;
 }) {
   const t = useTranslations('staffScheduled');
@@ -137,7 +171,7 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
   };
   const save = async () => {
     setBusy('save');
-    const out = await call(d.id ? `/api/admin/scheduled-composer/${d.id}` : '/api/admin/scheduled-composer', d.id ? 'PATCH' : 'POST', draftBody(d));
+    const out = d.id ? await call(`${LIST_URL}/${d.id}`, 'PATCH', draftBody(d)) : await add(d);
     setBusy(null);
     if (out) onSaved();
   };
@@ -145,7 +179,7 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
   return (
     <EditorPhoneLayout on={phone} preview={stage(true)}>
     <div className="pb-10" dir="rtl">
-      <button type="button" onClick={onCancel} className="inline-flex min-h-[44px] items-center px-1 text-[16px] text-brand-600">‹ {t('title')}</button>
+      <BackNav label={t('title')} onBack={onCancel} swipe={false} />
       <h1 className="px-1 pb-1 text-[24px] font-extrabold text-ink-900">{d.id ? t('editorEdit') : t('editorNew')}</h1>
       {/* Narrower than lg the phone frame is not drawn; the same preview, unframed, under the title. */}
       {phone && <div className="pt-2 lg:hidden">{stage(false)}</div>}

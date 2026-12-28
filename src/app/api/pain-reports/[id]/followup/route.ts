@@ -23,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const l = await loadPain(request, id, 'staff');
   if (l.res) return l.res;
-  if (!(await mayFollowUp(l.db, l.caller, l.row.athlete_id))) return forbidden();
+  if (!(await mayFollowUp(l.db, l.caller, l.row.athlete_id, undefined, l.row.created_at))) return forbidden();
   const [st, notes] = await Promise.all([
     l.db.from('pain_reports').select('followup_status, followup_updated_at').eq('id', id).maybeSingle(),
     l.db.from('pain_report_followups').select('id, author_id, status_from, status_to, note, created_at').eq('report_id', id).order('created_at'),
@@ -52,7 +52,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const l = await loadPain(request, id, 'staff');
   if (l.res) return l.res;
   if (l.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
-  if (!(await mayFollowUp(l.db, l.caller, l.row.athlete_id))) return forbidden();
+  if (!(await mayFollowUp(l.db, l.caller, l.row.athlete_id, undefined, l.row.created_at))) return forbidden();
   const parsed = parseFollowupInput(await request.json().catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error, code: 'bad_request' }, { status: 400 });
   const { status, note } = parsed.value;

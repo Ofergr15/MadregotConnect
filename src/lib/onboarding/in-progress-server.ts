@@ -9,6 +9,7 @@ import { nudgeOne } from '@/lib/admin/entry-nudge';
 import { certainlyNotSent } from '@/lib/email/not-sent';
 import { noClearAnswer } from '@/lib/push';
 import { readIn } from '@/lib/cron/tick-batch';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { realEmail } from '@/lib/admin/entry-queue';
 import { resendJoinLink } from '@/lib/admin/join-link-resend';
 import type { JourneyPerson } from '@/lib/onboarding/journey';
@@ -100,8 +101,8 @@ export async function remindedToday(db: Db, now: Date = new Date()): Promise<Rem
   const athletes = new Set<string>();
   const requests = new Set<string>();
   const [pushes, mails] = await Promise.all([
-    db.from('scheduled_notifications').select('audience_id, sent_count').eq('audience_type', 'athlete').eq('kind', 'entry_nudge').gte('created_at', since).limit(1000),
-    db.from('email_log').select('athlete_id, signup_request_id, template, status, error_code').in('template', ['entry_nudge', 'registration_approved']).gte('created_at', since).limit(1000),
+    readAllRows((from, to) => db.from('scheduled_notifications').select('audience_id, sent_count').eq('audience_type', 'athlete').eq('kind', 'entry_nudge').gte('created_at', since).order('id').range(from, to)),
+    readAllRows((from, to) => db.from('email_log').select('athlete_id, signup_request_id, template, status, error_code').in('template', ['entry_nudge', 'registration_approved']).gte('created_at', since).order('id').range(from, to)),
   ]);
   // A log we cannot read must not turn into "nobody was reminded" — that is how a person gets two a day.
   if (pushes.error || mails.error) throw new Error('reminder log read failed');

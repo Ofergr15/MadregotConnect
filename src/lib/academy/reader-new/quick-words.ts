@@ -204,6 +204,9 @@ const HEBREW: Rule[] = [
   [String.raw`(?<![\d:.x-])(\d{1,2}-\d{1,2})\s+(?=(?:קל|קלה|ארוכה|ארוך|ריצה){E})`, '$1 ק"מ '],
   [String.raw`(?<![\d:.x-])((?:1[6-9]|[2-9]\d)-\d{2})\s+(?=(?:טמפו|סף|קצב){E})`, '$1 דקות '],
   [String.raw`((?<![\d:.x-]){N}(?:\s*(?:{TIME}|ק"מ|קמ|km))?\s+(?:קל|קלה|טמפו|סף|מהיר))\s+(?={N}(?:\s*(?:{TIME}|ק"מ|קמ|km))?\s+(?:קל|קלה|טמפו|סף|מהיר){E})`, '$1, '],
+  // "200 הליכה", "הליכה 200": metres, as with a jog, and still asked about.
+  [String.raw`{NEW}(?<![\d.:x-])([1-9]00)\s+(?=הליכה{E}(?!\s*\d))`, '$1 מטר '],
+  [String.raw`{NEW}({B}הליכה)\s+([1-9]00)(?![\d:.x-])(?!\s*(?:{TIME}|מטר|מ'|ק"מ|קמ))`, '$1 $2 מטר'],
 ];
 /** What a coach surely means by a line the grammar would build as another workout. Read so, and always asked about. */
 const DOUBTFUL: Rule[] = [
@@ -405,6 +408,10 @@ const SAID: Rule[] = [
   [String.raw`({C})\s+דקה\s+וחצי\s+(?=(?:{REST}|ג'וג|הליכה){E})`, '$1 90 שניות '],
   [String.raw`({C})\s+דקה\s+(?=(?:{REST}|ג'וג|הליכה){E})`, '$1 1 דקות '],
   [String.raw`({C})\s+דקתיים\s+(?=(?:{REST}|ג'וג|הליכה){E})`, '$1 2 דקות '],
+  // "10x400 דקה מנוחה": after the bare metres of a rep too.
+  [String.raw`{SURE}(\dx[1-9]\d{2,4})\s+דקה\s+וחצי\s+(?=(?:{REST}|ג'וג|הליכה){E})`, '$1 90 שניות '],
+  [String.raw`{SURE}(\dx[1-9]\d{2,4})\s+דקה\s+(?=(?:{REST}|ג'וג|הליכה){E})`, '$1 1 דקות '],
+  [String.raw`{SURE}(\dx[1-9]\d{2,4})\s+דקתיים\s+(?=(?:{REST}|ג'וג|הליכה){E})`, '$1 2 דקות '],
   [String.raw`(\dx)\s*דקה\s+וחצי{E}`, '$1 90 שניות'],
   [String.raw`(\dx)\s*דקה{E}`, '$1 1 דקות'],
   [String.raw`{ALONE}דקה\s+וחצי{E}`, '$1 90 שניות'],
@@ -436,8 +443,15 @@ const PACE_AT_END = String.raw`((?<![x\d.:-]){LEN}\s+(?:ריצה\s+)?(?:קלה|�
 /** "קצב 5", "קצב 4.50". Not "קצב 5 ק"מ", which is a race. */
 const PACE_NUMBER = String.raw`{B}(ב?קצב)\s*(?:של\s*)?:?\s*([3-9])(?:\.([0-5]\d))?(?![\d:.x-])(?!\s*(?:{TIME}|ק"מ|ק'מ|קמ|ק|קילומטר|km|k|x))`;
 
-/** "שעה ו-20", in minutes. Not "שעה ו-2 ק״מ". */
-const HOUR_AND = String.raw`{B}שעה\s+ו-?\s*(\d{1,2})(?![\d:x.])(?:\s*(?:דקות|דק'|דק){E})?(?!\s*(?:ק"מ|ק'מ|קמ|קילומטר|מטר|מ'|שנ|ש'|km|m))`;
+/** "שעה ו-20", in minutes. Not "שעה ו-2 ק״מ", and not "חצי שעה ו-10". */
+const HOUR_AND = String.raw`{B}(?<!(?:חצי|רבע|רבעי) )שעה\s+ו-?\s*(\d{1,2})(?![\d:x.])(?:\s*(?:דקות|דק'|דק){E})?(?!\s*(?:ק"מ|ק'מ|קמ|קילומטר|מטר|מ'|שנ|ש'|km|m))`;
+
+/** "שעה ו-10 דק׳ טמפו": seventy minutes of tempo, or an hour easy and then ten? With a hard word straight after it, it is asked about. */
+const HOUR_AND_HARD = String.raw`${HOUR_AND}\s*(?:ריצת\s+)?{HARDWORD}{E}`;
+/** "5x1000 3:00 דקה מנוחה": a rest of three minutes, or a pace and a minute? From 3:00 down, with no "ב-" before it, it is asked about. */
+const CLOCK_THEN_MINUTE = String.raw`x[1-9]\d{2,4}(?:\s*(?:מטר|מ'))?\s+({C})\s+דקה\s+(?=(?:{REST}|ג'וג|הליכה){E})`;
+/** "5x1000 3:00" with no rest said after it: three minutes a kilometre, or three of rest? */
+const CLOCK_ALONE_IN_SET = String.raw`\d+x[1-9]\d{2,4}(?:\s*(?:מטר|מ'))?\s+({C})\s*(?=$|\)|[,;+](?!\s*(?:(?:{AMOUNT}|דקה|דקתיים)\s*)?(?:{REST}|ג'וג|הליכה){E}))`;
 
 /**
  * "מנוחה 1:30 דק׳": a minute and a half. It was thirty minutes: the grammar took the "30 דק׳". Beside a pace the word says nothing.
@@ -488,12 +502,20 @@ function clockMinutes(line: string, asked?: Asked): string {
   });
 }
 
+/**
+ * "מנ׳ 2", "2 דק׳ מנ׳": the rest, written short. Written out before anything is read, so the line is the line with "מנוחה" in it, with
+ * the same workout and the same questions. One that stands anywhere else stays, is no word we know, and is asked about.
+ */
+const REST_SHORT: Rule[] = [[String.raw`{B}מנ'\s*(?=\d|(?:דקה|דקתיים|חצי){E})`, 'מנוחה '], [String.raw`({AMOUNT}|דקה|דקתיים|וחצי)\s+מנ'(?![\u0590-\u05FFa-z\d])`, '$1 מנוחה']];
 /** `line`: normalised. English has its own rules. */
 export function sayPlain(typed: string, asked?: Asked): string {
-  const line = clockMinutes(typed, asked);
+  const line = clockMinutes(run(REST_SHORT, typed), asked);
   if (isEnglish(line)) return line;
   let s = each(PACE_NUMBER, line, (_, word, m, ss) => `${word} ${m}:${ss ?? '00'}`);
+  for (const m of s.matchAll(rx(HOUR_AND_HARD, 'g'))) if (Number(m[1]) >= 5 && Number(m[1]) < 60) asked?.looks.push(m[0]);
   s = each(HOUR_AND, s, (whole, m) => (Number(m) >= 5 && Number(m) < 60 ? `${60 + Number(m)} דקות` : whole!));
+  for (const m of s.matchAll(rx(CLOCK_THEN_MINUTE, 'g'))) if (sec(m[1]) <= 180) asked?.looks.push(`${m[1]} דקה`);
+  for (const m of s.matchAll(rx(CLOCK_ALONE_IN_SET, 'g'))) if (sec(m[1]) <= 180) asked?.looks.push(m[0].trim());
   s = run(SAID, s, asked);
   if (!/\dx/.test(s)) {
     s = each(PACE_AT_END, run(SAID_RUNS, s), (whole, before, a, b) =>
@@ -587,7 +609,8 @@ function fixSet(s: string, asked: Asked): string {
   if (bare) {
     const n = Number(bare[2]);
     // `3x30 סף` can be seconds, `5x5 סף` minutes.
-    if (n > 20 || (n >= 10 && parseInt(t, 10) * n >= 90) || (n > 3 && n < 10)) asked.looks.push(bare[0]);
+    // Fifteen of marathon pace are kilometres to one coach and minutes to another.
+    if (n > 20 || (n >= 10 && t.includes('מרתון')) || (n >= 10 && parseInt(t, 10) * n >= 90) || (n > 3 && n < 10)) asked.looks.push(bare[0]);
     // Sixteen kilometres and more of it in one set are minutes.
     if (n >= 10 || (n > 3 && parseInt(t, 10) * n >= 16)) t = put(t, bare, `${bare[1]}${bare[2]} דקות `);
   }

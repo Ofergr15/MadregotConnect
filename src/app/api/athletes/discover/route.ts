@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ athletes });
   } catch (error) {
-    console.error('Failed to fetch discoverable athletes:', error);
+    console.error('Failed to fetch discoverable athletes:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch athletes' }, { status: 500 });
   }
 }

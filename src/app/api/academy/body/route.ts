@@ -1,3 +1,4 @@
+import { NOT_DAY_REPORT_OR } from '@/lib/feedback/day-report';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
@@ -8,6 +9,7 @@ import { mayCoach } from '@/lib/academy/pairing-server';
 import { buildBodyPayload } from '@/lib/academy/body';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { readBodyNights } from '@/lib/academy/body-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +50,7 @@ export async function GET(request: Request) {
         .from('workout_feedback')
         .select('feel, difficulty, created_at, garmin_activity_id')
         .eq('athlete_id', athleteId)
+        .or(NOT_DAY_REPORT_OR)
         .order('created_at', { ascending: false })
         .limit(FEEDBACK_ROWS),
       // Nights come from Garmin only: whether it is connected and still sending.
@@ -74,7 +77,7 @@ export async function GET(request: Request) {
     if (viewed) { body.rhr.missing = null; body.sleep.missing = null; }
     return NextResponse.json({ today, source: feeds.night.kind === 'none' ? 'none' : 'garmin', ...body });
   } catch (error: unknown) {
-    console.error('Academy body error:', error);
+    console.error('Academy body error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the body screen' }, { status: 500 });
   }
 }

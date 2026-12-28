@@ -18,6 +18,7 @@ import { mirroredUrls } from '@/lib/photos/mirror';
 import {
   ALBUMS_PAGE_DEFAULT, ALBUMS_PAGE_MAX, clampLimit, eventAlbums, pageAlbums, weekAlbums, type ClubEvent,
 } from '@/lib/photos/albums';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
       nextCursor: page.nextCursor,
     }, { headers: PRIVATE });
   } catch (error) {
-    console.error('photos albums failed:', error);
+    console.error('photos albums failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load albums', code: 'internal' }, { status: 500 });
   }
 }

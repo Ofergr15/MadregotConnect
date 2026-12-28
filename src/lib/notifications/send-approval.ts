@@ -50,7 +50,7 @@ type Json = Record<string, unknown>;
 type Words = { title: string; body: string };
 /** What a captured send is made of, as the transport was given it. */
 export type HeldPart =
-  | { t: 'one'; o: Json & { athleteId: string; kind: string; url: string }; he: Words; en: Words; phe?: Words; pen?: Words }
+  | { t: 'one'; o: Json & { athleteId: string; kind: string; url: string }; he: Words; en: Words; phe?: Words; pen?: Words; /** The same words to the same person go once, whoever pressed twice before the question (`sendKey`). */ once?: true }
   | { t: 'push'; ids: string[]; payload: Json & Words }
   | { t: 'inbox'; rows: Array<Json & Words & { athleteId: string; kind: string; url: string }>; staffAlert?: boolean };
 export type RoleKey = 'runner' | 'academy' | 'staff';
@@ -86,6 +86,10 @@ export interface Held {
   /** Captured: the rows its people and its finished messages are in, in order. Gone when it ends. */
   bodies?: string[];
   done?: number;
+  /** The weeks its plan messages are about, or the date of a one-day session, when their sender said so. */
+  about?: string[];
+  /** Captured: kept, or left too long, because the switch could not be read. Why it was not sent, when nobody was asked. */
+  unread?: true;
 }
 export interface HeldRow { held: Held; stamp: string }
 
@@ -95,14 +99,18 @@ const versionOf = (texts: HeldText[]) => sha([...new Set(texts.map((t) => t.hash
 
 // ── the switch ──
 const MEMO_MS = 5_000;
-let memo: { at: number; on: boolean } | null = null;
+/** `read`: when the switch itself was read. `at` moves on when a failed read is answered from here. */
+let memo: { at: number; on: boolean; read: number } | null = null;
+/** A remembered "on" holds for as long as nothing else is known. A remembered "off" is good for a minute: the switch may have gone on since. */
+const OFF_GOOD_MS = 60_000;
+const lastKnown = (): boolean | null => (memo && (memo.on || Math.abs(Date.now() - memo.read) < OFF_GOOD_MS) ? memo.on : null);
 /** When it was last not read, with nothing known from before: the next sends of a job do not each wait for it again. */
 let unreadAt: number | null = null;
 const justNow = (at: number) => Date.now() - at >= 0 && Date.now() - at < MEMO_MS;
 /** Tests only. */
 export const resetSendApprovalMemo = () => { memo = null; unreadAt = null; pending = null; queues.clear(); };
 
-/** Is it on. Not read, three times over: what this process last knew, else PeopleNotRead: nobody is sent to, and nothing is marked. */
+/** Is it on. Not read: what this process last knew (`lastKnown`). Nothing known, three times over: PeopleNotRead: nobody is sent to, and nothing is marked. */
 export async function sendApprovalOn(): Promise<boolean> {
   if (memo && justNow(memo.at)) return memo.on;
   if (unreadAt !== null && justNow(unreadAt)) throw new PeopleNotRead('whether a group send needs an approval');
@@ -116,11 +124,11 @@ async function readSwitch(): Promise<boolean> {
   for (let i = 0; ; i++) {
     const on = await readApprovalSwitch();
     if (on !== null) {
-      memo = { at: Date.now(), on };
+      memo = { at: Date.now(), on, read: Date.now() };
       unreadAt = null;
       return on;
     }
-    if (memo) { memo.at = Date.now(); return memo.on; }
+    if (memo && lastKnown() !== null) { memo.at = Date.now(); return memo.on; }
     // A read that hung took its 8 s already: not three times that out of a job's 60 s.
     if (i === 2 || Date.now() - began > 5_000) { unreadAt = Date.now(); throw new PeopleNotRead('whether a group send needs an approval'); }
     await new Promise((r) => setTimeout(r, 150 * (i + 1)));
@@ -128,7 +136,13 @@ async function readSwitch(): Promise<boolean> {
 }
 
 // ── who may pass ──
-const pass = new AsyncLocalStorage<{ approved?: boolean; dropped?: boolean; off?: boolean; name?: string }>();
+const pass = new AsyncLocalStorage<{ approved?: boolean; dropped?: boolean; off?: boolean; toOne?: boolean; name?: string; about?: string; note?: HeldNote }>();
+/** What became of a send: `waits` = something of it was kept for an answer, `lost` = something of it was not sent and could not be kept. */
+export interface HeldNote { waits: boolean; lost: boolean }
+/** Runs a send and fills `note`, also when it throws. `about`: what the question is kept as being about (Held.about), for `waitsAbout`. */
+export const withHeldNote = <T>(about: string, note: HeldNote, fn: () => Promise<T>): Promise<T> => pass.run({ ...pass.getStore(), about, note }, fn);
+/** A group kind whose sender counted its people, and there is one: it goes at once, like any message to one person. */
+export const withOneRecipient = <T>(fn: () => Promise<T>): Promise<T> => pass.run({ ...pass.getStore(), toOne: true }, fn);
 /** Everything sent inside was approved by the owner. The only thing that opens the gate. */
 export const withApproval = <T>(fn: () => Promise<T>): Promise<T> => pass.run({ approved: true }, fn);
 /** The caller read just now that the switch is off: not read again inside, where a read that hangs would come between a claim and its send. */
@@ -145,20 +159,20 @@ export const toOnePerson = <T>(what: 'own_week' | 'read_nudge', fn: () => Promis
 /** Must this one wait? Null = no. Else the name it is held under. The switch not read = it waits too, until it is (`holdParts`). No read for an exempt kind. */
 export async function heldAs(names: Array<string | null | undefined>, groupSend = false): Promise<string | null> {
   const s = pass.getStore();
-  if (s?.approved || s?.off || (!groupSend && !isGroupSend(s?.name, ...names))) return null;
+  if (s?.approved || s?.off || s?.toOne || (!groupSend && !isGroupSend(s?.name, ...names))) return null;
   const on = s?.dropped || (await sendApprovalOn().catch(() => true));
   return on ? s?.name ?? names.find(Boolean) ?? 'other' : null;
 }
 
 /**
  * A club week goes to many watches: is "it is on your watch" left unsaid? The week's own message, once approved, says it. Not known, or no
- * answer in 2 s = by the last answer, else unsaid: the workouts never wait for it. Never throws.
+ * answer in 2 s = by the last answer (an "off" of the last minute only), else unsaid: the workouts never wait for it. Never throws.
  */
 export async function watchMessageHeld(): Promise<boolean> {
   const s = pass.getStore();
   if (s?.dropped || s?.off) return !!s.dropped;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<boolean>((done) => { timer = setTimeout(() => done(memo?.on ?? true), 2_000); });
+  const late = new Promise<boolean>((done) => { timer = setTimeout(() => done(lastKnown() ?? true), 2_000); });
   return Promise.race([sendApprovalOn().catch(() => true), late]).finally(() => clearTimeout(timer));
 }
 
@@ -250,7 +264,7 @@ const blank = (now: number) => ({
 
 // ── captured ──
 /** What one call of a sender put aside: written once, never again. */
-interface Body { kind: string; group: string; texts: HeldText[]; parts: HeldPart[] }
+interface Body { kind: string; group: string; texts: HeldText[]; parts: HeldPart[]; about?: string[]; /** The switch was not read when it was kept. */ unread?: true }
 export interface HeldBody { ids: Map<string, string[]>; parts: HeldPart[] }
 
 async function bodyRows(db: Db, keys: string[]): Promise<Array<{ key: string; value: string; updated_at: string }>> {
@@ -263,10 +277,13 @@ async function bodyRows(db: Db, keys: string[]): Promise<Array<{ key: string; va
   return out;
 }
 
+/** Everything was read, and a part is not there: reading again does not help. */
+export class PartMissing extends PeopleNotRead {}
+
 /** The people and the messages of a captured send, in order. Throws PeopleNotRead, also when a part is missing. */
 export async function readBodies(db: Db, keys: string[]): Promise<HeldBody> {
   const by = new Map((await bodyRows(db, keys)).map((r) => [r.key, r.value]));
-  if (keys.some((k) => !by.has(k))) throw new PeopleNotRead('who a group send is for');
+  if (keys.some((k) => !by.has(k))) throw new PartMissing('who a group send is for');
   const ids = new Map<string, Set<string>>(), parts: HeldPart[] = [];
   for (const k of keys) {
     const b = JSON.parse(by.get(k)!) as Body;
@@ -276,22 +293,35 @@ export async function readBodies(db: Db, keys: string[]): Promise<HeldBody> {
   return { ids: new Map([...ids].map(([h, v]) => [h, [...v]])), parts };
 }
 
+/** What waits for an answer or for its turn to go out, person by person, and since when. Not what was stopped, was not answered in time, or ended. Throws PeopleNotRead. */
+export async function openParts(db: Db, now = Date.now()): Promise<Array<{ part: Extract<HeldPart, { t: 'one' }>; at: number }>> {
+  const { data, error } = await db.from('app_settings').select('key').like('key', `${BODY_PREFIX}%`);
+  if (error) throw new PeopleNotRead('who a group send is for', error);
+  const keys = ((data ?? []) as Array<{ key: string }>).map((r) => r.key);
+  if (!keys.length) return [];
+  const over = new Set((await readHeld(db, now)).flatMap(({ held: h }) => (ENDED.includes(h.state) || isLate(h, now) ? h.bodies ?? [] : [])));
+  return (await bodyRows(db, keys.filter((k) => !over.has(k)))).flatMap((r) => (JSON.parse(r.value) as Body).parts.flatMap((part) => (part.t === 'one' ? [{ part, at: Date.parse(r.updated_at) }] : [])));
+}
+
 /** One writer per send in this process: what its senders hand over at the same moment is one row. */
-interface Queue { parts: Array<{ part: HeldPart[]; texts: HeldText[]; ok: () => void; no: (e: unknown) => void }>; busy: boolean }
+interface Queue { parts: Array<{ part: HeldPart[]; texts: HeldText[]; about?: string; ok: () => void; no: (e: unknown) => void }>; busy: boolean }
 const queues = new Map<string, Queue>();
 /** A later part of the same send joins it within this time, while it is not on the owner's list yet. */
 const JOIN_MS = 2 * MIN;
 const uuidOf = (...v: unknown[]) => { const h = createHash('sha256').update(JSON.stringify(v)).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 const noIds = (texts: HeldText[]) => [...new Map(texts.map((t) => [t.hash, { ...t, ids: [] }])).values()];
 
-const capturedOf = (id: string, now: number, group: string, kind: string, texts: HeldText[], bodies: string[]): Held => ({
+const aboutOf = (parts: HeldPart[], more: string[] = []) => { const all = [...new Set([...more, ...parts.flatMap((p) => (p.t === 'one' && typeof p.o.about === 'string' ? [p.o.about] : []))])]; return all.length ? { about: all } : {}; };
+const capturedOf = (id: string, now: number, group: string, kind: string, texts: HeldText[], bodies: string[], parts: HeldPart[], about: string[] = []): Held => ({
+  ...aboutOf(parts, about),
   ...blank(now), id, source: 'captured', group, kind, texts: noIds(texts), bodies, done: 0, version: '', people: 0, roles: {}, dueAt: iso(now), answerBy: iso(answerBy(now, now)), readyAt: null,
 });
 
 async function writeParts(db: Db, group: string, kind: string, batch: Queue['parts']): Promise<void> {
-  const on = await sendApprovalOn().catch(() => false), began = Date.now();
+  const on = await sendApprovalOn().catch(() => null), began = Date.now();
   const texts = batch.flatMap((b) => b.texts), key = BODY_PREFIX + randomUUID();
-  const body: Body = { kind, group, texts, parts: batch.flatMap((b) => b.part) };
+  const about = [...new Set(batch.flatMap((b) => b.about ?? []))];
+  const body: Body = { kind, group, texts, parts: batch.flatMap((b) => b.part), ...(about.length ? { about } : {}), ...(on === null ? { unread: true as const } : {}) };
   const { error } = await db.from('app_settings').insert({ key, value: JSON.stringify(body), updated_at: iso(Date.now()) });
   if (error) throw new PeopleNotRead('the approval of a group send', error);
   // It is kept. Not known if anybody has to be asked, or no question written below: the minute job takes it up (takeUnasked).
@@ -301,41 +331,48 @@ async function writeParts(db: Db, group: string, kind: string, batch: Queue['par
       const now = Date.now(), mine = (await readHeld(db, now)).filter(({ held: h }) => h.group === group && h.source === 'captured');
       const open = mine.find(({ held: h }) => h.state === 'waiting' && !h.readyAt && now - Date.parse(h.touchedAt) < JOIN_MS);
       if (open) {
-        if (await saveHeld(db, open, { texts: noIds([...open.held.texts, ...texts]), bodies: [...(open.held.bodies ?? []), key], touchedAt: iso(now) })) return;
+        if (await saveHeld(db, open, { texts: noIds([...open.held.texts, ...texts]), bodies: [...(open.held.bodies ?? []), key], touchedAt: iso(now), ...aboutOf(body.parts, [...(open.held.about ?? []), ...about]) })) return;
         // Two servers at once work out the same id, so the second one finds the first one's and joins it.
-      } else if (await insertHeld(db, capturedOf(uuidOf(group, mine.map(({ held: h }) => h.id).sort(), iso(now).slice(0, 10)), now, group, kind, texts, [key]))) return;
+      } else if (await insertHeld(db, capturedOf(uuidOf(group, mine.map(({ held: h }) => h.id).sort(), iso(now).slice(0, 10)), now, group, kind, texts, [key], body.parts, about))) return;
     }
   } catch (err) { console.warn('[send-approval] kept, its question comes with the minute job:', kind, errorCode(err)); }
 }
 /** A writer that is this late leaves the question to the minute job, which takes up what is older than UNASKED_MS: never both. */
 const WRITE_MS = 10_000, UNASKED_MS = MIN;
 
-/** Older than this, what no question names is taken away: its question may have ended and be off the list (KEEP_READING_MS), and it is too late anyway. */
+/** An approved captured send that could not be finished in this time stays unfinished; one that nobody was asked about is not begun after it. */
+export const FINISH_MS = 2 * 60 * MIN;
+/** Older than this, what no question names may be of one that ended and is off the list (KEEP_READING_MS): then it is taken away. */
 const UNASKED_FOR_MS = 24 * 60 * MIN;
-/** What was kept and no question names: one question for what belongs together, as if it had been held by then. `on` false = nobody has to be asked, it is sent. */
-export async function takeUnasked(db: Db, held: HeldRow[], keys: string[], on: boolean, now: number): Promise<void> {
+/** What was kept and no question names: one question for what belongs together, as if it had been held by then. `on` false = nobody has to be asked, it is sent.
+ * Null = the switch is not read: only what is too old whatever it says is taken up, so nothing is asked and nothing is sent. */
+export async function takeUnasked(db: Db, held: HeldRow[], keys: string[], on: boolean | null, now: number): Promise<void> {
   const known = new Set(held.flatMap((r) => r.held.bodies ?? [])), fresh = keys.filter((k) => !known.has(k)).sort();
   if (!fresh.length) return;
   const all = (await bodyRows(db, fresh)).map((r) => ({ key: r.key, at: Date.parse(r.updated_at), body: JSON.parse(r.value) as Body })).sort((a, b) => a.at - b.at);
-  const rows = all.filter((r) => now - r.at < UNASKED_FOR_MS), old = all.filter((r) => now - r.at >= UNASKED_FOR_MS);
-  if (old.length) {
-    console.error('[send-approval] kept for more than a day without a question, taken away and not sent:', [...new Set(old.map((r) => r.body.kind))].join(', '), 'people:', new Set(old.flatMap((r) => r.body.texts.flatMap((t) => t.ids))).size);
-    await dropBodies(db, old.map((r) => r.key));
-  }
-  for (const group of new Set(rows.map((r) => r.body.group))) {
-    const some = rows.filter((r) => r.body.group === group);
+  // Of a question that ended more than three days ago, whose people could not be taken away then: it was answered, so it is not listed again.
+  const ended = all.some((r) => now - r.at >= UNASKED_FOR_MS) ? new Set((await readHeld(db, now, now)).flatMap((r) => r.held.bodies ?? [])) : new Set<string>();
+  if (ended.size) await dropBodies(db, all.filter((r) => ended.has(r.key)).map((r) => r.key));
+  const rows = all.filter((r) => !ended.has(r.key)), old = rows.filter((r) => now - r.at >= UNASKED_FOR_MS);
+  if (old.length) console.error('[send-approval] kept for more than a day without a question, not sent:', [...new Set(old.map((r) => r.body.kind))].join(', '), 'people:', new Set(old.flatMap((r) => r.body.texts.flatMap((t) => t.ids))).size);
+  // Too old to be sent, or to be asked about: its question is written down as one whose time passed, and closed as "not sent" (`closeUnsent`).
+  const isOld = (r: { at: number }) => now - r.at > (on ? ASK_AHEAD_MS : FINISH_MS);
+  for (const late of on === null ? [true] : [true, false]) for (const group of new Set(rows.filter((r) => isOld(r) === late).map((r) => r.body.group))) {
+    const some = rows.filter((r) => isOld(r) === late && r.body.group === group);
     if (now - some[some.length - 1].at < UNASKED_MS) continue; // its question, or its inbox part, may still be on its way
     const texts = some.flatMap((r) => r.body.texts);
-    const h = capturedOf(uuidOf(some[0].key), some[0].at, group, some[0].body.kind, texts, some.map((r) => r.key));
-    console.warn('[send-approval] kept without a question:', h.kind, on ? 'asking.' : 'sending.', 'people:', new Set(texts.flatMap((t) => t.ids)).size);
-    await insertHeld(db, on ? h : { ...h, state: 'approved', readyAt: iso(now) });
+    const h = capturedOf(uuidOf(some[0].key), some[0].at, group, some[0].body.kind, texts, some.map((r) => r.key), some.flatMap((r) => r.body.parts), some.flatMap((r) => r.body.about ?? []));
+    console.warn('[send-approval] kept without a question:', h.kind, late ? 'too late, not sent.' : on ? 'asking.' : 'sending.', 'people:', new Set(texts.flatMap((t) => t.ids)).size);
+    await insertHeld(db, late ? { ...h, ...(on === null || some.some((r) => r.body.unread) ? { unread: true as const } : {}) } : on ? h : { ...h, state: 'approved', readyAt: iso(now) });
   }
 }
 
 /** Writes these down instead of sending them, in one write. Throws PeopleNotRead when it could not be written: nothing was sent and nothing waits. */
 export function holdParts(kind: string, url: string | null | undefined, part: HeldPart[], texts: Array<Words & { titleEn?: string; bodyEn?: string; lock?: Words; lockEn?: Words; ids: string[] }>): Promise<void> {
   if (pass.getStore()?.dropped) return Promise.resolve();
-  const group = `captured:${kind}:${url ?? ''}`;
+  const { note, about } = pass.getStore() ?? {};
+  // Two of these with one page are two questions when they are about two things: one can be called off without the other.
+  const group = `captured:${kind}:${url ?? ''}${about ? `:${about}` : ''}`;
   const q: Queue = queues.get(group) ?? { parts: [], busy: false };
   queues.set(group, q);
   const byHash = new Map<string, HeldText>();
@@ -343,7 +380,7 @@ export function holdParts(kind: string, url: string | null | undefined, part: He
     const hash = wordsHash(kind, t), same = byHash.get(hash);
     if (same) same.ids.push(...t.ids); else byHash.set(hash, { titleEn: null, bodyEn: null, ...t, ids: [...t.ids], hash });
   }
-  const done = new Promise<void>((ok, no) => q.parts.push({ part, ok, no, texts: [...byHash.values()] }));
+  const done = new Promise<void>((ok, no) => q.parts.push({ part, ok, no, texts: [...byHash.values()], ...(about ? { about } : {}) }));
   if (!q.busy) {
     q.busy = true;
     void (async () => {
@@ -357,7 +394,34 @@ export function holdParts(kind: string, url: string | null | undefined, part: He
       queues.delete(group);
     })();
   }
-  return done;
+  return note ? done.then(() => { note.waits = true; }, (err) => { note.lost = true; throw err; }) : done;
+}
+
+/**
+ * A message of this kind about this: does it still `wait`, for the answer or approved and about to go; or did the last question about it, asked at
+ * `since` or later, end `unsent`: refused, not answered, called off. Null = neither, or not read.
+ */
+export async function saidAbout(db: Db, kind: string, about: string, since: string | null = null): Promise<'waits' | 'unsent' | null> {
+  try {
+    const now = Date.now(), mine = (await readHeld(db, now)).map((r) => r.held).filter((h) => h.kind === kind && !!h.about?.includes(about));
+    if (mine.some((h) => h.state === 'approved' || h.state === 'sending' || (h.state === 'waiting' && !isLate(h, now)))) return 'waits';
+    const last = mine.filter((h) => since && Date.parse(h.createdAt) >= Date.parse(since)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
+    return last && (['stopped', 'expired', 'changed'].includes(last.state) || isLate(last, now)) ? 'unsent' : null;
+  } catch (err) { console.warn('[send-approval] whether a message waits was not read:', kind, errorCode(err)); return null; }
+}
+
+/** What these are about is gone: whatever waits, or was approved and did not begin to go, never goes. `kind`: only that message. Answers their kinds. Throws PeopleNotRead. */
+export async function callOff(db: Db, about: string, kind?: string): Promise<Set<string>> {
+  const off = new Set<string>();
+  for (const { held } of await readHeld(db)) {
+    if (!held.group.endsWith(`:${about}`) || (kind && held.kind !== kind)) continue;
+    for (let i = 0; i < 4; i++) {
+      const r = await readOneHeld(db, held.id);
+      if (!r || !['waiting', 'approved'].includes(r.held.state)) break;
+      if (await saveHeld(db, r, { state: 'changed' })) { off.add(held.kind); break; }
+    }
+  }
+  return off;
 }
 
 // ── asked ahead ──

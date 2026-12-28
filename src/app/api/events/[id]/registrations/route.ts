@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,7 +73,7 @@ export async function GET(
       capacity: event.capacity,
     });
   } catch (error) {
-    console.error('Failed to fetch event registrations:', error);
+    console.error('Failed to fetch event registrations:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch event registrations' }, { status: 500 });
   }
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { errorFields, scrubString } from './log';
 import { israelToday } from '@/lib/utils';
+import type { NotedError } from '@/lib/sentry/route-report-hook';
 
 /**
  * Sentry-style error grouping for the server's own logs (task 261, on top of #187).
@@ -102,16 +103,22 @@ function fromLogLine(s: string): CapturedError | null {
  *   console.error('Error fetching plans:', error)      → source = "Error fetching plans", the error's name + message
  *   console.error(`push failed for ${id}: ${e.message}`) → source = text before ':', message = the rest
  *   console.error(log.ts JSON line)                     → source = the event
+ *   console.error('Error fetching plans:', errorCode(e)) → as the first one; `behind` is the error the code came from
  */
-export function fromConsoleArgs(args: unknown[]): CapturedError | null {
+export function fromConsoleArgs(args: unknown[], behind?: NotedError): CapturedError | null {
   if (args.length === 0) return null;
   const first = args[0];
   if (typeof first === 'string') {
     const line = fromLogLine(first);
     if (line) return line;
   }
-  const err = args.find(isErrorLike);
-  const text = args.filter((a) => typeof a === 'string').join(' ').trim();
+  let err = args.find(isErrorLike);
+  let text = args.filter((a) => typeof a === 'string').join(' ').trim();
+  if (!err && behind && (isErrorLike(behind.err) || typeof behind.err === 'string')) {
+    err = behind.err;
+    const at = text.lastIndexOf(behind.code);
+    if (at >= 0) text = (text.slice(0, at) + text.slice(at + behind.code.length)).trim();
+  }
   if (err) {
     const f = errorFields(err);
     return { source: text || f.errorName, errorName: f.errorName, message: f.message };

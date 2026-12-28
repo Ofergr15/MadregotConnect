@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { expectIosContract } from './helpers/ios-contract';
-import { selfDeleteRefusal, CONFIRM_WORD, SELF_DELETE_REASON, SELF_DELETE_UNFINISHED_REASON } from '@/lib/account/self-delete';
+import { selfDeleteRefusal, CONFIRM_WORD, SELF_DELETE_BLOCKED_REASON, SELF_DELETE_LOGIN_GONE_REASON, SELF_DELETE_NOT_ANONYMISED_REASON, SELF_DELETE_REASON, SELF_DELETE_UNFINISHED_REASON, SELF_DELETE_UNREAD_REASON } from '@/lib/account/self-delete';
 import { HISTORY_CURSOR_KEY, runScheduledHistoryBackfill } from '@/lib/garmin/history-schedule';
 import { COACH_ID } from '@/lib/constants';
 import { FORM_NOTE } from '@/lib/account/form-note';
@@ -117,6 +117,9 @@ vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async () => flagOn,
   featureKnown: async () => everything,
   readEnablementRows: async (keys: string[]) => ({
+    rows: keys.filter((k) => switches.on.includes(k)).map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: true })), failed: switches.unread,
+  }),
+  readClubEnablementRows: async (keys: string[]) => ({
     rows: keys.filter((k) => switches.on.includes(k)).map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: true })), failed: switches.unread,
   }),
   athleteFacts: async (id: string) => ({ id, groupId: null, role: 'runner', isAcademy: false }),
@@ -948,14 +951,14 @@ describe('self_delete_everything: a step after the login fails', () => {
     expect(pending()).toEqual([]);
   });
 
-  it.each(steps)('%s, switch off: as today', async (what, stop) => {
+  it.each(steps)('%s, switch off: nobody is told; a request stays open when a step failed', async (what, stop) => {
     stop();
     const r = await post({ confirm: 'DELETE' });
     // Nobody is told with the switch off, and the login is gone: only logged, the account is deleted.
     if (what === 'the Apple link') { expect(r.status).toBe(200); return; }
     expect(r).toEqual({ status: 500, body: { error: 'failed to delete', code: 'failed' } });
     expect(notified).toEqual([]);
-    expect(pending()).toEqual([]);
+    expect(pending()).toMatchObject([{ reason: SELF_DELETE_LOGIN_GONE_REASON }]);
   });
 
   it('a step before the login fails: nobody is told, the login is alive', async () => {
@@ -1062,5 +1065,318 @@ describe('self_delete_everything: the Apple link', () => {
     expect(JSON.stringify([db.tables, objects])).toBe(before);
     everything = false;
     expect((await post({ confirm: 'DELETE' })).status).toBe(200);
+  });
+});
+
+describe('a deletion that stops while the account is alive leaves the phone as it was', () => {
+  // The app sends its registration once, and not again at the next open: nobody else would put it back.
+  const phone = () => [db.tables.athlete_devices.find((d) => d.id === 'd1')!.revoked_at, db.tables.device_tokens.find((d) => d.id === 't1')!.revoked_at];
+  const stops: Array<[string, boolean, () => void]> = [
+    ['the login is not removed', false, () => { authDeleteFails = true; }],
+    ['the login is not removed', true, () => { authDeleteFails = true; }],
+    ['the row is not anonymised', false, () => { rpcMissing = true; }],
+    ['the row is not anonymised', true, () => { rpcMissing = true; }],
+    ['the face step', true, () => { storageFail = { op: 'list', bucket: 'reference-faces' }; }],
+  ];
+  it.each(stops)('%s (everything: %s); the next try takes it off', async (_what, all, stop) => {
+    everything = all;
+    stop();
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+    expect(me().email).toBe('dana@example.test');
+    expect(phone()).toEqual([null, null]);
+    authDeleteFails = false; rpcMissing = false; storageFail = null;
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(phone().every(Boolean)).toBe(true);
+    expect(db.tables.athlete_devices.find((d) => d.id === 'd2')!.revoked_at).toBeNull();
+  });
+});
+
+describe('once the login is gone, a request is open until every step has ended well', () => {
+  const mine = () => db.tables.account_deletion_requests.filter((r) => r.athlete_id === ME).map((r) => [r.status, r.reason]);
+  it.each<[string, string | null, string]>([
+    ['their own request, with words', 'moving away', `${SELF_DELETE_LOGIN_GONE_REASON}\nmoving away`],
+    ['their own request, without words', null, SELF_DELETE_LOGIN_GONE_REASON],
+    ['no request', '-', SELF_DELETE_LOGIN_GONE_REASON],
+  ])('the full deletion is off and a step fails (%s): open, nobody is told, and a retry closes it', async (_what, words, open) => {
+    if (words === '-') db.tables.account_deletion_requests = [];
+    else db.tables.account_deletion_requests[0].reason = words;
+    const { from } = db.client;
+    softRemoveFails = true; wire();
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+    expect(authUsers.map((u) => u.id)).toEqual(['u-other']);
+    expect(mine()).toEqual([['pending', open]]);
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+    expect(mine()).toEqual([['pending', open]]);
+    expect(notified).toEqual([]);
+    softRemoveFails = false; (db.client as any).from = from;
+    expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ deleted: true, alreadyDeleted: true });
+    expect(mine()).toEqual([['done', words === 'moving away' ? words : SELF_DELETE_REASON]]);
+  });
+  it('one that was closed too early by an older version is opened by the next try that fails', async () => {
+    const { from } = db.client;
+    softRemoveFails = true; wire();
+    await post({ confirm: CONFIRM_WORD });
+    Object.assign(db.tables.account_deletion_requests[0], { status: 'done', reason: null });
+    await post({ confirm: CONFIRM_WORD });
+    expect(mine()).toEqual([['done', null], ['pending', SELF_DELETE_LOGIN_GONE_REASON]]);
+    softRemoveFails = false; (db.client as any).from = from;
+  });
+  it('it all went well: nothing is left open, and their words stay as today', async () => {
+    db.tables.account_deletion_requests[0].reason = 'moving away';
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(mine()).toEqual([['done', 'moving away']]);
+  });
+  it.each([false, true])('the login went and the row was not anonymised (full deletion %s): open, nobody is told; they sign in and ask again', async (full) => {
+    everything = full;
+    db.tables.account_deletion_requests[0].reason = 'moving away';
+    rpcMissing = true;
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+    expect(authUsers.map((u) => u.id)).toEqual(['u-other']);
+    expect(me().email).toBe('dana@example.test');
+    // The full deletion has already erased their words by then.
+    expect(mine()).toEqual([['pending', full ? SELF_DELETE_NOT_ANONYMISED_REASON : `${SELF_DELETE_NOT_ANONYMISED_REASON}\nmoving away`]]);
+    expect(notified).toEqual([]);
+    rpcMissing = false;
+    authUsers.push({ id: 'u-again', email: 'dana@example.test' });
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(authUsers.map((u) => u.id)).toEqual(['u-other']);
+    expect(mine()).toEqual([['done', full ? SELF_DELETE_REASON : 'moving away']]);
+  });
+  it.each([[1, false], [1, true], [0, false], [0, true]])('%s of two logins went and the other failed (full deletion %s): a request says so only when one went', async (gone, full) => {
+    everything = full;
+    db.tables.account_deletion_requests = [];
+    const { deleteUser } = db.client.auth!.admin as any;
+    const stuck = gone ? ['u-strava'] : authUsers.map((u) => u.id);
+    (db.client.auth!.admin as any).deleteUser = async (id: string) => (stuck.includes(id) ? { error: { message: 'auth admin down' } } : deleteUser(id));
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+    expect(authUsers).toHaveLength(3 - gone);
+    expect(me().email).toBe('dana@example.test');
+    expect(mine()).toEqual(gone ? [['pending', SELF_DELETE_NOT_ANONYMISED_REASON]] : []);
+    expect(notified).toEqual([]);
+    (db.client.auth!.admin as any).deleteUser = deleteUser;
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(mine()).toEqual([['done', SELF_DELETE_REASON]]);
+  });
+  it('stopped at the faces and the reason cannot be written: it is not said that the request is open', async () => {
+    everything = true;
+    storageFail = { op: 'list', bucket: 'reference-faces' };
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => {
+      const q = from(t);
+      if (t === 'account_deletion_requests') q.update = (() => ({ eq: () => ({ eq: async () => ({ error: { code: '57014', message: 'timeout' } }) }) })) as never;
+      return q;
+    };
+    expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ code: 'finish_later', requestOpen: false });
+    expect(notified).toHaveLength(1);
+  });
+});
+
+describe('stopped at the face step, and tried again with `self_delete_everything` off', () => {
+  const mine = () => db.tables.account_deletion_requests.filter((r) => r.athlete_id === ME);
+  const faces = () => db.tables.athlete_faces.map((f) => f.id);
+  async function stopped() {
+    everything = true;
+    storageFail = { op: 'list', bucket: 'reference-faces' };
+    expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ code: 'finish_later', requestOpen: true });
+    storageFail = null;
+    everything = false;
+    notified.length = 0;
+  }
+
+  it('nothing is touched, the face rows stay, the request stays open and that is said; with the switch on again it is finished', async () => {
+    mine()[0].reason = 'moving away'; // their own words, from before: they stay, after ours
+    await stopped();
+    expect(mine()).toHaveLength(1);
+    expect(mine()[0]).toMatchObject({ status: 'pending', reason: `${SELF_DELETE_BLOCKED_REASON}\nmoving away` });
+    const before = JSON.stringify([db.tables, authUsers, objects]);
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 500, body: { code: 'finish_later', requestOpen: true, retry: false } });
+    expect(r.body.error).toContain('הבקשה נשמרה');
+    expect(r.body.error).not.toContain('לנסות שוב');
+    expect(JSON.stringify([db.tables, authUsers, objects])).toBe(before);
+    expect(rpcCalls).toEqual([]);
+    expect(fetches).toEqual([]);
+    expect(notified).toEqual([]); // `deletion_left_open_notice` is off
+    everything = true;
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(faces()).toEqual(['f2']);
+    expect(mine()[0]).toMatchObject({ status: 'done', reason: SELF_DELETE_REASON });
+  });
+  it.each<[string, typeof switches, number]>([
+    ['on: one notice', { on: ['deletion_left_open_notice'], unread: false }, 1],
+    ['off: none', { on: [], unread: false }, 0],
+    ['another switch is on: none', { on: ['deletion_finish'], unread: false }, 0],
+  ])('the notice about it, `deletion_left_open_notice` %s; the rows are held in any case', async (_what, set, times) => {
+    await stopped();
+    switches = set;
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 500, body: { code: 'finish_later', requestOpen: true, retry: false } });
+    expect(notified.map((n) => (n as { objectId?: string }).objectId)).toEqual(Array(times).fill(`faces-held:${ME}`));
+    expect(faces()).toEqual(['f1', 'f2']);
+    expect(me().email).toBe('dana@example.test');
+  });
+  it('they took the request back and try again: the rows still stay, and a request is open again', async () => {
+    await stopped();
+    mine()[0].status = 'cancelled';
+    expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ code: 'finish_later', requestOpen: true });
+    expect(faces()).toEqual(['f1', 'f2']);
+    expect(mine().map((r) => r.status)).toEqual(['cancelled', 'pending']);
+  });
+  it.each(['account_deletion_requests', 'athlete_faces', 'detected_faces'])('%s cannot be read: the rows stay', async (table) => {
+    await stopped();
+    if (table === 'detected_faces') db.tables.athlete_faces = [];
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => {
+      const q = from(t);
+      if (t !== table) return q;
+      if (t === 'account_deletion_requests') { // only the read that asks whether a deletion had stopped before
+        const like = q.like.bind(q);
+        q.like = ((c: string, v: string) => (c === 'reason' ? { order: () => ({ range: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) } : like(c, v))) as never;
+        return q;
+      }
+      const select = q.select.bind(q);
+      q.select = ((c: string) => (c === 'id' ? { limit: (n: number) => select(c).limit(n), eq: () => ({ in: () => ({ limit: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }), limit: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }), eq: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) } : select(c))) as never;
+      return q;
+    };
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+    expect(me().email).toBe('dana@example.test');
+    expect(authUsers).toHaveLength(3);
+    expect(mine()[0]).toMatchObject({ status: 'pending', reason: SELF_DELETE_BLOCKED_REASON });
+    // It really stopped before: once it can be read, the rows are held as before.
+    (db.client as any).from = from;
+    if (table !== 'detected_faces') expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ code: 'finish_later', retry: false });
+  });
+  it('nothing of the face is left: deleted as usual', async () => {
+    await stopped();
+    db.tables.athlete_faces = db.tables.athlete_faces.filter((f) => f.athlete_id !== ME);
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+  });
+  it.each([false, true])('the login was gone already: the rest is finished, the face rows stay and the request stays open; the notice only with its switch (%s)', async (told) => {
+    everything = true;
+    storageFail = { op: 'remove', bucket: 'avatars' };
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+    storageFail = null;
+    everything = false;
+    db.tables.athlete_faces.push({ id: 'f3', athlete_id: ME });
+    notified.length = 0;
+    if (told) switches = { on: ['deletion_left_open_notice'], unread: false };
+    expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ code: 'finish_later', requestOpen: true, retry: false });
+    expect(notified).toHaveLength(told ? 1 : 0);
+    expect(faces()).toEqual(['f2', 'f3']);
+    expect(objects.avatars.some((p) => p.includes(ME))).toBe(false);
+    expect(mine().map((r) => r.status)).toEqual(['pending']);
+  });
+
+  describe('a read that failed is not a deletion that stopped', () => {
+    const bad = async () => ({ data: null, error: { code: '57014', message: 'timeout' } });
+    /** The next `times` reads fail: the one that asks for an earlier stop, or (`rows`) the one that lists the face rows. */
+    function unread(times: number, rows = false) {
+      let left = times;
+      const from = db.client.from.bind(db.client);
+      (db.client as any).from = (t: string) => {
+        const q = from(t);
+        const fails = { order: () => ({ range: async () => { left--; return bad(); } }) };
+        if (!rows && t === 'account_deletion_requests') {
+          const like = q.like.bind(q);
+          q.like = ((c: string, v: string) => (left > 0 ? fails : like(c, v))) as never;
+        }
+        if (rows && t === 'athlete_faces') {
+          const select = q.select.bind(q);
+          q.select = ((c: string) => (c === '*' && left > 0 ? { eq: () => fails } : select(c))) as never;
+        }
+        return q;
+      };
+      return () => left;
+    }
+    const all = () => JSON.stringify([db.tables, authUsers, objects]);
+
+    it.each([1, 3])('it fails %s times: each time nothing is touched or written, and then they are deleted', async (times) => {
+      switches = { on: ['deletion_left_open_notice'], unread: false };
+      mine()[0].reason = 'moving away';
+      const left = unread(times);
+      const before = all();
+      for (let i = 0; i < times; i++) {
+        expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+        expect(all()).toBe(before);
+      }
+      expect(left()).toBe(0);
+      expect([rpcCalls, fetches, notified]).toEqual([[], [], []]);
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(faces()).toEqual(['f2']);
+      expect(mine().map((r) => r.status)).toEqual(['done']);
+    });
+    it('with no request of theirs, none is written', async () => {
+      db.tables.account_deletion_requests = [];
+      unread(1);
+      expect((await post({ confirm: CONFIRM_WORD })).body.code).toBe('failed');
+      expect(mine()).toEqual([]);
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    });
+    it('the full deletion could not read the face rows: the same, also when it is off at the next try', async () => {
+      everything = true;
+      const left = unread(1, true);
+      const before = all();
+      expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+      expect(left()).toBe(0);
+      expect(all()).toBe(before);
+      expect(notified).toEqual([]);
+      everything = false;
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(faces()).toEqual(['f2']);
+    });
+    /** The login is gone, one step after it failed, and a face row is there. */
+    async function cutOff() {
+      const { from } = db.client;
+      softRemoveFails = true;
+      wire();
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+      softRemoveFails = false;
+      (db.client as any).from = from;
+      db.tables.athlete_faces.push({ id: 'f3', athlete_id: ME });
+      notified.length = 0;
+    }
+    it.each<[string, boolean, string[], number]>([
+      ['off, no notice', false, [], 0],
+      ['off, with the notice switch', false, ['deletion_left_open_notice'], 1],
+      ['on, the notice as before', true, [], 1],
+    ])('after the login (full deletion %s): the rest is finished, the face rows stay, the request says so; a later try takes them', async (_what, full, on, times) => {
+      everything = false;
+      await cutOff();
+      everything = full;
+      switches = { on, unread: false };
+      const { from } = db.client;
+      const left = unread(1, full);
+      const r = await post({ confirm: CONFIRM_WORD });
+      expect(left()).toBe(0);
+      expect(r).toMatchObject({ status: 500, body: { code: 'finish_later', requestOpen: true, retry: false } });
+      expect(me().status).toBe('removed');
+      expect(faces()).toEqual(['f2', 'f3']);
+      expect(mine().filter((x) => x.status === 'pending').map((x) => x.reason)).toEqual([SELF_DELETE_UNREAD_REASON]);
+      expect(notified).toHaveLength(times);
+      (db.client as any).from = from;
+      expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ deleted: true, alreadyDeleted: true });
+      expect(faces()).toEqual(['f2']);
+      expect(mine().every((x) => x.status === 'done')).toBe(true);
+    });
+    it.each([false, true])('after the login, of a full deletion that had stopped (now on: %s): its own reason stays, so the rows are held until it is on', async (full) => {
+      everything = true;
+      await cutOff();
+      everything = full;
+      const { from } = db.client;
+      unread(1, full);
+      expect((await post({ confirm: CONFIRM_WORD })).body.code).toBe('finish_later');
+      expect(mine().map((x) => [x.status, x.reason])).toEqual([['pending', SELF_DELETE_UNFINISHED_REASON]]);
+      (db.client as any).from = from;
+      everything = false;
+      expect((await post({ confirm: CONFIRM_WORD })).body.code).toBe('finish_later');
+      expect(faces()).toEqual(['f2', 'f3']);
+      everything = true;
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(faces()).toEqual(['f2']);
+    });
+  });
+  it('a member whose deletion never stopped is deleted as today', async () => {
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(faces()).toEqual(['f2']);
   });
 });

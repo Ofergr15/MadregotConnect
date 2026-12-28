@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
-import { LoadError, Switch } from '@/components/ui';
+import { BackNav, LoadError, Switch } from '@/components/ui';
 import { CheerCirclePreview, FeedPreview, LockPreview, PreviewStage, draftItem, type Place } from '@/components/publish/PublishPreview';
 import { BirthdayPrep } from '@/components/birthday/BirthdayPrep';
 import { birthdayBody } from '@/lib/feed/birthday';
@@ -125,7 +124,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
   return (
     <div style={VARS[feature]} className="pb-2" dir="rtl">
       <div className="flex h-11 items-center justify-between">
-        <Link href={backHref} className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">‹ {title}</Link>
+        <BackNav label={title} href={backHref} swipe={false} className="mb-0" />
         <span className="text-13 text-ink-400">{first}{period ? ` · ${p ? dayWord(period, p.today) : ''} ${shortDate(period)}` : ''}</span>
       </div>
 

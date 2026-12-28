@@ -22,6 +22,8 @@ export interface MemoryDbOptions {
   defaults?: Record<string, () => Row>;
   /** PostgREST's `db-max-rows`: no select returns more, whatever it asked for, and nothing says so. Off by default. */
   maxRows?: number;
+  /** Answer `select(…, { count: 'exact' })` with the number of matching rows next to them, as PostgREST does. Off by default. */
+  counts?: boolean;
   /** A query that fails: return its error (nothing is read or written), or null to let it run. */
   fail?: (q: QueryLog & { payload: Row | Row[] | null }) => { code?: string; message: string } | null | undefined;
   /** A query that takes time: it runs (or fails) when this settles. A promise that never settles is a database that hangs. */
@@ -154,6 +156,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     private upsertConflict: string[] = [];
     private ignoreDuplicates = false;
     private countHead = false;
+    private withCount = false;
 
     constructor(private table: string) {}
 
@@ -161,6 +164,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       if (this.op === 'select') this.columns = columns;
       else this.returning = true, (this.columns = columns);
       if (o?.head) this.countHead = true;
+      if (o?.count && opts.counts) this.withCount = true;
       return this;
     }
     insert(payload: Row | Row[]) { this.op = 'insert'; this.payload = payload; return this; }
@@ -177,7 +181,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     neq(c: string, v: unknown) { return this.add(`${c}=neq.${v}`, (r) => r[c] !== v); }
     is(c: string, v: unknown) { return this.add(`${c}=is.${v}`, (r) => (v === null ? cell(r, c) == null : cell(r, c) === v)); }
     like(c: string, pattern: string) {
-      const re = new RegExp('^' + pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$');
+      const re = new RegExp('^' + pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 's'); // % is a new line too, as in SQL
       return this.add(`${c}=like.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     ilike(c: string, pattern: string) {
@@ -193,7 +197,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     lt(c: string, v: any) { return this.add(`${c}=lt.${v}`, (r) => r[c] != null && r[c] < v); }
     not(c: string, op: string, v: unknown) {
       if (op === 'like') {
-        const re = new RegExp('^' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$');
+        const re = new RegExp('^' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 's'); // % is a new line too, as in SQL
         // As SQL: NOT (NULL LIKE 'x') is NULL, so such a row is left out.
         return this.add(`${c}=not.like.${v}`, (r) => typeof r[c] === 'string' && !re.test(r[c]));
       }
@@ -224,7 +228,8 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         const v = rest.join('.');
         if (op === 'eq') return (r: Row) => String(r[c]) === v;
         // SQL semantics: NULL <> 'x' is NULL (excluded) — callers pair it with `is.null` (lib/activities/kinds.ts RUNS_ONLY_OR).
-        if (op === 'neq') return (r: Row) => r[c] != null && String(r[c]) !== v;
+        // An empty text[] or jsonb object is written `{}`.
+        if (op === 'neq') return (r: Row) => r[c] != null && String(r[c]) !== v && !(v === '{}' && typeof r[c] === 'object' && !Object.keys(r[c]).length);
         if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
         if (op === 'not' && v === 'is.null') return (r: Row) => r[c] != null;
         if (op === 'ilike') {
@@ -269,7 +274,8 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         out = out.slice(this.rangeFrom, this.rangeTo === Infinity ? undefined : this.rangeTo + 1);
         if (opts.maxRows != null) out = out.slice(0, opts.maxRows);
         if (this.countHead) return { data: null, error: null, count };
-        return this.shape(out.map((r) => project(this.table, r, this.columns)));
+        const shaped = this.shape(out.map((r) => project(this.table, r, this.columns)));
+        return this.withCount ? { ...shaped, count } : shaped;
       }
 
       if (this.op === 'insert' || this.op === 'upsert') {

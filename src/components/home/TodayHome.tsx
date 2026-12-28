@@ -1,5 +1,7 @@
 'use client';
 
+import { readHeadline, readTitle } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -7,10 +9,9 @@ import { useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Clock, Share2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { addDaysToDateStr, cn, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
-import { roundKm, sessionTitleParts } from '@/lib/plans/week-summary';
+import { roundKm } from '@/lib/plans/week-summary';
 import { planDayKey, type DailyDistance, type WeekSession } from '@/lib/plans/workout-parsing';
 import { pickNextSession } from '@/lib/plans/next-session';
-import { sessionHeadline } from '@/lib/plans/session-summary';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { clockPace, paceRangeText } from '@/lib/plans/session-profile';
 import { formatDurationClock } from '@/lib/workout-duration';
@@ -87,6 +88,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   const tp = useTranslations('planner');
   const td = useTranslations('dashboard');
   const tErr = useTranslations('trainee.week');
+  const words = useLineWords();
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
   const dayNames = tc.raw('dayNames') as string[];
 
@@ -146,7 +148,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     const lo = roundKm(x.kmMin); const hi = roundKm(x.kmMax);
     const km = lo !== hi ? `${lo}–${hi}` : `${hi}`;
     return {
-      name: sessionTitleParts(sessionHeadline(x.steps, units), x.name, dayNames) || x.name,
+      name: readTitle(x.steps, x.name, dayNames, words) || x.name,
       day: dayNames[x.dayOfWeek],
       distance: km ? `${km} ${units.km}` : '',
       duration: formatDurationClock(x.durationSec),
@@ -184,7 +186,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
           when={next.isToday ? td('today') : td('tomorrow')}
           time={shownStartTime(next.session.daySession)}
           typeLabel={ta(`runType_${next.session.type}` as 'runType_easy')}
-          headline={sessionHeadline(next.session.steps, units) || next.session.name}
+          headline={readHeadline(next.session.steps, words) || next.session.name}
           lane={week.lane ?? null}
           packIndex={packIndex}
           kindLabel={next.session.kind === 'morning' ? tp('sessionMorning') : next.session.kind === 'evening' ? tp('sessionEvening') : ''}
@@ -242,7 +244,9 @@ function SessionCard({ session, when, time, typeLabel, headline, lane, packIndex
   const pace = packPaces(session.steps, lane)[packIndex];
   const lo = roundKm(session.kmMin); const hi = roundKm(session.kmMax);
   // "50–70 דק׳": the number big, its unit small, as the run's kilometres are after it.
-  const m = /^([\d.:–-]+)\s*(.*)$/.exec(headline);
+  // Several sets, each with its pace, are a line of text and not one big number.
+  const several = headline.includes(' · ');
+  const m = several ? null : /^([\d.:–-]+)\s*(.*)$/.exec(headline.replace(/[\u2066-\u2069]/g, ''));
   return (
     <div className={CARD}>
       <div className="flex items-center justify-between">
@@ -251,7 +255,7 @@ function SessionCard({ session, when, time, typeLabel, headline, lane, packIndex
         </span>
         <span className="text-[12.5px] text-ink-400">{[kindLabel, typeLabel].filter(Boolean).join(' · ')}</span>
       </div>
-      <div className="mt-1.5 text-[40px] font-black leading-tight tracking-tight text-ink-900">
+      <div className={cn('mt-1.5 font-black leading-tight tracking-tight text-ink-900', several ? 'text-xl' : 'text-[40px]')}>
         {m ? <><bdi dir="ltr">{m[1]}</bdi><small className="ms-1.5 text-[17px] font-bold text-ink-500">{m[2]}</small></> : <span dir="auto">{headline}</span>}
       </div>
       <div className="mt-2.5 flex gap-2">

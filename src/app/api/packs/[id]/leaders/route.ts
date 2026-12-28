@@ -7,6 +7,7 @@ import { resolveClubScope } from '@/lib/features/flags';
 import { internalErrorBody } from '@/lib/api-error';
 import { LEADER_STATUS_FEATURE } from '@/lib/packs/leader-status';
 import { assignLeader, err, listLeaders } from '@/lib/packs/leader-assign';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!(await flagOn(db, caller))) return err(404, 'feature_off', 'not found');
     return await listLeaders(db, id);
   } catch (error) {
-    console.error('GET /api/packs/[id]/leaders error:', error);
+    console.error('GET /api/packs/[id]/leaders error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read the pack leaders'), { status: 500 });
   }
 }
@@ -58,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!(await flagOn(db, caller))) return err(404, 'feature_off', 'not found');
     return await assignLeader(db, caller, id, await request.json().catch(() => null));
   } catch (error) {
-    console.error('POST /api/packs/[id]/leaders error:', error);
+    console.error('POST /api/packs/[id]/leaders error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to update the pack leaders'), { status: 500 });
   }
 }

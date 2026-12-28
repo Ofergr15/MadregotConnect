@@ -4,6 +4,7 @@ import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { migrationSummary } from '@/lib/academy/migration';
 import { loadMigrationBoard } from '@/lib/academy/migration-server';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
     const rows = await loadMigrationBoard(createServerClient(), today);
     return NextResponse.json({ rows, summary: migrationSummary(rows), today });
   } catch (err) {
-    console.error('GET /api/academy/migration error:', err);
+    console.error('GET /api/academy/migration error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

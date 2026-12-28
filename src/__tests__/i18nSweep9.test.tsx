@@ -6,7 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { AREAS, AREA_TITLE, subTabsOf } from '@/lib/academy/areas';
 import { LoadError } from '@/components/ui';
 import { WeekSquares } from '@/components/academy/tools/shared';
 import { useDayNames } from '@/components/week-setup/parts';
@@ -82,7 +81,7 @@ vi.mock('@/components/academy/tools/MissedWeekScreen', async (o) => stub(await o
 vi.mock('@/components/academy/tools/CopyWeekFlow', async (o) => stub(await o()));
 vi.mock('@/components/academy/readiness/ReadinessBoard', async (o) => stub(await o()));
 vi.mock('@/components/academy/readiness/TraineeReadiness', async (o) => stub(await o()));
-vi.mock('@/components/academy/PlansWeekStatus', async (o) => stub(await o()));
+vi.mock('@/components/academy/PlansWeekStatus', async (o) => ({ ...stub(await o()), PlansWeekStatus: ({ weekStart }: { weekStart: string }) => <i data-testid="plans-week">{weekStart}</i> }));
 vi.mock('@/components/academy/completion/CompletionScreen', async (o) => stub(await o()));
 vi.mock('@/components/academy/completion/TraineeDetailsForm', async (o) => stub(await o()));
 vi.mock('@/components/academy/completion/CompletionEntry', async (o) => stub(await o()));
@@ -96,8 +95,6 @@ const wrap = (locale: 'he' | 'en', node: ReactNode) => (
 );
 const text = () => document.body.textContent ?? '';
 /** The page's text with the given lib-owned words taken out, longest first. */
-const without = (s: string, words: string[]) =>
-  [...words].sort((a, b) => b.length - a.length).reduce((acc, w) => (w ? acc.split(w).join('') : acc), s);
 const aria = (label: string) => document.querySelector(`[aria-label="${label}"]`);
 /** Between two renders in one test: unmount, and forget the shell's history entry. */
 const reset = () => { cleanup(); window.history.replaceState(null, ''); };
@@ -186,7 +183,6 @@ async function shell(locale: 'he' | 'en', linkTab: string | null = null, isManag
   render(wrap(locale, <AcademyShell isManager={isManager} scopeCoach={false} canEditRoles={false} canViewAs={false} myAthleteId={null} linkTab={linkTab} linkThread={null} />));
   return text();
 }
-const LIB_WORDS = [...AREAS.map((a) => a.label), ...Object.values(AREA_TITLE), ...subTabsOf('people', true).map((s) => s.label)];
 
 describe('AcademyShell', () => {
   // The shell's module graph is large: load it once, outside the 5 s of the first test.
@@ -198,6 +194,17 @@ describe('AcademyShell', () => {
     expect(aria('פעולה מהירה')).not.toBeNull();
     expect(aria('אזורי האקדמיה')).not.toBeNull();
   });
+  it('what is missing this week: next week from Saturday 20:00 in Israel, not before', async () => {
+    try {
+      for (const [at, week, days] of [['2026-12-26T17:59:00Z', '2026-12-20', '26.12'], ['2026-12-26T18:00:00Z', '2026-12-27', '2.1'], ['2026-12-26T22:30:00Z', '2026-12-27', '2.1']]) {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(at) });
+        const t = await shell('he', 'plans');
+        expect(document.querySelector('[data-testid="plans-week"]')?.textContent).toBe(week);
+        expect(t).toContain(days); // the title above it names the same week
+        reset();
+      }
+    } finally { vi.useRealTimers(); }
+  });
   it('a plain coach sees the trainees count alone', async () => {
     const t = await shell('he', 'people', false);
     expect(t).toContain('4 מתאמנים');
@@ -208,7 +215,7 @@ describe('AcademyShell', () => {
     expect(t0).toMatch(/השבוע \d/);
     act(() => { fireEvent.click(document.querySelector('[data-testid="square"]')!); });
     const t = text();
-    expect(t).toContain('‹ חזרה לבית');
+    expect(t).toContain('חזרה לבית');
     expect(t).toContain('השבוע:');
     expect(t).toContain('לא רצו');
     expect(t).toContain('כל המתאמנים');
@@ -239,20 +246,20 @@ describe('AcademyShell', () => {
   it('the conversations: none waiting says "all"', async () => {
     expect(await shell('he', 'threads')).toContain('כל השיחות');
   });
-  it('speaks English with no Hebrew left but the area and tab names', async () => {
+  it('speaks English with no Hebrew left, the area and tab names too', async () => {
     let t = await shell('en', 'people');
     expect(t).toContain('4 trainees · 5 candidates · 2 coaches');
     expect(aria('Search')).not.toBeNull();
-    expect(without(t, LIB_WORDS)).not.toMatch(HEBREW);
+    expect(t).not.toMatch(HEBREW);
     reset();
     await shell('en');
     act(() => { fireEvent.click(document.querySelector('[data-testid="square"]')!); });
     t = text();
-    expect(t).toContain('‹ Back home');
+    expect(t).toContain('Back home');
     expect(t).toContain("Didn't run");
     expect(t).toContain('No run for 9 days');
     expect(t).toContain('No run this week');
-    expect(without(t, LIB_WORDS)).not.toMatch(HEBREW);
+    expect(t).not.toMatch(HEBREW);
     reset();
     expect(await shell('en', 'funnel')).toContain('3 new club joining forms');
     reset();

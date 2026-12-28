@@ -15,16 +15,20 @@
  * Hebrew addresses the trainee in the plural/neutral form the app uses where gender is
  * unknown.
  */
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, type NotifyAthleteOptions } from '@/lib/push';
 import type { NotificationLocale } from '@/lib/notifications/locale';
+import { keyed, stillToTell, type Told } from '@/lib/notifications/told';
 import type { PushCopy } from '@/lib/notifications/copy';
 import { academyBoardUrl, academyTestUrl, academyThreadUrl, academyTraineeUrl, academySetupUrl } from './deep-links';
 import { PRICING_PROTOCOLS } from './coach-baseline';
-import { swallow } from '@/lib/errors/swallowed';
+import { errorCode, swallow } from '@/lib/errors/swallowed';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { levelName } from '@/lib/academy/bands';
+import { asCoverer, coveringCopy } from './coach-cover';
+import type { CoverTo } from './coach-cover-server';
+import { holdMany } from '@/lib/notifications/group-ask';
 
 type Db = { from: (table: string) => any };
 
@@ -181,6 +185,13 @@ export async function coachesOrManagers(supabase: Db, athleteId: string): Promis
   return [...new Set(ids)];
 }
 
+/** Whoever covers for one of their coaches today (`coach_cover`), and not among `told` already. Never throws. */
+async function covering(supabase: Db, athleteId: string, told: string[]): Promise<CoverTo> {
+  const { coverersOf } = await import('./coach-cover-server');
+  return new Map([...await coverersOf(supabase as never, athleteId)].filter(([id]) => !told.includes(id)));
+}
+const byCover = (cover: CoverTo, id: string) => (cover.has(id) ? { coverTo: cover.get(id) } : {});
+
 async function nameOf(supabase: Db, id: string | null | undefined): Promise<string | null> {
   if (!id) return null;
   try {
@@ -191,8 +202,12 @@ async function nameOf(supabase: Db, id: string | null | undefined): Promise<stri
   }
 }
 
+/** Everybody, or for an action sent again whoever has not been told of it. */
+const toTell = async (kind: string, ids: string[], told?: Told) => (told?.again ? stillToTell(kind, told, ids) : ids);
+const keyOf = (kind: string, told: Told | undefined, id: string) => (told ? keyed(kind, told.objectId, id) : {});
+
 function quiet(p: Promise<unknown>, what: string): Promise<void> {
-  return p.then(() => undefined, (err) => { console.error(`academy loop push (${what}) failed:`, err); });
+  return p.then(() => undefined, (err) => { console.error(`academy loop push (${what}) failed:`, errorCode(err)); });
 }
 
 // ── Sends: to the coaches ───────────────────────────────────────────────────
@@ -240,6 +255,12 @@ export function notifyTraineeJoined(supabase: Db, athleteId: string): Promise<vo
         tag: noBand ? bandMissingTag(athleteId) : `academy-joined-${athleteId}`, category: 'coach',
         copy: (locale) => noBand ? academyTraineeJoinedNoBandCopy(locale, { name }) : academyTraineeJoinedCopy(locale, { name }),
       })));
+      const cover = await covering(supabase, athleteId, coaches);
+      await Promise.all([...cover.keys()].map((id) => notifyAthlete({
+        athleteId: id, kind: LOOP_KINDS.traineeJoined, actorAthleteId: athleteId, ...byCover(cover, id),
+        url: card, tag: `academy-joined-${athleteId}`, category: 'coach',
+        copy: (locale) => coveringCopy(locale, academyTraineeJoinedCopy(locale, { name }).title),
+      })));
       return;
     }
 
@@ -264,23 +285,43 @@ export function notifyTraineeJoined(supabase: Db, athleteId: string): Promise<vo
 
 // ── Sends: to the trainee ───────────────────────────────────────────────────
 
-export function notifyTestInvited(supabase: Db, p: { athleteId: string; actorId: string | null }): Promise<void> {
+export function notifyTestInvited(supabase: Db, p: { athleteId: string; actorId: string | null; told?: Told }): Promise<void> {
   return quiet((async () => {
+    if (!(await toTell(LOOP_KINDS.testInvite, [p.athleteId], p.told)).length) return;
     const coach = await nameOf(supabase, p.actorId);
-    await notifyAthlete({
-      athleteId: p.athleteId, kind: LOOP_KINDS.testInvite, actorAthleteId: p.actorId,
-      url: academyTestUrl({ recipientIsStaff: false }), tag: `academy-test-${p.athleteId}`, category: 'coach',
-      copy: (l) => testInviteCopy(l, { coach }),
-    });
+    await notifyAthlete({ ...testInviteMessage({ ...p, coach }), ...keyOf(LOOP_KINDS.testInvite, p.told, p.athleteId) });
   })(), 'test invite');
 }
 
-export function notifyTestApproved(p: { athleteId: string; actorId: string | null; prices: boolean }): Promise<void> {
-  return quiet(notifyAthlete({
-    athleteId: p.athleteId, kind: LOOP_KINDS.testApproved, actorAthleteId: p.actorId,
-    url: academyTestUrl({ recipientIsStaff: false }), tag: `academy-test-${p.athleteId}`, category: 'coach',
-    copy: (l) => testApprovedCopy(l, { prices: p.prices }),
-  }), 'test approved');
+const testInviteMessage = (p: { athleteId: string; actorId: string | null; coach: string | null }): NotifyAthleteOptions => ({
+  athleteId: p.athleteId, kind: LOOP_KINDS.testInvite, actorAthleteId: p.actorId,
+  url: academyTestUrl({ recipientIsStaff: false }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+  copy: (l) => testInviteCopy(l, { coach: p.coach }),
+});
+
+/** Item 142: a round of invitations, while the switch is on: the invitations are open, and the messages wait together for the owner's yes. */
+export async function holdTestInvites(supabase: Db, p: { athleteIds: string[]; actorId: string | null }): Promise<Awaited<ReturnType<typeof holdMany>>> {
+  const coach = await nameOf(supabase, p.actorId), by = new Date().toISOString();
+  return holdMany(p.athleteIds.map((athleteId): NotifyAthleteOptions => ({ ...testInviteMessage({ athleteId, actorId: p.actorId, coach }), still: { of: 'test_invite', by } })), {
+    key: `academy-test-round:${p.actorId ?? ''}`,
+    askAs: {
+      kind: LOOP_KINDS.testInvite,
+      copy: (l) => (l === 'he'
+        ? { title: '🎯 הזמנה לטסט למתאמני האקדמיה', body: 'ההזמנות כבר פתוחות באפליקציה. ההודעה אומרת שיש הזמנה לטסט, ולחיצה עליה פותחת את בחירת המועד.' }
+        : { title: '🎯 A test invitation for academy trainees', body: 'The invitations are already open in the app. The message says that there is an invitation to a test, and a tap opens the choice of a time.' }),
+    },
+  });
+}
+
+export function notifyTestApproved(p: { athleteId: string; actorId: string | null; prices: boolean; told?: Told }): Promise<void> {
+  return quiet((async () => {
+    if (!(await toTell(LOOP_KINDS.testApproved, [p.athleteId], p.told)).length) return;
+    await notifyAthlete({
+      athleteId: p.athleteId, kind: LOOP_KINDS.testApproved, actorAthleteId: p.actorId, ...keyOf(LOOP_KINDS.testApproved, p.told, p.athleteId),
+      url: academyTestUrl({ recipientIsStaff: false }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      copy: (l) => testApprovedCopy(l, { prices: p.prices }),
+    });
+  })(), 'test approved');
 }
 
 export function notifyTestRejected(p: { athleteId: string; actorId: string | null }): Promise<void> {
@@ -300,40 +341,68 @@ export function notifyGoalChanged(p: { athleteId: string; actorId: string | null
   }), 'goal changed');
 }
 
-export function notifyTestAnalysis(supabase: Db, p: { athleteId: string; actorId: string | null }): Promise<void> {
+export function notifyTestAnalysis(supabase: Db, p: { athleteId: string; actorId: string | null; told?: Told }): Promise<void> {
   return quiet((async () => {
+    if (!(await toTell(LOOP_KINDS.testAnalysis, [p.athleteId], p.told)).length) return;
     const coach = await nameOf(supabase, p.actorId);
     await notifyAthlete({
-      athleteId: p.athleteId, kind: LOOP_KINDS.testAnalysis, actorAthleteId: p.actorId,
+      athleteId: p.athleteId, kind: LOOP_KINDS.testAnalysis, actorAthleteId: p.actorId, ...keyOf(LOOP_KINDS.testAnalysis, p.told, p.athleteId),
       url: academyThreadUrl({ recipientIsStaff: false, traineeId: p.athleteId }), tag: `academy-thread-${p.athleteId}`, category: 'coach',
       copy: (l) => testAnalysisCopy(l, { coach }),
     });
   })(), 'test analysis');
 }
 
-export function notifyBandSet(p: { athleteId: string; actorId: string | null; band?: string | null }): Promise<void> {
-  return quiet(notifyAthlete({
-    athleteId: p.athleteId, kind: LOOP_KINDS.bandSet, actorAthleteId: p.actorId,
-    url: academyBoardUrl(), tag: `academy-band-${p.athleteId}`, category: 'coach',
-    copy: (l) => bandSetCopy(l, { band: p.band ?? null }),
-  }), 'band set');
+export const bandSetMessage = (p: { athleteId: string; actorId: string | null; band?: string | null }): NotifyAthleteOptions => ({
+  athleteId: p.athleteId, kind: LOOP_KINDS.bandSet, actorAthleteId: p.actorId,
+  url: academyBoardUrl(), tag: `academy-band-${p.athleteId}`, category: 'coach',
+  copy: (l) => bandSetCopy(l, { band: p.band ?? null }),
+});
+export function notifyBandSet(p: Parameters<typeof bandSetMessage>[0]): Promise<void> {
+  return quiet(notifyAthlete(bandSetMessage(p)), 'band set');
 }
+
+/** Item 142: one workout to many trainees waits for an approval, and each has words of their own. What the owner is asked with: who, which day, and nobody's workout. */
+export const academyDayAsk = (date: string): NonNullable<NotifyAthleteOptions['askAs']> => {
+  const [, m, d] = date.split('-').map(Number);
+  return {
+    kind: LOOP_KINDS.planSaved,
+    copy: (l) => (l === 'he'
+      ? { title: '🎓 אימון למתאמני האקדמיה', body: `לתאריך ${d}.${m}. לכל אחד הודעה משלו: האימון בשעון, או בתוכנית.` }
+      : { title: '🎓 A workout for academy trainees', body: `For ${d}.${m}. Each gets a message of their own: the workout is on the watch, or in the plan.` }),
+  };
+};
+
+/** The same for a week copied to many trainees. `weeks`: their first days. */
+export const academyWeekAsk = (weeks: string[]): NonNullable<NotifyAthleteOptions['askAs']> => {
+  const days = weeks.map((w) => w.split('-').map(Number)).map(([, m, d]) => `${d}.${m}`).join(', ');
+  return {
+    kind: LOOP_KINDS.planSaved,
+    copy: (l) => (l === 'he'
+      ? { title: '🎓 תוכנית שבועית למתאמני האקדמיה', body: `שבועות שמתחילים בתאריכים: ${days}. לכל אחד הודעה משלו: האימונים בשעון, או בתוכנית.` }
+      : { title: '🎓 A weekly plan for academy trainees', body: `Weeks from ${days}. Each gets a message of their own: the workouts are on the watch, or in the plan.` }),
+  };
+};
+
+interface PlanSaved { athleteId: string; actorId: string | null; date: string | null; days: number; failedWatch: boolean;
+  /** The plan weeks saved, for a save that names no day. */ weeks?: string[] }
+/** The message of notifyPlanSaved. */
+export const planSavedMessage = (p: PlanSaved): NotifyAthleteOptions => ({
+  athleteId: p.athleteId, kind: LOOP_KINDS.planSaved, actorAthleteId: p.actorId,
+  url: academyBoardUrl({ open: p.date }), tag: `academy-plan-${p.athleteId}`, category: 'program',
+  copy: (l) => planSavedCopy(l, { days: Math.max(1, p.days), failedWatch: p.failedWatch }),
+});
 
 /**
  * A plan reached the trainee's APP but no watch told them: no Garmin at all, or a Garmin
  * push that failed (a successful one sends `plan_pushed` from push-week). `date` = the
  * first day sent, which the board opens on.
  */
-export function notifyPlanSaved(p: { athleteId: string; actorId: string | null; date: string | null; days: number; failedWatch: boolean;
-  /** The plan weeks saved, for a save that names no day. */ weeks?: string[] }): Promise<void> {
+export function notifyPlanSaved(p: PlanSaved): Promise<void> {
   return quiet((async () => {
     const weeks = p.weeks ?? (p.date ? [planWeekStartOf(p.date)] : []);
     const may = await Promise.all(weeks.map((w) => mayTellOf(createServerClient(), w, p.athleteId, 'day-plan', { today: israelToday(), news: p.failedWatch, plan: 'own' })));
-    if (!may.length || may.some(Boolean)) await notifyAthlete({
-      athleteId: p.athleteId, kind: LOOP_KINDS.planSaved, actorAthleteId: p.actorId,
-      url: academyBoardUrl({ open: p.date }), tag: `academy-plan-${p.athleteId}`, category: 'program',
-      copy: (l) => planSavedCopy(l, { days: Math.max(1, p.days), failedWatch: p.failedWatch }),
-    });
+    if (!may.length || may.some(Boolean)) await notifyAthlete(planSavedMessage(p));
   })(), 'plan saved');
 }
 
@@ -353,46 +422,53 @@ export function notifyMissedWeek(p: { athleteId: string; actorId: string | null;
   }), 'missed week');
 }
 
-export function notifyRemoved(p: { athleteId: string; actorId: string | null }): Promise<void> {
-  return quiet(notifyAthlete({
-    athleteId: p.athleteId, kind: LOOP_KINDS.removed, actorAthleteId: p.actorId,
-    url: '/dashboard', tag: 'academy-coach', category: 'coach',
-    copy: (l) => removedCopy(l),
-  }), 'removed');
+export const removedMessage = (p: { athleteId: string; actorId: string | null }): NotifyAthleteOptions => ({
+  athleteId: p.athleteId, kind: LOOP_KINDS.removed, actorAthleteId: p.actorId,
+  url: '/dashboard', tag: 'academy-coach', category: 'coach',
+  copy: (l) => removedCopy(l),
+});
+export function notifyRemoved(p: Parameters<typeof removedMessage>[0]): Promise<void> {
+  return quiet(notifyAthlete(removedMessage(p)), 'removed');
 }
 
 // ── Sends: to the coaches ───────────────────────────────────────────────────
 
-export function notifyTestConfirmed(supabase: Db, p: { athleteId: string; slot?: string | null }): Promise<void> {
+export function notifyTestConfirmed(supabase: Db, p: { athleteId: string; slot?: string | null; told?: Told }): Promise<void> {
   return quiet((async () => {
-    const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const [all, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const cover = await covering(supabase, p.athleteId, all);
+    const to = await toTell(LOOP_KINDS.testConfirmed, [...all, ...cover.keys()], p.told);
     await Promise.all(to.map((id) => notifyAthlete({
-      athleteId: id, kind: LOOP_KINDS.testConfirmed, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
-      copy: (l) => testConfirmedCopy(l, { trainee, slot: p.slot ?? null }),
+      athleteId: id, kind: LOOP_KINDS.testConfirmed, actorAthleteId: p.athleteId, ...byCover(cover, id), ...keyOf(LOOP_KINDS.testConfirmed, p.told, id),
+      url: cover.has(id) ? academyThreadUrl({ recipientIsStaff: true, traineeId: p.athleteId }) : academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      copy: (l) => (cover.has(id) ? coveringCopy(l, testConfirmedCopy(l, { trainee, slot: p.slot ?? null }).title, p.slot) : testConfirmedCopy(l, { trainee, slot: p.slot ?? null })),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test confirmed');
 }
 
 /** The trainee answered "none of these times work" — until now nobody heard it (academy E2E). */
-export function notifyTestOtherTime(supabase: Db, p: { athleteId: string; note?: string | null }): Promise<void> {
+export function notifyTestOtherTime(supabase: Db, p: { athleteId: string; note?: string | null; told?: Told }): Promise<void> {
   return quiet((async () => {
-    const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const [all, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const cover = await covering(supabase, p.athleteId, all);
+    const to = await toTell(LOOP_KINDS.testOtherTime, [...all, ...cover.keys()], p.told);
     await Promise.all(to.map((id) => notifyAthlete({
-      athleteId: id, kind: LOOP_KINDS.testOtherTime, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
-      copy: (l) => testOtherTimeCopy(l, { trainee, note: p.note ?? null }),
+      athleteId: id, kind: LOOP_KINDS.testOtherTime, actorAthleteId: p.athleteId, ...byCover(cover, id), ...keyOf(LOOP_KINDS.testOtherTime, p.told, id),
+      url: cover.has(id) ? academyThreadUrl({ recipientIsStaff: true, traineeId: p.athleteId }) : academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      copy: (l) => (cover.has(id) ? coveringCopy(l, testOtherTimeCopy(l, { trainee, note: p.note ?? null }).title, p.note?.trim().slice(0, 120)) : testOtherTimeCopy(l, { trainee, note: p.note ?? null })),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test other time');
 }
 
-export function notifyTestSubmitted(supabase: Db, p: { athleteId: string }): Promise<void> {
+export function notifyTestSubmitted(supabase: Db, p: { athleteId: string; told?: Told }): Promise<void> {
   return quiet((async () => {
-    const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const [all, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const cover = await covering(supabase, p.athleteId, all);
+    const to = await toTell(LOOP_KINDS.testSubmitted, [...all, ...cover.keys()], p.told);
     await Promise.all(to.map((id) => notifyAthlete({
-      athleteId: id, kind: LOOP_KINDS.testSubmitted, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
-      copy: (l) => testSubmittedCopy(l, { trainee }),
+      athleteId: id, kind: LOOP_KINDS.testSubmitted, actorAthleteId: p.athleteId, ...byCover(cover, id), ...keyOf(LOOP_KINDS.testSubmitted, p.told, id),
+      url: cover.has(id) ? academyThreadUrl({ recipientIsStaff: true, traineeId: p.athleteId }) : academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      copy: (l) => (cover.has(id) ? coveringCopy(l, testSubmittedCopy(l, { trainee }).title) : testSubmittedCopy(l, { trainee })),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test submitted');
 }
@@ -402,14 +478,16 @@ export function notifyGoalResult(supabase: Db, p: { athleteId: string; race: str
   return quiet((async () => {
     const { coachIdsOf } = await import('./trainee-coaches');
     const [coaches, trainee] = await Promise.all([coachIdsOf(supabase as never, p.athleteId), nameOf(supabase, p.athleteId)]);
-    const to = [...new Set(coaches)].filter((id) => id && id !== p.athleteId);
+    const own = [...new Set(coaches)].filter((id) => id && id !== p.athleteId);
+    const cover = await covering(supabase, p.athleteId, own);
+    const to = [...own, ...cover.keys()];
     if (!to.length) return;
     // The caller has asked about the trainee (changeMessagesOn); a coach's own link to somebody under 21 is no reason to write to them.
     const young = await (await import('./u21')).u21Among(supabase as never, to);
     await Promise.all(to.filter((id) => !young.has(id)).map((id) => notifyAthlete({
-      athleteId: id, kind: LOOP_KINDS.goalResult, actorAthleteId: p.athleteId,
-      url: academyTraineeUrl(p.athleteId), tag: `academy-goal-result-${p.athleteId}`, category: 'coach',
-      copy: (l) => goalResultCopy(l, { trainee, race: p.race, time: p.time }),
+      athleteId: id, kind: LOOP_KINDS.goalResult, actorAthleteId: p.athleteId, ...byCover(cover, id),
+      url: cover.has(id) ? academyThreadUrl({ recipientIsStaff: true, traineeId: p.athleteId }) : academyTraineeUrl(p.athleteId), tag: `academy-goal-result-${p.athleteId}`, category: 'coach',
+      copy: (l) => asCoverer(l, cover.has(id), goalResultCopy(l, { trainee, race: p.race, time: p.time })),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'goal result');
 }

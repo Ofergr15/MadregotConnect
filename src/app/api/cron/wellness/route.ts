@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -46,7 +47,7 @@ async function run(request: Request) {
     await saveLastSweep(supabase, summary);
     return NextResponse.json({ ok: true, ...result, failed: result.failed.length });
   } catch (error) {
-    console.error('Wellness sweep error:', error);
+    console.error('Wellness sweep error:', errorCode(error));
     const message = error instanceof Error ? error.message : 'wellness-failed';
     // A failed run still leaves its line on data-check, or the screen shows an old sweep.
     await saveLastSweep(supabase, {

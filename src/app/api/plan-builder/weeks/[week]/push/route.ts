@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { publishedFor, pushSummary, retryPush } from '@/lib/plan-builder/server';
+import { publishedFor, pushSummary, retryPush, withSentBefore } from '@/lib/plan-builder/server';
 import { NOW_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 
@@ -13,7 +13,7 @@ async function published(week: string, who: string | null) {
   return { db, v: await publishedFor(db, week, who) };
 }
 
-/** GET → { versionId, sent, failed, reconnect, backoff, pending, athletes:[{athleteId,name,state,errorCode,attempts,retryAt}] } */
+/** GET → { versionId, sent, failed, reconnect, backoff, pending, before?: { runners, version, at }, athletes:[{athleteId,name,state,errorCode,attempts,retryAt}] } */
 export async function GET(req: NextRequest, { params }: P) {
   const { denied, who } = await gate(req);
   if (denied) return denied;
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, { params }: P) {
   try {
     const { db, v } = await published(week, who);
     if (!v) return NextResponse.json({ error: 'not published' }, { status: 404 });
-    return NextResponse.json(await pushSummary(db, v.id));
+    return NextResponse.json(await withSentBefore(db, v, await pushSummary(db, v.id)));
   } catch (e) { return fail(e, 'push status failed'); }
 }
 
@@ -39,6 +39,6 @@ export async function POST(req: NextRequest, { params }: P) {
     const { athleteIds } = await req.json().catch(() => ({}));
     const { db, v } = await published(week, who);
     if (!v) return NextResponse.json({ error: 'not published' }, { status: 404 });
-    return NextResponse.json(await retryPush(db, v.id, Array.isArray(athleteIds) ? athleteIds.map(String) : null, { until }));
+    return NextResponse.json(await withSentBefore(db, v, await retryPush(db, v.id, Array.isArray(athleteIds) ? athleteIds.map(String) : null, { until })));
   } catch (e) { return fail(e, 'push retry failed'); }
 }

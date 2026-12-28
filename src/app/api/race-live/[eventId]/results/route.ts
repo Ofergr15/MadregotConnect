@@ -7,6 +7,7 @@ import { youthWorldActive } from '@/lib/youth/world';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { loadRaceResults } from '@/lib/race-live/results';
 import { liveCacheControl, liveWindowOpenForCache } from '@/lib/race-live/cache-headers';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // d0112: the window decides the Cache-Control (no-store inside it, max-age=30 outside). One
     // small keyed read next to the results; if it fails the answer is no-store (fresh is the safe side).
     const [loaded, cfg, testIds] = await Promise.all([
-      loadRaceResults(db, eventId, caller.athleteId),
+      loadRaceResults(db, eventId, caller.athleteId, caller),
       (async () => db.from('race_live_config').select('active, poll_to').eq('event_id', eventId).maybeSingle())()
         .then((r) => (r.error ? null : r), () => null),
       caller.isStaff ? Promise.resolve(new Set<string>()) : testAccountIds(db),
@@ -39,9 +40,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         ? { ...loaded, runners: loaded.runners.filter((r) => !testIds.has(r.athleteId) || r.athleteId === caller.athleteId) }
         : loaded;
     const open = !cfg || liveWindowOpenForCache(cfg.data ? { active: !!cfg.data.active, windowEnd: cfg.data.poll_to ?? null } : null, Date.now());
-    return NextResponse.json({ enabled: true, ...results }, { headers: { 'Cache-Control': liveCacheControl(open) } });
+    return NextResponse.json({ enabled: true, ...results }, { headers: { 'Cache-Control': loaded.missing ? 'no-store' : liveCacheControl(open) } });
   } catch (error: any) {
-    console.error('race results failed', error);
+    console.error('race results failed', errorCode(error));
     return NextResponse.json({ error: 'results unavailable', code: 'unavailable' }, { status: 503, headers: { 'retry-after': '10' } });
   }
 }

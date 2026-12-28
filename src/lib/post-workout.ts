@@ -21,6 +21,7 @@ import { customQuestion } from '@/lib/feedback/question-store';
 import { MATCH_FIRST_MS } from '@/lib/plans/match-then-ask';
 import { withTimeout } from '@/lib/with-timeout';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { ledgerId } from '@/lib/feedback/pain-alert-ledger';
 import { isRunType } from '@/lib/activities/sport';
 
 // Activities recorded within this many ms of each other are treated as one
@@ -273,7 +274,28 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // Without the question no run was taken: only the ledger says that they were told, and it is written after the push.
     if (!asks && Date.now() >= until) return;
 
-    await notifyAthlete({
+    // The day's row, by an id made of the runner and the day: the primary key lets one sync have it. Written before the push, so
+    // of two at once one asks. A run of `feedback_quality_hour` was taken already, so there it is written after, as it was.
+    const row = {
+      id: ledgerId(tag),
+      kind: 'post_workout_prompt_ledger',
+      title_he: 'ledger', body_he: tag,
+      audience_type: 'athlete', audience_id: opts.athleteId,
+      schedule_type: 'now', status: 'sent',
+      last_sent_at: new Date().toISOString(), sent_count: 1,
+      url: `#ledger:${tag}`,
+    };
+    if (!byMark) {
+      const write = () => supabase.from('scheduled_notifications').insert(row);
+      let res = await write();
+      // Once more: a run the question was chosen for is not chosen again, so with no push now its card is all that is left of it.
+      if (res.error && res.error.code !== '23505') res = await write();
+      const { error } = res;
+      if (error?.code === '23505') return; // another sync is asking, or the first try was written after all: not asked twice
+      if (error) throw error; // not known whether it is written: not asked, rather than twice
+    }
+
+    const send = async () => notifyAthlete({
       athleteId: opts.athleteId,
       kind: 'post_workout_prompt',
       copy: (locale) => postWorkoutPromptCopy(locale, {
@@ -290,15 +312,13 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       tag: `post-workout-${main.garmin_activity_id}`,
       category: 'workouts',
     });
-
-    await supabase.from('scheduled_notifications').insert({
-      kind: 'post_workout_prompt_ledger',
-      title_he: 'ledger', body_he: tag,
-      audience_type: 'athlete', audience_id: opts.athleteId,
-      schedule_type: 'now', status: 'sent',
-      last_sent_at: new Date().toISOString(), sent_count: 1,
-      url: `#ledger:${tag}`,
-    });
+    try { await send(); } catch (err) {
+      // It did not go out: without the question the next sync of the day tries again. A run it was asked for (`feedback_pain`) is not
+      // chosen again, so nothing more is sent for it: its card in the feed and the week is what is left.
+      if (!byMark) await supabase.from('scheduled_notifications').delete().eq('id', row.id);
+      throw err;
+    }
+    if (byMark) await supabase.from('scheduled_notifications').insert(row);
   } catch (err) { noteSwallowed('post-workout', err); /* best-effort — never break the sync call that triggered this */ }
 }
 

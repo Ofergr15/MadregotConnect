@@ -1,21 +1,20 @@
-import { internalErrorBody } from '@/lib/api-error';
-import { requireAdminCaller } from '@/lib/auth/require-admin';
-import { errorCode, notSetUp, staffList } from '@/lib/health-declaration/service';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { failed } from '@/lib/health-declaration/service';
+import { managerList } from '@/lib/health-declaration/staff';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Who signed today's health declaration and who did not, for admins: { version, members: [{ athleteId, name, status, version, signedAt }] }.
- * Never an answer. 404 while the switch is off or the text is not written.
+ * The health declarations of whoever the caller may read: the owner and admins (club), the academy manager (academy members), an academy
+ * coach (their own trainees): { version, scope, notShown, members: [{ athleteId, name, status, validUntil, signedAt, version }] }. Never an
+ * answer, and not why a form waits. Everybody else, a club coach too: 403.
+ * 404 while the switch is off or there is no approved text.
  */
 export async function GET(request: Request) {
   try {
-    const { denied, caller } = await requireAdminCaller(request);
-    return denied ?? (await staffList(caller));
+    const { denied, caller } = await resolveVerifiedCaller(request);
+    return denied ?? (await managerList(caller));
   } catch (error) {
-    if (isMissingTable(error)) return notSetUp();
-    console.error('[admin/health-declaration] failed:', errorCode(error));
-    return Response.json(internalErrorBody('The list could not be read'), { status: 500 });
+    return failed('admin/health-declaration', error);
   }
 }

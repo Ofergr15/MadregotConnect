@@ -3,6 +3,7 @@ import { apiError } from '@/lib/api-error';
 import { requireSelfOrTraineeAccess } from '@/lib/academy/pairing-server';
 import { readPaceAlerts, savePaceAlertsChoice } from '@/lib/academy/pace-alerts';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
     const own = await readPaceAlerts(athleteId);
     return own ? NextResponse.json(own, { headers: NO_STORE }) : notOffered();
   } catch (error) {
-    console.error('[pace-alerts] not read:', error);
+    console.error('[pace-alerts] not read:', errorCode(error));
     return apiError(503, 'Could not read the pace alerts choice');
   }
 }
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     await savePaceAlertsChoice(caller.athleteId, pref, before.pref);
     return NextResponse.json({ pref, allowed: before.allowed, on: before.allowed === true && pref, repushed: 0 }, { headers: NO_STORE });
   } catch (error) {
-    console.error('[pace-alerts] not saved:', error);
+    console.error('[pace-alerts] not saved:', errorCode(error));
     return apiError(503, 'The choice was not saved');
   }
 }

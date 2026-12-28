@@ -4,7 +4,7 @@ import { HEARD_FROM, type HeardFrom } from '@/lib/join/intake';
 import { logCode } from '@/lib/log-code';
 import { REPORT_RUN_TYPES } from '@/lib/reports/last-7-days';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import type { LeaveScope } from './access';
 import { loadMembers } from './leavers';
@@ -13,8 +13,8 @@ import { tenureOf } from './tenure';
 
 // Where a member came from. ONE place: the answers on their own join request (signup_requests.intake). "How did you hear about
 // us" is theirs (the form, or POST /api/onboarding/heard); what an admin says about it lies beside it under a name of its own,
-// so neither writes over the other, and the admin's word is the one that is shown. Nothing is guessed from the door they
-// came in by, and a member with no request has nowhere to keep it. Staff only; never shown to the member.
+// so neither writes over the other, and the admin's word is the one that is shown. When nobody said, the door the request itself
+// names is shown: an invite link, or a sign-in with Strava. A member with no request has nowhere to keep it. Staff only; never shown to the member.
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -32,25 +32,34 @@ export interface StaffSource { source: AcquisitionSource; note: string | null; f
 
 export interface Acquisition { source: AcquisitionSource; via: 'staff' | 'signup'; note: string | null; friendId: string | null; byId: string | null; at: string | null }
 
-interface RequestRow { id: string; athlete_id: string; created_at: string; heard?: unknown; who?: unknown; staff?: unknown }
+interface RequestRow { id: string; athlete_id: string; created_at: string; heard?: unknown; who?: unknown; staff?: unknown; channel?: unknown; door?: unknown }
 const text = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
 
-export function acquisitionOf(r: Pick<RequestRow, 'created_at' | 'heard' | 'who' | 'staff'>): Acquisition | null {
+/** The door written on the request. The plain form, on the website or in the app, says nothing; Apple is not written on it. */
+const doorOf = (r: Pick<RequestRow, 'channel' | 'door'>): AcquisitionSource | null =>
+  r.channel === 'invite' ? 'invite' : r.door === 'strava-login' ? 'strava' : null;
+
+export function acquisitionOf(r: Pick<RequestRow, 'created_at' | 'heard' | 'who' | 'staff' | 'channel' | 'door'>): Acquisition | null {
   const s = (r.staff && typeof r.staff === 'object' ? r.staff : {}) as Partial<StaffSource>;
   if (isAcquisitionSource(s.source)) return { source: s.source, via: 'staff', note: text(s.note), friendId: text(s.friendId), byId: text(s.byId), at: text(s.at) };
   const heard = HEARD_FROM.find((h) => h === r.heard);
-  return heard ? { source: ANSWER[heard], via: 'signup', note: text(r.who), friendId: null, byId: null, at: r.created_at } : null;
+  if (heard) return { source: ANSWER[heard], via: 'signup', note: text(r.who), friendId: null, byId: null, at: r.created_at };
+  const door = doorOf(r);
+  return door && { source: door, via: 'signup', note: null, friendId: null, byId: null, at: r.created_at };
 }
 
 export interface Kept { requestId: string; acquisition: Acquisition | null }
 
 /** By athlete, from their newest request (the one POST /api/onboarding/heard writes on). Null = no such column yet. */
 export async function loadAcquisitions(db: Db, athleteId?: string): Promise<Map<string, Kept> | null> {
+  const read = (channel: string) => fetchAllRows<RequestRow>((a, b) => {
+    // Typed as a plain string: the client reads the columns out of a literal, and this one has a changing part.
+    const cols: string = `id, athlete_id, created_at, door:source${channel}, heard:intake->>heardFrom, who:intake->>heardWho, staff:intake->${STAFF_SOURCE}`;
+    const q = db.from('signup_requests').select(cols).neq('status', 'member');
+    return (athleteId ? q.eq('athlete_id', athleteId) : q.not('athlete_id', 'is', null)).order('created_at').order('id').range(a, b).returns<RequestRow[]>();
+  });
   try {
-    const rows = await fetchAllRows<RequestRow>((a, b) => {
-      const q = db.from('signup_requests').select(`id, athlete_id, created_at, heard:intake->>heardFrom, who:intake->>heardWho, staff:intake->${STAFF_SOURCE}`).neq('status', 'member');
-      return (athleteId ? q.eq('athlete_id', athleteId) : q.not('athlete_id', 'is', null)).order('created_at').order('id').range(a, b).returns<RequestRow[]>();
-    });
+    const rows = await read(', channel').catch((err) => { if (isMissingColumn(err, 'channel')) return read(''); throw err; });
     return new Map(rows.map((r) => [r.athlete_id, { requestId: r.id, acquisition: acquisitionOf(r) }]));
   } catch (err) {
     if (isSchemaMissing(err)) return null;

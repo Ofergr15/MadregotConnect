@@ -6,6 +6,7 @@ import { LIKER_SELECT, projectLike } from '@/lib/feed/project';
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { itemHiddenByAudience } from '@/lib/feed/audience';
 import { itemAuthorHiddenFrom } from '@/lib/feed/author-gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ likers });
   } catch (err: unknown) {
-    console.error('Feed likes fetch error:', err);
+    console.error('Feed likes fetch error:', errorCode(err));
     return NextResponse.json(
       { error: (err as Error).message || 'Failed to load likes' },
       { status: 500 },

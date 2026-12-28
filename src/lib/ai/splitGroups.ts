@@ -337,7 +337,9 @@ export function openStoredWeek(stored: ParsedWeeklyPlan | GroupedWeeklyPlans): {
   if (!('group1' in stored && 'group2' in stored && 'group3' in stored)) {
     const one = withoutEmptyPacks(stored as ParsedWeeklyPlan);
     const { workouts: _list, ...rest } = one;
-    return { grouped: { ...rest, ...splitIntoGroups(one) }, one: { ...one, workouts: one.workouts.map((w) => ({ ...w, steps: w.steps ?? [] })) } };
+    const packs = splitIntoGroups(one);
+    // Shown as the packs are saved: a pack whose pace is only in the note ("3:50 (4:00) ((4:10))") opens with it.
+    return { grouped: { ...rest, ...packs }, one: { ...one, workouts: mergeGroupsToUnified(packs).workouts } };
   }
   // Plans saved before the repeat-block offset fix have three identical packs: split again from pack 1,
   // which holds the coach's own paces, so nothing is lost. Packs that differ are left as saved.
@@ -407,7 +409,7 @@ function editWorkout(stored: ParsedWorkout, before: ParsedWorkout, after: Parsed
   const steps = fits ? fillBlanks(own, was) : own;
   if (!sameEdit(before.steps ?? [], after.steps ?? [], origins)) {
     if (!fits) throw new PackStepsDiffer();
-    out.steps = carrySteps(steps, was, now, origins, true);
+    out.steps = carrySteps(steps, was, now, origins, true, { was: before.steps ?? [], now: after.steps ?? [] });
   } else if (steps !== own) out.steps = steps;
   return out as unknown as ParsedWorkout;
 }

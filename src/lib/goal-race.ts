@@ -17,6 +17,11 @@ export const GOAL_RACE = {
   totalWeeks: 17,
 } as const;
 
+/** The day after race day has begun: nothing counts down to it any more. */
+export function goalRaceOver(now: number = Date.now()): boolean {
+  return GOAL_RACE.date.getTime() + 86_400_000 < now;
+}
+
 export interface GoalRaceProgress {
   /** Whole days until race day. 0 once it's here or past. */
   days: number;

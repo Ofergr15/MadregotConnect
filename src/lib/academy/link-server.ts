@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { clubMatchFor, isFormMadeAccount, type LinkableAthlete } from './link';
 
@@ -11,16 +12,16 @@ import { clubMatchFor, isFormMadeAccount, type LinkableAthlete } from './link';
 export type RosterRow = LinkableAthlete & { approved: boolean; status: string | null };
 
 export async function readRosterForMatching(supabase: SupabaseClient): Promise<RosterRow[]> {
-  let { data, error }: { data: any[] | null; error: any } = await supabase
+  let { data, error }: { data: any[] | null; error: any } = await readAllRows((from, to) => supabase
     .from('athletes')
     .select('id, name, email, phone, approved, status, onboarding_status, is_academy, created_at, strava_auth:has_strava')
-    .eq('coach_id', COACH_ID);
+    .eq('coach_id', COACH_ID).order('id').range(from, to));
   if (error) {
     // A column this database does not have yet: the matcher works on less.
-    ({ data, error } = await supabase
+    ({ data, error } = await readAllRows((from, to) => supabase
       .from('athletes')
       .select('id, name, email, approved, status, onboarding_status, is_academy, created_at')
-      .eq('coach_id', COACH_ID));
+      .eq('coach_id', COACH_ID).order('id').range(from, to)));
   }
   // Nobody found in a list that was not read is not "nobody has an account".
   if (error && !isSchemaMissing(error)) throw error;

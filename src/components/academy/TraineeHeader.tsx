@@ -51,7 +51,7 @@ export function TraineeHeader({ athleteId }: { athleteId: string }) {
           </span>
           <div className="min-w-0">
             <h1 className="truncate text-2xl font-extrabold leading-tight text-ink-900">{athlete.name}</h1>
-            <div className="mt-1.5 flex flex-wrap gap-1.5 text-2xs font-bold">
+            <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs font-bold">
               {paces?.bandNumber != null && <span className="rounded-full bg-band-2-ink px-2.5 py-0.5 text-white">{t('band', { n: paces.bandNumber })}</span>}
               {coachNames && <span className="rounded-full bg-page/60 px-2.5 py-0.5 text-ink-700">{t('coach', { names: coachNames })}</span>}
               {journey?.monthsWithUs != null && <span className="rounded-full bg-page/60 px-2.5 py-0.5 text-ink-700">{t('months', { n: journey.monthsWithUs })}</span>}
@@ -91,16 +91,16 @@ export function TraineeHeader({ athleteId }: { athleteId: string }) {
         <section className="rounded-card bg-brand-600 p-3.5 text-white">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <p className="text-2xs font-bold opacity-85">{t('goal')}</p>
+              <p className="text-xs font-bold opacity-85">{t('goal')}</p>
               <p className="truncate text-base font-extrabold">{goal.title}{goal.goalTime && <> · <Num>{goal.goalTime}</Num></>}</p>
               {goal.week != null && goal.totalWeeks != null && (
-                <p className="text-2xs opacity-85">{t('goalWeek', { week: goal.week, total: goal.totalWeeks })}</p>
+                <p className="text-xs opacity-85">{t('goalWeek', { week: goal.week, total: goal.totalWeeks })}</p>
               )}
             </div>
             {goal.daysLeft != null && (
               <div className="rounded-xl bg-white/20 px-3 py-1 text-center">
                 <b className="block text-2xl font-black leading-none tabular-nums">{goal.daysLeft}</b>
-                <span className="text-3xs">{t('days')}</span>
+                <span className="text-xs">{t('days')}</span>
               </div>
             )}
           </div>
@@ -118,7 +118,7 @@ export function TraineeHeader({ athleteId }: { athleteId: string }) {
         <div className="grid grid-cols-4 gap-1.5">
           {([['easy', paces.easy], ['tempo', paces.tempo], ['threshold', paces.threshold], ['interval', paces.interval]] as const).map(([k, v]) => (
             <div key={k} className="rounded-xl border border-page bg-card px-1 py-2 text-center">
-              <p className="text-2xs text-ink-400">{t(`pace_${k}`)}</p>
+              <p className="text-xs text-ink-400">{t(`pace_${k}`)}</p>
               <p className="text-base font-extrabold text-ink-700"><Num>{formatPace(v)}</Num></p>
             </div>
           ))}
@@ -128,18 +128,18 @@ export function TraineeHeader({ athleteId }: { athleteId: string }) {
       <div className="grid grid-cols-3 gap-1.5">
         <div className="rounded-xl border border-page bg-card p-2.5">
           <b className="block text-lg font-black text-ink-700 tabular-nums">{paces ? <Num>{formatPace(paces.threshold)}</Num> : '–'}</b>
-          <span className="text-2xs leading-snug text-ink-400">
+          <span className="text-xs leading-snug text-ink-400">
             {paces?.source === 'test' ? (data.test?.kind === 'baseline' ? t('thresholdFromBaseline') : t('thresholdFromTest')) : t('thresholdFromBand')}
             {data.test?.kind === 'ok' && <><br /><Num>{data.test.date.slice(8, 10)}.{data.test.date.slice(5, 7)}</Num></>}
           </span>
         </div>
         <div className="rounded-xl border border-page bg-card p-2.5">
           <b className="block text-lg font-black text-ink-700 tabular-nums">{km?.avgKm != null ? Math.round(km.avgKm) : '–'}</b>
-          <span className="text-2xs leading-snug text-ink-400">{t('kmWeek')}</span>
+          <span className="text-xs leading-snug text-ink-400">{t('kmWeek')}</span>
         </div>
         <div className="rounded-xl border border-page bg-card p-2.5">
           <b className="block text-lg font-black text-ink-700 tabular-nums">{journey?.planPct != null ? `${journey.planPct}%` : '–'}</b>
-          <span className="text-2xs leading-snug text-ink-400">{t('planDone')}</span>
+          <span className="text-xs leading-snug text-ink-400">{t('planDone')}</span>
         </div>
       </div>
 

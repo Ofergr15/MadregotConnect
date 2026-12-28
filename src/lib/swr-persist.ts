@@ -65,10 +65,33 @@ const NEVER_PERSIST = [
   /\/api\/admin\/leads/,
   // Messages to groups that were not sent yet, and who decided about them: the owner's alone.
   /\/api\/admin\/send-approvals/,
+  // The file library: names of club files, for admins alone.
+  /\/api\/admin\/files/,
+  // What sponsors give: an admin's list, and one member's own part of it.
+  /\/api\/admin\/sponsors/, /\/api\/sponsors\/benefits/,
+  // Staff lists with a phone number in them: people on their way in, a coach's day, the club's people.
+  /\/api\/academy\/(coach-today|candidates|registrations|migration)/, /\/api\/admin\/(people|entry-queue)/,
+  // The club's lists and the requests to join, with e-mail addresses for staff. A runner's own `/api/athletes/<id>/...` stays.
+  /\/api\/admin\/(registrations|roles|users)/, /\/api\/athletes(\?|$)/,
+  // Somebody else's conversation, read by staff: for whoever covers it closes with the cover, and nothing of it stays.
+  /\/api\/academy\/threads\/messages\?(.*&)?athleteId=/,
+  // Health declarations: a member's own, the managers' and the coaches' list.
+  /\/health-declaration/,
   /\/api\/pain-reports/, /\/api\/workout-feedback/, /\/api\/feedback-prompts/, /\/api\/packs\/[^/]+\/pain-answers/];
 
+/**
+ * `/api/academy/me` of somebody else: a coach gets the trainee's phone in it (and the tests, the pain, the notes). The viewer's own stays,
+ * it is their home. An account known by its email alone has no own one.
+ */
+export function isSomeoneElsesTrainee(key: string): boolean {
+  if (!/^\/api\/academy\/me(\?|$)/.test(key)) return false;
+  let own = '';
+  try { own = localStorage.getItem('athlete_id') || ''; } catch { /* nobody known: not theirs */ }
+  return !own || new URLSearchParams(key.split('?')[1] ?? '').get('athleteId') !== own;
+}
+
 export function neverPersisted(key: string): boolean {
-  return NEVER_PERSIST.some((re) => re.test(key));
+  return NEVER_PERSIST.some((re) => re.test(key)) || isSomeoneElsesTrainee(key);
 }
 
 /**
@@ -232,7 +255,7 @@ function load(map: CacheMap, identity: string): void {
     const sameRelease = parsed.v === APP_VERSION;
     restoredOlderRelease = !sameRelease;
     for (const [key, data] of parsed.e) {
-      if (typeof key === 'string') map.set(key, { data });
+      if (typeof key === 'string' && !neverPersisted(key)) map.set(key, { data });
     }
   } catch {
     removeStored();

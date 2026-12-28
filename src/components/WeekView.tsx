@@ -1,5 +1,6 @@
 'use client';
 
+import { useLineWords } from '@/components/useLineWords';
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
@@ -11,7 +12,8 @@ import { cn } from '@/lib/utils';
 import { Route, Timer, Zap, Pencil, Plus } from 'lucide-react';
 import { workoutDistanceMeters, totalDistanceMeters } from '@/lib/workout-distance';
 import { workoutDurationSec, totalDurationSec, formatDurationShort, stepDurationSec } from '@/lib/workout-duration';
-import { isRestStep, stepMetric, stepQualifier, type StepUnits } from '@/lib/plans/step-display';
+import { isRestStep, stepQualifier } from '@/lib/plans/step-display';
+import { rowLength, type LineWords } from '@/lib/plans/workout-line';
 import { StepPace } from './PaceTokens';
 
 interface WeekViewProps {
@@ -47,8 +49,8 @@ function stepTypeLabel(type: string, t: (key: string) => string): string {
  * how a 45-second walk recovery came out as just "הליכה", with the 45 seconds —
  * the part that decides whether the set is hard — nowhere on the screen.
  */
-function DetailStepRow({ step, units, t }: { step: WorkoutStep; units: StepUnits; t: (key: string) => string }) {
-  const metric = stepMetric(step, units);
+function DetailStepRow({ step, units, t }: { step: WorkoutStep; units: LineWords; t: (key: string) => string }) {
+  const metric = rowLength(step, units);
   const qualifier = stepQualifier(step);
   const rest = isRestStep(step);
 
@@ -78,18 +80,15 @@ function DetailStepRow({ step, units, t }: { step: WorkoutStep; units: StepUnits
 
 function WorkoutDetailSheet({ workout, dayName, open, onClose }: { workout: ParsedWorkout | null; dayName: string; open: boolean; onClose: () => void }) {
   const t = useTranslations('workoutEditor');
-  const tc = useTranslations('common');
   const tp = useTranslations('planner');
-  const units: StepUnits = {
-    km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes'),
-  };
+  const units = useLineWords();
   const totalDist = workout ? workoutDistanceMeters(workout) : 0;
   // Pace-aware, so a 23.5 km Sunday no longer reports the 8 minutes of strides
   // that were its only `time` steps.
   const totalTime = workout ? workoutDurationSec(workout) : 0;
 
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()} className="max-h-[85vh]">
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()} className="max-h-[85dvh]">
       {workout && (
         <>
           <div className="px-1 pb-2">

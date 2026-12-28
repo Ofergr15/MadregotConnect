@@ -1,6 +1,7 @@
 'use client';
 
 import { CalendarDays, ClipboardList, Sun, MessageCircle, CheckSquare, BarChart3, History, BookOpen } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { InsetRow, InsetSection } from '@/components/ui';
 
@@ -19,24 +20,25 @@ function Count({ n }: { n: number }) {
 }
 
 export default function TrainingPage() {
+  const t = useTranslations('trainingPage');
   const { data: att } = useApi<Attention>('/api/staff/attention');
   const waiting = att ? att.pain + att.wantsReply : 0;
   return (
     <div className="pb-8" dir="rtl">
-      <h1 className="px-1 pb-4 text-[32px] font-black tracking-tight text-ink-700">אימונים</h1>
-      <InsetSection header="השבוע">
-        <InsetRow icon={ClipboardList} iconBg="bg-brand-600" label="בניית התוכנית ופרסום" sublabel="מדביקים כמו שכותבים — ה-AI מסדר, ומפרסמים לאפליקציה ולשעונים בבת אחת" href="/dashboard/plan/new" />
-        <InsetRow icon={CalendarDays} iconBg="bg-brand-600" label="פתיחת השבוע" sublabel="האימונים הקבועים, הודעה וסקר — במסך אחד" href="/dashboard/week" />
-        <InsetRow icon={Sun} iconBg="bg-[#ff9500]" label="אימון מחר" sublabel="שעה, מקום, ונוסח לוואטסאפ" href="/dashboard/day-session" />
+      <h1 className="px-1 pb-4 text-[32px] font-black tracking-tight text-ink-700">{t('title')}</h1>
+      <InsetSection header={t('week')}>
+        <InsetRow icon={ClipboardList} iconBg="bg-brand-600" label={t('build')} sublabel={t('buildSub')} href="/dashboard/plan/new" />
+        <InsetRow icon={CalendarDays} iconBg="bg-brand-600" label={t('openWeek')} sublabel={t('openWeekSub')} href="/dashboard/week" />
+        <InsetRow icon={Sun} iconBg="bg-[#ff9500]" label={t('tomorrow')} sublabel={t('tomorrowSub')} href="/dashboard/day-session" />
       </InsetSection>
-      <InsetSection header="מעקב">
-        <InsetRow icon={MessageCircle} iconBg="bg-accent-red" label="משוב אחרי אימון"
-          sublabel={att ? (att.pain ? `${att.pain} עם כאב מחכים לך` : waiting ? `${waiting} מחכים לתשובה` : 'אין משוב שמחכה') : ' '}
+      <InsetSection header={t('follow')}>
+        <InsetRow icon={MessageCircle} iconBg="bg-accent-red" label={t('feedback')}
+          sublabel={att ? (att.pain ? t('withPain', { n: att.pain }) : waiting ? t('waitReply', { n: waiting }) : t('noFeedback')) : ' '}
           href="/dashboard/workout-feedback" trailing={<Count n={waiting} />} />
-        <InsetRow icon={CheckSquare} iconBg="bg-accent-900" label="נוכחות" sublabel="מי באמת רץ עם הקבוצה" href="/dashboard/practice-attendance" />
-        <InsetRow icon={BarChart3} iconBg="bg-[#5ac8fa]" label="נפח הקבוצה" sublabel="ק״מ שבועי לכל רץ" href="/dashboard/team-volume" />
-        <InsetRow icon={History} iconBg="bg-ink-400" label="תוכניות קודמות" sublabel="כל מה שנשלח, ושליחה מחדש" href="/dashboard/history" />
-        <InsetRow icon={BookOpen} iconBg="bg-ink-400" label="סרטוני כוח ומתיחות" sublabel="תרגילים משלימים לריצה" href="/dashboard/practice" />
+        <InsetRow icon={CheckSquare} iconBg="bg-accent-900" label={t('attendance')} sublabel={t('attendanceSub')} href="/dashboard/practice-attendance" />
+        <InsetRow icon={BarChart3} iconBg="bg-[#5ac8fa]" label={t('volume')} sublabel={t('volumeSub')} href="/dashboard/team-volume" />
+        <InsetRow icon={History} iconBg="bg-ink-400" label={t('past')} sublabel={t('pastSub')} href="/dashboard/history" />
+        <InsetRow icon={BookOpen} iconBg="bg-ink-400" label={t('videos')} sublabel={t('videosSub')} href="/dashboard/practice" />
       </InsetSection>
     </div>
   );

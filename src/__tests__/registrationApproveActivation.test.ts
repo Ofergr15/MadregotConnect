@@ -72,18 +72,22 @@ vi.mock('@/lib/push', () => ({
   notifyAthlete: vi.fn(async (p: Record<string, unknown>) => { pushes.push(p); }),
 }));
 
+let release: { calls: unknown[]; answer: () => { on: boolean; released: boolean } };
+vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: async (who: unknown) => { release.calls.push(who); return release.answer(); } }));
+
 const { POST } = await import('@/app/api/admin/registrations/approve/route');
 
 const GROUP = 'group-1';
-const approve = () =>
+const approve = (more: object = {}) =>
   POST(new Request('https://example.test/api/admin/registrations/approve', {
     method: 'POST',
-    body: JSON.stringify({ id: 'req-1', action: 'approve', groupId: GROUP }),
+    body: JSON.stringify({ id: 'req-1', action: 'approve', groupId: GROUP, ...more }),
   }));
 
 const athleteUpdate = () => updates.find((u) => u.table === 'athletes')?.patch;
 
 beforeEach(() => {
+  release = { calls: [], answer: () => ({ on: true, released: true }) };
   updates = [];
   inserted = [];
   mailedTo = [];
@@ -179,5 +183,38 @@ describe('the one-time session on the status poll', () => {
     await approve();
     expect(linkPatch()).toMatchObject({ athlete_id: 'athlete-form' });
     expect(typeof linkPatch()?.status_grant_used_at).toBe('string');
+  });
+});
+
+describe('the address on the approver\'s screen', () => {
+  it('changed since: 409, and nothing is written or mailed', async () => {
+    const res = await approve({ shownEmail: 'old@gmail.com', release: true });
+    expect([res.status, (await res.json()).error]).toEqual([409, 'request-changed']);
+    expect([updates, inserted, mailedTo, release.calls]).toEqual([[], [], [], []]);
+  });
+  it.each([['the same', { shownEmail: 'dana@gmail.com' }], ['not sent, an older screen', {}]])('%s: approved', async (_n, more) => {
+    expect((await approve(more)).status).toBe(200);
+    expect(mailedTo).toEqual(['dana@gmail.com']);
+  });
+});
+
+describe('a maintenance window', () => {
+  const withRow = () => { rows.athletes = [{ id: 'row-1', email: 'dana@gmail.com', name: 'Dana', strava_auth: null }]; rows.signup_requests[0].athlete_id = 'row-1'; };
+  it('asked for, on somebody who had a row: they are let through, and the answer says so', async () => {
+    withRow();
+    expect(await (await approve({ release: true })).json()).toMatchObject({ ok: true, released: true, maintenance: true });
+    expect(release.calls).toEqual([{ id: 'row-1', email: 'dana@gmail.com' }]);
+  });
+  it('not asked for, or nobody had a row: as before', async () => {
+    expect(await (await approve({ release: true })).json()).not.toHaveProperty('released');
+    rows.signup_requests[0].status = 'pending'; withRow();
+    expect(await (await approve()).json()).not.toHaveProperty('released');
+    expect(release.calls).toEqual([]);
+  });
+  it('the release fails: the approval stands', async () => {
+    withRow();
+    release.answer = () => { throw new Error('down'); };
+    const res = await approve({ release: true });
+    expect([res.status, await res.json()]).toEqual([200, expect.objectContaining({ status: 'approved', released: false, emailed: true })]);
   });
 });

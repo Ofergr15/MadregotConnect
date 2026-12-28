@@ -1,5 +1,7 @@
 'use client';
 
+import { sessionLine } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useWatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
@@ -7,13 +9,15 @@ import {
   Send, CheckCircle2, XCircle, Calendar, ChevronLeft, ChevronRight,
   Plus, Pencil, Trash2, BookOpen, Users, Check, AlertTriangle, ArrowDownToLine, Search, Archive,
 } from 'lucide-react';
-import { cn, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
+import { cn, shiftWeekStart } from '@/lib/utils';
+import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { COACH_ID } from '@/lib/constants';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { gotNoAnswer } from '@/lib/no-answer';
+import type { BoardHold } from '@/components/academy/use-plan-week';
+import { countPlanWorkouts } from '@/lib/academy/week-status';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
-import { formatPace } from '@/lib/garmin/pace';
-import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
+import { ParsedWorkout } from '@/lib/ai/types';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
 import { Spinner, EmptyState, Sheet, Button, ConfirmSheet, SaveFailed } from '@/components/ui';
 import { effectiveOffsetSec, fmtOffsetSec, type AcademyBand, levelName } from '@/lib/academy/bands';
@@ -29,6 +33,7 @@ import { bandThresholdSec } from '@/lib/academy/day-send';
 import { raceCountdown, weekFit, type PlannedDay } from '@/lib/academy/plan-fit';
 import type { PlanInputs } from '@/lib/academy/characterization';
 import { getWorkoutKm } from '@/lib/plans/workout-parsing';
+import { askedDayBody } from '@/lib/plans/bad-day';
 import { personMatches } from '@/lib/search/match';
 
 interface AcademyAthlete {
@@ -55,12 +60,13 @@ interface SaveAnswer {
   trainees?: Array<{ athleteId: string; days: number[]; weekVersion: string }>;
 }
 
-/** Keeps which week GET /api/plans gave for this trainee: '' = they have none, and nothing kept = not read. */
-function noteWeek(seen: Record<string, string>, id: string, week: string, answer: { plans?: Array<{ week_start_date: string; weekVersion?: string }> } | null) {
+/** Keeps which week GET /api/plans gave for this trainee: '' = they have none, and nothing kept = not read. Answers whether it holds a workout. */
+function noteWeek(seen: Record<string, string>, id: string, week: string, answer: { plans?: Array<{ week_start_date: string; weekVersion?: string; parsed_workouts?: unknown }> } | null): boolean | undefined {
   const key = `${id} ${week}`;
   const plan = answer?.plans?.find((p) => p.week_start_date === week);
   const version = plan ? plan.weekVersion : answer?.plans ? '' : undefined;
   if (version === undefined) delete seen[key]; else seen[key] = version;
+  return answer?.plans && countPlanWorkouts(plan?.parsed_workouts) > 0;
 }
 
 interface PushOutcome {
@@ -104,7 +110,7 @@ function emptyWorkout(dayOfWeek: number, t: Translate): ParsedWorkout {
  * A book entry in one line, with no pace in it.
  *
  * The same three facts the book's own list shows — structure, volume, effort — because the
- * coach is recognising a session they already know. `stepSummary` would print `@ 4:33` here,
+ * coach is recognising a session they already know. `sessionLine` would print `4:33 לק״מ` here,
  * which is the one thing an entry cannot honestly say until a trainee is named.
  */
 function bookSummary(entry: Pick<LibraryEntry, 'steps'>, t: Translate, vocab: BookVocab): string {
@@ -127,29 +133,6 @@ function bookSummary(entry: Pick<LibraryEntry, 'steps'>, t: Translate, vocab: Bo
   ].filter(Boolean).join(' · ');
 }
 
-function stepSummary(step: WorkoutStep, t: Translate): string {
-  // A repeat carries its length in its children ("6 × 800 מ׳ @ 4:45-4:57"); summarising the
-  // container itself printed "6× 0.0 ק״מ" with no pace (academy E2E F5).
-  if (step.repeatCount && step.repeatSteps?.length) {
-    const work = step.repeatSteps.find((c) => c.type !== 'rest' && c.type !== 'recovery') ?? step.repeatSteps[0];
-    return `${step.repeatCount}× ${stepSummary({ ...work, repeatCount: undefined, repeatSteps: undefined }, t)}`;
-  }
-  const m = step.durationValue || 0;
-  const dur = step.durationType === 'distance'
-    ? (m > 0 && m < 1000 ? t('metersUnit', { m: String(Math.round(m)) }) : t('kmUnit', { km: (m / 1000).toFixed(1) }))
-    : step.durationType === 'time'
-      ? t('minutesUnit', { min: String(Math.round((step.durationValue || 0) / 60)) })
-      : t('lap');
-  let pace = '';
-  if (step.notes && /\d+:\d{2}/.test(step.notes)) pace = step.notes;
-  else if (step.targetPaceMinPerKm) {
-    const min = step.targetPaceMinPerKm, max = step.targetPaceMaxPerKm;
-    pace = max && max !== min ? `${formatPace(min)}-${formatPace(max)}` : formatPace(min);
-  }
-  const rep = step.repeatCount ? `${step.repeatCount}× ` : '';
-  return `${rep}${dur}${pace ? ` @ ${pace}` : ''}`;
-}
-
 /** Short label for a trainee's resolved pace offset, or null when unresolved. */
 function offsetLabel(a: AcademyAthlete, t: Translate): string | null {
   const off = effectiveOffsetSec(a.paceOffsetSec, a.band);
@@ -159,15 +142,21 @@ function offsetLabel(a: AcademyAthlete, t: Translate): string | null {
 /** A number inside a sentence, isolated so the RTL line cannot reorder it. */
 const num = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
-export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
+export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, onWeek, onHold }: {
   athletes: AcademyAthlete[];
   /** Seed the board with one trainee — the member sheet's "this week's plan". */
   initialAthleteId?: string | null;
+  /** The week, when the screen around the board holds it (AcademyShell). Alone, the board holds its own. */
+  week?: string;
+  onWeek?: (week: string) => void;
+  /** Why the week must not change under the board now, or null. */
+  onHold?: (hold: BoardHold) => void;
 }) {
   // An admin viewing the app as this coach (lib/view-as-person.ts) sees the board
   // and the send button, greyed; a tap says why rather than sending.
   const readOnly = useViewAsReadOnly();
   const t = useTranslations('academyPlanComposer');
+  const words = useLineWords();
   const vocab = useBookVocab();
   const locale = useLocale();
   const days = dayNames(t);
@@ -175,7 +164,9 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   // push a specific workout to one or more athletes". Selection order matters:
   // the first pick is the trainee whose saved week seeds the board.
   const [selectedIds, setSelectedIds] = useState<string[]>(() => (initialAthleteId ? [initialAthleteId] : []));
-  const [weekStart, setWeekStart] = useState(() => planWeekStartOf());
+  const [ownWeek, setOwnWeek] = useState(() => getDisplayWeekStart(new Date()));
+  const weekStart = week ?? ownWeek;
+  const setWeekStart = onWeek ?? setOwnWeek;
   // Day-of-week (0=Sun..6=Sat) → what is planned for that day: either a written workout
   // carrying absolute paces, or a book entry carrying none. See `lib/academy/plan-slot.ts` —
   // the slot remembers which, because the two are priced for a trainee by different
@@ -190,6 +181,10 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
    * board: the save writes over all of theirs, and it is stopped when somebody else changed a day since (api/plans).
    */
   const seen = useRef<Record<string, string>>({});
+  /** `athleteId week` → whether that week of theirs already holds a plan. No key, or undefined = not known, and then nothing is said. */
+  const [hasPlan, setHasPlan] = useState<Record<string, boolean | undefined>>({});
+  /** The week the board was built on: edits stay on it when the coach moves to another week. */
+  const [boardWeek, setBoardWeek] = useState<string | null>(null);
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [library, setLibrary] = useState<LibraryWorkout[]>([]);
   const [book, setBook] = useState<LibraryEntry[]>([]);
@@ -222,6 +217,11 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const watchNotes = useWatchNotes();
   const [pushResults, setPushResults] = useState<PushOutcome[] | null>(null);
+
+  const screenOpen = asking || !!pushResults || whoOpen || [editingDay, sourceDay, pickerDay, bookDay, importDay].some((d) => d !== null);
+  const hold: BoardHold = pushing ? 'sending' : dirty ? 'edits' : screenOpen ? 'open' : null;
+  useEffect(() => { onHold?.(hold); }, [hold, onHold]);
+  useEffect(() => () => onHold?.(null), [onHold]);
 
   const byId = useMemo(() => new Map(athletes.map(a => [a.id, a])), [athletes]);
   const selected = useMemo(
@@ -340,6 +340,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
     setPushResults(null);
     setError(null);
     if (dirty) return;
+    setBoardWeek(weekStart);
     if (!primary) { setSlots({}); return; }
     let cancelled = false;
     setSlots({});
@@ -351,7 +352,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       .then(d => {
         if (cancelled) return;
         const plan = (d?.plans || []).find((p: any) => p.week_start_date === weekStart);
-        noteWeek(seen.current, primary.id, weekStart, d);
+        const has = noteWeek(seen.current, primary.id, weekStart, d);
+        setHasPlan((p) => ({ ...p, [`${primary.id} ${weekStart}`]: has }));
         const workouts: ParsedWorkout[] = plan?.parsed_workouts?.workouts || [];
         const next: Record<number, PlanSlot> = {};
         // A saved plan row is `written` by definition, whatever it was picked from: it holds
@@ -374,7 +376,9 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
     bearerHeaders(false).then((headers) => Promise.all(others.map(async (id) => {
       const r = await fetch(`/api/plans?coach_id=${COACH_ID}&athlete_id=${id}&week_start_date=${weekStart}`, { headers });
       const d = r.ok ? await r.json() : null;
-      if (!cancelled) noteWeek(seen.current, id, weekStart, d);
+      if (cancelled) return;
+      const has = noteWeek(seen.current, id, weekStart, d);
+      setHasPlan((p) => ({ ...p, [`${id} ${weekStart}`]: has }));
     }))).catch(() => {});
     return () => { cancelled = true; };
   }, [selectedKey, weekStart, dirty]);
@@ -534,6 +538,11 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         ready.push({ athlete, workouts, paceAlerts, offset, skippedNote });
       }
 
+      // A workout still asks for its day: nothing is saved or sent for anybody. The status is written after the send, with nobody
+      // reading its answer, so the server's refusal there would not be seen.
+      const asked = ready.map((r) => askedDayBody({ workouts: r.workouts }, 'publish')).find(Boolean);
+      if (asked) { setError(asked.error); return; }
+
       // Save the plans (individual, flat, each at THAT trainee's paces) so their app
       // and their adherence show the same numbers their watch got.
       const saveRes = ready.length ? await fetch('/api/plans', {
@@ -555,6 +564,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       if (saveRes?.status === 409 && (saveData.code === 'week_changed' || saveData.code === 'week_busy')) {
         const changed = new Map((saveData.trainees ?? []).map((c) => [c.athleteId, c]));
         for (const c of changed.values()) seen.current[`${c.athleteId} ${weekStart}`] = c.weekVersion;
+        // What they hold now was not in the answer.
+        setHasPlan((p) => ({ ...p, ...Object.fromEntries([...changed.keys()].map((id) => [`${id} ${weekStart}`, undefined])) }));
         for (const { athlete } of ready) {
           const theirs = changed.get(athlete.id);
           outcomes.push({ id: athlete.id, name: athlete.name, ok: false, msg: saveData.code === 'week_busy' ? t('weekBusy')
@@ -565,6 +576,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       }
       const saved = new Map((saveRes?.ok ? saveData.plans ?? [] : []).map((p) => [p.athlete_id, p.plan]));
       for (const [id, plan] of saved) if (plan) seen.current[`${id} ${weekStart}`] = plan.weekVersion;
+      setHasPlan((p) => ({ ...p, ...Object.fromEntries([...saved].filter(([, plan]) => plan).map(([id]) => [`${id} ${weekStart}`, true])) }));
 
       for (const { athlete, workouts, paceAlerts, offset, skippedNote } of ready) {
         const planId = saved.get(athlete.id)?.id;
@@ -699,8 +711,12 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const askLabel = !sentTo.length ? t('askSave') : sentTo.length === 1
     ? t('sendTo', { name: sentTo[0].name.split(' ')[0] })
     : t('sendToCount', { count: String(sentTo.length) });
-  const askText = !sentTo.length ? t('askSaveWho', { week: fmtWeekLabel(weekStart, locale), names: names(noGarmin) })
+  // Edits made on another week, over a week that already holds a plan.
+  const replaced = dirty && boardWeek && boardWeek !== weekStart ? selected.filter((a) => hasPlan[`${a.id} ${weekStart}`]) : [];
+  const askReplaces = replaced.length ? t('askReplaces', { names: names(replaced), from: fmtWeekLabel(boardWeek!, locale) }) : '';
+  const askWhoText = !sentTo.length ? t('askSaveWho', { week: fmtWeekLabel(weekStart, locale), names: names(noGarmin) })
     : [t('askWho', { week: fmtWeekLabel(weekStart, locale), names: names(sentTo) }), noGarmin.length ? t('noGarminWarning', { names: names(noGarmin) }) : ''].filter(Boolean).join(' ');
+  const askText = [askReplaces, askWhoText].filter(Boolean).join(' ');
 
   return (
     <div className="space-y-5" dir="rtl">
@@ -723,13 +739,13 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         <div>
           <label className="block text-xs font-medium text-ink-400 mb-1.5">{t('week')}</label>
           <div className="flex items-center gap-1 bg-page border border-page rounded-xl h-11 px-1">
-            <button onClick={() => setWeekStart(w => shiftWeekStart(w, -1))} aria-label={t('prevWeek')} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
+            <button onClick={() => setWeekStart(shiftWeekStart(weekStart, -1))} disabled={pushing} aria-label={t('prevWeek')} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
               <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
             </button>
             <span className="text-sm text-ink-700 font-medium px-1 flex items-center gap-1.5 min-w-[150px] justify-center">
               <Calendar className="h-3.5 w-3.5 text-ink-400" /> {fmtWeekLabel(weekStart, locale)}
             </span>
-            <button onClick={() => setWeekStart(w => shiftWeekStart(w, 1))} aria-label={t('nextWeek')} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
+            <button onClick={() => setWeekStart(shiftWeekStart(weekStart, 1))} disabled={pushing} aria-label={t('nextWeek')} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
               <ChevronRight className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>
@@ -837,7 +853,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                     <div className="text-xs text-ink-400 truncate">
                       {slot.source === 'book'
                         ? <><span className="font-semibold text-brand-600">{t('bookBadge')}</span> · {bookSummary(slot.entry, t, vocab)}</>
-                        : slot.workout.steps.map(s => stepSummary(s, t)).join(' · ')}
+                        : sessionLine(slot.workout.steps, words)}
                     </div>
                     {/* On the row and not in the warning stack below, because the answer is about
                         THIS day: a list at the bottom saying "ג׳ clashes" makes the coach count
@@ -1229,6 +1245,7 @@ function GroupPlanPicker({
   onClose: () => void;
 }) {
   const t = useTranslations('academyPlanComposer');
+  const words = useLineWords();
   const days = dayNames(t);
   const differs = useMemo(() => lanesDiffer(plan?.parsed_workouts), [plan]);
   const suggested = laneForBand(band?.bandNumber);
@@ -1302,7 +1319,7 @@ function GroupPlanPicker({
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium text-ink-700 truncate" dir="auto">{w.name}</span>
                   <span className="block text-xs text-ink-400 truncate">
-                    {days.short[w.dayOfWeek]} · {(w.steps || []).map(s => stepSummary(s, t)).join(' · ')}
+                    {days.short[w.dayOfWeek]} · {sessionLine(w.steps || [], words)}
                   </span>
                 </span>
               </button>
@@ -1333,6 +1350,7 @@ function LibraryPicker({
   onClose: () => void;
 }) {
   const t = useTranslations('academyPlanComposer');
+  const words = useLineWords();
   /** The library is one for all coaches, and a deleted workout is gone: asked first. */
   const [removing, setRemoving] = useState<LibraryWorkout | null>(null);
   return (
@@ -1359,7 +1377,7 @@ function LibraryPicker({
               <button onClick={() => onPick(item.workout)} className="flex-1 min-w-0 text-start min-h-[44px]">
                 <div className="font-medium text-ink-700 text-sm truncate" dir="auto">{item.name}</div>
                 <div className="text-xs text-ink-400 truncate">
-                  {(item.workout.steps || []).map(s => stepSummary(s, t)).join(' · ')}
+                  {sessionLine(item.workout.steps || [], words)}
                 </div>
               </button>
               <button onClick={() => setRemoving(item)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title={t('libraryRemove')} aria-label={t('libraryRemove')}>

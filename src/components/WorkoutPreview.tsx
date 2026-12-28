@@ -1,5 +1,6 @@
 'use client';
 
+import { useLineWords } from '@/components/useLineWords';
 import { useTranslations } from 'next-intl';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { cn } from '@/lib/utils';
@@ -12,15 +13,14 @@ import { splitRepeatSteps } from '@/lib/plans/repeat-block';
 import {
   isRestStep,
   repeatHasMultiplePaces,
-  stepMetric,
   stepQualifier,
-  type StepUnits,
 } from '@/lib/plans/step-display';
+import { rowLength, type LineWords } from '@/lib/plans/workout-line';
 import {
   countSets,
-  groupLadders,
   isPaceLadder,
   ladderPaces,
+  laddersToRead,
   paceCarrier,
   profileSegments,
   workoutSections,
@@ -70,7 +70,7 @@ function fmtZone(step: WorkoutStep): string {
 export const inferWorkoutType = classifyWorkout;
 
 /** The legs of a set on one wrapped line: `15 שנ׳ מתגברת / 45 שנ׳ הליכה`. */
-function LegList({ legs, units, showPaces }: { legs: WorkoutStep[]; units: StepUnits; showPaces: boolean }) {
+function LegList({ legs, units, showPaces }: { legs: WorkoutStep[]; units: LineWords; showPaces: boolean }) {
   return (
     <>
       {legs.map((leg, j) => {
@@ -80,7 +80,7 @@ function LegList({ legs, units, showPaces }: { legs: WorkoutStep[]; units: StepU
             {/* ink-400: ink-300 is the border grey, 1.66:1 as text. */}
             {j > 0 && <span className="text-3xs text-ink-400">/</span>}
             <span className={cn('text-[11px]', isRestStep(leg) ? 'text-ink-400' : 'text-ink-700 font-medium')}>
-              {stepMetric(leg, units)}
+              {rowLength(leg, units)}
             </span>
             {qualifier && <span className="text-2xs text-ink-400 truncate">{qualifier}</span>}
             {showPaces && <StepPace step={leg} />}
@@ -100,7 +100,7 @@ function LegList({ legs, units, showPaces }: { legs: WorkoutStep[]; units: StepU
  * they are the emphasis; nothing is dropped, because the only thing that differs
  * between the steps IS the pace (see `ladderKey`).
  */
-function LadderLine({ steps, units }: { steps: WorkoutStep[]; units: StepUnits }) {
+function LadderLine({ steps, units }: { steps: WorkoutStep[]; units: LineWords }) {
   const tp = useTranslations('planner');
   const first = steps[0];
   const carrier = paceCarrier(first);
@@ -122,7 +122,7 @@ function LadderLine({ steps, units }: { steps: WorkoutStep[]; units: StepUnits }
           </span>
         ) : (
           <>
-            <span className="text-[11px] text-ink-700 font-medium">{stepMetric(first, units)}</span>
+            <span className="text-[11px] text-ink-700 font-medium">{rowLength(first, units)}</span>
             {stepQualifier(first) && (
               <span className="text-2xs text-ink-400 truncate">{stepQualifier(first)}</span>
             )}
@@ -149,7 +149,7 @@ function LadderLine({ steps, units }: { steps: WorkoutStep[]; units: StepUnits }
   );
 }
 
-function StepLine({ step, units }: { step: WorkoutStep; units: StepUnits }) {
+function StepLine({ step, units }: { step: WorkoutStep; units: LineWords }) {
   const colors = stepColors[step.type] || { dot: 'bg-ink-300', bg: 'bg-ink-300/10' };
 
   // A repeat block used to render as the bare word "6x" — no repeat distance, no
@@ -187,7 +187,7 @@ function StepLine({ step, units }: { step: WorkoutStep; units: StepUnits }) {
   }
 
   const zone = fmtZone(step);
-  const metric = stepMetric(step, units);
+  const metric = rowLength(step, units);
   const qualifier = stepQualifier(step);
 
   // Distance first, pace at the end of the SAME row (`ms-auto`), so the pace
@@ -290,12 +290,9 @@ function SessionBadge({ workout, all, compact }: { workout: ParsedWorkout; all?:
 }
 
 export function WorkoutPreview({ workout, all, compact = false, className }: WorkoutPreviewProps) {
-  const tc = useTranslations('common');
   const tp = useTranslations('planner');
   const steps = workout.steps;
-  const units: StepUnits = {
-    km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes'),
-  };
+  const units = useLineWords();
 
   // Coach-aware distance (prefers the day's km range) so per-day cards sum to
   // the same weekly total shown on the athlete dashboard.
@@ -374,7 +371,7 @@ export function WorkoutPreview({ workout, all, compact = false, className }: Wor
                 {sectionLabels[section.kind]}
               </p>
             )}
-            {groupLadders(section.steps).map((item, i) => (
+            {laddersToRead(section.steps).map((item, i) => (
               item.kind === 'ladder'
                 ? <LadderLine key={i} steps={item.steps} units={units} />
                 : <StepLine key={i} step={item.step} units={units} />

@@ -26,7 +26,8 @@ vi.mock('@/lib/auth/self-or-staff', async () => {
 
 const garminLogin = vi.fn();
 const garminVerifyMfa = vi.fn();
-vi.mock('@/lib/garmin/auth-mfa', () => ({
+vi.mock('@/lib/garmin/auth-mfa', async (orig) => ({
+  ...(await orig<object>()),
   garminLogin: (...a: unknown[]) => garminLogin(...a),
   garminVerifyMfa: (...a: unknown[]) => garminVerifyMfa(...a),
 }));
@@ -83,6 +84,10 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 
+import { resetGarminBrake, tripGarminBrake } from '@/lib/garmin/auth-guard';
+import { resetHeldTries } from '@/lib/garmin/connect-tries';
+import { GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
+
 const me = { email: 'me@x', isSuperUser: false, canApprove: false, isStaff: false, athleteId: 'me', role: 'runner', isCoreRunner: false };
 
 function post(url: string, body: unknown, bearer = false): Request {
@@ -111,7 +116,7 @@ function expectNoCredential(text: string) {
 beforeEach(() => {
   rowsByToken = { tok: { id: 'invitee', status: 'invited' } };
   rowsByEmail = { 'new@x': { id: 'newbie', status: 'invited' }, 'active@x': { id: 'vet', status: 'active' } };
-  updates = []; events.length = 0;
+  updates = []; events.length = 0; resetGarminBrake(); resetHeldTries();
   resolveVerifiedCaller.mockReset();
   garminLogin.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: { t: SECRET_TOKEN }, oauth2: { t: SECRET_TOKEN } } });
   garminVerifyMfa.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: { t: SECRET_TOKEN }, oauth2: {} } });
@@ -280,11 +285,43 @@ describe('/api/garmin/ticket-auth', () => {
     expect(getOauth1Token).not.toHaveBeenCalled();
   });
 
-  it('Garmin limits us: one row with the reason and the door, and the same answer as before', async () => {
+  it('Garmin limits us: one row with the reason and the door, and a 429 as the other routes give', async () => {
     resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: me });
     getOauth1Token.mockRejectedValue(new Error('ERROR: (429), Too Many Requests, ST-SECRET-TICKET'));
-    expect((await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-SECRET-TICKET' }, true))).status).toBe(401);
+    const r = await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-SECRET-TICKET' }, true));
+    expect([r.status, r.json]).toEqual([429, { error: GARMIN_RATE_LIMITED_ERROR, code: 'garmin_busy', askedGarmin: true }]);
     expect(events).toEqual([{ step: 'garmin_connect_failed', athleteId: 'me', meta: { code: 'rate_limited', via: 'website', askedGarmin: true } }]);
+  });
+
+  it.each([
+    ['the library has no key', new Error('No OAUTH_CONSUMER'), 401, { error: 'Failed to authenticate with Garmin ticket.' }, 'key_file'],
+    ['the key\'s file is limited', Object.assign(new Error('x'), { response: { status: 429 }, config: { url: 'https://files.test/oauth_consumer.json' } }), 429,
+      { error: GARMIN_BRAKE_ERROR, code: 'garmin_busy', askedGarmin: false, retryAfterSec: 1 }, 'key_file_limited'],
+  ])('%s: Garmin was not asked, and the row says so', async (_n, thrown, status, body, code) => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: me });
+    getOauth1Token.mockRejectedValue(thrown);
+    const r = await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-1' }, true));
+    expect([r.status, r.json]).toEqual([status, body]);
+    expect(events).toEqual([{ step: 'garmin_connect_failed', athleteId: 'me', meta: { code, via: 'website', askedGarmin: false } }]);
+  });
+
+  it('while our brake holds Garmin is not asked, and tapping on is still one row', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: me });
+    tripGarminBrake();
+    for (let i = 0; i < 3; i++) {
+      const r = await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-1' }, true));
+      expect([r.status, r.json]).toEqual([429, { error: GARMIN_BRAKE_ERROR, code: 'garmin_busy', askedGarmin: false, retryAfterSec: expect.any(Number) }]);
+    }
+    expect(getOauth1Token).not.toHaveBeenCalled();
+    expect(events).toHaveLength(1);
+  });
+
+  it('a refusal answers as before', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: me });
+    getOauth1Token.mockRejectedValue(new Error('ERROR: (401), Unauthorized'));
+    const r = await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-1' }, true));
+    expect([r.status, r.json]).toEqual([401, { error: 'Failed to authenticate with Garmin ticket.' }]);
+    expect(events).toMatchObject([{ meta: { code: 'refused', askedGarmin: true } }]);
   });
 
   it('never logs the ticket', async () => {

@@ -1,3 +1,4 @@
+import { errorCode, errorWord } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
@@ -228,7 +229,7 @@ export async function POST(request: Request) {
               out.session = minted.body;
             } else {
               // Give the grant back so the next poll can try again.
-              console.error('[signup/status] session mint failed:', minted.error);
+              console.error('[signup/status] session mint failed:', errorWord(minted.error));
               await giveBack(supabase, id, stamp);
             }
           }
@@ -239,7 +240,7 @@ export async function POST(request: Request) {
     if (assignment) out.assignment = assignment;
     return NextResponse.json(out);
   } catch (err) {
-    console.error('[signup/status] failed:', err);
+    console.error('[signup/status] failed:', errorCode(err));
     reportRouteError('public/signup/status', err);
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }

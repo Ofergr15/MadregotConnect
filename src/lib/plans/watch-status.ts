@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { changeOn } from '@/lib/garmin/account-change';
@@ -10,6 +11,7 @@ import { splitGivenPlans, type GivenPlanRow } from '@/lib/plans/given-plan';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { approvedForWatch } from '@/lib/watch/approved';
+import { onEasyWeek } from '@/lib/watch/easy-hold';
 import { markStops, monitorOnlyOf } from '@/lib/watch/monitor-only';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { appleCandidates } from '@/lib/watch';
@@ -182,7 +184,7 @@ async function knownMissing(db: ReturnType<typeof createServerClient>, readStore
       return missing.length ? { ...r, missing } : without(r);
     });
   } catch (err) {
-    console.error('[plans/watch-status] why a day is missing was not read:', err);
+    console.error('[plans/watch-status] why a day is missing was not read:', errorCode(err));
     return runners.map((r) => (r.missing ? without(r) : r));
   }
 }
@@ -219,23 +221,26 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
   const waiting = plan && !plan.athlete_id ? all.filter((a) => a.garmin_auth && !seen.has(a.id) && clubPackOf(a.group_id) && days.of(keyOf(a.group_id)).length) : [];
   const bare = all.filter((a) => !a.garmin_auth && !apple.has(a.id));
   const asked = [...waiting, ...bare].map((a) => a.id);
-  const [mayGet, noClubWeek, marked] = await Promise.all([approvedForWatch(db, asked, { orThrow: true }), noClubWeekIds(db, [...new Set([...asked, ...ids])]),
-    markStops(plan?.athlete_id ? 'personal' : 'club') ? monitorOnlyOf(db, [...new Set([...asked, ...ids])]) : new Set<string>()]);
-  const theirs = (a: { id: string }) => mayGet.has(a.id) && !noClubWeek.has(a.id);
+  const [mayGet, noClubWeek, marked, easy] = await Promise.all([approvedForWatch(db, asked, { orThrow: true }), noClubWeekIds(db, [...new Set([...asked, ...ids])]),
+    markStops(plan?.athlete_id ? 'personal' : 'club') ? monitorOnlyOf(db, [...new Set([...asked, ...ids])]) : new Set<string>(),
+    // The club's week is not theirs to get (lib/watch/easy-hold.ts): neither waited for nor failed, and in no list.
+    plan?.athlete_id ? new Set<string>() : onEasyWeek(db, [...new Set([...asked, ...ids])], addDaysToDateStr(weekStart, 6))]);
+  const theirs = (a: { id: string }) => mayGet.has(a.id) && !noClubWeek.has(a.id) && !easy.has(a.id);
   // The club's week that did not reach somebody who is not to have it is nothing to send again.
   const notTheirs = (r: PlanRunner) => r.state === 'failed' && !plan?.athlete_id && noClubWeek.has(r.athleteId);
+  const easyLeft = (r: PlanRunner) => easy.has(r.athleteId) && (r.state === 'failed' || !!r.missing);
   let store: Promise<WatchResultsStore> | undefined;
   const readStore = () => (store ??= readSetting<WatchResultsStore>(db, WATCH_RESULTS_KEY, {}));
   // A workout the coach left out of the day is not what a failed send of the day refused. Not read = no note counts.
   const isNote = (r: Row) => r.status === 'failed' && !r.workout_key && !r.garmin_workout_id;
   const club = !plan?.athlete_id;
-  const record = club && rows.some(isNote) ? await readStore().then((all) => ({ week: all[weekStart] }), (err) => { console.error('[plans/watch-status] what was left out was not read:', err); return null; }) : undefined;
+  const record = club && rows.some(isNote) ? await readStore().then((all) => ({ week: all[weekStart] }), (err) => { console.error('[plans/watch-status] what was left out was not read:', errorCode(err)); return null; }) : undefined;
   const noteCounts = (id: string) => (day: number) => !club || (!!record && !choseNot(record.week, id, day));
   const split = plan ? await splitGivenPlans(db, [plan as GivenPlanRow]) : null;
   const runners = await knownMissing(db, readStore, ids.map((id) => ({
       athleteId: id, name: byId.get(id)?.name || '', pack: pack(byId.get(id)?.group_id),
       ...runnerWeek(rows.filter((r) => r.athlete_id === id), weekStart, days.of(keyOf(byId.get(id)?.group_id)), keys, today, now, { open, due: sessions(keyOf(byId.get(id)?.group_id)), noteCounts: noteCounts(id) }),
-    })).filter((r) => !notTheirs(r)).sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)), weekStart, club, noClubWeek);
+    })).filter((r) => !notTheirs(r) && !easyLeft(r)).sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)), weekStart, club, noClubWeek);
   // What arrived before the mark is told as it is; what did not is nothing to send again.
   const held = new Set([...waiting.filter(theirs).map((a) => a.id), ...runners.filter((r) => r.state === 'failed' || r.missing).map((r) => r.athleteId)].filter((id) => marked.has(id)));
   return {

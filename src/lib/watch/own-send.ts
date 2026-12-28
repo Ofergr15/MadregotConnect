@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
 import { remapForAthlete } from '@/lib/plans/push-selection';
@@ -27,7 +28,7 @@ export async function sendOwn(provider: WatchProvider, { without, ...input }: De
   const dateOf = (dayOfWeek: number) => planDayKey(week, dayOfWeek);
   const out = await withSendLock(supabase, athlete.id, [0, 1, 2, 3, 4, 5, 6].map(dateOf), async (): Promise<OwnSend> => {
     const found = await movedSessions(supabase, { athleteId: athlete.id, planId, week, provider, planned: plannedWorkouts }).catch((err: unknown) => {
-      console.error('[watch/own-send] moved sessions not read, nothing sent:', (err as { message?: string } | null)?.message);
+      console.error('[watch/own-send] moved sessions not read, nothing sent:', errorCode(err));
       return null;
     });
     if (!found) return { status: 'not-read' };

@@ -95,12 +95,15 @@ export function afterOverlayClosed(fn: () => void): void {
  *
  * @param open       whether the overlay is currently showing
  * @param onDismiss  close it — called when Back pops this overlay's entry
+ * @param mayDismiss when given and it answers false, Back leaves the overlay open and its entry is put back, so the next Back asks again
  */
-export function useBackDismiss(open: boolean, onDismiss: () => void) {
+export function useBackDismiss(open: boolean, onDismiss: () => void, mayDismiss?: () => boolean) {
   // Read through a ref so a caller passing an inline arrow doesn't re-run the
   // effect on every render — which would push a history entry per render.
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
+  const may = useRef(mayDismiss);
+  may.current = mayDismiss;
 
   // The entry this instance pushed, or null when it owns none. Null is also what
   // keeps the two close paths (Back, and everything else) from both popping it.
@@ -139,12 +142,13 @@ export function useBackDismiss(open: boolean, onDismiss: () => void) {
     // run would strand an entry that no close path ever pops. Deferred while
     // another overlay's back() is still landing (createBackGate above).
     let cancelled = false;
-    const cancelPush = backGate().afterCommit(() => {
+    const push = () => {
       if (cancelled || entry.current) return;
       const depth = ((history.state?.[DEPTH] as number | undefined) ?? 0) + 1;
       history.pushState({ ...history.state, [DEPTH]: depth }, '');
       entry.current = { depth, href: location.href };
-    });
+    };
+    const cancelPush = backGate().afterCommit(push);
     navigating.current = false;
 
     const onPop = () => {
@@ -157,6 +161,7 @@ export function useBackDismiss(open: boolean, onDismiss: () => void) {
       // Cleared before dismissing, because dismissing flips `open` and re-runs
       // the branch above in the same tick; the entry is already off the stack.
       entry.current = null;
+      if (may.current && !may.current()) { push(); return; }
       dismiss.current();
     };
     window.addEventListener('popstate', onPop);

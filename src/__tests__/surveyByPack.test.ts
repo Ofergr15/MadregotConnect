@@ -13,6 +13,7 @@ let denied: Response | null = null;
 let flagOn = true;
 let tables: Record<string, Row[]> = {};
 let asked: string[] = [];
+let unread = false;
 
 function builder(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
@@ -34,13 +35,13 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => denied })
 vi.mock('@/lib/features/server', () => ({
   readEnablementRows: async () => ({ rows: flagOn ? [{ feature: 'survey_by_pack', scope_type: 'club', scope_id: '*', enabled: true }] : [], failed: false }),
 }));
-vi.mock('@/lib/surveys', () => ({ surveyAudienceIds: async () => asked }));
+vi.mock('@/lib/surveys', () => ({ surveyAudienceIds: async (_db: unknown, _t: string, _id: unknown, o?: { orThrow?: boolean }) => { if (!unread) return asked; if (o?.orThrow) throw new Error('not read'); return []; } }));
 
 const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
 const groups = [{ id: 'g1', name: 'SUB 2:30' }, { id: 'g2', name: 'Group 2' }, { id: 'g3', name: 'Group 3' }];
 
 beforeEach(() => {
-  denied = null; flagOn = true;
+  denied = null; flagOn = true; unread = false;
   // g1: 5 members, g2: 4, g3: 2 (small), plus one runner with no pack.
   const g1 = ids('a', 5), g2 = ids('b', 4), g3 = ids('c', 2);
   asked = [...g1, ...g2, ...g3, 'n1'];
@@ -113,6 +114,13 @@ describe('GET /api/surveys/:id/by-pack', () => {
     expect((await GET(req(), ctx('nope'))).status).toBe(404);
     flagOn = false;
     expect((await GET(req(), ctx())).status).toBe(404);
+  });
+
+  it('who was asked was not read: an error, not "asked 0"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    unread = true;
+    const { GET } = await import('@/app/api/surveys/[id]/by-pack/route');
+    expect((await GET(req(), ctx())).status).toBe(500);
   });
 
   it('answers counts per pack, the small pack and no pack merged and suppressed, no names or ids', async () => {

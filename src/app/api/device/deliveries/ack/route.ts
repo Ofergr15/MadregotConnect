@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { deviceAuthError, requireDevice } from '@/lib/watch/require-device';
 import { ackDeliveries } from '@/lib/watch/pending';
 import { json, readJson } from '@/lib/watch/http';
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
     }
     return json(result);
   } catch (error) {
-    console.error('device ack error:', error);
+    console.error('device ack error:', errorCode(error));
     return json({ error: 'Failed to record acknowledgement' }, 500);
   }
 }

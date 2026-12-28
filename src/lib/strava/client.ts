@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { fetchWithTimeout } from '@/lib/http/timeout';
 import { classifyResponse, logRetry, withRetry } from '@/lib/http/retry';
 import { STRAVA_API_BASE, stravaCall, stravaOAuthUrl } from '@/lib/outbound/strava-gateway';
@@ -158,7 +159,7 @@ export async function refreshStravaTokenResult(refreshToken: string): Promise<St
       }),
     })), { idempotent: false, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
     if (!response.ok) {
-      console.error('Failed to refresh Strava token:', await response.text());
+      console.error('Failed to refresh Strava token:', response.status);
       return { ok: false, refused: REFUSED_REFRESH_STATUSES.has(response.status), status: response.status };
     }
     const data = await response.json();
@@ -172,7 +173,7 @@ export async function refreshStravaTokenResult(refreshToken: string): Promise<St
       },
     };
   } catch (error) {
-    console.error('Error refreshing Strava token:', error);
+    console.error('Error refreshing Strava token:', errorCode(error));
     return { ok: false, refused: false, status: null };
   }
 }

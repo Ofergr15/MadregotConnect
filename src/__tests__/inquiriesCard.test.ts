@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { requestMark } from '@/lib/onboarding/request-mark';
 import { distanceFromLevel, kindFromForm } from '@/lib/admin/inquiries-card';
 import { COACH_ID } from '@/lib/constants';
 import { createMemoryDb, uid } from './helpers/memory-db';
@@ -28,7 +29,7 @@ vi.mock('@/lib/features/server', async (orig) => ({
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
 let db: ReturnType<typeof createMemoryDb>;
 let broken: string | null = null;
-let noForms = false;
+let noForms = false, noNames = false;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
 const leads = await import('@/app/api/admin/leads/route');
@@ -45,13 +46,13 @@ const list = (scope_id: string = ME) => db.tables.feature_enablements.push({ fea
 beforeEach(() => {
   clearYouthCache();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  h.on = true; broken = null; noForms = false;
+  h.on = true; broken = null; noForms = false; noNames = false;
   db = createMemoryDb({
     schema: {
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       app_settings: ['key', 'value', 'updated_at'],
       athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'approved', 'last_seen_at', 'garmin_auth', 'strava_auth', 'is_youth', 'is_academy', 'academy_coach_id', 'academy_intake', 'academy_track', 'group_id', 'status'],
-      signup_requests: ['id', 'email', 'status', 'source', 'created_at', 'athlete_id', 'full_name', 'phone', 'channel', 'decision_note', 'decided_by_id', 'intake', 'group_id'],
+      signup_requests: ['id', 'email', 'status', 'source', 'created_at', 'athlete_id', 'full_name', 'phone', 'channel', 'decision_note', 'decided_by_id', 'notify_email', 'intake', 'group_id'],
       u21_registrations: ['id', 'track', 'first_name', 'last_name', 'email', 'phone', 'status', 'red_flag', 'created_at'],
       email_log: ['id', 'template', 'subject', 'status', 'recipients', 'athlete_id', 'signup_request_id', 'candidate_id', 'created_at'],
       push_subscriptions: ['id', 'athlete_id'],
@@ -64,7 +65,7 @@ beforeEach(() => {
       lead_touches: ['id', 'lead_ref', 'kind', 'by_id', 'at', 'note'],
       groups: ['id', 'name', 'coach_id'],
     },
-    fail: (q) => (q.table === broken || (noForms && JSON.stringify(q.columns).includes('intake')) ? { code: '57014', message: 'timeout' } : null),
+    fail: (q) => (noNames && q.table === 'signup_requests' && JSON.stringify(q.columns).includes('full_name') ? { code: '42703', message: 'column signup_requests.full_name does not exist' } : q.table === broken || (noForms && JSON.stringify(q.columns).includes('intake')) ? { code: '57014', message: 'timeout' } : null),
   });
   const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
   const cand = { goal: null, source: 'form', archived_at: null, archived_reason: null, created_at: at, invited_at: null, accepted_at: null };
@@ -158,6 +159,31 @@ describe('the rows', () => {
     expect(row.ref).toMatch(/^row:/);
     expect(row.card).toEqual({ hasPhone: true, waitingSince: expect.any(String), academyKind: { value: 'online', from: 'signup' }, distance: { value: 'half', from: 'level' } });
     expect(JSON.stringify((await get()).body)).not.toMatch(/@example|Coach Tal|Night Run/);
+  });
+
+  describe('the mark that goes back with an approval', () => {
+    beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'ab'.repeat(32)); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+    it('on a request that waits, for whoever approves; nobody else gets it', async () => {
+      const request = db.tables.signup_requests.find((r) => r.id === S1) as { id: string };
+      expect((await rowOf('Yael')).card?.requestMark).toBe(requestMark(request));
+      expect((await rowOf('Hila')).card).not.toHaveProperty('requestMark');
+      expect(JSON.stringify((await get('')).body)).not.toContain('requestMark');
+      for (const user of [ROLES.academyManager, ROLES.runner]) {
+        h.user = user;
+        expect(JSON.stringify((await get()).body)).not.toContain('requestMark');
+      }
+    });
+  });
+
+  it('the names could not be read: no mark, so an approval is not turned down for it', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'ab'.repeat(32));
+    noNames = true;
+    const { status, body } = await get();
+    vi.unstubAllEnvs();
+    expect(status).toBe(200);
+    expect(body.leads.some((l: Row) => l.ref === `signup:${S1}`)).toBe(true);
+    expect(JSON.stringify(body)).not.toContain('requestMark');
   });
 
   it('nobody under 21, except for an admin', async () => {

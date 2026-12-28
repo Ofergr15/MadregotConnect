@@ -32,7 +32,7 @@ export const EXEMPT_KINDS: readonly string[] = [
   // A conversation. A staff message to a pack's chat is held by its sender (`groupSend`, lib/group-chat/push-server.ts).
   'group_chat_message', 'group_chat_mention', 'youth_message', 'coach_message', 'feedback_reply', 'feedback_answer', 'academy_message', 'academy_feedback',
   'pain_reply', 'workout_share', 'workout_share_response',
-  // One runner's own training and watch.
+  // One runner's own training and watch. A send to many leaves `plan_pushed` and `watch_sync` unsaid (watchMessageHeld, send-approval.ts).
   'plan_pushed', 'watch_disconnected', 'watch_evening', 'watch_sync', 'workout_detected', 'activity_sync_editor', 'shoe_limit',
   'connect_source', 'day_session_watch', 'workout_delivery_failed', 'academy_morning', 'pain_followup',
   // One runner's own numbers. The Saturday recap goes out as 'achievements' (cron/tick RECAP_PHONE_KIND).
@@ -41,14 +41,14 @@ export const EXEMPT_KINDS: readonly string[] = [
   'meetup_posted', 'meetup_request', 'meetup_joined', 'meetup_accepted', 'meetup_promoted', 'meetup_message', 'meetup_time_changed', 'meetup_cancelled',
   'meetup_reminder', 'meetup_soon',
   // One person's account, pack, money, academy.
-  'approval', 'account-linked', 'email_added', 'role_granted', 'story_editor', 'pack_moved', 'pack_welcome', 'pack_join', 'core_welcome', 'entry_nudge',
+  'approval', 'account-linked', 'email_added', 'sign_in_changed', 'role_granted', 'story_editor', 'pack_moved', 'pack_welcome', 'pack_join', 'core_welcome', 'entry_nudge',
   'setup_snapshot', 'payment_reminder', 'review_resolved', 'podium_update',
   'academy_joined', 'academy_removed', 'academy_coach_assigned', 'academy_coach_added', 'academy_coach_role_removed', 'academy_trainee_assigned',
   'academy_trainee_joined', 'academy_trainee_removed', 'academy_band_set', 'academy_band_missing', 'academy_band_missing_no_coach', 'academy_pace_update',
-  'academy_plan_saved', 'academy_missed_week', 'academy_missed_streak', 'academy_questions_answered', 'academy_goal_set',
+  'academy_plan_saved', 'academy_missed_week', 'academy_missed_streak', 'academy_link_broken', 'academy_questions_answered', 'academy_goal_set',
   'academy_goal_changed', 'academy_goal_result', 'academy_test_invite', 'academy_test_before', 'academy_test_after', 'academy_test_confirmed',
   'academy_test_other_time', 'academy_test_submitted', 'academy_test_approved', 'academy_test_rejected', 'academy_test_analysis', 'academy_applicant',
-  'ask_coach_leader', 'ask_coach_unhandled',
+  'ask_coach_leader', 'ask_coach_unhandled', 'missed_streak_leader',
   // To the staff.
   'signup_request', 'feedback_alert', 'quality_session', 'quality_summary', 'session_folder', 'session_folder_failed', 'sync_stalled', 'program_week_missing', 'plan_deadline',
   'plan_lock_release', 'plan_parse_done', 'plan_parse_failed', 'plan_timed_stopped', 'week_setup_done', 'content_draft', 'race_official_result',

@@ -48,6 +48,7 @@ import { AdminAccount } from '@/components/admin/AdminAccount';
 import type { GroupedWeeklyPlans } from '@/lib/ai/types';
 import { AthleteLink } from '@/components/AthleteLink';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
+import { garminErrorKey } from '@/lib/garmin/error-words';
 import { useGarminBusyText } from '@/lib/garmin/use-busy-text';
 
 interface FollowedAthlete {
@@ -772,7 +773,7 @@ function ProfileContent() {
             <X className="h-5 w-5" />
           </button>
         }
-        className="max-h-[80vh]"
+        className="max-h-[80dvh]"
         bodyClassName="px-4 py-2"
       >
         {failed === 'unfollow' && <SaveFailed action className="pb-1" />}
@@ -796,7 +797,7 @@ function ProfileContent() {
               <button
                 onClick={() => handleUnfollow(a.id)}
                 disabled={unfollowingId === a.id}
-                className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg border border-ink-300 text-ink-500 hover:text-ink-900 hover:border-ink-300 transition-colors disabled:opacity-50"
+                className="min-h-[44px] shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg border border-ink-300 text-ink-500 hover:text-ink-900 hover:border-ink-300 transition-colors disabled:opacity-50"
               >
                 {unfollowingId === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('unfollow')}
               </button>
@@ -1130,7 +1131,7 @@ function ProfileContent() {
                 ) : (
                   <button
                     onClick={() => setConnectingGarmin(!connectingGarmin)}
-                    className="text-xs font-medium px-3 py-1.5 rounded-lg bg-brand-600/10 text-brand-600 hover:bg-brand-600/20 transition-colors"
+                    className="min-h-[44px] text-xs font-medium px-3 py-1.5 rounded-lg bg-brand-600/10 text-brand-600 hover:bg-brand-600/20 transition-colors"
                   >
                     {garminNeedsReconnect ? t('reconnect') : t('connect')}
                   </button>
@@ -1202,7 +1203,7 @@ function ProfileContent() {
                         if (resumeNeedsRestart(sentResume, authRes.ok, authData)) {
                           setMfaRequired(false);
                           setMfaCode('');
-                          setGarminError(garminBusy(authData) || authData.message || authData.error || 'Authentication failed');
+                          setGarminError(garminBusy(authData) || t(garminErrorKey(authRes.status, authData)));
                           setGarminLoading(false);
                           return;
                         }
@@ -1213,7 +1214,7 @@ function ProfileContent() {
                           return;
                         }
                         if (!authRes.ok) {
-                          setGarminError(garminBusy(authData) || authData.message || authData.error || 'Authentication failed');
+                          setGarminError(garminBusy(authData) || t(garminErrorKey(authRes.status, authData)));
                           setGarminLoading(false);
                           return;
                         }
@@ -1251,10 +1252,10 @@ function ProfileContent() {
                           setSyncModalStatus('done');
                           setHasSynced(true);
                         } else {
-                          setGarminError('Failed to save connection');
+                          setGarminError(t('garminFailed'));
                         }
                       } catch {
-                        setGarminError('Connection failed. Try again.');
+                        setGarminError(t('garminFailed'));
                       } finally {
                         setGarminLoading(false);
                       }
@@ -1325,7 +1326,7 @@ function ProfileContent() {
                     label={needsReconnect(stravaState) ? t('reconnect') : t('connect')}
                     connectingLabel={t('connecting')}
                     onFailed={() => setStravaLinkNotice('failed')}
-                    className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#fc5200]/10 text-[#fc5200] hover:bg-[#fc5200]/20 transition-colors disabled:opacity-50"
+                    className="min-h-[44px] text-xs font-medium px-3 py-1.5 rounded-lg bg-[#fc5200]/10 text-[#fc5200] hover:bg-[#fc5200]/20 transition-colors disabled:opacity-50"
                   />
                 )}
               </div>
@@ -1364,13 +1365,13 @@ function ProfileContent() {
                     label={t('stravaSwitchAccount')}
                     connectingLabel={t('connecting')}
                     onFailed={() => setStravaLinkNotice('failed')}
-                    className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#fc5200]/10 text-[#fc5200] hover:bg-[#fc5200]/20 transition-colors disabled:opacity-50"
+                    className="min-h-[44px] text-xs font-medium px-3 py-1.5 rounded-lg bg-[#fc5200]/10 text-[#fc5200] hover:bg-[#fc5200]/20 transition-colors disabled:opacity-50"
                   />
                   {confirmStravaDisconnect ? (
                     <button
                       onClick={disconnectStrava}
                       disabled={disconnectingStrava}
-                      className="text-xs font-medium px-3 py-1.5 rounded-lg bg-accent-red/15 text-accent-red-ink hover:bg-accent-red/25 transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                      className="min-h-[44px] text-xs font-medium px-3 py-1.5 rounded-lg bg-accent-red/15 text-accent-red-ink hover:bg-accent-red/25 transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
                     >
                       {disconnectingStrava && <Loader2 className="h-3 w-3 animate-spin" />}
                       {t('stravaDisconnectConfirm')}
@@ -1378,7 +1379,7 @@ function ProfileContent() {
                   ) : (
                     <button
                       onClick={() => setConfirmStravaDisconnect(true)}
-                      className="text-xs font-medium px-3 py-1.5 rounded-lg border border-ink-300 text-ink-500 hover:text-ink-900 transition-colors"
+                      className="min-h-[44px] text-xs font-medium px-3 py-1.5 rounded-lg border border-ink-300 text-ink-500 hover:text-ink-900 transition-colors"
                     >
                       {t('stravaDisconnect')}
                     </button>
@@ -1594,7 +1595,7 @@ function ProfileContent() {
 
       {/* The version line doubles as the way into "What's new" — the release history. */}
       <Link href="/dashboard/whats-new" className="mx-auto mt-6 mb-2 flex min-h-[44px] w-fit items-center px-3 text-center text-xs text-ink-400 active:text-brand-600">
-        מדרגות · גרסה {APP_VERSION} · <span className="ms-1 font-semibold text-brand-600">מה חדש</span>
+        {t('versionLine', { version: APP_VERSION })} · <span className="ms-1 font-semibold text-brand-600">{t('whatsNewLink')}</span>
       </Link>
     </div>
   );

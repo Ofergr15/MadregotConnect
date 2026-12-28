@@ -7,6 +7,7 @@ import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
 import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
 import { eventCancelled } from '@/lib/events/cancelled';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type RegistrationRow = { id: string; event_id: string; athlete_id: string; status: string; created_at: string };
 
@@ -96,7 +97,7 @@ export async function POST(
       // and the free spot then went to whoever tapped "coming" next — a waitlisted member jumping
       // the older waiters, or a newcomer jumping all of them. Best-effort: the decision below still
       // counts what is actually registered.
-      if (!closed) try { await rebalanceWaitlist(supabase, eventId, event.capacity ?? null); } catch (e) { console.error('register: waitlist rebalance failed:', e); }
+      if (!closed) try { await rebalanceWaitlist(supabase, eventId, event.capacity ?? null); } catch (e) { console.error('register: waitlist rebalance failed:', errorCode(e)); }
 
       const { count: othersRegistered, error: countError } = await supabase
         .from('event_registrations')
@@ -162,7 +163,7 @@ export async function POST(
       ...summary,
     });
   } catch (error) {
-    console.error('Failed to register for event:', error);
+    console.error('Failed to register for event:', errorCode(error));
     return NextResponse.json({ error: 'Failed to register for event' }, { status: 500 });
   }
 }
@@ -235,7 +236,7 @@ export async function DELETE(
     const summary = await capacitySummary(supabase, eventId, event.capacity);
     return NextResponse.json({ success: true, promotedAthleteId, promotedAthleteIds: promoted, ...summary });
   } catch (error) {
-    console.error('Failed to cancel event registration:', error);
+    console.error('Failed to cancel event registration:', errorCode(error));
     return NextResponse.json({ error: 'Failed to cancel event registration' }, { status: 500 });
   }
 }

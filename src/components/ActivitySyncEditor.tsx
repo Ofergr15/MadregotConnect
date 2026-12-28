@@ -262,7 +262,7 @@ export function ActivitySyncEditor({
           <X className="h-5 w-5" />
         </button>
       }
-      className="max-h-[92vh]"
+      className="max-h-[92dvh]"
       bodyClassName="flex-1 min-h-0"
       footer={
         <div className="flex-none px-4 pt-2 pb-3 border-t border-page/60 space-y-2">

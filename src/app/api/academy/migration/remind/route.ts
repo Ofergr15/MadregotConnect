@@ -6,6 +6,7 @@ import { notifyAthlete } from '@/lib/push';
 import { academyMoveInNudgeCopy } from '@/lib/notifications/copy';
 import { testRequestCopy } from '@/lib/academy/test-request';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     const reached = rows.filter((_, i) => { const x = results[i]; return x.status === 'fulfilled' && (x.value.delivered ?? 0) > 0; });
     return NextResponse.json({ reminded: reached.length, athleteIds: reached.map((r) => r.athleteId) });
   } catch (err) {
-    console.error('POST /api/academy/migration/remind error:', err);
+    console.error('POST /api/academy/migration/remind error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }

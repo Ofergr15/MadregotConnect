@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSuperUser, STAFF_ROLES } from '@/lib/constants';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
@@ -52,14 +53,14 @@ export async function approvedForWatch(db: SupabaseClient, athleteIds: string[],
       const gone = optional.find((c) => isMissingColumn(error, c));
       if (!gone) {
         if (opts.orThrow) throw error;
-        console.error('[watch] approval unreadable, nothing sent:', error.message);
+        console.error('[watch] approval unreadable, nothing sent:', errorCode(error));
         return new Set();
       }
       optional = optional.filter((c) => c !== gone);
     }
   } catch (err) {
     if (opts.orThrow) throw err;
-    console.error('[watch] approval unreadable, nothing sent:', (err as Error)?.message);
+    console.error('[watch] approval unreadable, nothing sent:', errorCode(err));
     return new Set();
   }
 }

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Gauge } from 'lucide-react';
+import { Gauge, Pencil } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
@@ -108,7 +108,7 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
               <button type="button" aria-label={t('edit', { zone: zoneLabel(t, r.zone) })} disabled={preview}
                 onClick={() => { setOpen(isOpen ? null : r.zone); setDraft(formatPace(value)); setErr(null); }}
                 className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full text-[16px]', isOpen ? 'bg-brand-600 text-white' : 'bg-page text-brand-600', preview && 'opacity-40')}>
-                ✎
+                <Pencil className="h-4 w-4" aria-hidden />
               </button>
             </div>
             {isOpen && (
@@ -121,7 +121,7 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
                   <button type="button" aria-label={t('faster5')} onClick={() => setDraft(formatPace((draftSec || value) - STEP))}
                     className="grid h-11 w-11 place-items-center rounded-full bg-page text-[20px] font-black text-ink-700">+</button>
                 </div>
-                <p className="mt-1 text-center text-[11.5px] text-ink-400">{t.rich('typeOrStep', { pace: () => <Pace sec={r.suggested!} /> })}</p>
+                <p className="mt-1 text-center text-xs text-ink-400">{t.rich('typeOrStep', { pace: () => <Pace sec={r.suggested!} /> })}</p>
                 {hasTooManySeconds(draft) && <p className="mt-1 text-center text-[12px] font-bold text-accent-red-ink" role="alert">{t('secondsTooHigh')}</p>}
                 {err && <p className="mt-1 text-center text-[12px] font-bold text-accent-red-ink" role="alert">{err}</p>}
                 <div className="mt-2 grid grid-cols-2 gap-2">
@@ -138,7 +138,7 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
         );
       })}
       </Hotspot>
-      {preview && <p className="px-1 text-[11.5px] text-ink-400">{t('previewHint')}</p>}
+      {preview && <p className="px-1 text-xs text-ink-400">{t('previewHint')}</p>}
     </div>
   );
 }
@@ -161,7 +161,7 @@ export function ZonesRow({ athleteId }: { athleteId: string }) {
             {basisLine(t, data.basis)}{edited ? ` · ${t('editedCount', { n: edited })}` : ''}
           </small>
         </span>
-        <span className="shrink-0 text-[15px] text-brand-600">✎</span>
+        <Pencil className="h-4 w-4 shrink-0 text-brand-600" aria-hidden />
       </button>
       <Sheet open={open} onOpenChange={setOpen} title={t('title')}>
         <div className="px-4 pb-6" dir="rtl"><ZoneRows athleteId={athleteId} /></div>

@@ -24,6 +24,7 @@
  * tempo, slower = easy. A long run is easy.
  */
 
+import { byDayAndPlace } from '@/lib/plans/day-order';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { formatPace } from '@/lib/garmin/pace';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
@@ -813,7 +814,7 @@ export function balanceWeek(models: Array<BookStep[] | null>, pct: number, refSe
 
 /** A whole week, copied (sorted by day). */
 export function copyWeek(input: Omit<Parameters<typeof copyWorkout>[0], 'workout' | 'dayOfWeek' | 'progressed'> & { workouts: ParsedWorkout[] }): CopiedWorkout[] {
-  const sorted = [...input.workouts].sort((a, b) => a.dayOfWeek - b.dayOfWeek || (a.partIndex ?? 0) - (b.partIndex ?? 0));
+  const sorted = [...input.workouts].sort(byDayAndPlace);
   if (input.mode !== 'plus5' && input.mode !== 'plus10') return sorted.map(w => copyWorkout({ ...input, workout: w }));
   // The shape is decided once, against the SOURCE's threshold, so every trainee gets the same
   // sessions; each still gets their own paces below.

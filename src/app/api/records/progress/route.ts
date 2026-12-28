@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { getClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import { PR_BUCKETS } from '@/lib/prs/pr-buckets';
 import { israelToday } from '@/lib/utils';
 import { bestByMonth, fasterThan, monthAxis, squadMedianSeries, isOnBoard } from '@/lib/records/board';
@@ -27,6 +28,7 @@ const NEW_DAYS = 21;
  * the caller opted in (`squad_compare`, 195). Opted-out squad-mates are left out of
  * the median too. Also carries `mine`: the caller's best per distance for the
  * tab home's tiles (visible to them even when they hide pace).
+ * `only_me_everywhere` (off): the squad is counted without runs its runners marked "רק אני"; marks not read = no `squad`.
  */
 export async function GET(request: Request) {
   try {
@@ -38,7 +40,8 @@ export async function GET(request: Request) {
 
     const db = createServerClient();
     const today = israelToday();
-    const [{ snapshot }, roster, bench, own] = await Promise.all([
+    const marksRead = readBoardMarks(db, caller);
+    const [{ snapshot: whole }, roster, bench, own] = await Promise.all([
       getClubRecords(db, { readOnly: !!caller.viewingAsBy }), readRoster(db, today, { viewer: caller }), benchmarkBests(db),
       // The caller's stated times — the PR table applies them, so the curve must too (lib/records/mine-overrides).
       db.from('athlete_pr_overrides').select('bucket_key, seconds, achieved_on, hidden').eq('athlete_id', caller.athleteId)
@@ -51,7 +54,8 @@ export async function GET(request: Request) {
     const waiting = await ownBreaks(db, caller.athleteId);
     const me = roster.find((p) => p.id === caller.athleteId);
     const privacy = myPrivacy(me);
-    const breaks = snapshot.breaks ?? {};
+    const marks = await marksRead;
+    const breaks = (await boardForViewer(db, whole, marks)).breaks ?? {};
     const mineAt = (key: string) => waiting[key] ?? breaks[key]?.[caller.athleteId!] ?? [];
     const months = monthAxis(today, MONTHS);
     const daysAgo = (d: string) => Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${d.slice(0, 10)}T12:00:00Z`)) / 86400000);
@@ -60,7 +64,7 @@ export async function GET(request: Request) {
     const series = bestByMonth(mineBreaks, months);
 
     let squad: { median: Array<number | null>; runners: number; fasterThan: { n: number; of: number } | null } | null = null;
-    if (privacy.squadCompare && me?.groupIndex) {
+    if (privacy.squadCompare && me?.groupIndex && !marksUnread(marks)) {
       const mates = roster.filter((p) => p.id !== me.id && p.groupIndex === me.groupIndex && isOnBoard(p));
       const mateSeries = mates.map((p) => bestByMonth(breaks[distance]?.[p.id] ?? [], months)).filter((s) => s.some((v) => v != null));
       const gain = (s: Array<number | null>) => {

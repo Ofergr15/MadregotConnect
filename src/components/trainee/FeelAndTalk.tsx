@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ChevronRight } from 'lucide-react';
@@ -13,6 +13,7 @@ import { FeedbackCard } from '@/components/academy/FeedbackCard';
 import { BarButton, FlowOverlay, FlowScreen, PrimaryButton } from '@/components/academy/book/ui';
 import { CARD, Chevron, RICH, SHADOW, StructureText } from './ui';
 import { PartialNote, SaveFailed } from '@/components/ui';
+import { UnsavedAsk } from '@/components/ui/UnsavedAsk';
 
 // ── 6: how it felt, and what the coach says (mockup trainee-experience-v2, phone 6) ─────
 //
@@ -68,10 +69,22 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
   const fromWatch = !own && !!watch && (feel === watch.feel || effort === watch.effort);
 
   const threadKey = `/api/academy/threads/messages?athleteId=${encodeURIComponent(athleteId)}&workoutDate=${date}`;
-  const { data: thread, mutate } = useApi<ThreadPayload>(threadKey);
+  const { data: thread, error: threadError, mutate } = useApi<ThreadPayload>(threadKey);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
+  // A message typed and not sent: leaving (back, skip, the whole conversation, a saved answer) asks first.
+  const typed = useRef('');
+  typed.current = draft;
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  // While it is being sent nothing is asked: leaving waits for the answer, and a message that failed stays. A second tap asks.
+  const inFlight = useRef(false);
+  const afterSend = useRef<(() => void) | null>(null);
+  const leave = (then: () => void) => {
+    if (!typed.current.trim()) then();
+    else if (inFlight.current && !afterSend.current) afterSend.current = then;
+    else setLeaving(() => then);
+  };
 
   const save = async () => {
     setBusy(true);
@@ -84,7 +97,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
       });
       if (!res.ok) throw new Error(String(res.status));
       onSaved?.();
-      onClose();
+      leave(onClose);
     } catch {
       setFailed(true);
     } finally {
@@ -96,6 +109,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
     const text = draft.trim();
     if (!text) return;
     setSending(true);
+    inFlight.current = true;
     setSendFailed(false);
     try {
       const res = await fetch('/api/academy/threads/messages', {
@@ -106,10 +120,13 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
       if (res.ok) {
         setDraft('');
         void mutate();
+        afterSend.current?.();
       } else setSendFailed(true);
     } catch {
       setSendFailed(true); // the text stays in the box
     } finally {
+      inFlight.current = false;
+      afterSend.current = null;
       setSending(false);
     }
   };
@@ -121,13 +138,14 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
     <FlowOverlay label={t('title')}>
       <FlowScreen
         title={t('title')}
-        leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back')}</BarButton>}
-        trailing={<BarButton onClick={onClose}>{t('skip')}</BarButton>}
+        leading={<BarButton onClick={() => leave(onClose)}><ChevronRight className="h-5 w-5" />{t('back')}</BarButton>}
+        trailing={<BarButton onClick={() => leave(onClose)}>{t('skip')}</BarButton>}
         className="gap-2.5"
         footer={
           <>
+            {leaving && <UnsavedAsk what="message" onStay={() => setLeaving(null)} onLeave={leaving} />}
             {failed && <p className="text-center text-[13px] font-bold text-[#8A4308]">{t('saveFailed')}</p>}
-            {canAnswer && <PrimaryButton onClick={save} busy={busy} disabled={feel == null && effort == null && !pain}>{t('save')}</PrimaryButton>}
+            {canAnswer && !leaving && <PrimaryButton onClick={save} busy={busy} disabled={feel == null && effort == null && !pain}>{t('save')}</PrimaryButton>}
           </>
         }
       >
@@ -196,7 +214,9 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
 
         <div className="flex items-baseline justify-between gap-2 px-1">
           <span className="text-[12.5px] font-bold text-ink-400">{t('talk')}</span>
-          <Link href={academyThreadUrl({ recipientIsStaff: false, traineeId: athleteId })} className="relative z-10 -my-3 flex min-h-[44px] items-center gap-1 text-[13px] font-extrabold text-brand-600">
+          <Link href={academyThreadUrl({ recipientIsStaff: false, traineeId: athleteId })}
+            onClick={(e) => { if (!draft.trim()) return; e.preventDefault(); const to = e.currentTarget.href; leave(() => window.location.assign(to)); }}
+            className="relative z-10 -my-3 flex min-h-[44px] items-center gap-1 text-[13px] font-extrabold text-brand-600">
             {t('allTalk')} <Chevron />
           </Link>
         </div>
@@ -205,6 +225,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
           <span className="self-center rounded-full bg-[#EBEBF0] px-2.5 py-1 text-[11.5px] text-ink-400">
             {t.rich('ref', { ...RICH, name: workoutName, day: dayLabel, bdi: () => <StructureText text={workoutName} /> })}
           </span>
+          {!thread && threadError && <PartialNote text={t('talkUnread')} onRetry={() => void mutate()} />}
           {messages.map(m => {
             if (m.feedback) {
               return (

@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
-import { CONTENT_TYPES } from '@/lib/content/hub';
 import { useFeature } from '@/lib/features/use-feature';
 import { RETURNED_URL, returnedPart, returnedText, type Returned } from '@/lib/publish/returned';
 import { useContentLevels } from '@/components/content/use-hub';
@@ -24,6 +23,7 @@ export function useReturned() {
 
 export function DraftsReturned() {
   const t = useTranslations('draftsReturned');
+  const tType = useTranslations('accessPeople');
   const { data, mutate } = useReturned();
   const { levels } = useContentLevels();
   const [busy, setBusy] = useState(false);
@@ -46,11 +46,11 @@ export function DraftsReturned() {
       <h2 className="px-3.5 pb-1.5 pt-3 text-[15px] font-bold text-ink-900">{t('title', { count: rows.length })}</h2>
       {failed && <p role="status" className="mx-3.5 mb-2 rounded-[10px] bg-page px-3 py-2 text-13 font-bold text-ink-700">{t('failed')}</p>}
       {rows.map((d) => {
-        const part = returnedPart(d), m = CONTENT_TYPES[part];
+        const part = returnedPart(d);
         const mayEdit = !levels || (levels[part] ?? 0) >= 2;
         return (
           <div key={d.id} className="mx-2.5 mb-2.5 rounded-[13px] bg-page px-3 py-2.5">
-            <span className="block text-[12px] font-bold text-ink-500">{m.label} · {draftWhen(d.returnedAt)}</span>
+            <span className="block text-[12px] font-bold text-ink-500">{tType(`type_${part}`)} · {draftWhen(d.returnedAt)}</span>
             <p dir="auto" className="mt-1 whitespace-pre-line break-words text-[15px] leading-snug text-ink-900">{returnedText(d) || '—'}</p>
             <p dir="auto" className="mt-1.5 whitespace-pre-line break-words text-[14px] font-bold leading-snug text-ink-900">{d.reason ? t('reason', { reason: d.reason }) : t('noReason')}</p>
             {!mayEdit && <p className="mt-1 text-13 text-ink-500">{t('viewOnly')}</p>}

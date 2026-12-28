@@ -114,8 +114,10 @@ export interface ApnsResult {
   ok: boolean;
   status: number;
   reason: string | null;
-  /** 410 Unregistered: the token is gone for good and should be cleared. */
+  /** 410 Unregistered: the token is gone, unless the phone registered it again after `diedAt`. */
   dead: boolean;
+  /** When Apple saw that it was gone (ms), from the 410. Null = Apple gave no time. */
+  diedAt?: number | null;
 }
 
 export interface ApnsRequest {
@@ -189,10 +191,16 @@ export async function sendApns(
     });
     if (res.status === 200) return { ok: true, status: 200, reason: null, dead: false };
     let reason: string | null = null;
-    try { reason = (JSON.parse(res.body) as { reason?: string }).reason ?? null; } catch { /* empty body */ }
+    let diedAt: number | null = null;
+    try {
+      const said = JSON.parse(res.body) as { reason?: string; timestamp?: unknown };
+      reason = said.reason ?? null;
+      // Milliseconds. A number that is no such time (seconds, 0) counts as none.
+      if (res.status === 410 && Number.isSafeInteger(said.timestamp) && (said.timestamp as number) > 1e12 && (said.timestamp as number) < 1e13) diedAt = said.timestamp as number;
+    } catch { /* empty body */ }
     // A rejected provider token must not be reused for the next device.
     if (res.status === 403) tokenCache = null;
-    return { ok: false, status: res.status, reason, dead: res.status === 410 };
+    return { ok: false, status: res.status, reason, dead: res.status === 410, ...(res.status === 410 ? { diedAt } : {}) };
   } catch (e) {
     return { ok: false, status: 0, reason: String((e as Error)?.message ?? 'error').slice(0, 60), dead: false };
   }

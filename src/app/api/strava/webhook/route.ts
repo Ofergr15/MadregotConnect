@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { after, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { runStravaSyncRequest } from '../sync-activities/route';
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
       void purgeOldStravaEvents(store);
       await syncOwner(event, owner);
     } catch (err) {
-      console.error('Strava webhook sync failed:', err);
+      console.error('Strava webhook sync failed:', errorCode(err));
     } finally {
       rerunOwners.delete(owner);
       inflightOwners.delete(owner);
@@ -155,7 +156,7 @@ async function privacyChanged(event: StravaEvent, owner: string, key: string | n
     inflightOwners.add(owner);
     try { await syncOwner(event, owner); } finally { rerunOwners.delete(owner); inflightOwners.delete(owner); }
   } catch (err) {
-    console.error('Strava privacy event failed, the next sync repeats it:', err);
+    console.error('Strava privacy event failed, the next sync repeats it:', errorCode(err));
   }
 }
 

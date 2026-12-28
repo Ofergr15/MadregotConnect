@@ -32,6 +32,8 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(), notifyAthletes: vi.fn() }));
 const { SEND_RUNNING_ERROR, withSendLock } = await import('@/lib/watch/send-lock');
 const { pushSummary, retryPush, runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
+// What the sender loads when it first needs it, seconds on a busy machine: loaded here, not out of one test's five seconds.
+await Promise.all([import('@/lib/watch/changes'), import('@/lib/watch/cancelled-off'), import('@/lib/plan-builder/timed-stopped'), import('@/lib/academy/club-week-start')]);
 
 const http = (status: number, body = '{}') => `ERROR: (${status}), x, ${body}`;
 const TIMEOUT = 'timeout of 30000ms exceeded';

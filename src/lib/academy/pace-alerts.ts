@@ -1,6 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import type { FeatureKey } from '@/lib/features/flags';
 import { ENABLEMENTS_TABLE, ENABLEMENT_AUDIT_TABLE, featureKnown } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { readAcademySettings } from './settings-server';
 
 /**
@@ -71,5 +72,5 @@ export async function savePaceAlertsChoice(athleteId: string, pref: boolean, pre
   const { error: unlogged } = await db.from(ENABLEMENT_AUDIT_TABLE).insert({
     feature: PACE_ALERTS_CHOICE, scope_type: 'athlete', scope_id: athleteId, enabled: pref, previous, set_by: athleteId, set_at: at,
   });
-  if (unlogged) console.error('[pace-alerts] a choice was saved without its history line:', unlogged.message);
+  if (unlogged) console.error('[pace-alerts] a choice was saved without its history line:', errorCode(unlogged));
 }

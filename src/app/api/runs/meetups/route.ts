@@ -12,6 +12,8 @@ import { rosterFull, toMeetup, factsFor, visibleTo, runBand, type MeetupRow, typ
 import { clubSpots, hostStarts, cancelRun } from '@/lib/runs/together-server';
 import { isYouthCaller } from '@/lib/youth/world';
 import { createFanout, changeFanout, distanceM, homeProximityWarning, jitterArea, parseVisibility, sortNear } from '@/lib/runs/together';
+import { errorCode } from '@/lib/errors/swallowed';
+import { clientIdOf } from '@/lib/api/client-id';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,7 +103,7 @@ export async function GET(request: Request) {
       spots: spots.map((s) => ({ id: s.id, name: s.name, areaLabel: s.areaLabel, lat: s.lat, lng: s.lng })),
     });
   } catch (err: unknown) {
-    console.error('Meetups fetch error:', err);
+    console.error('Meetups fetch error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load meetups' }, { status: 500 });
   }
 }
@@ -113,8 +115,6 @@ export async function GET(request: Request) {
 // `clientId` (optional uuid, one per run somebody publishes): sent again after a lost answer it returns
 // the first run, with no second run and no second push. It IS the run's id, so no column is needed and
 // the primary key settles two at once.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 async function publishedBefore(db: ReturnType<typeof createServerClient>, id: string, hostId: string, invitedIds: string[]) {
   const { data: run, error } = await db.from('run_meetups').select('id, host_athlete_id, status, visibility').eq('id', id).maybeSingle();
   if (error) throw error;
@@ -141,10 +141,10 @@ export async function POST(request: Request) {
     // U21 youth (migration 414): a youth athlete does not publish a run-together place. Fails closed.
     if (await isYouthCaller(db, auth.user)) return NextResponse.json({ error: 'youth', code: 'youth_no_location' }, { status: 403 });
 
-    if (body.clientId != null && !(typeof body.clientId === 'string' && UUID_RE.test(body.clientId))) {
+    const clientId = clientIdOf(body.clientId);
+    if (body.clientId != null && !clientId) {
       return NextResponse.json({ error: 'clientId must be a uuid', field: 'clientId' }, { status: 400 });
     }
-    const clientId: string | null = body.clientId ? body.clientId.toLowerCase() : null;
     const visibility = parseVisibility(body.visibility, body.audience);
     const invitedIds: string[] = visibility === 'private' && Array.isArray(body.invitedIds)
       ? [...new Set((body.invitedIds as unknown[]).filter((x): x is string => typeof x === 'string' && x !== hostId))].slice(0, 40) : [];
@@ -234,7 +234,7 @@ export async function POST(request: Request) {
     } catch { /* best-effort */ }
     return NextResponse.json({ id, notified });
   } catch (err: unknown) {
-    console.error('Meetup create error:', err);
+    console.error('Meetup create error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to create meetup' }, { status: 500 });
   }
 }
@@ -250,7 +250,7 @@ export async function DELETE(request: Request) {
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
     return await cancelRun(createServerClient(), id, auth.user.athleteId, note);
   } catch (err: unknown) {
-    console.error('Meetup cancel error:', err);
+    console.error('Meetup cancel error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to cancel meetup' }, { status: 500 });
   }
 }

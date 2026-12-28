@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
 import { oldStaysAnswer } from '@/lib/watch/old-stays';
 import { refusedBody } from '@/lib/watch/refused-words';
@@ -15,6 +16,7 @@ import { loadOwnWeek, providerFor, pushOwnWeek } from '@/lib/watch/own-week';
 import { needsPack } from '@/lib/watch/needs-pack';
 import { missingForAthletes } from '@/lib/watch/missing';
 import { MonitorNotRead } from '@/lib/watch/monitor-only';
+import { EasyNotRead } from '@/lib/watch/easy-hold';
 import { PacksNotRead } from '@/lib/plans/pack-key';
 import { israelToday, addDaysToDateStr } from '@/lib/utils';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from '@/lib/watch';
@@ -157,7 +159,7 @@ export async function GET(request: Request) {
     const [provider, missingAll] = await Promise.all([
       providerFor(supabase, athlete),
       // Whose pack this is was not read: what is missing is not known (null), and what is on the watch still is.
-      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase, { orThrow: true }).catch((e) => { if (e instanceof PacksNotRead || e instanceof MonitorNotRead) return null; throw e; }) : null,
+      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase, { orThrow: true }).catch((e) => { if (e instanceof PacksNotRead || e instanceof MonitorNotRead || e instanceof EasyNotRead) return null; throw e; }) : null,
     ]);
     const found = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) : undefined;
     // An academy-only trainee (or a youth) has no club week: with no week of their own, nothing is "missing".
@@ -181,7 +183,7 @@ export async function GET(request: Request) {
       ...(await needsPack(supabase, athlete as { group_id?: string | null } | null, kind) ? { choosePack: true } : {}),
     });
   } catch (error) {
-    console.error('my-watch read error:', error);
+    console.error('my-watch read error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to read watch status' }, { status: 500 });
   }
 }
@@ -209,7 +211,7 @@ export async function POST(request: Request) {
     const { days: oldDays, ...old } = oldStaysAnswer(result.left, 'runner');
     return NextResponse.json({ ...state, ...old, ...(oldDays ? { oldDays } : {}) });
   } catch (error: any) {
-    console.error('my-watch push error:', error);
+    console.error('my-watch push error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to push to watch'), { status: 500 });
   }
 }

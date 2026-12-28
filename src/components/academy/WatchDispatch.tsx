@@ -115,6 +115,7 @@ export function DispatchList({
   weekStart,
   onBuild,
   onChanged,
+  onSending,
 }: {
   report: DispatchReport & { roster?: RosterWithUnsent[]; monitorUnread?: boolean };
   /** With it, every failure in the red box gets "לשלוח שוב". Absent in the audit harness. */
@@ -123,6 +124,8 @@ export function DispatchList({
   onBuild?: (athleteId: string) => void;
   /** Refetch after a resend. */
   onChanged?: () => void;
+  /** A resend left, and its answer came. */
+  onSending?: (on: boolean) => void;
 }) {
   const t = useTranslations('watchDispatch');
   const weekday = new Intl.DateTimeFormat(useLocale(), { weekday: 'long', timeZone: 'UTC' });
@@ -286,7 +289,7 @@ export function DispatchList({
               {resendable.map(r => (
                 <div key={r.athleteId} className="flex min-h-[48px] items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-xs font-bold text-accent-red-ink" dir="auto">{r.name}</span>
-                  <ResendButton athleteId={r.athleteId} weekStart={weekStart!} onSent={onChanged} className="bg-card" />
+                  <ResendButton key={`${weekStart} ${r.athleteId}`} athleteId={r.athleteId} weekStart={weekStart!} onSent={onChanged} onSending={onSending} className="bg-card" />
                 </div>
               ))}
             </div>
@@ -336,7 +339,7 @@ function Kpi({ value, label, tone }: { value: number; label: string; tone: strin
   return (
     <div className="rounded-card bg-card px-2 py-2.5 text-center">
       <div className={cn('text-lg font-bold tabular-nums', tone)}><bdi dir="ltr">{value}</bdi></div>
-      <div className="text-[11px] text-ink-500">{label}</div>
+      <div className="text-xs text-ink-500">{label}</div>
     </div>
   );
 }
@@ -355,17 +358,17 @@ function Row({ row }: { row: DispatchRow }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-bold text-ink-900" dir="auto">{row.name}</span>
-          <span className={cn('flex shrink-0 items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', s.chip)}>
+          <span className={cn('flex shrink-0 items-center gap-1 rounded-pill px-2 py-0.5 text-xs font-semibold', s.chip)}>
             {s.icon}
             {t(`state_${row.state}`)}
           </span>
         </div>
         {/* Second line, never the same line — a time competing with the name is
             what truncated the name in the weekly queue. */}
-        {detail && <p className="mt-0.5 text-[11px] leading-relaxed text-ink-400">{detail}</p>}
+        {detail && <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{detail}</p>}
       </div>
 
-      <span className="shrink-0 text-[11px] font-semibold text-ink-500 tabular-nums">{shortDate(row.date)}</span>
+      <span className="shrink-0 text-xs font-semibold text-ink-500 tabular-nums">{shortDate(row.date)}</span>
     </div>
   );
 }
@@ -435,10 +438,12 @@ function detailText(row: DispatchRow, t: Translator): React.ReactNode {
 export function WatchDispatch({
   weekStart,
   onBuild,
+  onSending,
 }: {
   weekStart: string;
   /** "לבנות" for a trainee with no plan this week; the shell opens the composer. */
   onBuild?: (athleteId: string) => void;
+  onSending?: (on: boolean) => void;
 }) {
   const t = useTranslations('watchDispatch');
   const [report, setReport] = useState<(DispatchReport & { roster?: RosterWithUnsent[] }) | null>(null);
@@ -469,5 +474,5 @@ export function WatchDispatch({
 
   if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error.text ?? t('loadFailed')}</p>;
   if (!report) return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
-  return <DispatchList report={report} weekStart={weekStart} onBuild={onBuild} onChanged={() => setReload(n => n + 1)} />;
+  return <DispatchList report={report} weekStart={(report as { weekStart?: string }).weekStart ?? weekStart} onBuild={onBuild} onChanged={() => setReload(n => n + 1)} onSending={onSending} />;
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
-import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
+import { garminFinishLaterError, garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
 import { isLimit, noteGarminConnectedInApp, noteGarminTryFailed, tryAnswer } from '@/lib/garmin/connect-tries';
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       if ('error' in r) {
         if (r.why) await noteGarminTryFailed(auth.user.athleteId, 'app', r.why);
         return NextResponse.json(
-          { error: r.error, ...tryAnswer(r.why), ...(r.resumeSessionId ? { resumeSessionId: r.resumeSessionId } : {}) },
+          { error: r.resumeUntil ? garminFinishLaterError(r.resumeUntil, body?.timeZone) : r.error, ...tryAnswer(r.why), ...(r.resumeSessionId ? { resumeSessionId: r.resumeSessionId } : {}), ...(r.resumeUntil ? { resumeUntil: new Date(r.resumeUntil).toISOString() } : {}) },
           { status: isLimit(r.why) || r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 },
         );
       }
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     if (saved === 'removed') return authError({ status: 403, error: 'Account is not active' });
     await noteGarminConnectedInApp(auth.user.athleteId);
     const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
-    return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
+    return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId, { done: true }), watchResent });
   } catch (error: any) {
     // Status code only: axios errors carry the request config, which holds the body.
     console.error('garmin native password: failed', error?.response?.status ?? error?.code);

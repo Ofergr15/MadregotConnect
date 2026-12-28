@@ -8,6 +8,7 @@ import { followCopy } from '@/lib/notifications/copy';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { nameOr } from '@/lib/notifications/catalog';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ following: true });
   } catch (error) {
-    console.error('Failed to follow athlete:', error);
+    console.error('Failed to follow athlete:', errorCode(error));
     return NextResponse.json({ error: 'Failed to follow athlete' }, { status: 500 });
   }
 }
@@ -118,7 +119,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ following: false });
   } catch (error) {
-    console.error('Failed to unfollow athlete:', error);
+    console.error('Failed to unfollow athlete:', errorCode(error));
     return NextResponse.json({ error: 'Failed to unfollow athlete' }, { status: 500 });
   }
 }

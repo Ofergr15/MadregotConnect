@@ -6,6 +6,7 @@ import { groupChannelId } from '@/lib/group-chat/server';
 import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { cleanCursor, cleanQuery, pageSize, toHits } from '@/lib/group-chat/search';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,11 +49,11 @@ export async function GET(request: Request) {
       // No channel yet → nothing to find. Anything else is Stream being down.
       const msg = String(err);
       if (/not.?found|does not exist/i.test(msg)) return NextResponse.json({ hits: [], next: null }, { headers: NO_STORE });
-      console.error('GET /api/group-chat/search — Stream error:', err);
+      console.error('GET /api/group-chat/search — Stream error:', errorCode(err));
       return NextResponse.json({ error: 'search unavailable' }, { status: 503, headers: NO_STORE });
     }
   } catch (err: unknown) {
-    console.error('GET /api/group-chat/search error:', err);
+    console.error('GET /api/group-chat/search error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
   }
 }

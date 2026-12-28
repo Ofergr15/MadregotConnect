@@ -15,6 +15,8 @@
  */
 import { MONDAY_WEEK, SUNDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 import { addDays, highlightOf, type Highlight, type WeekNumbers } from './model';
+import { isEstimate } from '@/lib/plans/step-estimate';
+import type { WeekSession } from '@/lib/plans/workout-parsing';
 
 export interface SummaryWindow {
   /** Monday (Sunday with `week=plan`), YYYY-MM-DD. */
@@ -94,6 +96,16 @@ export interface SummaryPlan {
   sessionsDone: number;
   /** Plan days (0 = Sunday) with a planned run that was missed, with their planned km. */
   missed: Array<{ dayOfWeek: number; plannedKm: number }>;
+  /** The plan names distances (planHasDistances). Left out or false = its km are only worked out from times. */
+  hasDistances?: boolean;
+}
+
+/**
+ * True when at least one session that was asked for has its km from the plan itself. A week written only in times has km too,
+ * worked out from a pace: those are good for a share, and are never told as "planned X km".
+ */
+export function planHasDistances(sessions: ReadonlyArray<Pick<WeekSession, 'optional' | 'kmMin' | 'kmFrom'>>): boolean {
+  return sessions.some((s) => !s.optional && s.kmMin > 0 && s.kmFrom !== 'none' && !isEstimate(s.kmFrom));
 }
 
 export interface WeekSummary {
@@ -107,6 +119,8 @@ export interface WeekSummary {
   paceSeconds: number | null;
   lastWeekRuns: number | null;
   missed: SummaryPlan['missed'];
+  /** Planned and run km of the plan week (Sunday–Saturday), the two sides of `planShare`; null without a plan with distances. */
+  planKm?: { planned: number; ran: number } | null;
   highlight: Highlight;
   best: WeekBest;
 }
@@ -201,6 +215,7 @@ export function buildWeekSummary(opts: {
     paceSeconds: km > 0 ? Math.round(seconds / km) : null,
     lastWeekRuns: prev.length || null,
     missed: hasPlan ? plan!.missed : [],
+    planKm: hasPlan && plan!.hasDistances ? { planned: r1(plan!.plannedKm), ran: r1(plan!.km) } : null,
     highlight: highlightOf(numbers, biggestInWeeks),
     best: weekBest(w, runs),
   };

@@ -1,3 +1,4 @@
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { NextResponse } from 'next/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isMutedAt, settingsForMember } from '@/lib/group-chat/mutes';
@@ -13,6 +14,7 @@ import {
 } from '@/lib/group-chat/logic';
 import { chatReceipts, readersShownTo } from '@/lib/chat-receipts';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,7 +99,9 @@ export async function GET(request: Request) {
           let unread = 0;
           try { unread = ch.countUnread(); } catch { unread = 0; }
           const lastAt = last?.created_at ? new Date(last.created_at as string | Date).toISOString() : null;
-          if (last && last.user?.id === caller.athleteId && lastAt) {
+          // A line about somebody ("X joined") is nobody's words.
+          const said = last?.type === 'system' ? null : last?.user;
+          if (said && said.id === caller.athleteId && lastAt) {
             const reads = Object.entries(ch.state.read ?? {}).filter(([uid]) => uid !== caller.athleteId);
             mineLast.push({
               groupId: row.groupId, others: reads.map(([uid]) => uid),
@@ -105,8 +109,8 @@ export async function GET(request: Request) {
             });
           }
           rows.set(row.groupId, {
-            ...row, lastText: last?.text ?? null, lastAuthorId: last?.user?.id ?? null,
-            lastAuthorName: (last?.user?.name as string | undefined) ?? null, lastAt, unread,
+            ...row, lastText: last?.text ?? null, lastAuthorId: said?.id ?? null,
+            lastAuthorName: (said?.name as string | undefined) ?? null, lastAt, unread,
           });
         }
         // Whoever turned read receipts off counts for nothing here: read by one who shows it = true, else null (not
@@ -119,7 +123,7 @@ export async function GET(request: Request) {
       } catch (err) {
         // Never the raw error: Stream's messages can carry member ids. The detail is in the log.
         streamError = 'chat service unavailable';
-        console.error('GET /api/group-chat — Stream unavailable:', err);
+        console.error('GET /api/group-chat — Stream unavailable:', errorCode(err));
       }
     }
 
@@ -136,7 +140,7 @@ export async function GET(request: Request) {
       ...(unsure.length ? { degraded: true } : {}),
     });
   } catch (err: unknown) {
-    console.error('GET /api/group-chat error:', err);
+    console.error('GET /api/group-chat error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -173,8 +177,9 @@ export async function POST(request: Request) {
         // that failed is tried again by the next open, once.
         const key = syncKey(groupId, [...room, ...(roster.stay ?? [])]); // a change in who may stay counts too
         if (!recentlySynced.fresh(groupId, key)) {
-          const { clean } = await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
-          if (clean) recentlySynced.mark(groupId, key);
+          const { clean, gone } = await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
+          // Somebody on the roster is out of the club: the key would be the same when they are back, so it is not kept.
+          if (clean && !gone?.length) recentlySynced.mark(groupId, key);
         }
       })(),
     ]);
@@ -182,9 +187,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       groupId, name: g?.name || groupId, channelId: id, cid: `${CHANNEL_TYPE}:${id}`,
       members: room, viewerId: caller.athleteId ?? null, ...(receipts ? { receipts } : {}),
+      // Item 142: what the staff write is in the chat at once, and its push waits for an approval.
+      ...(caller.isStaff ? await messageApproval(false) : {}),
     });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat error:', err);
+    console.error('POST /api/group-chat error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

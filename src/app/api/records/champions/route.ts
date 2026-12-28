@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { getClubRecords } from '@/lib/prs/club-records-store';
+import { boardForViewer, boardNotRead, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 import { periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -65,7 +66,11 @@ export async function GET(request: Request) {
     const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ids, weeks: STREAK_WEEKS + 1, currentWeekStart: currentWeekStartFor(choice.startDay), startDay: choice.startDay });
     const weeksHit = new Map([...byAthlete].map(([id, w]) => [id, w.slice(0, -1).map((b) => b.runs >= STREAK_TARGET_RUNS)]));
 
-    const { snapshot } = await getClubRecords(db, { readOnly: !!caller.viewingAsBy });
+    const marksRead = readBoardMarks(db, caller); // `only_me_everywhere` (off)
+    const { snapshot: whole } = await getClubRecords(db, { readOnly: !!caller.viewingAsBy });
+    const marks = await marksRead;
+    if (marksUnread(marks)) return boardNotRead();
+    const snapshot = await boardForViewer(db, whole, marks);
     const facts = new Map(roster.map((p) => [p.id, p]));
     const monthRecordBreaks = Object.entries(snapshot.breaks ?? {}).flatMap(([bucketKey, byA]) =>
       clubRecordHistory(new Map(Object.entries(byA)), facts)

@@ -39,6 +39,17 @@ async function feedbackListUrl(supabase: Db, athleteId: string, garminActivityId
 }
 
 /**
+ * When the answer was first given: one from before a cover is closed to whoever covers, also when it is changed in those days
+ * (its old words are still in it), so they are not told of it either. Read only when somebody covers.
+ */
+const givenAt = (supabase: Db, athleteId: string, garminActivityId: number | null) => async (): Promise<string | null> => {
+  if (garminActivityId == null) return new Date().toISOString(); // about no run: each save is a new answer
+  const { data } = await supabase.from('workout_feedback').select('created_at')
+    .eq('athlete_id', athleteId).eq('garmin_activity_id', garminActivityId).maybeSingle();
+  return (data as { created_at?: string | null } | null)?.created_at ?? null;
+};
+
+/**
  * The staff alert for one saved answer: pain, a very hard run, or a request for an answer. One place for the save
  * (POST /api/workout-feedback) and for the tick that finishes an open pain alert (pain-alert-job.ts), so both reach
  * the same people with the same words. `claim`: the alert this caller took; it is settled or given back here.
@@ -53,6 +64,7 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
   let painTo: PainTo = null;
   // Somebody may not have heard (a read or a write failed on the way).
   let missed = false;
+  const at = givenAt(supabase, athleteId, garminActivityId);
   try {
     // Same row already loaded for the alert's name — widen to avatar_url too
     // (no new join/table) so the coach's push shows the flagging athlete's
@@ -98,6 +110,8 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     });
     // `managed`: whose phone the staff list could not try, their devices not read.
     const notTried = new Set<string>();
+    // Whom the staff list reaches only by a cover: `mayHear` fills it.
+    const staffCovers = new Map<string, string | null>();
     const tellStaff = (why: FeedbackAlertReason, narrow?: (ids: string[]) => Promise<string[]>, objectId?: string | null, neutral = false) => notifyStaff({
       kind: 'feedback_alert',
       // The workout-feedback triage list, not /dashboard/review (the bug-report form) —
@@ -114,7 +128,7 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
       // The club's head coach is a `runner` by role, so the role routing never reached
       // him: all 16 alerts of 09-07..10-19 went to the club account alone (Ofer, 10-19).
       extraRecipientIds: heads,
-      ...(narrow ? { narrow } : {}),
+      ...(narrow ? { narrow, coverTo: staffCovers } : {}),
       ...(objectId ? { objectId } : {}),
       ...(why === 'pain' ? night : {}),
       ...(managed ? { onDevicesNotRead: (ids: string[]) => ids.forEach((id) => notTried.add(id)) } : {}),
@@ -131,7 +145,7 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     // "Pain", with a name on it, only to those of them who may see this runner's pain. The
     // others still hear the rest of the same save: a very hard run, or a request for an answer.
     if (painNew) {
-      const mayHear = (ids: string[]) => staffWhoMaySeePain(supabase, ids, athleteId, () => { missed = true; });
+      const mayHear = (ids: string[]) => staffWhoMaySeePain(supabase, ids, athleteId, () => { missed = true; }, at, staffCovers);
       // Who reads this pain by relation only hears that there is a report: no name and no "pain" on a lock screen (pain-relations.ts).
       let neutral = new Set<string>();
       await tellFirst('pain', async (ids) => {
@@ -158,7 +172,7 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     // managers; a club runner's club coaches (lib/notifications/feedback-recipients.ts).
     // Best-effort: a lookup that fails costs only this — but an alert with a claim then stays owed (`missed`).
     try {
-      const to = await feedbackRecipients(supabase, athleteId);
+      const to = await feedbackRecipients(supabase, athleteId, at);
       if (painNew) painTo = to.to;
       if (to.incomplete) missed = true;
       // `managed`: who heard it from the staff list does not hear it again, unless only this one passes their mutes.
@@ -174,6 +188,7 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
         tag: `feedback-alert-${athleteId}`,
         ...(managed && painNew ? { category: 'management' as const, orCategory: 'coach' as const } : { category: 'coach' as const }),
         actorAthleteId: athleteId,
+        ...(to.coverTo?.has(coachId) ? { coverTo: to.coverTo.get(coachId) } : {}),
         ...night,
         ...(neutral.has(coachId) ? { hideActor: true } : {}),
         icon: neutral.has(coachId) ? undefined : athlete?.avatar_url?.trim() || undefined,

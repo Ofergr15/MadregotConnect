@@ -2,8 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
 import { eraseSignInsAt } from '@/lib/auth/sign-in-erase';
+import { easyWeekEnds } from '@/lib/plans/easy-week-end';
 import { eraseStoredIds } from '@/lib/account/stored-ids';
+import { forgetEveningMember } from '@/lib/evening-map/store';
+import { eraseHealthFiles } from '@/lib/health-declaration/files';
 import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
+import { endChatSession } from '@/lib/stream/end-chat';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -32,6 +36,7 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   ['activity_plan_matches', 'athlete_id'], ['race_matches', 'athlete_id'], ['race_results', 'athlete_id'],
   ['athlete_pr_exclusions', 'athlete_id'], ['athlete_pr_overrides', 'athlete_id'], ['result_approvals', 'athlete_id'], ['athlete_badges', 'athlete_id'],
   ['athlete_wellness', 'athlete_id'], ['weekly_km_snapshots', 'athlete_id'], ['benchmark_results', 'athlete_id'],
+  ['evening_map_lines', 'athlete_id'], ['evening_map_squares', 'athlete_id'], ['evening_map_people', 'athlete_id'],
   ['shoes', 'athlete_id'], ['athlete_activities', 'athlete_id'],
   // Plans and the academy
   ['workout_deliveries', 'athlete_id'], ['weekly_plans', 'athlete_id'], ['academy_workout_feedback', 'athlete_id'],
@@ -44,7 +49,7 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   ['athlete_pack_history', 'athlete_id'],
   // Plumbing
   ['push_subscriptions', 'athlete_id'], ['email_log', 'athlete_id'], ['onboarding_events', 'athlete_id'],
-  ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'], ['sign_in_sessions', 'athlete_id'],
+  ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'], ['sign_in_sessions', 'athlete_id'], ['member_passwords', 'athlete_id'], ['member_password_links', 'athlete_id'],
 ];
 
 /** The club's posts ABOUT them (a birthday, a cheer, a celebration) — not authored by them. */
@@ -69,13 +74,18 @@ export async function softRemove(db: SupabaseClient, athleteId: string, actorId:
   const stop = await releaseBeforeLeaving(db, { id: athleteId }, actorId);
   if (stop) return { ok: false, ...stop };
   const patch = SOFT_REMOVED;
+  const endEasy = await easyWeekEnds(db, athleteId, actorId);
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
   // Somebody already out keeps the first date: a second removal does not move the month they left.
   const dated = was?.status === 'removed' && !!was.removed_at;
   let { error } = await db.from('athletes').update(dated ? patch : { ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
   if (error) return { ok: false, error: error.message };
+  await endEasy();
   await db.from('push_subscriptions').delete().eq('athlete_id', athleteId);
+  await forgetEveningMember(db, athleteId);
+  // Not when they delete their own account: that has its own step for the chats, and its own time (lib/account/self-delete).
+  if (!evenUnread) await endChatSession(athleteId, db); // best effort, logged there
   return { ok: true };
 }
 
@@ -94,6 +104,20 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   const youth = await eraseYouthData(db, a.id, own21.forms);
   if (youth.erased) removed.u21_registrations = youth.erased;
   if (youth.failed.length) return { ok: false, error: youth.failed.join('; '), removed, failed: youth.failed, authUsers: 0 };
+  // The files of a health declaration do not go with its rows. The same: first, or the admin presses again.
+  const health = await eraseHealthFiles(db, a.id);
+  if (health) return { ok: false, error: health, removed, failed: [health], authUsers: 0 };
+  // What was decided about their results: no key ties it to their row, so it would stay with nobody to press again for.
+  const eraseApprovals = () => db.from('result_approvals').delete().eq('athlete_id', a.id).select('athlete_id');
+  let approvals = await eraseApprovals();
+  if (approvals.error && !missing(approvals.error)) approvals = await eraseApprovals(); // asked again once
+  if (approvals.error && !missing(approvals.error)) {
+    const why = `result_approvals.athlete_id: ${approvals.error.message}`;
+    return { ok: false, error: why, removed, failed: [why], authUsers: 0 };
+  }
+  if (approvals.data?.length) removed.result_approvals = approvals.data.length;
+  // Before the rows go: they are what says which easy runs are on the watch.
+  await (await easyWeekEnds(db, a.id, actorId))();
   for (const key of ABOUT_THEM_PAYLOAD_KEYS) {
     const { data, error } = await db.from('feed_items').delete().eq(`payload->>${key}`, a.id).select('id');
     if (error && !missing(error)) failed.push(`feed_items.payload.${key}`);
@@ -130,25 +154,27 @@ export function stravaLoginEmail(stravaAthleteId: number | null | undefined): st
  * Delete the Supabase auth users with these addresses (case-insensitive). Shared by the admin
  * purge and the member's own account deletion (api/account/delete) so both remove the login the
  * same way. Pages through at most 20 000 users. Never throws.
+ * `ids`: the ones that were deleted.
  */
-export async function deleteAuthUsersByEmail(db: SupabaseClient, addresses: Array<string | null | undefined>): Promise<{ deleted: number; error?: string }> {
+export async function deleteAuthUsersByEmail(db: SupabaseClient, addresses: Array<string | null | undefined>): Promise<{ deleted: number; ids: string[]; error?: string }> {
   const emails = new Set(addresses.filter((e): e is string => !!e).map((e) => e.toLowerCase()));
   let deleted = 0;
+  const ids: string[] = [];
   const errors: string[] = [];
   try {
     for (let page = 1; page <= 20 && emails.size; page++) {
       const { data, error: listError } = await db.auth.admin.listUsers({ page, perPage: 1000 });
-      if (listError) return { deleted, error: `listUsers: ${listError.message}` };
+      if (listError) return { deleted, ids, error: `listUsers: ${listError.message}` };
       const users = data?.users ?? [];
       for (const u of users) {
         if (u.email && emails.has(u.email.toLowerCase())) {
           const r = await db.auth.admin.deleteUser(u.id);
-          if (!r.error) { deleted++; emails.delete(u.email.toLowerCase()); }
+          if (!r.error) { deleted++; ids.push(u.id); emails.delete(u.email.toLowerCase()); }
           else errors.push(`deleteUser ${u.id}: ${r.error.message}`); // a login left alive is a failure, not a skip
         }
       }
       if (users.length < 1000) break;
     }
-  } catch (e) { return { deleted, error: (e as Error).message }; }
-  return errors.length ? { deleted, error: errors.join('; ') } : { deleted };
+  } catch (e) { return { deleted, ids, error: (e as Error).message }; }
+  return errors.length ? { deleted, ids, error: errors.join('; ') } : { deleted, ids };
 }

@@ -21,7 +21,10 @@ import { PaceGroupsUnclearError, clubPaceGoals, clubPaceGroupOf, paceGroupKeyFor
 import { lanesDiffer, type Lane } from './group-lane';
 import { forNoTest, planPaceBasis, type PlanBasis } from './plan-basis';
 import { extractWorkouts } from './report';
+import { bodyRev } from '@/lib/plan-builder/draft-version';
+import { weekVersionOf } from '@/lib/plan-builder/week-version';
 import { packOn, readPackHistory } from '@/lib/groups/pack-history';
+import { errorCode } from '@/lib/errors/swallowed';
 import { restateSteps } from './load';
 import { bandThresholdSec } from './day-send';
 import { PRICING_PROTOCOLS, pricingRows, type PricingSource } from './coach-baseline';
@@ -138,7 +141,7 @@ export async function loadShownPacks(supabase: Supabase, opts: { orThrow?: boole
     return { refs: refsOf(groups), versionOf: (groupId) => Number(paceGroupKeyFor(packs, groupId).slice(-1)) as Lane };
   } catch (e) {
     if (opts.orThrow) throw e;
-    console.error('club packs not read, the club week is shown without paces:', e);
+    console.error('club packs not read, the club week is shown without paces:', errorCode(e));
     return { refs: null, versionOf: () => 2, unread: true };
   }
 }
@@ -162,6 +165,10 @@ export async function loadClubWeek(supabase: Supabase, weekStart: string, opts: 
   if (error) return null;
   return data?.[0]?.parsed_workouts ?? null;
 }
+
+/** Which version of the club's week this is, of all three packs. Means nothing to a screen, which sends it back. */
+export const clubVersionOf = (club: unknown): string =>
+  bodyRev(([1, 2, 3] as const).map((lane) => weekVersionOf(extractWorkouts(club, lane)))).slice(0, 16);
 
 export interface TraineeWeek {
   planId: string | null;
@@ -281,10 +288,11 @@ export async function loadSeniorSeed(
   athleteId: string,
   weekStart: string,
   thresholdSec: number | null,
-  opts: { orThrow?: boolean; clearPacks?: boolean } = {},
+  /** `club`: the club's week the caller has read; absent = read here. */
+  opts: { orThrow?: boolean; clearPacks?: boolean; club?: unknown } = {},
 ): Promise<ParsedWorkout[]> {
   const [club, group] = await Promise.all([
-    loadClubWeek(supabase, weekStart, opts),
+    opts.club ?? loadClubWeek(supabase, weekStart, opts),
     supabase.from('athletes').select('group_id, groups!group_id(name)').eq('id', athleteId).maybeSingle(),
   ]);
   if (opts.orThrow && group.error && !isSchemaMissing(group.error)) throw group.error;

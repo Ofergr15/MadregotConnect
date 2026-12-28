@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { REQUEST_TIMEOUT_MS } from '@/lib/api';
 import { authedFetch } from '@/lib/auth/authed-fetch';
 import { EVENT_KINDS, type EventKind } from '@/lib/events';
+import { saveOrFind } from '@/lib/http/save-or-find';
 import { eventChanges, type EditableEvent } from '@/lib/events/edit-changes';
 import { isShortMapLink, parseMapLink, type MapPoint } from '@/lib/events/map-link';
 import { Button, Sheet, InsetSection, InsetRow, Spinner } from '@/components/ui';
@@ -90,6 +91,7 @@ export function EventSheet({
   onDeleted?: () => void;
 }) {
   const t = useTranslations('calendar');
+  const tPublish = useTranslations('publish');
   const editing = !!event;
 
   const [kind, setKind] = useState<EventKind>(event?.kind ?? 'race');
@@ -111,6 +113,8 @@ export function EventSheet({
   const [readAgain, setReadAgain] = useState(0);
   /** Fields of a save that got no answer (see eventChanges). */
   const unsure = useRef(new Set<string>());
+  /** A new event is told to the whole club: one whose save got no answer is looked for, not sent again. */
+  const adding = useRef(saveOrFind<true>());
 
   // Parsed as you type, so the row below the input can confirm the coordinates
   // BEFORE the event is saved. The paste either resolves to a point on the map or
@@ -234,6 +238,7 @@ export function EventSheet({
     setKind('race'); setName(''); setDate(todayIso()); setLocation(''); setMapLink('');
     setResolved(null); setMapLinkError(''); setPlaceOnly(null);
     setDescription(''); setCapacity(''); setError('');
+    adding.current.forget();
   };
 
   const handleClose = () => {
@@ -283,13 +288,22 @@ export function EventSheet({
         description: description.trim() || undefined,
         capacity: capacity ? Number(capacity) : undefined,
       };
-      const res = await authedFetch('/api/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      const body = JSON.stringify(payload);
+      // One made well before this save is another event of the same name.
+      const from = Date.now() - 10 * 60_000;
+      const saved = await adding.current.save({
+        key: body,
+        send: () => authedFetch('/api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }),
+        find: async () => {
+          const res = await authedFetch(`/api/events?${new URLSearchParams({ kind, from: date, to: date })}`, { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+          if (!res.ok) throw new Error(String(res.status));
+          const { events } = (await res.json()) as { events: Array<{ name: string; date: string; location: string; description: string | null; capacity: number | null; created_at?: string }> };
+          return events.some((e) => !(Date.parse(e.created_at ?? '') < from) && e.name === payload.name && e.date === date && e.location === payload.location
+            && (e.description ?? undefined) === payload.description && (e.capacity ?? undefined) === payload.capacity) || undefined;
+        },
       });
-      const responseData = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(responseData.error || t('addEvent.genericError'));
+      if (saved.state === 'unclear') { setError(tPublish('noAnswer')); onSaved(); return; }   // the calendar behind reads itself again
+      if (saved.state === 'refused') throw new Error(saved.body.error || t('addEvent.genericError'));
       onSaved();
       handleClose();
     } catch (err) {

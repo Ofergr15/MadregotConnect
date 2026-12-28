@@ -114,6 +114,9 @@ function makeDb(opts: { migrated?: boolean } = {}) {
   db = createMemoryDb({
     schema: {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'original_input', 'created_at'],
+      weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+      workout_deliveries: ['id', 'plan_id'],
+      app_settings: ['key', 'value'],
       groups: ['id', 'name'],
       athletes: ['id', 'coach_id', 'group_id', 'status', 'is_youth'],
       activity_plan_matches: ['weekly_plan_id', 'workout_key', 'group_number', 'athlete_id'],
@@ -127,6 +130,7 @@ function makeDb(opts: { migrated?: boolean } = {}) {
       weekly_plans: () => ({ id: uid(), created_at: new Date().toISOString() }),
     },
   });
+  Object.assign(db.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
   db.tables.groups.push({ id: G2, name: 'Group 2' }, { id: G3, name: 'Group 3' });
   for (let i = 0; i < 4; i++) db.tables.athletes.push({ id: uid(), coach_id: COACH_ID, group_id: G2, status: 'active' });
   db.tables.athletes.push({ id: uid(), coach_id: COACH_ID, group_id: G2, status: 'invited' });
@@ -273,6 +277,92 @@ describe('PUT + approve', () => {
     expect(await json(await approve(s.id))).toMatchObject({ status: 409, body: { code: 'week_already_sent' } });
     expect(db.tables.week_suggestions[0].status).toBe('draft');
     expect(libraryWrites).toEqual([]);
+  });
+
+  // The approve reads the week, claims the suggestion, and the save reads the week again.
+  const atSecondRead = (what: (q: Record<string, unknown>) => void) => {
+    const from = db.client.from.bind(db.client);
+    db.client.from = ((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === 'weekly_plans' && db.tables.week_suggestions[0].status === 'approved') what(q);
+      return q;
+    }) as never;
+  };
+  const nextWeek = (status: string) => ({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-20', status, created_at: '2026-12-19T10:00:00Z', parsed_workouts: { workouts: [W(0, 'של המאמן')] } });
+  const weeks = () => db.tables.weekly_plans.filter((r) => r.week_start_date === '2026-12-20');
+
+  it('sent between the check and the write: 409 week_already_sent, the sent week stays and the suggestion is a draft again', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const row = nextWeek('draft');
+    db.tables.weekly_plans.push(row);
+    atSecondRead(() => { row.status = 'pushed'; });
+    expect(await json(await approve(s.id))).toMatchObject({ status: 409, body: { code: 'week_already_sent', error: expect.stringContaining('already sent') } });
+    expect(weeks()).toEqual([expect.objectContaining({ id: row.id, status: 'pushed', parsed_workouts: { workouts: [W(0, 'של המאמן')] } })]);
+    expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
+    expect(libraryWrites).toEqual([]);
+  });
+
+  it.each([['edited', true], ['written for the first time', false]])('a week the coach %s while it was approved: 409, the coach\'s stays, and the next approve takes it', async (_n, before) => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const row = nextWeek('draft');
+    if (before) db.tables.weekly_plans.push(row);
+    let done = false;
+    const real = db.client.from;
+    atSecondRead(() => {
+      if (done) return;
+      done = true;
+      if (before) row.parsed_workouts = { workouts: [W(0, 'עריכה חדשה')] };
+      else db.tables.weekly_plans.push(row);
+    });
+    const kept = before ? 'עריכה חדשה' : 'של המאמן';
+    expect(await json(await approve(s.id))).toMatchObject({ status: 409, body: { code: 'week_changed' } });
+    expect(weeks()).toEqual([expect.objectContaining({ id: row.id, status: 'draft', parsed_workouts: { workouts: [W(0, kept)] } })]);
+    expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
+    db.client.from = real;
+    expect((await approve(s.id)).status).toBe(200);
+    expect(weeks()).toHaveLength(1);
+  });
+
+  it('edited after the save looked whether the week was sent: seen too, and the coach\'s stays', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const row = nextWeek('draft');
+    db.tables.weekly_plans.push(row);
+    const from = db.client.from.bind(db.client);
+    db.client.from = ((t: string) => {
+      if (t === 'workout_deliveries') row.parsed_workouts = { workouts: [W(0, 'עריכה חדשה')] };
+      return from(t as never);
+    }) as never;
+    expect(await json(await approve(s.id))).toMatchObject({ status: 409, body: { code: 'week_changed' } });
+    expect(weeks()).toEqual([expect.objectContaining({ status: 'draft', parsed_workouts: { workouts: [W(0, 'עריכה חדשה')] } })]);
+    expect(db.tables.week_suggestions[0].status).toBe('draft');
+  });
+
+  it('a week that was sent and is a draft again: 409 too, the coach\'s edit stays', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const row = nextWeek('draft');
+    db.tables.weekly_plans.push(row);
+    db.tables.weekly_plan_versions.push({ id: uid(), plan_id: row.id, state: 'published', week_start: '2026-12-20', athlete_id: null, published_at: '2026-12-19T11:00:00Z', source: null });
+    expect(await json(await approve(s.id))).toMatchObject({ status: 409, body: { code: 'week_already_sent' } });
+    expect(weeks()).toEqual([expect.objectContaining({ status: 'draft', parsed_workouts: { workouts: [W(0, 'של המאמן')] } })]);
+    expect(db.tables.week_suggestions[0].status).toBe('draft');
+  });
+
+  it('the second read fails: refused, no second row for the week, and the suggestion is a draft again', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    db.tables.weekly_plans.push(nextWeek('draft'));
+    let writes = 0;
+    atSecondRead((q) => {
+      q.maybeSingle = async () => ({ data: null, error: { code: '57014', message: 'timeout' } });
+      const select = q.select as (...a: unknown[]) => object;
+      q.select = (...a: unknown[]) => Object.assign(select.apply(q, a), { maybeSingle: q.maybeSingle });
+      for (const k of ['insert', 'update']) { const real = q[k] as (...a: unknown[]) => unknown; q[k] = (...a: unknown[]) => { writes += 1; return real.apply(q, a); }; }
+    });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await approve(s.id)).status).toBe(500);
+    said.mockRestore();
+    expect(writes).toBe(0);
+    expect(weeks()).toEqual([expect.objectContaining({ status: 'draft', parsed_workouts: { workouts: [W(0, 'של המאמן')] } })]);
+    expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
   });
 
   it('a grouped week in progress: only this pack changes', async () => {

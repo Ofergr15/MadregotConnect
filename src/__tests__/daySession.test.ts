@@ -220,7 +220,8 @@ const server = {
   daySessionDevices: vi.fn(),
   sendDaySessionPush: vi.fn(),
 };
-vi.mock('@/lib/day-session/server', () => server);
+// What waits for an approval is in gateDoors.test.ts: here the switch is off, and a send is only passed through.
+vi.mock('@/lib/day-session/server', () => ({ ...server, tellOfSession: (_d: string, _n: number, _h: object, send: () => unknown) => send(), unmarkNotified: async () => false, daySessionMessageWaits: async () => false, daySessionMessage: async () => null, callOffSession: async () => false, callOffLate: async () => {} }));
 // The watch route hands the delivery to `after`, which needs a live request outside a test.
 vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/server')>()), after: (p: unknown) => p }));
 
@@ -350,6 +351,32 @@ describe('/api/day-session while the flag is off', () => {
     expect(await said.json()).toMatchObject({ notified: false, notNotified: 'not_marked' });
     expect((await (await PUT(put(BODY))).json()).notNotified).toBeUndefined();
     expect(server.sendDaySessionPush).not.toHaveBeenCalled();
+  });
+
+  it('marked, then the send broke: said in its own field, and publishing again sends nothing', async () => {
+    const { PUT } = await import('@/app/api/day-session/route');
+    publishable();
+    server.claimNotify.mockReset().mockResolvedValueOnce(true).mockResolvedValue(false);
+    server.sendDaySessionPush.mockReset().mockRejectedValue(new Error('down'));
+    const said = await PUT(put(BODY));
+    expect(said.status).toBe(200);
+    const body = await said.json();
+    expect(body).toMatchObject({ session: { id: 'r1' }, notified: false, notifyUnsure: 'push_failed' });
+    expect(body).not.toHaveProperty('notNotified'); // the apps offer to publish again on it
+    const again = await (await PUT(put(BODY))).json();
+    expect(again).not.toHaveProperty('notifyUnsure');
+    expect(again).not.toHaveProperty('notNotified');
+    expect(server.sendDaySessionPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('the field is not there when it was sent, was not read or was not marked', async () => {
+    const { PUT } = await import('@/app/api/day-session/route');
+    publishable();
+    expect(await (await PUT(put(BODY))).json()).not.toHaveProperty('notifyUnsure');
+    server.claimNotify.mockReset().mockRejectedValue(new Error('down'));
+    expect(await (await PUT(put(BODY))).json()).not.toHaveProperty('notifyUnsure');
+    server.daySessionRecipients.mockReset().mockRejectedValue(new Error('down'));
+    expect(await (await PUT(put(BODY))).json()).not.toHaveProperty('notifyUnsure');
   });
 });
 

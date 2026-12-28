@@ -3,7 +3,8 @@ import * as Sentry from '@sentry/nextjs';
 import { workAsyncStorage } from 'next/dist/server/app-render/work-async-storage.external';
 import { fromConsoleArgs, messageTemplate } from '@/lib/observability/error-groups';
 import { errorFields, isNetworkError } from '@/lib/observability/log';
-import { ROUTE_REPORT_HOOK, routeTag, type RouteReportHook } from './report-route-error';
+import { routeTag } from './report-route-error';
+import { ROUTE_REPORT_HOOK, type NotedError, type RouteReportHook } from './route-report-hook';
 
 /**
  * Every API 5xx reaches Sentry (Q-052). `onRequestError` sees only what was thrown OUT
@@ -22,6 +23,8 @@ import { ROUTE_REPORT_HOOK, routeTag, type RouteReportHook } from './report-rout
  * reported by its route, status, method and a short one-way hash of its fixed `error` text
  * (`answerMark`), so two different failures of one route stay two issues. A logged error is rebuilt from its name, message
  * (ids, emails, numbers and Hebrew stripped) and stack, never sent with its `config` (an axios error carries the password).
+ *
+ * A line that holds only `errorCode(err)` (lib/errors/swallowed.ts) still brings its error: the code hands it over here.
  */
 
 interface RequestState {
@@ -42,8 +45,37 @@ function currentState(): { route: string; state: RequestState } | null {
   return { route: routeTag(store.route), state };
 }
 
+/**
+ * The error the last errorCode() was asked about. One slot is enough: a line is logged in the same breath as its code is
+ * read, and the slot is empty again right after. The request it belongs to is kept with it and compared, so no other
+ * request can take it.
+ */
+let noted: (NotedError & { store: object | undefined }) | undefined;
+
+function note(err: unknown, code: string): void {
+  if (err == null) return;
+  const mine = { err, code, store: workAsyncStorage.getStore() as object | undefined };
+  noted = mine;
+  queueMicrotask(() => { if (noted === mine) noted = undefined; });
+}
+
+const holds = (arg: unknown, code: string): boolean =>
+  typeof arg === 'string' ? arg.includes(code)
+    : !!arg && typeof arg === 'object' && !(arg instanceof Error) && Object.values(arg).some((v) => typeof v === 'string' && v.includes(code));
+
+function behind(args: unknown[]): NotedError | undefined {
+  if (!noted || noted.store !== workAsyncStorage.getStore()) return undefined;
+  const { err, code } = noted;
+  return args.some((a) => holds(a, code)) ? { err, code } : undefined;
+}
+
+/** The first line of a stack is the message as it was: only the frames stay, under the scrubbed one. */
+function framesUnder(error: Error, stack: string): string {
+  return [`${error.name}: ${error.message}`, ...stack.split('\n').filter((l) => /^\s+at /.test(l))].join('\n');
+}
+
 /** The error as it may leave: name, scrubbed message, stack (none for a network error). */
-function safeError(args: unknown[]): RequestState['pending'] {
+function safeError(args: unknown[], from: NotedError | undefined): RequestState['pending'] {
   const raw = args.find((a): a is Error => a instanceof Error);
   if (raw) {
     const { errorName, message } = errorFields(raw);
@@ -53,7 +85,16 @@ function safeError(args: unknown[]): RequestState['pending'] {
     error.stack = network ? undefined : raw.stack;
     return { error, synthetic: network || !raw.stack };
   }
-  const line = fromConsoleArgs(args);
+  if (from?.err instanceof Error) {
+    // Its text was kept out of the log on purpose, so what leaves here is its shape: no address, id, number or quoted value.
+    const { errorName, message } = errorFields(from.err);
+    const error = new Error(messageTemplate(message));
+    error.name = errorName;
+    const network = isNetworkError(from.err) || !from.err.stack;
+    error.stack = network ? undefined : framesUnder(error, from.err.stack!);
+    return { error, synthetic: network };
+  }
+  const line = fromConsoleArgs(args, from);
   if (!line) return undefined;
   const error = new Error(messageTemplate([line.source, line.message].filter(Boolean).join(': ')));
   error.name = line.errorName;
@@ -62,8 +103,9 @@ function safeError(args: unknown[]): RequestState['pending'] {
 
 function noteLogged(args: unknown[]): void {
   const current = currentState();
-  if (!current || (current.state.sent !== undefined && args.includes(current.state.sent))) return;
-  current.state.pending = safeError(args) ?? current.state.pending;
+  const from = behind(args);
+  if (!current || (current.state.sent !== undefined && (args.includes(current.state.sent) || from?.err === current.state.sent))) return;
+  current.state.pending = safeError(args, from) ?? current.state.pending;
 }
 
 /** Structured codes a deliberate 501/503 carries. Never free text: a real outage can say "unavailable". */
@@ -159,7 +201,7 @@ export function installCapture5xx(): () => void {
   };
   const error: typeof console.error = (...args) => {
     originalError.apply(console, args);
-    try { noteLogged(args); } catch { /* never break logging */ }
+    try { noteLogged(args); } catch { /* never break logging */ } finally { noted = undefined; }
   };
   Response.json = json;
   console.error = error;
@@ -170,6 +212,8 @@ export function installCapture5xx(): () => void {
       if (state) Object.assign(state, { pending: undefined, sent: err, reported: true });
       keepAliveUntilSent();
     },
+    noted: note,
+    behind,
   };
 
   return () => {

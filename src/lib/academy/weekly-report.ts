@@ -21,6 +21,10 @@ import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { createServerClient } from '@/lib/supabase/server';
 import type { AcademyReportRow } from '@/lib/email';
 import type { AllWorkouts } from './same-day';
+import { TRACK_RULE_COLS, trackFromFormOn, type TrackRow } from './track-rule';
+import { trackKeyOf, type TrackSplit, type TrackWeek } from './track-split';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export interface WeeklyReportRow extends AcademyReportRow {
   athleteId: string;
@@ -37,6 +41,8 @@ export interface WeeklyReportData {
   kmWeekStart: string;
   kmWeekEnd: string;
   rows: WeeklyReportRow[];
+  /** The same rows by track, counts only (`academy_track_from_form`). Only in the whole academy's report. */
+  tracks?: TrackSplit<TrackWeek>;
 }
 
 /** The plan week the report covers: `?weekStart=` snapped to its Sunday, else the last COMPLETED plan week (Israel date). */
@@ -86,16 +92,37 @@ async function loadRuns(ids: string[], kmWeekStart: string, kmWeekEnd: string) {
   return out;
 }
 
+/** Not read = no split, and the report is as before: it must not stop the mail. */
+async function splitByTrack(rows: WeeklyReportRow[]): Promise<TrackSplit<TrackWeek> | undefined> {
+  if (!rows.length) return undefined;
+  try {
+    const db = createServerClient();
+    if (!(await trackFromFormOn(db))) return undefined;
+    const people = await fetchAllRows<TrackRow & { id: string }>((from, to) => db.from('athletes')
+      .select(`id, is_academy, academy_track, ${TRACK_RULE_COLS}`).eq('is_academy', true).order('id').range(from, to) as never);
+    const keys = new Map(people.map((p) => [p.id, trackKeyOf(p)]));
+    const none = (): TrackWeek => ({ trainees: 0, planned: 0, done: 0 });
+    const out: TrackSplit<TrackWeek> = { teams: none(), online: none(), unknown: none() };
+    for (const r of rows) {
+      const key = keys.get(r.athleteId);
+      if (!key) continue;
+      out[key].trainees += 1;
+      // Every workout, as in the mail's own total (mailParams).
+      out[key].planned += (r.all ?? r).plannedCount;
+      out[key].done += (r.all ?? r).completedCount;
+    }
+    return out;
+  } catch (err) {
+    console.error('academy weekly report: tracks not read:', errorCode(err));
+    return undefined;
+  }
+}
+
 export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteIds?: string[] | null; startDay?: WeekStartDay } = {}): Promise<WeeklyReportData> {
   const report = await computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: opts.onlyAthleteIds ?? null, runFigures: true });
   const { kmWeekStart, kmWeekEnd } = kmWindowOf(report.weekStart, opts.startDay);
   const km = sumRunKm(await loadRuns(report.athletes.map((a) => a.athleteId), kmWeekStart, kmWeekEnd), kmWeekStart, opts.startDay);
-  return {
-    weekStart: report.weekStart,
-    weekEnd: report.weekEnd,
-    kmWeekStart,
-    kmWeekEnd,
-    rows: report.athletes.map((a) => ({
+  const rows: WeeklyReportRow[] = report.athletes.map((a) => ({
       athleteId: a.athleteId,
       name: a.name,
       completedCount: a.week.completedCount,
@@ -105,8 +132,10 @@ export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteId
       kmWeek: Math.round((km.get(a.athleteId) ?? 0) * 10) / 10,
       ...(a.noPlan ? { noPlan: true as const } : {}),
       ...(a.week.all ? { all: a.week.all } : {}),
-    })),
-  };
+    }));
+  // A coach's own preview has no split: over their few trainees it would say more than counts.
+  const tracks = opts.onlyAthleteIds ? undefined : await splitByTrack(rows);
+  return { weekStart: report.weekStart, weekEnd: report.weekEnd, kmWeekStart, kmWeekEnd, rows, ...(tracks ? { tracks } : {}) };
 }
 
 /** Why the cron would NOT mail this week (null = it would). Same order the cron checks. */
@@ -126,5 +155,6 @@ export function mailParams(data: WeeklyReportData): Omit<import('@/lib/email').A
     rows: data.rows.map(({ athleteId: _id, all, ...r }) => (all
       ? { ...r, plannedCount: all.plannedCount, completedCount: all.completedCount, completionRate: all.completionRate, avgScore: all.avgScore }
       : r)),
+    ...(data.tracks ? { tracks: data.tracks } : {}),
   };
 }

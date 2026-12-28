@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { answerSurvey, lostAnswer } from '@/lib/survey-answer';
 import { cn } from '@/lib/utils';
 import { SaveFailed } from '@/components/ui';
 
@@ -38,6 +38,7 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
   const { data: live, mutate } = useApi<Answer>(draft || !surveyId ? null : me ? `/api/surveys/${surveyId}?athleteId=${me}` : `/api/surveys/${surveyId}`);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const unsure = useRef(false);
   const data: Answer | undefined = draft
     ? { survey: { options_he: draft.options, closes_at: draft.closesAt, multi_answer: draft.multi }, myResponse: null, myResponses: [], results: null }
     : live;
@@ -62,8 +63,9 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
     setBusy(true);
     setFailed(false);
     try {
-      const res = await fetch(`/api/surveys/${surveyId}/respond`, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: me, optionIndex: i }) });
-      if (res.ok) await mutate();
+      const end = await answerSurvey<Answer>({ surveyId, athleteId: me, option: i, shown: mineAll, unsure });
+      if (end.state === 'saved') await mutate();
+      else if (end.state === 'moved') { setFailed(lostAnswer(end.now, mineAll, i)); await mutate(end.now, { revalidate: false }); }
       else setFailed(true);
     } catch { setFailed(true); } finally { setBusy(false); }
   };

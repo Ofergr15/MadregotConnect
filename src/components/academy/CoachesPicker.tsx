@@ -158,7 +158,7 @@ export function CoachesPicker({
                 </span>
               </span>
               {c.coachId === recommendedId && !on ? (
-                <span className="shrink-0 rounded-[7px] bg-accent-600/15 px-1.5 py-0.5 text-2xs font-black text-accent-900">{t('recommended')}</span>
+                <span className="shrink-0 rounded-[7px] bg-accent-600/15 px-1.5 py-0.5 text-xs font-black text-accent-900">{t('recommended')}</span>
               ) : load !== null ? (
                 <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-page" aria-hidden>
                   <i className="block h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (load / maxLoad) * 100)}%` }} />

@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DID_NOT_RUN } from '@/lib/feedback/day-report';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { failingReads } from './helpers/failing-reads';
 
@@ -47,7 +48,7 @@ function seed(withWellness = true) {
   db = createMemoryDb({
     schema: {
       ...(withWellness ? { athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'] } : {}),
-      workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'feel', 'difficulty', 'created_at'],
+      workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'feel', 'difficulty', 'comment', 'created_at'],
       athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'start_time', 'source'],
     },
   });
@@ -109,6 +110,12 @@ describe('GET /api/academy/body', () => {
     );
     const body = await (await get(`athleteId=${TRAINEE}`)).json();
     expect(body.feel.recent.map((r: { date: string }) => r.date)).toEqual([day(-2), day(-1)]);
+  });
+
+  it('"I did not run today" takes no place of the answers about runs', async () => {
+    const before = await (await get(`athleteId=${TRAINEE}`)).json();
+    for (let i = 0; i < 15; i++) db.tables.workout_feedback.push({ id: uid(), athlete_id: TRAINEE, garmin_activity_id: null, feel: null, difficulty: null, comment: DID_NOT_RUN, created_at: `${TODAY}T08:00:${10 + i}Z` });
+    expect(await (await get(`athleteId=${TRAINEE}`)).json()).toEqual(before);
   });
 
   it('before the wellness table: an answer, with nothing to show yet', async () => {

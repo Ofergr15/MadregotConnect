@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { PACE_KINDS, PACE_MEANINGFUL_SEC, type KindEvidence, type PaceKind } from '@/lib/academy/coach-tools';
@@ -130,7 +130,7 @@ export function PaceSuggestionScreen({ suggestion, onClose, onDone }: {
 
         {faster && suggestion.readiness && (
           <p className="rounded-2xl bg-[#E5F6EC] px-4 py-3 text-[14.5px] leading-snug text-[#0E7A3C]" role="note">
-            ✓ <GateSentence readiness={suggestion.readiness} />
+            <Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> <GateSentence readiness={suggestion.readiness} />
           </p>
         )}
 
@@ -170,7 +170,7 @@ function ResultCard({ result }: { result: PaceUpdateResponse }) {
   if (result.action === 'snooze') return <p className={cn(CARD, 'px-4 py-3 text-[15px] text-ink-700')} role="status">{t('snoozed')}</p>;
   return (
     <div className={cn(CARD, 'px-4 py-3')} role="status">
-      <b className="block text-[16px] font-extrabold text-[#0E7A3C]">✓ {t('done')}</b>
+      <b className="block text-[16px] font-extrabold text-[#0E7A3C]"><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('done')}</b>
       <small className="mt-0.5 block text-[14px] text-ink-500">
         {t.rich('doneWeeks', { ...RICH, count: result.weeks?.length ?? 0 })}{t.rich('doneSent', { ...RICH, count: result.sent ?? 0 })}
       </small>

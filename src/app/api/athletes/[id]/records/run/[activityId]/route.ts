@@ -13,6 +13,9 @@ import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { internalErrorBody } from '@/lib/api-error';
 import { runPrivateFromCaller } from '@/lib/feed/private-run';
+import { withoutMarked } from '@/lib/feed/only-me';
+import { marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
+import { errorCode } from '@/lib/errors/swallowed';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { publicView, readContext } from '@/lib/result-approval/readers';
 
@@ -26,6 +29,9 @@ export const dynamic = 'force-dynamic';
  * is still the record, and — so the confirmation can say exactly what removing it
  * does — the record that would stand without it. Plus the distances the athlete
  * already took it out of, so the page can offer to put it back.
+ *
+ * `only_me_everywhere` (off): a teammate's answer is worked out without the runner's marked runs. Marks not read: `instead` is
+ * null and the answer carries `missing: ['marks']`.
  *
  * Gated like /stats (any club member sees a teammate's records); the remove buttons
  * are the owner's, and the write route enforces that on its own.
@@ -53,6 +59,7 @@ export async function GET(
       return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     }
 
+    const marksRead = mayActFor(caller, id) ? null : readBoardMarks(supabase, caller, [id]);
     const acts = await fetchAllRows<RunActivityRow>((from, to) =>
       supabase
         .from('athlete_activities')
@@ -77,7 +84,9 @@ export async function GET(
     const unmeasured = !!run.activity_type && UNMEASURED_RUN_TYPES.includes(run.activity_type);
     if (unmeasured) return NextResponse.json({ unmeasured, records: [], excludedFrom });
 
-    const runs = await attachLapsForPrs(supabase, id, filterQualifyingRuns(acts));
+    const marks = await marksRead;
+    const unread = !!marks && marksUnread(marks);
+    const runs = await attachLapsForPrs(supabase, id, filterQualifyingRuns(withoutMarked(acts, marks?.runs?.get(id))));
     // `club_result_approval` (off = null): a teammate is told of public results only.
     const approval = mayActFor(caller, id) ? null : await readContext(supabase, id);
     const excluded = approval ? publicView(approval, id, { runs, excluded: takenOut, overrides: await readPrOverrides(supabase, id) }).excluded : takenOut;
@@ -94,7 +103,7 @@ export async function GET(
         bucket: b.key,
         seconds: mine.seconds,
         current: bests.find(x => x.key === b.key)?.activityId === activityId,
-        instead: alt?.seconds != null && alt.date ? { seconds: alt.seconds, date: alt.date, activityId: alt.activityId } : null,
+        instead: !unread && alt?.seconds != null && alt.date ? { seconds: alt.seconds, date: alt.date, activityId: alt.activityId } : null,
       });
     }
     const mate = !mayActFor(caller, id);
@@ -108,9 +117,9 @@ export async function GET(
         records: records.map((r) => ({ bucket: r.bucket, seconds: null, current: r.current, instead: null, paceHidden: true })),
       });
     }
-    return NextResponse.json({ unmeasured, records, excludedFrom });
+    return NextResponse.json({ unmeasured, records, excludedFrom, ...(unread && { missing: ['marks'] }) });
   } catch (error: any) {
-    console.error('Run records error:', error);
+    console.error('Run records error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

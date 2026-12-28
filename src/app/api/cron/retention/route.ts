@@ -4,6 +4,7 @@ import { apiError } from '@/lib/api-error';
 import { cronPaused } from '@/lib/cron-pause';
 import { sweepDeletedLeftovers } from '@/lib/account/leftovers';
 import { eraseJoinAnswers } from '@/lib/join-flow/erase';
+import { purgeEveningMap } from '@/lib/evening-map/store';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,9 @@ async function run(request: NextRequest) {
   // Always writes: what it takes out was collected under this promise (docs/data-retention.md).
   const joiners = await eraseJoinAnswers(db);
   console.log(`[retention] sign-up birth dates: erased=${joiners.erased} failed=${joiners.failed.length}`);
+  // Always deletes, by the same rule: where people ran is kept for one evening (docs/data-retention.md).
+  const evening = await purgeEveningMap(db);
+  if (evening.failed.length) console.error(`[retention] evening map: failed=${evening.failed.join(' ')}`);
   return NextResponse.json({ ...report, leftovers, joiners });
 }
 export const POST = run;

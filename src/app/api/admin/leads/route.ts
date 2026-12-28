@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
 
     const now = new Date().toISOString();
     const card = searchParams.get('card') === '1' && await isFeatureEnabled(INQUIRIES_CARD_FEATURE, caller.athleteId, db).catch(() => false);
-    const { leads, rows, approved, lastStep, under21, notRead } = await readInquiries(db, access, now, { timeline: true, partial: card });
+    const { leads, rows, approved, lastStep, under21, marks, notRead } = await readInquiries(db, access, now, { timeline: true, partial: card });
 
     const viewing = !!caller.viewingAsBy;
     const wanted = filterLeads(leads, query);
@@ -60,7 +61,11 @@ export async function GET(request: Request) {
       const timeline = leadTimeline(lead, rows);
       const lastEmail = timeline.find((t) => t.kind === 'email')?.at ?? null;
       const row = inquiryFor({ ...lead, lastEmail, timeline }, access);
-      return more ? { ...row, phone: null, card: more.cards.get(lead.ref) ?? null } : row;
+      if (!more) return row;
+      const card = more.cards.get(lead.ref) ?? null;
+      // The request the card's approval decides on: the first one of the row.
+      const mark = marks.get(lead.signupIds[0]);
+      return { ...row, phone: null, card: card && mark ? { ...card, requestMark: mark } : card };
     });
 
     const extra = more ? {
@@ -71,7 +76,7 @@ export async function GET(request: Request) {
     } : {};
     return NextResponse.json({ leads: out, canApprove: access.level === 'act', at: now, ...extra }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
-    console.error('Failed to build the leads list:', err);
+    console.error('Failed to build the leads list:', errorCode(err));
     return NextResponse.json({ error: 'Failed to build the leads list' }, { status: err instanceof NotRead ? 503 : 500 });
   }
 }

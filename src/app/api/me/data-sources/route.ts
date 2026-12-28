@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
     if (!payload) return NextResponse.json({ error: 'athlete not found' }, { status: 404 });
     return NextResponse.json(payload);
   } catch (error: any) {
-    console.error('data-sources status failed:', error?.code ?? error?.message);
+    console.error('data-sources status failed:', errorCode(error));
     return NextResponse.json({ error: 'failed to load' }, { status: 500 });
   }
 }

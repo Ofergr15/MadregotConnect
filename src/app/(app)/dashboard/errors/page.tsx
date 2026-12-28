@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { Bug } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
@@ -8,6 +7,7 @@ import { cn } from '@/lib/utils';
 import type { TopError } from '@/lib/observability/error-groups';
 import type { StatusReport } from '@/lib/status/collect';
 import { StravaCheck } from '@/components/admin/StravaCheck';
+import { BackNav } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← שגיאות השרת (task 261): the server's errors of the last 7 days, grouped by
@@ -40,7 +40,7 @@ export default function ServerErrorsPage() {
   const fresh = groups.filter((g) => g.isNew).length;
   return (
     <div className="pb-10" dir="rtl">
-      <Link href="/dashboard/coach-tools" className="inline-flex min-h-[44px] items-center text-[17px] text-[#1525FF]">{t('back')}</Link>
+      <BackNav label={t('back')} href="/dashboard/coach-tools" />
       <div className="flex items-center gap-3 pb-3">
         <span className="grid h-[44px] w-[44px] place-items-center rounded-[12px] bg-[#1D1E26] text-white"><Bug className="h-6 w-6" aria-hidden /></span>
         <h1 className="text-[28px] font-extrabold tracking-[-0.4px] text-ink-900">{t('title')}</h1>

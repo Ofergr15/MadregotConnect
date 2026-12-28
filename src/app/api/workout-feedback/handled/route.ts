@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
+import { inScope, staffScopeSince } from '@/lib/academy/staff-scope';
+import { openFrom } from '@/lib/academy/coach-cover';
 import { readJsonObject } from '@/lib/api/parse-body';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +17,7 @@ export const dynamic = 'force-dynamic';
  * lib/feedback/waiting.ts reads as answered. A row that already holds a coach's written
  * reply keeps its signature (coach_reply_by is whose name the runner sees on those words)
  * and only moves its time up to the runner's last message. Only feedback the caller may see
- * (staffAthleteScope: an academy coach, their own trainees).
+ * (staffScopeSince: an academy coach, their own trainees).
  */
 export async function POST(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -25,13 +27,14 @@ export async function POST(request: Request) {
   const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
   if (!ids.length) return NextResponse.json({ error: 'ids required' }, { status: 400 });
   const supabase = createServerClient();
-  const [scope, { data, error }] = await Promise.all([
-    staffAthleteScope(supabase, caller, { orThrow: true }).catch((err: unknown) => { console.error('[workout-feedback/handled] scope not read:', err); return 'unread' as const; }),
-    supabase.from('workout_feedback').select('id, athlete_id, coach_reply, coach_reply_at').in('id', ids),
+  const [reach, { data, error }] = await Promise.all([
+    staffScopeSince(supabase, caller, { orThrow: true }).catch((err: unknown) => { console.error('[workout-feedback/handled] scope not read:', errorCode(err)); return 'unread' as const; }),
+    supabase.from('workout_feedback').select('id, athlete_id, coach_reply, coach_reply_at, created_at').in('id', ids),
   ]);
-  if (error || scope === 'unread') return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-  type Row = { id: string; athlete_id: string; coach_reply?: string | null; coach_reply_at: string | null };
-  const mine = inScope((data || []) as Row[], scope, (r) => r.athlete_id);
+  if (error || reach === 'unread') return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  type Row = { id: string; athlete_id: string; coach_reply?: string | null; coach_reply_at: string | null; created_at: string | null };
+  // Whoever covers for a coach: only what was given since they do.
+  const mine = inScope((data || []) as Row[], reach.scope, (r) => r.athlete_id).filter((r) => openFrom(reach.from.get(r.athlete_id), r.created_at));
   if (!mine.length) return NextResponse.json({ handled: 0 });
   const unsigned = mine.filter((r) => !r.coach_reply);
   const signed = mine.filter((r) => !!r.coach_reply);

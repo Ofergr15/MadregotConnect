@@ -8,6 +8,7 @@ import { fillOfflineGap } from '@/lib/race-live/gap-fill';
 import { entriesWithSharing, writePosition } from '@/lib/race-live/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isYouthCaller } from '@/lib/youth/world';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     source: 'phone',
   });
   if (error) {
-    console.error('race-live position save', error);
+    console.error('race-live position save', errorCode(error));
     return NextResponse.json({ error: 'save failed', code: 'internal' }, { status: 500 });
   }
   // On a resumed session the phone adds these to its own counters from now on.
@@ -85,12 +86,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const stop = await db.from('race_entries').update({ sharing_stopped_at: new Date().toISOString() })
     .eq('event_id', eventId).eq('athlete_id', caller.athleteId);
   if (stop.error && !isMissingColumn(stop.error, 'sharing_stopped_at')) {
-    console.error('race-live stop sharing', stop.error);
+    console.error('race-live stop sharing', errorCode(stop.error));
     return NextResponse.json({ error: 'delete failed', code: 'internal' }, { status: 500 });
   }
   const { error } = await db.from('race_positions').delete().eq('event_id', eventId).eq('athlete_id', caller.athleteId);
   if (error) {
-    console.error('race-live position delete', error);
+    console.error('race-live position delete', errorCode(error));
     return NextResponse.json({ error: 'delete failed', code: 'internal' }, { status: 500 });
   }
   // durable: false = 225 not pasted yet, so the next LiveTrack poll may write the row back.

@@ -18,6 +18,8 @@ interface UseActivityDetailsArgs {
   fallbackSplits?: Split[] | null;
   /** Fetch on mount (detail page) vs. on demand (feed card, on expand). */
   auto?: boolean;
+  /** Extra parts of the details answer (`include` of the route). One value for the life of the screen. */
+  include?: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export function useActivityDetails({
   startTime,
   fallbackSplits,
   auto = false,
+  include,
 }: UseActivityDetailsArgs) {
   const [details, setDetails] = useState<ActivityDetailsData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -79,7 +82,7 @@ export function useActivityDetails({
           .then((r) => (r.status === 400 ? null : r))
           .catch(() => null)
         : null;
-      const res = await fetchActivityDetails(activityId, aid);
+      const res = await fetchActivityDetails(activityId, aid, include);
       let liveSplits: Split[] = [];
       let row: ActivityDetailsData['activity'] = null;
       if (res.ok) {
@@ -88,7 +91,10 @@ export function useActivityDetails({
         if (Array.isArray(d?.splits)) liveSplits = d.splits;
         row = d?.activity ?? null;
       } else {
-        setError(res.status === 404 ? 'not-found' : res.status === 403 ? 'forbidden' : 'failed');
+        const why = res.status === 404 ? 'not-found' : res.status === 403 ? 'forbidden' : 'failed';
+        setError(why);
+        // A read that failed may be asked again (`load`); an answer may not.
+        if (why === 'failed') startedRef.current = false;
       }
 
       // The day's plan, in one request: the pace bands for the chart overlay, and
@@ -117,10 +123,11 @@ export function useActivityDetails({
       }
     } catch {
       setError('failed');
+      startedRef.current = false;
     } finally {
       setLoading(false);
     }
-  }, [activityId]);
+  }, [activityId, include]);
 
   useEffect(() => {
     if (auto) load();

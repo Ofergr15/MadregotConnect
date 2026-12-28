@@ -5,6 +5,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { isStrengthType } from '@/lib/activities/kinds';
 import { activeSets, exerciseCount, isMissingExerciseSetsColumn, type StrengthHr, type StrengthSet } from '@/lib/activities/strength';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
       sets = (s?.exercise_sets as StrengthSet[] | null) ?? null;
       hr = (s?.strength_hr as StrengthHr | null) ?? null;
       sufferScore = (s?.suffer_score as number | null) ?? null;
-    } else if (!isMissingExerciseSetsColumn(sErr)) console.error('strength sets read failed', sErr.message);
+    } else if (!isMissingExerciseSetsColumn(sErr)) console.error('strength sets read failed', errorCode(sErr));
     // training_effect is migration 160 (applied) — read apart so a missing 210 doesn't take it down.
     const { data: te } = await db.from('athlete_activities').select('training_effect').eq('id', id).maybeSingle();
     const trainingEffect = (te?.training_effect as { aerobic?: number | null; anaerobic?: number | null; label?: string | null; load?: number | null } | null) ?? null;
@@ -88,7 +89,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err: unknown) {
-    console.error('GET /api/activities/strength error:', err);
+    console.error('GET /api/activities/strength error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

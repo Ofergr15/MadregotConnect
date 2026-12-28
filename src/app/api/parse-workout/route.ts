@@ -5,6 +5,7 @@ import { lineReader } from '@/lib/academy/one-line-reader';
 import { authError, requireSession } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { unreadableFile } from '@/lib/ai/media-type';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { readWeekFreed } from '@/lib/plan-builder/server';
 import { planWeekStartOf } from '@/lib/utils';
@@ -23,6 +24,8 @@ export const maxDuration = 300;
 // reports when that budget runs out).
 // `week_start_date` (optional): the club's week it is read for. A workout then takes no part number that the week already used
 // for another one (lib/plan-builder/copied-parts). Without it the numbers are as they were read.
+// `for_trainee: true` (optional): it is read for one trainee's own week. With `entry_same_result` on, nothing nobody wrote is added,
+// and the answer has `notWritten` (lib/ai/as-written.ts) and `restsNotWritten` (lib/ai/unwritten-rests.ts). Off, or without it: the reading it always was.
 export async function POST(req: NextRequest) {
   try {
     const auth = await requireSession(req);
@@ -37,7 +40,7 @@ export async function POST(req: NextRequest) {
       reportRouteError('parse-workout', new Error('The request body is not JSON'), undefined, 400);
       return NextResponse.json({ error: 'The request was not complete', code: 'bad_body' }, { status: 400 });
     }
-    const { text, image, imageMediaType, week_start_date: week } = body;
+    const { text, image, imageMediaType, week_start_date: week, for_trainee: forTrainee } = body;
 
     if (!text && !image) {
       return NextResponse.json(
@@ -46,16 +49,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const asWritten = forTrainee === true && (await clubSwitchOn('entry_same_result', createServerClient()));
     const input = {
       text,
       imageBase64: image || undefined,
       imageMediaType: image ? (imageMediaType || 'image/png') : undefined,
+      ...(asWritten ? { asWritten } : {}),
     };
     // A picture is read by the model alone.
     const reader = image ? LIVE_READER : await lineReader(createServerClient);
     const result = await (reader === LIVE_READER ? parseWorkoutPlan(input) : parseWorkoutPlan(input, undefined, reader));
 
-    const known = typeof week === 'string' && isCalendarDate(week) && planWeekStartOf(week) === week;
+    // A trainee's week does not share the club's part numbers.
+    const known = !asWritten && typeof week === 'string' && isCalendarDate(week) && planWeekStartOf(week) === week;
     return NextResponse.json(known ? (await readWeekFreed(createServerClient(), week, result)).plan : result);
   } catch (error: any) {
     console.error('Parse workout error:', error);

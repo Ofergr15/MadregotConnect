@@ -14,6 +14,7 @@ import { exifToIso } from '@/lib/photos/video-time';
 import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
 import { unstable_cache } from 'next/cache';
 import { budgetStopped, markFolderWanted, muxConfigured, muxHls, muxPoster, readMuxBudget, readMuxMap, type MuxMap } from '@/lib/photos/mux';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // Which videos have a viewing copy (lib/photos/mux), cached a couple of minutes.
 // No copies while the budget guard has them off for the month (lib/photos/mux): the originals play.
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
       })),
     });
   } catch (error) {
-    console.error('photos folder failed:', error);
+    console.error('photos folder failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the folder' }, { status: 500 });
   }
 }

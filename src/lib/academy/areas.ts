@@ -4,7 +4,7 @@
 //
 //   בית      the home
 //   אנשים    מתאמנים · מועמדים · מאמנים
-//   תוכניות  השבוע · ספר אימונים · שעונים
+//   תוכניות  השבוע · ספר האימונים · השבוע בשעונים (the app's names)
 //   מעקב     מוכנות · ביצוע · טסטים · תוצאות
 //   שיחות    the threads
 //
@@ -22,22 +22,17 @@ export type AcademySection =
   | 'threads'
   | 'payments' | 'settings';
 
-export const AREAS: ReadonlyArray<{ key: AcademyArea; label: string }> = [
-  { key: 'home', label: 'בית' },
-  { key: 'people', label: 'אנשים' },
-  { key: 'plans', label: 'תוכניות' },
-  { key: 'track', label: 'מעקב' },
-  { key: 'threads', label: 'שיחות' },
-];
+/** In the bar's order. Their names are messages: academyShell.area_<key>. */
+export const AREAS: ReadonlyArray<AcademyArea> = ['home', 'people', 'plans', 'track', 'threads'];
 
-/** The title row's heading per area. The home keeps the academy's own name. */
-export const AREA_TITLE: Record<AcademyArea, string> = {
-  home: 'אקדמיה',
-  people: 'אנשים',
-  plans: 'תוכניות',
-  track: 'מעקב',
-  threads: 'שיחות',
-};
+/** The title row's heading per area (a key of academyShell). The home keeps the academy's own name. */
+export const AREA_TITLE = {
+  home: 'areaTitle_home',
+  people: 'area_people',
+  plans: 'area_plans',
+  track: 'area_track',
+  threads: 'area_threads',
+} as const satisfies Record<AcademyArea, string>;
 
 /** Which area a section is drawn under; null = behind the ⚙. */
 export const AREA_OF: Record<AcademySection, AcademyArea | null> = {
@@ -49,26 +44,29 @@ export const AREA_OF: Record<AcademySection, AcademyArea | null> = {
   payments: null, settings: null,
 };
 
-const SUB_TABS: Record<AcademyArea, ReadonlyArray<{ section: AcademySection; label: string; managerOnly?: boolean }>> = {
-  home: [{ section: 'overview', label: 'בית' }],
+/** A section that is a sub-tab of an area; its name is academyShell.sub_<section>. */
+export type AcademySubTab = Exclude<AcademySection, 'payments' | 'settings'>;
+
+const SUB_TABS: Record<AcademyArea, ReadonlyArray<{ section: AcademySubTab; managerOnly?: boolean }>> = {
+  home: [{ section: 'overview' }],
   people: [
-    { section: 'members', label: 'מתאמנים' },
-    { section: 'funnel', label: 'מועמדים', managerOnly: true },
-    { section: 'coaches', label: 'מאמנים', managerOnly: true },
+    { section: 'members' },
+    { section: 'funnel', managerOnly: true },
+    { section: 'coaches', managerOnly: true },
   ],
   plans: [
-    { section: 'plans', label: 'השבוע' },
-    { section: 'book', label: 'ספר אימונים' },
-    { section: 'dispatch', label: 'שעונים' },
+    { section: 'plans' },
+    { section: 'book' },
+    { section: 'dispatch' },
   ],
   track: [
     // First: who is ready for more this week (trainee-experience-v2 C1).
-    { section: 'readiness', label: 'מוכנות' },
-    { section: 'compliance', label: 'ביצוע' },
-    { section: 'tests', label: 'טסטים' },
-    { section: 'results', label: 'תוצאות' },
+    { section: 'readiness' },
+    { section: 'compliance' },
+    { section: 'tests' },
+    { section: 'results' },
   ],
-  threads: [{ section: 'threads', label: 'שיחות' }],
+  threads: [{ section: 'threads' }],
 };
 
 /** The sections that are the academy manager's alone. The routes refuse a coach anyway. */
@@ -79,8 +77,8 @@ export function sectionAllowed(section: AcademySection, isManager: boolean): boo
 }
 
 /** An area's sub-tabs for this viewer. A single entry means "no segmented control". */
-export function subTabsOf(area: AcademyArea, isManager: boolean): Array<{ section: AcademySection; label: string }> {
-  return SUB_TABS[area].filter((s) => isManager || !s.managerOnly).map(({ section, label }) => ({ section, label }));
+export function subTabsOf(area: AcademyArea, isManager: boolean): AcademySubTab[] {
+  return SUB_TABS[area].filter((s) => isManager || !s.managerOnly).map(({ section }) => section);
 }
 
 export function defaultSectionOf(area: AcademyArea): AcademySection {

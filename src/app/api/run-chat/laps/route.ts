@@ -14,6 +14,7 @@ import { enrichActivityRowFromStrava } from '@/lib/strava/enrich';
 import { mayActFor } from '@/lib/auth/self-or-staff';
 import { formatPace, paceSeconds } from '@/lib/run-chat/run-analysis';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
           activity = fresh ?? activity;
         }
       } catch (error) {
-        console.warn('GET /api/run-chat/laps: on-demand enrichment failed', activityId, error);
+        console.warn('GET /api/run-chat/laps: on-demand enrichment failed', activityId, errorCode(error));
       }
     }
 
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (error: unknown) {
-    console.error('GET /api/run-chat/laps error:', error);
+    console.error('GET /api/run-chat/laps error:', errorCode(error));
     return NextResponse.json({ error: 'Could not load laps' }, { status: 500 });
   }
 }

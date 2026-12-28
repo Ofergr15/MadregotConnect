@@ -26,6 +26,8 @@ type Listed = {
 /** Pages the fake Garmin account will serve, keyed by the offset asked for. */
 let pages: Map<number, Listed[]>;
 let requestedOffsets: number[];
+/** The offset at which the fake account answers with a failure. */
+let failAt: number | null = null;
 
 const listRow = (id: number, over: Partial<Listed> = {}): Listed => ({
   activityId: id,
@@ -41,6 +43,7 @@ vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
     async getActivities(start: number, _limit: number) {
       requestedOffsets.push(start);
+      if (start === failAt) throw new Error('garmin down');
       return pages.get(start) ?? [];
     }
   },
@@ -139,6 +142,7 @@ const run = (opts: Parameters<typeof backfillGarminHistory>[1] = {}) =>
 const fullPage = (from: number) => Array.from({ length: 100 }, (_, i) => listRow(from + i));
 
 beforeEach(() => {
+  failAt = null;
   pages = new Map();
   requestedOffsets = [];
   storedIds = [];
@@ -272,6 +276,24 @@ describe('backfillGarminHistory', () => {
     pages.set(90, [listRow(2)]);
     await run({ maxPages: 1, rematch: true });
     expect(rematch).toHaveBeenCalledWith('athlete-1');
+  });
+
+  // The app and the website stop their walk on `error`: only a real stop may be one.
+  it('badges or matching that failed are a warning; the runs are in and the walk goes on', async () => {
+    awardBadges.mockRejectedValueOnce(new Error('b down'));
+    rematch.mockRejectedValueOnce(new Error('m down'));
+    pages.set(90, fullPage(1000));
+    const [r] = (await run({ maxPages: 1, rematch: true })).athletes;
+    expect(r).toMatchObject({ imported: 100, nextPage: 2, warning: 'badges: b down; match: m down' });
+    expect(r).not.toHaveProperty('error');
+  });
+
+  it('a stop after runs came in is an error, and badges that failed do not mix into it', async () => {
+    awardBadges.mockRejectedValueOnce(new Error('b down'));
+    pages.set(90, fullPage(1000));
+    failAt = 180;
+    const [r] = (await run({ maxPages: 3 })).athletes;
+    expect(r).toMatchObject({ imported: 100, nextPage: 2, error: 'garmin down', warning: 'badges: b down' });
   });
 
   // The fault that made the first real import fail. The cross-source duplicate

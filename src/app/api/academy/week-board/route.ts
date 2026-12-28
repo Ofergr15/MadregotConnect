@@ -5,14 +5,16 @@ import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerMaySeePainAnswer } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { loadClubWeek, loadPlanBasis, loadShownPacks, loadThresholds, loadTraineeWeeks } from '@/lib/academy/book-server';
+import { clubVersionOf, loadClubWeek, loadPlanBasis, loadShownPacks, loadThresholds, loadTraineeWeeks } from '@/lib/academy/book-server';
 import { weekVersionOf } from '@/lib/plan-builder/week-version';
+import { withWeekDraft } from '@/lib/academy/week-draft';
 import { extractWorkouts } from '@/lib/academy/report';
 import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from '@/lib/academy/report';
 import { weekTotals } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, guessKind, sessionSize, structureName } from '@/lib/academy/book-steps';
 import { plannedRpeFor } from '@/lib/academy/planned-effort';
+import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { oneWorkPace, type WeekBoard, type WeekBoardWorkout } from '@/lib/academy/week-board';
 import { boardRow, offLineOf, plannedKmEnds, plannedRangeFields, restDaysOf } from '@/lib/academy/board';
 import { loadBoardMarks, rowMarks } from '@/lib/academy/board-server';
@@ -31,14 +33,17 @@ import { COACH_ID } from '@/lib/constants';
 import { planRowsFilter } from '@/lib/plans/scope';
 import { rowWithoutPackPaces, workoutWithoutPackPaces } from '@/lib/academy/pack-pace';
 import { plansForRunner } from '@/lib/plans/given-plan';
+import { publishedClubWeek } from '@/lib/plans/published-week';
+import { clubWeekOffered } from '@/lib/academy/club-week-copy';
 import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
-import { isManualPlan } from '@/lib/plans/scope-server';
+import { isManualPlan, noClubWeekIds } from '@/lib/plans/scope-server';
 import { watchDates, watchKeys, type SentRow } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
 import { loadWeekMonitoring, monitoredTrainees } from '@/lib/academy/monitoring-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,23 +104,28 @@ export async function GET(request: Request) {
     // and the month's bars are the same numbers. A failure costs the ⚡, not the week.
     const loadsP = athleteLoads(supabase, athleteId, { since: shiftDate(today, -BACKFILL_DAYS), write: !caller.viewingAsBy, today })
       .catch((err) => {
-        console.error('week-board loads failed (the week still answers):', err);
+        console.error('week-board loads failed (the week still answers):', errorCode(err));
         return null;
       });
     const noDataP = loadNoDataIds(supabase, [athleteId], today);
     const awayP = readAway(supabase, [athleteId]).catch(() => null);
+    const draftP = canPlan ? withWeekDraft(supabase, [athleteId], weekStart) : null;
     // Monitoring (flag academy_monitoring_v1, on by default, resolved for the caller): the trainee's RPE and pain per
     // day, for the staff of this academy trainee only (monitoredTrainees: their coach, the academy manager, admin). Not
     // for the trainee's own read, and not on a club runner's board, which `mayCoach` lets a manager open. Any doubt is "off".
     const monitoringOnP = isFeatureEnabled('academy_monitoring_v1', caller.athleteId)
       .then(async on => on && caller.athleteId !== athleteId && (await monitoredTrainees(supabase, caller, [athleteId])).length > 0)
       .catch((err) => {
-        console.error('week-board monitoring gate failed (off):', err);
+        console.error('week-board monitoring gate failed (off):', errorCode(err));
         return false;
       });
+    // Switch `coach_runs_without_plan`: what was said of a run no workout took, for the same people as the effort and pain above. Any doubt is "off".
+    const runsSaidOnP = canPlan ? isFeatureEnabled('coach_runs_without_plan', caller.athleteId)
+      .then(async on => on && (await monitoredTrainees(supabase, caller, [athleteId])).length > 0)
+      .catch(() => false) : false;
     // When data last arrived, for whoever coaches them and never for the trainee's own read. Any doubt is "off".
     const lastSyncOnP = canPlan ? isFeatureEnabled('coach_trainee_last_sync', caller.athleteId).catch(() => false) : false;
-    const [report, deliveries, me, thresholds, loads, { feeds, unread: feedUnread, lastSync }, test, planRows, ownNow] = await Promise.all([
+    const [report, deliveries, me, thresholds, loads, { feeds, unread: feedUnread, lastSync }, test, planRows, ownNow, outside] = await Promise.all([
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
       supabase
         .from('workout_deliveries')
@@ -140,6 +150,8 @@ export async function GET(request: Request) {
         .eq('week_start_date', weekStart),
       // For whoever may write over it. Not read is an error: '' would say that there is nothing to lose.
       canPlan ? loadTraineeWeeks(supabase, [athleteId], weekStart, { orThrow: true, skipTakenBack: true }) : null,
+      // It never throws: not read = nobody, and the words are as before.
+      planOutsideFrom(supabase, [athleteId]),
     ]);
     // Not read is not "not on the watch", and not "the club's week is theirs". What is not there yet is none.
     for (const { error } of [deliveries, me, planRows]) if (error && !isSchemaMissing(error)) throw error;
@@ -184,24 +196,26 @@ export async function GET(request: Request) {
       weekStartOf: planWeekStartOf,
       today,
     });
-    const sentKeys = watchKeys({ planRows: weekPlanRows, deliveries: sent, today });
-    // The footer marks need only the matched runs, so they are read while the steps' lane
-    // is resolved below rather than after it.
-    const marksP = loadBoardMarks(supabase, {
-      athleteId, weekStart, weekEnd,
-      activityIds: [...rows, ...others].filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
-    }).catch((err) => {
-      console.error('week-board marks failed (the week still answers):', err);
-      return null;
-    });
-    // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
-    // From the start of the week: nothing said about its runs is older than that.
-    const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
+    const sentKeys = watchKeys({ athleteId, planRows: weekPlanRows, deliveries: sent, today });
     // The report may still grade a trainee with no week of their own by the club's (club-week-from.ts). None of its rows is
     // drawn here, so a run one of them took is a run beside the plan, as every other. By its id: once, whoever took it.
     const unclaimedRuns = report.athletes[0]?.week.unmatched ?? [];
     const unmatchedRuns = ownWeek ? unclaimedRuns
       : [...new Map([...unclaimedRuns, ...graded.flatMap(r => (r.actual ? [r.actual] : []))].map(a => [String(a.id), a])).values()];
+    // The footer marks need only the matched runs, so they are read while the steps' lane
+    // is resolved below rather than after it.
+    const runsSaid = await runsSaidOnP;
+    const marksP = loadBoardMarks(supabase, {
+      athleteId, weekStart, weekEnd,
+      activityIds: [...[...rows, ...others].filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
+        ...(runsSaid ? unmatchedRuns.map(a => String(a.id)) : [])],
+    }).catch((err) => {
+      console.error('week-board marks failed (the week still answers):', errorCode(err));
+      return null;
+    });
+    // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
+    // From the start of the week: nothing said about its runs is older than that.
+    const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
     const monitoringP = monitoringOnP.then(on => (on
       ? loadWeekMonitoring(supabase, {
         athleteId, weekStart, weekEnd,
@@ -210,7 +224,7 @@ export async function GET(request: Request) {
           ...unmatchedRuns.map(a => String(a.id)),
         ],
       }).catch((err) => {
-        console.error('week-board monitoring failed (the week still answers):', err);
+        console.error('week-board monitoring failed (the week still answers):', errorCode(err));
         return 'missing' as const;
       })
       : null));
@@ -320,7 +334,8 @@ export async function GET(request: Request) {
         ...(graded.excuse ? { excuse: graded.excuse } : {}),
         ...logged,
         // A logged strength session answers for its workout: it was done, whatever no run can say.
-        ...(other ? { workoutKey: row.planned.workoutKey, ...(row.notJudged && !logged.strengthActivityId ? { notJudged: true as const } : {}) } : {}),
+        ...(other ? { workoutKey: row.planned.workoutKey } : {}),
+        ...(row.notJudged && !logged.strengthActivityId ? { notJudged: true as const } : {}),
         // Absent unless the monitoring flag is on for the caller (older clients read no new key).
         ...(monitoring && !other ? monitoring.forDay(row.date, row.completed && activityId ? [activityId] : [],
           others.flatMap(o => (o.date === row.date && o.actual?.id ? [String(o.actual.id)] : []))) : {}),
@@ -337,13 +352,19 @@ export async function GET(request: Request) {
 
     // The week's runs no session claimed — a run on a rest day, the second run of a day:
     // their own rows ("ריצה לא מתוכננת"), in the done km, time and ⚡ (issue 25).
+    const saidOfRun = (id: string) => {
+      const feel = marks?.byActivity.get(id)?.feel;
+      const comment = commentOf(id);
+      const { rpe, pain } = monitoring?.forRun(id) ?? {};
+      return { ...(feel != null ? { feel } : {}), ...(comment ? { comment } : {}), ...(rpe ? { rpe } : {}), ...(pain ? { pain } : {}) };
+    };
     const unplanned = unmatchedRuns.map(a => ({
       activityId: String(a.id),
       date: a.date,
       distanceM: a.distance || null,
       durationSec: (a.movingDuration ?? a.duration) || null,
       load: loadOf.get(String(a.id)) != null ? Math.round(loadOf.get(String(a.id)) as number) : null,
-      ...(second.some(w => w.activityId === String(a.id)) ? { sameDay: true as const } : {}),
+      ...(second.some(w => w.activityId === String(a.id)) ? { sameDay: true as const } : runsSaid ? saidOfRun(String(a.id)) : {}),
     })).sort((x, y) => x.date.localeCompare(y.date));
 
     // The week's ⚡: planned = the plan's non-optional sessions summed unrounded and then
@@ -369,6 +390,7 @@ export async function GET(request: Request) {
     const unclaimed = (u: { distanceM: number | null; durationSec: number | null }) => (
       { completed: true, plannedM: null, actualM: u.distanceM, plannedSec: null, actualSec: u.durationSec, notPlanned: true });
 
+    const drafts = await draftP;
     const body: WeekBoard = {
       weekStart,
       weekEnd,
@@ -408,20 +430,22 @@ export async function GET(request: Request) {
       loadOk: !!loads && loadStatus(loads.rows, today, { feed: feeds.run, pending: loads.pending }).kind === 'ok',
       test,
       canWatch: feeds.canWatch,
+      ...(outside.has(athleteId) ? { monitorOnly: true as const } : {}),
       feedGap: feedBroken(feeds.run) && (feedLostOn == null || weekEnd >= feedLostOn) ? feeds.run : null,
       ...((await lastSyncOnP) && !feedUnread ? { lastSync } : {}),
       joinedOn,
       // The coach plans from this screen; the trainee only reads it.
       canPlan,
       ...(ownNow ? { weekVersion: weekVersionOf(ownNow[athleteId]?.workouts ?? []) } : {}),
+      ...(drafts ? { weekDraft: drafts.has(athleteId) } : {}),
       ...(monitoringRead === 'missing' || monitoring?.missing ? { monitoringMissing: true as const } : {}),
       ...(!marks || marks.unread ? { marksMissing: true as const } : {}),
       ...(!marks || marks.otherUnread ? { otherMarksMissing: true as const, otherMarksParts: marks?.otherUnreadParts ?? ['reviews' as const, 'records' as const] } : {}),
-      ...(canPlan ? { groupDays: await groupDaysOf(supabase, (me.data as { group_id?: string | null } | null)?.group_id, weekStart) } : {}),
+      ...(canPlan ? await groupWeekOf(supabase, athleteId, (me.data as { group_id?: string | null } | null)?.group_id, weekStart) : {}),
     };
     return NextResponse.json({ ...body, ...PAST_DAYS_STAY });
   } catch (error) {
-    console.error('week-board error:', error);
+    console.error('week-board error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the week' }, { status: 500 });
   }
 }
@@ -434,6 +458,34 @@ async function hasOwnWeek(supabase: ReturnType<typeof createServerClient>, athle
 }
 
 /**
+ * The club's week beside the trainee's own, only for somebody who trains by it. An academy trainee with no pack, or a youth, has
+ * none (noClubWeekIds: the rule of their own week and of the watch). With no pack the answer says so, `groupWeekNotTheirs`; of a youth
+ * in a pack nothing is said. The academy's levels have no week of their own to show instead. Not known whose it is: no days, nothing said.
+ */
+async function groupWeekOf(supabase: ReturnType<typeof createServerClient>, athleteId: string, groupId: string | null | undefined, weekStart: string): Promise<Pick<WeekBoard, 'groupDays' | 'groupWeekNotTheirs' | 'clubWeekCopy' | 'clubWeek'>> {
+  try {
+    if ((await noClubWeekIds(supabase, [athleteId])).has(athleteId)) return { groupDays: [], ...(groupId ? {} : { groupWeekNotTheirs: true as const, ...(await clubWeekFor(supabase, athleteId, weekStart)) }) };
+  } catch (err) {
+    console.error('week-board: whose the group week is was not read:', errorCode(err));
+    return { groupDays: [] };
+  }
+  return { groupDays: await groupDaysOf(supabase, groupId, weekStart) };
+}
+
+/** The club's published week, for a trainee with no pack: whether it may be copied to them, and what would be. Not read: it may not. */
+async function clubWeekFor(supabase: ReturnType<typeof createServerClient>, athleteId: string, weekStart: string): Promise<Pick<WeekBoard, 'clubWeekCopy' | 'clubWeek'>> {
+  try {
+    if (!(await clubWeekOffered(supabase, athleteId))) return { clubWeekCopy: false };
+    const published = (await publishedClubWeek(supabase, weekStart))?.parsed;
+    const days = published ? await daysOfClub(supabase, published, null, weekStart) : [];
+    return { clubWeekCopy: true, clubWeek: published && days.length ? { version: clubVersionOf(published), days } : null };
+  } catch (err) {
+    console.error('week-board: the club week to copy was not read:', errorCode(err));
+    return { clubWeekCopy: false };
+  }
+}
+
+/**
  * The group's session of each day this week, in the version of the trainee's pack (none: the middle one), read by the
  * paces that version was written for. It is the version "the whole week from the club" copies. By goal band it was
  * another pack's, with its paces read as if they were the trainee's own;
@@ -442,22 +494,26 @@ async function hasOwnWeek(supabase: ReturnType<typeof createServerClient>, athle
  */
 async function groupDaysOf(supabase: ReturnType<typeof createServerClient>, groupId: string | null | undefined, weekStart: string): Promise<Array<{ date: string; name: string }>> {
   try {
-    const [club, packs] = await Promise.all([loadClubWeek(supabase, weekStart), loadShownPacks(supabase)]);
-    if (!club) return [];
-    const lane = packs.versionOf(groupId);
-    const { referenceSec, packsUnclear } = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, lane, laneRefs: packs.refs, thresholdSec: null });
-    const byDay = new Map<number, string[]>();
-    for (const stored of forNoTest(club, extractWorkouts(club, lane), lane, null)) {
-      const w = packsUnclear && stored ? workoutWithoutPackPaces(stored) : stored;
-      if (typeof w?.dayOfWeek !== 'number' || !Array.isArray(w.steps) || !w.steps.length) continue;
-      const model = fromLibrarySteps(absoluteToLibrary(w.steps, referenceSec).steps);
-      const said = (w.description || '').trim();
-      const name = said && said.length <= 60 ? said : model ? structureName(model) : w.name;
-      byDay.set(w.dayOfWeek, [...(byDay.get(w.dayOfWeek) ?? []), name]);
-    }
-    return [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, names]) => ({ date: addDaysToDateStr(weekStart, d), name: names.join(' · ') }));
+    const club = await loadClubWeek(supabase, weekStart);
+    return club ? await daysOfClub(supabase, club, groupId, weekStart) : [];
   } catch (err) {
-    console.error('week-board group days failed:', err);
+    console.error('week-board group days failed:', errorCode(err));
     return [];
   }
+}
+
+async function daysOfClub(supabase: ReturnType<typeof createServerClient>, club: unknown, groupId: string | null | undefined, weekStart: string): Promise<Array<{ date: string; name: string }>> {
+  const packs = await loadShownPacks(supabase);
+  const lane = packs.versionOf(groupId);
+  const { referenceSec, packsUnclear } = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, lane, laneRefs: packs.refs, thresholdSec: null });
+  const byDay = new Map<number, string[]>();
+  for (const stored of forNoTest(club, extractWorkouts(club, lane), lane, null)) {
+    const w = packsUnclear && stored ? workoutWithoutPackPaces(stored) : stored;
+    if (typeof w?.dayOfWeek !== 'number' || !Array.isArray(w.steps) || !w.steps.length) continue;
+    const model = fromLibrarySteps(absoluteToLibrary(w.steps, referenceSec).steps);
+    const said = (w.description || '').trim();
+    const name = said && said.length <= 60 ? said : model ? structureName(model) : w.name;
+    byDay.set(w.dayOfWeek, [...(byDay.get(w.dayOfWeek) ?? []), name]);
+  }
+  return [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, names]) => ({ date: addDaysToDateStr(weekStart, d), name: names.join(' · ') }));
 }

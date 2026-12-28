@@ -32,8 +32,9 @@ export async function GET(request: Request) {
     if (ids.length) {
       const [resp, { data: notes }, { data: feed }] = await Promise.all([
         // Paged: 20 surveys times the whole club passes the 1000-row cap, and the votes past it vanished.
+        // Not read is an error, not "nobody answered".
         fetchAllRows<{ survey_id: string; option_index: number; athlete_id: string }>((from, to) => db.from('survey_responses')
-          .select('survey_id, option_index, athlete_id').in('survey_id', ids).order('id').range(from, to)).catch(() => []),
+          .select('survey_id, option_index, athlete_id').in('survey_id', ids).order('id').range(from, to)),
         db.from('scheduled_notifications').select('survey_id, sent_count').in('survey_id', ids),
         db.from('feed_items').select('id, payload').eq('type', 'announcement').is('deleted_at', null).in('payload->>surveyId', ids),
       ]);

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
       payloads,
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
-    console.error('POST /api/group-chat/push-preview error:', err);
+    console.error('POST /api/group-chat/push-preview error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

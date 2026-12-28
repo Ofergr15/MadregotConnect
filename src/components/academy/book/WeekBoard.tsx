@@ -3,15 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { gotNoAnswer } from '@/lib/no-answer';
-import { PartialNote } from '@/components/ui';
+import { LoadError, PartialNote } from '@/components/ui';
 import { addDaysToDateStr, cn } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, mainStepIndex, profileBar, type BookStep } from '@/lib/academy/book-steps';
 import { paceOff, type WeekBoard as WeekBoardData, type WeekBoardUnplanned, type WeekBoardWorkout } from '@/lib/academy/week-board';
-import { N, ProfileBar, RICH, clockText, hoursText, kmText } from './ui';
+import { N, ProfileBar, RICH, TrendMark, clockText, hoursText, kmText } from './ui';
+import { boardOfAll } from '@/lib/academy/both-workouts';
 import { DayPlanner } from './DayPlanner';
 import { TraineeWorkout } from './TraineeWorkout';
 import { CopyWeekFlow } from '../tools/CopyWeekFlow';
@@ -42,6 +43,9 @@ import { HOTSPOTS } from '@/lib/tour/hotspots';
 
 export const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
+/** Two workouts of one day may have one name. */
+const rowKey = (w: WeekBoardWorkout) => `${w.date}-${w.name}${w.workoutKey ? `-${w.workoutKey}` : ''}`;
+
 /** `2026-10-11` → `11.10` */
 function dm(date: string): string {
   const [, m, d] = date.split('-');
@@ -57,7 +61,7 @@ export function workoutModel(w: Pick<WeekBoardWorkout, 'steps'>, referenceSec: n
   return fromLibrarySteps(absoluteToLibrary(w.steps, referenceSec).steps);
 }
 
-export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, topBar = false }: {
+export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, topBar = false, traineeV2 = false }: {
   athleteId: string;
   initialWeek?: string | null;
   /** `?open=<date>`: that day's workout opens as soon as the week has loaded. */
@@ -71,23 +75,26 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
    * the week's title row is the top bar, under the status bar.
    */
   topBar?: boolean;
+  /** The trainee's own board (TraineeBoard): v2 without the switch, for an academy-only trainee. A coach's page never passes it. */
+  traineeV2?: boolean;
 }) {
   const t = useTranslations('workoutBook');
   const tw = useTranslations('trainee.week');
   const format = useFormatter();
-  const v2 = useTraineeV2();
+  const v2 = useTraineeV2() || traineeV2;
   const [week, setWeek] = useState<string | null>(initialWeek ?? null);
-  const { data, error, mutate } = useApi<WeekBoardData>(
+  const { data: read, error, mutate } = useApi<WeekBoardData>(
     `/api/academy/week-board?athleteId=${encodeURIComponent(athleteId)}${week ? `&weekStart=${week}` : ''}`,
     { keepPreviousData: true },
   );
+  const data = useMemo(() => read && boardOfAll(read), [read]);
   const [open, setOpen] = useState<WeekBoardWorkout | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   const [fromGroup, setFromGroup] = useState(false);
   const tt = useTranslations('academyTools.copy');
 
-  const next = useMemo(() => data?.workouts.find(w => w.date >= data.today && w.compliance.color === 'grey' && !w.excuse) ?? null, [data]);
+  const next = useMemo(() => data?.workouts.find(w => w.date >= data.today && w.compliance.color === 'grey' && !w.excuse && !w.notJudged) ?? null, [data]);
 
   // A deep link to one day: opened once, when its week arrives.
   const [opened, setOpened] = useState<string | null>(null);
@@ -112,7 +119,8 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   if (!data) {
     // 403 is "not your trainee", not a glitch to retry (academy E2E sweep).
     const forbidden = (error as { status?: number } | undefined)?.status === 403;
-    return <p className="py-10 text-center text-sm text-ink-400">{error ? (forbidden ? t('error.notYours') : t('error.load')) : t('loading')}</p>;
+    if (error && !forbidden) return <LoadError onRetry={() => { void mutate(); }} />;
+    return <p className="py-10 text-center text-sm text-ink-400">{forbidden ? t('error.notYours') : t('loading')}</p>;
   }
 
   const weekStart = data.weekStart;
@@ -120,6 +128,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i));
   const emptyDays = days.filter(d => !data.workouts.some(w => w.date === d) && d >= data.today);
   const { totals } = data;
+  const isNext = (w: WeekBoardWorkout) => next?.date === w.date && next.workoutKey === w.workoutKey;
   const runs = data.unplanned ?? [];
   const unreadMarks = [
     ...(data.marksMissing ? ['feel' as const] : []),
@@ -148,6 +157,9 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
 
       {onView && <BoardViewSwitch view="week" onChange={onView} />}
 
+      {/* An arrow whose week was not read leaves the week before it on screen: said, not silent. */}
+      {!!error && !!week && week !== weekStart && <PartialNote text={t('error.load')} onRetry={() => { void mutate(); }} />}
+
       {v2 ? (
         <>
           <WeekTilesV2 board={data} />
@@ -172,10 +184,10 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
             }
             return [...list.map(w => (
               <WeekRowV2
-                key={`${w.date}-${w.name}`}
+                key={rowKey(w)}
                 w={w}
                 board={data}
-                isNext={next?.date === w.date}
+                isNext={isNext(w)}
                 onOpen={() => setOpen(w)}
               />
             )), ...extra];
@@ -203,12 +215,13 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
 
       {byDay(data.workouts, runs).map(({ w, u }) => (u ? <WeekUnplannedRow key={u.activityId} u={u} /> : w && (
         <WeekCard
-          key={`${w.date}-${w.name}`}
+          key={rowKey(w)}
           w={w}
           today={data.today}
           thresholdSec={T}
           referenceSec={data.referenceSec}
-          isNext={next?.date === w.date}
+          isNext={isNext(w)}
+          noWatchWord={data.monitorOnly}
           onOpen={() => setOpen(w)}
         />
       )))}
@@ -256,6 +269,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
         <TraineeWorkout
           workout={open}
           board={data}
+          traineeV2={traineeV2}
           onClose={close}
           onChange={data.canPlan ? () => { setPlanning(open.date); setOpen(null); } : undefined}
         />
@@ -288,42 +302,43 @@ function Total({ label, done, planned, fraction }: { label: string; done: string
         <N className="text-[19px] font-black text-ink-900">{done}</N>{' '}
         <N className="text-13 text-ink-400">/ {planned}</N>
       </p>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F4F4F8]">
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-page">
         <i className="block h-full rounded-full bg-brand-600" style={{ width: `${Math.round(fraction * 100)}%` }} />
       </div>
     </div>
   );
 }
 
-function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
+function WeekCard({ w, today, thresholdSec, referenceSec, isNext, noWatchWord, onOpen }: {
   w: WeekBoardWorkout;
   today: string;
   thresholdSec: number | null;
   referenceSec: number;
   isNext: boolean;
+  /** `monitorOnly`: only the day is said. */
+  noWatchWord?: boolean;
   onOpen: () => void;
 }) {
   const t = useTranslations('workoutBook');
   const c = w.compliance;
   const dayShort = t(`dayShort.${WEEKDAY_KEYS[w.dayOfWeek]}`);
-  const caret = c.caret === 'up' ? '▲' : c.caret === 'down' ? '▼' : '';
   const tomorrow = addDaysToDateStr(today, 1);
   const model = useMemo(() => workoutModel(w, referenceSec), [w, referenceSec]);
   const reps = !!model && model[mainStepIndex(model)]?.kind === 'reps';
 
   let status: React.ReactNode;
-  if (c.color === 'green') status = <span className="text-[#0E7A3C]">✓ {t('onPlan')}</span>;
+  if (c.color === 'green') status = <span className="text-accent-900"><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('onPlan')}</span>;
   else if (c.color === 'red') status = <span className="font-extrabold text-accent-red-ink">{t('missed')}</span>;
   else if (c.color === 'grey') {
     const when = w.date === today ? t('today') : w.date === tomorrow ? t('tomorrow') : null;
-    status = <>{when && <>{when} · </>}{w.onWatch ? t('onWatchShort') : t('notOnWatch')}</>;
+    status = noWatchWord ? when : <>{when && <>{when} · </>}{w.onWatch ? <>{t('onWatchShort')} <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /></> : t('notOnWatch')}</>;
   } else {
     // `offLine` names the end that was missed when the session was written as a range.
     const planned = w.offLine?.planned ?? (c.measure === 'time' ? Math.round((w.plannedSec ?? 0) / 60) : kmText(w.plannedM ?? 0));
     const actual = c.measure === 'time' ? Math.round((w.actualSec ?? 0) / 60) : kmText(w.actualM ?? 0);
     status = (
-      <span className={cn('font-extrabold', c.color === 'orange' ? 'text-[#9A4A0E]' : 'text-[#7A5A08]')}>
-        {caret} {t.rich(c.measure === 'time' ? 'ofPlannedMin' : 'ofPlannedKm', { ...RICH, actual, planned })}
+      <span className={cn('font-extrabold', c.color === 'orange' ? 'text-band-3-ink' : 'text-yellow-800')}>
+        {(c.caret === 'up' || c.caret === 'down') && <TrendMark up={c.caret === 'up'} label={t(c.caret === 'up' ? 'mark.over' : 'mark.under')} />} {t.rich(c.measure === 'time' ? 'ofPlannedMin' : 'ofPlannedKm', { ...RICH, actual, planned })}
       </span>
     );
   }
@@ -332,7 +347,7 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
   const km = done ? w.actualM : w.plannedM;
   const pace = done ? w.actualPace : w.plannedPace;
   const off = done ? paceOff(w) : 0;
-  const paceColor = !done ? 'text-ink-900' : off === 0 ? 'text-[#0E7A3C]' : 'text-[#8A4308]';
+  const paceColor = !done ? 'text-ink-900' : off === 0 ? 'text-accent-900' : 'text-band-3-ink';
 
   return (
     <button type="button" onClick={onOpen} className="flex w-full overflow-hidden rounded-[18px] bg-white text-start shadow-[0_1px_2px_rgba(20,22,40,.04),0_8px_22px_rgba(20,22,40,.06)]">
@@ -347,8 +362,8 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
           {pace ? (
             <> · {t.rich(reps ? 'repsAtPace' : 'atPace', {
               ...RICH,
-              pace: `${off === 0 ? '' : off > 0 ? '▼ ' : '▲ '}${clockText(pace)}`,
-              p: (chunks) => <bdi dir="ltr" className={cn('font-black', paceColor)}>{chunks}</bdi>,
+              pace: clockText(pace),
+              p: (chunks) => <bdi dir="ltr" className={cn('font-black', paceColor)}>{off !== 0 && <><TrendMark up={off < 0} label={t(off < 0 ? 'mark.faster' : 'mark.slower')} /> </>}{chunks}</bdi>,
             })}</>
           ) : null}
         </small>
@@ -413,13 +428,13 @@ export function GroupWeek({ athleteId, weekStart, days, today, name, replaces, w
         <b className="text-[15px] text-ink-900">{tg('groupWeek')}</b>
         <Hotspot id="week-from-club" title={HOTSPOTS['week-from-club'].title} body={HOTSPOTS['week-from-club'].body} className="shrink-0">
           <button type="button" disabled={busy} onClick={start}
-            className="min-h-[40px] shrink-0 rounded-full bg-[#F3EEFF] px-3.5 text-[13px] font-extrabold text-[#7C3AED] disabled:opacity-60">
-            {tg('wholeWeek')}
+            className="min-h-[40px] shrink-0 rounded-full bg-violet-100 px-3.5 text-[13px] font-extrabold text-violet-700 disabled:opacity-60">
+            <Copy className="me-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />{tg('wholeWeek')}
           </button>
         </Hotspot>
       </div>
       {confirm && (
-        <div className="mt-2 rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[13px] font-bold text-[#8A4308]">
+        <div className="mt-2 rounded-xl bg-band-3/10 px-3 py-2.5 text-[13px] font-bold text-band-3-ink">
           {tg('replaceWarning', { name })}
           <div className="mt-2 flex gap-2">
             <button type="button" disabled={busy} onClick={() => void copyAll()} className="min-h-[40px] rounded-xl bg-brand-600 px-4 text-[13px] font-extrabold text-white">{busy ? '…' : tg('replace')}</button>

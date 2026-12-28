@@ -149,6 +149,8 @@ export async function notifyStaff(opts: {
   approversOnly?: boolean;
   /** Who of everybody above may hear THIS alert (a pain report is not for all staff). Only ever takes people off. */
   narrow?: (ids: string[]) => Promise<string[]>;
+  /** Of the recipients, who hears only because they cover for a coach, to which day. Read when the rows are written, so `narrow` may fill it. */
+  coverTo?: ReadonlyMap<string, string | null>;
   /**
    * d0112 (lib/notifications/send.ts): what this alert is about. When set, a recipient who already has a row
    * for (kind, objectId) inside the window is skipped, and the new rows carry the key (migration 400).
@@ -235,6 +237,7 @@ export async function notifyStaff(opts: {
           url: opts.url,
           objectId: opts.objectId ?? null,
           dedupKey: keyFor(athleteId),
+          ...(opts.coverTo?.has(athleteId) ? { coverTo: opts.coverTo.get(athleteId) } : {}),
         })),
         byAthlete,
         // Staff hear ABOUT a pending runner (signup, delete request, group change).

@@ -5,6 +5,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { planInputsFrom, readCharacterization, type PlanInputs } from '@/lib/academy/characterization';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
+import { surelyNotU21 } from '@/lib/academy/surely-adult';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +50,45 @@ const MAX_IDS = 200;
 
 const COLUMNS =
   'candidate_id, goal_type, target_race, target_race_date, weekly_km, years_running, '
-  + 'available_days, limitations, watch, pr_distance_m, pr_time_sec, fit, recorded_by';
+  + 'available_days, limitations, watch, pr_distance_m, pr_time_sec, fit, recorded_by, updated_at';
+
+/** Israel's day of a stored time, or null when it isn't one. */
+function dayOf(at: unknown): string | null {
+  const time = typeof at === 'string' ? new Date(at) : null;
+  return time && Number.isFinite(time.getTime()) ? israelToday(time) : null;
+}
+
+/**
+ * Who recorded a form, as a first name. The column holds an address, and an address is never sent: one that nobody
+ * matches is left out. A read that failed leaves the names out too, because the limitation itself must still arrive.
+ */
+async function recorderNames(supabase: ReturnType<typeof createServerClient>, emails: string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  if (!emails.length) return names;
+  const { data, error } = await supabase.from('athletes').select('email, name').in('email', emails);
+  if (error) {
+    console.warn('GET /api/academy/plan-inputs: recorder names not read:', errorCode(error));
+    return names;
+  }
+  for (const row of (data || []) as Array<{ email: string | null; name: string | null }>) {
+    const first = (row.name || '').trim().split(/\s+/)[0];
+    if (row.email && first) names.set(row.email.toLowerCase(), first);
+  }
+  return names;
+}
+
+/** Whose days and goal the trainee's page may show. Not known, or not read = not one of them; the answers still arrive. */
+async function shownOnPage(supabase: ReturnType<typeof createServerClient>, athleteIds: string[]): Promise<Set<string>> {
+  const shown = new Set<string>();
+  try {
+    for (let i = 0; i < athleteIds.length; i += PER_READ) {
+      for (const id of await surelyNotU21(supabase, athleteIds.slice(i, i + PER_READ))) shown.add(id);
+    }
+  } catch (err) {
+    console.warn('GET /api/academy/plan-inputs: showOnPage not read:', errorCode(err));
+  }
+  return shown;
+}
 
 export async function GET(request: Request) {
   try {
@@ -82,6 +122,8 @@ export async function GET(request: Request) {
     const today = israelToday();
 
     const inputs: Record<string, PlanInputs> = {};
+    /** Trainee → the address of whoever recorded a form with a limitation in it. */
+    const recorders = new Map<string, string>();
     for (let i = 0; i < athleteIds.length; i += PER_READ) {
       const { data: candidates, error: candidateError } = await supabase
         .from('academy_candidates')
@@ -116,13 +158,25 @@ export async function GET(request: Request) {
         const record = row as unknown as Record<string, unknown>;
         const athleteId = athleteOf.get(String(record.candidate_id ?? ''));
         if (!athleteId) continue;
-        inputs[athleteId] = planInputsFrom(readCharacterization(record), today);
+        const answers = readCharacterization(record);
+        inputs[athleteId] = planInputsFrom(answers, today);
+        if (!answers.limitations) continue;
+        inputs[athleteId].recordedByName = null;
+        inputs[athleteId].answersUpdatedOn = dayOf(record.updated_at);
+        if (answers.recordedBy?.includes('@')) recorders.set(athleteId, answers.recordedBy);
       }
     }
 
+    const names = await recorderNames(supabase, [...new Set(recorders.values())]);
+    for (const [athleteId, email] of recorders) {
+      inputs[athleteId].recordedByName = names.get(email.toLowerCase()) ?? null;
+    }
+
+    for (const athleteId of await shownOnPage(supabase, Object.keys(inputs))) inputs[athleteId].showOnPage = true;
+
     return NextResponse.json({ inputs, ...rest });
   } catch (err) {
-    console.error('GET /api/academy/plan-inputs error:', err);
+    console.error('GET /api/academy/plan-inputs error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read the plan inputs' }, { status: 500 });
   }
 }

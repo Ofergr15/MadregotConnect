@@ -77,5 +77,5 @@ export async function POST(request: Request) {
   if (!erased) return NextResponse.json({ error: 'credential still present' }, { status: 500 });
   if (provider === 'garmin') await accountDisconnected(db, athleteId, row.garmin_auth);
 
-  return NextResponse.json({ ok: true, ...counts, stravaDeauthorized, status: await loadDataSourcesStatus(db, athleteId) });
+  return NextResponse.json({ ok: true, ...counts, stravaDeauthorized, status: await loadDataSourcesStatus(db, athleteId, { done: true }) });
 }

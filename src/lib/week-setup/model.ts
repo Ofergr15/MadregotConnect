@@ -254,6 +254,10 @@ export const watchesLabel = (p: PlanOnWatches) => (watchesUnknown(p) ? 'plan_unk
 /** What is still missing, in words. Not known whether it was sent is never "send it". */
 export const missLabel = (step: Step, p: PlanOnWatches) => (step === 'watches' && watchesUnknown(p) ? 'miss_watches_unknown' as const : `miss_${step}` as const);
 
+/** What a full send publishes besides sending, when the coach may not expect it. An ordinary send, a first draft's too: null. */
+export const alsoPublishes = (p: { status: PlanStatus; newestStatus: PlanStatus; draftAgain?: boolean }) => (p.newestStatus !== 'draft' ? null
+  : p.status === 'pushed' || p.status === 'partial' ? 'watchesSendsNewerDraft' as const : p.draftAgain ? 'watchesSendsDraft' as const : null);
+
 export function readiness(x: {
   planStatus: PlanStatus;
   /** Something of the published plan reached a watch (lib/watch/delivered); null = not read, and then it is not done. */

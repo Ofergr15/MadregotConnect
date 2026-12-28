@@ -74,6 +74,27 @@ describe('two accounts on one phone', () => {
     expect((await reached()).sort()).toEqual(['ath-1:cd', 'ath-2:ab']);
   });
 
+  it('the answer to a weekly registration was lost, so the sign-out carries the old key: the next member still gets the phone alone', async () => {
+    const old = await signIn('ath-1');
+    await signIn('ath-1'); // it arrived, and its answer did not
+    await signOut(old);
+    await signIn('ath-2');
+    expect(await reached()).toEqual(['ath-2:ab']);
+  });
+
+  it('somebody sends the installation id of another member with a token of their own: that member\'s phone stays', async () => {
+    await signIn('ath-1');
+    await signIn('ath-2', 'this-phone', 'ef'.repeat(32));
+    expect((await reached()).sort()).toEqual(['ath-1:ab', 'ath-2:ef']);
+  });
+
+  it('two phones of one member: a weekly registration of one leaves the other', async () => {
+    await signIn('ath-1', 'phone-1', PHONE);
+    await signIn('ath-1', 'phone-2', 'cd'.repeat(32));
+    await signIn('ath-1', 'phone-1', PHONE);
+    expect((await reached()).sort()).toEqual(['ath-1:ab', 'ath-1:cd']);
+  });
+
   it('the same person again on the same phone: one entry, not two', async () => {
     await signIn('ath-1');
     await signIn('ath-1');

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
-import { SkeletonList } from '@/components/ui';
+import { LoadError, SkeletonList } from '@/components/ui';
 import type { BodyMetric, BodyPayload, MetricPanel } from '@/lib/academy/body';
 import { fmtSleep, isLearning, verdictKey } from '@/lib/academy/normal-range';
 import { FACES } from './FeelAndTalk';
@@ -28,11 +28,11 @@ type BodyResponse = BodyPayload & { today: string; source?: 'garmin' | 'none' };
 export function BodyScreen({ athleteId, coachName }: { athleteId: string; coachName: string | null }) {
   const t = useTranslations('trainee.body');
   const tt = useTranslations();
-  const { data, error } = useApi<BodyResponse>(`/api/academy/body?athleteId=${encodeURIComponent(athleteId)}`);
+  const { data, error, mutate } = useApi<BodyResponse>(`/api/academy/body?athleteId=${encodeURIComponent(athleteId)}`);
   const [metric, setMetric] = useState<BodyMetric | null>(null);
   useEffect(() => { if (data && !metric) setMetric(data.featured); }, [data, metric]);
 
-  if (!data) return error ? <p className="py-8 text-center text-sm text-ink-400">{t('noNights')}</p> : <SkeletonList count={4} />;
+  if (!data) return error ? <LoadError onRetry={() => { void mutate(); }} /> : <SkeletonList count={4} />;
   const shown = metric ?? data.featured;
   const coach = coachName || t('advice.coach');
 

@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils';
 import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, Switch, SaveFailed } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
-import { useApi } from '@/lib/api';
+import { REQUEST_TIMEOUT_MS, useApi } from '@/lib/api';
+import { saveOrFind } from '@/lib/http/save-or-find';
 import { OrderEmailPreview } from '@/components/store/OrderEmailPreview';
 
 interface Product {
@@ -45,6 +46,9 @@ export function StoreManager() {
   const { data: me } = useApi<{ role?: string; isSuper?: boolean }>('/api/auth/me');
   const mayManageOrders = !!(me?.isSuper || me?.role === 'admin');
 
+  const tPublish = useTranslations('publish'); // the one "no answer" sentence
+  /** A new one whose save got no answer may be there: it is looked for, now and before a second press. */
+  const adding = useRef(saveOrFind<Product>());
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -73,8 +77,8 @@ export function StoreManager() {
   // Task 307: which order's status-mail preview is open (dry run, nothing is sent).
   const [mailPreview, setMailPreview] = useState<Order | null>(null);
 
-  const fetchProducts = () => {
-    setProductsLoading(true);
+  const fetchProducts = (quietly = false) => {
+    if (!quietly) setProductsLoading(true);
     authedFetch('/api/admin/store/products')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setProducts(d?.products || []))
@@ -155,16 +159,29 @@ export function StoreManager() {
         ...(imageUrl !== undefined ? { imageUrl } : {}),
         ...(editingId ? { active: activeState } : {}),
       };
-      const res = await authedFetch(
-        editingId ? `/api/admin/store/products/${editingId}` : '/api/admin/store/products',
-        {
-          method: editingId ? 'PATCH' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || (editingId ? t('updateError') : t('createError')));
+      const init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+      if (editingId) {
+        const res = await authedFetch(`/api/admin/store/products/${editingId}`, { method: 'PATCH', ...init });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || data.error || t('updateError'));
+      } else {
+        const known = new Set(products.map((x) => x.id));
+        const saved = await adding.current.save({
+          key: JSON.stringify([{ ...payload, imageUrl: null }, imageFile && [imageFile.name, imageFile.size, imageFile.lastModified]]),
+          send: () => authedFetch('/api/admin/store/products', { method: 'POST', ...init }),
+          find: async () => {
+            const res = await authedFetch('/api/admin/store/products', { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+            if (!res.ok) throw new Error(String(res.status));
+            const now = ((await res.json()) as { products: Product[] }).products;
+            return now.find((x) => !known.has(x.id) && x.nameHe === payload.nameHe && x.nameEn === payload.nameEn && (x.descriptionHe ?? undefined) === payload.descriptionHe
+              && (x.descriptionEn ?? undefined) === payload.descriptionEn
+              && Number(x.price) === payload.price && (x.stock ?? undefined) === payload.stock
+              && String(x.sizes ?? '') === String(payload.sizes ?? '') && String(x.colors ?? '') === String(payload.colors ?? ''));
+          },
+        });
+        if (saved.state === 'unclear') { setError(tPublish('noAnswer')); fetchProducts(true); return; }
+        if (saved.state === 'refused') throw new Error(saved.body.message || saved.body.error || t('createError'));
+      }
 
       setSheetOpen(false);
       resetForm();

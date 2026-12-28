@@ -32,6 +32,20 @@ describe('web useFeature / loadFeatures', () => {
     expect(await loadFeatures()).toEqual({});
   });
 
+  it.each([
+    ['401', async () => new Response('no', { status: 401 })],
+    ['503', async () => new Response(JSON.stringify({ features: { web_feed_quiet: false } }), { status: 503 })],
+    ['no network', async () => { throw new Error('offline'); }],
+  ])('a failed answer (%s) is not kept: the next one to ask gets a new one, and that one is kept', async (_n, failed) => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ features: { web_feed_quiet: true } }), { status: 200 }));
+    f.mockImplementationOnce(failed as never);
+    vi.stubGlobal('fetch', f);
+    expect((await loadFeatures()).web_feed_quiet).not.toBe(true);
+    expect((await loadFeatures()).web_feed_quiet).toBe(true);
+    await loadFeatures();
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
   it('shares one request across callers', async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ features: {} }), { status: 200 }));
     vi.stubGlobal('fetch', f);

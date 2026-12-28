@@ -80,6 +80,11 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
     return this;
   }
 
+  gte(column: string, value: string) {
+    this.filters.push(r => String(r[column]) >= value);
+    return this;
+  }
+
   order(column: string, opts?: { ascending?: boolean }) {
     this.orderBy = { column, ascending: opts?.ascending !== false };
     return this;
@@ -165,7 +170,12 @@ vi.mock('@/lib/academy/reprice-server', () => ({ scheduleReprice: (id: string) =
 
 // Who is told, and with what words (E-04, R3-05). Nothing is sent.
 const notifyAthlete = vi.fn(async (_o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string } }) => {});
-vi.mock('@/lib/push', () => ({ notifyAthlete: (o: never) => notifyAthlete(o) }));
+/** The inbox row each message leaves; `lost`: it did not get that far. */
+let lost = false;
+vi.mock('@/lib/push', () => ({ notifyAthlete: (o: { dedupKey?: string }) => {
+  if (o.dedupKey && !lost) db.scheduled_notifications.push({ dedup_key: o.dedupKey, created_at: new Date().toISOString() });
+  return notifyAthlete(o as never);
+} }));
 const told = () => notifyAthlete.mock.calls.map(([o]) => o).filter((o) => o.kind === 'academy_test_approved');
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -964,5 +974,33 @@ describe('POST — the input is checked on the server, 400 with the field', () =
   it('a trainee may send only the two protocols the card offers', async () => {
     expect(await status({ protocol: '5000m', distanceM: 5000, durationSec: 1300 }, () => asRunner(MINE))).toEqual({ status: 400, field: 'protocol' });
     expect((await status({ protocol: '5000m', distanceM: 5000, durationSec: 1300 })).status).toBe(200);
+  });
+});
+
+describe('the same result sent again', () => {
+  it('the trainee is told once of a coach entry; a corrected number is told', async () => {
+    asManager();
+    for (const m of [6420, 6420]) expect((await post(body(MINE, m))).status).toBe(200);
+    expect(told()).toHaveLength(1);
+    await post(body(MINE, 6500));
+    expect(told()).toHaveLength(2);
+    expect(db.academy_tests).toHaveLength(1);
+  });
+  it('saved but never told: the same again tells it, once', async () => {
+    asManager(); lost = true;
+    await post(body(MINE, 6420)); lost = false;
+    await post(body(MINE, 6420)); await post(body(MINE, 6420));
+    expect(told()).toHaveLength(2);
+  });
+  it('the coaches are told once of a submission; a corrected number is told', async () => {
+    const heard = () => notifyAthlete.mock.calls.map(([o]) => o).filter((o) => o.kind === 'academy_test_submitted').length;
+    asRunner(MINE);
+    await post(body(MINE, 6420));
+    const first = heard();
+    expect(first).toBeGreaterThan(0);
+    await post(body(MINE, 6420));
+    expect(heard()).toBe(first);
+    await post(body(MINE, 6500));
+    expect(heard()).toBe(2 * first);
   });
 });

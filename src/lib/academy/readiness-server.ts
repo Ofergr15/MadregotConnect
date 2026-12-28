@@ -24,6 +24,7 @@ import {
   type DailyRow,
 } from './load-server';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import { DATA_FEED_COLUMNS, DATA_FEED_COLUMNS_FALLBACK, nightFeed, runFeed, type DataFeed } from './data-feed';
 import { shiftDate, thresholdOn } from './load';
 import { RECORD_DAYS, RECORD_MIN_M } from './records';
@@ -157,7 +158,7 @@ export async function loadReadinessInputs(
   const testsP = loadTestsFor(db, ids, () => { testsUnread = true; });
 
   const safe = <T>(p: PromiseLike<T>, fallback: T, what: string): Promise<T> =>
-    Promise.resolve(p).catch((err) => { console.error(`readiness ${what} failed:`, err); return fallback; });
+    Promise.resolve(p).catch((err) => { console.error(`readiness ${what} failed:`, errorCode(err)); return fallback; });
 
   // The pricing goes first, FAN_OUT trainees at a time (41 side by side, each with its
   // own reads, hung up sockets and gave C1 different numbers on every refresh), then the
@@ -204,7 +205,7 @@ export async function loadReadinessInputs(
     mapLimit(ids, FAN_OUT, id => plannedLoads(
       db, id, plannedWeeksFor(today), thresholdOn(today, tests[id] || [])?.thresholdSec ?? null, () => { plansUnread.add(id); },
     ).catch((err) => {
-      console.error('readiness planned loads failed:', err);
+      console.error('readiness planned loads failed:', errorCode(err));
       plansUnread.add(id);
       return { byWeek: {}, byDate: {} };
     })),
@@ -270,7 +271,7 @@ export async function loadWeekCounts(ids: string[], today: string): Promise<Reco
     const report = await computeAcademyWeekAdherence({ weekStart: planWeekStartOf(today), onlyAthleteIds: ids });
     for (const a of report.athletes) out[a.athleteId] = { done: (a.week.all ?? a.week).completedCount, planned: (a.week.all ?? a.week).plannedCount };
   } catch (err) {
-    console.error('readiness week counts failed:', err);
+    console.error('readiness week counts failed:', errorCode(err));
   }
   return out;
 }

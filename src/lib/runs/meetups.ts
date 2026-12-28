@@ -167,13 +167,16 @@ export function validateMeetupDraft(draft: MeetupDraft, today: string): MeetupVa
 
 const WEEKDAY = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
+/** The reader's own words for the days; without them, Hebrew. */
+export interface DayWords { today: string; tomorrow: string; days: string[] }
+
 /** The board's day headings: "היום", "מחר", else the weekday — with the date beside it. */
-export function dayHeading(date: string, today: string): { title: string; sub: string } {
+export function dayHeading(date: string, today: string, words?: DayWords): { title: string; sub: string } {
   const d = daysBetween(today, date);
-  const wd = WEEKDAY[new Date(`${date}T12:00:00Z`).getUTCDay()];
+  const wd = (words?.days ?? WEEKDAY)[new Date(`${date}T12:00:00Z`).getUTCDay()];
   const dm = `${Number(date.slice(8, 10))}.${Number(date.slice(5, 7))}`;
-  if (d === 0) return { title: 'היום', sub: `${wd} ${dm}` };
-  if (d === 1) return { title: 'מחר', sub: `${wd} ${dm}` };
+  if (d === 0) return { title: words?.today ?? 'היום', sub: `${wd} ${dm}` };
+  if (d === 1) return { title: words?.tomorrow ?? 'מחר', sub: `${wd} ${dm}` };
   return { title: wd, sub: dm };
 }
 

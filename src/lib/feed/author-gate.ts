@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { hiddenFromCaller, testAccountIds, visibilityFromIds } from '@/lib/athletes/test-accounts';
 import { isSuperUser } from '@/lib/constants';
 import { visibleToViewer, type AudienceRow } from '@/lib/feed/audience';
+import { onlyMeCardHidden } from '@/lib/feed/only-me';
 import { isStaffRow, youthAthleteIds } from '@/lib/youth/world';
 
 /**
@@ -54,18 +55,20 @@ export async function recipientsWhoMaySee(db: SupabaseClient, itemId: string, re
   if (recipientIds.length === 0) return [];
   try {
     const { data, error } = await db.from('feed_items')
-      .select('author_athlete_id, payload, visibility').eq('id', itemId).is('deleted_at', null).maybeSingle();
+      .select('author_athlete_id, payload, visibility, activity_id').eq('id', itemId).is('deleted_at', null).maybeSingle();
     if (error || !data) return [];
     const item = data as AudienceRow;
-    const [hidden, people] = await Promise.all([
+    const [hidden, people, cardHidden] = await Promise.all([
       item.author_athlete_id ? authorRuleFor(db, item.author_athlete_id) : null,
       peopleById(db, recipientIds),
+      onlyMeCardHidden(db, {}, item), // for anybody but its author and staff
     ]);
     const answers = await Promise.all(recipientIds.map(async (id) => {
       const r = people.get(id);
       if (!r) return false;
       const viewer = { athleteId: id, groupId: r.group_id ?? null, isStaff: isStaffRow(r), isSuperUser: r.is_super_user === true || isSuperUser(r.email) };
       if (!visibleToViewer(item, viewer)) return false;
+      if (cardHidden && !viewer.isStaff && !viewer.isSuperUser && id !== item.author_athlete_id) return false;
       return !hidden || viewer.isStaff || viewer.isSuperUser || !(await hidden(id));
     }));
     return recipientIds.filter((_, i) => answers[i]);

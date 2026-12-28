@@ -26,6 +26,7 @@ let streamDown = false;
 let stuck = false; // nobody can be taken out
 const calls: string[] = [];
 const added: string[][] = [];
+const written: string[] = []; // whose name and photo went to Stream
 const channel = (_t: string, id: string) => ({
   create: async () => { if (!rooms.has(id)) rooms.set(id, new Set()); },
   addMembers: async (ids: string[]) => { if (ids.length > 100) throw new Error('at most 100'); calls.push(`add ${id}`); added.push([...ids].sort()); ids.forEach((m) => rooms.get(id)?.add(m)); },
@@ -38,8 +39,9 @@ const channel = (_t: string, id: string) => ({
 });
 const stream = {
   channel,
-  upsertUsers: async () => ({}),
-  queryChannels: async (f: { id: { $in: string[] } }) => f.id.$in.filter((id) => rooms.has(id))
+  upsertUsers: async (users: Array<{ id: string }>) => { written.push(...users.map((u) => u.id)); return {}; },
+  revokeUserToken: async () => ({}),
+  queryChannels: async (f: { id?: { $in: string[] }; members?: { $in: string[] } }) => (f.id?.$in ?? [...rooms.keys()].filter((id) => rooms.get(id)!.has(f.members!.$in[0]))).filter((id) => rooms.has(id))
     .map((id) => ({ id, state: { read: {}, messages: [] }, countUnread: () => 1 })),
   getMessage: async (id: string) => {
     if (streamDown) throw new Error('stream 503');
@@ -65,11 +67,13 @@ const moment = await import('@/app/api/packs/[id]/moments/[mid]/send/route');
 const reports = await import('@/app/api/moderation/reports/route');
 const { packThreadMembers } = await import('@/lib/packs/thread-server');
 const { ownGroups, syncGroupChats } = await import('@/lib/group-chat/server');
+const { endChatSession } = await import('@/lib/stream/end-chat');
 const { runPackChatSyncCli } = await import('@/lib/group-chat/sync-all');
 
 const ATHLETE = ['id', 'name', 'email', 'avatar_url', 'last_seen_at', 'group_id', 'status', 'role', 'extra_roles', 'is_super_user', 'is_academy', 'is_youth', 'birth_date', 'approved', 'is_test_account'];
 const SCHEMA = {
   groups: ['id', 'name'], athletes: ATHLETE, pack_leaders: ['pack_id', 'athlete_id'],
+  app_settings: ['key', 'value', 'updated_at'],
   group_chat_mutes: ['athlete_id', 'group_id', 'muted', 'muted_until', 'left_at', 'updated_at'], athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
   feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
   group_chat_message_audit: ['group_id', 'message_id', 'action', 'actor_athlete_id', 'actor_as', 'author_athlete_id', 'old_text', 'new_text'],
@@ -99,7 +103,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   broken = () => false; streamDown = false; stuck = false;
-  rooms.clear(); messages.clear(); calls.length = 0; added.length = 0; pushed.length = 0;
+  rooms.clear(); messages.clear(); calls.length = 0; added.length = 0; written.length = 0; pushed.length = 0;
   chat.__resetGroupChatSyncMemo();
   reset();
   as('ann');
@@ -497,6 +501,54 @@ describe('the next open puts the room right', () => {
     expect([(await openNew()).status, (await openOld()).status, await sendMoment('m1')]).toEqual([404, 404, 422]);
     expect(calls).toEqual([]);
     expect(inRoom()).toEqual(['ann', 'boss', 'coach']);
+  });
+});
+
+describe('leaving the club and coming back', () => {
+  beforeEach(() => { on('removed_member_chat_closes'); });
+  const inRoom = () => (rooms.get(ROOM)?.has('bob') ?? false);
+  const bob = () => db.tables.athletes.find((a) => a.id === 'bob')!;
+  const goes = async () => { bob().status = 'removed'; expect(await endChatSession('bob', db.client as never)).toBe(true); expect(inRoom()).toBe(false); };
+  const ROLES: Array<[string, string[]]> = [['a member', []], ['with a role that is still on the row', ['academy_manager']]];
+
+  it.each(ROLES)('%s: no open, sync or pack move puts them back', async (_n, extra_roles) => {
+    on('native_pack_chat');
+    bob().extra_roles = extra_roles;
+    await openNew();
+    expect(inRoom()).toBe(true);
+    await goes();
+    added.length = 0; written.length = 0;
+    await openNew();
+    await openNew();
+    await openOld();
+    await syncGroupChats(db.client as never, ['p1', 'p2']);
+    await move('ann', ['p1', 'p2']);
+    await move('bob', ['p2', 'p1']);
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.flat()).not.toContain('bob');
+    expect(written).not.toContain('bob');
+    expect(inRoom()).toBe(false);
+  });
+  it.each(ROLES.flatMap(([n, r]) => [[n, 'nobody opened it meanwhile', r, 0], [n, 'it was opened meanwhile', r, 2]] as Array<[string, string, string[], number]>))('%s, %s: back in the room at the next open', async (_n, _m, extra_roles, opens) => {
+    on('native_pack_chat');
+    bob().extra_roles = extra_roles;
+    await openNew();
+    await goes();
+    for (let i = 0; i < opens; i++) await openNew();
+    bob().status = 'active';
+    as('bob');
+    expect((await openNew()).status).toBe(200);
+    expect(inRoom()).toBe(true);
+    calls.length = 0;
+    await openNew();
+    expect(calls).toEqual([]); // and the memo works again
+  });
+  it('a pack move writes nobody under 21 to Stream', async () => {
+    on('native_pack_chat');
+    db.tables.athletes.push(person('kid', { is_youth: true }));
+    await move('ann', ['p1']);
+    expect(written).toContain('ann');
+    expect(written).not.toContain('kid');
   });
 });
 

@@ -63,6 +63,8 @@ export interface AthleteHistoryCursor {
   updatedAt: string;
   /** Last failure, kept so a stuck athlete is visible without reading logs. */
   error?: string | null;
+  /** The last tick's runs came in, but badges after them failed. */
+  warning?: string;
 }
 
 export type HistoryCursors = Record<string, AthleteHistoryCursor>;
@@ -222,6 +224,7 @@ export async function runScheduledHistoryBackfill(
       oldest: result.oldestStored ?? cursor?.oldest ?? null,
       updatedAt: new Date().toISOString(),
       error: result.error ?? null,
+      ...(result.warning ? { warning: result.warning } : {}),
     };
   }
 

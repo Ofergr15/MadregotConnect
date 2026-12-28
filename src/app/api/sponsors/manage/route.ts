@@ -3,7 +3,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { eventExists, sponsorErr, sponsorStaffGate } from '@/lib/sponsors/manage-server';
-import { SPONSORS_TABLE, SPONSOR_STAFF_COLS, toStaffSponsor, validSponsorWrite, type SponsorStaffRow } from '@/lib/sponsors/sponsors';
+import { CARD_PLACEMENTS, SPONSORS_TABLE, SPONSOR_STAFF_COLS, toStaffSponsor, validSponsorWrite, type SponsorStaffRow } from '@/lib/sponsors/sponsors';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   const g = await sponsorStaffGate(request, false);
   if (g.denied) return g.denied;
   try {
-    const { data, error } = await g.db.from(SPONSORS_TABLE).select(SPONSOR_STAFF_COLS)
+    const { data, error } = await g.db.from(SPONSORS_TABLE).select(SPONSOR_STAFF_COLS).in('placement', CARD_PLACEMENTS)
       .order('placement', { ascending: true }).order('sort_order', { ascending: true }).order('created_at', { ascending: true });
     if (error) {
       if (isMissingTable(error)) return unavailable();

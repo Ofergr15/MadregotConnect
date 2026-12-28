@@ -16,7 +16,7 @@
  */
 import type { PackWeekAggregate } from '@/lib/club/pack-week';
 import { PACK_MIN_MEMBERS } from '@/lib/club/pack-week';
-import { overviewDays, stepPaceText } from '@/lib/coach/packs-overview';
+import { overviewDays, stepPaceText, type PackPaces, type SessionPaces } from '@/lib/coach/packs-overview';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { resolveGroup } from '@/lib/utils';
@@ -27,7 +27,9 @@ export interface PlannedDay {
   /** The planned session's own name ("טמפו"). */
   name: string;
   paceText: string | null;
-  steps: Array<{ name: string; paceText: string | null }>;
+  /** Each pack's own pace (packs-overview `PackPaces`): paces of the plan, nobody's running. */
+  packPaces?: PackPaces;
+  steps: Array<{ name: string; paceText: string | null; packPaces?: PackPaces }>;
 }
 
 /** The pack's plan week in totals (lib/club/pack-week has each definition). */
@@ -73,10 +75,10 @@ export interface PacksNumbers {
 
 const flat = (steps: WorkoutStep[]): WorkoutStep[] => steps.flatMap((s) => (s.repeatSteps?.length ? flat(s.repeatSteps) : [s]));
 
-function plannedDay(w: ParsedWorkout, weekStart: string): PlannedDay {
-  const steps = flat(w.steps || []).map((s) => ({ name: String((s as { name?: string }).name ?? s.type ?? ''), paceText: stepPaceText(s) }));
+function plannedDay(w: ParsedWorkout, weekStart: string, own: SessionPaces): PlannedDay {
+  const steps = flat(w.steps || []).map((s, i) => ({ name: String((s as { name?: string }).name ?? s.type ?? ''), paceText: stepPaceText(s), packPaces: own.steps?.[i] }));
   const paces = [...new Set(steps.map((s) => s.paceText).filter((p): p is string => !!p))];
-  return { dayOfWeek: w.dayOfWeek, date: planDayKey(weekStart, w.dayOfWeek), name: w.name ?? '', paceText: paces.length ? paces.join(' · ') : null, steps };
+  return { dayOfWeek: w.dayOfWeek, date: planDayKey(weekStart, w.dayOfWeek), name: w.name ?? '', paceText: paces.length ? paces.join(' · ') : null, packPaces: own.day, steps };
 }
 
 function numbersOf(w: PackWeekAggregate, today: string): PackNumbers {
@@ -96,7 +98,7 @@ export function buildPacksNumbers(input: {
   plan: { parsed_workouts: unknown } | null;
   packs: Array<{ name: string | null; week: PackWeekAggregate | null }>;
 }): PacksNumbers {
-  const { club, byPack } = overviewDays(input.plan?.parsed_workouts ?? null, input.weekStart);
+  const { club, byPack, paces } = overviewDays(input.plan?.parsed_workouts ?? null, input.weekStart);
   const seen = new Map<number, number>();
   const packs = input.packs
     .map((p) => ({ ...p, group: resolveGroup(p.name) }))
@@ -115,7 +117,7 @@ export function buildPacksNumbers(input: {
         hidden: !shown,
         memberCount: shown ? week.members : null,
         numbers: shown ? numbersOf(week, input.today) : null,
-        days: byPack[index as 1 | 2 | 3].filter((w) => Number.isInteger(w.dayOfWeek)).map((w) => plannedDay(w, input.weekStart))
+        days: byPack[index as 1 | 2 | 3].map((w, i) => ({ w, own: paces[index as 1 | 2 | 3][i] })).filter(({ w }) => Number.isInteger(w.dayOfWeek)).map(({ w, own }) => plannedDay(w, input.weekStart, own))
           .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
       };
     });
@@ -124,8 +126,8 @@ export function buildPacksNumbers(input: {
     weekStart: input.weekStart,
     hasPlan: !!input.plan,
     days: club.map((d) => ({
-      dayOfWeek: d.dayOfWeek, date: d.date, name: d.name, paceText: d.paceText,
-      steps: d.steps.map((s) => ({ name: s.name, paceText: s.paceText })),
+      dayOfWeek: d.dayOfWeek, date: d.date, name: d.name, paceText: d.paceText, packPaces: d.packPaces,
+      steps: d.steps.map((s) => ({ name: s.name, paceText: s.paceText, packPaces: s.packPaces })),
     })),
     packs,
   };

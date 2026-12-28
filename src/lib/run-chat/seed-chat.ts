@@ -28,6 +28,7 @@ import { getStravaActivityUrl, type StravaLap } from '@/lib/strava/client';
 import { activitySummary, type RunActivity } from './run-analysis';
 import { CARD_STATS, cardHidden, withoutHidden, type CardStat } from './card-stats';
 import { gpxHref } from '@/lib/strava/gpx-store';
+import { errorCode } from '@/lib/errors/swallowed';
 import {
   RUN_ATTACHMENT_VERSION,
   type RunSummaryPayload,
@@ -124,7 +125,7 @@ async function ensureClipboardImage(
         .from('run_chats')
         .update({ clipboard_image_url: preferredImageUrl })
         .eq('id', chat.id);
-      if (error) console.warn('published clipboard URL update skipped:', error.message);
+      if (error) console.warn('published clipboard URL update skipped:', errorCode(error));
     }
     return preferredImageUrl;
   }
@@ -149,7 +150,7 @@ async function ensureClipboardImage(
     .update({ clipboard_image_url: url })
     .eq('id', chat.id);
   if (error) {
-    console.warn('clipboard_image_url update skipped:', error.message);
+    console.warn('clipboard_image_url update skipped:', errorCode(error));
   }
 
   return url;
@@ -225,7 +226,7 @@ async function ensurePlanSeedMessage(
     try {
       await publishPlan(attachments);
     } catch (error) {
-      console.warn('ensurePlanSeedMessage: retrying without structured workout', error);
+      console.warn('ensurePlanSeedMessage: retrying without structured workout', errorCode(error));
       await publishPlan([imageAttachment(imageUrl, plannedWorkout.title || 'תוכנית אימון')]);
     }
     return;
@@ -245,7 +246,7 @@ async function ensurePlanSeedMessage(
   try {
     await publishPlan(attachments);
   } catch (error) {
-    console.warn('ensurePlanSeedMessage: retrying without structured workout', error);
+    console.warn('ensurePlanSeedMessage: retrying without structured workout', errorCode(error));
     await publishPlan([imageAttachment(imageUrl, plannedWorkout.title || 'תוכנית אימון')]);
   }
 }
@@ -328,7 +329,7 @@ async function queryActivity(
     lastError = error;
   }
   if (lastError) {
-    console.error('ensureActualsSeedMessage: activity query failed', lastError.message);
+    console.error('ensureActualsSeedMessage: activity query failed', errorCode(lastError));
   }
   return null;
 }
@@ -356,7 +357,7 @@ async function loadSeedActivity(
       });
       if (enriched) return (await queryActivity(supabase, activityId)) ?? activity;
     } catch (error) {
-      console.warn('loadSeedActivity: on-demand Strava enrichment failed', error);
+      console.warn('loadSeedActivity: on-demand Strava enrichment failed', errorCode(error));
     }
   }
   return activity;
@@ -414,7 +415,7 @@ async function publishActualsMessage(
         return copy;
       });
     if (!slim.length) throw error;
-    console.warn('ensureActualsSeedMessage: retrying without extra attachments', error);
+    console.warn('ensureActualsSeedMessage: retrying without extra attachments', errorCode(error));
     await send(slim);
   }
 }
@@ -471,7 +472,7 @@ async function ensureActualsSeedMessage(
       laps: (activity.laps || []) as StravaLap[],
     });
   } catch (error) {
-    console.warn('ensureActualsSeedMessage: laps image skipped', error);
+    console.warn('ensureActualsSeedMessage: laps image skipped', errorCode(error));
   }
 
   const stravaUrl = activity.strava_activity_id
@@ -546,7 +547,7 @@ async function ensureHistoricalRunAttachments(
         laps: (row.laps || []) as StravaLap[],
       });
     } catch (error) {
-      console.warn('Could not backfill historical laps artifact', id, error);
+      console.warn('Could not backfill historical laps artifact', id, errorCode(error));
     }
     lapsUrls.set(id, url);
     return url;
@@ -602,7 +603,7 @@ async function ensureHistoricalRunAttachments(
         // Partial: only the attachments. A full update drops every field it does not send (`asked_by`, a pin, a quote).
         await channel.getClient().partialUpdateMessage(message.id, { set: { attachments: kept as never } }, AI_USER_ID, { skip_push: true });
       } catch (error) {
-        console.warn('Could not backfill historical run attachments', message.id, error);
+        console.warn('Could not backfill historical run attachments', message.id, errorCode(error));
       }
     }
   }
@@ -666,12 +667,12 @@ async function seedChatUnlocked(opts: {
   try {
     await ensureActualsSeedMessage(supabase, channel, chat);
   } catch (error) {
-    console.error('ensureActualsSeedMessage failed:', error);
+    console.error('ensureActualsSeedMessage failed:', errorCode(error));
   }
   try {
     await ensureHistoricalRunAttachments(supabase, channel, chat.activity_id);
   } catch (error) {
-    console.warn('ensureHistoricalRunAttachments failed:', error);
+    console.warn('ensureHistoricalRunAttachments failed:', errorCode(error));
   }
 
   return chat;

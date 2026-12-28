@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join } from 'path';
 import { AREA_TITLE } from '@/lib/academy/areas';
+import he from '../../messages/he.json';
 
 const SRC = fileURLToPath(new URL('../', import.meta.url));
 
@@ -11,7 +12,7 @@ const SRC = fileURLToPath(new URL('../', import.meta.url));
 describe('chats area heading', () => {
   it('ChatList does not repeat the area title', () => {
     const src = readFileSync(join(SRC, 'components/academy/ChatList.tsx'), 'utf8');
-    expect(AREA_TITLE.threads).toBe('שיחות');
+    expect(he.academyShell[AREA_TITLE.threads]).toBe('שיחות');
     expect(src).not.toMatch(/<h[1-3][^>]*>\s*שיחות\s*<\/h[1-3]>/);
   });
 });

@@ -4,7 +4,8 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
-import { sameHashOf } from '@/lib/notifications/send-approval';
+import { PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { heldAs, openParts, sameHashOf, sendApprovalOn } from '@/lib/notifications/send-approval';
 import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
@@ -16,11 +17,14 @@ import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutLine } from '@/lib/notifications/watch-push-copy';
 import { planPushedUrl } from '@/lib/academy/member-links';
 import { trackOf } from '@/lib/academy/online';
+import { TRACK_RULE_COLS, trackByRule, trackFromFormOn, type TrackRow } from '@/lib/academy/track-rule';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { storedWeekVersion } from '@/lib/plans/week-guard';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
+import { prepWeekFor } from './prep';
+import type { Tells, ToldMark } from './told-marks';
 import { israelWallToUtc } from './schedule';
 import { withoutMarks } from './week-version';
 
@@ -33,6 +37,8 @@ import { withoutMarks } from './week-version';
  * (week-told-clock.ts). A record that could not be written = nothing is sent. Its status is not one that any inbox,
  * sender or ledger reader looks at. The club's week and a trainee's own are two plans with a record each: a trainee who
  * is in a pack too hears of their own week also after the club's, and never of the club's once they have their own.
+ * A message that waits for the owner's yes (item 142) records nobody: it carries its records (`Tells`), and they are written as it is released
+ * (`claimApproved`). Until then whoever is in it counts as told, and after a no, or no answer, they were not: Saturday tells them.
  * A week that was taken back and put up again is told as "updated" to whoever was told before: one more record each (`back`).
  */
 type Db = ReturnType<typeof createServerClient>;
@@ -87,7 +93,14 @@ export async function claimTold(db: Db, week: string, whose: Whose, athleteIds: 
   }
 }
 
-/** Of these, who has the record, and since when (epoch ms). Throws when it could not be read. */
+/** With the gate off nothing new waits: what could not be read then holds nobody back. */
+const waitingParts = (db: Db) => openParts(db).catch(async (err: unknown) => {
+  if (await sendApprovalOn().catch(() => true)) throw err;
+  console.warn('[plan-told] what still waits for the owner was not read, the gate is off');
+  return [];
+});
+
+/** Of these, who has the record or is in a message that still waits for the owner, and since when (epoch ms). Throws when it could not be read. */
 export async function toldOfWeek(db: Db, week: string, whose: Whose, athleteIds: string[], back = 0): Promise<Map<string, number>> {
   const byId = new Map(athleteIds.map((id) => [toldId(week, id, whose, back), id]));
   const out = new Map<string, number>();
@@ -97,7 +110,53 @@ export async function toldOfWeek(db: Db, week: string, whose: Whose, athleteIds:
     if (error) throw error;
     for (const r of (data ?? []) as Array<{ id: string; last_sent_at: string | null }>) out.set(byId.get(r.id)!, ms(r.last_sent_at));
   }
+  if (out.size < byId.size) for (const { part: { o }, at } of await waitingParts(db)) {
+    if (out.has(o.athleteId) || !(o.tells as Tells | undefined)?.marks.some((m) => m.week.slice(0, 10) === week.slice(0, 10) && m.whose === whose && (m.back ?? 0) === back)) continue;
+    if (byId.has(toldId(week, o.athleteId, whose, back))) out.set(o.athleteId, at);
+  }
   return out;
+}
+
+/** Of these, whom an earlier try of this very release recorded as told; it sent nothing. Throws PeopleNotRead. */
+export async function recordedBy(db: Db, heldId: string, list: NotifyAthleteOptions[]): Promise<Set<NotifyAthleteOptions>> {
+  const idsOf = (n: NotifyAthleteOptions) => (n.tells?.marks ?? []).map((m) => toldId(m.week, n.athleteId, m.whose, m.back ?? 0)), ids = [...new Set(list.flatMap(idsOf))];
+  if (!ids.length) return new Set();
+  const { data, error } = await db.from('scheduled_notifications').select('id').in('id', ids).eq('body_he', `approved:${heldId}`);
+  if (error) throw new PeopleNotRead('who was told of the week', error);
+  const there = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
+  return new Set(list.filter((n) => idsOf(n).some((id) => there.has(id))));
+}
+
+/**
+ * These were approved and go out now: their records are written first, and who may still get theirs is answered. A `first` is left out for
+ * whoever was told meanwhile by another door. Throws PeopleNotRead: then nothing of it goes, and the next run has it again, by `heldId`.
+ */
+export async function claimApproved(db: Db, heldId: string, list: NotifyAthleteOptions[]): Promise<NotifyAthleteOptions[]> {
+  const door = `approved:${heldId}`, by = new Map<string, { m: ToldMark; ids: Set<string> }>(), keyOf = (m: ToldMark) => `${m.whose} ${m.week} ${m.back ?? 0}`;
+  for (const n of list) for (const m of n.tells?.marks ?? []) { const g = by.get(keyOf(m)) ?? { m, ids: new Set<string>() }; g.ids.add(n.athleteId); by.set(keyOf(m), g); }
+  const mine = new Map<string, Set<string>>();
+  for (const [key, { m, ids }] of by) {
+    const now = await claimTold(db, m.week, m.whose, [...ids], door, m.back ?? 0);
+    if (!now) throw new PeopleNotRead('who was told of the week');
+    const rest = [...ids].filter((id) => !now.includes(id)).map((id) => [toldId(m.week, id, m.whose, m.back ?? 0), id] as const);
+    // Recorded by an earlier try of this very release, which sent nothing.
+    const { data, error } = rest.length ? await db.from('scheduled_notifications').select('id').in('id', rest.map(([x]) => x)).eq('body_he', door) : { data: [], error: null };
+    if (error) throw new PeopleNotRead('who was told of the week', error);
+    const again = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
+    mine.set(key, new Set([...now, ...rest.flatMap(([x, id]) => (again.has(x) ? [id] : []))]));
+  }
+  return list.filter((n) => !n.tells?.first || n.tells.marks.some((m) => mine.get(keyOf(m))!.has(n.athleteId)));
+}
+
+/** After a send that was expected to wait: whoever it reached all the same is recorded. Answers who could not be put to the owner. */
+async function recordGone(db: Db, list: NotifyAthleteOptions[], door: string): Promise<string[]> {
+  const results = await notifyAthletes(list), lost: string[] = [];
+  for (const [i, n] of list.entries()) {
+    const r = results?.[i];
+    if (r && (r.status === 'rejected' || r.value.lost)) { lost.push(n.athleteId); continue; }
+    if (r?.status === 'fulfilled' && r.value && !r.value.held && !r.value.suppressed) for (const m of n.tells?.marks ?? []) await claimTold(db, m.week, m.whose, [n.athleteId], door, m.back ?? 0);
+  }
+  return lost;
 }
 
 const QUIET_FROM = 22, QUIET_TO = 7;
@@ -204,7 +263,7 @@ export interface TellWeek {
   workouts?: ParsedWorkout[];
   /** The coach's own words, sent as written. */
   message?: string | null;
-  /** "Week X of the preparation": only the number the coach typed. */
+  /** "Week X of the preparation", as the coach typed it. None = by the club's dates (./prep), and nothing when they are empty. */
   prepWeek?: number | null;
   door: 'publish' | 'round-hour' | 'saturday';
   /** Whoever was told before gets "updated": a person pressed "send now", or a timed week changes one they know or was taken back since. */
@@ -229,14 +288,18 @@ export interface ToldMessage { athleteId: string; kind: string; he: PushCopy; en
 /** `updated`: of `already`, who was sent "updated" now. */
 export interface Told { told: string[]; already: string[]; updated: string[]; failed: boolean }
 
-type Person = { id: string; is_academy?: boolean | null; academy_track?: string | null; notification_prefs?: Record<string, unknown> | null };
+type Person = TrackRow & { id: string; notification_prefs?: Record<string, unknown> | null };
 
 /** Tells these runners, each one who was not told yet of this week. Never throws. */
 export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promise<Told> {
   const out: Told = { told: [], already: [], updated: [], failed: false };
   if (!athleteIds.length) return out;
+  // Only a week of one's own has words by track (`academy_track_from_form`); whoever is told is the same either way.
+  const byForm = !!t.who && (await trackFromFormOn(db));
+  // The packs' message has no such line.
+  const prepWeek = t.prepWeek ?? (t.who ? await prepWeekFor(db, t.week) : null);
   const { data, error } = t.kept?.people ? { data: [], error: null } : await selectKnownColumns(
-    (cols) => db.from('athletes').select(cols).in('id', athleteIds), 'id, is_academy, academy_track, notification_prefs');
+    (cols) => db.from('athletes').select(cols).in('id', athleteIds), `id, is_academy, academy_track, notification_prefs${byForm ? `, ${TRACK_RULE_COLS}` : ''}`);
   if (error) {
     console.error('[plan-told] the runners were not read, so nobody is told', t.door, t.week, athleteIds.length, (error as { code?: string }).code ?? '');
     return { ...out, failed: true };
@@ -246,7 +309,7 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
   const workouts = (t.workouts ?? []).filter(hasSteps);
   const days = workouts.map((w) => w.dayOfWeek);
   const base = (id: string) => ({ athleteId: id, url: planPushedUrl(!!t.who, t.week, days), tag: `plan-week-${t.week}` });
-  const audienceOf = (id: string): PlanAudience => { const p = people.get(id)!; return !t.who ? 'pack' : trackOf(p.academy_track); };
+  const audienceOf = (id: string): PlanAudience => { const p = people.get(id)!; return !t.who ? 'pack' : trackOf(byForm ? trackByRule(p) : p.academy_track); };
   const first = (id: string): NotifyAthleteOptions & { copy: (l: NotificationLocale) => PushCopy } => {
     const p = people.get(id)!;
     const audience = audienceOf(id);
@@ -255,7 +318,7 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
     return {
       ...base(id), ...(own ? { kind: 'plan_ready', category: 'plan_ready' } : { kind: 'plan_published', category: 'program' }),
       copy: (locale) => planWeekCopy(locale, {
-        audience, week: t.week, message: t.message ?? null, prepWeek: t.prepWeek ?? null,
+        audience, week: t.week, message: t.message ?? null, prepWeek,
         workouts: audience === 'online' ? workouts.map((w) => ({ day: w.dayOfWeek, text: workoutLine(w, locale, {}, true) })) : [],
       }),
     };
@@ -268,24 +331,35 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
     const message = (id: string): ToldMessage => {
       const m = t.renew ? update(id) : first(id), he = m.copy('he'), en = m.copy('en');
       const own = !t.renew && !t.message && workouts.length > 0 && audienceOf(id) === 'online';
-      const sample = (l: NotificationLocale) => planKindSample(l, 'online', { week: t.week, prepWeek: t.prepWeek ?? null });
+      const sample = (l: NotificationLocale) => planKindSample(l, 'online', { week: t.week, prepWeek });
       return { athleteId: id, kind: m.kind, he, en, shown: own ? { he: sample('he'), en: sample('en') } : { he, en } };
     };
     if (t.preview) { for (const id of ids) t.preview(message(id)); return out; }
     ids = ids.filter((id) => t.allow!(message(id)));
   }
+  // It will wait for the owner: nobody is told yet, so nobody is recorded.
+  const waits = ids.length > 0 && !!(await heldAs([t.renew ? 'plan_changed' : 'plan_published'])), whose: Whose = t.who ? 'own' : 'club';
+  const mark = (back = 0): ToldMark => ({ week: t.week, whose, ...(back ? { back } : {}) });
   for (let i = 0; i < ids.length; i += TELL_BATCH) {
     if (t.until !== undefined && Date.now() >= t.until) break;
     const batch = ids.slice(i, i + TELL_BATCH);
-    const mine = await claimTold(db, t.week, t.who ? 'own' : 'club', batch, t.door, t.renew ? t.back : 0);
+    const mine = waits
+      ? await toldOfWeek(db, t.week, whose, batch, t.renew ? t.back : 0).then((has) => batch.filter((id) => !has.has(id)), () => null)
+      : await claimTold(db, t.week, whose, batch, t.door, t.renew ? t.back : 0);
     if (!mine) { out.failed = true; continue; }
     const before = batch.filter((id) => !mine.includes(id));
     out.told.push(...mine);
     out.already.push(...before);
     let updated = t.renew ? mine : t.again ? before : [];
-    if (!t.renew && t.back && updated.length && !(await claimTold(db, t.week, t.who ? 'own' : 'club', updated, t.door, t.back))) { out.failed = true; updated = []; }
+    if (!waits && !t.renew && t.back && updated.length && !(await claimTold(db, t.week, whose, updated, t.door, t.back))) { out.failed = true; updated = []; }
     if (!t.renew) out.updated.push(...updated);
-    await notifyAthletes([...(t.renew ? [] : mine).map(first), ...updated.map(update)]);
+    const news = (t.renew ? [] : mine).map(first), changed = updated.map(update);
+    if (!waits) { await notifyAthletes([...news, ...changed]); continue; }
+    const lost = new Set(await recordGone(db, [
+      ...news.map((n) => ({ ...n, tells: { marks: [mark()], first: true as const } })),
+      ...changed.map((n) => ({ ...n, tells: t.renew ? { marks: [mark(t.back)], first: true as const } : { marks: [mark(), ...(t.back ? [mark(t.back)] : [])] } })),
+    ], t.door));
+    if (lost.size) { out.failed = true; out.told = out.told.filter((id) => !lost.has(id)); out.updated = out.updated.filter((id) => !lost.has(id)); }
   }
   return out;
 }
@@ -296,12 +370,19 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
  * time; news of its own (`news`: a correction, a watch that failed) and a send in the middle of the week go as before.
  * Workouts that came from no plan of the week (a pack's library workout, a one-day session) say nothing about the week:
  * their message goes, and nobody is recorded.
+ * With the gate on (item 142), whoever is in a message that waits for the owner counts as told, and so they do when that was not read: this one
+ * does not go beside it, and the record is left to the release.
  */
 export async function mayTellOf(db: Db, week: string, athleteId: string, door: 'watch' | 'day-plan', o: { today: string; news: boolean; plan: PlanOf }): Promise<boolean> {
   if (typeof o.plan !== 'string' && !o.plan.planId) return true;
   if (!(await planTellOn(db))) return true;
-  const mine = await claimTold(db, week, await whoseWeek(db, week, athleteId, o.plan), [athleteId], door);
-  return o.news || week.slice(0, 10) <= o.today || !!mine?.length;
+  const whose = await whoseWeek(db, week, athleteId, o.plan), anyway = o.news || week.slice(0, 10) <= o.today;
+  if (await sendApprovalOn().catch(() => true)) {
+    const told = await toldOfWeek(db, week, whose, [athleteId]).catch(() => null);
+    if (!told || told.has(athleteId)) return anyway;
+  }
+  const mine = await claimTold(db, week, whose, [athleteId], door);
+  return anyway || !!mine?.length;
 }
 
 /** The plan row the workouts came from (none = not of the week); when it can't be read, `academy` says whether this runner's plan is their own. */

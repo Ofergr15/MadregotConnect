@@ -76,7 +76,7 @@ export function DeltaPill({
 }) {
   return (
     <span
-      className={cn('inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-2xs font-extrabold whitespace-nowrap', className)}
+      className={cn('inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-xs font-extrabold whitespace-nowrap', className)}
       style={{ background: PACE_TINT[look], color: PACE_INK[look] }}
     >
       {look === 'on' ? <CheckMark className="h-3 w-3" /> : look === 'fast' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}

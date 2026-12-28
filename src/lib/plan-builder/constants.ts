@@ -53,6 +53,8 @@ export const PUBLISH_DEFERRED_WARN_MIN = 15;
 /** A timed week a run took this long ago and did not finish: the run was cut. Writing the week takes a second or two, and a
  *  run that is only slow does not finish a week that was given back (publishVersion). */
 export const TIMED_TAKE_SEC = 120;
+/** The same for a week a person published: their request may run 300 s. */
+export const HAND_TAKE_SEC = 330;
 
 export function planBuilderConfig(deadline = false) {
   return {

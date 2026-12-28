@@ -11,6 +11,7 @@ import { verifyRequest, isStaff } from '@/lib/auth/verify';
 import { listPhotos } from '@/lib/google-drive/client';
 import { createServerClient } from '@/lib/supabase/server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -78,7 +79,7 @@ export async function POST(req: NextRequest) {
     const photoIds = (unprocessed ?? []).map(r => r.id);
     return NextResponse.json({ imported: photos.length, photoIds, runDate, folderName: folderName ?? folderId });
   } catch (error: unknown) {
-    console.error('POST /api/photos/import error:', error);
+    console.error('POST /api/photos/import error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

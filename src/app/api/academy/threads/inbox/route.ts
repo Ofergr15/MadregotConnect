@@ -7,14 +7,18 @@ import {
   academyChannelId,
   buildInbox,
   snapshotFromMessages,
+  type ThreadMessageRef,
   type ThreadSnapshot,
 } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { coverStart, openFrom } from '@/lib/academy/coach-cover';
+import { coveredTrainees } from '@/lib/academy/coach-cover-server';
 import { readersShownTo } from '@/lib/chat-receipts';
 import { readAtOf, rowsThatShowRead, type ThreadReads } from '@/lib/academy/thread-ticks';
 import { isRosterTrainee } from '@/lib/academy/report';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,7 +82,16 @@ export async function GET(request: Request) {
     // Every coach of a shared trainee has the thread in their inbox.
     const academyRows = (rows || []).filter(isRosterTrainee);
     const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows, { orThrow: true });
-    const roster = academyRows.filter(a => !coachMap || coachesTrainee(coachMap, a.id, caller.athleteId));
+    // And those of a coach this one covers for today, marked `covering`.
+    const covered = await coveredTrainees(supabase, caller.athleteId);
+    // Of those, only what was written since the first day of it: the last words, who waits, and every count.
+    const coverFrom = (id: string) => { const c = isAcademyManager(caller) ? undefined : covered.get(id); return c ? coverStart(c) : null; };
+    const snapshotOf = (id: string, name: string, messages: ThreadMessageRef[], unread: number): ThreadSnapshot => {
+      const from = coverFrom(id);
+      if (from === null) return snapshotFromMessages(id, name, messages, unread);
+      return { ...snapshotFromMessages(id, name, messages.filter(m => openFrom(from, m.created_at)), 0), coverFrom: new Date(from).toISOString() };
+    };
+    const roster = academyRows.filter(a => !coachMap || coachesTrainee(coachMap, a.id, caller.athleteId) || covered.has(a.id));
     // The coach pairs for the rows are read now, alongside the chat service, not after it.
     const pairsRead = coachMap ? Promise.resolve(coachMap) : coachIdsByTrainee(supabase, undefined, academyRows);
 
@@ -91,7 +104,7 @@ export async function GET(request: Request) {
     // this screen exists to surface — so a missing channel must show up as `silent`
     // and not vanish from the list.
     const byId = new Map<string, ThreadSnapshot>(
-      roster.map(a => [a.id, snapshotFromMessages(a.id, a.name || a.id, [], 0)]),
+      roster.map(a => [a.id, snapshotOf(a.id, a.name || a.id, [], 0)]),
     );
     const channelToAthlete = new Map(roster.map(a => [academyChannelId(a.id), a.id]));
     // The chat list's ✓✓: has the trainee read past the newest message.
@@ -142,7 +155,7 @@ export async function GET(request: Request) {
             unread = 0;
           }
 
-          const snap = snapshotFromMessages(athleteId, base.name, ch.state.messages ?? [], unread);
+          const snap = snapshotOf(athleteId, base.name, ch.state.messages ?? [], unread);
           byId.set(athleteId, snap);
           const lastRead = ch.state?.read?.[athleteId]?.last_read;
           if (ch.state && readAtOf(ch.state as unknown as ThreadReads, athleteId) !== null) didRead.add(athleteId);
@@ -155,7 +168,7 @@ export async function GET(request: Request) {
           await upsertStreamUsersFromAthletes(stream, supabase, [asUser]);
           await Promise.all(joining.map((ch) => ch.addMembers([asUser]).catch(() => null)));
         } catch (joinError) {
-          console.error('GET /api/academy/threads/inbox — manager join failed:', joinError);
+          console.error('GET /api/academy/threads/inbox — manager join failed:', errorCode(joinError));
         }
       }
     } catch (err: unknown) {
@@ -164,7 +177,7 @@ export async function GET(request: Request) {
       // defensible order — it just cannot tell you who wrote last. Reported so the
       // UI can say that rather than quietly implying nobody has ever written.
       streamError = String(err);
-      console.error('GET /api/academy/threads/inbox — Stream unavailable:', err);
+      console.error('GET /api/academy/threads/inbox — Stream unavailable:', errorCode(err));
     }
 
     // Each row names the trainee's coaches too, so the list can show the pair — the trainee
@@ -190,6 +203,8 @@ export async function GET(request: Request) {
         coachNames: coachesOf(pairs, r.athleteId).map(id => nameOf.get(id) || '').filter(Boolean),
         // The chat list (lib/academy/chat-list.ts): "שלי", ✓✓, the photo.
         mine: isMine(r.athleteId),
+        // From when (ISO) and to which day, the last one included: `coverStart`, `coversOn`.
+        ...(covered.has(r.athleteId) ? { covering: true, coverFrom: new Date(coverStart(covered.get(r.athleteId)!)).toISOString(), coverTo: covered.get(r.athleteId)!.to } : {}),
         seenByTrainee: (seen.get(r.athleteId) ?? false) && shown.has(r.athleteId) && (!showsRead || didRead.has(r.athleteId)),
         avatarUrl: avatarOf.get(r.athleteId) ?? null,
       })),
@@ -199,7 +214,7 @@ export async function GET(request: Request) {
       ...(streamError ? { degraded: true } : {}),
     });
   } catch (err: unknown) {
-    console.error('GET /api/academy/threads/inbox error:', err);
+    console.error('GET /api/academy/threads/inbox error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

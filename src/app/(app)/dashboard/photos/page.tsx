@@ -23,7 +23,7 @@ import { sessionDayLabel } from '@/lib/quality-session/photos';
 import { MediaViewer, type MediaItem } from '@/components/photos/MediaViewer';
 import { preconnectCopies, warmVideo, type ViewerVideo } from '@/components/photos/video-slide';
 import { FolderMenu, driveLink, savePhotos } from '@/components/photos/FolderMenu';
-import { FOLDER_KINDS, KIND_LABEL, kindFromName, tagColor, type FolderKind } from '@/lib/photos/folder-kind';
+import { FOLDER_KINDS, kindFromName, tagColor, type FolderKind } from '@/lib/photos/folder-kind';
 import { useNavIdentity } from '@/lib/nav-items';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { textMatches } from '@/lib/search/match';
@@ -37,26 +37,33 @@ interface Folder {
 type Media = 'all' | 'photos' | 'videos';
 const dur = (ms?: number | null) => (ms ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}` : '');
 /** "42 תמונות · 180 סרטונים" — what is in it, photos and videos apart. */
-const mediaCount = (f: Pick<Folder, 'count' | 'videos'>) => [f.count ? `${f.count} תמונות` : '', f.videos ? `${f.videos} סרטונים` : ''].filter(Boolean).join(' · ') || '0 תמונות';
+const mediaCount = (f: Pick<Folder, 'count' | 'videos'>, w: Words) => [f.count ? w.t('nPhotos', { n: f.count }) : '', f.videos ? w.t('nVideos', { n: f.videos }) : ''].filter(Boolean).join(' · ') || w.t('nPhotos', { n: 0 });
 interface Browse { configured: boolean; folders: Folder[] }
 interface FolderPhotos { folder: Folder; photos: Array<{ id: string; thumb: string | null; full: string | null; blur?: string | null; t?: string | null }>; videos?: Array<ViewerVideo & { ms: number | null; t?: string | null }> }
 
-const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+/** The page's words and the names of days and months, in the reader's language. */
+interface Words { t: ReturnType<typeof useTranslations>; days: string[]; months: string[] }
+function useWords(): Words {
+  const t = useTranslations('photosPage');
+  const tCommon = useTranslations('common');
+  return useMemo(() => ({ t, days: tCommon.raw('dayNames') as string[], months: t.raw('months') as string[] }), [t, tCommon]);
+}
 const monthKey = (date: string) => date.slice(0, 7);
-const monthLabel = (key: string, thisYear: string) => {
+const monthLabel = (key: string, thisYear: string, months: string[]) => {
   const [y, m] = key.split('-');
-  return `${MONTHS[Number(m) - 1]}${y !== thisYear ? ` ${y}` : ''}`;
+  return `${months[Number(m) - 1]}${y !== thisYear ? ` ${y}` : ''}`;
 };
 
 /**
  * The folder's title — its name with the date taken out (lib/photos/folder-names.ts),
  * or the day itself when the name was only a date.
  */
-const folderTitle = (f: Folder) => f.title || sessionDayLabel(f.date);
+const folderTitle = (f: Folder, days?: string[]) => f.title || sessionDayLabel(f.date, days);
 
 /** "שישי 16.10 · 19 תמונות" — the day, unless the title already is the day. */
-function subline(f: Folder, count: string): string {
-  return f.title ? `${sessionDayLabel(f.date)} · ${count}` : count;
+function subline(f: Folder, w: Words): string {
+  const count = mediaCount(f, w);
+  return f.title ? `${sessionDayLabel(f.date, w.days)} · ${count}` : count;
 }
 
 /**
@@ -103,8 +110,9 @@ function VideoBadge({ ms, small }: { ms?: number | null; small?: boolean }) {
 
 /** הכל · תמונות · סרטונים, with how many of each. */
 function MediaSeg({ value, onChange, photos, videos }: { value: Media; onChange: (m: Media) => void; photos: number; videos: number }) {
+  const t = useTranslations('photosPage');
   const k = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
-  const opts: Array<[Media, string, number | null]> = [['all', 'הכל', null], ['photos', 'תמונות', photos], ['videos', 'סרטונים', videos]];
+  const opts: Array<[Media, string, number | null]> = [['all', t('filterAll'), null], ['photos', t('filterPhotos'), photos], ['videos', t('filterVideos'), videos]];
   return (
     <div className="mx-4 mt-3 flex rounded-[12px] bg-[#E3E3E9] p-[2px]" role="tablist">
       {opts.map(([v, label, n]) => (
@@ -122,6 +130,7 @@ function VideoRows({ folders, onOpen, filters, filter, setFilter }: {
   folders: Folder[]; onOpen: (id: string) => void;
   filters: ReadonlyArray<readonly [string, string]>; filter: string; setFilter: (v: string) => void;
 }) {
+  const { t, days } = useWords();
   return (
     <>
       {filters.length > 2 && (
@@ -135,12 +144,12 @@ function VideoRows({ folders, onOpen, filters, filter, setFilter }: {
       {folders.slice(0, 40).map((f) => (
         <section key={f.id}>
           <button type="button" onClick={() => onOpen(f.id)} className="flex w-full items-baseline justify-between px-[18px] pb-2 pt-5 text-start">
-            <b className="truncate text-[16.5px] font-extrabold text-ink-900" dir="auto">{folderTitle(f)}</b>
+            <b className="truncate text-[16.5px] font-extrabold text-ink-900" dir="auto">{folderTitle(f, days)}</b>
             <span className="shrink-0 text-[12.5px] text-ink-400"><bdi dir="ltr">{f.videos}</bdi> ›</span>
           </button>
           <div className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
             {(f.videoCovers ?? []).map((v) => (
-              <button key={v.id} type="button" onClick={() => onOpen(f.id)} className="relative h-[124px] w-[84px] shrink-0 overflow-hidden rounded-[14px] bg-page" aria-label="סרטון">
+              <button key={v.id} type="button" onClick={() => onOpen(f.id)} className="relative h-[124px] w-[84px] shrink-0 overflow-hidden rounded-[14px] bg-page" aria-label={t('video')}>
                 <Cover src={v.thumb || undefined} />
                 <VideoBadge ms={v.ms} small />
               </button>
@@ -148,7 +157,7 @@ function VideoRows({ folders, onOpen, filters, filter, setFilter }: {
           </div>
         </section>
       ))}
-      {folders.length === 0 && <p className="py-8 text-center text-sm text-ink-400">אין סרטונים כאלה עדיין</p>}
+      {folders.length === 0 && <p className="py-8 text-center text-sm text-ink-400">{t('noVideos')}</p>}
     </>
   );
 }
@@ -162,7 +171,8 @@ function useLongPress(onLong: () => void) {
 }
 
 function FolderCard({ f, onOpen, onMenu }: { f: Folder; onOpen: () => void; onMenu: () => void }) {
-  const t = useTranslations('photosPage');
+  const w = useWords();
+  const { t } = w;
   const press = useLongPress(onMenu);
   const [down, setDown] = useState(false);
   // "⋯" on the white strip (Ofer 10-20): the long press's menu, where it can be seen.
@@ -187,11 +197,11 @@ function FolderCard({ f, onOpen, onMenu }: { f: Folder; onOpen: () => void; onMe
         {f.pinned && <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-ink-900">📌</span>}
       </div>
       <div className="px-2.5 pb-2.5 pe-9 pt-2">
-        <b className="line-clamp-2 block text-[13.5px] font-extrabold leading-tight text-ink-900" dir="auto">{folderTitle(f)}</b>
-        <span className="text-[11.5px] text-ink-400">{subline(f, mediaCount(f))}</span>
+        <b className="line-clamp-2 block text-[13.5px] font-extrabold leading-tight text-ink-900" dir="auto">{folderTitle(f, w.days)}</b>
+        <span className="text-[11.5px] text-ink-400">{subline(f, w)}</span>
       </div>
     </button>
-    <button type="button" aria-label="אפשרויות לתיקייה" onClick={onMenu}
+    <button type="button" aria-label={t('folderOptions')} onClick={onMenu}
       className="absolute bottom-1 end-0.5 grid h-11 w-11 place-items-center rounded-full text-ink-400 active:bg-page">
       <MoreHorizontal className="h-5 w-5" />
     </button>
@@ -200,7 +210,8 @@ function FolderCard({ f, onOpen, onMenu }: { f: Folder; onOpen: () => void; onMe
 }
 
 function FolderView({ id }: { id: string }) {
-  const t = useTranslations('photosPage');
+  const w = useWords();
+  const { t } = w;
   const router = useRouter();
   const params = useSearchParams();
   const { data, error, mutate } = useApi<FolderPhotos>(`/api/photos/browse/folder?id=${encodeURIComponent(id)}`);
@@ -237,7 +248,9 @@ function FolderView({ id }: { id: string }) {
     </div>
   );
   if (!data) return <PhotosLoading what="folder" folderId={id} onRetry={() => { void mutate(); }} />;
-  const title = folderTitle(data.folder);
+  const title = folderTitle(data.folder, w.days);
+  // What is shared goes to other people: in Hebrew, as before.
+  const sentTitle = folderTitle(data.folder);
   // "הכל" with both: one line in the order it was shot (Ofer, 10-23: "the session in its
   // order"), photos and videos mixed; each opens in its own viewer at its own index.
   const mixed = media === 'all' && !!data.videos?.length && data.photos.length > 0 && !selecting && !coverMode;
@@ -251,17 +264,17 @@ function FolderView({ id }: { id: string }) {
     const urls = data.photos.filter((p) => ids.includes(p.id)).map((p) => p.full || p.thumb).filter((u): u is string => !!u);
     const r = await savePhotos(urls, title.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40) || 'madregot');
     setBusy(false);
-    setNote(r === 'failed' ? 'לא הצליח. אפשר לנסות שוב.' : r === 'downloaded' ? `ירדו ${urls.length} תמונות` : null);
+    setNote(r === 'failed' ? t('didNotWork') : r === 'downloaded' ? t('downloadedN', { n: urls.length }) : null);
     if (r !== 'failed') { setSelecting(false); setPicked([]); }
   };
   const share = async () => {
-    try { if (navigator.share) await navigator.share({ title, text: `📸 ${title}`, url: driveLink(id) }); else window.open(`https://wa.me/?text=${encodeURIComponent(`📸 ${title} ${driveLink(id)}`)}`, '_blank'); } catch { /* closed */ }
+    try { if (navigator.share) await navigator.share({ title: sentTitle, text: `📸 ${sentTitle}`, url: driveLink(id) }); else window.open(`https://wa.me/?text=${encodeURIComponent(`📸 ${sentTitle} ${driveLink(id)}`)}`, '_blank'); } catch { /* closed */ }
   };
   const setCover = async (pid: string) => {
     setBusy(true);
     const res = await fetch('/api/photos/folder-meta', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ id, cover: pid }) }).catch(() => null);
     setBusy(false);
-    if (res?.ok) router.push('/dashboard/photos'); else setNote('לא הצליח לשמור את השער');
+    if (res?.ok) router.push('/dashboard/photos'); else setNote(t('coverNotSaved'));
   };
   return (
     <div className={cn('pb-6', selecting && 'pb-28')}>
@@ -269,24 +282,24 @@ function FolderView({ id }: { id: string }) {
         <button onClick={() => router.push('/dashboard/photos')} aria-label={t('back')} className="grid h-11 w-11 place-items-center rounded-full bg-card"><ArrowRight className="h-5 w-5" /></button>
         {!coverMode && (
           <button type="button" onClick={() => { setSelecting((v) => !v); setPicked([]); }} className="min-h-[40px] rounded-full bg-card px-4 text-[14px] font-bold text-brand-600">
-            {selecting ? 'ביטול' : 'לבחור'}
+            {t(selecting ? 'cancel' : 'choose')}
           </button>
         )}
       </div>
       <div className="px-[18px] pt-1">
         <h1 className="truncate text-[28px] font-extrabold tracking-tight text-ink-900" dir="auto">{title}</h1>
-        <p className="mt-0.5 text-[13.5px] text-ink-500">{subline(data.folder, mediaCount(data.folder))}</p>
+        <p className="mt-0.5 text-[13.5px] text-ink-500">{subline(data.folder, w)}</p>
       </div>
       {!!data.videos?.length && data.photos.length > 0 && !selecting && !coverMode && (
         <MediaSeg value={media} onChange={setMedia} photos={data.photos.length} videos={data.videos.length} />
       )}
       {coverMode ? (
-        <p className="mx-4 mt-3 rounded-2xl bg-brand-600/10 px-3.5 py-2.5 text-13 font-bold text-brand-600">נגיעה בתמונה קובעת אותה כשער של התיקייה</p>
+        <p className="mx-4 mt-3 rounded-2xl bg-brand-600/10 px-3.5 py-2.5 text-13 font-bold text-brand-600">{t('coverHint')}</p>
       ) : !selecting && (
         <div className="mt-3 flex gap-2 px-4">
-          <a href={driveLink(id)} target="_blank" rel="noopener noreferrer" className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-card text-[13px] font-extrabold text-brand-600">📂 בדרייב</a>
-          <button type="button" onClick={() => { void share(); }} className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-card text-[13px] font-extrabold text-brand-600">📤 לשתף</button>
-          <button type="button" onClick={() => { setSelecting(true); setPicked(data.photos.map((p) => p.id)); }} className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-card text-[13px] font-extrabold text-brand-600">⬇️ להוריד</button>
+          <a href={driveLink(id)} target="_blank" rel="noopener noreferrer" className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-card text-[13px] font-extrabold text-brand-600">{t('inDrive')}</a>
+          <button type="button" onClick={() => { void share(); }} className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-card text-[13px] font-extrabold text-brand-600">{t('doShare')}</button>
+          <button type="button" onClick={() => { setSelecting(true); setPicked(data.photos.map((p) => p.id)); }} className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-card text-[13px] font-extrabold text-brand-600">{t('doDownload')}</button>
         </div>
       )}
       {timeline && (
@@ -297,7 +310,7 @@ function FolderView({ id }: { id: string }) {
               <Cover src={data.photos[it.k].thumb || undefined} blur={data.photos[it.k].blur} />
             </button>
           ) : (
-            <button key={data.videos![it.k].id} type="button" onPointerDown={() => warmVideo(data.videos![it.k])} onClick={(e) => { setFrom(e.currentTarget.getBoundingClientRect()); setViewing(data.videos![it.k].id); }} className="relative aspect-square overflow-hidden bg-page" aria-label={`סרטון ${it.k + 1}`}>
+            <button key={data.videos![it.k].id} type="button" onPointerDown={() => warmVideo(data.videos![it.k])} onClick={(e) => { setFrom(e.currentTarget.getBoundingClientRect()); setViewing(data.videos![it.k].id); }} className="relative aspect-square overflow-hidden bg-page" aria-label={t('videoN', { n: it.k + 1 })}>
               <Cover src={data.videos![it.k].thumb || undefined} blur={data.videos![it.k].blur} />
               <VideoBadge ms={data.videos![it.k].ms} />
             </button>
@@ -332,10 +345,10 @@ function FolderView({ id }: { id: string }) {
           but the poster until one is opened (mockup photos-videos, 2). */}
       {!timeline && media !== 'photos' && !selecting && !coverMode && !!data.videos?.length && (
         <>
-          {media === 'all' && data.photos.length > 0 && <div className="flex items-baseline justify-between px-[18px] pb-2 pt-5"><b className="text-[17px] font-extrabold">סרטונים</b><span className="text-[13px] text-ink-400">{data.videos.length}</span></div>}
+          {media === 'all' && data.photos.length > 0 && <div className="flex items-baseline justify-between px-[18px] pb-2 pt-5"><b className="text-[17px] font-extrabold">{t('filterVideos')}</b><span className="text-[13px] text-ink-400">{data.videos.length}</span></div>}
           <div className={cn('grid grid-cols-3 gap-[3px]', (media === 'videos' || !data.photos.length) && 'mt-3')}>
             {data.videos.map((v, k) => (
-              <button key={v.id} type="button" onPointerDown={() => warmVideo(v)} onClick={(e) => { setFrom(e.currentTarget.getBoundingClientRect()); setViewing(v.id); }} className="relative aspect-[9/14] overflow-hidden bg-page" aria-label={`סרטון ${k + 1}`}>
+              <button key={v.id} type="button" onPointerDown={() => warmVideo(v)} onClick={(e) => { setFrom(e.currentTarget.getBoundingClientRect()); setViewing(v.id); }} className="relative aspect-[9/14] overflow-hidden bg-page" aria-label={t('videoN', { n: k + 1 })}>
                 <Cover src={v.thumb || undefined} blur={v.blur} />
                 <VideoBadge ms={v.ms} />
               </button>
@@ -347,14 +360,14 @@ function FolderView({ id }: { id: string }) {
         <div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t border-page bg-page/95 px-4 pb-3 pt-3 backdrop-blur">
           <div className="mx-auto flex max-w-md items-center gap-2">
             <button type="button" onClick={() => setPicked(picked.length === data.photos.length ? [] : data.photos.map((p) => p.id))} className="min-h-[46px] rounded-[14px] bg-card px-3 text-[13px] font-bold text-ink-700">
-              {picked.length === data.photos.length ? 'לנקות' : 'הכל'}
+              {picked.length === data.photos.length ? t('clearPicked') : t('filterAll')}
             </button>
             <button type="button" disabled={!picked.length || busy} onClick={() => { void save(picked); }}
               className="min-h-[46px] flex-1 rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-40">
-              {busy ? 'מכין…' : `⬇️ לשמור ${picked.length || ''} תמונות`}
+              {busy ? t('preparing') : t('saveN', { n: picked.length ? String(picked.length) : '' })}
             </button>
           </div>
-          <p className="mt-1.5 text-center text-12 text-ink-400">באייפון: ״שמירת תמונות״ בחלון השיתוף שומר אותן בתמונות</p>
+          <p className="mt-1.5 text-center text-12 text-ink-400">{t('iphoneHint')}</p>
         </div>
       )}
       {note && <p role="status" className="mt-3 text-center text-13 font-bold text-ink-700">{note}</p>}
@@ -392,7 +405,9 @@ function useKept<T>(key: string | null, fresh: T | undefined): T | undefined {
 }
 
 function PhotosHome() {
-  const t = useTranslations('photosPage');
+  const w = useWords();
+  const { t } = w;
+  const tKind = useTranslations('photoFolders');
   const router = useRouter();
   const { data: freshBrowse, error, mutate: reloadBrowse } = useApi<Browse>('/api/photos/browse');
   const data = useKept('/api/photos/browse', freshBrowse);
@@ -408,8 +423,8 @@ function PhotosHome() {
   const filters = useMemo(() => {
     const kinds = FOLDER_KINDS.filter((k) => allFolders.some((f) => f.kind === k));
     const tags = [...new Set(allFolders.flatMap((f) => f.tags))];
-    return [['all', 'הכל'] as const, ...kinds.map((k) => [k, KIND_LABEL[k]] as const), ...tags.map((tg) => [`#${tg}`, `#${tg}`] as const)];
-  }, [allFolders]);
+    return [['all', t('filterAll')] as const, ...kinds.map((k) => [k, tKind(`kind_${k}`)] as const), ...tags.map((tg) => [`#${tg}`, `#${tg}`] as const)];
+  }, [allFolders, t, tKind]);
   const folders = useMemo(() => allFolders
     .filter((f) => media === 'all' || (media === 'videos' ? !!f.videos : f.count > 0))
     .filter((f) => filter === 'all' || (filter.startsWith('#') ? f.tags.includes(filter.slice(1)) : f.kind === filter)), [allFolders, filter, media]);
@@ -422,11 +437,11 @@ function PhotosHome() {
     if (!freshBrowse?.folders?.length) return;
     try {
       const byId: Record<string, { title: string; count: number }> = {};
-      for (const f of freshBrowse.folders) byId[f.id] = { title: folderTitle(f), count: f.count };
+      for (const f of freshBrowse.folders) byId[f.id] = { title: folderTitle(f, w.days), count: f.count };
       const l = freshBrowse.folders[0];
       localStorage.setItem(NAMES_KEY, JSON.stringify({ at: Date.now(), latest: { id: l.id, ...byId[l.id] }, byId }));
     } catch { /* quota */ }
-  }, [freshBrowse]);
+  }, [freshBrowse, w]);
   const latestKey = latest ? `/api/photos/browse/folder?id=${encodeURIComponent(latest.id)}` : null;
   const { data: freshLatest } = useApi<FolderPhotos>(latestKey);
   const latestPhotos = useKept(latestKey, freshLatest);
@@ -441,11 +456,11 @@ function PhotosHome() {
     if (!query) return null;
     const n = query.toLowerCase();
     return folders.filter((f) => {
-      const day = sessionDayLabel(f.date);
-      const month = MONTHS[Number(f.date.slice(5, 7)) - 1];
-      return textMatches(n, f.name, folderTitle(f)) || day.includes(query) || month.includes(query) || f.date.includes(query);
+      const day = sessionDayLabel(f.date, w.days).toLowerCase();
+      const month = w.months[Number(f.date.slice(5, 7)) - 1].toLowerCase();
+      return textMatches(n, f.name, folderTitle(f)) || day.includes(n) || month.includes(n) || f.date.includes(query);
     });
-  }, [folders, query]);
+  }, [folders, query, w]);
   const byMonth = useMemo(() => {
     const out: Array<[string, Folder[]]> = [];
     for (const f of folders.filter((x) => x.id !== latest?.id)) {
@@ -495,8 +510,8 @@ function PhotosHome() {
             <div className="absolute inset-0 bg-gradient-to-b from-transparent from-35% to-black/70" />
             <div className="absolute inset-x-4 bottom-3.5 text-white">
               <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11.5px] font-extrabold backdrop-blur">{latest.pinned ? t('pinned') : t('latest')}</span>
-              <h2 className="mt-1.5 truncate text-[22px] font-extrabold" dir="auto">{folderTitle(latest)}</h2>
-              <p className="text-[13px] opacity-90">{subline(latest, mediaCount(latest))}</p>
+              <h2 className="mt-1.5 truncate text-[22px] font-extrabold" dir="auto">{folderTitle(latest, w.days)}</h2>
+              <p className="text-[13px] opacity-90">{subline(latest, w)}</p>
             </div>
           </button>
           <div className="flex gap-1.5 overflow-x-auto px-4 pt-2 [scrollbar-width:none]">
@@ -517,15 +532,15 @@ function PhotosHome() {
           )}
           {byMonth.map(([k, list]) => (
             <section key={k}>
-              <div className="flex items-baseline justify-between px-[18px] pb-2 pt-5"><b className="text-[17px] font-extrabold">{monthLabel(k, thisYear)}</b><span className="text-[12.5px] text-ink-400">{list.length} תיקיות</span></div>
+              <div className="flex items-baseline justify-between px-[18px] pb-2 pt-5"><b className="text-[17px] font-extrabold">{monthLabel(k, thisYear, w.months)}</b><span className="text-[12.5px] text-ink-400">{t('nFolders', { n: list.length })}</span></div>
               <div className="grid grid-cols-2 gap-2.5 px-4">
                 {list.map((f) => <FolderCard key={f.id} f={f} onOpen={() => openFolder(f.id)} onMenu={() => setMenuFor(f)} />)}
               </div>
             </section>
           ))}
-          {filter !== 'all' && byMonth.length === 0 && <p className="py-8 text-center text-sm text-ink-400">אין תיקיות כאלה עדיין</p>}
+          {filter !== 'all' && byMonth.length === 0 && <p className="py-8 text-center text-sm text-ink-400">{t('noFolders')}</p>}
           {open != null && latestPhotos?.photos[open] && (
-            <MediaViewer items={latestPhotos.photos.map((p) => ({ kind: 'photo' as const, ...p }))} startId={latestPhotos.photos[open].id} from={from} title={folderTitle(latest)} onClose={() => setOpen(null)} />
+            <MediaViewer items={latestPhotos.photos.map((p) => ({ kind: 'photo' as const, ...p }))} startId={latestPhotos.photos[open].id} from={from} title={folderTitle(latest, w.days)} onClose={() => setOpen(null)} />
           )}
         </>
       ) : !data && !error ? (
@@ -533,7 +548,7 @@ function PhotosHome() {
       ) : null}
       {menuFor && (
         <FolderMenu
-          folder={{ id: menuFor.id, title: folderTitle(menuFor), count: menuFor.count, cover: menuFor.covers[0], pinned: menuFor.pinned, kind: menuFor.kind ?? kindFromName(menuFor.name), tags: menuFor.tags ?? [] }}
+          folder={{ id: menuFor.id, title: folderTitle(menuFor, w.days), count: menuFor.count, cover: menuFor.covers[0], pinned: menuFor.pinned, kind: menuFor.kind ?? kindFromName(menuFor.name), tags: menuFor.tags ?? [] }}
           staff={staff}
           onClose={() => setMenuFor(null)}
           onChanged={() => { void reloadBrowse(); }}

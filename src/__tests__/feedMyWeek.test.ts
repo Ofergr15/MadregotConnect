@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 
 /** T124 GET /api/feed/my-week — gate (verified member, flag off → 404), own pack only, shape. */
 
@@ -9,6 +9,8 @@ vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) =>
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/utils')>()), israelToday: () => '2026-12-15' }));
 const packOf = vi.fn();
+const ownFrom = vi.hoisted(() => ({ is: null as string | null }));
+vi.mock('@/lib/watch/easy-hold', async (orig) => ({ ...(await orig<object>()), ownWeekOnlyFrom: async () => ownFrom.is }));
 let fails: Error | null = null;
 let eventsDown = false;
 vi.mock('@/lib/feed/my-week', async (orig) => {
@@ -102,5 +104,14 @@ describe('my-week shape', () => {
     const body = await (await GET(req())).json();
     expect(body).toMatchObject({ pack: null, weekStart: null, hasPlan: false, todayWorkout: null, days: [] });
     expect(body.events).toHaveLength(2);
+  });
+});
+
+describe('on an easy week (question 28)', () => {
+  afterEach(() => { ownFrom.is = null; vi.useRealTimers(); });
+  it.each([['from the next week, this week', '2026-12-20', 200], ['from this week', '2026-12-13', 404], ['since before', '', 404]])('%s: the pack\'s card', async (_n, from, status) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00Z') });
+    ownFrom.is = from;
+    expect((await GET(req())).status).toBe(status);
   });
 });

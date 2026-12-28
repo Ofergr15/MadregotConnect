@@ -81,7 +81,7 @@ describe('AcademyHome copy', () => {
 
   it('reads in Hebrew exactly as it did before the strings moved', () => {
     const out = html('he');
-    expect(out).toContain('▲ <bdi dir="ltr">2</bdi> החודש');
+    expect(out).toMatch(/aria-label="עלייה".*?<\/span> <bdi dir="ltr">2<\/bdi> החודש/);
     expect(out).toContain('<bdi dir="ltr">1</bdi> עזב</span>');
     expect(out).toContain('<bdi dir="ltr">81%</bdi> מהתוכנית');
     expect(out).toContain('aria-label="מתאמנים לפי שבוע, 2 לפני 3 שבועות ו־3 השבוע"');
@@ -109,7 +109,7 @@ describe('AcademyHome copy', () => {
 
   it('says the same numbers in English', () => {
     const out = html('en');
-    expect(out).toContain('▲ <bdi dir="ltr">2</bdi> this month');
+    expect(out).toMatch(/aria-label="Up".*?<\/span> <bdi dir="ltr">2<\/bdi> this month/);
     expect(out).toContain('<bdi dir="ltr">81%</bdi> of the plan');
     expect(out).toContain('aria-label="Trainees by week, from 2 (3 weeks ago) to 3 this week"');
   });

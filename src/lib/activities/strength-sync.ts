@@ -10,6 +10,7 @@
  * Garmin outranks Strava for the same session (CLAUDE.md "Garmin's copy wins — by upgrade"),
  * through the same dedup helpers the runs use, so the rule cannot drift.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { findCrossSourceDuplicate, twinVerdict, upgradePatch } from '@/lib/activity-dedup';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -56,7 +57,7 @@ async function writeRow(db: Db, row: Record<string, unknown>, twinId: string | n
     for (const c of STRENGTH_OPTIONAL_COLUMNS) delete without[c];
     ({ error } = await run(without));
   }
-  if (error) { console.error('strength sync write failed', error.message); return 'failed'; }
+  if (error) { console.error('strength sync write failed', errorCode(error)); return 'failed'; }
   return twinId ? 'upgraded' : 'inserted';
 }
 

@@ -59,7 +59,7 @@ function mirror(block: Loose, inner: WorkoutStep[]) {
   if (first) for (const k of MIRROR) { if (first[k] == null) delete block[k]; else block[k] = first[k]; }
 }
 
-interface Edit { stored: WorkoutStep[]; was: WorkoutStep[]; strict: boolean }
+interface Edit { stored: WorkoutStep[]; was: WorkoutStep[]; strict: boolean; all?: { was: WorkoutStep[]; now: WorkoutStep[] } }
 
 function carryStep(e: Edit, now: WorkoutStep, origin: StepOrigin, path: number[]): WorkoutStep {
   const order = path[path.length - 1] + 1;
@@ -77,7 +77,12 @@ function carryStep(e: Edit, now: WorkoutStep, origin: StepOrigin, path: number[]
   const take = (k: string) => { if (n[k] == null) delete out[k]; else out[k] = n[k]; };
   const newTarget = TARGET.some((k) => !sameContent(w[k], n[k]));
   if (newTarget) { own('targetZone'); TARGET.forEach(take); }
-  if (!sameContent(was.notes, now.notes)) {
+  // The editor takes the pace out of the note when a pace is edited. If it was another pack's, this one's note stays.
+  const [allWas, allNow] = e.all && !newTarget && words(was) === words(now) ? [at(e.all.was, origin.from!), at(e.all.now, path)] as unknown as Loose[] : [];
+  const othersPace = !!allWas && !!allNow && TARGET.some((k) => !sameContent(allWas[k], allNow[k]));
+  if (othersPace) {
+    // nothing of this pack's was touched
+  } else if (!sameContent(was.notes, now.notes)) {
     if (words(stored) !== words(was)) own('notes');
     take('notes');
   } else if (newTarget && stored.notes) { // the pace in its words is the old one
@@ -101,12 +106,13 @@ function carryStep(e: Edit, now: WorkoutStep, origin: StepOrigin, path: number[]
  * The coach's edit (`was` → `now`), written on the stored steps. `stored` and `was` have the same shape.
  * `origins`: where each step of `now` was in `was`; without it every step is taken to be in its place.
  * `strict`: throw PackStepsDiffer rather than write over a value the editor did not show, or guess.
+ * `all`: the edit on the one list of all three packs, when `was` and `now` are one pack's part of it.
  */
-export function carrySteps(stored: WorkoutStep[], was: WorkoutStep[], now: WorkoutStep[], origins?: StepOrigin[], strict = false): WorkoutStep[] {
+export function carrySteps(stored: WorkoutStep[], was: WorkoutStep[], now: WorkoutStep[], origins?: StepOrigin[], strict = false, all?: Edit['all']): WorkoutStep[] {
   if (sameEdit(was, now, origins)) return stored;
   if (!origins && strict && !sameShape(was, now)) throw new PackStepsDiffer();
   const from = origins ?? inPlace(now);
-  return now.map((s, i) => carryStep({ stored, was, strict }, s, from[i] ?? { from: null }, [i]));
+  return now.map((s, i) => carryStep({ stored, was, strict, all }, s, from[i] ?? { from: null }, [i]));
 }
 
 /** Import fixes name their step by its path; each follows its step, and goes with a deleted one. */

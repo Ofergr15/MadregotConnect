@@ -51,7 +51,7 @@ describe('who a one-day send goes to', () => {
 
   it('everyone is asked about with the number, and goes only after the yes', () => {
     const { r, onSend } = choose();
-    tab(r, '👥');
+    tab(r, w.mode_all);
     fireEvent.click(btn(r, 'לשלוח לכולם · 3'));
     expect(onSend).not.toHaveBeenCalled();
     const ask = r.getByRole('alertdialog');
@@ -62,7 +62,7 @@ describe('who a one-day send goes to', () => {
 
   it('a pack is asked about too; "cancel" and another choice both send nothing and drop the question', () => {
     const { r, onSend } = choose();
-    tab(r, '🎽');
+    tab(r, w.mode_pack);
     fireEvent.click(btn(r, 'דבוקה 2'));
     fireEvent.click(btn(r, 'לשלוח לדבוקה 2 · 2'));
     expect(r.getByRole('alertdialog').textContent).toContain('לשלוח לדבוקה 2? 2 אנשים יקבלו');

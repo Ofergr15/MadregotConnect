@@ -24,6 +24,8 @@ interface Row {
   day: string; until: string; active: boolean; likes: number; auto: boolean;
   /** Survey answers so far, or the exact send time of a scheduled message. */
   answers?: number; at?: string;
+  /** When a circle was put up. */
+  madeAt?: string;
 }
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
@@ -67,7 +69,7 @@ export async function GET(request: Request) {
     }
     const club: Row[] = readClubStories(await settings(db, CLUB_STORIES_KEY)).map((s) => ({
       id: s.id, source: 'club', emoji: '🔵', label: 'הודעה ממדרגות', title: s.title + (s.text ? ` · ${s.text}` : ''),
-      day: s.from, until: s.until, active: s.from <= today && today <= s.until, likes: 0, auto: false,
+      day: s.from, until: s.until, active: s.from <= today && today <= s.until, likes: 0, auto: false, madeAt: s.createdAt,
     }));
     // Also on air (mockup content-hub, 1): a survey still open, and messages waiting to go out.
     // Read-only here: they are edited where they were made.

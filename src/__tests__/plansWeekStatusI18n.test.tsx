@@ -39,8 +39,8 @@ describe('PlansWeekStatus copy', () => {
     const text = container.textContent ?? '';
     expect(text).toContain('השבוע של האקדמיה');
     expect(text).toContain('2 מתאמנים');
-    expect(text).toContain('תוכנית נשלחה והגיעה לשעון');
-    expect(text).toContain('נשלחה, לא הגיעה לשעון');
+    expect(text).toContain('תוכנית נשלחה');
+    expect(text).toContain('תוכנית לא נשלחה');
     expect(text).toContain('עוד אין תוכנית');
     expect(text).toContain('לבנות');
     expect(container.querySelector('bdi')?.getAttribute('dir')).toBe('ltr');
@@ -63,7 +63,7 @@ describe('PlansWeekStatus copy', () => {
     const text = container.textContent ?? '';
     expect(text).toContain("The academy's week");
     expect(text).toContain('2 trainees');
-    expect(text).toContain('Plan sent and reached the watch');
+    expect(text).toContain('Plan sent');
     expect(text).toContain('No plan yet');
     expect(text).toContain('Build');
     // Row reasons come from lib/academy/week-status.ts, which is out of this file's scope.

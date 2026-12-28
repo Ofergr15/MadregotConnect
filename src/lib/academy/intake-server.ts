@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
+import { errorCode } from '@/lib/errors/swallowed';
 import { isInviteFresh, looksLikeToken, sourceFromParam } from './intake';
 import { importPrefill, isImportedIntake, mergeIntake } from './sheet-import';
 
@@ -97,7 +98,7 @@ export async function recordFormCandidate(
         .select(cols)
         .single();
       if (error) {
-        if (!isMissingTable(error)) console.error('academy form: card insert failed:', error.message);
+        if (!isMissingTable(error)) console.error('academy form: card insert failed:', errorCode(error));
         return null;
       }
       card = data as Card;
@@ -109,7 +110,7 @@ export async function recordFormCandidate(
       if (!card.phone && p.phone) patch.phone = p.phone;
       if (card.archived_at) { patch.archived_at = null; patch.archived_reason = null; }
       const { error } = await supabase.from('academy_candidates').update(patch).eq('id', card.id);
-      if (error) console.error('academy form: card update failed:', error.message);
+      if (error) console.error('academy form: card update failed:', errorCode(error));
       if (!card.athlete_id && p.athleteId && (!p.onlyCard || p.onlyCard === card.id)) {
         // Separate write: the partial unique index refuses it when this athlete already
         // has another card, and that refusal must not also lose the phone above.
@@ -127,7 +128,7 @@ export async function recordFormCandidate(
           }
         }
         if (linkError && String((linkError as any).code) !== '23505') {
-          console.error('academy form: card link failed:', linkError.message);
+          console.error('academy form: card link failed:', errorCode(linkError));
         }
       }
     }
@@ -139,11 +140,11 @@ export async function recordFormCandidate(
       const prev = await supabase.from('academy_candidates').select('intake').eq('id', card.id).maybeSingle();
       if (prev.error) {
         // Not read is not "nothing there": written now, the form would erase what the file said and the staff block.
-        if (!isMissingColumn(prev.error)) console.error('academy form: card intake not read, so not written:', prev.error.message);
+        if (!isMissingColumn(prev.error)) console.error('academy form: card intake not read, so not written:', errorCode(prev.error));
       } else {
         const intake = mergeIntake((prev.data as { intake?: unknown } | null)?.intake, p.intake);
         const { error: intakeError } = await supabase.from('academy_candidates').update({ intake }).eq('id', card.id);
-        if (intakeError && !isMissingColumn(intakeError)) console.error('academy form: card intake failed:', intakeError.message);
+        if (intakeError && !isMissingColumn(intakeError)) console.error('academy form: card intake failed:', errorCode(intakeError));
       }
     }
 
@@ -158,7 +159,7 @@ export async function recordFormCandidate(
 
     return card.id;
   } catch (err) {
-    console.error('academy form: candidate step threw:', err);
+    console.error('academy form: candidate step threw:', errorCode(err));
     return null;
   }
 }
@@ -183,7 +184,7 @@ export async function invitePrefill(
     ({ data, error } = await supabase.from('academy_candidates').select('name, email, phone, source, invited_at, archived_at, athlete_id, accepted_at').eq('invite_token', token).maybeSingle());
   }
   if (error) {
-    if (!isMissingTable(error) && !isMissingColumn(error)) console.error('invite prefill failed:', error.message);
+    if (!isMissingTable(error) && !isMissingColumn(error)) console.error('invite prefill failed:', errorCode(error));
     return null;
   }
   if (!data || !isInviteFresh(data.invited_at)) return null;

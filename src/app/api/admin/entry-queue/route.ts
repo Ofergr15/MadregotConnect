@@ -27,6 +27,7 @@ import {
 } from '@/lib/auth/athlete-identity';
 import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
 import { hasRole } from '@/lib/auth/roles';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -67,7 +68,8 @@ function isMissingColumn(code?: string) {
 }
 
 /**
- * Pending signup requests that no athlete row answers for.
+ * Pending signup requests that carry no athlete: `orphans` have no row at all, `onRows` have one at their address (it was
+ * opened for them and never approved). `onRows` only while the new form is on; `joinFlow` says whether it is.
  *
  * Tolerant twice over, like everything that touches this table: no `signup_requests`
  * at all ('42P01', migration 083 unapplied) and no `source` column (089) both mean
@@ -80,7 +82,9 @@ async function readOrphanRequests(
   athleteEmailsP: Promise<Set<string>>,
   /** For whoever may approve, and only while the new form is on: the birth date and the parent's phone. */
   withJoiners: boolean,
-): Promise<PendingSignupRequest[]> {
+): Promise<{ orphans: PendingSignupRequest[]; onRows: PendingSignupRequest[]; joinFlow: boolean }> {
+  const joinFlowP = withJoiners ? joinFlowOn(supabase as never) : Promise.resolve(false);
+  joinFlowP.catch(() => undefined);
   const WITH_SOURCE = 'id, email, source, created_at, group_id, athlete_id';
   const read = async () => {
     const first = await supabase.from('signup_requests').select(WITH_SOURCE).eq('status', 'pending');
@@ -98,16 +102,16 @@ async function readOrphanRequests(
   const athleteEmails = await athleteEmailsP;
   if (res.error && !isSchemaMissing(res.error)) throw res.error;
   const { data } = res;
-  if (!data) return [];
+  const joinFlow = await joinFlowP;
+  if (!data) return { orphans: [], onRows: [], joinFlow };
 
   const orphans = (data as unknown as Array<Record<string, unknown>>)
-    .filter((r) => !r.athlete_id && !athleteEmails.has(String(r.email || '').toLowerCase().trim()));
+    .filter((r) => !r.athlete_id && (joinFlow || !athleteEmails.has(String(r.email || '').toLowerCase().trim())));
   // The form's name (131), read on its own so a missing column costs only the names.
   // The sign-up's answers (158) with it: who the person is, before the approver decides.
   const fullNames = new Map<string, string>();
   const intakes = new Map<string, string[]>();
   const joiners = new Map<string, ReturnType<typeof staffJoiner>>();
-  const joinFlow = withJoiners && orphans.length > 0 && await joinFlowOn(supabase as never);
   if (orphans.length) {
     const ids = orphans.map((r) => r.id as string);
     const withIntake = await supabase.from('signup_requests').select('id, full_name, intake').in('id', ids);
@@ -121,7 +125,7 @@ async function readOrphanRequests(
       if (joinFlow) joiners.set(n.id, staffJoiner(n.intake, orphans.find((r) => r.id === n.id)?.email as string | undefined));
     }
   }
-  return orphans
+  const all = orphans
     .map((r) => ({
       id: r.id as string,
       email: (r.email as string) || '',
@@ -132,6 +136,36 @@ async function readOrphanRequests(
       intake: intakes.get(r.id as string) || [],
       ...(joinFlow ? { joiner: joiners.get(r.id as string) ?? null } : {}),
     }));
+  const onRow = (r: PendingSignupRequest) => athleteEmails.has(r.email.toLowerCase().trim());
+  return { orphans: all.filter((r) => !onRow(r)), onRows: all.filter(onRow), joinFlow };
+}
+
+const DECLINED_PART = 100;
+
+/**
+ * When a form of theirs was turned down, by row: the row itself stays on the list, with an ordinary approve button. By the
+ * request's athlete, or by the address exactly as it is on the row.
+ */
+async function readDeclined(supabase: ReturnType<typeof createServerClient>, rows: Array<Record<string, unknown>>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!rows.length) return out;
+  // In parts: every value travels in the request's own address, which has a length limit.
+  const asked = (column: 'email' | 'athlete_id', values: string[]) => Array.from({ length: Math.ceil(values.length / DECLINED_PART) }, (_, i) =>
+    supabase.from('signup_requests').select('email, athlete_id, rejected_at, created_at').eq('status', 'rejected')
+      .in(column, values.slice(i * DECLINED_PART, (i + 1) * DECLINED_PART)));
+  const byEmail = new Map(rows.filter((a) => a.email).map((a) => [a.email as string, a.id as string]));
+  const ids = new Set(rows.map((a) => a.id as string));
+  const reads = await Promise.all([...asked('email', [...byEmail.keys()]), ...asked('athlete_id', [...ids])]);
+  for (const { data, error } of reads) {
+    // Not read is not "nobody was turned down": whoever approves must not miss it.
+    if (error && !isSchemaMissing(error)) throw error;
+    for (const r of (data ?? []) as Array<{ email: string | null; athlete_id: string | null; rejected_at: string | null; created_at: string | null }>) {
+      const id = r.athlete_id ? (ids.has(r.athlete_id) ? r.athlete_id : undefined) : byEmail.get(r.email ?? '');
+      const at = r.rejected_at ?? r.created_at;
+      if (id && at && at > (out.get(id) ?? '')) out.set(id, at);
+    }
+  }
+  return out;
 }
 
 /** Not let in yet: a no, or no answer at all on a row that was only invited. Any other row with no answer is in, as it always was. */
@@ -216,7 +250,7 @@ export async function GET(request: Request) {
       return (rows || []) as Array<Record<string, unknown>>;
     })();
     const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
-    const [state, everybody, { data: groups }, subs, { data: left }, authFacts, orphanRequests] = await Promise.all([
+    const [state, everybody, { data: groups }, subs, { data: left }, authFacts, { orphans: orphanRequests, onRows, joinFlow }] = await Promise.all([
       readMaintenance(),
       athletesP,
       // Group names and push counts in one round trip each, not one per member.
@@ -224,7 +258,7 @@ export async function GET(request: Request) {
       // Paged: a member whose only device fell past row 1000 would read as "no notifications".
       fetchAllRows<{ athlete_id: string }>((from, to) => supabase
         .from('push_subscriptions').select('athlete_id').order('id').range(from, to))
-        .catch((err: unknown) => { console.error('[admin/entry-queue] devices read failed:', err); return []; }),
+        .catch((err: unknown) => { console.error('[admin/entry-queue] devices read failed:', errorCode(err)); return []; }),
       // The address each waiting Strava sign-in left (migration 140): how the approval
       // will reach them, shown on their card. Missing column = nobody has one.
       supabase.from('signup_requests').select('athlete_id, notify_email')
@@ -237,7 +271,7 @@ export async function GET(request: Request) {
     // Removed before they were ever let in: only for whoever can put them back (behind a switch). Not known = not shown.
     const early = (a: Record<string, unknown>) => a.approved === false && isRemoved(a as { status?: string | null });
     const view = !everybody.some(early) ? OPEN : await waitingView(supabase, caller)
-      .catch((err: unknown) => { console.error('[admin/entry-queue] who waits was not read:', err); return () => 'gone' as const; });
+      .catch((err: unknown) => { console.error('[admin/entry-queue] who waits was not read:', errorCode(err)); return () => 'gone' as const; });
     const athletes = everybody.filter((a) => !early(a) || view(a.id as string) !== 'gone');
     const groupName = new Map((groups || []).map((g: { id: string; name: string }) => [g.id, g.name]));
     const pushed = new Set(subs.map((s) => s.athlete_id));
@@ -269,6 +303,13 @@ export async function GET(request: Request) {
     const waitsUnseen = (a: Record<string, unknown>) => undecided(a) && !isRemoved(a as { status?: string | null })
       && !seesWaiting({ athleteId: a.id as string, email: realEmail(a.email as string | null) ?? notifyEmails.get(a.id as string) ?? null });
     const seenRoster = decides ? roster : roster.filter((_, i) => !waitsUnseen(athletes[i]));
+
+    const withStrava = (r: PendingSignupRequest) => (r.joiner ? { ...r, joiner: { ...r.joiner, stravaWaiting: strava.has(r.email.trim().toLowerCase()) } } : r);
+    // By the address exactly as it is on the row: that is how the approval of a request finds it.
+    const requestOf = new Map(caller.canApprove === true ? onRows.map((r) => [r.email, withStrava(r)] as const) : []);
+    // The academy decides on its own applicants, and nobody approves a removed row from here.
+    const decidedHere = (a: Record<string, unknown>) => a.approved !== true && a.approved !== undefined && a.is_academy !== true && !isRemoved(a as { status?: string | null });
+    const declined = joinFlow ? await readDeclined(supabase, athletes.filter((a) => decidedHere(a) && !requestOf.has((a.email as string) ?? ''))) : new Map<string, string>();
 
     const members: EntryQueueMember[] = athletes.map((a) => {
       const id = a.id as string;
@@ -305,6 +346,8 @@ export async function GET(request: Request) {
       // duplicate either happened or didn't, and a permanent warning on a member who
       // has been in the club for a month is noise that trains you to ignore it.
       const hidden = waitsUnseen(a);
+      const request = !approved && decidedHere(a) ? requestOf.get(email ?? '') : undefined;
+      const requestDeclinedAt = !approved && !request ? declined.get(id) : undefined;
       // Hidden = not "unplaced" either: the card would say that nobody resembles them.
       const unplaced = !approved && !hidden && isSyntheticAuthEmail(email);
       return {
@@ -346,6 +389,8 @@ export async function GET(request: Request) {
               confidence: c.confidence,
             }))
           : [],
+        ...(request ? { request } : {}),
+        ...(requestDeclinedAt ? { requestDeclinedAt } : {}),
       };
     });
 
@@ -361,7 +406,7 @@ export async function GET(request: Request) {
       // For the group picker on an orphan's card: approving one writes a דבוקה, and
       // the names have to come from somewhere the browser is allowed to read.
       groups: (groups || []).map((g: { id: string; name: string }) => ({ id: g.id, name: g.name })),
-      orphanRequests: decides ? orphanRequests.map((r) => (r.joiner ? { ...r, joiner: { ...r.joiner, stravaWaiting: strava.has(r.email.trim().toLowerCase()) } } : r)) : orphanRequests.map((r) => {
+      orphanRequests: decides ? orphanRequests.map(withStrava) : orphanRequests.map((r) => {
         const seen = seesWaiting({ email: r.email });
         return { ...r, ...(seen && seesContacts ? {} : { email: '', intake: [] }), fullName: seen ? r.fullName : null };
       }),
@@ -378,7 +423,7 @@ export async function GET(request: Request) {
       members: sortByFlow(members),
     });
   } catch (err) {
-    console.error('Failed to build the entry queue:', err);
+    console.error('Failed to build the entry queue:', errorCode(err));
     reportRouteError('admin/entry-queue', err);
     return NextResponse.json({ error: 'Failed to build the entry queue' }, { status: 500 });
   }

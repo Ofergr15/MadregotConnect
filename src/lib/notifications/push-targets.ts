@@ -37,7 +37,7 @@ export interface PushTarget {
 }
 
 export const PUSH_TARGETS: readonly PushTarget[] = [
-  { pattern: '/feed', kind: 'feed', screen: 'Feed (optionally ?item=, ?activity=, ?weekStory=1)' },
+  { pattern: '/feed', kind: 'feed', screen: 'Feed (optionally ?item= with &comments=1, ?activity=, ?weekStory=1)' },
   { pattern: '/dashboard', kind: 'home', screen: 'Home' },
   { pattern: '/dashboard/profile', kind: 'profile', screen: 'Own profile (optionally ?tab=badges)' },
   { pattern: '/dashboard/teammate/:id', kind: 'teammate', screen: "Teammate's profile" },
@@ -65,7 +65,7 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/quality-session', kind: 'qualitySession', screen: 'Quality session' },
   { pattern: '/dashboard/staff/daily-summary', kind: 'dailySummary', screen: 'Staff: numbers of a day with a marked workout (?date=)' },
   { pattern: '/dashboard/push-health', kind: 'pushHealth', screen: 'Staff: push health' },
-  { pattern: '/dashboard/photos', kind: 'photos', screen: 'Photos gallery' },
+  { pattern: '/dashboard/photos', kind: 'photos', screen: 'Photos gallery (optionally ?folder=<album>)' },
   { pattern: '/dashboard/week', kind: 'weekSetup', screen: 'Staff: week setup' },
   { pattern: '/dashboard/settings', kind: 'settings', screen: 'Settings' },
   { pattern: '/dashboard/review', kind: 'review', screen: 'Staff: review' },

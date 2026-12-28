@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Send } from 'lucide-react';
 import type { Channel as StreamChannel } from 'stream-chat';
 import { apiHeaders } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { CHANNEL_TYPE } from '@/lib/stream/constants';
 import { useConnectedStreamClient, type StreamTokenData } from '@/lib/stream/client';
 import { clientMessageId, lastAtLabel, roomCandidates, threadLines, type StreamMessageLike, type ThreadLine } from '@/lib/group-chat/web';
@@ -22,6 +23,9 @@ import {
   RECEIPT_EVENTS, allowedReceipts, deliveryReported, readAvatars, receiptStates, snapshotReceipts, whoRead, type MemberMapLike, type ReadMapLike,
   type ReceiptFacts,
 } from '@/lib/group-chat/receipts';
+
+/** Messages in the first page and in each earlier one. Said to Stream each time: whether there are more is worked out against it. */
+const OLDER_PAGE = 30;
 
 /**
  * One group's conversation on the web (task 245). Read live from Stream as the member; SENT through
@@ -64,18 +68,28 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   const [receiptState, setReceiptState] = useState<{ read: ReadMapLike; members: MemberMapLike }>({ read: {}, members: {} });
   const [infoFor, setInfoFor] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const channel = useRef<StreamChannel | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Stream opens a room on its newest messages; the ones before them are asked for a page at a time.
+  const [hasOlder, setHasOlder] = useState(false);
+  const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
 
   const sync = useCallback((ch: StreamChannel) => {
     setLines(threadLines((ch.state.messages ?? []) as unknown as StreamMessageLike[], viewerId));
     setRoom(roomCandidates(ch.state.members as Parameters<typeof roomCandidates>[0]));
     setReceiptState(snapshotReceipts(ch.state));
+    setHasOlder(ch.state.messagePagination?.hasPrev === true);
   }, [viewerId]);
 
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
+    setFailed(false);
+    setOlder('idle');
     const ch = client.channel(CHANNEL_TYPE, channelId);
-    ch.watch()
+    channel.current = ch;
+    ch.watch({ messages: { limit: OLDER_PAGE } })
       .then(() => {
         if (cancelled) return;
         sync(ch);
@@ -89,12 +103,34 @@ export function GroupChatThread(props: GroupChatThreadProps) {
     if (receiptsOn) subs.push(...RECEIPT_EVENTS.map((ev) => ch.on(ev as 'message.read', onReceipt)));
     return () => {
       cancelled = true;
+      if (channel.current === ch) channel.current = null;
       subs.forEach((s) => s.unsubscribe());
       ch.stopWatching().catch(() => { /* unmounting anyway */ });
     };
-  }, [client, channelId, sync, receiptsOn]);
+  }, [client, channelId, sync, receiptsOn, attempt]);
 
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
+  const readOlder = async () => {
+    const ch = channel.current;
+    const first = ch?.state.messages?.[0]?.id;
+    if (!ch || !first || older === 'reading') return;
+    const top = list.current?.firstElementChild;
+    setOlder('reading');
+    try {
+      await ch.query({ messages: { limit: OLDER_PAGE, id_lt: first } });
+      if (channel.current !== ch) return;
+      sync(ch);
+      setOlder('idle');
+      // The message that was at the top stays in view, with the older ones above it.
+      requestAnimationFrame(() => top?.scrollIntoView?.({ block: 'start' }));
+    } catch (e) {
+      console.error('group chat older', e);
+      if (channel.current === ch) setOlder('failed');
+    }
+  };
+
+  // Down to a new last message only: older ones are added above, and the reader stays there.
+  const lastId = lines?.length ? lines[lines.length - 1].id : null;
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lastId]);
   useEffect(() => { if (lines) onLines?.(lines); }, [lines, onLines]);
 
   const allowed = useMemo(() => (receiptsOn ? allowedReceipts(receiptState, facts, viewerId) : null), [receiptsOn, receiptState, facts, viewerId]);
@@ -125,11 +161,23 @@ export function GroupChatThread(props: GroupChatThreadProps) {
 
   return (
     <div className="flex flex-col gap-3">
-      {failed && <p className="text-sm font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {failed && <LoadError onRetry={() => setAttempt((n) => n + 1)} className="py-6" />}
       {!lines && !failed && <p className="py-6 text-center text-ink-400">{t('loading')}</p>}
-      {lines && !lines.length && <p className="py-6 text-center text-ink-400">{t('noMessages')}</p>}
-      <ol className="flex flex-col gap-2">
-        {lines?.map((l) => (
+      {lines && !lines.length && !hasOlder && <p className="py-6 text-center text-ink-400">{t('noMessages')}</p>}
+      {/* Also over a page with nothing to show (all of it deleted): there may be messages before it. */}
+      {hasOlder && lines && (
+        <div className="text-center">
+          <button type="button" onClick={() => void readOlder()} disabled={older === 'reading'} aria-busy={older === 'reading' || undefined}
+            className="min-h-[44px] rounded-full bg-card px-5 text-[14px] font-bold text-brand disabled:opacity-60">
+            {older === 'reading' ? t('loading') : t('older')}
+          </button>
+          {older === 'failed' && <p role="alert" className="mt-1 text-[13px] font-bold text-accent-red-ink">{t('olderFail')}</p>}
+        </div>
+      )}
+      <ol ref={list} className="flex flex-col gap-2">
+        {lines?.map((l) => (l.system ? (
+          <li key={l.id} className="py-1 text-center text-[13px] text-ink-400"><bdi>{l.text}</bdi></li>
+        ) : (
           <li key={l.id} className={cn('flex flex-col', l.mine ? 'items-end' : 'items-start')}>
             <div className={cn('max-w-[80%] rounded-2xl px-3.5 py-2', l.mine ? 'bg-brand text-white' : 'bg-card text-ink-900')}>
               {!l.mine && <b dir="auto" className="block text-[12px] font-bold text-orange">{l.authorName}</b>}
@@ -151,7 +199,7 @@ export function GroupChatThread(props: GroupChatThreadProps) {
             </div>
             {avatars?.get(l.id) && <ReadAvatarRow avatars={avatars.get(l.id)!} mine={l.mine} />}
           </li>
-        ))}
+        )))}
       </ol>
       <div ref={end} />
       {allowed && infoLine && (

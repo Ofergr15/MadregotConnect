@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { useAthleteId } from '@/lib/use-athlete-id';
-import { BackNav, LoadingBlock } from '@/components/ui';
+import { BackNav, LoadError, LoadingBlock } from '@/components/ui';
 import { formatTime } from '@/lib/academy/benchmark';
 import { recordScreenModel } from '@/lib/prs/record-history';
 import { teammateHref } from '@/lib/athletes/profile-link';
@@ -63,7 +63,7 @@ export default function RecordPage() {
   const viewerId = useAthleteId();
   const own = !!viewerId && viewerId === id;
 
-  const { data: stats, error } = useApi<Stats>(id ? `/api/athletes/${id}/stats` : null);
+  const { data: stats, error, mutate } = useApi<Stats>(id ? `/api/athletes/${id}/stats` : null);
   const approvalOn = useFeature('club_result_approval');
   const { data: mine } = useApi<{ distanceBests?: Array<{ key: string; approval?: PrApproval | null }> }>(
     own && approvalOn ? `/api/athletes/prs?athleteId=${encodeURIComponent(id)}` : null,
@@ -111,6 +111,9 @@ export default function RecordPage() {
   );
 
   if (!stats && !error) return <LoadingBlock className="min-h-[60vh]" />;
+
+  // Not read is not "no record".
+  if (!stats) return <div className="mx-auto max-w-lg space-y-3 pb-8">{header}<LoadError onRetry={() => { void mutate(); }} /></div>;
 
   const record = stats?.prs.find((p) => p.key === bucket);
   const breaks = stats?.prHistory?.[bucket] ?? [];

@@ -1,4 +1,5 @@
 'use client';
+import { errorCode } from '@/lib/errors/swallowed';
 import { useState } from 'react';
 
 // Strava sign-in with the standalone-PWA handoff (restored from app/page.tsx as it was
@@ -29,7 +30,7 @@ export function useStravaLogin() {
       if (!res.ok || !data.authUrl) throw new Error(data.message || data.error || 'Strava login unavailable');
       window.location.href = data.authUrl;
     } catch (err) {
-      console.error(err);
+      console.error('Strava sign-in did not open:', errorCode(err));
       setError('לא הצלחנו לפתוח את Strava, נסו שוב');
       setLoading(false);
     }

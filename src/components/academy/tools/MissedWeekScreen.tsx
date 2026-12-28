@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { MissedOption } from '@/lib/academy/coach-tools';
@@ -126,7 +126,7 @@ export function MissedWeekScreen({ missed, noteUnread = false, thisWeek, onClose
           })}
         </div>
 
-        {done && <p className={cn(CARD, 'px-4 py-3 text-[16px] font-extrabold text-[#0E7A3C]')} role="status">✓ {done}</p>}
+        {done && <p className={cn(CARD, 'px-4 py-3 text-[16px] font-extrabold text-[#0E7A3C]')} role="status"><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {done}</p>}
         {failed && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{failed}</p>}
       </FlowScreen>
     </FlowOverlay>

@@ -2,7 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
-import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
+import { anotherAdmin, keepLastAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
@@ -12,7 +12,7 @@ import { readMaintenance } from '@/lib/maintenance';
 import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import { stravaToCheck } from '@/lib/strava/whose';
-import { eraseResultApprovals } from '@/lib/account/self-delete';
+import { eraseHealthDeclarations, eraseResultApprovals } from '@/lib/account/self-delete';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
@@ -204,7 +204,8 @@ export async function PUT(request: Request) {
     if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
     }
-    if (athlete.role === 'admin' && role !== 'admin' && !(await anotherAdmin(supabase, athlete.id))) {
+    const takesAdmin = athlete.role === 'admin' && role !== 'admin';
+    if (takesAdmin && !(await anotherAdmin(supabase, athlete.id))) {
       return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
@@ -214,6 +215,18 @@ export async function PUT(request: Request) {
       .eq('id', athlete.id);
 
     if (updateError) throw updateError;
+    if (takesAdmin) {
+      const putBack = async () => {
+        const write = () => supabase.from('athletes').update({ role: 'admin' }).eq('id', athlete.id).eq('role', role).select('id');
+        let res = await write();
+        if (res.error) res = await write();
+        // No row: it does not hold what this save wrote any more, so nothing was put back.
+        return !res.error && !!res.data?.length;
+      };
+      const end = await keepLastAdmin(supabase, athlete.id, putBack);
+      if (end === 'put_back') return NextResponse.json(LAST_ADMIN, { status: 400 });
+      if (end === 'not_put_back') throw new Error('the admin role was not put back');
+    }
 
     // As in /api/admin/roles: a Strava nobody can vouch for is said, never blocked.
     const gained = ['admin', 'coach'].includes(role) && athlete.role !== role;
@@ -291,6 +304,9 @@ export async function DELETE(request: Request) {
     // No key ties these to the person's row, so they would stay. Before the login, for the same reason.
     const approvals = await eraseResultApprovals(supabase, id) && await eraseResultApprovals(supabase, id); // asked again once
     if (approvals) throw new Error(`not erased: ${approvals}`);
+    // The files of a health declaration do not go with its rows. The same place, for the same reason.
+    const health = await eraseHealthDeclarations(supabase, id) && await eraseHealthDeclarations(supabase, id); // asked again once
+    if (health) throw new Error(`not erased: ${health}`);
 
     // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms and
     // health answers are already gone), try again.

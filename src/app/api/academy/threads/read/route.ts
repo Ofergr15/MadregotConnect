@@ -5,7 +5,9 @@ import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { academyChannelId } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { coversTrainee } from '@/lib/academy/coach-cover-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,6 +60,10 @@ export async function POST(request: Request) {
     const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null, { orThrow: !isAcademyManager(caller) && !isSelf, unless: caller.athleteId });
     const isMentor = coachIds.includes(caller.athleteId);
     if (!isAcademyManager(caller) && !isSelf && !isMentor) {
+      // Whoever covers is not in the channel, so there is nothing to mark: said as done, and nothing is stored.
+      if (await coversTrainee(supabase, caller.athleteId, trainee.id)) {
+        return NextResponse.json({ ok: true, threadId: academyChannelId(trainee.id), readerId: caller.athleteId, covering: true }, { headers: NO_STORE });
+      }
       return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
     }
 
@@ -70,7 +76,7 @@ export async function POST(request: Request) {
       { headers: NO_STORE },
     );
   } catch (err: unknown) {
-    console.error('POST /api/academy/threads/read error:', err);
+    console.error('POST /api/academy/threads/read error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
   }
 }

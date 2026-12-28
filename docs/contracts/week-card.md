@@ -22,7 +22,8 @@ Test: `src/__tests__/weekCardContract.test.ts` (pins the exact shape). Needs a s
     "planWeek": "2026-11-15",              // the plan week (SUNDAY) the share is read against
     "share": 0.91,                         // capped at 1.5
     "sessionsDone": 3, "sessionsPlanned": 4,   // number|null
-    "missed": [{ "dayOfWeek": 6, "plannedKm": 4 }]   // 0 = Sunday
+    "missed": [{ "dayOfWeek": 6, "plannedKm": 4 }],  // 0 = Sunday
+    "plannedKm": 45, "ranKm": 41.1         // number|null, both or neither: the plan week's days (Sunday–Saturday); null = the plan has only times
   },
   "best": {
     "longestRun": { "day": "2026-11-20", "km": 21.1 },     // object|null

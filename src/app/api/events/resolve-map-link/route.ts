@@ -8,6 +8,7 @@ import {
   parseMapLink,
   type MapPoint,
 } from '@/lib/events/map-link';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -172,7 +173,7 @@ export async function POST(request: Request) {
   } catch (error) {
     // A timeout or a network failure is not the person's fault and not a bad
     // link, so it must not be reported as one.
-    console.error('Failed to resolve map short link:', error);
+    console.error('Failed to resolve map short link:', errorCode(error));
     return NextResponse.json({ error: 'unreachable' }, { status: 502 });
   }
 }

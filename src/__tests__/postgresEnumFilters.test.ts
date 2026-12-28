@@ -74,5 +74,5 @@ describe('Postgres enum values in status filters and writes (R16)', () => {
 
   it('no literal status filter or write uses a value its enum does not have', () => {
     expect(findings()).toEqual([]);
-  });
+  }, 60_000); // reads all of src/
 });

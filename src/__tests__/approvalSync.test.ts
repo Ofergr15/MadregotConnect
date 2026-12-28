@@ -105,3 +105,13 @@ describe('an approval another door left half done', () => {
     expect(tables.signup_requests[0].status).toBe('pending');
   });
 });
+
+it('the one-time entry is closed for a request that came after the account, and stays open for one the account came after', async () => {
+  tables.athletes[0].created_at = '2026-12-10T10:00:00+00:00';
+  tables.signup_requests = [
+    { id: 'later', email: 'yoav01233@gmail.com', status: 'pending', athlete_id: null, created_at: '2026-12-20T10:00:00+00:00' },
+    { id: 'earlier', email: 'x@example.test', status: 'pending', athlete_id: 'y1', created_at: '2026-12-09T10:00:00+00:00' },
+  ];
+  expect(await syncApprovedJoiner({ athleteId: 'y1', approverEmail: null, approverIsSuperUser: false })).toMatchObject({ closedRequests: 2 });
+  expect(tables.signup_requests.map((r) => [r.id, r.status, !!r.status_grant_used_at])).toEqual([['later', 'approved', true], ['earlier', 'approved', false]]);
+});

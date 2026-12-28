@@ -9,6 +9,7 @@
 // (joinLinkV2), and whoever approved them, an approved person who never came in is
 // the same person lost (Chen Becher, approved 10-16, never opened it).
 
+import { readAllRows } from '@/lib/supabase/paginate';
 import { groupDisplayName } from '@/lib/utils';
 import { notifyJoinReminder } from '@/lib/email';
 import { firedTags } from '@/lib/cron/tick-batch';
@@ -31,13 +32,13 @@ export async function runJoinReminders(
   now: Date,
   ledger: Pick<TickLedger, 'already' | 'sendOnce'>,
 ): Promise<number> {
-  const { data: requests, error } = await supabase
+  const { data: requests, error } = await readAllRows<{ athlete_id: string; approved_by: string | null; approved_at: string }>((from, to) => supabase
     .from('signup_requests')
     .select('athlete_id, approved_by, approved_at')
     .eq('status', 'approved')
     .not('athlete_id', 'is', null)
     .lte('approved_at', new Date(now.getTime() - REMIND_AFTER_MS).toISOString())
-    .gte('approved_at', new Date(now.getTime() - REMIND_UNTIL_MS).toISOString());
+    .gte('approved_at', new Date(now.getTime() - REMIND_UNTIL_MS).toISOString()).order('id').range(from, to));
   if (error || !requests?.length) return 0;
 
   const { data: athletes } = await supabase

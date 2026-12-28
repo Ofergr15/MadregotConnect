@@ -14,6 +14,8 @@ import { buildGrowth, monthMoves, todayTests, type AcademyHomeResponse, type App
 import { bandCheck, type CheckBand } from '@/lib/academy/completion';
 import { toBand } from '@/lib/academy/bands';
 import { paceLooksImplausible, thresholdPaceSec } from '@/lib/academy/tests';
+import { errorCode } from '@/lib/errors/swallowed';
+import { readAllRows } from '@/lib/supabase/paginate';
 
 export type { AcademyHomeResponse } from '@/lib/academy/home';
 
@@ -62,20 +64,20 @@ export async function GET(request: Request) {
     const rowsOf = <T>(part: HomePart, res: { data: unknown; error: unknown }): T[] => {
       if (!res.error) return (res.data || []) as T[];
       if (!isMissingTable(res.error)) {
-        console.error(`Academy home: ${part} not read:`, res.error);
+        console.error(`Academy home: ${part} not read:`, errorCode(res.error));
         if (!missing.includes(part)) missing.push(part);
       }
       return [];
     };
 
     const readHistory = async (): Promise<HistoryRow[]> => {
-      return rowsOf('leavers', await supabase.from('academy_coach_history').select('athlete_id, coach_id, started_on, ended_on'));
+      return rowsOf('leavers', await readAllRows((from, to) => supabase.from('academy_coach_history').select('athlete_id, coach_id, started_on, ended_on').order('id').range(from, to)));
     };
     const readInvites = async () => {
-      return rowsOf<{ athlete_id: string; status: string | null; confirmed_slot: string | null }>('tests', await supabase
+      return rowsOf<{ athlete_id: string; status: string | null; confirmed_slot: string | null }>('tests', await readAllRows((from, to) => supabase
         .from('academy_test_invitations')
         .select('athlete_id, status, confirmed_slot')
-        .eq('status', 'confirmed'));
+        .eq('status', 'confirmed').order('id').range(from, to)));
     };
     const readPendingTests = async () => {
       // The whole submission, for the approval card (phone 5 of academy-existing-trainees):
@@ -100,11 +102,11 @@ export async function GET(request: Request) {
     const manager = isAcademyManager(caller);
     const readFunnel = async (): Promise<{ candidates: CandidateRow[]; events: CandidateEvent[] } | null> => {
       if (!manager) return null;
-      let cRes: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, accepted_at, created_at');
+      let cRes: { data: unknown; error: { code?: string; message?: string } | null } = await readAllRows((from, to) => supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, accepted_at, created_at').order('id').range(from, to));
       if (cRes.error && isMissingColumn(cRes.error)) {
-        cRes = await supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, created_at');
+        cRes = await readAllRows((from, to) => supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, created_at').order('id').range(from, to));
       }
-      const eRes = await supabase.from('academy_candidate_events').select('candidate_id, stage, occurred_at');
+      const eRes = await readAllRows((from, to) => supabase.from('academy_candidate_events').select('candidate_id, stage, occurred_at').order('id').range(from, to));
       const cards = rowsOf<CandidateDbRow>('funnel', cRes);
       const events = rowsOf<{ candidate_id: string; stage: string; occurred_at: string }>('funnel', eRes);
       // Without the events every card would stand at the first stage.
@@ -122,10 +124,10 @@ export async function GET(request: Request) {
 
     const [visible, athRes, history, invites, pendingTests, funnelRows, settings, bands] = await Promise.all([
       visibleTraineeIds(caller, request, { orThrow: true }),
-      Promise.resolve(supabase
+      readAllRows<HomeAthleteRow>((from, to) => supabase
         .from('athletes')
         .select('id, name, is_academy, approved, status, academy_joined_on, academy_coach_id, academy_band_id')
-        .eq('coach_id', COACH_ID)),
+        .eq('coach_id', COACH_ID).order('id').range(from, to)),
       readHistory(),
       readInvites(),
       readPendingTests(),
@@ -134,7 +136,7 @@ export async function GET(request: Request) {
       readBands(),
     ]);
     if (athRes.error) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
-    const rows = (athRes.data || []) as HomeAthleteRow[];
+    const rows = athRes.data || [];
     const names = new Map<string, string>(rows.map((r) => [r.id, r.name]));
 
     const bandOf = new Map<string, string | null>(rows.map((r) => [r.id, r.academy_band_id ?? null]));
@@ -188,7 +190,7 @@ export async function GET(request: Request) {
     };
     return NextResponse.json(body);
   } catch (error) {
-    console.error('Academy home error:', error);
+    console.error('Academy home error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the academy home' }, { status: 500 });
   }
 }

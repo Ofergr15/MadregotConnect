@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { isTrackAudience } from '@/lib/academy/track-audience';
 import { surveyWhen } from '@/lib/survey-reminders';
 import { Empty, Group, SectionHead, typeVars } from '@/components/content/hub-ui';
 import { cn } from '@/lib/utils';
+import { BackNav } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // One poll, for the staff (mockup ~/.cache/madregot/polls-proposal.html, "תוצאות חיות, מי
@@ -37,6 +39,7 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
 }) {
   const { survey: s } = data;
   const t = useTranslations('surveyResults');
+  const tTrack = useTranslations('trackChoice');
   const whenT = (iso: string | null | undefined) => surveyWhen(iso, [0, 1, 2, 3, 4, 5, 6].map((i) => t(`day${i}`)));
   const waitingCount = data.waiting.reduce((n, g) => n + g.people.length, 0);
   const noPush = data.waiting.flatMap((g) => g.people.filter((p) => p.push === false));
@@ -46,12 +49,12 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
   const total = data.options.reduce((n, o) => n + picked(o), 0);
   const share = (n: number) => (s.multi ? (data.answered ? n / data.answered : 0) : (total ? n / total : 0));
   const top = Math.max(0, ...data.options.map(picked));
-  const audience = s.audience === 'group' ? t('audiencePack', { pack: s.pack ?? '' }).trim() : s.audience === 'academy' ? t('audienceAcademy') : t('audienceClub');
+  const audience = s.audience === 'group' ? t('audiencePack', { pack: s.pack ?? '' }).trim() : s.audience === 'academy' ? t('audienceAcademy') : isTrackAudience(s.audience) ? tTrack(s.audience === 'academy_online' ? 'online' : 'teams') : t('audienceClub');
 
   return (
     <div style={typeVars('surveys')} className="space-y-0 pb-8" dir="rtl">
       <div className="flex h-11 items-center justify-between">
-        <Link href="/dashboard/content/surveys" className="inline-flex min-h-[44px] items-center gap-0.5 text-[17px] text-[#007aff]">{t('backToSurveys')}</Link>
+        <BackNav label={t('backToSurveys')} href="/dashboard/content/surveys" className="mb-0" />
         {s.open && !readOnly && (
           confirmClose
             ? <button type="button" disabled={!!busy} onClick={onClose} className="inline-flex min-h-[38px] items-center rounded-full bg-accent-red px-3.5 text-[14px] font-bold text-white">{t('closeNow')}</button>

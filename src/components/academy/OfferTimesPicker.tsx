@@ -35,7 +35,7 @@ const WEEKDAY_INITIALS = ['weekday0', 'weekday1', 'weekday2', 'weekday3', 'weekd
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <p className="mb-1.5 px-1 text-[11px] font-semibold text-ink-500">{label}</p>
+      <p className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{label}</p>
       {children}
     </div>
   );
@@ -127,7 +127,7 @@ export function OfferTimesPicker({
             what puts every cell over Apple's 44px floor at 375px. */}
         <div className="-mx-1 grid grid-cols-7 gap-0.5" role="group">
           {WEEKDAY_INITIALS.map((key, i) => (
-            <div key={i} className="pb-0.5 text-center text-[11px] font-semibold text-ink-400">
+            <div key={i} className="pb-0.5 text-center text-xs font-semibold text-ink-400">
               {t(key)}
             </div>
           ))}

@@ -220,6 +220,10 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   academy_applicant: 'management',
   // To a trainee's own academy coach: planned runs missed in a row (academy/missed-streak-server.ts).
   academy_missed_streak: 'management',
+  // To the leader of a pack, a runner: the same of their own pack, a count (academy/missed-streak-leaders-server.ts).
+  missed_streak_leader: 'coach',
+  // To a trainee's own academy coach: the trainee's Garmin link broke (academy/link-broken-server.ts).
+  academy_link_broken: 'management',
   // A trainee signed in with neither a coach nor a band (loop-notify notifyTraineeJoined).
   academy_band_missing_no_coach: 'management',
   problem_report: 'management',
@@ -337,6 +341,7 @@ export const ALWAYS_SENT_KINDS: Readonly<Record<string, 'approval' | 'account' |
   academy_joined: 'approval',      // the same, for the academy
   'account-linked': 'account',     // a sign-in was joined to their account
   email_added: 'account',          // an address that can sign in was added to their account
+  sign_in_changed: 'account',      // a password or another way in was set on their account
   role_granted: 'account',         // what they may do in the app changed
   story_editor: 'account',         // the same, for sharing the quality session
   pack_moved: 'account',           // their pack changed, or the answer to their own request to change it

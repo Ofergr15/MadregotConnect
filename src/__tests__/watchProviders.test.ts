@@ -4,7 +4,8 @@ import { createMemoryDb } from './helpers/memory-db';
 import { doubleDayParts, intervals, nestedRepeat } from './fixtures/watch-workouts';
 
 const garminPush = vi.hoisted(() => vi.fn(async (a: { athlete: { id: string; name: string } }) => ({ athleteId: a.athlete.id, athleteName: a.athlete.name, status: 'success' as const })));
-vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: garminPush }));
+// Whose day it is, is asked of the same file by the iPhone's queue: nobody here has a week of their own.
+vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: garminPush, planKind: async () => 'club', personalDeliveryDays: async () => new Set() }));
 
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { enqueueAppleWeek, workoutDate } from '@/lib/watch/providers/apple';

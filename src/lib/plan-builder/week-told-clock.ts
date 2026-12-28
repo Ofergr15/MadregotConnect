@@ -8,6 +8,7 @@ import { youthAthleteIds } from '@/lib/youth/world';
 import { addDaysToDateStr, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { planKindSample } from '@/lib/notifications/catalog';
 import { athletesForPush, versionsFor, type VersionRow } from './server';
+import { prepWeekFor } from './prep';
 import { israelWallToUtc } from './schedule';
 import { isStopped, stopsBefore, ASK_AHEAD_MS, askTexts, counted, markSent, sendApprovalOn, startSending, withApproval, type HeldRow } from '@/lib/notifications/send-approval';
 import { askTimedWeeks, timedAhead } from './timed-approval';
@@ -154,7 +155,7 @@ export async function runPlanTelling(db: Db, now: Date, o: { until?: number; onF
         if (o.count) { o.count(group, [...messages.map(({ m, hash }) => ({ hash, id: m.athleteId })), ...later.flatMap((t) => t.ids.map((id) => ({ hash: t.sameHash!, id })))]); continue; }
         // On Saturday hardly a week is up at 17:00: the kinds of text are asked about all the same.
         if (!messages.length && !(early && group === saturdayGroup)) continue;
-        const prepWeek = null;
+        const prepWeek = group === saturdayGroup ? await prepWeekFor(db, saturday) : null;
         const kinds = group !== saturdayGroup ? [] : (['pack', 'academy', 'online'] as const).map((kind) => {
           const [he, en] = (['he', 'en'] as const).map((l) => planKindSample(l, kind, { week: saturday, prepWeek }));
           return { ...he, titleEn: en.title, bodyEn: en.body, ids: [] as string[], sameHash: planWordsHash({ he, en }) };

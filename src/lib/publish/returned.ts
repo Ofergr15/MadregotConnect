@@ -1,5 +1,6 @@
 import type { ContentType } from '@/lib/content/hub';
 import type { DraftPath, ReturnedDraft } from '@/lib/access/drafts';
+import { audienceTrack, type TrackChoice } from '@/lib/academy/track-audience';
 import { CHEER_REASONS, plainText, type AudienceChoice, type CheerReason } from '@/lib/publish/model';
 import { PIN_LABEL, type PinChoice } from '@/lib/publish/pin';
 import { israelDateTime, REMINDER_KEYS, type ReminderKey } from '@/lib/survey-reminders';
@@ -25,7 +26,7 @@ export type ReturnedStart =
   | { kind: 'cheer'; athleteId: string; /** null = the text does not say it */ name: string | null; reason: CheerReason; text: string; push: boolean; days: 1 | 3 | 7 }
   | {
     kind: 'survey'; question: string; options: string[]; /** null = never; 'past' = a time that is over, to be picked again */ closesAt: string | null | 'past';
-    audience: AudienceChoice; push: boolean; multi: boolean; namesShown: boolean; reminders: { picked: ReminderKey[]; custom: string[] }; pin: PinStart | null;
+    audience: AudienceChoice; /** it was to one track of the academy: `audience` is nobody, and the page picks the track once its numbers loaded */ track: Exclude<TrackChoice, 'all'> | null; push: boolean; multi: boolean; namesShown: boolean; reminders: { picked: ReminderKey[]; custom: string[] }; pin: PinStart | null;
   };
 
 type Body = Record<string, unknown>;
@@ -39,6 +40,18 @@ export const localField = (ms: number): string => {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
 };
 const oneOf = <T,>(v: unknown, all: readonly T[], other: T): T => (all.includes(v as T) ? (v as T) : other);
+
+/** A pack, and none chosen: it can't be sent until somebody picks. For an audience this page doesn't know, or none kept: never the whole club. */
+const nobody = (): AudienceChoice => ({ mode: 'groups', groupIds: [], athleteIds: [] });
+function surveyAudience(b: Body): AudienceChoice {
+  switch (b.audience_type) {
+    case 'all': case 'academy': return { ...nobody(), mode: b.audience_type };
+    case 'group': return { ...nobody(), groupIds: str(b.audience_id) ? [str(b.audience_id)] : [] };
+    default: return nobody();
+  }
+}
+const messageAudience = (a: Body): AudienceChoice => (a.mode === 'all' || a.mode === 'groups' || a.mode === 'people'
+  ? { mode: a.mode, groupIds: list(a.groupIds), athleteIds: list(a.athleteIds) } : nobody());
 
 function pinOf(b: Body): PinStart | null {
   if (typeof b.pin !== 'string' || !(b.pin in PIN_LABEL)) return null;
@@ -64,10 +77,11 @@ export function returnedStart(d: Returned, now: number = Date.now()): ReturnedSt
     case '/api/admin/surveys': {
       const options = list(b.options_he);
       while (options.length < 2) options.push('');
+      const track = audienceTrack(str(b.audience_type));
       const closes = Date.parse(str(b.closesAt)), r = obj(b.reminders);
       return {
         kind: 'survey', question: str(b.question_he), options, closesAt: Number.isNaN(closes) ? null : closes > now + 5 * 60_000 ? new Date(closes).toISOString() : 'past',
-        audience: { mode: b.audience_type === 'group' ? 'groups' : b.audience_type === 'academy' ? 'academy' : 'all', groupIds: b.audience_type === 'group' && str(b.audience_id) ? [str(b.audience_id)] : [], athleteIds: [] },
+        audience: surveyAudience(b), track: track && (track === 'online' ? 'online' : 'teams'),
         push: b.push !== false, multi: b.multi === true, namesShown: b.anonymous !== true,
         reminders: {
           picked: b.reminders ? REMINDER_KEYS.filter((k) => list(r.picked).includes(k)) : [...REMINDER_KEYS],
@@ -80,7 +94,7 @@ export function returnedStart(d: Returned, now: number = Date.now()): ReturnedSt
       const a = obj(b.audience), at = Date.parse(str(b.scheduleAt));
       return {
         kind: 'message', text: str(b.text), imageUrl: str(b.imageUrl) || null, push: b.push !== false,
-        audience: { mode: oneOf(a.mode, ['all', 'groups', 'people'] as const, 'all'), groupIds: list(a.groupIds), athleteIds: list(a.athleteIds) },
+        audience: messageAudience(a),
         // An hour that passed stays "later", an hour from now: it never becomes "now" by itself.
         at: Number.isNaN(at) ? null : localField(Math.max(at, now + 60 * 60_000)), pin: pinOf(b),
       };

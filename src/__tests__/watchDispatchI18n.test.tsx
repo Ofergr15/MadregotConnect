@@ -72,7 +72,7 @@ describe('watch dispatch copy', () => {
   it('renders the Hebrew it rendered before the strings moved', async () => {
     const text = await show('he', list);
     for (const s of [
-      'לא נשלח', 'לא אושר', 'אין לנו נתונים', 'לא נדחף', 'רץ מהאימון', 'מחכה בגרמין', 'רץ בלי המבנה', 'לא נרשמה ריצה',
+      'לא נשלח', 'עוד לא ידוע', 'אין לנו נתונים', 'רץ מהאימון', 'נשלח', 'רץ בלי המבנה', 'לא נרשמה ריצה',
       'למתאמן אחד עוד אין תוכנית', 'מתאמן אחד בלי Garmin — התוכנית רק באפליקציה',
       'אצל 4 מתאמנים אין אימון מאושר — ',
       '2 מתאמנים לא מסונכרנים — אי אפשר לדעת אם ביצעו, וזה לא אומר שלא רצו. צריך לחבר מחדש את גרמין: ',
@@ -93,7 +93,7 @@ describe('watch dispatch copy', () => {
     const text = await show('en', list);
     for (const s of [
       '4 trainees have no confirmed workout', '2 trainees are not syncing', 'Came back from the watch at 06:20',
-      'Garmin: No Garmin auth token', 'Never pushed', 'Sent to Garmin',
+      'Garmin: No Garmin auth token', 'Not known yet', 'Sent to Garmin',
     ]) expect(text).toContain(s);
     expect(text).not.toMatch(/[\u0590-\u05FF]/);
   });

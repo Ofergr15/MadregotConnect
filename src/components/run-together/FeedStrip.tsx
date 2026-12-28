@@ -5,7 +5,8 @@ import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
-import { dayHeading, KIND_LABEL, type RunMeetup } from '@/lib/runs/meetups';
+import { useDayWords } from '@/components/run-together/use-day-words';
+import { dayHeading, type RunMeetup } from '@/lib/runs/meetups';
 import { FaceStack, packHex } from './parts';
 import { SaveFailed } from '@/components/ui';
 
@@ -26,6 +27,7 @@ export function feedRuns(runs: RunMeetup[]): RunMeetup[] {
  */
 export function RunTogetherStrip() {
   const t = useTranslations('runTogether');
+  const words = useDayWords();
   const { data, mutate } = useApi<{ meetups: RunMeetup[]; today: string }>('/api/runs/meetups');
   const [failed, setFailed] = useState(false);
   const runs = feedRuns(data?.meetups ?? []);
@@ -39,8 +41,8 @@ export function RunTogetherStrip() {
     const res = await fetch('/api/runs/meetups/hide', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ meetupId: next.id }) }).catch(() => null);
     if (!res?.ok) { void mark(false); setFailed(true); } // not hidden: it comes back now, not on the next visit
   };
-  const h = dayHeading(next.date, data.today);
-  const what = [next.kind ? KIND_LABEL[next.kind] : null, next.distanceKm ? `${next.distanceKm} ${t('km')}` : null].filter(Boolean).join(' · ');
+  const h = dayHeading(next.date, data.today, words);
+  const what = [next.kind ? t(`kind_${next.kind}`) : null, next.distanceKm ? `${next.distanceKm} ${t('km')}` : null].filter(Boolean).join(' · ');
   return (
     <section className="mb-4 rounded-[20px] bg-card px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)]" dir="rtl">
       <div className="flex items-center justify-between">

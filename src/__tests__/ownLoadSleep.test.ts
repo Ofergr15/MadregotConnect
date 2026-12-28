@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildOwnLoad, buildOwnSleep, longestWord, weekWord, type LoadRun } from '@/lib/load-sleep/model';
+import { buildOwnLoad, buildOwnNights, buildOwnSleep, longestWord, weekWord, type LoadRun } from '@/lib/load-sleep/model';
 import { addDaysToDateStr } from '@/lib/utils';
 
 /** R168: the runner's own load and sleep (lib/load-sleep) and GET /api/load-sleep. */
@@ -66,6 +66,18 @@ describe('buildOwnSleep (pure)', () => {
     expect(buildOwnSleep([], TODAY)).toBeNull();
     expect(buildOwnSleep(nights(20, 2), TODAY)).toBeNull();
     expect(buildOwnSleep([{ date: TODAY, seconds: 0 }], TODAY)).toBeNull();
+  });
+});
+
+describe('buildOwnNights (pure)', () => {
+  const night = (daysAgo: number, seconds = 25200) => ({ date: addDaysToDateStr(TODAY, -daysAgo), seconds });
+  it('the nights of seven days, oldest first; an empty one is not a night', () => {
+    expect(buildOwnNights([night(0), night(3, 0), night(6), night(7), night(2, 21600)], TODAY)).toEqual({ week: [night(6), night(2, 21600), night(0)], lastDate: TODAY });
+  });
+  it('a week with none is not a month with none', () => {
+    expect(buildOwnNights([night(9), night(12), night(1, 0)], TODAY)).toEqual({ week: [], lastDate: '2026-12-07' });
+    expect(buildOwnNights([night(1, 0), night(2, 0), night(30), night(-1)], TODAY)).toEqual({ week: [], lastDate: null });
+    expect(buildOwnNights([], TODAY)).toEqual({ week: [], lastDate: null });
   });
 });
 
@@ -138,6 +150,7 @@ describe('loadOwnLoadSleep', () => {
     expect(await read()).toMatchObject({
       load: { status: 'ready', week: { km: 10, usualKm: 10 }, longest: { km: 10, beforeKm: 10 }, stravaOnlyRuns: 1 },
       sleep: { date: TODAY, seconds: 24600, usualSeconds: null },
+      nights: { week: [{ date: TODAY, seconds: 24600 }], lastDate: TODAY },
     });
     missing = true;
     expect((await read()).sleep).toBeNull();

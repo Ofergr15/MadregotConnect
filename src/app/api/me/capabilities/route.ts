@@ -6,8 +6,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { levelsFor, readGrants } from '@/lib/access/grants';
 import { accessFor, DEFAULT_CONFIG } from '@/lib/club-updates/model';
 import { readConfig } from '@/lib/club-updates/server';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { packMoveRight } from '@/lib/groups/pack-move-right';
+import { packManageOn, packManageRight } from '@/lib/groups/pack-manage-right';
 import { mayReadInquiries } from '@/lib/admin/inquiries-access';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,8 @@ function noStore(res: Response): Response {
  *   storyEditor        POST /api/admin/club-stories       publishGate('circle'): super/staff/approver or grant 3
  *   superUser          (owner-only rows)                  isSuperUser
  *   packs.move         POST /api/admin/pack-move          'all' admin or club coach; 'academy' academy manager; 'none'
+ *   packs.manage       /api/groups, PUT and POST /api/athletes, GET /api/admin/pack-people: 'all' | 'academy' | 'academy_and_packs' | 'none'
+ *                      (lib/groups/pack-manage-right.ts). Only for staff, only while `pack_manage_right` is on; absent = the routes ask for staff.
  *   packs.view         GET /api/coach/packs/overview      only for an academy manager, only while that feature is on:
  *                      'numbers' = the numbers-only answer. `view` is absent for everybody else.
  *   inquiries          GET /api/admin/leads, /touch       'none' not on the personal list; 'read'; 'act' = also log a touch
@@ -70,6 +73,9 @@ export async function GET(request: Request) {
 
     const packsAsNumbers = seesPacksAsNumbers(u) && await coachPacksOn(db);
 
+    // Not read = not said: a client then shows what it did before the switch, and the routes answer for themselves.
+    const manage = staff && await packManageOn(db).catch(() => false) ? await packManageRight(db, u) : null;
+
     return noStore(NextResponse.json({
       viewingAs: viewing,
       // The events routes check isStaff alone: a super-user whose row is a runner (the
@@ -83,11 +89,11 @@ export async function GET(request: Request) {
       storyEditor,
       // The club owner only (isSuperUser); never true while viewing as someone.
       superUser: !viewing && !!u.isSuperUser,
-      packs: { move: packMoveRight(u), ...(packsAsNumbers ? { view: 'numbers' as const } : {}) },
+      packs: { move: packMoveRight(u), ...(manage ? { manage } : {}), ...(packsAsNumbers ? { view: 'numbers' as const } : {}) },
       inquiries: inquiries.level,
     }));
   } catch (error) {
-    console.error('[me/capabilities] failed:', error);
+    console.error('[me/capabilities] failed:', errorCode(error));
     return noStore(NextResponse.json({ error: 'failed' }, { status: 500 }));
   }
 }

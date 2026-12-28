@@ -123,7 +123,7 @@ export function PendingTests({
               <p className="truncate text-sm font-bold text-ink-900" dir="auto">
                 {item.name ?? item.athleteId}
               </p>
-              <p className="mt-0.5 text-[11px] text-ink-400">
+              <p className="mt-0.5 text-xs text-ink-400">
                 <bdi dir="ltr">{shortDate(item.date)}</bdi>
                 {' · '}
                 {/* The two halves, so the coach can check the pace rather than trust it. */}
@@ -140,12 +140,12 @@ export function PendingTests({
               </div>
               {/* 11px, not 10: the audit flags 10px as unreadable, and `RecordTest` already
                   writes this same unit at 11 under its own computed pace. */}
-              <div className="text-[11px] text-ink-400">{t('perKm')}</div>
+              <div className="text-xs text-ink-400">{t('perKm')}</div>
             </div>
           </div>
 
           {item.implausible && (
-            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-band-3-ink">
+            <p className="flex items-start gap-1.5 text-xs leading-relaxed text-band-3-ink">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>{t('implausible')}</span>
             </p>
@@ -176,7 +176,7 @@ export function PendingTests({
         </div>
       ))}
 
-      {error && <p className="text-[11px] text-accent-red-ink">{error}</p>}
+      {error && <p className="text-xs text-accent-red-ink">{error}</p>}
 
       <ConfirmSheet
         open={!!rejecting}

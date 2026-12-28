@@ -17,7 +17,6 @@ afterEach(cleanup);
 const step = (km: number, over: Partial<WorkoutStep> = {}) => ({ order: 1, type: 'active', durationType: 'distance', durationValue: km * 1000, targetType: 'no_target', ...over }) as WorkoutStep;
 const easy = (dayOfWeek: number, name = 'ריצה קלה', km = 8) => ({ dayOfWeek, name, steps: [step(km)] }) as ParsedWorkout;
 const reps = { dayOfWeek: 2, name: 'אינטרוולים', steps: [step(2, { type: 'warmup' }), { order: 2, type: 'repeat', durationType: 'lap_button', targetType: 'no_target', repeatCount: 6, repeatSteps: [step(1, { type: 'interval', targetType: 'pace', targetPaceMinPerKm: 220, targetPaceMaxPerKm: 225 }), step(0.4, { type: 'recovery' })] }] } as unknown as ParsedWorkout;
-const units = { km: 'ק״מ', m: 'מ׳', sec: 'שנ׳', min: 'דק׳' };
 const WEEK = [easy(0), reps, easy(6, 'ריצה ארוכה', 18)];
 
 describe('what is on from the start', () => {
@@ -73,7 +72,7 @@ it('one tap: the mark in every pack, and nothing else in the week', () => {
   const grouped = splitIntoGroups({ workouts: WEEK } as never);
   const one = mergeGroupsToUnified(grouped);
   const onMark = vi.fn();
-  const ui = render(<NextIntlClientProvider locale="he" messages={he}><ImportantWorkouts workouts={one.workouts} teamDays={[6]} units={units} onMark={onMark} /></NextIntlClientProvider>);
+  const ui = render(<NextIntlClientProvider locale="he" messages={he}><ImportantWorkouts workouts={one.workouts} teamDays={[6]} onMark={onMark} /></NextIntlClientProvider>);
   const text = ui.container.textContent!;
   for (const s of ['אילו אימונים חשובים השבוע?', 'סיכום לצוות בבוקר שאחרי', '8 ק״מ', '6 × ', 'קבוצתי']) expect(text).toContain(s);
   const switches = ui.getAllByRole('switch');

@@ -6,6 +6,7 @@ import { loadOrderById, loadProducts, loadRound, saveOrder } from '@/lib/podium/
 import { tellRunner, tellDelivered } from '@/lib/podium/notify';
 import { receiveView } from '@/lib/podium/receive-server';
 import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const b = await request.json().catch(() => ({})) as { items?: unknown; approval?: string; submit?: boolean; allocation?: Record<string, unknown> | null; delivered?: boolean };
   const db = createServerClient();
-  const order = await loadOrderById(db, id).catch((err: unknown) => { console.error('[admin/podium] order not read', err); return undefined; });
+  const order = await loadOrderById(db, id).catch((err: unknown) => { console.error('[admin/podium] order not read', errorCode(err)); return undefined; });
   if (order === undefined) return NextResponse.json({ error: 'not read', message: 'ההזמנה לא נטענה. נסו שוב.' }, { status: 503 });
   if (!order) return NextResponse.json({ error: 'no order' }, { status: 404 });
   const [round, products] = await Promise.all([loadRound(db, order.roundId), loadProducts(db)]);

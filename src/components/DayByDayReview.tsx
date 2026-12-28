@@ -1,10 +1,13 @@
 'use client';
 
+import { readHeadline } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, ArrowRight, Check, CheckCircle2, Edit3, FileText, Loader2, Save, Search, Sparkles,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import type { GroupedWeeklyPlans, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { mergeGroupsToUnified, packSession, packTwins, UNSURE } from '@/lib/ai/splitGroups';
 import type { ClubListState } from '@/lib/plans/club-list';
@@ -16,7 +19,7 @@ import {
 import { formatPaceRange } from '@/lib/garmin/pace';
 import { boardStates } from '@/lib/plans/publish-boards';
 import { placeInDay, sessionKind } from '@/lib/plans/session-label';
-import { classifyWorkout, sessionHeadline } from '@/lib/plans/session-summary';
+import { classifyWorkout } from '@/lib/plans/session-summary';
 import { type StepUnits } from '@/lib/plans/step-display';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import { WORKOUT_TYPE_COLORS, WORKOUT_TYPE_TEXT_COLORS } from '@/lib/plans/workout-parsing';
@@ -99,6 +102,8 @@ export interface DayByDayReviewProps {
   /** The week is with its runners, and a save keeps it there: the button does not call it a draft. */
   published: boolean;
   onPublish: () => void;
+  /** The message about the week needs an approval, or that was not read: none is promised. */
+  messageApproval?: MessageApproval;
   /**
    * "וגם לשעונים" (2026-10-20, Ofer: publishing and sending to the watches were two
    * buttons for one act): when on, a successful publish goes straight on to every
@@ -257,6 +262,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
         />
       ) : (
         <WeekScreen
+          messageApproval={props.messageApproval}
           review={review}
           grouped={grouped}
           dayNames={dayNames}
@@ -475,6 +481,7 @@ function DayScreen(props: DayScreenProps) {
   const { day, dayName, units, estimateOptions, grouped, index, onIndex, group, onGroup } = props;
   const t = useTranslations('publishReview');
   const tp = useTranslations('planner');
+  const words = useLineWords();
 
   return (
     <div>
@@ -574,10 +581,10 @@ function DayScreen(props: DayScreenProps) {
                           </span>
                         )}
                       </span>
-                      <span className="mt-1 block truncate text-13 text-ink-700">
+                      <span className="mt-1 block break-words text-13 text-ink-700">
                         <bdi dir={textDir(w.name)}>{w.name}</bdi>
-                        {sessionHeadline(w.steps, units) && (
-                          <> · <bdi dir="ltr">{sessionHeadline(w.steps, units)}</bdi></>
+                        {readHeadline(w.steps, words) && (
+                          <> · <bdi dir="ltr">{readHeadline(w.steps, words)}</bdi></>
                         )}
                       </span>
                     </button>
@@ -823,9 +830,11 @@ function GroupCells({ day, grouped }: { day: DayReview; grouped: GroupedWeeklyPl
  * against the coach's, and the only publish button in the flow.
  */
 function WeekScreen({
+  messageApproval,
   review, grouped, dayNames, units, isApproved, approvedCount, pendingDays,
   publishedBoards, totalBoards, onOpenDay,
 }: {
+  messageApproval?: MessageApproval;
   review: ReturnType<typeof reviewWeek>;
   grouped: GroupedWeeklyPlans;
   dayNames: string[];
@@ -840,6 +849,7 @@ function WeekScreen({
 }) {
   const t = useTranslations('publishReview');
   const tp = useTranslations('planner');
+  const words = useLineWords();
 
   const weekGap = review.headerKm && review.derivedKm
     ? review.check === 'below'
@@ -932,9 +942,9 @@ function WeekScreen({
                 <span className="block text-3xs text-ink-400">{t('dayRest')}</span>
               ) : (
                 <>
-                  <span className="block truncate text-2xs text-ink-500">
+                  <span className="block break-words text-2xs text-ink-500">
                     <bdi dir="ltr">
-                      {day.sessions.map((s) => sessionHeadline(s.workout.steps, units)).filter(Boolean).join(' + ')}
+                      {day.sessions.map((s) => readHeadline(s.workout.steps, words)).filter(Boolean).join(' + ')}
                     </bdi>
                     {day.sessions.some((s) => s.workout.optional) && (
                       <span className="ms-1 rounded-pill bg-card px-1.5 py-0.5 text-3xs text-ink-400">
@@ -975,7 +985,7 @@ function WeekScreen({
 
       <div className="mt-3 rounded-card bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-2xs leading-relaxed text-ink-500">{t('publishNote')}</p>
+          <p className="text-2xs leading-relaxed text-ink-500">{t(messageApproval ? 'publishNoteHeld' : 'publishNote')}</p>
           <span
             className={cn(
               'ms-auto rounded-pill px-3 py-1.5 text-2xs font-bold',

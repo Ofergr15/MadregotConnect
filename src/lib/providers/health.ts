@@ -11,6 +11,7 @@
  * Migration 101 adds the two timestamps this needs. Everything here is written
  * from the sync routes, which are the only code that ever learns the answer.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type Provider = 'garmin' | 'strava';
@@ -183,10 +184,10 @@ async function stamp(
   try {
     const { error } = await supabase.from('athletes').update(updates).eq('id', athleteId);
     if (error && !missingColumn(error)) {
-      console.warn(`Provider health stamp failed for ${athleteId}:`, error.message);
+      console.warn(`Provider health stamp failed for ${athleteId}:`, errorCode(error));
     }
   } catch (error) {
-    console.warn(`Provider health stamp threw for ${athleteId}:`, error);
+    console.warn(`Provider health stamp threw for ${athleteId}:`, errorCode(error));
   }
 }
 
@@ -229,8 +230,8 @@ export async function markProviderNeedsReauth(
   try {
     const { error } = await supabase.from('athletes').update({ [column]: new Date().toISOString() })
       .eq('id', athleteId).is(column, null);
-    if (error && !missingColumn(error)) console.warn(`Provider reauth flag failed for ${athleteId}:`, error.message);
+    if (error && !missingColumn(error)) console.warn(`Provider reauth flag failed for ${athleteId}:`, errorCode(error));
   } catch (error) {
-    console.warn(`Provider reauth flag threw for ${athleteId}:`, error);
+    console.warn(`Provider reauth flag threw for ${athleteId}:`, errorCode(error));
   }
 }

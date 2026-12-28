@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
 import { createServerClient } from '@/lib/supabase/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -126,7 +127,7 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   const sent = await (kind === 'form'
     ? notifyAcademyExistingForm({ email, name, url: inviteUrl(card.invite_token!), candidateId: card.id, athleteId: card.athlete_id })
     : notifyAcademyMoveIn({ email, name, token: athlete!.invite_token!, athleteId: athlete!.id, candidateId: card.id })
-  ).catch((err: unknown) => { console.error('academy resend: send threw:', err); return null; });
+  ).catch((err: unknown) => { console.error('academy resend: send threw:', errorCode(err)); return null; });
 
   const emailed = !!sent && sent.ok;
   const fail = sent && !sent.ok ? sent : null;

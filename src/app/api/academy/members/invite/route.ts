@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { createMoveInInvite } from '@/lib/academy/move-in-invite';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {
-    console.error('POST /api/academy/members/invite error:', error);
+    console.error('POST /api/academy/members/invite error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to create the invitation' }, { status: 500 });
   }
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import { stepLength } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useApi } from '@/lib/api';
 import { useMemo, useState, type ReactNode } from 'react';
 import { X, Repeat, Check, Copy, Link2 } from 'lucide-react';
@@ -21,15 +23,6 @@ import { formatPace } from '@/lib/pace/format';
  * view for an arbitrary week — one place that knows how to render a
  * `ParsedWorkout`'s steps, instead of two that could drift.
  */
-
-function formatDuration(seconds: number): string {
-  if (seconds >= 60) {
-    const min = Math.floor(seconds / 60);
-    const sec = seconds % 60;
-    return sec > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${min} min`;
-  }
-  return `${seconds}s`;
-}
 
 /**
  * The step's name — the coach's own note if there is one, otherwise the step
@@ -96,16 +89,6 @@ export function summarizeSteps(steps: any[]): any[] {
     }
   }
   return summary;
-}
-
-function formatStepDuration(step: any): string {
-  if (step.durationType === 'distance' && step.durationValue) {
-    return step.durationValue >= 1000 ? `${step.durationValue / 1000} km` : `${step.durationValue}m`;
-  }
-  if (step.durationType === 'time' && step.durationValue) {
-    return formatDuration(step.durationValue);
-  }
-  return '';
 }
 
 function isEffortBased(step: any): boolean {
@@ -259,6 +242,7 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
   extra?: ReactNode;
 }) {
   const tc = useTranslations('common');
+  const words = useLineWords();
   const t = useTranslations('workoutEditor');
   const blocks = summarizeSteps(session.steps || []);
   // Only show the group toggle when the plan actually carries per-group paces.
@@ -326,7 +310,7 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
           {blocks.map((block, i) => {
             if (block.type === 'phase') {
               const step0 = block.steps[0];
-              const durLabel = formatStepDuration(step0);
+              const durLabel = stepLength(step0, words);
               return (
                 <div key={i} className="flex items-center gap-3 py-2 px-3 rounded-lg bg-card/40">
                   <div className="w-1 h-5 rounded-full bg-band-3 flex-shrink-0" />
@@ -340,7 +324,7 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
             if (block.type === 'repeat') {
               const substeps = block.substeps || [];
               const summary = substeps.map((sub: any) => {
-                const dur = formatStepDuration(sub);
+                const dur = stepLength(sub, words);
                 const label = getStepLabel(sub, t);
                 return { dur, label, isRest: sub.type === 'rest' || sub.type === 'recovery', step: sub };
               });
@@ -349,14 +333,14 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
                 <div key={i} className="rounded-lg border border-brand-600/20 bg-brand-600/5 px-3 py-2.5">
                   <div className="flex items-center gap-2 mb-2">
                     <Repeat className="h-3.5 w-3.5 text-brand-600" />
-                    <span className="text-sm font-bold text-ink-700">{block.count}x</span>
+                    <span className="text-sm font-bold text-ink-700"><bdi dir="ltr">{block.count} ×</bdi></span>
                   </div>
                   <div className="space-y-1">
                     {summary.map((s: any, j: number) => (
                       <div key={j} dir="ltr" className="flex items-center gap-2 text-sm">
                         <div className="w-1 h-4 rounded-full flex-shrink-0" style={{ background: getStepColor(s.step) }} />
                         <span className={cn("font-medium flex-shrink-0", s.isRest ? "text-ink-400" : "text-ink-700")}>
-                          {s.dur}
+                          <bdi>{s.dur}</bdi>
                         </span>
                         <span className="text-ink-400 truncate flex-1 text-end" dir="rtl">{s.label}</span>
                         <span className="flex-shrink-0"><GroupPaces step={s.step} viewGroup={viewGroup} /></span>
@@ -369,18 +353,18 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
 
             if (block.type === 'rest') {
               const s = block.step;
-              const dur = formatStepDuration(s) || t('stepOpen');
+              const dur = stepLength(s, words);
               return (
                 <div key={i} className="flex items-center gap-2 py-1.5 px-3 text-sm text-ink-400">
                   <div className="w-1 h-4 rounded-full bg-ink-300" />
-                  <span>{s.notes || t('stepRecovery')}</span>
+                  <span>{getStepLabel(s, t)}</span>
                   <span className="ms-auto">{dur}</span>
                 </div>
               );
             }
 
             const s = block.step;
-            const dur = formatStepDuration(s) || t('stepOpen');
+            const dur = stepLength(s, words);
             const label = getStepLabel(s, t);
             return (
               <div key={i} className="flex items-center gap-2 py-2 px-3 rounded-lg bg-card/40 text-sm">

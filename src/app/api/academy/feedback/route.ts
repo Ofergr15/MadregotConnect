@@ -31,6 +31,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { UUID_RE } from '@/lib/activities/activity-id';
 import { feedbackKeysOf } from '@/lib/academy/board-server';
 import { newestFirst, reviewOfRun } from '@/lib/academy/review-of-run';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 
 // Everything `toApi` below reads, and nothing else. All of it is migration 103's own table.
@@ -160,7 +161,7 @@ export async function GET(request: Request) {
     } catch { /* no block */ }
     return NextResponse.json({ feedback: chosen ? named(chosen) : null, feedbacks: ofDay.map(named), traineeReport });
   } catch (error: any) {
-    console.error('Academy feedback GET error:', error);
+    console.error('Academy feedback GET error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read feedback'), { status: 500 });
   }
 }
@@ -309,7 +310,7 @@ export async function POST(request: Request) {
         },
       });
       } catch (err) {
-        console.error('Academy feedback delivery failed:', err);
+        console.error('Academy feedback delivery failed:', errorCode(err));
         return { posted: false, updated: false, error: 'thread unavailable' };
       }
     };
@@ -356,7 +357,7 @@ export async function POST(request: Request) {
       } catch (notifyError) {
         // Best-effort, like every other notify call site: the review is saved and in
         // the thread, and a failed push must not report the save as failed.
-        console.error('Academy feedback notification failed:', notifyError);
+        console.error('Academy feedback notification failed:', errorCode(notifyError));
       }
     }
 
@@ -369,7 +370,7 @@ export async function POST(request: Request) {
       ...(delivery.posted ? {} : { message: `המשוב נשמר, אבל עוד לא הגיע לשיחה.${told ? ' המתאמן קיבל התראה.' : ''}` }),
     });
   } catch (error: any) {
-    console.error('Academy feedback POST error:', error);
+    console.error('Academy feedback POST error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save feedback'), { status: 500 });
   }
 }

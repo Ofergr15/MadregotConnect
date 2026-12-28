@@ -4,6 +4,7 @@ import { requireContentLevel } from '@/lib/access/require-content';
 import { approveSessionPhotos, SessionPhotosBusyError, type PhotosNotify } from '@/lib/quality-session/photos-server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     if (err instanceof SessionPhotosBusyError) return NextResponse.json({ error: 'busy', retryable: true }, { status: 409 });
     const msg = (err as Error).message;
     if (msg === 'no selected photos in folder' || msg === 'selection needs a Drive folder') return NextResponse.json({ error: msg }, { status: 400 });
-    console.error('[session-photos/approve] failed:', err);
+    console.error('[session-photos/approve] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

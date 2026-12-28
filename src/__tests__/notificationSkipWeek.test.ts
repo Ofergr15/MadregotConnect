@@ -8,7 +8,7 @@ import { createMemoryDb } from './helpers/memory-db';
 let onUpdate: () => void = () => {};
 let readFails = false;
 const db = createMemoryDb({
-  schema: { scheduled_notifications: ['id', 'kind', 'title_he', 'status', 'schedule_type', 'scheduled_at', 'next_run_at', 'last_sent_at', 'recur_interval', 'recur_unit', 'updated_at'] },
+  schema: { scheduled_notifications: ['id', 'kind', 'title_he', 'audience_type', 'status', 'schedule_type', 'scheduled_at', 'next_run_at', 'last_sent_at', 'recur_interval', 'recur_unit', 'updated_at'] },
   fail: (q) => {
     if (q.op === 'update') onUpdate();
     return q.op === 'select' && readFails ? { code: '57014', message: 'timeout' } : null;
@@ -28,7 +28,7 @@ const { runAfterWeek } = await import('@/lib/notifications/scheduling');
 const WEEK = '2026-11-22';
 const row = () => db.tables.scheduled_notifications[0] as Record<string, unknown>;
 const add = (over: object = {}) => db.tables.scheduled_notifications.push({
-  id: 'n', kind: 'custom', title_he: 't', status: 'scheduled', schedule_type: 'recurring', scheduled_at: '2026-11-10T06:00:00.000Z',
+  id: 'n', kind: 'custom', title_he: 't', audience_type: 'all', status: 'scheduled', schedule_type: 'recurring', scheduled_at: '2026-11-10T06:00:00.000Z',
   next_run_at: '2026-11-24T06:00:00.000Z', last_sent_at: '2026-11-17T06:00:00.000Z', recur_interval: 1, recur_unit: 'week', updated_at: 'before', ...over,
 });
 const skip = async (skip_week: unknown = WEEK) => {

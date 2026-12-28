@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cronPaused } from '@/lib/cron-pause';
@@ -41,7 +42,7 @@ async function run(request: Request) {
     const report = await dryRunWeekSummaryPush(createServerClient(), window, now);
     return NextResponse.json({ ...report, due: true, at: now.toISOString() });
   } catch (err) {
-    console.error('GET /api/cron/week-summary-push error:', err);
+    console.error('GET /api/cron/week-summary-push error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

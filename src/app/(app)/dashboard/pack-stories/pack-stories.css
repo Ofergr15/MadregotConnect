@@ -55,11 +55,7 @@
 .psx .seg i{margin-inline-end:2px}
 .psx .toast{position:absolute;z-index:5;bottom:90px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:12px;padding:10px 14px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 .psx .toast.show{opacity:1}
-.psx .dim{position:absolute;inset:0;background:rgba(0,0,0,.35);display:none}
-.psx .dim.show{display:block}
-.psx .edit{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:24px 24px 0 0;padding:12px 18px 20px;max-height:80%;overflow-y:auto;transform:translateY(105%);transition:transform .22s}
-.psx .edit.show{transform:none}
-.psx .edit h3{text-align:center;margin:8px 0 4px;font-size:16px}
+.psx.insheet h3{text-align:center;margin:8px 0 4px;font-size:16px}
 .psx .pick{display:flex;flex-direction:column;gap:6px}
 .psx .pick button{min-height:44px;border:1px solid #e3e3e3;border-radius:12px;display:flex;align-items:center;padding:0 12px;font-size:13px;justify-content:space-between}
 .psx .pick button.on{border:1.5px solid var(--brand);background:var(--tint)}
@@ -77,10 +73,7 @@
 .psx .tg.on i::after{right:21px}
 /* In the app the sheets float over the whole screen (and the tab bar), not inside a phone frame. */
 .psx{color:var(--ink900)}
-.psx .grab{width:44px;height:5px;border-radius:9px;background:#d4d4d4;margin:0 auto}
-.psx .dim{position:fixed;z-index:60;inset:0}
-.psx .edit{position:fixed;z-index:61;max-width:520px;margin:0 auto;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
-.psx .toast{position:fixed;z-index:62;bottom:calc(96px + env(safe-area-inset-bottom))}
+.psx .toast{position:fixed;z-index:320;bottom:calc(96px + env(safe-area-inset-bottom))}
 .psx .prev{padding:4px 0 8px}
 .psx .canvasBox{width:min(100%,360px);height:auto;aspect-ratio:9/16}
 .psx .days{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
@@ -139,10 +132,10 @@
 .psx .chips button{min-height:44px;max-width:100%;font-size:12.5px;font-weight:700;color:var(--ink700);background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .psx .chips button b{color:var(--brand);font-weight:800}
 .psx .runShare{display:block;width:100%;min-height:48px;margin:10px 0 2px;border-radius:12px;background:var(--brand);color:#fff;font-size:14px;font-weight:800}
-.psx .shead{display:flex;align-items:center;gap:12px;margin:4px 0 2px;position:sticky;top:-12px;z-index:1;background:#fff;padding:6px 0}
+.psx .shead{display:flex;align-items:center;gap:12px;margin:4px 0 2px;position:sticky;top:-8px;z-index:1;background:#fff;padding:6px 0}
 .psx .shead h3{text-align:right;margin:0 0 2px}
 .psx .lth{width:72px;height:128px;border-radius:9px;flex:0 0 auto;box-shadow:0 4px 14px rgba(0,0,0,.2);background:repeating-conic-gradient(#6b6b6b 0 25%,#7a7a7a 0 50%) 0 0/12px 12px}
-.psx .edit .btn.done{width:100%;margin-top:16px}
+.psx.insheet .btn.done{width:100%;margin-top:16px}
 .psx .stepfoot{display:flex;gap:8px;margin-top:22px}
 .psx .stepfoot .back{flex:0 0 96px;border:1px solid #e5e7eb;background:#fff;color:var(--ink700)}
 .psx .stepfoot .btn:disabled{opacity:.4}

@@ -28,7 +28,7 @@ function open(locale: 'he' | 'en') {
       <ZoneRows athleteId="synthetic-athlete" />
     </NextIntlClientProvider>,
   );
-  fireEvent.click(c.getByText('✎'));
+  fireEvent.click(c.container.querySelector('button svg')!.closest('button')!);
   return { c, input: c.container.querySelector('input')!, save: c.getByText(locale === 'he' ? 'שמירה' : 'Save') as HTMLButtonElement };
 }
 

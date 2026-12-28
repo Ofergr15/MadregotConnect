@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Place } from '@/lib/search/places';
+import { placeText } from '@/lib/search/places-en';
 import type { RunResults } from '@/lib/search/runs';
 import type { WeekSession } from '@/lib/plans/workout-parsing';
 import { teammateHref } from '@/lib/athletes/profile-link';
@@ -42,6 +43,7 @@ export function SearchTabs({ tab, onTab, counts }: { tab: SearchTab; onTab: (t: 
 
 export function PlacesSection({ places }: { places: Place[] }) {
   const t = useTranslations('search');
+  const locale = useLocale();
   if (!places.length) return null;
   const screens = places.filter((p) => !p.setting);
   const settings = places.filter((p) => p.setting);
@@ -53,8 +55,8 @@ export function PlacesSection({ places }: { places: Place[] }) {
           <Link key={`${p.href}-${p.label}`} href={p.href} className={row}>
             <Emoji e={p.icon} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-extrabold text-ink-900">{p.label}</span>
-              <span className="block truncate text-xs text-ink-400">{p.sub}</span>
+              <span className="block truncate text-[15px] font-extrabold text-ink-900">{placeText(locale, p.label)}</span>
+              <span className="block truncate text-xs text-ink-400">{placeText(locale, p.sub)}</span>
             </span>
             {p.who !== 'all' && <span className="shrink-0 rounded-pill bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-extrabold text-[#6D28D9]">{t('staffOnly')}</span>}
             <Chev />
@@ -171,12 +173,13 @@ export function RecordsSection({ bests, keys, athleteId }: { bests: Array<{ key:
 /** The top person found, and what can be done with them (mockup: "אלון"). */
 export function PersonActions({ person, staff, admin }: { person: { id: string; name: string; pack?: string | null; lastRunId?: string | null }; staff: boolean; admin: boolean }) {
   const t = useTranslations('search');
+  const locale = useLocale();
   const first = person.name.trim().split(/\s+/)[0];
   const base = teammateHref(person.id);
   if (!base) return null;
   const items: Array<{ href: string; e: string; label: string; sub?: string; staff?: boolean }> = [
     ...(person.lastRunId ? [{ href: `/dashboard/activities/${person.lastRunId}`, e: '🏃', label: t('lastRun'), sub: t('lastRunSub') }] : []),
-    { href: `${base}/records`, e: '🏅', label: t('recordsOf', { name: first }), sub: '5K · 10K · חצי · מרתון' },
+    { href: `${base}/records`, e: '🏅', label: t('recordsOf', { name: first }), sub: placeText(locale, '5K · 10K · חצי · מרתון') },
     ...(admin ? [{ href: `/dashboard/roles?q=${encodeURIComponent(person.name)}`, e: '🛡️', label: t('rolesOf', { name: first }), sub: t('rolesSub'), staff: true }] : []),
     ...(staff ? [{ href: `/dashboard/people?q=${encodeURIComponent(person.name)}`, e: '👥', label: t('cardOf', { name: first }), sub: t('cardSub'), staff: true }] : []),
   ];

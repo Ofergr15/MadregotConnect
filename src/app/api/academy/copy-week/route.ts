@@ -2,14 +2,17 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
-import { allAcademyTraineeIds, loadSeniorSeed, loadTrainees, loadTraineeWeeks } from '@/lib/academy/book-server';
+import { allAcademyTraineeIds, clubVersionOf, loadSeniorSeed, loadTrainees, loadTraineeWeeks } from '@/lib/academy/book-server';
 import {
   PROGRESSIONS, activeAdjust, copyWeek, targetWeeks, type Progression,
 } from '@/lib/academy/coach-tools';
 import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, weekAlreadyThere, weekCounts, writeWeek, type WeekWriteResult,
 } from '@/lib/academy/coach-tools-server';
-import { notifyPlanSaved } from '@/lib/academy/loop-notify';
+import { academyWeekAsk, notifyPlanSaved, planSavedMessage } from '@/lib/academy/loop-notify';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
+import { askForMany, type Handed } from '@/lib/watch/group-message';
 import { alertAcademyWatchFailed } from '@/lib/academy/watch-failed-alert';
 import type { CopyWeekResponse } from '@/lib/academy/coach-tools-payload';
 import { markBandPriced, resolveThreshold, type PaceBasis } from '@/lib/academy/day-send';
@@ -17,9 +20,12 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { apiError } from '@/lib/api-error';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
+import { publishedClubWeek } from '@/lib/plans/published-week';
+import { clubWeekOffered } from '@/lib/academy/club-week-copy';
 import { partsFreed } from '@/lib/plan-builder/server';
 import { changedDays, weekVersionOf } from '@/lib/plan-builder/week-version';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // Up to 4 weeks × a handful of trainees, each week a Garmin round trip.
@@ -122,6 +128,11 @@ const whyNotRead = (error: unknown) => (error instanceof PaceGroupsUnclearError 
  * saved or sent for them, and the same request with them alone copies it. Whoever is not an active trainee is there the
  * same way, reason `not-active`.
  *
+ * While `send_approval_gate` is on, a copy to more than one trainee (or with `partOfMany: true`, a part of one) tells nobody by itself:
+ * the weeks are saved and on the watches at once, and the messages wait for the owner's yes, all of them as one question. On a row:
+ * `messageWaits: true` = this trainee's waits, `messageLost: true` = it could not be put to the owner and is not sent. GET says
+ * `messageApproval`: 'needed', or 'unread' when the switch was not read; not there = the switch is off. As in day-plan.
+ *
  * WHO: the manager, or the coach of the source AND of every recipient — checked per
  * trainee before anything is written.
  * A week there was no time for is a row too: `failed`, `stage: 'save'`, `detail: 'no-time-left'`. A week that is already
@@ -185,16 +196,19 @@ export async function GET(request: Request) {
       today,
       // The app offers "last week into this week" only where this is said. It must stay true of POST (targetWeek).
       keepsPassedDays: true,
+      ...(await messageApproval(false)),
     };
     return NextResponse.json(body);
   } catch (error) {
-    console.error('copy-week GET error:', error);
+    console.error('copy-week GET error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the week' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   const startedAt = Date.now();
+  /** Item 142: puts what the trainees would have been told to the owner, also when the copy breaks in the middle (as in day-plan). */
+  let ask: (() => Promise<{ waits: Set<string>; lost: Set<string> }>) | null = null;
   try {
     const body = await request.json().catch(() => ({}));
     if (body?.fromClub === true) return await copyClubWeek(request, body);
@@ -215,6 +229,8 @@ export async function POST(request: Request) {
     // Refused rather than ignored: a copy that asked for the check never goes out without it.
     const seen: Record<string, Record<string, string>> | undefined = body?.weekVersions;
     if (seen !== undefined && !isVersions(seen)) return apiError(400, 'weekVersions must be the versions of each trainee\'s weeks');
+    // Refused rather than read as "no": its messages would go without a yes.
+    if (body?.partOfMany !== undefined && typeof body.partOfMany !== 'boolean') return apiError(400, 'partOfMany must be true or false', undefined, { reason: 'bad-part-of-many' });
     if (asked.length > MOST_ASKED) {
       return apiError(400, `At most ${MOST_PER_COPY} trainees in one copy`, undefined, { reason: 'too-many' });
     }
@@ -250,17 +266,25 @@ export async function POST(request: Request) {
     const priced = (id: string) => resolveThreshold(basis[id]?.thresholdSec, byId.get(id)?.bandThresholdSec, basis[id]?.source);
     /** How many workouts of a week are new to the trainee: what they are told about. */
     const newDays = new Map<string, number>();
-    type Row = WeekAnswer & { name: string; paced: boolean; paceBasis?: PaceBasis; reason?: 'too-many' | 'not-active' };
+    type Row = WeekAnswer & { name: string; paced: boolean; paceBasis?: PaceBasis; reason?: 'too-many' | 'not-active'; messageWaits?: true; messageLost?: true };
     // Nothing is written for this person: a row for each week like all the others, by name. Stage 'save' is what the
     // phones read as "not saved".
     const leftOut = (id: string, reason: 'too-many' | 'not-active'): Row[] =>
       weeks.map(weekStart => ({ athleteId: id, weekStart, status: 'failed', stage: 'save', detail: null, reason, name: byId.get(id)?.name ?? '', paced: false }));
     /** Weeks found as this copy left them: nothing new to tell. */
     const asBefore = new Set<string>();
+    const goesTo = (id: string) => { const t = byId.get(id); return !!t && (id === sourceId || (t.isAcademy && t.active)); };
+    // Item 142: to more than one trainee it is a group message, which waits for the owner's yes. Not known = it waits too.
+    const unsaid = (body?.partOfMany === true || recipients.filter(goesTo).length > 1) && await watchMessageHeld();
+    const handed: Handed[] = [];
+    if (unsaid) ask = async () => {
+      ask = null;
+      return handed.length ? askForMany(supabase, handed, { packKey: `academy-week:${weeks.join()}:${caller.athleteId ?? ''}`, askAs: academyWeekAsk(weeks), own: { today } }) : { waits: new Set(), lost: new Set() };
+    };
     const copyTo = async (id: string): Promise<Row[]> => {
       const out: Row[] = [];
       const t = byId.get(id);
-      if (!t || (id !== sourceId && !(t.isAcademy && t.active))) return leftOut(id, 'not-active');
+      if (!t || !goesTo(id)) return leftOut(id, 'not-active');
       const target = priced(id);
       const adjust = activeAdjust(decisions.rows.filter(d => d.athleteId === id), basis[id]?.testDate ?? null).adjust;
       for (let k = 0; k < weeks.length; k++) {
@@ -286,7 +310,7 @@ export async function POST(request: Request) {
           // Band-priced (no test yet): every paced session says so.
           into = await targetWeek(supabase, { athleteId: id, weekStart, thresholdSec: target.sec, open, seen: seen?.[id]?.[weekStart] }, markBandPriced(copied, target.basis));
         } catch (error) {
-          console.error('copy-week: the week it goes into could not be read:', error);
+          console.error('copy-week: the week it goes into could not be read:', errorCode(error));
           into = { stop: whyNotRead(error) };
         }
         let res: WeekAnswer;
@@ -298,12 +322,13 @@ export async function POST(request: Request) {
             const there = await weekAlreadyThere(supabase, week);
             if (there) asBefore.add(`${id}|${weekStart}`);
             res = there ? { athleteId: id, weekStart, status: there }
-              : await writeWeek(supabase, { ...week, enteredBy: caller.athleteId ?? null }, { cleanDayOnce: true, onWatchFailed: () => { watchFailed += 1; } });
+              : await writeWeek(supabase, { ...week, enteredBy: caller.athleteId ?? null }, { cleanDayOnce: true, onWatchFailed: () => { watchFailed += 1; },
+                ...(unsaid ? { hand: (message: Handed['message'], updated: boolean) => { handed.push({ message, updated, weeks: [weekStart] }); } } : {}) });
             // Changed between the check above and the write: the same answer.
             if (res.changed) res = weekChanged(id, weekStart, res.changed);
           } catch (error) {
             // The others are being written at the same time: one that throws must not take their answers along.
-            console.error('copy-week: a week could not be written:', error);
+            console.error('copy-week: a week could not be written:', errorCode(error));
             res = notWritten(id, weekStart, 'write-failed');
           }
         }
@@ -333,11 +358,20 @@ export async function POST(request: Request) {
         unannounced.set(r.athleteId, (unannounced.get(r.athleteId) ?? 0) + (newDays.get(`${r.athleteId}|${r.weekStart}`) ?? 0));
       }
     }
-    await Promise.all([...unannounced].map(([athleteId, days]) => notifyPlanSaved({
+    const saved = [...unannounced].map(([athleteId, days]) => ({
       athleteId, actorId: caller.athleteId, date: null, days,
       weeks: [...new Set(results.filter((r) => r.athleteId === athleteId && !asBefore.has(`${r.athleteId}|${r.weekStart}`)).map((r) => r.weekStart))],
       failedWatch: results.some(r => r.athleteId === athleteId && r.status === 'failed' && r.stage === 'push'),
-    })));
+    }));
+    if (unsaid) {
+      handed.push(...saved.map((s) => ({ message: planSavedMessage(s), updated: s.failedWatch, weeks: s.weeks })));
+      const told = new Set(handed.map((h) => h.message.athleteId)), { waits, lost } = await ask!();
+      for (const r of results) {
+        // A week that was not written, or was there before, is not in a message.
+        if (!told.has(r.athleteId) || r.stage === 'save' || asBefore.has(`${r.athleteId}|${r.weekStart}`)) continue;
+        if (waits.has(r.athleteId)) r.messageWaits = true; else if (lost.has(r.athleteId)) r.messageLost = true;
+      }
+    } else await Promise.all(saved.map((s) => notifyPlanSaved(s)));
     await recordDecision(supabase, {
       athleteId: sourceId, coachId: caller.athleteId, kind: 'copy', action: mode,
       basisTestDate: basis[sourceId]?.testDate ?? null, weekStart: sourceWeek,
@@ -345,9 +379,10 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true, weeks, results });
   } catch (error) {
+    await ask?.();
     // Only the club's week asks about the packs, and it does so before it writes.
     if (error instanceof PaceGroupsUnclearError) return NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
-    console.error('copy-week POST error:', error);
+    console.error('copy-week POST error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to copy the week' }, { status: 500 });
   }
 }
@@ -357,29 +392,45 @@ export async function POST(request: Request) {
  * THEIR threshold (loadSeniorSeed — the same seed a single day uses), with their pace update and
  * manual zones on top, written as their own week. The coach then edits single days.
  * In the week that is running the passed days stay (targetWeek); none left: 409 `no-days-left`.
- *   POST { fromClub: true, athleteId, weekStart, send, weekVersion? }
+ *   POST { fromClub: true, athleteId, weekStart, send, weekVersion?, clubVersion? }
  * `weekVersion`, as the week board's GET gave it: a day somebody changed since is not written over. 409
  * `code: 'week_changed'` with `days` and the week's `weekVersion` now. Without it: not checked, as before.
+ *
+ * `clubVersion`, as the week board gave it (`clubWeek.version`): copies the version that was shown. No longer the published
+ * one: 409 `club_week_changed`. A trainee it is not offered to (`clubWeekCopy: false`, switch `club_week_copy_checked`): 409 `club_week_not_offered`. Nothing
+ * is written in either. Without it: the newest club week, as before.
  *
  * The version and its paces go by the packs' marathon goals. Packs that are not clear answer 400
  * (pace-groups-unclear), and a read that fails answers 500: both before anything is written or sent.
  */
-async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekStart?: unknown; send?: unknown; weekVersion?: unknown }) {
+async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekStart?: unknown; send?: unknown; weekVersion?: unknown; clubVersion?: unknown }) {
   const athleteId = typeof body.athleteId === 'string' ? body.athleteId.trim() : '';
   const weekStart = typeof body.weekStart === 'string' && isCalendarDate(body.weekStart) ? planWeekStartOf(body.weekStart) : '';
   if (!athleteId || !weekStart) return NextResponse.json({ error: 'athleteId and weekStart are required' }, { status: 400 });
   const seen = typeof body.weekVersion === 'string' ? body.weekVersion : undefined;
   if (seen === undefined && body.weekVersion !== undefined) return apiError(400, 'weekVersion must be a text');
+  const shown = typeof body.clubVersion === 'string' && body.clubVersion ? body.clubVersion : undefined;
+  if (shown === undefined && body.clubVersion !== undefined) return apiError(400, 'clubVersion must be a text');
   const { denied, caller } = await requireTraineeAccess(request, athleteId);
   if (denied) return denied;
   const supabase = createServerClient();
+  let club: unknown;
+  if (shown !== undefined) {
+    if (!(await clubWeekOffered(supabase, athleteId))) {
+      return NextResponse.json({ error: 'The club week is not offered for this trainee', code: 'club_week_not_offered' }, { status: 409 });
+    }
+    club = (await publishedClubWeek(supabase, weekStart))?.parsed;
+    if (!club || clubVersionOf(club) !== shown) {
+      return NextResponse.json({ error: 'The club week changed since it was shown', code: 'club_week_changed' }, { status: 409 });
+    }
+  }
   const [trainees, basis, decisions] = await Promise.all([
     loadTrainees(supabase, [athleteId], { orThrow: true }),
     loadTestBasis(supabase, [athleteId], { orThrow: true }),
     loadDecisions(supabase, [athleteId], { orThrow: true }),
   ]);
   const target = resolveThreshold(basis[athleteId]?.thresholdSec, trainees[0]?.bandThresholdSec, basis[athleteId]?.source);
-  const seed = await loadSeniorSeed(supabase, athleteId, weekStart, target.sec, { orThrow: true, clearPacks: true });
+  const seed = await loadSeniorSeed(supabase, athleteId, weekStart, target.sec, { orThrow: true, clearPacks: true, club });
   if (!seed.length) return NextResponse.json({ error: 'no-club-week' }, { status: 409 });
   const adjust = activeAdjust(decisions.rows, basis[athleteId]?.testDate ?? null).adjust;
   const copied = copyWeek({ workouts: seed, sourceThresholdSec: target.sec, targetThresholdSec: target.sec, targetAdjust: adjust, sameTrainee: false, mode: 'same' });
@@ -388,7 +439,7 @@ async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekS
   try {
     into = await targetWeek(supabase, { athleteId, weekStart, thresholdSec: target.sec, open, club: seed, seen }, markBandPriced(copied, target.basis));
   } catch (error) {
-    console.error('copy-week: the week it goes into could not be read:', error);
+    console.error('copy-week: the week it goes into could not be read:', errorCode(error));
     into = { unread: whyNotRead(error) };
   }
   if ('stop' in into) return apiError(409, into.stop);

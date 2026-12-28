@@ -7,6 +7,7 @@ import { mayCoach } from '@/lib/academy/pairing-server';
 import { loadTestState } from '@/lib/academy/test-state';
 import { loadCoachRows } from '@/lib/academy/me-reads';
 import { loadGoal } from '@/lib/academy/goal-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
       loadCoachRows(supabase, athleteId, me.academy_coach_id ?? null),
       // The card asks for a test; the goal is one row in it. Unreadable, the card still stands, without that row.
       loadGoal(supabase, athleteId).catch((err: unknown) => {
-        console.error('GET /api/academy/tests/entry: goal read failed:', err);
+        console.error('GET /api/academy/tests/entry: goal read failed:', errorCode(err));
         return null;
       }),
       hasOpenInvitation(supabase, athleteId),
@@ -66,7 +67,7 @@ export async function GET(request: Request) {
       ...(goal ? {} : { goalUnreadable: true }),
     });
   } catch (err) {
-    console.error('GET /api/academy/tests/entry error:', err);
+    console.error('GET /api/academy/tests/entry error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

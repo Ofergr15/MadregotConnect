@@ -8,11 +8,14 @@ import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { apiHeaders, useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { gotNoAnswer } from '@/lib/no-answer';
+import { saveOrFind } from '@/lib/http/save-or-find';
+import { findBroadcast, findSurvey } from '@/lib/publish/find-sent';
 import { Sheet, Button, ConfirmSheet, SegmentedControl, SkeletonList, EmptyState, PartialNote, SaveFailed } from '@/components/ui';
 import { InsetRow, InsetSection } from '@/components/ui/InsetList';
 import { dateOffsetStr, minutesToHHMM, roundToStep, describeNotificationRow, isPastSchedule, SCHEDULE_STEP_MIN, type StatusIconKind } from '@/lib/notifications/scheduling';
 import { BROADCAST_TEMPLATES, SURVEY_PREVIEW_BODY_HE, workoutReminder, type BroadcastTemplateKey } from '@/lib/notifications/broadcast-templates';
+import { TrackChoice } from '@/components/academy/TrackChoice';
+import { audienceOf, type TrackChoice as TrackChoiceValue } from '@/lib/academy/track-audience';
 import { personMatches } from '@/lib/search/match';
 
 interface Group { id: string; name: string; }
@@ -133,7 +136,11 @@ function NotificationRowView({ n, onCancel, onRemove }: {
 export function NotificationCenter() {
   const t = useTranslations('notificationCenter');
   const tCommon = useTranslations('common');
+  const tTrack = useTranslations('trackChoice');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  /** What got no answer is looked for, now and before the next press: a second one reaches everybody again. */
+  const sendingMessage = useRef(saveOrFind<true>());
+  const sendingSurvey = useRef(saveOrFind<true>());
   const tWeek = useTranslations('weekSetup');
   // Group list for the "send to group" picker. Same SWR key the Header uses on
   // every screen, so opening this panel doesn't re-run the groups+athletes join.
@@ -173,6 +180,7 @@ export function NotificationCenter() {
   const [imageError, setImageError] = useState<string | null>(null);
   const imageFileRef = useRef<HTMLInputElement>(null);
   const [audienceType, setAudienceType] = useState<'all' | 'academy' | 'group' | 'athlete'>('all');
+  const [track, setTrack] = useState<TrackChoiceValue>('all');
   const [audienceId, setAudienceId] = useState('');
   const [scheduleType, setScheduleType] = useState<'now' | 'once_at' | 'recurring'>('now');
   // Where a tap lands. 'tour' is the release push: the feed opens the What's new
@@ -274,7 +282,7 @@ export function NotificationCenter() {
   const reset = () => {
     setTitleHe(''); setBodyHe(''); setTitleEn(''); setBodyEn(''); setOpens('app');
     setImageUrl(''); setImageError(null);
-    setAudienceType('all'); setAudienceId('');
+    setAudienceType('all'); setAudienceId(''); setTrack('all');
     setScheduleType('now'); setScheduledAt(''); setRecurInterval(1); setRecurUnit('week');
     setComposeMode('message');
     setSurveyQuestionHe(''); setSurveyQuestionEn('');
@@ -312,22 +320,24 @@ export function NotificationCenter() {
 
     setSending(true); setMsg(null);
     try {
-      const res = await fetch('/api/admin/surveys', {
-        method: 'POST',
-        headers: await bearerHeaders(),
-        body: JSON.stringify({
-          question_he: surveyQuestionHe,
-          question_en: surveyQuestionEn || null,
-          options_he: cleanOptionsHe,
-          options_en: surveyOptionsEn.map((o) => o.trim()).filter(Boolean),
-          audience_type: audienceType,
-          audience_id: audienceType === 'all' || audienceType === 'academy' ? null : audienceId,
-        }),
-      }).catch(() => null);
-      const data = await res?.json().catch(() => null);
+      const headers = await bearerHeaders();
+      const pressedAt = Date.now();
+      const body = {
+        question_he: surveyQuestionHe,
+        question_en: surveyQuestionEn || null,
+        options_he: cleanOptionsHe,
+        options_en: surveyOptionsEn.map((o) => o.trim()).filter(Boolean),
+        audience_type: audienceType === 'academy' ? audienceOf(track) : audienceType,
+        audience_id: audienceType === 'all' || audienceType === 'academy' ? null : audienceId,
+      };
+      const saved = await sendingSurvey.current.save({
+        key: JSON.stringify(body),
+        send: () => fetch('/api/admin/surveys', { method: 'POST', headers, body: JSON.stringify(body) }),
+        find: () => findSurvey(body, pressedAt),
+      });
       // The composer stays with what was written; the list below shows it if it did go out.
-      if (!res || gotNoAnswer(res, data)) { setMsg(tDoubt('noAnswer')); loadSurveys(); return; }
-      if (!res.ok) throw new Error(data?.message || data?.error || 'Failed');
+      if (saved.state === 'unclear') { setMsg(tDoubt('noAnswer')); loadSurveys(); return; }
+      if (saved.state === 'refused') throw new Error(saved.body.message || saved.body.error || 'Failed');
       reset();
       setComposeOpen(false);
       loadSurveys();
@@ -350,29 +360,32 @@ export function NotificationCenter() {
     }
     setSending(true); setMsg(null);
     try {
-      const res = await fetch('/api/notifications', {
-        method: 'POST',
-        headers: await bearerHeaders(),
-        body: JSON.stringify({
-          title_he: titleHe, body_he: bodyHe,
-          title_en: titleEn || null, body_en: bodyEn || null,
-          image_url: imageUrl || null,
-          ...(EVENING_OPEN && opens === 'tour' ? { url: `/feed?${TOUR_PARAM}=${TOUR_VALUE}` } : {}),
-          audience_type: audienceType,
-          audience_id: audienceType === 'all' || audienceType === 'academy' ? null : audienceId,
-          schedule_type: scheduleType,
-          scheduled_at: scheduleType === 'now' ? null : new Date(scheduledAt).toISOString(),
-          recur_interval: scheduleType === 'recurring' ? recurInterval : null,
-          recur_unit: scheduleType === 'recurring' ? recurUnit : null,
-        }),
-      }).catch(() => null);
-      const data = await res?.json().catch(() => null);
+      const headers = await bearerHeaders();
+      const pressedAt = Date.now();
+      const body = {
+        title_he: titleHe, body_he: bodyHe,
+        title_en: titleEn || null, body_en: bodyEn || null,
+        image_url: imageUrl || null,
+        ...(EVENING_OPEN && opens === 'tour' ? { url: `/feed?${TOUR_PARAM}=${TOUR_VALUE}` } : {}),
+        audience_type: audienceType === 'academy' ? audienceOf(track) : audienceType,
+        audience_id: audienceType === 'all' || audienceType === 'academy' ? null : audienceId,
+        schedule_type: scheduleType,
+        scheduled_at: scheduleType === 'now' ? null : new Date(scheduledAt).toISOString(),
+        recur_interval: scheduleType === 'recurring' ? recurInterval : null,
+        recur_unit: scheduleType === 'recurring' ? recurUnit : null,
+      };
+      const saved = await sendingMessage.current.save({
+        key: JSON.stringify(body),
+        send: () => fetch('/api/notifications', { method: 'POST', headers, body: JSON.stringify(body) }),
+        find: () => findBroadcast(body, pressedAt),
+      });
       // The composer stays with what was written; the list below shows it if it did go out.
-      if (!res || gotNoAnswer(res, data)) { setMsg(tDoubt('noAnswer')); loadList(); return; }
-      if (!res.ok) throw new Error(data?.message || data?.error || 'Failed');
+      if (saved.state === 'unclear') { setMsg(tDoubt('noAnswer')); loadList(); return; }
+      if (saved.state === 'refused') throw new Error(saved.body.message || saved.body.error || 'Failed');
+      const notice = (saved.body as { notice?: unknown } | undefined)?.notice;
       reset();
       setComposeOpen(false);
-      setSentNotice(typeof data.notice === 'string' ? data.notice : null);
+      setSentNotice(typeof notice === 'string' ? notice : null);
       loadList();
     } catch (e: any) {
       setMsg(e.message);
@@ -416,7 +429,7 @@ export function NotificationCenter() {
   const selectedGroupName = groups.find(g => g.id === audienceId)?.name;
   const audienceSummary =
     audienceType === 'all' ? t('summaryAll')
-    : audienceType === 'academy' ? t('summaryAcademy')
+    : audienceType === 'academy' ? (track === 'all' ? t('summaryAcademy') : tTrack(track))
     : audienceType === 'group' ? (selectedGroupName ? t('summaryGroup', { name: selectedGroupName }) : t('summaryGroupUnknown'))
     : (selectedAthleteName || t('summaryAthleteUnknown'));
   const confirmDescription = composeMode === 'survey'
@@ -735,7 +748,7 @@ export function NotificationCenter() {
             <SegmentedControl
               className="mt-1.5"
               value={audienceType}
-              onChange={(v) => { setAudienceType(v); setAudienceId(''); }}
+              onChange={(v) => { setAudienceType(v); setAudienceId(''); setTrack('all'); }}
               options={[
                 // Four segments on a phone: words only, the icons pushed "כל הרצים" out.
                 { value: 'all', label: t('audienceAll') },
@@ -744,7 +757,8 @@ export function NotificationCenter() {
                 { value: 'athlete', label: t('audienceAthlete') },
               ]}
             />
-            {audienceType === 'academy' && (
+            {audienceType === 'academy' && <TrackChoice value={track} onChange={setTrack} />}
+            {audienceType === 'academy' && track === 'all' && (
               <span className="text-xs font-semibold text-[#0B6B35] mt-2 block" dir="rtl">
                 {academyCount > 0 ? t('academyCount', { count: academyCount }) : t('academyEmpty')}
               </span>

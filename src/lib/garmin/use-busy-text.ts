@@ -2,12 +2,15 @@
 
 import { useTranslations } from 'next-intl';
 
-/** The website's words for a 429 `garmin_busy`: Garmin takes nobody now, or our own minute between tries. Any other answer: null. */
+/** The website's words for a 429 `garmin_busy`: Garmin takes nobody now (and until when the kept sign-in can be finished), or our own minute between tries. Any other answer: null. */
 export function useGarminBusyText(): (body: unknown) => string | null {
   const t = useTranslations('garminBusy');
   return (body) => {
-    const b = body as { code?: unknown; askedGarmin?: unknown } | null | undefined;
+    const b = body as { code?: unknown; askedGarmin?: unknown; resumeUntil?: unknown } | null | undefined;
     if (b?.code !== 'garmin_busy') return null;
-    return b.askedGarmin === false ? t('soon') : t('notNow');
+    if (b.askedGarmin === false) return t('soon');
+    const until = typeof b.resumeUntil === 'string' ? Date.parse(b.resumeUntil) : NaN;
+    if (Number.isNaN(until)) return t('notNow');
+    return t('finishUntil', { time: new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(until) });
   };
 }

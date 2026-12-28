@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { coverersOf, type CoverTo } from '@/lib/academy/coach-cover-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
@@ -26,8 +27,8 @@ export const ANSWER_BURST_MS = 10 * 60 * 1000;
 
 interface StaffRow { id: string; email?: string | null; status?: string | null; role?: string | null; extra_roles?: unknown; is_super_user?: boolean | null }
 
-/** Active staff who may read this runner's feedback today — the scope the feedback routes use. */
-async function mayHear(db: Db, coach: StaffRow, runnerId: string): Promise<boolean> {
+/** Active staff who may read this runner's feedback today — the scope the feedback routes use, and whoever covers for the runner's coach. */
+async function mayHear(db: Db, coach: StaffRow, runnerId: string, covers: CoverTo): Promise<boolean> {
   if (coach.id === runnerId || (coach.status ?? 'active') !== 'active') return false;
   const roles = heldRoles(coach.role, coach.extra_roles);
   const superUser = coach.is_super_user === true || isSuperUser(coach.email);
@@ -35,7 +36,7 @@ async function mayHear(db: Db, coach: StaffRow, runnerId: string): Promise<boole
   // Not known whether they may: the runner's own coaches hear it instead, and the answer is not lost.
   const scope = await staffAthleteScope(db, { isSuperUser: superUser, athleteId: coach.id, role: coach.role, roles })
     .catch((err: unknown) => { noteSwallowed('answer-notify: scope', err); return new Set<string>(); });
-  return !scope || scope.has(runnerId);
+  return !scope || scope.has(runnerId) || covers.has(coach.id);
 }
 
 async function staffRows(db: Db, column: 'id' | 'email', values: string[]): Promise<StaffRow[]> {
@@ -52,7 +53,7 @@ async function staffRows(db: Db, column: 'id' | 'email', values: string[]): Prom
 export async function answerRecipients(
   db: Db,
   a: { feedbackId: string; runnerId: string },
-): Promise<{ ids: string[]; repliedAt: string | null }> {
+): Promise<{ ids: string[]; repliedAt: string | null; /** Who of them hears only by a cover, to which day. */ coverTo?: CoverTo }> {
   const [thread, single] = await Promise.all([
     db.from('workout_feedback_messages').select('sender_athlete_id, created_at')
       .eq('feedback_id', a.feedbackId).neq('sender_athlete_id', a.runnerId)
@@ -71,31 +72,38 @@ export async function answerRecipients(
   const author = fromReply
     ? await staffRows(db, 'email', reply?.coach_reply_by ? [reply.coach_reply_by] : [])
     : await staffRows(db, 'id', [message!.sender_athlete_id]);
-  for (const row of author) if (await mayHear(db, row, a.runnerId)) return { ids: [row.id], repliedAt };
+  const covers = await coverersOf(db, a.runnerId);
+  const found = (ids: string[]) => ({ ids, repliedAt, ...(ids.some((id) => covers.has(id)) ? { coverTo: covers } : {}) });
+  for (const row of author) if (await mayHear(db, row, a.runnerId, covers)) return found([row.id]);
 
   const own = await feedbackRecipients(db, a.runnerId);
-  const ownIds = own.academy ? await coachIdsOf(db, a.runnerId) : own.ids;
+  const ownIds = own.academy ? [...new Set([...await coachIdsOf(db, a.runnerId), ...covers.keys()])] : own.ids;
   const ids: string[] = [];
-  for (const row of await staffRows(db, 'id', ownIds)) if (await mayHear(db, row, a.runnerId)) ids.push(row.id);
-  return { ids, repliedAt };
+  for (const row of await staffRows(db, 'id', ownIds)) if (await mayHear(db, row, a.runnerId, covers)) ids.push(row.id);
+  return found(ids);
 }
 
 /** Best-effort: never throws, and nothing it records carries the runner's words. */
-export async function notifyCoachOfAnswer(db: Db, a: { feedbackId: string; runnerId: string }): Promise<void> {
+export async function notifyCoachOfAnswer(db: Db, a: { feedbackId: string; runnerId: string; /** A repeat of an answer saved then (lib/notifications/once.ts). */ firstAt?: string | null }): Promise<void> {
   try {
-    const { ids, repliedAt } = await answerRecipients(db, a);
+    const { ids, repliedAt, coverTo } = await answerRecipients(db, a);
     if (!ids.length || !repliedAt) return;
+    const saved = a.firstAt ? Date.parse(a.firstAt) : Date.now();
+    // The coach wrote after the answer that is sent again: they have the conversation.
+    if (a.firstAt && Date.parse(repliedAt) > saved) return;
     const { data } = await db.from('athletes').select('name, avatar_url').eq('id', a.runnerId).maybeSingle();
     const runner = data as { name?: string | null; avatar_url?: string | null } | null;
     await sendNotification('feedback_answer', ids, {
       url: `/dashboard/workout-feedback?feedback=${encodeURIComponent(a.feedbackId)}`,
       tag: `feedback-answer-${a.feedbackId}`,
       actorAthleteId: a.runnerId,
+      ...(coverTo ? { coverTo } : {}),
       icon: runner?.avatar_url?.trim() || undefined,
       copy: (locale) => feedbackAnswerCopy(locale, { athleteName: runner?.name }),
       objectId: a.feedbackId,
       // A burst ends when the coach replies: the answer to a new reply is news again.
-      dedupWindowMs: Math.max(1, Math.min(ANSWER_BURST_MS, Date.now() - Date.parse(repliedAt))),
+      // A repeat is asked about as of when it was saved: told then, or since, is told.
+      dedupWindowMs: Math.max(1, Date.now() - saved + Math.min(ANSWER_BURST_MS, saved - Date.parse(repliedAt))),
     });
   } catch (err) {
     noteSwallowed('feedback.answerNotify', err);

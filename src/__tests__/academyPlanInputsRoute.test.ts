@@ -21,7 +21,8 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 
 type Row = Record<string, unknown>;
 
-const db: { academy_candidates: Row[]; academy_characterizations: Row[] } = {
+const db: { academy_candidates: Row[]; academy_characterizations: Row[]; athletes: Row[] } = {
+  athletes: [],
   academy_candidates: [],
   academy_characterizations: [],
 };
@@ -168,6 +169,103 @@ describe('what it refuses to hand over', () => {
     // 48:30 over 10 km is 291 s/km — the quoted best, which is the only pace anchor that exists
     // before the trainee has run a test.
     expect(body.inputs.a1.prPaceSec).toBe(291);
+  });
+});
+
+describe('who recorded a limitation, and when the form was last saved', () => {
+  beforeEach(() => {
+    db.athletes = [{ email: 'coach@example.com', name: 'אלף בית' }];
+    Object.assign(db.academy_characterizations[0], { recorded_by: 'coach@example.com', updated_at: '2025-10-11T22:30:00Z' });
+    Object.assign(db.academy_characterizations[1], { recorded_by: 'coach@example.com', updated_at: '2025-10-11T22:30:00Z' });
+  });
+
+  it('sends a first name and Israel\'s day, and never the address', async () => {
+    const body = await (await get('athleteIds=a1')).json();
+    expect(body.inputs.a1).toMatchObject({ limitation: 'גב תחתון', recordedByName: 'אלף', answersUpdatedOn: '2025-10-12' });
+    expect(JSON.stringify(body)).not.toContain('@');
+  });
+
+  it('says nothing of it when there is no limitation, and looks nobody up', async () => {
+    const body = await (await get('athleteIds=a2')).json();
+    expect(body.inputs.a2).not.toHaveProperty('recordedByName');
+    expect(body.inputs.a2).not.toHaveProperty('answersUpdatedOn');
+    expect(inCalls.some(c => c.table === 'athletes' && c.column === 'email')).toBe(false);
+  });
+
+  it('leaves out an address nobody matches, and a time that isn\'t one', async () => {
+    Object.assign(db.academy_characterizations[0], { recorded_by: 'gone@example.com', updated_at: null });
+    const body = await (await get('athleteIds=a1')).json();
+    expect(body.inputs.a1).toMatchObject({ limitation: 'גב תחתון', recordedByName: null, answersUpdatedOn: null });
+    expect(JSON.stringify(body)).not.toContain('@');
+  });
+
+  it('still sends the limitation when the names were not read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failsAt = { table: 'athletes', read: 0 };
+    const res = await get('athleteIds=a1');
+    expect(res.status).toBe(200);
+    expect((await res.json()).inputs.a1).toMatchObject({ limitation: 'גב תחתון', recordedByName: null, answersUpdatedOn: '2025-10-12' });
+    warn.mockRestore();
+  });
+
+  it('another coach\'s trainee stays out, with the name and the day', async () => {
+    db.academy_candidates.push({ id: 'c9', athlete_id: 'a9' });
+    db.academy_characterizations.push({ candidate_id: 'c9', available_days: [1], limitations: 'ברך', recorded_by: 'coach@example.com' });
+    const body = await (await get('athleteIds=a9')).json();
+    expect(body.inputs).toEqual({});
+  });
+});
+
+describe('showOnPage: only a clear yes', () => {
+  const shown = async (query = 'athleteIds=a1,a2') => {
+    const res = await get(query);
+    expect(res.status).toBe(200);
+    const { inputs } = await res.json();
+    return Object.fromEntries(Object.entries(inputs as Record<string, Row>).map(([id, i]) => [id, 'showOnPage' in i ? i.showOnPage : 'absent']));
+  };
+
+  it('is sent for whoever is known', async () => {
+    db.athletes = [{ id: 'a1', is_youth: false, birth_date: '1990-01-01', role: 'runner', extra_roles: null }, { id: 'a2', is_youth: false, birth_date: '1990-01-01', role: 'runner', extra_roles: ['coach'] }];
+    expect(await shown()).toEqual({ a1: true, a2: true });
+  });
+
+  it('is absent for whoever is left out, by the mark or by a role, and the answers still arrive', async () => {
+    db.athletes = [{ id: 'a1', is_youth: true, birth_date: '1990-01-01', role: 'runner' }, { id: 'a2', is_youth: false, birth_date: '1990-01-01', role: 'runner', extra_roles: ['u21'] }];
+    expect(await shown()).toEqual({ a1: 'absent', a2: 'absent' });
+    expect((await (await get('athleteIds=a1')).json()).inputs.a1).toMatchObject({ availableDays: [0, 2, 4], limitation: 'גב תחתון' });
+  });
+
+  it('is absent by the birth date alone, to the day', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z'), toFake: ['Date'] });
+    db.athletes = [{ id: 'a1', is_youth: false, birth_date: '2005-12-28', role: 'runner' }, { id: 'a2', is_youth: false, birth_date: '2005-12-27', role: 'runner' }];
+    expect(await shown()).toEqual({ a1: 'absent', a2: true });
+    vi.useRealTimers();
+  });
+
+  it('is absent when it is not known: no birth date, no mark, or no row', async () => {
+    db.athletes = [{ id: 'a1', is_youth: false, birth_date: null, role: 'runner' }, { id: 'a2', is_youth: null, birth_date: '1990-01-01', role: 'runner' }];
+    expect(await shown()).toEqual({ a1: 'absent', a2: 'absent' });
+    db.athletes = [];
+    expect(await shown()).toEqual({ a1: 'absent', a2: 'absent' });
+  });
+
+  it('is absent when the read failed or a column is missing, and the answers still arrive', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    db.athletes = [{ id: 'a2', is_youth: false, birth_date: '1990-01-01', role: 'runner' }];
+    failsAt = { table: 'athletes', read: 0 };
+    expect(await shown('athleteIds=a2')).toEqual({ a2: 'absent' });
+    failsAt = null;
+    missingTable = 'athletes';
+    expect(await shown('athleteIds=a2')).toEqual({ a2: 'absent' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it('says nothing about another coach\'s trainee', async () => {
+    db.academy_candidates.push({ id: 'c9', athlete_id: 'a9' });
+    db.academy_characterizations.push({ candidate_id: 'c9', available_days: [1] });
+    db.athletes = [{ id: 'a9', is_youth: false, birth_date: '1990-01-01', role: 'runner' }];
+    expect(await shown('athleteIds=a9')).toEqual({});
   });
 });
 

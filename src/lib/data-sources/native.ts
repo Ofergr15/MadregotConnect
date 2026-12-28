@@ -137,6 +137,8 @@ export interface DataSourcesPayload {
   primary: 'garmin' | 'strava' | null;
   lastRunAt: string | null;
   recentRuns: RecentRun[];
+  /** The runs could not be read: the two above say nothing. Only in the answer to an action (server.ts `done`). */
+  runsUnread?: true;
   history: HistoryProgress;
 }
 

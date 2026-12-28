@@ -174,7 +174,8 @@ describe('RSVP / follow / meetups — every notifyAthlete with an actor', () => 
 
   it('pending actor → nothing', async () => {
     const r = await send(PENDING);
-    expect(r).toEqual({ subscriptions: 0, delivered: 0 });
+    // Said apart from `lost`: nothing failed, and there is no inbox row to wait in.
+    expect(r).toEqual({ subscriptions: 0, delivered: 0, suppressed: true });
     expect(h.pushedTo).toEqual([]);
     expect(h.inbox).toEqual([]);
   });

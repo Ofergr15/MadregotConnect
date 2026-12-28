@@ -40,6 +40,7 @@ export const PUSH_CATALOG = {
   'packWelcome.title': { he: 'ברוכים הבאים לדבוקה {pack}', en: 'Welcome to pack {pack}' },
   'packWelcome.body': { he: 'מאת {leader}', en: 'From {leader}' },
   'packWelcome.line': { he: '{leader}: {line}', en: '{leader}: {line}' },
+  'packChat.joined': { he: 'הצטרפות חדשה לדבוקה: {name}', en: '{name} joined the pack' },
   'packJoin.title': { he: 'חדש בדבוקה {pack}', en: 'New in pack {pack}' },
   'packJoin.one': { he: 'הצטרפות חדשה: {name}. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{name} joined. You can send a welcome from the pack page.' },
   'packJoin.many': { he: '{count} הצטרפויות חדשות. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{count} people joined. You can send a welcome from the pack page.' },
@@ -48,6 +49,22 @@ export const PUSH_CATALOG = {
   'emailAdded.body': {
     he: 'הכתובת {email} נוספה לחשבון, ואפשר להיכנס איתה. אם זה לא נעשה על ידך, כדאי לכתוב לצוות.',
     en: '{email} was added and can be used to sign in. If this wasn\'t you, please write to the team.',
+  },
+  // ── The way into the account changed (lib/account/sign-in-changed.ts) ───
+  'signInChanged.password.title': { he: 'נבחרה סיסמה לחשבון שלך', en: 'A password was set for your account' },
+  'signInChanged.password.body': {
+    he: 'מעכשיו אפשר להיכנס איתה, ואחריה קוד במייל. אם זה לא נעשה על ידך, כדאי לכתוב לצוות.',
+    en: 'It can now be used to sign in, followed by a code by email. If this wasn\'t you, please write to the team.',
+  },
+  'signInChanged.link.title': { he: 'הצוות שלח לך קישור לבחירת סיסמה', en: 'The team sent you a link to set a password' },
+  'signInChanged.link.body': {
+    he: 'הקישור מחכה במייל שלך ובתוקף לשעה. אם לא ביקשת אותו, כדאי לכתוב לצוות.',
+    en: 'It is in your email and works for one hour. If you didn\'t ask for it, please write to the team.',
+  },
+  'signInChanged.apple.title': { he: 'חשבון Apple חובר לחשבון שלך', en: 'An Apple account was connected to your account' },
+  'signInChanged.apple.body': {
+    he: 'מעכשיו אפשר להיכנס איתו. אם זה לא נעשה על ידך, כדאי לכתוב לצוות.',
+    en: 'It can now be used to sign in. If this wasn\'t you, please write to the team.',
   },
   // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
   'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
@@ -133,6 +150,7 @@ export const PUSH_CATALOG = {
   // plan_deadline (lib/plan-builder/deadline-server.ts): no names, and no hour at which it goes out to the runners.
   'plan.deadline.title': { he: 'להזין את התוכנית לשבוע של {date}', en: 'Enter the plan for the week of {date}' },
   'plan.deadline.body': { he: 'עד מחר, שבת, ב־14:00. חסר: {missing}.', en: 'By tomorrow, Saturday, 14:00. Missing: {missing}.' },
+  'plan.deadline.covers': { he: ' כולל מי שאצלך בהחלפה: את התוכנית שלהם מזינים דרך ניהול האקדמיה.', en: ' This includes trainees you cover: their plan is entered by the academy manager.' },
   'plan.deadline.club': { he: 'השבוע של הדבוקות', en: "the packs' week" },
   'plan.deadline.one': { he: 'השבוע של מתאמן אחד', en: "one trainee's week" },
   'plan.deadline.many': { he: '{count} מתאמנים', en: '{count} trainees' },
@@ -372,7 +390,7 @@ const WEEKDAYS: Record<string, string[]> = {
 
 /**
  * plan_published — "there is a plan for the week" (lib/plan-builder/week-told.ts). `message`: the coach's own words, as
- * written. `prepWeek`: only the number the coach typed; without it nothing is said of the preparation.
+ * written. `prepWeek`: the number the coach typed, else by the club's dates (lib/plan-builder/prep); without it nothing is said of the preparation.
  */
 export function planWeekCopy(locale: unknown, p: { audience: PlanAudience; week: string; message: string | null; prepWeek: number | null; workouts: { day: number; text: string }[] }): PushCopy {
   const names = WEEKDAYS[locale === 'en' ? 'en' : 'he'];
@@ -418,13 +436,13 @@ export function planTimedStoppedCopy(locale: unknown, p: { week: string }): Push
 }
 
 /** plan_deadline — to a coach who still owes the coming week. `week` is the YYYY-MM-DD Sunday. */
-export function planDeadlineCopy(locale: unknown, p: { week: string; club: boolean; trainees: number }): PushCopy {
+export function planDeadlineCopy(locale: unknown, p: { week: string; club: boolean; trainees: number; covers?: number }): PushCopy {
   const [, month, day] = p.week.split('-').map(Number);
   const missing = [
     p.club ? msg(locale, 'plan.deadline.club') : '',
     p.trainees === 1 ? msg(locale, 'plan.deadline.one') : p.trainees > 1 ? msg(locale, 'plan.deadline.many', { count: String(p.trainees) }) : '',
   ].filter(Boolean).join(', ');
-  return { title: msg(locale, 'plan.deadline.title', { date: `${day}.${month}` }), body: msg(locale, 'plan.deadline.body', { missing }) };
+  return { title: msg(locale, 'plan.deadline.title', { date: `${day}.${month}` }), body: msg(locale, 'plan.deadline.body', { missing }) + (p.covers ? msg(locale, 'plan.deadline.covers') : '') };
 }
 
 const MOMENT_KEY: Record<MomentKind, CatalogKey> = {

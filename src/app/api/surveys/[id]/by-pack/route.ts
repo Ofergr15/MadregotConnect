@@ -51,14 +51,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!s) return notFound();
     const survey = s as unknown as { id: string; options_he: string[] | null; audience_type: string | null; audience_id: string | null; anonymous?: boolean | null };
     const options = survey.options_he || [];
-    const asked = await surveyAudienceIds(db, survey.audience_type || 'all', survey.audience_id);
+    const asked = await surveyAudienceIds(db, survey.audience_type || 'all', survey.audience_id, { orThrow: true });
     const responses = await fetchAllRows<{ athlete_id: string; option_index: number }>((from, to) => db.from('survey_responses')
       .select('athlete_id, option_index').eq('survey_id', id).order('id').range(from, to));
     // Current pack of everyone asked, plus anyone who answered from outside the audience now.
     const ids = [...new Set([...asked, ...responses.map((r) => r.athlete_id)])];
     const groupOf = new Map<string, string | null>();
-    for (let i = 0; i < ids.length; i += 500) {
-      const { data, error: e } = await db.from('athletes').select('id, group_id').in('id', ids.slice(i, i + 500));
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error: e } = await db.from('athletes').select('id, group_id').in('id', ids.slice(i, i + 100));
       if (e) throw e;
       for (const a of (data || []) as Array<{ id: string; group_id: string | null }>) groupOf.set(a.id, a.group_id);
     }

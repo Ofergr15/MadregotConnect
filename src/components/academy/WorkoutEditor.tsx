@@ -127,7 +127,7 @@ export function WorkoutEditor({
             wrong row and reading this would leave the coach with no way to tell which entry
             it is talking about. */}
         <p className="text-sm font-bold text-ink-900" dir="auto">{initial?.name}</p>
-        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-band-3-ink">
+        <p className="flex items-start gap-1.5 text-xs leading-relaxed text-band-3-ink">
           <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
           {/* `מהרשימה` in the last sentence, because the copy control is on the row and not
               here: telling a coach to duplicate on a screen with no duplicate button is a worse
@@ -207,7 +207,7 @@ export function WorkoutEditor({
             ))}
           </div>
           {scope === 'academy' && (
-            <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
+            <p className="mt-1 text-xs leading-relaxed text-ink-400">
               {t('shelfAcademyHint')}
             </p>
           )}
@@ -215,7 +215,7 @@ export function WorkoutEditor({
       )}
 
       <div className="space-y-2">
-        <p className="text-[11px] font-semibold text-ink-500">{t('structureLabel')}</p>
+        <p className="text-xs font-semibold text-ink-500">{t('structureLabel')}</p>
         {draft.map((step, index) => (
           <StepCard
             key={index}
@@ -250,7 +250,7 @@ export function WorkoutEditor({
         />
         {/* Said out loud, because a note IS the place a coach would write one, and the save
             refuses on it — which without this line reads as the form breaking on valid input. */}
-        <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
+        <p className="mt-1 text-xs leading-relaxed text-ink-400">
           {t.rich('notesHint', { bdi })}
         </p>
       </Field>
@@ -259,9 +259,9 @@ export function WorkoutEditor({
           only way to see what you just wrote before it is on the shelf. */}
       {draft.length > 0 && (
         <div className="rounded-card bg-page px-3 py-2.5">
-          <p className="text-[11px] font-semibold text-ink-500">{t('previewLabel')}</p>
+          <p className="text-xs font-semibold text-ink-500">{t('previewLabel')}</p>
           <p className="mt-1 text-sm font-bold text-ink-900" dir="auto">{name || t('previewNoName')}</p>
-          <p className="mt-0.5 text-[11px] text-ink-500">
+          <p className="mt-0.5 text-xs text-ink-500">
             {shape?.kind === 'reps' && <><bdi dir="ltr">{shape.count}×{shape.distanceM}</bdi> · </>}
             {shape?.kind === 'hr' && <>{t('previewHr')} · </>}
             {volume.durationSec > 0
@@ -279,7 +279,7 @@ export function WorkoutEditor({
             type="button"
             onClick={() => setShowExample(v => !v)}
             aria-expanded={showExample}
-            className="flex min-h-[44px] w-full items-center justify-between text-[11px] font-semibold text-brand-600"
+            className="flex min-h-[44px] w-full items-center justify-between text-xs font-semibold text-brand-600"
           >
             {/* The whole sentence in ONE span. `justify-between` spreads flex CHILDREN, and
                 the `<bdi>` around the pace is a child — so the label rendered as three pieces
@@ -348,7 +348,7 @@ function ArchiveButton({
       <button
         type="button"
         onClick={() => onArm(true)}
-        className="min-h-[44px] w-full text-[11px] font-semibold text-ink-400"
+        className="min-h-[44px] w-full text-xs font-semibold text-ink-400"
       >
         {t('archive')}
       </button>
@@ -356,7 +356,7 @@ function ArchiveButton({
   }
   return (
     <div className="space-y-1.5 rounded-card bg-page p-2.5">
-      <p className="text-[11px] leading-relaxed text-ink-700">
+      <p className="text-xs leading-relaxed text-ink-700">
         {t('archiveConfirm')}
       </p>
       <div className="flex gap-1.5">
@@ -394,7 +394,7 @@ function StepCard({
   return (
     <div className="rounded-card bg-page p-2.5">
       <div className="flex items-center justify-between">
-        <p className="text-[11px] font-semibold text-ink-700">{t(STEP_LABEL(step.kind))}</p>
+        <p className="text-xs font-semibold text-ink-700">{t(STEP_LABEL(step.kind))}</p>
         <button
           type="button"
           onClick={onRemove}
@@ -503,14 +503,14 @@ function Example({ draft }: { draft: DraftStep[] }) {
   return (
     <div className="space-y-1 rounded-card bg-page px-3 py-2.5">
       {rows.map(row => (
-        <p key={row.key} className="flex items-center justify-between text-[11px] text-ink-700">
+        <p key={row.key} className="flex items-center justify-between text-xs text-ink-700">
           <span>{row.label}</span>
           <span className="tabular-nums text-ink-500">
             {row.pace ? <bdi dir="ltr">{row.pace}</bdi> : '—'}
           </span>
         </p>
       ))}
-      <p className="pt-1 text-[11px] leading-relaxed text-ink-400">
+      <p className="pt-1 text-xs leading-relaxed text-ink-400">
         {t('exampleNote')}
       </p>
     </div>
@@ -550,7 +550,7 @@ const SELECT = 'h-11 rounded-card bg-card px-2 text-[16px] text-ink-900';
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-ink-500">{label}</span>
+      <span className="mb-1 block text-xs font-semibold text-ink-500">{label}</span>
       {children}
     </label>
   );
@@ -563,7 +563,7 @@ function Num({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-ink-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <input
         type="number"
         inputMode="decimal"
@@ -609,7 +609,7 @@ function MeasureField({
   const factor = measure === 'time' ? 60 : longUnits ? 1000 : 1;
   return (
     <div>
-      <span className="mb-1 block text-[11px] text-ink-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <div className="flex items-center gap-1">
         <input
           type="number"
@@ -644,7 +644,7 @@ function Sel({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-ink-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <select value={value} onChange={e => onChange(e.target.value)} className={SELECT}>
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
@@ -661,7 +661,7 @@ function ZoneSel({
   const vocab = useBookVocab();
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-ink-500">{t('effort')}</span>
+      <span className="mb-1 block text-xs text-ink-500">{t('effort')}</span>
       <select
         value={value ?? ''}
         onChange={e => onChange(e.target.value ? (e.target.value as DraftZone) : null)}
@@ -678,7 +678,7 @@ function ZoneSel({
 
 function Note({ children }: { children: React.ReactNode }) {
   return (
-    <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-band-3-ink">
+    <p className="flex items-start gap-1.5 text-xs leading-relaxed text-band-3-ink">
       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
       <span>{children}</span>
     </p>

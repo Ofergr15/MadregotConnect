@@ -1,21 +1,24 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
-  Bell, BellOff, Calendar, ChevronDown, ClipboardList, Flame, Megaphone,
+  Bell, BellOff, Calendar, ChevronDown, ChevronLeft, ClipboardList, Flame, Megaphone,
   MessageSquare, PartyPopper, Search, ShieldCheck, Smartphone, Users, X,
 } from 'lucide-react';
 import { Card, LoadingBlock, Switch } from '@/components/ui';
 import { apiHeaders, useApi } from '@/lib/api';
 import { isStaffRole } from '@/lib/constants';
 import { cn } from '@/lib/utils';
+import { alertWords } from '@/lib/notifications/alert-words';
 import { AthleteLink } from '@/components/AthleteLink';
 import { personMatches } from '@/lib/search/match';
 
 /**
  * Settings → התראות ניהול. Who receives each management alert, and what every
- * member receives at all — on one screen, editable.
+ * member receives at all. The routing is read here and changed in one place only,
+ * הרשאות (/dashboard/access?tab=alerts); each member's own switches are changed here.
  *
  * ── WHY IT EXISTS ───────────────────────────────────────────────────────────
  * The recipient list for staff alerts (bug report, pain flag, store order,
@@ -105,6 +108,7 @@ export default function NotificationRouting() {
   const t = useTranslations('notificationRouting');
   // Category labels come from the member's own screen, so the two can't drift.
   const tPrefs = useTranslations('notificationPrefs');
+  const { alertName, alertHint } = alertWords(useTranslations('roleTabs'));
   const roleLabel = useRoleLabel();
   const [query, setQuery] = useState('');
   const [openPerson, setOpenPerson] = useState<string | null>(null);
@@ -128,43 +132,6 @@ export default function NotificationRouting() {
 
   const failed = (err: unknown, fallback: string) =>
     setError(err instanceof Error ? err.message : fallback);
-
-  /** One cell of the routing grid: does this role receive this kind. */
-  const toggleRoute = async (k: RoutedKind, role: string, next: boolean) => {
-    setBusyCell(`${k.kind}:${role}`);
-    setError(null);
-    // Optimistic on the switch only. The recipient chips under it are resolved
-    // server-side (role → people → devices → their own mute), so they refresh on
-    // the revalidate below rather than being re-derived here — two answers to
-    // "who gets this" is the exact bug this screen exists to end.
-    mutate(
-      cur => cur && {
-        ...cur,
-        kinds: cur.kinds.map(x => (x.kind === k.kind ? { ...x, roles: { ...x.roles, [role]: next } } : x)),
-      },
-      false,
-    );
-    try {
-      const res = await fetch('/api/admin/notifications', {
-        method: 'PUT',
-        headers: await apiHeaders(true),
-        body: JSON.stringify({ kind: k.kind, role, enabled: next }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(
-          out.error === 'migration-missing'
-            ? t('migrationMissing')
-            : out.error || t('actionFailed'),
-        );
-      }
-    } catch (err) {
-      failed(err, t('actionFailed'));
-    } finally {
-      await mutate();
-      setBusyCell(null);
-    }
-  };
 
   /**
    * One person's own channel switch. Deliberately the SAME endpoint their
@@ -272,7 +239,7 @@ export default function NotificationRouting() {
             {t('unreachableTitle', { count: unreachable.length })}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            {t('unreachableBody', { kinds: unreachable.map(k => k.label).join(' · ') })}
+            {t('unreachableBody', { kinds: unreachable.map(alertName).join(' · ') })}
           </p>
         </Card>
       )}
@@ -282,32 +249,20 @@ export default function NotificationRouting() {
         <SectionCaption>{t('whoGetsCaption')}</SectionCaption>
         {kinds.map(k => (
           <Card key={k.kind} className="p-3.5">
-            <p className="text-sm font-semibold text-ink-900">{k.label}</p>
-            <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{k.hint}</p>
+            <p className="text-sm font-semibold text-ink-900">{alertName(k)}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{alertHint(k)}</p>
 
-            <div className="mt-2.5 divide-y divide-page overflow-hidden rounded-2xl bg-page/60">
-              {roles.map(({ role, people: count }) => {
-                const cell = `${k.kind}:${role}`;
-                const label = roleLabel(role);
-                return (
-                  // 52, the InsetRow height the Switch's 48px halo is sized for —
-                  // at 44 the next row painted over the halo's edge and left each
-                  // switch a 40px target.
-                  <div key={role} className="flex min-h-[52px] items-center gap-2 px-3 py-1.5">
-                    <span className="flex-1 text-13 font-medium text-ink-900">{label}</span>
-                    <span className="shrink-0 text-2xs text-ink-400">{t('inClub', { count })}</span>
-                    <Switch
-                      checked={k.roles[role] === true}
-                      onChange={next => toggleRoute(k, role, next)}
-                      disabled={locked || busyCell === cell}
-                      loading={busyCell === cell}
-                      activeColor="bg-accent-600"
-                      ariaLabel={`${k.label} — ${label}`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+            {/* The rule, and the one place it is changed (הרשאות, the alerts tab). */}
+            <Link href={`/dashboard/access?tab=alerts&kind=${encodeURIComponent(k.kind)}&from=notifRouting`}
+              className="mt-2.5 flex min-h-[44px] items-center gap-2 rounded-2xl bg-page/60 px-3 py-1.5 active:bg-page">
+              <span className="min-w-0 flex-1 text-13 font-medium text-ink-900">
+                {roles.filter(({ role }) => k.roles[role] === true).map(({ role, people: count }) => (
+                  <span key={role} className="me-3 inline-block">{roleLabel(role)} <span className="text-2xs text-ink-400">{t('inClub', { count })}</span></span>
+                ))}
+              </span>
+              <span className="shrink-0 text-13 font-bold text-brand-600">{t('changeInAccess')}</span>
+              <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" aria-hidden />
+            </Link>
 
             {/* The rule above, resolved into people. This is the half nothing in
                 the app could show before, and the reason a wrong list survived

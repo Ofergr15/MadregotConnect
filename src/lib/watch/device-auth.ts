@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { Db } from './types';
 import { WATCH_TABLES } from './schema';
@@ -190,7 +191,7 @@ export async function rotateRefreshToken(
   try {
     return await rotate(db, presented, now, mayUse);
   } catch (err) {
-    console.error('[device-auth] token not refreshed:', err);
+    console.error('[device-auth] token not refreshed:', errorCode(err));
     return { ok: false, reason: 'error' };
   }
 }
@@ -198,7 +199,7 @@ export async function rotateRefreshToken(
 /** The exchange failed after the token was spent: give it back, unless something was already handed out for it. */
 async function giveBack(db: Db, row: TokenRow): Promise<void> {
   const { error } = await db.from(WATCH_TABLES.tokens).update({ used_at: null }).eq('id', row.id).is('replaced_by', null);
-  if (error) console.error('[device-auth] a spent token was not given back:', error);
+  if (error) console.error('[device-auth] a spent token was not given back:', errorCode(error));
 }
 
 async function rotate(db: Db, presented: string, now: number, mayUse: (athleteId: string) => Promise<boolean>): Promise<RotateResult> {

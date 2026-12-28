@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { buildDTO, buildForecastUrl, eventDateRange, parseOpenMeteo, usableForecast, validCoords, type UnavailableReason } from '@/lib/events/forecast';
 import { FRESH_MS, coalesce, freshForecast, rememberForecast, staleForecast, venueKey } from '@/lib/events/forecast-cache';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,7 +73,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         fetchedAt: prev?.at ?? null, stale: !!prev, unavailableReason: prev ? null : reason }), { headers: NO_STORE });
     }
   } catch (error) {
-    console.error('Failed to build event forecast:', error);
+    console.error('Failed to build event forecast:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch forecast' }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { garminAccountRef } from '@/lib/garmin/account-change';
@@ -11,7 +12,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import type { createServerClient } from '@/lib/supabase/server';
 import { appleCandidates, resolveWatchProvider } from '@/lib/watch';
 import { approvedForWatch } from '@/lib/watch/approved';
-import { monitorStop } from '@/lib/watch/monitor-only';
+import { clubSendStop } from '@/lib/watch/easy-hold';
 import { withSendLock } from '@/lib/watch/send-lock';
 import { readSetting, writeSetting } from '@/lib/week-setup/server';
 import type { DaySession } from './model';
@@ -39,7 +40,7 @@ export type TryWatch = 'garmin' | 'apple' | 'none';
 
 /** Why nothing was put on the watch, before anything was. */
 export class TryRefused extends Error {
-  constructor(readonly code: 'no_watch' | 'apple_watch' | 'not_approved' | 'monitor_only' | 'monitor_unread' | 'busy') { super(code); this.name = 'TryRefused'; }
+  constructor(readonly code: 'no_watch' | 'apple_watch' | 'not_approved' | 'monitor_only' | 'own_week' | 'monitor_unread' | 'busy') { super(code); this.name = 'TryRefused'; }
 }
 
 const stored = async (db: Db, athleteId: string) => {
@@ -101,8 +102,8 @@ export async function tryOnOwnWatch(db: Db, s: DaySession, athleteId: string): P
   if (watch === 'apple') throw new TryRefused('apple_watch');
   if (!(await approvedForWatch(db, [athleteId], { orThrow: true })).has(athleteId)) throw new TryRefused('not_approved');
   // Marked "monitoring only": nothing of ours on this watch, a trial of their own too.
-  const stop = await monitorStop(db, athleteId, null, true);
-  if (stop) throw new TryRefused('monitorOnly' in stop ? 'monitor_only' : 'monitor_unread');
+  const stop = await clubSendStop(db, athleteId, s.date);
+  if (stop) throw new TryRefused('easyWeek' in stop ? 'own_week' : 'monitorOnly' in stop ? 'monitor_only' : 'monitor_unread');
   // Built first: what cannot be built must not reach the account in part.
   const workouts = await build(db, s, me);
   if (!workouts.length) throw new Error('the session has no steps to send');
@@ -123,13 +124,13 @@ export async function tryOnOwnWatch(db: Db, s: DaySession, athleteId: string): P
     } catch (err) {
       const left = await takeOff(garmin, now.ids);
       // The earlier trial, when there was one, is what the watch still has.
-      await keep(db, athleteId, earlier ? { ...earlier, ids: [...before, ...left] } : { ...now, ids: left }).catch((e) => console.error('[day-session/try] what is left on the watch was not kept', e));
+      await keep(db, athleteId, earlier ? { ...earlier, ids: [...before, ...left] } : { ...now, ids: left }).catch((e) => console.error('[day-session/try] what is left on the watch was not kept', errorCode(e)));
       await persistRefreshedGarminTokens(db, athleteId, garmin);
       throw err;
     }
     // The new one is there; an earlier one that would not go stays on record for the removal.
     const left = before.length ? await takeOff(garmin, before) : [];
-    if (before.length) await keep(db, athleteId, { ...now, ids: [...now.ids, ...left] }).catch((e) => console.error('[day-session/try] the earlier trial is still on record', e));
+    if (before.length) await keep(db, athleteId, { ...now, ids: [...now.ids, ...left] }).catch((e) => console.error('[day-session/try] the earlier trial is still on record', errorCode(e)));
     await persistRefreshedGarminTokens(db, athleteId, garmin);
     return shown(now)!;
   });

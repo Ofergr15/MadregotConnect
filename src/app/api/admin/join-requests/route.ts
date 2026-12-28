@@ -8,6 +8,7 @@ import { leftAddresses, staffJoiner } from '@/lib/join-flow/joiner';
 import { suggestGroup } from '@/lib/join/suggest-group';
 import { lifecycleOn } from '@/lib/lifecycle/events';
 import { isOldJoin } from '@/lib/lifecycle/extras';
+import { errorCode } from '@/lib/errors/swallowed';
 import { loadPackGoals } from './load';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
       truncated: rows.length === PAGE_MAX,
     });
   } catch (err) {
-    console.error('GET /api/admin/join-requests failed:', err);
+    console.error('GET /api/admin/join-requests failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load join requests', code: 'internal' }, { status: 500 });
   }
 }

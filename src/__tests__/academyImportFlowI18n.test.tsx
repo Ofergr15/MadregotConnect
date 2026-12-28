@@ -53,7 +53,7 @@ describe('AcademyImportFlow copy', () => {
     expect(text).toContain('תקועים · הוזמנו לפני 48+ שעות');
     expect(text).toContain('Roi · רמה 2');
     expect(text).toContain('חסר מייל — בלי מייל אי אפשר להזמין');
-    expect(text).toContain('באפליקציה ✓');
+    expect(text).toContain('באפליקציה');
   });
 
   it('the board speaks English with no Hebrew left', () => {

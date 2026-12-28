@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -66,7 +67,7 @@ export async function GET() {
   } catch (err) {
     // An empty list is a usable form — the group field is optional — so a failure
     // here must not stop anyone registering.
-    console.error('Failed to load public groups:', err);
+    console.error('Failed to load public groups:', errorCode(err));
     return NextResponse.json({ groups: [] });
   }
 }

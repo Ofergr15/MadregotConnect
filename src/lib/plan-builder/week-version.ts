@@ -103,6 +103,9 @@ export function joinDraft(seen: string, now: ParsedWorkout[], draft: ParsedWorko
   return { kept: moved.filter(untouched), changed: moved.filter((d) => !untouched(d)) };
 }
 
+/** The days whose workouts are the same in both, an empty day too. A mark is no difference: it is not on a watch. */
+export const daysAlike = (a: ParsedWorkout[], b: ParsedWorkout[]): number[] => DAYS.filter((d) => withoutMarks(dayOf(a, d)) === withoutMarks(dayOf(b, d)));
+
 /** The days that differ between two weeks. */
 export const daysApart = (a: ParsedWorkout[], b: ParsedWorkout[]): number[] => DAYS.filter((d) => dayOf(a, d) !== dayOf(b, d));
 

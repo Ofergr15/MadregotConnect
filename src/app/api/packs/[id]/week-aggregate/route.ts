@@ -7,6 +7,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { planWeekStartOf } from '@/lib/utils';
 import { PACK_WEEK_FEATURE, loadPackWeekAggregate, readPackMembers } from '@/lib/club/pack-week';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +50,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!aggregate) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     return NextResponse.json(aggregate);
   } catch (err: unknown) {
-    console.error('GET /api/packs/[id]/week-aggregate error:', err);
+    console.error('GET /api/packs/[id]/week-aggregate error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

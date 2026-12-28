@@ -1,9 +1,11 @@
+import { isTrackAudience } from '@/lib/academy/track-audience';
 import { readAudience } from './model';
 
 /**
  * Who can see the FEED POST a message leaves, next to who it was sent to. Only a message to one pack or more, with
  * `pack_feed_audience` on, is written as a pack post (lib/feed/audience); every other post is the whole club's.
  *
+ *  - one track of the academy: no post at all, whatever was asked for.
  *  - people + no push: the feed post would be the only thing sent, and it has no private form, so nothing is published
  *    and the sender is told (`peopleNeedPush`). Until 22.12 it went up club-wide.
  *  - a pack, or the academy, whose post is club-wide: it goes out as before (the flag is the owner's decision), and the
@@ -15,6 +17,9 @@ export const PEOPLE_NEED_PUSH = {
   code: 'people_need_push',
   error: 'הודעה לאנשים מסוימים יוצאת רק כהתראה לטלפון. בלי התראה היא הייתה עולה לפיד של כל המועדון, ולכן לא פורסם דבר. אפשר להדליק את ההתראה ולשלוח שוב.',
 } as const;
+
+/** To one track of the academy: the feed has no post that only they can see, so none is written (lib/feed/announce). */
+export const TRACK_ONLY_NOTICE = 'זה מגיע רק למי שבמסלול שנבחר, ולכן אין פוסט בפיד.';
 
 export const CLUB_WIDE_NOTICE = 'הפוסט בפיד גלוי לכל המועדון, לא רק לקהל שנבחר.';
 
@@ -46,13 +51,14 @@ export function peopleNeedPush(body: unknown): boolean {
 
 /** The feed post of one audience row (scheduled_notifications / surveys words for it). */
 export function feedReach(audienceType: string | null | undefined, packOnly: boolean): FeedReach {
-  if (audienceType === 'athlete') return 'none';
+  if (audienceType === 'athlete' || isTrackAudience(audienceType)) return 'none';
   return audienceType === 'group' && packOnly ? 'pack' : 'club';
 }
 
 /** What the sender is told about the post: always `visibleTo`, and `notice` when it is wider than who they picked. */
 export function reachAnswer(audienceType: string | null | undefined, packOnly: boolean): { visibleTo: FeedReach; notice?: string } {
   const visibleTo = feedReach(audienceType, packOnly);
+  if (isTrackAudience(audienceType)) return { visibleTo, notice: TRACK_ONLY_NOTICE };
   const wider = visibleTo === 'club' && !!audienceType && audienceType !== 'all';
   return { visibleTo, ...(wider ? { notice: CLUB_WIDE_NOTICE } : {}) };
 }

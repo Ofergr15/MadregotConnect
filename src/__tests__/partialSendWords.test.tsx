@@ -36,11 +36,12 @@ import PublishPage from '@/app/(app)/dashboard/content/publish/page';
 beforeEach(() => {
   h.sent = [];
   h.headers = true;
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string }) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+    if (init?.method !== 'POST') throw new TypeError('not read'); // what was sent is looked for after a lost answer
     h.sent.push({ url, body: JSON.parse(init?.body ?? '{}') });
     const a = await (h.answers[url] ?? 200);
     if (a === 0) throw new TypeError('offline');
-    return typeof a === 'number' ? new Response('{}', { status: a }) : new Response(JSON.stringify(a));
+    return typeof a === 'number' ? new Response(a === 500 ? '{"error":"Failed to publish"}' : '{}', { status: a }) : new Response(JSON.stringify(a));
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

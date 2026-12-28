@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { Check, ChevronLeft } from 'lucide-react';
 import { addDaysToDateStr, cn, israelToday, planWeekStartOf } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { PartialNote } from '@/components/ui';
@@ -70,7 +70,7 @@ function FeedbackReply({ item, asks, onSent }: { item: FeedbackItem; asks: numbe
         <p className="mt-2 rounded-[14px] bg-page px-3 py-2 text-[14.5px] text-ink-700" dir="auto">{t('quote', { text: item.comment || item.painDetail || '' })}</p>
       )}
       {state === 'ok' ? (
-        <p className="mt-3 rounded-[14px] bg-[#E8F6EE] px-3 py-2.5 text-[14px] font-bold text-[#15803d]">{t('replySent', { name: item.name.split(' ')[0] })}</p>
+        <p className="mt-3 rounded-[14px] bg-[#E8F6EE] px-3 py-2.5 text-[14px] font-bold text-[#15803d]"><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {t('replySent', { name: item.name.split(' ')[0] })}</p>
       ) : (
         <>
           <div className="mt-3 flex flex-wrap gap-2">

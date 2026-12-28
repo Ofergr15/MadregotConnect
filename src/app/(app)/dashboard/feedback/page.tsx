@@ -1,7 +1,8 @@
 'use client';
 
 import { WidePage } from '@/components/WidePage';
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Loader2, CheckCircle2, Gauge, MessageCircle } from 'lucide-react';
@@ -13,6 +14,8 @@ import { ExecutionQuality } from '@/components/activity/ExecutionQuality';
 import { useExecutionVerdict } from '@/components/activity/execution-context';
 import { apiHeaders } from '@/lib/api';
 import { UUID_RE } from '@/lib/workout-shares/model';
+import { getViewMode, MAINTENANCE_MODE, STAFF_ROLES } from '@/lib/impersonation';
+import { getActiveViewRole } from '@/lib/role-views';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 
 const FEEL_FACES = ['😣', '😕', '😐', '🙂', '😄'];
@@ -38,6 +41,13 @@ const ON_FILL = (fill: string): string => {
 // One color per FEEL_FACES index (😣 worst → 😄 best) — same palette, inverted.
 const FEEL_COLOR = ['#AD3838', '#FF5315', '#5F5F5F', '#1525FF', '#16a34a'];
 
+/** Staff, as the event page tells it: the role they are viewing as wins. */
+function viewsAsStaff(): boolean {
+  const mode = getViewMode();
+  const role = (mode && mode !== MAINTENANCE_MODE ? mode : null) || getActiveViewRole();
+  return role ? STAFF_ROLES.includes(role) : !!localStorage.getItem('coach_email');
+}
+
 function FeedbackForm() {
   const t = useTranslations('workoutFeedback');
   // Greyed while an admin views the app as this runner (lib/view-as-person.ts).
@@ -54,6 +64,8 @@ function FeedbackForm() {
   // The saved answer was not read: no form, since saving an empty one would replace it.
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Staff with no run named came for what the runners wrote: a form here would be a report about no run.
+  const [staffHere, setStaffHere] = useState(false);
   const tCommon = useTranslations('common');
   // Name and distance are kept apart so the unit is translated at render time, not baked into state.
   const [activityTitle, setActivityTitle] = useState<{ name: string; km: string }>({ name: '', km: '' });
@@ -73,12 +85,22 @@ function FeedbackForm() {
   const [athleteEmail, setAthleteEmail] = useState('');
   const [done, setDone] = useState(false);
   const [submitError, setSubmitError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // A second tap before the first answer: the state above is not painted yet, this is.
+  const inFlight = useRef(false);
+  // "Thanks" stays for a moment, and only then home. Not if the person has already gone elsewhere.
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => router.push('/dashboard'), 1500);
+    return () => clearTimeout(t);
+  }, [done, router]);
   const [noteOpen, setNoteOpen] = useState(false);
 
   useEffect(() => {
     const id = localStorage.getItem('athlete_id') || '';
     setAthleteId(id);
     setAthleteEmail(localStorage.getItem('athlete_email') || '');
+    if (!activityId) setStaffHere(viewsAsStaff());
     if (!id || !activityId) { setLoading(false); return; }
     apiHeaders()
       .then(headers => fetch(`/api/workout-feedback?athleteId=${id}&activityId=${activityId}`, { headers }))
@@ -135,12 +157,12 @@ function FeedbackForm() {
   });
 
   const submit = async () => {
-    if (!athleteId) return;
-    // Optimistic: show the "thanks" screen immediately and head back; the save
-    // runs in the background. If it fails, drop back to the form with an error
-    // so nothing is silently lost.
-    setDone(true);
-    const t = setTimeout(() => router.push('/dashboard'), 1500);
+    if (!athleteId || inFlight.current) return;
+    // Thanks only once it is saved. Until then the form stays with every word in it: it used to
+    // say thanks and leave, so a save that failed late was lost and nobody knew.
+    inFlight.current = true;
+    setSaving(true);
+    setSubmitError(false);
     try {
       const res = await fetch('/api/workout-feedback', {
         method: 'POST',
@@ -148,20 +170,30 @@ function FeedbackForm() {
         body: JSON.stringify({ athleteId, activityId, difficulty, feel, pain, painDetail, wantsFeedback, comment }),
       });
       if (!res.ok) throw new Error('save failed');
+      setDone(true);
       // Right now is the moment push notifications become concretely useful —
       // a coach reply could land any time after this. Ask for the permission
       // here (if not already granted/denied/dismissed) instead of on every
       // dashboard visit.
       requestPushOptInPrompt();
     } catch {
-      clearTimeout(t);
-      setDone(false);
       setSubmitError(true);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
     }
   };
 
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 text-brand-600 animate-spin" /></div>;
+  }
+  if (staffHere) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-16 text-center">
+        <p className="text-[15px] text-ink-700">{t('staffHint')}</p>
+        <Link href="/dashboard/workout-feedback" className="grid min-h-[48px] place-items-center rounded-2xl bg-brand-600 px-6 text-[15px] font-bold text-white">{t('staffOpen')}</Link>
+      </div>
+    );
   }
   if (failed) return <LoadError onRetry={() => { setLoading(true); setAttempt(n => n + 1); }} />;
   if (done) {
@@ -204,6 +236,8 @@ function FeedbackForm() {
   // of the line ("?How was your workout").
   return (
     <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-2 pt-4" wide="md:max-w-3xl">
+      {/* Nothing is changed while it is being saved: what is sent is what is on the screen. */}
+      <fieldset disabled={saving} className="min-w-0 space-y-2.5">
       <h1 className="text-xl font-black text-ink-900">{t('title')}</h1>
       {activityName && (
         <div className={cn(card, 'flex items-center gap-3 py-3')}>
@@ -331,13 +365,18 @@ function FeedbackForm() {
         </button>
       )}
 
-      {submitError && <p className="text-center text-sm text-accent-red">{t('submitError')}</p>}
+      </fieldset>
+
+      {submitError && <p role="alert" className="text-center text-sm text-accent-red">{t('submitError')}</p>}
 
       <div className="sticky bottom-0 -mx-4 bg-page/95 px-4 pb-2 pt-3 backdrop-blur-sm">
         <button onClick={readOnly ? announceReadOnly : submit}
+          disabled={saving}
+          aria-busy={saving || undefined}
           aria-disabled={readOnly || undefined}
           className={cn('flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-black',
             readOnly ? 'bg-page text-ink-400' : 'bg-brand-600 text-white shadow-[0_8px_20px_rgba(21,37,255,.3)] hover:bg-brand-700')}>
+          {saving && <Loader2 className="h-5 w-5 animate-spin" aria-hidden />}
           {t('submit')}
         </button>
       </div>

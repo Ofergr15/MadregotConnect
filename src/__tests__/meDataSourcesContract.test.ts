@@ -110,6 +110,17 @@ describe('GET /api/me/data-sources — native contract', () => {
     expect(raw).not.toContain('o1');
   });
 
+  it('the runs were not read: an error, and not "no runs yet"; after something that was done, the answer says so and stands', async () => {
+    db = createMemoryDb({ schema: SCHEMA, fail: (q) => (q.table === 'athlete_activities' ? { code: '57014', message: 'timeout' } : null) });
+    seedAthlete(ME, { garmin_auth: 'G', garmin_last_sync_at: recent(1) });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await get();
+    expect(r).toEqual({ status: 500, body: { error: 'failed to load' } });
+    const { loadDataSourcesStatus } = await import('@/lib/data-sources/server');
+    expect(await loadDataSourcesStatus(db.client, ME, { done: true })).toMatchObject({ garmin: { state: 'connected' }, recentRuns: [], runsUnread: true });
+    vi.restoreAllMocks();
+  });
+
   it('a failed Garmin credential reads needs_reauth; Strava-only keeps history none and primary strava', async () => {
     seedAthlete(ME, {
       garmin_auth: 'G', garmin_last_sync_at: recent(100), garmin_auth_failed_at: recent(1),

@@ -27,6 +27,8 @@ export interface ActivityEntry {
   garmin_activity_id: number;
   activity_name: string;
   activity_type: string;
+  /** What the plan says of the workout this run matched. Not there: no match, not asked, or not this viewer's to know. */
+  plan_kind?: 'quality' | 'long' | 'easy';
   start_time: string;
   distance: number;
   duration: number;

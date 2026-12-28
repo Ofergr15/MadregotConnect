@@ -1,4 +1,4 @@
-import { sendApprovalOn } from '@/lib/notifications/send-approval';
+import { sendApprovalOn, watchMessageHeld } from '@/lib/notifications/send-approval';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -6,8 +6,10 @@ import { chatExclusions } from './mutes';
 import { planGroupChatPush, type ChatPushEntry, type ChatPushPlan } from './push-plan';
 import { groupChatMentionCopy, groupChatMessageCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, type NotifyAthleteOptions } from '@/lib/push';
+import { holdMany, waitsOf } from '@/lib/notifications/group-ask';
 import type { PushCategory } from '@/lib/notifications/prefs';
+import { mentionedIds } from './logic';
 import { groupChatKindOn, groupChatPushCategory } from './notif-kind';
 import { havePackChat } from './switch';
 
@@ -78,11 +80,14 @@ async function staffWaits(db: SupabaseClient, authorId: string): Promise<boolean
  * (`group_chat_notif_kind` on = `group_chat`, off or a failed read = `teammates`).
  * `emptyPreview` is the body when the text is empty (a photo without a caption). Never throws:
  * the message is in the chat already, a failed push must not fail the send.
+ * Item 142, a message by the staff while the switch is on: the plain pushes wait for an approval, and so do the mentions when it tags more
+ * than one, in the same question. One who is tagged alone hears at once. `messageId`: a line that was deleted meanwhile is not pushed later.
  */
 export async function pushGroupChatMessage(
   db: SupabaseClient,
-  p: { groupId: string; authorId: string; members: readonly string[]; text: string; muted?: ReadonlySet<string>; emptyPreview?: string },
-): Promise<void> {
+  p: { groupId: string; authorId: string; members: readonly string[]; text: string; muted?: ReadonlySet<string>; emptyPreview?: string; messageId?: string | null },
+): Promise<ReturnType<typeof waitsOf>> {
+  const waits = new Set<string>(), lost = new Set<string>();
   try {
     const [{ data: author }, { data: group }, ownChannel] = await Promise.all([
       db.from('athletes').select('name').eq('id', p.authorId).maybeSingle(),
@@ -96,23 +101,48 @@ export async function pushGroupChatMessage(
       preview: plan.preview || p.emptyPreview || '',
     };
     const byStaff = await staffWaits(db, p.authorId);
-    await Promise.all(plan.send.map(async (entry) => {
-      try {
-        await notifyAthlete({
-          athleteId: entry.athleteId,
-          kind: entry.kind,
-          actorAthleteId: p.authorId,
-          copy: (locale) => chatPushCopy(entry, locale, ctx),
-          url: entry.url,
-          tag: entry.tag,
-          category: entry.category,
-          ...(byStaff && entry.kind === 'group_chat_message' ? { groupSend: true } : {}),
-        });
-      } catch (e) {
-        console.error('group chat notification failed:', e);
-      }
-    }));
+    const messageOf = (entry: ChatPushEntry): NotifyAthleteOptions => ({
+      athleteId: entry.athleteId,
+      kind: entry.kind,
+      actorAthleteId: p.authorId,
+      copy: (locale) => chatPushCopy(entry, locale, ctx),
+      url: entry.url,
+      tag: entry.tag,
+      category: entry.category,
+      ...(byStaff && p.messageId ? { still: { of: 'chat', groupId: p.groupId, messageId: p.messageId } } : {}),
+    });
+    const tagged = byStaff ? plan.send.filter((e) => e.kind === 'group_chat_mention') : [];
+    const together = tagged.length > 1 ? tagged : [];
+    await Promise.all([
+      ...plan.send.filter((e) => !together.includes(e)).map(async (entry) => {
+        try {
+          const r = await notifyAthlete({ ...messageOf(entry), ...(byStaff && entry.kind === 'group_chat_message' ? { groupSend: true } : {}) });
+          if (r?.held) waits.add(entry.athleteId);
+          if (r?.lost) lost.add(entry.athleteId);
+        } catch (e) {
+          console.error('group chat notification failed:', errorCode(e));
+        }
+      }),
+      ...(together.length ? [holdMany(together.map(messageOf), { askAs: manyTaggedAsk(ctx.groupName) }).then((r) => { r.waits.forEach((id) => waits.add(id)); r.lost.forEach((id) => lost.add(id)); })] : []),
+    ]);
   } catch (e) {
-    console.error('group chat push fan-out failed:', e);
+    console.error('group chat push fan-out failed:', errorCode(e));
   }
+  return waitsOf({ waits, lost });
+}
+
+/** Under the plain message's name and page, so that both are one question. */
+const manyTaggedAsk = (group: string): NonNullable<NotifyAthleteOptions['askAs']> => ({
+  kind: 'group_chat_message',
+  copy: (l) => (l === 'he'
+    ? { title: `💬 תיוג בצ׳אט · ${group}`, body: 'ההודעה כבר בצ׳אט. מי שמתויג בה מקבל התראה עם תחילת ההודעה.' }
+    : { title: `💬 A tag in the chat · ${group}`, body: 'The message is in the chat already. Whoever is tagged in it gets a notification with its first words.' }),
+});
+
+/** For an answer that goes out before the push: will some of it wait? The staff's message, to anybody who is not the only one tagged. */
+export async function chatPushWaits(p: { byStaff: boolean; authorId: string; members: readonly string[]; muted: ReadonlySet<string>; text: string }): Promise<{ messageWaits?: true }> {
+  if (!p.byStaff) return {};
+  const room = p.members.filter((id) => id !== p.authorId && !p.muted.has(id));
+  if (!room.length || (room.length === 1 && mentionedIds(p.text, p.members).includes(room[0]))) return {};
+  return (await watchMessageHeld()) ? { messageWaits: true } : {};
 }

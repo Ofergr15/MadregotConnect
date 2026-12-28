@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Loader2, RotateCcw } from 'lucide-react';
 import { Sheet } from '@/components/ui';
+import { UnsavedAsk } from '@/components/ui/UnsavedAsk';
 import { apiHeaders } from '@/lib/api';
 import { formatTime } from '@/lib/academy/benchmark';
 import { typeClock } from '@/lib/time-entry';
@@ -45,6 +46,8 @@ function dateValue(date: string | null): string {
   return date ? date.slice(0, 10) : '';
 }
 
+const shownTime = (pr: PrRow) => (pr.seconds != null ? formatTime(pr.seconds) : '');
+
 export function PrEditSheet({
   open,
   onOpenChange,
@@ -69,18 +72,31 @@ export function PrEditSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** What to do once it is agreed to drop what was typed. */
+  const [asking, setAsking] = useState<(() => void) | null>(null);
+  const typedIn = prs.find((p) => p.key === editing);
+  const typed = !!typedIn && (time !== shownTime(typedIn) || achievedOn !== dateValue(typedIn.date) || note !== (typedIn.note || ''));
+  // While it is being saved nothing is asked: leaving waits for the answer, and a save that failed stays. A second tap asks.
+  const afterSave = useRef<(() => void) | null>(null);
+  const orAsk = (then: () => void) => {
+    if (!typed) then();
+    else if (busy && !afterSave.current) afterSave.current = then;
+    else setAsking(() => then);
+  };
+
   const startEditing = (pr: PrRow) => {
     setEditing(pr.key);
     // Pre-filled with what's on screen: most corrections are a few seconds off a
     // chip time, and retyping a whole time to change one digit is how a typo gets
     // in. A derived date is offered too, but only the date part.
-    setTime(pr.seconds != null ? formatTime(pr.seconds) : '');
+    setTime(shownTime(pr));
     setAchievedOn(dateValue(pr.date));
     setNote(pr.note || '');
     setError(null);
   };
 
   const close = () => {
+    setAsking(null);
     setEditing(null);
     setError(null);
     onOpenChange(false);
@@ -113,10 +129,13 @@ export function PrEditSheet({
         return;
       }
       setEditing(null);
+      setAsking(null);
       onSaved();
+      afterSave.current?.();
     } catch {
       setError(t('prSaveFailed'));
     } finally {
+      afterSave.current = null;
       setBusy(false);
     }
   };
@@ -144,16 +163,22 @@ export function PrEditSheet({
     );
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) close(); else onOpenChange(true); }} title={t('editPrs')}>
-      <div className="space-y-3 pb-2">
+    <Sheet
+      open={open}
+      onOpenChange={(next) => { if (!next) close(); else onOpenChange(true); }}
+      beforeClose={() => { if (!typed) return true; orAsk(close); return false; }}
+      title={t('editPrs')}
+    >
+      {asking && <UnsavedAsk what="change" onStay={() => setAsking(null)} onLeave={() => { setAsking(null); asking(); }} />}
+      <div className={asking ? 'hidden' : 'space-y-3 pb-2'}>
         <p className="text-sm text-ink-400">{t('editPrsHint')}</p>
 
         {prs.map((pr) => (
           <div key={pr.key} className="rounded-tile bg-page/50 p-3">
             <button
               type="button"
-              onClick={() => (editing === pr.key ? setEditing(null) : startEditing(pr))}
-              className="flex w-full items-center justify-between gap-3 text-start"
+              onClick={() => orAsk(() => (editing === pr.key ? setEditing(null) : startEditing(pr)))}
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 text-start"
             >
               <span className="text-sm font-bold text-ink-700">{PR_DIST_KEYS[pr.key] ? t(PR_DIST_KEYS[pr.key]) : pr.label}</span>
               <span className="flex items-center gap-2">
@@ -214,7 +239,7 @@ export function PrEditSheet({
                     type="button"
                     disabled={busy || !time.trim()}
                     onClick={() => save(pr.key, false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
                   >
                     {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {tc('save')}
@@ -225,7 +250,7 @@ export function PrEditSheet({
                     type="button"
                     disabled={busy || pr.seconds == null}
                     onClick={() => save(pr.key, true)}
-                    className="rounded-lg bg-page px-3 py-2 text-sm font-bold text-ink-700 disabled:opacity-40"
+                    className="min-h-[44px] rounded-lg bg-page px-3 py-2 text-sm font-bold text-ink-700 disabled:opacity-40"
                   >
                     {t('prHide')}
                   </button>
@@ -234,7 +259,7 @@ export function PrEditSheet({
                       type="button"
                       disabled={busy}
                       onClick={() => restore(pr.key)}
-                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold text-ink-400 disabled:opacity-40"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold text-ink-400 disabled:opacity-40"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       {t('prRestoreAuto')}

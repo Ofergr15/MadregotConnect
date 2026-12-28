@@ -10,11 +10,11 @@ export const STORY_H = 1920;
 const FONT = '-apple-system, "Heebo", "Segoe UI", Arial, sans-serif';
 
 /** Story width (px on the 1080 canvas) per logo shape; height follows the image. */
-export const LOGO_KINDS: Record<LogoKind, { name: string; w: number; src?: string }> = {
-  badge: { name: 'הלוגו העגול', w: 170, src: '/images/logo-white.png' },
-  stairs: { name: 'המדרגות', w: 150, src: '/images/stairs-white.png' },
-  wordmark: { name: 'MADREGOT', w: 330, src: '/images/wordmark-white.png' },
-  none: { name: 'בלי לוגו', w: 0 },
+export const LOGO_KINDS: Record<LogoKind, { w: number; src?: string }> = {
+  badge: { w: 170, src: '/images/logo-white.png' },
+  stairs: { w: 150, src: '/images/stairs-white.png' },
+  wordmark: { w: 330, src: '/images/wordmark-white.png' },
+  none: { w: 0 },
 };
 export const CLUB_BG_SRC = '/images/runners-group.jpg';
 

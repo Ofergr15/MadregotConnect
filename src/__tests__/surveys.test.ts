@@ -93,6 +93,20 @@ describe('createAndSendSurvey', () => {
     expect('notReached' in result).toBe(notReached !== undefined);
   });
 
+  it('who it asked was not read: the poll is out, how many were not reached is not known, and that is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.push.mockResolvedValue({ sent: 1, byAthlete: { a1: 1 } });
+    const { db } = fakeDb((q) => (q.table === 'athletes' ? { error: { code: '57014', message: 'timeout' } } : { data: { id: 's1', ...(arg(q, 'insert') as object | undefined) } }));
+    h.db = db;
+    const result = await createAndSendSurvey(base);
+    const said = log.mock.calls.map((c) => String(c[0]));
+    log.mockRestore();
+    expect(result).toMatchObject({ survey: { id: 's1' }, sent: 1 });
+    expect(result).not.toHaveProperty('notReached');
+    expect(said).toEqual([expect.stringContaining('could not be counted')]);
+    expect(h.push).toHaveBeenCalledTimes(1);
+  });
+
   it('a count that breaks does not fail a poll that is out', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     h.push.mockResolvedValue({ sent: 1, byAthlete: { a1: 1 } });

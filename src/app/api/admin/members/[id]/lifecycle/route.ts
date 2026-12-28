@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { PUT as markAvailability } from '@/app/api/athletes/[id]/availability/route';
 import { neverLetIn } from '@/lib/admin/not-let-in';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
-import { settled } from '@/lib/athletes/away';
+import { breakDays, settled } from '@/lib/athletes/away';
 import { injuryAccess, isUnder21 } from '@/lib/athletes/injury-right';
 import { requireStaffCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
@@ -146,9 +146,12 @@ const aboutInjury = (e: LifecycleEvent) => e.kind === 'injured' || (e.kind === '
 
 function stateOf(m: Member, events: readonly LifecycleEvent[], details: boolean) {
   const out = m.status === REMOVED_STATUS;
+  const today = settled(m, israelToday());
   return {
     status: m.status ?? 'active',
-    availability: settled(m, israelToday()).availability,
+    availability: today.availability,
+    // The days of a break that is on or still ahead, never its kind. Not of somebody who left, nor of an under-21.
+    ...(out || isUnder21(m) ? {} : breakDays(today.break)),
     availabilityReason: null,
     removedAt: out ? m.removed_at : null,
     leftReason: details && out ? currentLeave(events, m.removed_at)?.details.reason ?? null : null,

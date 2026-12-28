@@ -6,6 +6,7 @@ import {
   isAcademyManager, pairLookupError, requireAcademyManager, requireTraineeAccess,
 } from '@/lib/academy/pairing-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -140,7 +141,7 @@ export async function PUT(request: Request) {
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID);
     if (writeErr) {
-      console.error('Academy band assign error:', writeErr);
+      console.error('Academy band assign error:', errorCode(writeErr));
       return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
     }
 
@@ -152,7 +153,7 @@ export async function PUT(request: Request) {
       unchanged: false,
     });
   } catch (error: any) {
-    console.error('Academy band assign error:', error);
+    console.error('Academy band assign error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save'), { status: 500 });
   }
 }
@@ -228,13 +229,13 @@ export async function PATCH(request: Request) {
       .update({ pace_profile: profile, updated_at: new Date().toISOString() })
       .eq('id', bandId);
     if (writeErr) {
-      console.error('Academy band pace update error:', writeErr);
+      console.error('Academy band pace update error:', errorCode(writeErr));
       return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
     }
 
     return NextResponse.json({ bandId, name: band.name, offsetSeconds: (profile.offsetSeconds as number | undefined) ?? null, description: (profile.description as string | undefined) ?? null });
   } catch (error: any) {
-    console.error('Academy band pace update error:', error);
+    console.error('Academy band pace update error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save'), { status: 500 });
   }
 }

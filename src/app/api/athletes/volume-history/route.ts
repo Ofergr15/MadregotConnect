@@ -3,17 +3,21 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { fetchWeekTargets } from '@/lib/plans/week-target-history';
 import { cachedAthleteWeeks } from '@/lib/athletes/weekly-volume-cache';
+import { fetchVolumeByRunDay } from '@/lib/athletes/volume-by-day';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { israelDateAnchor, SUNDAY_WEEK, weekStartOn } from '@/lib/utils';
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { COACH_ID } from '@/lib/constants';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
 // GET /api/athletes/volume-history?athleteId=…&weeks=12
 // GET /api/athletes/volume-history?athleteId=…&granularity=month|year&periods=12
-// `week=plan` counts Sunday to Saturday (lib/week-choice.ts), at every granularity.
+// `week=plan` counts Sunday to Saturday (lib/week-choice.ts), at every granularity; with
+// `volume_by_run_day` on, months and years no longer depend on the week at all.
 // Training-volume history for an athlete. Default `granularity=week` returns the
 // most recent `weeks` weeks, each with `target` — that week's own plan band,
 // recomputed from that week's `weekly_plans` row, so the chart can mark the weeks
@@ -21,8 +25,9 @@ export const dynamic = 'force-dynamic';
 // `month`/`year` aggregate the underlying weekly rows into calendar buckets (a
 // week is bucketed by its own week_start's month/year — the same approximation the
 // rest of the app's week-bucketing already uses, not a precise pro-rata split
-// across a month boundary). Scoped like /prs and /summary: own athlete, staff, or
-// super-user.
+// across a month boundary). With `volume_by_run_day` on, each run counts in the month
+// of its own day instead, and the answer says `countedBy: "day"`. Scoped like /prs and
+// /summary: own athlete, staff, or super-user.
 //
 // This used to read weekly_km_snapshots and called it the durable record. It is
 // durable and it is also wrong: its `week_start` anchor changed mid-history and
@@ -66,9 +71,10 @@ export async function GET(request: Request) {
     const startDay = choice.plan ? choice.startDay : await readWeekStartDay(supabase, athleteId);
 
     const fetchWeeks = granularity === 'week' ? weeks : granularity === 'month' ? periods * 5 + 8 : periods * 53 + 8;
+    const byDay = granularity !== 'week' && (await clubSwitchOn('volume_by_run_day', supabase)) ? granularity : null;
     // Per-(athlete, week) cache behind WEEKLY_VOLUME_CACHE (lib/athletes/weekly-volume-cache.ts);
     // off, or before migration 270, it is exactly the fetchWeeklyVolume read it replaced.
-    const buckets = await cachedAthleteWeeks(supabase, {
+    const buckets = byDay ? [] : await cachedAthleteWeeks(supabase, {
       athleteId,
       weeks: fetchWeeks,
       currentWeekStart: weekStartOn(israelDateAnchor(), startDay),
@@ -105,7 +111,9 @@ export async function GET(request: Request) {
         return t ? { ...w, target: { min: t.min, max: t.max } } : w;
       });
     }
-    if (granularity !== 'week') {
+    if (byDay) {
+      series = await fetchVolumeByRunDay(supabase, { athleteId, granularity: byDay, periods });
+    } else if (granularity !== 'week') {
       const bucketLen = granularity === 'year' ? 4 : 7; // 'YYYY' or 'YYYY-MM'
       const buckets = new Map<string, { weekStart: string; km: number; runs: number; durationSec: number; climbM: number }>();
       for (const w of weekRows) {
@@ -126,9 +134,9 @@ export async function GET(request: Request) {
     const peakKm = series.reduce((m, s) => (s.km > m ? s.km : m), 0);
     const avgKm = ran.length ? round1(ran.reduce((a, s) => a + s.km, 0) / ran.length) : 0;
 
-    return NextResponse.json({ series, weeksReturned: series.length, peakKm, avgKm, granularity, ...choice.echo });
+    return NextResponse.json({ series, weeksReturned: series.length, peakKm, avgKm, granularity, ...choice.echo, ...(byDay ? { countedBy: 'day' } : {}) });
   } catch (err: any) {
-    console.error('volume-history error:', err);
+    console.error('volume-history error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

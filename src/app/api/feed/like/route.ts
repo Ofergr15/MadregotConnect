@@ -13,7 +13,9 @@ import {
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 import { visibleToViewer } from '@/lib/feed/audience';
+import { onlyMeCardHidden } from '@/lib/feed/only-me';
 import { itemAuthorHiddenFrom } from '@/lib/feed/author-gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +46,8 @@ export async function POST(request: Request) {
     }
     // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
     // ROLE-AUDIT S2: the same for someone else's run marked "רק אני".
-    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)) {
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)
+      || ((meta.recordCard || meta.activityId) && await onlyMeCardHidden(supabase, auth.user, { payload: meta.recordCard, author_athlete_id: meta.authorAthleteId, activity_id: meta.activityId }))) {
       return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
@@ -108,7 +111,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ liked, likeCount: counts?.likes ?? 0, likePreview });
   } catch (err: unknown) {
-    console.error('Feed like error:', err);
+    console.error('Feed like error:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

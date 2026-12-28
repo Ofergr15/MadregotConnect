@@ -155,6 +155,9 @@ export function classifyWorkout(workout: ParsedWorkout, opts: ClassifyOptions = 
   return 'easy';
 }
 
+/** How a step's length is written. `stepMetric` for a name that is saved, workout-line's `stepLength` for a page. */
+type StepLength = (step: WorkoutStep, units: StepUnits) => string;
+
 /** The seconds a shape item accounts for — how the main set is chosen. */
 function itemSec(item: ShapeItem): number {
   return item.kind === 'ladder'
@@ -175,22 +178,22 @@ function workingLeg(step: WorkoutStep): WorkoutStep {
  * The nested count is kept for a ladder of SETS — Tuesday's three 2 × 2 km
  * blocks are three sets of two reps, and "3 × 2 ק״מ" would be half the session.
  */
-function itemLabel(item: ShapeItem, units: StepUnits): string {
+function itemLabel(item: ShapeItem, units: StepUnits, len: StepLength = stepMetric): string {
   if (item.kind === 'ladder') {
     const first = item.steps[0];
     if (first.repeatCount && first.repeatSteps) {
-      return `${item.steps.length} × (${first.repeatCount} × ${stepMetric(workingLeg(first), units)})`;
+      return `${item.steps.length} × (${first.repeatCount} × ${len(workingLeg(first), units)})`;
     }
-    return `${item.steps.length} × ${stepMetric(first, units)}`;
+    return `${item.steps.length} × ${len(first, units)}`;
   }
 
   const step = item.step;
   if (step.repeatCount && step.repeatSteps) {
-    return `${step.repeatCount} × ${stepMetric(workingLeg(step), units)}`;
+    return `${step.repeatCount} × ${len(workingLeg(step), units)}`;
   }
   // An open step's whole prescription is its note — Monday ("60 דק׳ קל") and
   // Wednesday ("70-80 דק׳ ריצת שחרור קלה") have no metric to lead with at all.
-  const metric = stepMetric(step, units);
+  const metric = len(step, units);
   const qualifier = stepQualifier(step);
   if (!metric) return qualifier;
   return metric;
@@ -217,11 +220,13 @@ function mainItems(steps: WorkoutStep[]): ShapeItem[] {
  * Empty when the steps carry no metric and no note; the caller falls back to
  * the coach's own name for the session.
  */
-export function sessionHeadline(steps: WorkoutStep[], units: StepUnits): string {
-  const items = mainItems(steps);
-  if (!items.length) return '';
-  return itemLabel(items[0], units);
+export function sessionHeadline(steps: WorkoutStep[], units: StepUnits, len: StepLength = stepMetric): string {
+  const main = sessionMainItem(steps);
+  return main ? itemLabel(main, units, len) : '';
 }
+
+/** The block `sessionHeadline` says. */
+export const sessionMainItem = (steps: WorkoutStep[]): ShapeItem | null => mainItems(steps)[0] ?? null;
 
 /** Distance if the block has a meaningful one, otherwise its clock. */
 function sectionMetric(steps: WorkoutStep[], units: StepUnits): string {
@@ -249,7 +254,9 @@ export interface FrameLabels extends StepUnits {
  * a real slab of the work (Friday's two 5 km at 4:40–5:00 either side of the
  * medio) or by being reps.
  */
-export function sessionFrame(steps: WorkoutStep[], labels: FrameLabels): string {
+export function sessionFrame(
+  steps: WorkoutStep[], labels: FrameLabels, say: (item: ShapeItem) => string = (item) => itemLabel(item, labels),
+): string {
   const sections = workoutSections(steps);
   const items = mainItems(steps);
   const totalSec = steps.reduce((sum, s) => sum + stepDurationSec(s), 0) || 1;
@@ -260,7 +267,7 @@ export function sessionFrame(steps: WorkoutStep[], labels: FrameLabels): string 
       || isWorkStep(item.step)
       || itemSec(item) / totalSec >= FRAME_SHARE;
     if (!worthNaming) continue;
-    const label = itemLabel(item, labels);
+    const label = say(item);
     // Friday runs the same 5 km before and after the medio; it is one thing the
     // athlete has to know, not two.
     if (label && !parts.includes(label)) parts.push(label);

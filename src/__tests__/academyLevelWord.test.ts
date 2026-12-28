@@ -46,9 +46,15 @@ describe('the academy says level, not pack', () => {
       'academyPlanComposer', 'academyQuickSheets', 'academyRegistrations', 'academyTestRegistry', 'actionCards', 'completion', 'manageMembersSheets',
       'testAnalysisSheet', 'traineeHeader', 'traineeSetup'] as const;
     const texts = (v: unknown): string[] => (typeof v === 'string' ? [v] : Object.values(v as object).flatMap(texts));
+    // The name of a track, as the owner chose it (25.12, lib/academy/online.ts): only that name, whole, in that one place.
+    expect([he.traineeSetup.track_frontal, en.traineeSetup.track_frontal]).toEqual(['אקדמיה בדבוקות', 'Academy in the packs']);
+    // Bringing in a day of the CLUB's week asks for one of the club's three paces, and those are packs (763c5749e).
+    expect([he.academyPlanComposer.groupLane, en.academyPlanComposer.groupLane]).toEqual(['{mark} דבוקה {lane}', '{mark} Pack {lane}']);
+    const without = (all: typeof he) => ({ ...all, traineeSetup: { ...all.traineeSetup, track_frontal: '' }, academyPlanComposer: { ...all.academyPlanComposer, groupLane: '' } });
+    const heOwn = without(he), enOwn = without(en as unknown as typeof he);
     for (const ns of own) {
-      expect(texts(he[ns]).filter((s) => s.includes('דבוק')), ns).toEqual([]);
-      expect(texts(en[ns]).filter((s) => /\bpacks?\b/i.test(s)), ns).toEqual([]);
+      expect(texts(heOwn[ns]).filter((s) => s.includes('דבוק')), ns).toEqual([]);
+      expect(texts(enOwn[ns]).filter((s) => /\bpacks?\b/i.test(s)), ns).toEqual([]);
     }
   });
 });

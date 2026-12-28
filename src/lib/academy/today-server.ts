@@ -17,6 +17,7 @@ import { secondWorkouts } from './same-day';
 import { withoutTwins } from './twins';
 import { showsWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
+import { errorCode } from '@/lib/errors/swallowed';
 import { goalCard } from './trainee-home';
 import { goalTimeText } from './goal';
 import { isRunType, shiftDate } from './load';
@@ -100,7 +101,8 @@ export async function loadTraineeToday(
   const days = [-1, 0, 1, 2].map(k => shiftDate(today, k));
   const weekStarts = [...new Set(days.map(d => planWeekStartOf(d)))];
   // Whose the club's week is not: beside the reads below, and asked only when a club week may be their day.
-  const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase), planOutsideFrom(supabase as never, [athleteId])])
+  const outsideP = planOutsideFrom(supabase as never, [athleteId]);
+  const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase), outsideP])
     .then(([history, youth, outside]) => noClubWeekFor([me], history, youth, { everyWeek: true, outside }));
   noClubRead.catch(() => {});
 
@@ -129,8 +131,9 @@ export async function loadTraineeToday(
       .from('workout_deliveries')
       .select('workout_date, status, plan_id, workout_key, workout_data')
       .eq('athlete_id', athleteId)
-      .gte('workout_date', days[0])
-      .lte('workout_date', days[days.length - 1]),
+      // The whole weeks: one of these days' workouts may stand on another day (day-cards.ts plannedDate).
+      .gte('workout_date', weekStarts[0])
+      .lte('workout_date', shiftDate(weekStarts[weekStarts.length - 1], 6)),
     supabase
       .from('athlete_wellness')
       .select('date, sleep_seconds, resting_hr, fetched_at')
@@ -193,12 +196,12 @@ export async function loadTraineeToday(
   const own = planRows.filter(r => r.athlete_id === athleteId).map(r => String(r.id));
   // On a day that is only shown, unread they cost the second workout (null) and not the screen.
   const matches = showsWorkoutsApart(days[days.length - 1]) && own.length && (ranOn(today) || ranOn(days[0]))
-    ? await readMatches(supabase, athleteId, own).catch((err) => { if (tellsWorkoutsApart(days[days.length - 1])) throw err; console.error('today: whose the runs are was not read:', err); return null; }) : [];
+    ? await readMatches(supabase, athleteId, own).catch((err) => { if (tellsWorkoutsApart(days[days.length - 1])) throw err; console.error('today: whose the runs are was not read:', errorCode(err)); return null; }) : [];
   const dayRuns = withoutTwins(acts.map(a => ({ ...a, athlete_id: athleteId }))).map(a => ({
     id: a.id, date: activityLocalDateStr(a.start_time), distance: Number(a.distance) || 0, duration: Number(a.duration) || 0,
     movingDuration: a.moving_duration != null ? Number(a.moving_duration) : null, activityType: a.activity_type ?? undefined,
   }));
-  const sentKeys = watchKeys({ planRows: planRows.filter(r => r.athlete_id === athleteId), deliveries, today });
+  const sentKeys = watchKeys({ athleteId, planRows, deliveries, today });
   const { cards, planWeeks } = dayCards({
     dates: days,
     athleteId,
@@ -259,6 +262,7 @@ export async function loadTraineeToday(
     test: testState,
     feed: { run: feeds.run, night: feeds.night },
     canWatch: feeds.canWatch,
+    monitorOnly: (await outsideP).has(athleteId),
     pending: loads.pending,
     loads: loads.rows,
     tests,

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { IN_CHUNK } from '@/lib/cron/tick-batch';
@@ -98,7 +99,7 @@ async function readBatch<T>(
     const rows = await Promise.all(chunks.map((chunk) => fetchAllRows<T>((from, to) => page(chunk, from, to))));
     return rows.flat();
   } catch (err) {
-    console.warn('[alerts] batched read failed, falling back per alert', (err as { message?: string } | null)?.message ?? err);
+    console.warn('[alerts] batched read failed, falling back per alert', errorCode(err));
     return null;
   }
 }

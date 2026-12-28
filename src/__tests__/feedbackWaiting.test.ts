@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupByRunner, isWaiting, recurringPain, type FeedbackLike } from '@/lib/feedback/waiting';
+import he from '../../messages/he.json';
+import { bodyPartKey, groupByRunner, isWaiting, recurringPain, type FeedbackLike } from '@/lib/feedback/waiting';
 
 const fb = (o: Partial<FeedbackLike> & { id: string }): FeedbackLike => ({
   athleteId: 'eylon', createdAt: '2026-10-01T06:00:00Z', pain: false, painDetail: null, wantsFeedback: false,
@@ -58,4 +59,11 @@ describe('the runner card', () => {
     expect(g[0]).toMatchObject({ pain: 1, asks: 1, since: '2026-09-10T06:00:00Z' });
     expect(g[0].items.map((i) => i.id)).toEqual(['4', '5']);
   });
+});
+
+it('a body part is named in the messages as in the list', () => {
+  for (const label of ['שין ספלינטס', 'ברך', 'קרסול', 'גב', 'אכילס', 'כף רגל', 'ירך']) {
+    expect(he.feedbackInbox[`part_${bodyPartKey(label)}` as keyof typeof he.feedbackInbox]).toBe(label);
+  }
+  expect(bodyPartKey('מרפק')).toBeNull();
 });

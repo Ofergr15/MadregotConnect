@@ -84,6 +84,11 @@ describe('normalizePublicStats: the top results', () => {
     expect(normalizePublicStats({ ...full(), topResults })?.topResults).toEqual([]);
   });
 
+  it('keeps a result with an empty name: the public podium names nobody', () => {
+    const topResults = [{ name: '', timeSeconds: 372, test: '2000m' }];
+    expect(normalizePublicStats({ ...full(), topResults })?.topResults).toEqual(topResults);
+  });
+
   it('drops only the rows the podium cannot draw, keeping the order', () => {
     const topResults = [
       null,

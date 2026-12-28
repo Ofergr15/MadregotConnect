@@ -36,7 +36,7 @@ beforeEach(() => {
   db = createMemoryDb({ fail: (q) => (fails(q) ? failure : null), schema: {
     athletes: ['id', 'coach_id', 'name', 'avatar_url', 'last_seen_at', 'status', 'group_id', 'is_academy', 'role', 'extra_roles', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'], academy_candidates: ['id', 'athlete_id'],
-    academy_characterizations: ['candidate_id', 'goal_type', 'target_race', 'target_race_date', 'weekly_km', 'years_running', 'available_days', 'limitations', 'watch', 'pr_distance_m', 'pr_time_sec', 'fit', 'recorded_by'],
+    academy_characterizations: ['candidate_id', 'goal_type', 'target_race', 'target_race_date', 'weekly_km', 'years_running', 'available_days', 'limitations', 'watch', 'pr_distance_m', 'pr_time_sec', 'fit', 'recorded_by', 'updated_at'],
     groups: ['id', 'name', 'coach_id', 'pace_profile', 'created_at'], pack_leaders: ['pack_id', 'athlete_id'],
     weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
     day_sessions: ['session_date', 'start_time', 'place', 'title', 'pack_paces', 'published_at'],
@@ -44,7 +44,7 @@ beforeEach(() => {
     athlete_activities: ['id', 'athlete_id', 'activity_type', 'start_time', 'distance', 'duration', 'moving_duration'],
     academy_week_moments: ['id', 'author_id', 'sent_at'], academy_week_moment_receipts: ['moment_id', 'athlete_id', 'read_at'],
     read_nudges: ['athlete_id', 'nudged_on', 'nudged_by', 'context', 'context_id'],
-    workout_feedback: ['id', 'athlete_id', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'created_at'],
+    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'comment', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'created_at'],
   } });
   db.tables.groups.push({ id: PACK, name: 'Group 2', coach_id: COACH_ID });
   db.tables.athletes.push({ id: 'l1', coach_id: COACH_ID, name: 'Noa', status: 'active', group_id: PACK, is_academy: false, role: 'runner', last_seen_at: null });
@@ -115,6 +115,10 @@ describe('the reminder to read (read-nudge)', () => {
     expect(db.tables.read_nudges).toHaveLength(0);
     fails = () => false;
     expect((await nudge(context)).json).toMatchObject({ sent: [M1], skipped: [] });
+    // 27.12: the runner's own week, not the staff's builder; a week message keeps its own link.
+    const url = 'momentId' in context ? `/dashboard/academy?moment=${MOMENT}` : '/dashboard';
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ athleteId: M1, kind: 'academy_read_nudge', url }));
   });
 });
 

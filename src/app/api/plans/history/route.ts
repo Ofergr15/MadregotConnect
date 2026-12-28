@@ -7,6 +7,7 @@ const PLAN_ID_CHUNK = 150;
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -202,7 +203,7 @@ export async function GET(req: NextRequest) {
     }
 
     // The weeks are still an answer: "not known" is said of the deliveries alone.
-    if (deliveriesError) console.error('[plans/history] deliveries not read:', deliveriesError);
+    if (deliveriesError) console.error('[plans/history] deliveries not read:', errorCode(deliveriesError));
 
     // Group deliveries by plan_id and calculate stats
     const statsByPlan = new Map<string, DeliveryStats>();
@@ -259,7 +260,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ plans: plansWithStats, ...PAST_DAYS_STAY });
   } catch (error: any) {
-    console.error('History API error:', error);
+    console.error('History API error:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch history' },
       { status: 500 }

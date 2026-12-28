@@ -71,7 +71,7 @@ describe('to trainees', () => {
     const r = await go(); await submit();
     const said = document.querySelector('[role="status"]')!.textContent!;
     expect(said).toContain(he.academyTools.copy.doneChanged.replace('{names}', 'Noa'));
-    expect(said).toContain('✓');
+    expect(document.querySelector('[role="status"] svg')).toBeTruthy();
     await press(he.academyTools.copy.readAgain);
     expect(api.mutate).toHaveBeenCalledTimes(1);
     r.rerender(view());

@@ -10,10 +10,12 @@
 // plan's range) and duration, from the runner's own group's version.
 // Design: ~/.cache/madregot/notif-center/watch-push.html.
 
+import { byDayAndPlace } from '@/lib/plans/day-order';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 import { nameQualifier } from '@/lib/plans/week-summary';
 import type { NotificationLocale } from './locale';
+import type { CoachLine } from './plan-lines-copy';
 
 type PushCopy = { title: string; body: string };
 
@@ -42,6 +44,25 @@ export interface LineOptions {
   qualityDows?: number[];
   /** The coach's own lines from the send sheet, by slotKey. */
   lines?: Record<string, string>;
+}
+
+/** The longest line of the coach's own, as String.length counts and as the field in the page does. */
+export const LINE_MAX = 80;
+/** Cut to that, by whole characters: an emoji goes in full or not at all. */
+export function cutLine(line: string): string {
+  let out = '';
+  for (const { segment } of new Intl.Segmenter().segment(line.trim())) { if (out.length + segment.length > LINE_MAX) break; out += segment; }
+  return out.trimEnd();
+}
+
+/** The coach's own lines for these workouts, in the week's order; the same words twice on one day are one. For a message that waits for the owner's yes. */
+export function coachLinesOf(workouts: ParsedWorkout[], lines: Record<string, string> | undefined): CoachLine[] {
+  const out: CoachLine[] = [];
+  for (const w of [...workouts].sort(byDayAndPlace)) {
+    const text = lines?.[slotKey(w)]?.trim(), day = w.dayOfWeek;
+    if (text && !out.some((l) => l.day === day && l.text === text)) out.push({ day, text });
+  }
+  return out;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -135,7 +156,7 @@ export function watchSentCopy(locale: NotificationLocale, workouts: ParsedWorkou
 }
 
 function sentCopy(locale: NotificationLocale, workouts: ParsedWorkout[], ctx: WatchPushContext): PushCopy {
-  const ws = [...workouts].sort((a, b) => a.dayOfWeek - b.dayOfWeek || (a.partIndex ?? 1) - (b.partIndex ?? 1));
+  const ws = [...workouts].sort(byDayAndPlace);
   const he = locale === 'he';
   const n = ws.length;
   const days = [...new Set(ws.map((w) => w.dayOfWeek))];

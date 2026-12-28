@@ -25,11 +25,9 @@ export default defineConfig({
   test: {
     globals: true,
     pool: 'threads',
+    setupFiles: ['./src/__tests__/helpers/approval-switch-off.ts'],
     // A single test slower than this is flagged in the reporter output.
     slowTestThreshold: 500,
-    // Before every test file, in every project below (they extend this): the send-approval switch reads as off, so a
-    // test of a group send needs no database. The gate's own tests read it for real with vi.unmock.
-    setupFiles: ['src/__tests__/helpers/approval-switch-off.ts'],
     projects: [
       { extends: true, test: { name: 'isolated', include: [TEST_GLOB], exclude: [...shared, ...forked] } },
       // Files that set process.env.TZ: a worker thread's env copy never reaches Date (see vitest.pools.ts).

@@ -8,6 +8,9 @@ import { postAcademyTestSummary } from '@/lib/academy/thread-server';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { notifyTestAnalysis } from '@/lib/academy/loop-notify';
+import { contentKey } from '@/lib/notifications/told';
+import { changedSince } from '@/lib/academy/test-analysis-version';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,7 +61,7 @@ export async function POST(request: Request) {
 
     const { data: analysis, error: readError } = await supabase
       .from('academy_test_analyses')
-      .select('id, test_id, athlete_id, summary, status')
+      .select('id, test_id, athlete_id, summary, status, updated_at')
       .eq('test_id', testId)
       .maybeSingle();
     if (readError && isMissingTable(readError)) {
@@ -82,6 +85,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
+    // `seen` = `analysis.updatedAt` as the screen read it: the stored words are what goes out, and other ones stand now than
+    // the coach saw. Without it: not checked, as before.
+    if (typeof body?.seen === 'string' && changedSince(body.seen, analysis.updated_at)) {
+      return NextResponse.json({ error: 'The analysis was changed meanwhile', code: 'analysis_changed' }, { status: 409 });
+    }
+
     if (analysis.status !== 'approved') {
       // The draft exists precisely so that nothing has been said yet.
       return NextResponse.json(
@@ -99,6 +108,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'No athlete identity for the sender' }, { status: 400 });
     }
 
+    // These very words went out already: the message stays as it is, and the trainee is told of it only if they were not then. A
+    // corrected sentence is news. Before migration 114, or not read: told, as before.
+    const { data: gone } = await supabase.from('academy_test_analyses').select('sent_at, sent_summary').eq('test_id', testId).maybeSingle();
+    const again = !!(gone as { sent_at?: string | null } | null)?.sent_at && (gone as { sent_summary?: string | null }).sent_summary === summary;
+
     // The Stream client is built INSIDE the guard (launch N25): with the keys missing or the
     // service down, `getStreamServerClient()` throws, and outside a try that was a bare 500
     // instead of the documented 502 `{delivered:false}` the screen knows how to say.
@@ -111,7 +125,7 @@ export async function POST(request: Request) {
         summary,
       });
     } catch (err) {
-      console.error('test summary delivery failed:', err);
+      console.error('test summary delivery failed:', errorCode(err));
       delivery = { posted: false };
     }
 
@@ -134,9 +148,9 @@ export async function POST(request: Request) {
 
     // The thread alone pushed nothing: the trainee found the analysis only through the
     // unread dot (launch BL8). Best-effort.
-    await notifyTestAnalysis(supabase, { athleteId: String(analysis.athlete_id), actorId: caller.athleteId });
+    await notifyTestAnalysis(supabase, { athleteId: String(analysis.athlete_id), actorId: caller.athleteId, told: { objectId: `${testId}:${contentKey(summary)}`, again, byLast: true } });
     if (stampError && !isMissingColumn(stampError) && !isMissingTable(stampError)) {
-      console.error('test summary delivery stamp failed:', stampError);
+      console.error('test summary delivery stamp failed:', errorCode(stampError));
     }
 
     return NextResponse.json({

@@ -29,10 +29,11 @@ const TONE = { off: 'bg-page text-ink-400', test: 'bg-[#FEF3C7] text-[#B45309]',
 
 export function StoriesHome({ live, today }: { live: LiveRow[]; today: string }) {
   const t = useTranslations('storiesHome');
+  const days = useTranslations('common').raw('dayNamesShort') as string[];
   const { data: st } = useApi<{ settings: Array<{ feature: StoryFeature; state: StoryState; generate_at?: string }> }>('/api/admin/stories');
   const { data: up } = useApi<{ rows: UpcomingLike[] }>('/api/admin/stories/upcoming?feature=birthday');
   const features = st?.settings ?? [];
-  const secs = weekSections(live, up?.rows ?? [], features, today);
+  const secs = weekSections(live, up?.rows ?? [], features, today, { today: t('today'), tomorrow: t('tomorrow'), days, say: t });
   const birthdays = (up?.rows ?? []).filter((r) => r.status === 'ready').length;
 
   return (
@@ -79,10 +80,10 @@ export function StoriesHome({ live, today }: { live: LiveRow[]; today: string })
               <Link key={f} href={FEATURE_META[f].href} className="flex min-h-[52px] items-center gap-2.5 border-t-[0.5px] border-black/[0.08] px-3.5 py-2 active:bg-page">
                 <span aria-hidden className="w-6 text-center text-[18px]">{FEATURE_META[f].emoji}</span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-[15px] font-semibold text-ink-900">{FEATURE_META[f].title}</b>
+                  <b className="block text-[15px] font-semibold text-ink-900">{t(`feature_${f}`)}</b>
                   <small className="block text-12 text-ink-400">{sub}</small>
                 </span>
-                <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-extrabold', TONE[tag.tone])}>{tag.label}</span>
+                <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-extrabold', TONE[tag.tone])}>{t(`state_${s.state}`)}</span>
                 <ChevronLeft className="h-4 w-4 text-[#c4c4c9]" />
               </Link>
             );

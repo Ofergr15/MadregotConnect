@@ -45,8 +45,10 @@ Copies the draft into the club's `weekly_plans` row for that week **through the 
 | one club list | grouped | split: other packs keep the list, pack N gets the draft |
 | no row | club lists / grouped | the draft as the list / grouped with the other packs empty |
 
-Errors: `409 not_draft` (already approved — app: "ההצעה כבר אושרה או הוחלפה"), `409 week_already_sent` (that week is already `pushed`/`partial`; edit it in the builder), `400 empty`, `404`.
+Errors: `409 not_draft` (already approved — app: "ההצעה כבר אושרה או הוחלפה"), `409 week_already_sent` (that week is already `pushed`/`partial`, was sent while this was approved, or was sent and is a draft again; nothing is written, the suggestion stays a draft, edit the week in the builder), `409 week_changed` (a coach edited, began or deleted that week while this was approved, and it wasn't sent; nothing is written, the suggestion stays a draft, refresh and approve again — app: any other 409, "ההצעה כבר אושרה או הוחלפה. רעננו."), `400 empty`, `404`.
 
 ## Runners never see a draft
 
 Only `lib/coach/week-suggestion-server.ts` reads `week_suggestions`, only the three staff routes above import it, and building a draft writes nothing to `weekly_plans`. Pinned by `src/__tests__/weekSuggestionIsolation.test.ts` and `weekSuggestion.test.ts`.
+
+Later, the owner's decision (a migration, after a check that no week has two rows): a unique index on the club's week, `weekly_plans (coach_id, week_start_date) where athlete_id is null`.

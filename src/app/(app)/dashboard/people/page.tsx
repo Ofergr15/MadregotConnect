@@ -8,7 +8,7 @@ import { useTranslations } from 'next-intl';
 import { mailNotSentKey, reminderWent, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
 import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
 import { ApproveRefused } from '@/components/admin/ApproveRefused';
-import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft } from 'lucide-react';
+import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft, DoorOpen, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
@@ -410,15 +410,15 @@ function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone
           <button type="button" disabled={!!busy} onClick={() => call('remove', '/api/admin/entry-queue/remove', 'POST', { athleteId: p.id, action: 'restore' })}
             className="flex min-h-[52px] w-full items-center gap-3 px-3.5 text-start active:bg-page/60 disabled:opacity-60">
             <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-[#1FA55B] text-white"><UserMinus className="h-4 w-4" /></span>
-            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-ink-700">{done === 'remove' ? '✓ חזרה למועדון' : 'להחזיר למועדון'}</span>
-              <span className="block text-[12.5px] text-ink-400">יצטרכו לחבר מחדש את גרמין / סטרבה</span></span>
+            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-ink-700">{done === 'remove' ? t('restored') : t('restore')}</span>
+              <span className="block text-[12.5px] text-ink-400">{t('restoreSub')}</span></span>
           </button>
         ) : (
           <button type="button" disabled={!!busy} onClick={() => setRemoving(true)}
             className="flex min-h-[52px] w-full items-center gap-3 px-3.5 text-start active:bg-page/60 disabled:opacity-60">
             <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-accent-red text-white"><UserMinus className="h-4 w-4" /></span>
-            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-accent-red">{done === 'soft' ? '✓ ההסרה מהמועדון בוצעה' : 'מחיקת משתמש'}</span>
-              <span className="block text-[12.5px] text-ink-400">הסרה רכה, או מחיקה גורפת של הכל</span></span>
+            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-accent-red">{done === 'soft' ? t('removeDone') : t('removeUser')}</span>
+              <span className="block text-[12.5px] text-ink-400">{t('removeUserSub')}</span></span>
           </button>
         )}
       </div>
@@ -436,6 +436,8 @@ function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone
  *     admin types the person's name to confirm (api/admin/people/delete).
  */
 function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Person; open: boolean; onOpenChange: (o: boolean) => void; onDone: (mode: 'soft' | 'full') => void }) {
+  const t = useTranslations('people');
+  const tc = useTranslations('common');
   const [mode, setMode] = useState<'soft' | 'full' | null>(null);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -447,40 +449,40 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
     try {
       const res = await fetch('/api/admin/people/delete', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: p.id, mode, confirmName: typed }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setErr((body.code === 'blocked' || body.code === 'trainees_not_released') && body.error ? body.error : body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
+      if (!res.ok) { setErr((body.code === 'blocked' || body.code === 'trainees_not_released') && body.error ? body.error : body.error === 'protected' ? t('removeProtected') : body.error === 'yourself' ? t('removeYourself') : body.error === 'confirm name' ? t('removeNameWrong') : t('removeFailed')); return; }
       onDone(mode);
-    } catch { setErr('המחיקה נכשלה'); } finally { setBusy(false); }
+    } catch { setErr(t('removeFailed')); } finally { setBusy(false); }
   };
   const close = (o: boolean) => { onOpenChange(o); if (!o) { setMode(null); setTyped(''); setErr(null); } };
   return (
-    <Sheet open={open} onOpenChange={close} title={`מחיקת ${name || 'משתמש'}`}>
+    <Sheet open={open} onOpenChange={close} title={t('removeTitle', { name: name || t('removeTitleUser') })}>
       <div className="space-y-3 px-4 pb-6" dir="rtl">
         {!mode && (<>
           <button type="button" onClick={() => setMode('soft')} className="flex w-full items-start gap-3 rounded-[16px] bg-page p-3.5 text-start">
-            <span className="text-[22px]">🚪</span>
-            <span className="min-w-0 flex-1"><b className="block text-[16px] text-ink-900">הסרה רכה</b>
-              <small className="block text-13 leading-relaxed text-ink-500">יוצאים מהמועדון ולא מופיעים בשום מקום. מפסיקים למשוך נתונים מגרמין וסטרבה. ההיסטוריה נשמרת, ואפשר להחזיר מכאן.</small></span>
+            <DoorOpen className="mt-0.5 h-[22px] w-[22px] shrink-0 text-ink-500" aria-hidden />
+            <span className="min-w-0 flex-1"><b className="block text-[16px] text-ink-900">{t('soft')}</b>
+              <small className="block text-13 leading-relaxed text-ink-500">{t('softSub')}</small></span>
           </button>
           <button type="button" onClick={() => setMode('full')} className="flex w-full items-start gap-3 rounded-[16px] border-[1.5px] border-accent-red/40 bg-accent-red/5 p-3.5 text-start">
-            <span className="text-[22px]">🗑️</span>
-            <span className="min-w-0 flex-1"><b className="block text-[16px] text-accent-red-ink">מחיקה גורפת</b>
-              <small className="block text-13 leading-relaxed text-ink-500">מוחקים הכל: ריצות, פוסטים, תגובות, לייקים, תוכניות, אקדמיה, תמונות, התראות, והחשבון עצמו. בלתי הפיך.</small></span>
+            <Trash2 className="mt-0.5 h-[22px] w-[22px] shrink-0 text-accent-red-ink" aria-hidden />
+            <span className="min-w-0 flex-1"><b className="block text-[16px] text-accent-red-ink">{t('full')}</b>
+              <small className="block text-13 leading-relaxed text-ink-500">{t('fullSub')}</small></span>
           </button>
         </>)}
         {mode === 'soft' && (<>
-          <p className="text-[15px] leading-relaxed text-ink-700">להסיר את <b>{name}</b> מהמועדון? מפסיקים למשוך את הנתונים, וההיסטוריה נשמרת.</p>
+          <p className="text-[15px] leading-relaxed text-ink-700">{t.rich('softAsk', { name, b: (c) => <b>{c}</b> })}</p>
           <div className="flex gap-2">
-            <button type="button" onClick={() => setMode(null)} className="min-h-[50px] flex-1 rounded-[14px] bg-page text-[15px] font-bold">חזרה</button>
-            <button type="button" disabled={busy} onClick={() => void run()} className="min-h-[50px] flex-1 rounded-[14px] bg-ink-900 text-[15px] font-bold text-white disabled:opacity-50">{busy ? '…' : 'להסיר'}</button>
+            <button type="button" onClick={() => setMode(null)} className="min-h-[50px] flex-1 rounded-[14px] bg-page text-[15px] font-bold">{tc('back')}</button>
+            <button type="button" disabled={busy} onClick={() => void run()} className="min-h-[50px] flex-1 rounded-[14px] bg-ink-900 text-[15px] font-bold text-white disabled:opacity-50">{busy ? '…' : t('softDo')}</button>
           </div>
         </>)}
         {mode === 'full' && (<>
-          <p className="text-[15px] leading-relaxed text-ink-700">כל מה שקשור ל־<b>{name}</b> יימחק לצמיתות, כולל הכניסה לאפליקציה. אין דרך לשחזר.</p>
-          <label className="block"><span className="mb-1 block text-13 font-bold text-ink-500">כדי לאשר, כתבו את השם: <b dir="auto">{name}</b></span>
+          <p className="text-[15px] leading-relaxed text-ink-700">{t.rich('fullAsk', { name, b: (c) => <b>{c}</b> })}</p>
+          <label className="block"><span className="mb-1 block text-13 font-bold text-ink-500">{t.rich('fullConfirm', { name, b: (c) => <b dir="auto">{c}</b> })}</span>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} dir="auto" autoComplete="off" className="min-h-[46px] w-full rounded-xl bg-page px-3 text-base" /></label>
           <div className="flex gap-2">
-            <button type="button" onClick={() => setMode(null)} className="min-h-[50px] flex-1 rounded-[14px] bg-page text-[15px] font-bold">חזרה</button>
-            <button type="button" disabled={busy || typed.trim() !== name} onClick={() => void run()} className="min-h-[50px] flex-1 rounded-[14px] bg-accent-red text-[15px] font-bold text-white disabled:opacity-40">{busy ? 'מוחק…' : 'למחוק הכל'}</button>
+            <button type="button" onClick={() => setMode(null)} className="min-h-[50px] flex-1 rounded-[14px] bg-page text-[15px] font-bold">{tc('back')}</button>
+            <button type="button" disabled={busy || typed.trim() !== name} onClick={() => void run()} className="min-h-[50px] flex-1 rounded-[14px] bg-accent-red text-[15px] font-bold text-white disabled:opacity-40">{busy ? t('deleting') : t('fullDo')}</button>
           </div>
         </>)}
         {err && <p role="alert" className="text-center text-13 font-bold text-accent-red-ink">{err}</p>}

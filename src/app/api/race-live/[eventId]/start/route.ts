@@ -7,6 +7,7 @@ import { clockIn, parseZonedIso, validateRaceSettings } from '@/lib/race-live/se
 import { isValenciaMarathon } from '@/lib/race-live/official-results';
 import { RACE_TIME_ZONE, localDate } from '@/lib/race-live/official-manual';
 import { audit } from '@/lib/race-live/official-manual-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (error) throw new Error(`race_live_config: ${error.message}`);
     return NextResponse.json(view(eventId, ev.date ?? null, iso((data as { race_start_at?: string | null } | null)?.race_start_at)));
   } catch (error: unknown) {
-    console.error('race start read failed', eventId, error);
+    console.error('race start read failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('read failed'), { status: 500 });
   }
 }
@@ -93,7 +94,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
     return NextResponse.json({ ok: true, changed: previous !== startAt, ...view(eventId, ev.date, startAt) });
   } catch (error: unknown) {
-    console.error('race start save failed', eventId, error);
+    console.error('race start save failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('save failed'), { status: 500 });
   }
 }

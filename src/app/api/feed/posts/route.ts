@@ -16,6 +16,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { feedPostCopy } from '@/lib/notifications/copy';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
     // group. Same "what my teammates are up to" bucket as feed reactions.
     try {
       if (auth.user.groupId) {
-        const group = (await resolveAudience('group', auth.user.groupId))
+        const group = (await resolveAudience('group', auth.user.groupId, { wholePack: true, someWillDo: true }))
           .filter((s) => s.athlete_id !== auth.user.athleteId);
         // The preview goes only to those who may open the post: a group can hold youth and adults.
         const maySee = new Set(await recipientsWhoMaySee(supabase, created.id, [...new Set(group.map((s) => s.athlete_id))]));
@@ -116,7 +117,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ item });
   } catch (err: unknown) {
-    console.error('Feed post create error:', err);
+    console.error('Feed post create error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
@@ -168,7 +169,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    console.error('Feed post delete error:', err);
+    console.error('Feed post delete error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

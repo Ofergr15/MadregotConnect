@@ -5,13 +5,17 @@ import { COACH_ID } from '@/lib/constants';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { blockLine, distanceLabel, goalProgress, goalTimeText, parseGoalBody, unsentGoalFields, type Goal } from '@/lib/academy/goal';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
-import { academyTraineeUrl } from '@/lib/academy/deep-links';
+import { asCoverer } from '@/lib/academy/coach-cover';
+import { coverersOf } from '@/lib/academy/coach-cover-server';
+import { academyThreadUrl, academyTraineeUrl } from '@/lib/academy/deep-links';
 import { notifyGoalChanged } from '@/lib/academy/loop-notify';
 import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { notifyAthlete } from '@/lib/push';
 import { academyGoalSetCopy } from '@/lib/notifications/copy';
+import { contentKey, keyed, stillToTell } from '@/lib/notifications/told';
 import { loadClubRaces, loadGoal, loadThresholdPace, saveGoal } from '@/lib/academy/goal-server';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +41,7 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ athleteId, today, ...read, clubRaces, thresholdSecPerKm });
   } catch (err) {
-    console.error('GET /api/academy/goal error:', err);
+    console.error('GET /api/academy/goal error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -74,6 +78,10 @@ export async function PUT(request: Request) {
     // to know whether it changed. Not read = nobody is told.
     const seen = () => loadGoal(supabase, athleteId).then((r) => (r.dayUnread ? null : r.goal), () => null);
     const before = caller.athleteId !== athleteId && await changeMessagesOn(athleteId, supabase) ? await seen() : null;
+    // Their own goal as it stood: saved again with nothing changed, it is told only to a coach who has not heard of it. One that was only
+    // written down in the characterization call was never told, and one that was not read is told as before.
+    const stored = () => loadGoal(supabase, athleteId).then((r) => (r.dayUnread || r.source !== 'goals' ? null : r.goal), () => null);
+    const told = caller.athleteId === athleteId ? await stored() : null;
     const saved = await saveGoal(supabase, athleteId, sent, caller.athleteId, unsentGoalFields(body));
     if (!saved.ok) {
       return saved.tableMissing
@@ -84,26 +92,35 @@ export async function PUT(request: Request) {
     // A goal the trainee set THEMSELVES reaches their coaches (mockup G4): the race, the
     // target, and where it lands in a block — what the coach needs to decide how to plan. A
     // goal the coach set needs no message to that coach. Best-effort, never the save's failure.
+    const after = told && await stored();
+    const again = !!told && !!after && sameGoal(told, after) && !!told.dateIsEstimate === !!after.dateIsEstimate;
     if (caller.athleteId === athleteId && goal.targetRace) {
       try {
-        const coaches = (await coachIdsOf(supabase, athleteId, (target as { academy_coach_id?: string | null }).academy_coach_id ?? null))
+        const kind = 'academy_goal_set', objectId = `${athleteId}:${contentKey(...SAME_GOAL.map((k) => goal[k]), !!goal.dateIsEstimate)}`;
+        const all = (await coachIdsOf(supabase, athleteId, (target as { academy_coach_id?: string | null }).academy_coach_id ?? null))
           .filter((c) => c && c !== athleteId);
+        // Whoever covers for a coach today hears it too; the trainee's page is not open to them, so it opens the conversation.
+        const cover = await coverersOf(supabase, athleteId);
+        all.push(...[...cover.keys()].filter((c) => !all.includes(c)));
+        const coaches = again ? await stillToTell(kind, { objectId, byLast: true }, all) : all;
         await Promise.allSettled(coaches.map((coachId) => notifyAthlete({
           athleteId: coachId,
-          kind: 'academy_goal_set',
+          kind,
+          ...keyed(kind, objectId, coachId),
           actorAthleteId: athleteId,
-          copy: (locale) => academyGoalSetCopy(locale, {
+          ...(cover.has(coachId) ? { coverTo: cover.get(coachId) } : {}),
+          copy: (locale) => asCoverer(locale, cover.has(coachId), academyGoalSetCopy(locale, {
             name: String((target as { name?: string | null }).name ?? ''),
             race: goal.targetRace as string,
             detail: goalDetail(goal, locale === 'he' ? 'he' : 'en'),
             block: goal.targetRaceDate ? blockLine(goalProgress(goal.targetRaceDate, israelToday(), goal.distanceKm), locale === 'he' ? 'he' : 'en') : '',
-          }),
-          url: academyTraineeUrl(athleteId),
+          })),
+          url: cover.has(coachId) ? academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId }) : academyTraineeUrl(athleteId),
           // Per trainee: changing the goal twice replaces the first message.
           tag: `academy-goal-${athleteId}`,
         })));
       } catch (e) {
-        console.error('PUT /api/academy/goal: coach notify failed:', e);
+        console.error('PUT /api/academy/goal: coach notify failed:', errorCode(e));
       }
     }
     const now = before && await seen();
@@ -114,15 +131,14 @@ export async function PUT(request: Request) {
     }
     return NextResponse.json({ athleteId, goal });
   } catch (err) {
-    console.error('PUT /api/academy/goal error:', err);
+    console.error('PUT /api/academy/goal error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }
 
 /** The same goal to the trainee: what they train for, when, and in what time. */
-const sameGoal = (a: Goal, b: Goal) => ([
-  'goalType', 'targetRace', 'targetRaceDate', 'goalTimeSec', 'distanceKm',
-] as const).every((k) => (a[k] ?? null) === (b[k] ?? null));
+const SAME_GOAL = ['goalType', 'targetRace', 'targetRaceDate', 'goalTimeSec', 'distanceKm'] as const;
+const sameGoal = (a: Goal, b: Goal) => SAME_GOAL.every((k) => (a[k] ?? null) === (b[k] ?? null));
 
 /** "42.2 · 6.12 · יעד 3:20" for the coach's message. */
 function goalDetail(goal: Goal, locale: 'he' | 'en'): string {

@@ -80,14 +80,39 @@ supabase/
   individual academy plan.
 - **`athlete_activities`** — synced actuals. `weekly_km_snapshots` is a durable rollup.
 
-### Week starts — TWO anchors, on purpose
+### Week starts — TWO anchors, and the club is moving to ONE
+
+**Owner's decision, 23.12.2026: km and plan are always counted Sunday to Saturday.** The app
+asks for it per request with `week=plan` (`src/lib/week-choice.ts`), and an answer that honours
+it carries `weekStartsOn: "sunday"`. **Without the parameter every route still answers the
+Monday week**, for the builds already installed and for the website, whose pages don't send it
+yet. So both anchors below are live. Don't "fix" either default, and don't put Monday back
+under `week=plan`.
+
+- A km route takes the choice from `weekChoiceOf(request)` and passes `startDay` to EVERY
+  step: the current week, `fetchWeeklyVolume` (`currentWeekStart` and `startDay` together),
+  `activityWeekStart`, `computeWeekStreak`. One step left on Monday reads zero, silently.
+- A shared cache needs the choice in its key (`groups/leaderboard`, `coach/roster`).
+- `coach/roster` uses `week` for a date, so there the choice is `weekKind=plan`.
+- Runs only, and only when asked: `kmWeekPlan` and `strip[].runKm` (`coach/roster`), `weeks[].runKm`
+  (`coach/week-km?week=plan`), `cells[].runKm` (`coach/compliance-grid?week=plan`), `lastRunDay`
+  (`coach/roster`, `coach/quiet?week=plan`). The fields beside them (`planKm`, `strip[].km`, `done`,
+  `doneKm`, the roster's `lastRun`) also count rides.
+- Still Monday, waiting for a decision: the streak badges (`lib/badges/award-engine.ts`) and
+  the automatic academy mail (`cron/academy-report`). Neither has a request to ask.
+- Still Monday, with or without `week=plan`: `athletes/[id]/headline` (`lib/athletes/profile-headline.ts`),
+  `me/progress-summary`, the AI coach's tools (`lib/ai-coach/tools.ts`) and the event runner data
+  (`lib/events/runner-data.ts`: the 8-week average in `events/[id]/answers` and `/pace-groups`).
+- `athletes/[id]/stats` with `week=plan` takes the plan from `planWeekStartOf()`, not
+  `getDisplayWeekStart`: the plan must not roll at Saturday 20:00 while the km stay.
+- The app's switch is `native_week_sun_sat` (default off). No route reads it.
 
 This has caused real bugs in both directions. `src/lib/utils.ts` is the authority:
 
 - **Plan week = Sunday.** `getPlanWeekStart()` / `planWeekStartOf()` —
   `weekly_plans.week_start_date`, workout dates (`week_start + dayOfWeek`, 0 = Sunday),
   adherence, academy reports, the feed card's weekly *target*.
-- **Activity week = Monday**, since **2026-09-09**. `getActivityWeekStart()` (for a real
+- **Activity week = Monday** by default, since **2026-09-09**. `getActivityWeekStart()` (for a real
   calendar `Date`) and `activityWeekStart()` (for an `athlete_activities.start_time`
   string) — leaderboards, weekly km, volume charts, streaks, the weekly recap push.
 
@@ -96,15 +121,16 @@ re-split: a runner's watch said 180 km for the week and the app said 174.5 for t
 rows, and they reported it as a bug. Both figures were arithmetically correct — that is
 precisely the problem. A weekly total nobody can reconcile against the device that
 recorded it gets treated as broken, and the club plans in Sun–Sat while every watch
-counts Mon–Sun, so the app now says both instead of picking one.
+counts Mon–Sun, so the app then said both instead of picking one. On 23.12.2026 the owner
+picked Sunday, knowing the total can differ from a watch set to Monday.
 
 **The failure mode this creates is silent, not loud.** Comparing an activity-week key
 against a plan-week value type-checks fine and simply never matches — the km read `0`.
-Any screen that shows activity km next to plan content needs both, and there are three:
-`api/academy/me`, `api/academy/members` (`weekStart` = plan, `kmWeek` =
-`activityWeekOfPlanWeek(weekStart)`) and `api/feed/highlight` (`weekStart` = activity,
-`planWeek` = plan, only the target reads the latter). `activityWeekOfPlanWeek()` picks
-the Monday *inside* the plan week — six days of overlap, not one.
+A route that shows Monday km next to plan content needs both keys:
+`activityWeekOfPlanWeek()` picks the Monday *inside* the plan week — six days of overlap, not
+one — and with `week=plan` the plan week is used as it is. `api/academy/me`,
+`api/academy/members` and `api/feed/highlight` need neither: they count their km on the plan's
+Sunday week for every caller.
 
 Two more things the anchor moves that a grep for the helper won't show: any
 `getDay() + 1`-style "how far into the week are we" arithmetic (see `daysElapsed` in
@@ -388,7 +414,7 @@ Strava step of the join. After the first sign-in: `connect` writes nothing (anot
 `join:` branch and the Garmin exchange refuse, `onboarding/event` drops the name, and only "send a code to
 the address already on the row" stays open (`auth/email-code`, `join/phone-link`). A new route that accepts
 the token must call `inviteTokenSpent`. The approval grant (`POST /api/public/signup/status`) follows the
-same rule and ends 3 days after the approval (`GRANT_DAYS`); Apple and the grant stamp `last_seen_at` as they
+same rule and ends 3 days after the approval (`GRANT_DAYS`); it is given only to an address the request proved (a mailed code or Apple), else they sign in by code; Apple and the grant stamp `last_seen_at` as they
 hand out a session. Pinned by `src/__tests__/joinLinkFollowUp.test.ts` and `src/__tests__/inviteTokenAfterSignIn.test.ts`.
 
 Recorded exposure change, **2026-12-23** — a narrowing: `staffMaySeePain` (`lib/feedback/pain.ts`) now also
@@ -543,6 +569,13 @@ table's names are not read.
   "רק אני" run, with its second stored copy. A failed read gives no numbers (500). Run rows are kept for a minute per pack in
   the process; all of the above is read on every request.
 - Switch off or unreadable: 404. Pinned by `src/__tests__/profileV5PackStanding.test.ts`.
+
+Recorded exposure change, **2026-12-27** (R140; flag `native_white_papers`, **default off**, admin-only to switch; member read answered
+yes 15.12): `GET /api/pro/white-papers` is the first member read of `content_items`. Only rows with `category = 'white_paper'`
+(migration 421, NULL on every older row), which that route's POST alone writes and only an admin may call unless `app_settings`
+`pro_white_papers_publishers` = `staff`. Zooms, events, one-pagers and protocols are never returned. Academy items go only to academy
+members, staff and the academy manager. A member under 21 gets the same 404 as off. Files are signed links of 10 minutes to a
+private bucket. Pinned by `src/__tests__/proWhitePapers.test.ts`.
 
 Recorded exposure change, **2026-12-17** (personal AI coach chat, migration 423, owner
 approved 17.12): `/api/ai-coach` is the first route that sends a member's **own** run numbers
@@ -743,6 +776,14 @@ athlete taken from the run row, 404 for a stranger, 503 while 221 is unapplied;
 `matchAthleteActivities` carries it across re-matching. The segments route and the feed
 also grade the plan slot the run was **matched** to (`pickPlanned`), so a session run a
 day or two early is graded on its own day; the matcher allows early-by-2 (late stays ≤1).
+Matches are made at a sync. With `match_at_publish` on (off by default) also right after a week is
+published or sent, for whoever already has a run in it (`lib/plans/match-at-publish.ts`): after the answer,
+capped, and it sends nothing. A new route that stores a published week calls `matchAtPublish`.
+With `own_week_takes_run` on (off by default; weeks from 2026-12-27, until 7 days after they end) an automatic tie to
+the club's week moves to the trainee's own week of the same dates. One update per row, never a delete and an insert.
+Not before the day of the club's workout is over: until then the tie keeps a workout that was run early out of the watch
+clean-ups. A run the own week has no workout for loses its tie, unless the runner said which pack they ran with.
+With no run since, no sync matches: once a day the badge sweep does (`lib/plans/own-week-daily.ts`), and it sends nothing.
 
 Recorded change, **2026-12-01** (owner rule): **only runners in pace group 1, 2 or 3 receive
 the club week.** `clubPaceGroupOf` (`lib/plans/pace-group.ts`) has no `group2` default — no
@@ -947,7 +988,9 @@ can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.t
 directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). Y6 (14.12) closed the boards that read `readRoster(…, { viewer })` (pack page, champions, weekly,
 podium, progress — it used to read only a test caller's `scope`, so an adult's roster kept every youth), the pack-leader
 screens (`packMembers(db, id, viewer)`), the academy benchmark board and `/api/public/stats`; pinned by
-`src/__tests__/youthAdultRoutesY6.test.ts`. Y6b (14.12): workout shares (list, respond, create, pack-share push), the notification-prefs
+`src/__tests__/youthAdultRoutesY6.test.ts`. Since 28.12 (PR 1417) the public podium names **nobody** (`name` stays, empty, for the
+apps) and gives only times of runners who may stand on it (`podiumHidden`: no youth, test account, pace-hider, board opt-out, closed or
+unapproved account, or result with no account); any failed read = no podium, not cached. Pinned by `src/__tests__/publicStatsPodium.test.ts`. Y6b (14.12): workout shares (list, respond, create, pack-share push), the notification-prefs
 picked runners, `academy/segments` bands, `plans/week?lane=`, follow and the quality session (no youth at all: it feeds a
 public post) — pinned by `src/__tests__/youthAdultRoutesY6b.test.ts`. Y5 (14.12) closed the rest of the location surface: no LiveTrack link stored for a youth (race-live
 `entries`), no live-map opt-in, no GPX (`activities/gpx`, the youth included), no trace / start point / place from

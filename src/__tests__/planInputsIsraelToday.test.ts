@@ -15,7 +15,7 @@ vi.mock('@/lib/academy/characterization', async (orig) => {
 const { GET } = await import('@/app/api/academy/plan-inputs/route');
 
 const COLS = ['candidate_id', 'goal_type', 'target_race', 'target_race_date', 'weekly_km', 'years_running',
-  'available_days', 'limitations', 'watch', 'pr_distance_m', 'pr_time_sec', 'fit', 'recorded_by'];
+  'available_days', 'limitations', 'watch', 'pr_distance_m', 'pr_time_sec', 'fit', 'recorded_by', 'updated_at'];
 
 describe('/api/academy/plan-inputs counts down from Israel\'s day', () => {
   afterEach(() => vi.useRealTimers());

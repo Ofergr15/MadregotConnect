@@ -13,6 +13,8 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 const loadOwners = vi.fn();
 vi.mock('@/lib/week-setup/server', () => ({ loadOwners: (...a: unknown[]) => loadOwners(...a) }));
 const watchBatches = vi.fn();
+const approval = vi.hoisted(() => ({ is: {} as object }));
+vi.mock('@/lib/plan-builder/message-approval', () => ({ messageApproval: async () => approval.is }));
 vi.mock('@/lib/week-setup/watch-batches', () => ({ watchBatches: (...a: unknown[]) => watchBatches(...a) }));
 
 import { GET } from '@/app/api/week-setup/watches/route';
@@ -74,6 +76,11 @@ describe('GET /api/week-setup/watches', () => {
   it('returns the prepared batches as JSON', async () => {
     const res = await GET(req('?week=2026-12-20'));
     expect(await res.json()).toEqual(PREPARED);
+  });
+
+  it.each(['needed', 'unread'])('says that the message of the week waits for an approval (%s)', async (messageApproval) => {
+    approval.is = { messageApproval };
+    try { expect(await (await GET(req('?week=2026-12-20'))).json()).toEqual({ ...PREPARED, messageApproval }); } finally { approval.is = {}; }
   });
 
   // It answered 200 with `batches: []`, the screen posted that, and the coach was told it was sent.

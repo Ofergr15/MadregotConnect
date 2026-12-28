@@ -642,6 +642,13 @@ export function newEventCopy(
       };
 }
 
+/** To the club, when an edit of a live event goes out with the notification on (`event_update_true_words`). */
+export function eventUpdatedCopy(locale: NotificationLocale, p: { name: string; date: string }): PushCopy {
+  return locale === 'he'
+    ? { title: `עדכון באירוע: ${p.name}`, body: `הפרטים השתנו. התאריך: ${shortDate('he', p.date)}. כל הפרטים באפליקציה.` }
+    : { title: `Event updated: ${p.name}`, body: `The details changed. The date: ${shortDate('en', p.date)}. All the details are in the app.` };
+}
+
 /** R6-07, to whoever is registered or waiting: the event is off. The same words to both. */
 export function eventCancelledCopy(locale: NotificationLocale, p: { name: string; date: string }): PushCopy {
   return locale === 'he'
@@ -1700,6 +1707,23 @@ export function missedStreakCopy(locale: NotificationLocale, p: { threshold: num
     : { title: 'Planned workouts missed in a row', body: `${p.threshold} or more in a row · New today: ${p.added}` };
 }
 
+/** The same to the leader of a pack, a runner: a count of their own pack, never a name and never a reason. `packs`: how many they lead, for one count of them all. */
+export function missedStreakLeaderCopy(locale: NotificationLocale, p: { threshold: number; added: number; packs: number }): PushCopy {
+  if (p.packs > 1) return locale === 'he'
+    ? { title: 'אימונים ברצף שלא בוצעו', body: `${p.threshold} או יותר ברצף השבוע · נוספו היום בכל הדבוקות שלך יחד: ${p.added}. הפירוט ב״השבוע של הדבוקה״ של כל דבוקה` }
+    : { title: 'Planned workouts missed in a row', body: `${p.threshold} or more in a row this week · New today in all your packs together: ${p.added}. Details in "The pack's week" of each pack` };
+  return locale === 'he'
+    ? { title: 'אימונים ברצף שלא בוצעו', body: `${p.threshold} או יותר ברצף השבוע · נוספו היום בדבוקה: ${p.added}. הפירוט ב״השבוע של הדבוקה״` }
+    : { title: 'Planned workouts missed in a row', body: `${p.threshold} or more in a row this week · New today in your pack: ${p.added}. Details in "The pack's week"` };
+}
+
+/** Task 137d: Garmin links of a coach's own trainees that broke. A count, never a name. */
+export function garminLinkBrokenCopy(locale: NotificationLocale, p: { count: number }): PushCopy {
+  return locale === 'he'
+    ? { title: 'החיבור ל־Garmin הופסק', body: `מתאמנים שהחיבור שלהם הופסק: ${p.count}. עד חיבור מחדש לא יגיעו משם ריצות.` }
+    : { title: 'A Garmin connection stopped', body: `Trainees whose connection stopped: ${p.count}. No runs arrive from it until it is connected again.` };
+}
+
 /**
  * T119: a trainee in the leader's pack asked their coach something. To a pack leader, who is
  * a runner: the name only, never the text (it can be about pain — lib/packs/leader-safe.ts).
@@ -1721,8 +1745,14 @@ export function packMovedCopy(
   locale: NotificationLocale,
   p: { lane: 1 | 2 | 3; resent: boolean; /** Days of their own week are ahead: those carry their own paces only. */ personal?: boolean;
     /** Days (0 = Sunday) that differ in the new pack and the watch doesn't show. */ notUpdated?: number[];
-    /** Days where the earlier workout is still there beside the new one. */ both?: number[]; /** "18.10" when it starts on Saturday, not today. */ from?: string },
+    /** Days where the earlier workout is still there beside the new one. */ both?: number[]; /** "18.10" when it starts on Saturday, not today. */ from?: string;
+    /** Nothing of ours is on the watch, or that could not be read: then nothing is said to stay there (`pack_move_true_words`). */ watch?: 'none' | 'unread' },
 ): PushCopy {
+  if (p.from && p.watch) {
+    return locale === 'he'
+      ? { title: `👟 משבת ${p.from} עוברים לדבוקה ${p.lane}`, body: 'עד אז ממשיכים כרגיל.' }
+      : { title: `👟 From Saturday ${p.from} you move to pack ${p.lane}`, body: 'Until then nothing changes.' };
+  }
   if (p.from) {
     return locale === 'he'
       ? { title: `👟 משבת ${p.from} עוברים לדבוקה ${p.lane}`, body: 'עד אז ממשיכים כרגיל. האימונים בשעון לא משתנים.' }
@@ -1743,6 +1773,11 @@ export function packMovedCopy(
       p.both?.length ? (he ? `בשעון נשאר גם האימון הקודם: ${days(p.both)}.` : `The earlier workout is still on the watch too: ${days(p.both)}.`) : '',
     ].filter(Boolean).join(' ');
     return { title: he ? `👟 עברת לדבוקה ${p.lane}` : `👟 You moved to pack ${p.lane}`, body };
+  }
+  if (p.watch && !p.resent) {
+    return locale === 'he'
+      ? { title: `👟 עברת לדבוקה ${p.lane}`, body: `${p.watch === 'unread' ? 'לא הצלחנו לבדוק את השעון. ' : ''}האימונים של הדבוקה החדשה מופיעים באפליקציה.` }
+      : { title: `👟 You moved to pack ${p.lane}`, body: `${p.watch === 'unread' ? "We couldn't check your watch. " : ''}Your new pack's workouts are in the app.` };
   }
   return locale === 'he'
     ? {

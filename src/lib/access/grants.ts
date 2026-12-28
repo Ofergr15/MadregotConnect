@@ -64,11 +64,12 @@ export function levelsFor(c: Parameters<typeof roleLevels>[0], grant: Grant | un
 export const seesAny = (l: ContentLevels) => CONTENT_KINDS.some((k) => l[k] >= 1);
 
 let cache: { at: number; grants: Grants } | null = null;
-export async function readGrants(supabase: Db): Promise<Grants> {
+/** `orThrow`: a failed read is thrown, for whoever must tell "no grant" from "not read". */
+export async function readGrants(supabase: Db, opts: { orThrow?: boolean } = {}): Promise<Grants> {
   if (cache && Date.now() - cache.at < 60_000) return cache.grants;
   const { data, error } = await supabase.from('app_settings').select('value').eq('key', GRANTS_KEY).maybeSingle();
   // Nobody is let in on a guess, but the next request asks again instead of reading "no grants" for a minute.
-  if (error && !isSchemaMissing(error)) { noteSwallowed('access.grants', error); return {}; }
+  if (error && !isSchemaMissing(error)) { if (opts.orThrow) throw error; noteSwallowed('access.grants', error); return {}; }
   let grants: Grants = {};
   try {
     const v = JSON.parse((data as { value?: string } | null)?.value || '{}');

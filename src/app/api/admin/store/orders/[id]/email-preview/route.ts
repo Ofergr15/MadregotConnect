@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -62,7 +63,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       html: mail?.html ?? null,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    console.error('GET /api/admin/store/orders/[id]/email-preview error:', err);
+    console.error('GET /api/admin/store/orders/[id]/email-preview error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to build preview', code: 'internal' }, { status: 500 });
   }
 }

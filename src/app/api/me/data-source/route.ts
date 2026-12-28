@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
@@ -30,10 +31,10 @@ export async function PUT(request: Request) {
     }
     const { error } = await db.from('athletes').update(r.patch).eq('id', athleteId);
     if (error) throw error;
-    const payload = await loadDataSourcesStatus(db, athleteId);
+    const payload = await loadDataSourcesStatus(db, athleteId, { done: true });
     return NextResponse.json(payload);
   } catch (error: any) {
-    console.error('data-source switch failed:', error?.code ?? error?.message);
+    console.error('data-source switch failed:', errorCode(error));
     return NextResponse.json({ error: 'failed to update' }, { status: 500 });
   }
 }

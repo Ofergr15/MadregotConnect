@@ -70,8 +70,8 @@ export interface WeekBoardWorkout extends PlannedRangeFields {
   pain?: DayPain | null;
   /**
    * The day's other workouts, each graded by its own run (S54). The list itself keeps one row a date, which
-   * the apps key by. `workoutKey` (GET api/academy/workout opens one by it) and `notJudged` are on these only:
-   * the day's one run may have been both workouts, so this one is neither done nor missed.
+   * the apps key by. `workoutKey` (GET api/academy/workout opens one by it) is on these only. `notJudged`: the day's one
+   * run may have been both workouts, or is matched to neither, so this one is neither done nor missed.
    */
   sameDay?: WeekBoardWorkout[];
   workoutKey?: string;
@@ -107,6 +107,14 @@ export interface WeekBoardUnplanned {
   load: number | null;
   /** It is the run of a `sameDay` workout: a reader that shows those leaves it out here. */
   sameDay?: true;
+  /**
+   * Switch `coach_runs_without_plan`, the coach's view only: what the trainee said of this run in its questionnaire, as on a
+   * workout row (`marks.feel`, `comment`, and with `academy_monitoring_v1` `rpe` and `pain`). Absent = nothing said, or not shown.
+   */
+  feel?: number;
+  comment?: string;
+  rpe?: DayRpe;
+  pain?: DayPain;
 }
 
 /** A day of the week with nothing planned: a thin "מנוחה" row. */
@@ -125,6 +133,15 @@ export interface WeekBoard extends AwayFields {
    * trainee's lane), one quiet line under the day — "לקחת את של הקבוצה ולהתאים".
    */
   groupDays?: Array<{ date: string; name: string }>;
+  /** Beside empty `groupDays`: the club's week is not this trainee's, who is in no pack. Absent otherwise. */
+  groupWeekNotTheirs?: true;
+  /** Beside `groupWeekNotTheirs`: whether the club's week may be copied to them. */
+  clubWeekCopy?: boolean;
+  /**
+   * With `clubWeekCopy: true`: the club's published week, day by day, and which version it is. The copy is asked for with
+   * this `version` (copy-week, `clubVersion`). null = no published week.
+   */
+  clubWeek?: { version: string; days: Array<{ date: string; name: string }> } | null;
   weekStart: string;
   weekEnd: string;
   today: string;
@@ -161,6 +178,8 @@ export interface WeekBoard extends AwayFields {
   test?: TestState;
   /** A workout can reach the watch (Garmin connected): else 4 says it won't. */
   canWatch?: boolean;
+  /** Their plan is written outside the system (watch/monitor-only.ts): the screens say nothing about the watch. Absent = no mark. */
+  monitorOnly?: true;
   /**
    * The run feed stopped (failed or stale) within or before this week: the tiles' "done"
    * side is not the whole truth, and the board says so (missing-data rule). Null when runs
@@ -174,6 +193,8 @@ export interface WeekBoard extends AwayFields {
   canPlan: boolean;
   /** Staff only: which week of the trainee's own this is ('' = none), to send back when the club's week is written over it (copy-week). */
   weekVersion?: string;
+  /** Staff only: a week of this trainee is written and not out (a draft, one with a time, one taken back). Absent = not read. */
+  weekDraft?: boolean;
   /** Some RPE or pain of this week was not read: an empty cell is not "nothing reported". Absent otherwise. */
   monitoringMissing?: true;
   /** What the trainee said of this week's runs (feel, note) was not read: a row without it is not "nothing said". Absent otherwise. */

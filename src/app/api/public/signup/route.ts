@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { cleanIntake } from '@/lib/join/intake';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -92,7 +93,7 @@ async function recordMemberSubmission(
     // that won is the row we wanted.
     if (error && error.code !== '23505') throw error;
   } catch (err) {
-    console.error('Failed to record an existing member’s signup submission:', err);
+    console.error('Failed to record an existing member’s signup submission:', errorCode(err));
   }
 }
 
@@ -272,8 +273,11 @@ export async function POST(request: Request) {
     // Hide My Email: what Apple said is saved in the same step as the request, or there is no request yet and they send it again.
     // The app reads a 503 here as "nothing was done" and says that the sign-up failed and to try again.
     const tryAgain = () => NextResponse.json({ error: 'try-again', code: 'try-again' }, { status: 503 });
-    if (hiddenApple === 'unread') return tryAgain();
-    const apart = hiddenApple ? { apple_sub: hiddenApple.sub, intake: (hiddenApple.provenEmail === email ? answersWithProof(intake, email) : undefined) ?? intake } : null;
+    // Not read, or not accepted: without it nobody could come in with this address after the approval.
+    if (hiddenApple === 'unread' || (hidden && !hiddenApple)) return tryAgain();
+    const proof = hiddenApple?.provenEmail === email ? answersWithProof(intake, email) : null;
+    if (proof === undefined) return tryAgain();
+    const apart = hiddenApple ? { apple_sub: hiddenApple.sub, intake: proof ?? intake } : null;
     let { error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}), ...apart, channel });
     if (apart && insertError && insertError.code !== '23505') {
       console.error('[signup] a request from a hidden address was not saved:', insertError.code);
@@ -345,7 +349,7 @@ export async function POST(request: Request) {
       try {
         await notifyAdminNewSignupRequest({ email, name: who, groupName, signupRequestId: created?.id ?? null });
       } catch (mailErr) {
-        console.error('Failed to notify approvers of a new signup request:', mailErr);
+        console.error('Failed to notify approvers of a new signup request:', errorCode(mailErr));
       }
       // …and a push, because the email was the ONLY channel: an approver who
       // doesn't live in their inbox learned about a person waiting at the door
@@ -377,13 +381,13 @@ export async function POST(request: Request) {
       try {
         await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null });
       } catch (mailErr) {
-        console.error('Failed to send the registration-received mail:', mailErr);
+        console.error('Failed to send the registration-received mail:', errorCode(mailErr));
       }
     }
 
     return NextResponse.json({ ok: true, state: 'new', ...(statusKey ? { request: statusKey } : {}) });
   } catch (err) {
-    console.error('Failed to record signup request:', err);
+    console.error('Failed to record signup request:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

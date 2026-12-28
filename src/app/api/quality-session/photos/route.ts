@@ -6,6 +6,7 @@ import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
 import { MAX_SESSION_PHOTOS, cleanPhotosLink, toSessionPhotos } from '@/lib/quality-session/photos';
 import { cardFor, dayAnnounced, isOwnFolderLink, noteCardPublished, publishSessionPhotos, readFolderLedger, SessionPhotosBusyError, setSessionPhotosAuto } from '@/lib/quality-session/photos-server';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
     cardFor(g.supabase, date).then(async (row) => ({ row, open: !row && !(await dayAnnounced(g.supabase, date)) })),
     readFolderLedger(g.supabase),
   ]).catch((err: unknown) => {
-    console.error('[quality-session/photos] GET failed:', err);
+    console.error('[quality-session/photos] GET failed:', errorCode(err));
     return null;
   });
   if (!read) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
     return NextResponse.json(out);
   } catch (err) {
     if (err instanceof SessionPhotosBusyError) return NextResponse.json({ error: 'busy', retryable: true }, { status: 409 });
-    console.error('[quality-session/photos] POST failed:', err);
+    console.error('[quality-session/photos] POST failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
 }
@@ -105,7 +106,7 @@ export async function DELETE(request: Request) {
   const date = new URL(request.url).searchParams.get('date') || '';
   if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const row = await cardFor(g.supabase, date).catch((err: unknown) => {
-    console.error('[quality-session/photos] DELETE failed:', err);
+    console.error('[quality-session/photos] DELETE failed:', errorCode(err));
     return undefined;
   });
   if (row === undefined) return NextResponse.json({ error: 'Failed to remove' }, { status: 500 });
@@ -113,7 +114,7 @@ export async function DELETE(request: Request) {
   try {
     await setSessionPhotosAuto(g.supabase, date, false);
   } catch (err) {
-    console.error('[quality-session/photos] DELETE: auto-publish not switched off:', err);
+    console.error('[quality-session/photos] DELETE: auto-publish not switched off:', errorCode(err));
     return NextResponse.json({ error: 'Failed to remove' }, { status: 500 });
   }
   const { error } = await g.supabase.from('feed_items').update({ deleted_at: new Date().toISOString() }).eq('id', row.id);

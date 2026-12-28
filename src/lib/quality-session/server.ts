@@ -2,6 +2,7 @@
 // uploaded plan), and the morning's runs with their reps. Shared by
 // GET /api/quality-session and the 7:30 stage of /api/cron/tick.
 
+import { byPlace } from '@/lib/plans/day-order';
 import { qualitySessionCopy } from '@/lib/notifications/catalog';
 import type { PushCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -38,7 +39,7 @@ type Db = ReturnType<typeof createServerClient>;
 export function qualityWorkout(workouts: ParsedWorkout[] | null | undefined, dow: number, types: WorkoutType[] = SHARE_TYPES): QualityWorkout | null {
   const day = (workouts || [])
     .filter(w => w.dayOfWeek === dow && w.partKind !== 'evening' && !isOptionalWorkout(w))
-    .sort((a, b) => (a.partIndex ?? 1) - (b.partIndex ?? 1));
+    .sort(byPlace);
   // Typed against the week's own easy band, as the plan screen and api/dashboard/weekly type it.
   const easyBand = easyPaceBand(workouts || []) ?? undefined;
   // A quality part wins over a long run on the same morning (a long run with a set in it is the set).

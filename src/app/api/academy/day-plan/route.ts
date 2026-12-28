@@ -5,7 +5,10 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { postAcademyDayWorkout } from '@/lib/academy/thread-server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
+import { askForMany, type Handed } from '@/lib/watch/group-message';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
@@ -25,6 +28,7 @@ import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { sameVersions, versionsOf, withoutMarks } from '@/lib/plan-builder/week-version';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
+import { clubFitOn } from '@/lib/academy/club-fit-server';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
@@ -36,13 +40,14 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import type { PreviewCopy } from '@/lib/watch/send-preview';
 import { ownDayPreview, previewOn } from '@/lib/watch/send-preview-server';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
-import { notifyPlanSaved } from '@/lib/academy/loop-notify';
+import { academyDayAsk, notifyPlanSaved, planSavedMessage } from '@/lib/academy/loop-notify';
 import { alertAcademyWatchFailed } from '@/lib/academy/watch-failed-alert';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { raceOn } from '@/lib/plans/personal-week';
 import { validateWorkoutSteps } from '@/lib/day-session/workout';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // A handful of trainees, one workout each: two Garmin calls and a read-back per trainee.
@@ -95,6 +100,12 @@ const STOP_AFTER_MS = 80_000;
  * `notifyAthletes: false` (the week's send has the same field) is a quiet send: saved and on the watch as always, but the
  * trainee gets no notice of it and no new line in the thread; a line this day already has is brought up to date.
  * True, or no field: they are told, as before. GET says `takesQuiet: true` where this is read.
+ *
+ * While `send_approval_gate` is on, a send to more than one trainee tells nobody by itself: the plans are saved and the watches get the
+ * workout at once, and the messages wait for the owner's yes, all of them as one question. On a result: `messageWaits: true` = theirs
+ * waits; `messageLost: true` = it could not be put to the owner and is not sent. To one trainee: told at once, unless `partOfMany: true` says
+ * that this is a part of a send to more; parts that come within seconds of each other are one question. GET says
+ * `messageApproval`: 'needed', or 'unread' when the switch was not read (promise no message); not there = the switch is off.
  *
  * `workout.important` (true/false): the coach's mark, whoever ran it is asked how it was (lib/plans/marked-workout.ts). Without it
  * the same workout keeps the mark it has. GET says `takesImportant: true` where this is read.
@@ -165,10 +176,10 @@ export async function GET(request: Request) {
       loadTraineeWeeks(supabase, ids, weekStart, { orThrow: true, skipTakenBack: true, withByHand: true }),
       loadClubWeek(supabase, weekStart, { orThrow: true }),
       // Null, packs that are not clear or could not be read: the club's session is shown without paces.
-      loadPackReferences(supabase).catch((e) => { console.error('day-plan packs:', e); return null; }),
+      loadPackReferences(supabase).catch((e) => { console.error('day-plan packs:', errorCode(e)); return null; }),
       // The coach's pace update in force that week (coach tools, migration 141): every pace
       // the screens draw and every pace sent goes through it. `{}` = none = as before.
-      loadPaceAdjusts(supabase, ids, weekStart, { orThrow: true }).catch((e) => { console.error('day-plan pace adjusts:', e); return null; }),
+      loadPaceAdjusts(supabase, ids, weekStart, { orThrow: true }).catch((e) => { console.error('day-plan pace adjusts:', errorCode(e)); return null; }),
     ]);
 
     const me = trainees.find(t => t.id === athleteId);
@@ -202,6 +213,8 @@ export async function GET(request: Request) {
     const takesAdd = !!myWeek.planId && countOn(myWeek.workouts, dayOfWeek) === 1 && !race.race && !('raceUnknown' in race && race.raceUnknown)
       && await addsOn(caller.athleteId, supabase);
 
+    const fitsClub = await clubFitOn(supabase, caller.athleteId);
+
     return NextResponse.json({
       date,
       weekStart,
@@ -222,8 +235,11 @@ export async function GET(request: Request) {
       lanesDiffer: club ? lanesDiffer(club) : false,
       hasClubWeek: !!club,
       takesClubPaces: true,
+      // `book_club_to_trainee`: POST day-plan/club-fit shows one club workout in this trainee's paces. Not there = the switch is off.
+      ...(fitsClub ? { fitsClubToTrainee: true } : {}),
       takesQuiet: true,
       takesImportant: true,
+      ...(await messageApproval(false)),
       ...(takesAdd ? { takesAdd: true } : {}),
       // The packs' goals don't say who is pack 1, 2 or 3 (or were not read): `senior` has no paces, and a paceLane is refused.
       ...(refs ? {} : { packsUnclear: true }),
@@ -249,7 +265,7 @@ export async function GET(request: Request) {
       others,
     });
   } catch (error) {
-    console.error('day-plan GET error:', error);
+    console.error('day-plan GET error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the day' }, { status: 500 });
   }
 }
@@ -278,12 +294,17 @@ interface SendResult {
   message?: string;
   days?: string[];
   unclearDays?: string[];
+  /** Item 142: the workout is saved (and sent) and the message about it goes only after an approval. `messageLost`: it could not be put to the owner, so it is not sent. */
+  messageWaits?: true;
+  messageLost?: true;
 }
 
 export async function POST(request: Request) {
   const startedAt = Date.now();
   /** The first save began: from there on nobody can promise that nothing was saved or sent. */
   let writing = false;
+  /** Item 142: puts what the trainees would have been told to the owner. Also when the send stops in the middle: those it reached are on their watches. */
+  let ask: (() => Promise<void>) | null = null;
   try {
     const body = await request.json().catch(() => ({}));
     const date = typeof body?.date === 'string' ? body.date : '';
@@ -309,6 +330,10 @@ export async function POST(request: Request) {
     // The same: a "false" that is only text would really tell them.
     if (body?.notifyAthletes != null && typeof body.notifyAthletes !== 'boolean') {
       return NextResponse.json({ error: 'notifyAthletes must be true or false', reason: 'bad-notify' }, { status: 400 });
+    }
+    // A part that is not what it should be is refused: read as "no", its message would go without a yes.
+    if (body?.partOfMany !== undefined && typeof body.partOfMany !== 'boolean') {
+      return NextResponse.json({ error: 'partOfMany must be true or false', reason: 'bad-part-of-many' }, { status: 400 });
     }
     // Refused rather than ignored: a send that asked to add never replaces.
     if (body?.mode != null && body.mode !== 'add') {
@@ -456,7 +481,7 @@ export async function POST(request: Request) {
         return w ? [[d.id, { planId: w.week.planId, day: (w.parsed.workouts as ParsedWorkout[]).filter((x) => x.dayOfWeek === dayOfWeek) }] as const] : [];
       }));
       watch = await ownDayPreview(supabase, [...own.keys()], weekStart, (id) => own.get(id) ?? null)
-        .then((copies) => ({ copies }), (e) => { console.error('day-plan watch preview error:', e); return undefined; });
+        .then((copies) => ({ copies }), (e) => { console.error('day-plan watch preview error:', errorCode(e)); return undefined; });
     }
     // Here and not earlier: packs that are not clear refuse the trial as they refuse the send.
     const replaces = dryRun ? decisions.flatMap((d) => {
@@ -475,7 +500,20 @@ export async function POST(request: Request) {
     const athleteRow = new Map(((tokens || []) as any[]).map(a => [String(a.id), a]));
 
     const quiet = body?.notifyAthletes === false;
-    const tellSaved = async (saved: Parameters<typeof notifyPlanSaved>[0]) => { if (!quiet) await notifyPlanSaved(saved); };
+    // Item 142: to more than one trainee it is a group message. The plans and the watches go now, and what each would have been told
+    // waits for the owner's yes, all of it as one question (lib/watch/group-message). Not known = it waits too.
+    const unsaid = (sendIds.length > 1 || body?.partOfMany === true) && await watchMessageHeld();
+    const handed: Handed[] = [];
+    const tellSaved = async (saved: Parameters<typeof notifyPlanSaved>[0]) => {
+      if (quiet) return;
+      if (unsaid) handed.push({ message: planSavedMessage(saved), updated: saved.failedWatch, weeks: [weekStart] }); else await notifyPlanSaved(saved);
+    };
+    if (unsaid) ask = async () => {
+      ask = null;
+      if (!handed.length) return;
+      const { waits, lost } = await askForMany(supabase, handed, { packKey: `academy-day:${date}:${caller.athleteId ?? ''}`, askAs: academyDayAsk(date), own: { today: israelToday() } });
+      for (const r of results) if (waits.has(r.athleteId)) r.messageWaits = true; else if (lost.has(r.athleteId)) r.messageLost = true;
+    };
 
     let assigned = 0;
     let watchFailed = 0;
@@ -553,7 +591,7 @@ export async function POST(request: Request) {
         paceTarget: await paceAlertsFor(athlete, supabase),
         from: 'academy-day',
         cleanDayOnce: true,
-        notify: !quiet,
+        ...(unsaid ? { notify: false, ...(quiet ? {} : { hand: (message: Handed['message'], updated: boolean) => { handed.push({ message, updated, weeks: [weekStart] }); } }) } : { notify: !quiet }),
         sayHeld: adds ? 'keys' : true,
       });
       // The one that was added is the last of its day. Taken for one that was already run, it is not on the watch, whatever else went.
@@ -591,6 +629,7 @@ export async function POST(request: Request) {
       }
     }
     if (assigned) revalidateWeeklyPlans();
+    await ask?.();
     // One alert for the send, as push-workouts does; the coach may be off this screen by now.
     await alertAcademyWatchFailed({ about: weekStart, failed: watchFailed, total: watchFailed + told.filter((x) => x.onWatch).length });
 
@@ -625,9 +664,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ date, weekStart, weekEnd: addDaysToDateStr(weekStart, 6), assigned, results, workout: { name, notes } });
   } catch (error) {
+    await ask?.();
     // Thrown while the other days of a new week were read, before the first write.
     if (error instanceof PaceGroupsUnclearError) return packsUnclear();
-    console.error('day-plan POST error:', error);
+    console.error('day-plan POST error:', errorCode(error));
     // As in missed-week: the code is a promise that nothing was saved and nothing was sent, for anybody.
     return NextResponse.json({ error: 'Failed to send', ...(writing ? {} : { code: 'save-failed' }) }, { status: 500 });
   }

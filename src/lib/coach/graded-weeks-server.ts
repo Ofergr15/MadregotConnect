@@ -16,12 +16,14 @@
 import { knownAway, type AwayDays, type Break } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import type { ParsedWorkout } from '@/lib/ai/types';
 import { activityLocalDateStr, addDaysToDateStr, israelToday, memberPackName, resolveGroup } from '@/lib/utils';
 import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
 import { joinWeek, piecesSince } from '@/lib/plan-execution/pieces';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WeekAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
 import { otherRows, secondWorkouts, type OtherRow } from '@/lib/academy/same-day';
+import { oneWorkPace } from '@/lib/academy/week-board';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
@@ -49,10 +51,14 @@ export interface GradedWeek {
   adh: WeekAdherence;
   /** The other workouts of the days with two, in a week of their own (academy/same-day.ts); `adh` keeps one a day. */
   others?: OtherRow[];
+  /** With `others`: by date, every workout of such a day as written, each a list of its parts. */
+  apart?: ReadonlyMap<string, ParsedWorkout[][]>;
   /** Not known which pack's paces are theirs: done or missed is true, how well is not said. */
   noGrade: boolean;
   /** Nor how many km that is. */
   noKmShare: boolean;
+  /** With `paces`: the keys of the workouts whose every work step asks for one pace (academy/week-board.ts oneWorkPace). */
+  onePace?: ReadonlySet<string>;
 }
 
 export interface GradedRunner {
@@ -117,6 +123,8 @@ export interface GradedWeeksOptions {
   strict?: boolean;
   /** The caller says something of a person by who is on a break: availability that was not read is an error, never "active". */
   needsAvailability?: boolean;
+  /** Each week with its `onePace`. */
+  paces?: boolean;
 }
 
 /**
@@ -267,9 +275,10 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       const others = otherRows(second, matched, adh, inWeek, tolerancesFor(a.id)).map((x) => x.row);
       return {
         week,
-        planned: [...planned, ...others.filter((w) => !w.notJudged).map((w) => w.planned)],
+        planned: [...planned.filter((p) => !p.runUnknown), ...others.filter((w) => !w.notJudged).map((w) => w.planned)],
         adh, noGrade, noKmShare,
-        ...(others.length ? { others } : {}),
+        ...(others.length ? { others, apart: second!.days } : {}),
+        ...(opts.paces ? { onePace: new Set(workouts.flatMap((w) => (w.workoutKey && oneWorkPace(w.steps) ? [w.workoutKey] : []))) } : {}),
       };
     });
     return {

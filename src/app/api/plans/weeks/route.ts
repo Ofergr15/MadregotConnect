@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { WEEKLY_PLANS_TAG } from '@/lib/plans/cache';
 import { COACH_ID } from '@/lib/constants';
 import { requireMember } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,11 +30,11 @@ export async function GET(request: Request) {
       .order('id')
       .range(from, to))
       // As before: a failed read is an empty picker, not a 500.
-      .catch((err) => { console.error('Plan weeks read failed:', err); return [] as Array<{ week_start_date: string }>; });
+      .catch((err) => { console.error('Plan weeks read failed:', errorCode(err)); return [] as Array<{ week_start_date: string }>; });
     const weekStarts = [...new Set(data.map((r) => r.week_start_date))];
     return NextResponse.json({ weekStarts });
   } catch (error) {
-    console.error('Plan weeks error:', error);
+    console.error('Plan weeks error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch weeks' }, { status: 500 });
   }
 }

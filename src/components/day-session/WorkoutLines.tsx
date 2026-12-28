@@ -5,7 +5,9 @@ import type { WorkoutStep } from '@/lib/ai/types';
 import { cn } from '@/lib/utils';
 import { PaceTokens } from '@/components/PaceTokens';
 import { stepPaceTokens } from '@/lib/garmin/pace';
-import { isRestStep, stepMetric, stepQualifier, type StepUnits } from '@/lib/plans/step-display';
+import { isRestStep, stepQualifier } from '@/lib/plans/step-display';
+import { stepLength } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { profileSegments, type SegmentKind } from '@/lib/plans/session-profile';
 
 // The day session's steps the way the planner writes them: a row per step, the metric, what
@@ -40,13 +42,12 @@ export function ProfileStrip({ steps, className }: { steps: WorkoutStep[]; class
 
 export function WorkoutLines({ steps, highlight, className }: { steps: WorkoutStep[]; highlight?: number; className?: string }) {
   const t = useTranslations('workoutEditor');
-  const tc = useTranslations('common');
-  const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
+  const units = useLineWords();
 
   const row = (s: WorkoutStep, key: string, inner = false) => {
     const tokens = stepPaceTokens(s);
     const zone = !tokens[0] && s.targetZone ? ZONE_KEY[s.targetZone] : null;
-    const metric = stepMetric(s, units) || (s.durationType === 'open' ? t('lap') : '');
+    const metric = stepLength(s, units);
     const note = stepQualifier(s);
     return (
       <li key={key} className={cn('flex items-baseline justify-between gap-3 py-1', inner && 'ps-3')}>
@@ -67,7 +68,7 @@ export function WorkoutLines({ steps, highlight, className }: { steps: WorkoutSt
       {steps.map((s, i) => (s.repeatSteps?.length ? (
         <li key={i} className="py-1">
           <span className="inline-flex items-center rounded-[10px] bg-ink-900 px-2.5 py-0.5 text-sm font-extrabold tabular-nums text-white">
-            <bdi dir="ltr">{s.repeatCount}×</bdi>
+            <bdi dir="ltr">{s.repeatCount} ×</bdi>
           </span>
           <ul>{s.repeatSteps.map((c, j) => row(c, `${i}.${j}`, true))}</ul>
         </li>

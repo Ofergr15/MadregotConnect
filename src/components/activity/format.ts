@@ -49,6 +49,13 @@ const SPORT_BADGES: Record<string, RunTypeBadge> = {
   virtual_run: { type: 'virtual_run', label: 'Virtual', color: 'text-band-2-ink', bg: 'bg-band-2/15' },
 };
 
+/** A run that matched the plan, by the plan's word (lib/plans/run-plan-kind.ts). */
+const PLAN_BADGES: Record<string, RunTypeBadge> = {
+  quality: { type: 'quality', label: 'Quality', color: 'text-accent-red-ink', bg: 'bg-accent-red/15' },
+  long: { type: 'long_run', label: 'Long Run', color: 'text-purple-800', bg: 'bg-purple-500/15' },
+  easy: { type: 'easy', label: 'Easy', color: 'text-accent-900', bg: 'bg-accent-600/15' },
+};
+
 /**
  * The badge on a run, from what we actually know first and a guess only after.
  *
@@ -61,7 +68,11 @@ export function resolveRunTypeBadge(
   activityType: string | null | undefined,
   distanceKm: number,
   avgPaceSec: number | null,
+  /** What the plan says of the workout this run matched: it beats the sport and the guess, as in the app. */
+  planKind?: string | null,
 ): RunTypeBadge {
+  const planned = planKind ? PLAN_BADGES[planKind] : undefined;
+  if (planned) return planned;
   const named = activityType ? SPORT_BADGES[activityType] : undefined;
   return named ?? inferRunTypeFromActivity(distanceKm, avgPaceSec);
 }

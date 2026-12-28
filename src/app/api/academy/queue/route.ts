@@ -6,11 +6,12 @@ import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf, addDaysStr, type AcademyWeekReport } from '@/lib/academy/report';
 import { readLastWords } from '@/lib/academy/last-words-server';
 import { resolveClubScope } from '@/lib/features/flags';
-import { readClubEnablementRows } from '@/lib/features/server';
+import { isFeatureEnabled, readClubEnablementRows } from '@/lib/features/server';
 import { isMissingFeedbackTable } from '@/lib/academy/feedback';
 import { buildQueue, reviewKey, type FlaggedRun } from '@/lib/academy/queue';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,15 +66,21 @@ export async function GET(request: Request) {
 
     // Not read: the queue still answers, with a mark that nobody was lifted for a report.
     const flagged = await flaggedSessions(supabase, report.athletes.map((a) => a.athleteId), weekStart, weekEnd)
-      .catch((err: unknown) => { console.error('Academy queue: the reports on the runs were not read:', err); return null; });
+      .catch((err: unknown) => { console.error('Academy queue: the reports on the runs were not read:', errorCode(err)); return null; });
+    const withoutPlan = await runsWithoutPlanOn(caller.athleteId, supabase);
     return NextResponse.json({
-      ...buildQueue(report, reviewed, { today: israelToday(), flagged: flagged ?? [], staffWroteOn: await staffWroteOn(supabase, report) }), unmigrated,
+      ...buildQueue(report, reviewed, { today: israelToday(), flagged: flagged ?? [], staffWroteOn: await staffWroteOn(supabase, report), ...(withoutPlan ? { withoutPlan } : {}) }), unmigrated,
       ...(flagged ? {} : { reportsUnread: true }),
     });
   } catch (error: any) {
-    console.error('Academy queue error:', error);
+    console.error('Academy queue error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to build the queue'), { status: 500 });
   }
+}
+
+/** Switch `coach_runs_without_plan`, for this caller. Not known is off. */
+async function runsWithoutPlanOn(athleteId: string | null, supabase: ReturnType<typeof createServerClient>): Promise<boolean> {
+  try { return await isFeatureEnabled('coach_runs_without_plan', athleteId, supabase); } catch { return false; }
 }
 
 /**

@@ -59,8 +59,7 @@ export function toSessionPhotos(payload: Record<string, unknown> | null | undefi
 }
 
 /** "שלישי 13.10" — the day the card is about. */
-export function sessionDayLabel(date: string): string {
-  const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+export function sessionDayLabel(date: string, days: string[] = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']): string {
   const d = new Date(`${date}T12:00:00Z`);
   return `${days[d.getUTCDay()]} ${d.getUTCDate()}.${d.getUTCMonth() + 1}`;
 }

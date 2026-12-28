@@ -1,3 +1,4 @@
+import { byDayAndPlace, byPlace } from '@/lib/plans/day-order';
 import type { DaySessionMark, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
 import { workoutDurationSec } from '@/lib/workout-duration';
@@ -439,9 +440,7 @@ function hardestType(sessions: WeekSession[]): string {
  * session is the evening one and this is therefore the morning one.
  */
 export function buildWeekSessions(workouts: ParsedWorkout[]): WeekSession[] {
-  const ordered = [...workouts].sort(
-    (a, b) => a.dayOfWeek - b.dayOfWeek || (a.partIndex ?? 1) - (b.partIndex ?? 1),
-  );
+  const ordered = [...workouts].sort(byDayAndPlace);
   // Derived from the week, once, and handed to every session in it: an unpaced
   // easy run is then priced at the pace band THIS coach writes (4:50–5:30 here)
   // rather than the module's global 5:00–6:00, which is slower than anything on
@@ -455,8 +454,8 @@ export function buildWeekSessions(workouts: ParsedWorkout[]): WeekSession[] {
     if (kind === 'part') {
       const evening = dayParts.find(x => x.partKind === 'evening');
       const morning = dayParts.find(x => x.partKind === 'morning');
-      if (evening && (w.partIndex ?? 1) < (evening.partIndex ?? 1)) kind = 'morning';
-      else if (morning && (w.partIndex ?? 1) > (morning.partIndex ?? 1)) kind = 'evening';
+      if (evening && byPlace(w, evening) < 0) kind = 'morning';
+      else if (morning && byPlace(w, morning) > 0) kind = 'evening';
     }
 
     return {

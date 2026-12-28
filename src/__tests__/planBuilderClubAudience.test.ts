@@ -12,13 +12,16 @@ import { splitIntoGroups } from '@/lib/ai/splitGroups';
 type Sent = { who: string; paceTarget: boolean; steps: Array<{ targetPaceMinPerKm?: number; notes?: string; groupPaces?: unknown }> };
 const sent: Sent[] = [];
 const told: string[] = [];
+const notes: Array<{ athleteId: string; kind: string }> = [];
+/** What a message did, by runner. None = it arrived on their phone. */
+const did: Record<string, object> = {};
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; paceTarget: boolean; plannedWorkouts: Array<{ steps: Sent['steps'] }> }) => { sent.push({ who: o.athlete.id, paceTarget: o.paceTarget, steps: o.plannedWorkouts.flatMap((w) => w.steps) }); return { status: 'success' }; } }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 // The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
 vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
-vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string }>) => { told.push(...l.map((x) => x.athleteId)); } }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string; kind: string }>) => { told.push(...l.map((x) => x.athleteId)); notes.push(...l); return l.map((x) => ({ status: 'fulfilled', value: did[x.athleteId] ?? { subscriptions: 1, delivered: 1 } })); } }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
 vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
@@ -49,7 +52,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-2
 afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   clearYouthCache();
-  sent.length = 0; told.length = 0;
+  sent.length = 0; told.length = 0; notes.length = 0; for (const k of Object.keys(did)) delete did[k];
   db = createMemoryDb({
     schema: {
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
@@ -171,6 +174,22 @@ describe('who the club week reaches', () => {
     expect([...new Set(told)].sort()).toEqual([P1, P2, P3, NOWATCH].sort());
     expect(r).toMatchObject({ notified: 4, pushed: 4 });
     expect(db.tables.plan_push_status.map((x) => x.athlete_id)).not.toContain(ACAD);
+  });
+
+  it('one publish, one message: "tell me when the plan is up" only for whoever the coach\'s message did not tell', async () => {
+    const go = async (o: Record<string, unknown>) => { notes.length = 0; await S.publishVersion(db.client, await S.saveDraft(db.client, W, FLAT, 'coach'), S.defaultOpts(o), 'coach'); };
+    const got = (kind: string) => notes.filter((n) => n.kind === kind).map((n) => n.athleteId).sort();
+    db.tables.athletes.find((a) => a.id === P2)!.notification_prefs = { plan_ready: true, program: false }; // closed the plan messages
+    did[P3] = { subscriptions: 1, delivered: 0 }; // quiet hours: no phone took it
+    did[NOWATCH] = { subscriptions: 0, delivered: 0 }; // no phone: it is in their inbox
+    await go({ notify: true });
+    expect(got('plan_published')).toEqual([P1, P2, P3, NOWATCH].sort());
+    expect(got('plan_ready')).toEqual([P2, P3].sort());
+  });
+
+  it('published without the coach\'s message: whoever asked is told, as before', async () => {
+    await S.publishVersion(db.client, await S.saveDraft(db.client, W, FLAT, 'coach'), S.defaultOpts({ notify: false }), 'coach');
+    expect(notes.map((n) => `${n.kind} ${n.athleteId}`).sort()).toEqual([P1, P2, P3, NOWATCH].map((id) => `plan_ready ${id}`).sort());
   });
 
   it('the confirm shows the same numbers', async () => {

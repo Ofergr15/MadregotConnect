@@ -14,6 +14,7 @@ import { noClubWeekIds } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -155,7 +156,7 @@ export async function POST(request: Request) {
   } catch (error) {
     // Thrown while the club's week was read, before the first write.
     if (error instanceof PaceGroupsUnclearError) return NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
-    console.error('missed-week error:', error);
+    console.error('missed-week error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update the week', ...(writing ? {} : { code: 'save-failed' }) }, { status: 500 });
   }
 }

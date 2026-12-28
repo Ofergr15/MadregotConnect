@@ -9,7 +9,7 @@ import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const changes = vi.hoisted(() => ({ now: undefined as undefined | { days: Array<{ key: string; dayOfWeek: number; date: string; stale: string[] }>; staleAthletes: string[] } }));
+const changes = vi.hoisted(() => ({ now: undefined as undefined | { days: Array<{ key: string; dayOfWeek: number; date: string; stale: string[] }>; staleAthletes: string[]; messageApproval?: 'needed' | 'unread' } }));
 const track = vi.hoisted(() => ({ data: undefined as unknown, error: undefined as unknown, asked: 0 }));
 vi.mock('@/lib/api', () => ({
   useApi: (key: string | null) => (key?.startsWith('/api/plans/watch-status') ? { data: track.data, error: track.error, mutate: async () => { track.asked += 1; } }
@@ -122,6 +122,25 @@ describe('publishing on a fresh page', () => {
     expect(published).toBe(1);
     expect(sent.map(who)).toEqual([[[['a'], ['published 1']], [['b'], ['published 2']], [['c'], ['published 3']]]]);
     expect(sent[0].wholeWeek).toBe(true);
+  });
+
+  it.each(['needed', 'unread', undefined] as const)('messages need an approval (%s): no message is promised, at the publish or at the send', async (messageApproval) => {
+    changes.now = { days: [], staleAthletes: [], messageApproval }; track.data = { ...none, delivered: false };
+    await open(); await review();
+    expect(body().includes(r.publishNoteHeld)).toBe(!!messageApproval);
+    expect(body().includes(r.publishNote)).toBe(!messageApproval);
+    await press(t.publishAllClipboards);
+    fireEvent.click(Array.from(document.querySelector('[role="status"] button.underline')!.parentElement!.querySelectorAll('button'))[0]); await settle();
+    await waitFor(() => expect(body()).toContain('Runner a'), { timeout: 20_000 });
+    expect(body()).toContain(t.notifyAthletesLabel);
+    const said = () => [t.notifyAthletesOn, t.notifyAthletesHeld, t.notifyLinesTitle].map((x) => body().includes(x));
+    const held = [false, messageApproval === 'needed', false];
+    expect(said().slice(0, 2)).toEqual(messageApproval ? held.slice(0, 2) : [true, false]);
+    const pick = async (name: string) => { fireEvent.click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(name))!); await settle(); };
+    await pick('Runner a'); // one runner alone hears as before, in the words of the preview
+    expect(said()).toEqual([true, false, true]);
+    await pick('Runner b');
+    expect(said()).toEqual(messageApproval ? held : [true, false, true]);
   });
 
   it('not ticked, as it opens: published, and nothing goes to a watch', async () => {

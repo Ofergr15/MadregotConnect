@@ -6,6 +6,7 @@ import { painEyes } from '@/lib/feedback/pain-server';
 import type { SummaryItem } from '@/lib/packs/summary';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     ])];
     const sees = await painEyes(db, caller, people);
     const items = all.filter((i) => i.kind !== 'pain' || sees(i.athleteId));
-    const painHidden = !!membersError || !people.every(sees) || items.length < all.length;
+    const painHidden = !!membersError || !people.every((id) => sees(id)) || items.length < all.length;
     return NextResponse.json({
       summary: {
         weekStart: data.week_start, msgByDay: data.msg_by_day, items, attendance: data.attendance,
@@ -50,7 +51,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       },
     });
   } catch (err: any) {
-    console.error('GET /api/packs/[id]/week-summary error:', err);
+    console.error('GET /api/packs/[id]/week-summary error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

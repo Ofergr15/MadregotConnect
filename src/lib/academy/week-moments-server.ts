@@ -6,10 +6,12 @@ import { ASK_AHEAD_MS, askTimed, asksAhead } from '@/lib/notifications/send-appr
 import { extractWorkouts, plannedForWeek } from './report';
 import { plannedMidpointMetres } from './adherence';
 import { nameOf } from '@/lib/plans/plan-names';
+import { bothNames } from '@/lib/plans/day-names';
 import { COACH_ID } from '@/lib/constants';
 import { MOMENT_KINDS, type MomentKind, draftFor, momentState, onTime, windowOf } from './week-moments';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { swallowAs } from '@/lib/errors/swallowed';
+import { errorCode, swallowAs } from '@/lib/errors/swallowed';
+import { addDaysToDateStr } from '@/lib/utils';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -97,11 +99,12 @@ async function draftContext(db: Db, trainees: string[], weekStart: string) {
     const ws = extractWorkouts((data as { parsed_workouts?: unknown } | null)?.parsed_workouts, 2).filter((w) => !w.optional);
     const on = (day: number) => {
       const parts = ws.filter((w) => w.dayOfWeek === day && w.steps?.length);
-      return parts.find((w) => w.partKind === 'main') ?? parts[0];
+      const main = parts.find((w) => w.partKind === 'main') ?? parts[0];
+      // Two workouts that day: both, as a share and the pack's page name them. The club's week still counts one a day.
+      return bothNames(parts, addDaysToDateStr(weekStart, day)) ?? (main ? nameOf(main) || null : null);
     };
-    const tue = on(2), fri = on(5);
-    out.tue = tue ? nameOf(tue) || null : null;
-    out.fri = fri ? nameOf(fri) || null : null;
+    out.tue = on(2);
+    out.fri = on(5);
     // A row with nothing to run is a rest day.
     const planned = plannedForWeek(ws, weekStart).planned.filter((p) => !p.restRow || p.distanceMax > 0);
     out.sessions = planned.length || null;
@@ -177,7 +180,7 @@ export async function sendMoment(db: Db, momentId: string, nowIso: string, onlyD
   // Only this call's own stamp: a write whose answer was lost may have landed.
   const release = async () => {
     const { error: kept } = await db.from('academy_week_moments').update({ sent_at: null }).eq('id', row.id).eq('sent_at', nowIso);
-    if (kept) console.error('academy moment: it reached nobody, and it still reads as sent:', row.id, kept.message);
+    if (kept) console.error('academy moment: it reached nobody, and it still reads as sent:', row.id, errorCode(kept));
   };
   // Claim first (WHERE sent_at IS NULL): two presses or a press plus the tick send once.
   const claim = db.from('academy_week_moments')
@@ -228,7 +231,7 @@ async function finishCutSends(db: Db, nowIso: string, allowed: (author: string) 
       const left = trainees.filter((a) => !got.has(a));
       if (left.length) sent += (await deliver(db, row, left, nowIso)).sent;
     } catch (e) {
-      console.error('[week-moments] cut send not finished', row.id, e);
+      console.error('[week-moments] cut send not finished', row.id, errorCode(e));
     }
   }
   return sent;
@@ -280,12 +283,12 @@ export async function dispatchScheduledMoments(db: Db, nowIso: string): Promise<
         if (out.nobody) await db.from('academy_week_moments').update({ scheduled_at: null, updated_at: nowIso }).eq('id', r.id).is('sent_at', null);
       } catch (e) {
         // This one stays scheduled for the next tick; the others are not held by it.
-        console.error('[week-moments] scheduled moment not sent', r.id, e);
+        console.error('[week-moments] scheduled moment not sent', r.id, errorCode(e));
       }
     }
     return { sent };
   } catch (e) {
-    console.error('[week-moments] dispatch failed', e);
+    console.error('[week-moments] dispatch failed', errorCode(e));
     return { sent: 0 };
   }
 }

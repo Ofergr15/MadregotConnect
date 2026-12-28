@@ -4,6 +4,7 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { viewingOwnOf } from '@/lib/auth/view-as';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { loadTraineeToday, readTraineeRow } from '@/lib/academy/today-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
     if ('body' in payload && viewingOwnOf(caller, athleteId)) payload.body = { sleep: null, rhr: null, missing: { sleep: null, rhr: null } };
     return NextResponse.json(payload);
   } catch (error: unknown) {
-    console.error('Academy today error:', error);
+    console.error('Academy today error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load today' }, { status: 500 });
   }
 }

@@ -1,11 +1,12 @@
 'use client';
 
 import { nameProblem } from '@/lib/names/latin';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ChevronRight } from 'lucide-react';
 import { cn, GROUP_HEX } from '@/lib/utils';
+import { LoadError } from '@/components/ui';
 import { JOURNEY, JourneyCard, JourneyHero, JourneyScreen, PrimaryButton } from '@/components/onboarding/journey-ui';
 import { RegisterReceived } from '@/app/register/RegisterReceived';
 import { U21RegisterEntry } from '@/app/register/U21RegisterEntry';
@@ -23,6 +24,11 @@ type Step = 'path' | 'details' | 'marathon' | 'fallback' | 'pack';
 import { JOIN_HANDOFF_KEY } from '@/lib/join/flag';
 import { typeClock } from '@/lib/time-entry';
 import { suggestEmail } from '@/lib/join/email-typo';
+import { JOIN_DRAFT_KEY, academyDraftKey, clearDraft, readDraft, saveDraft } from '@/lib/form-draft';
+import { useStepHistory } from '@/lib/use-step-history';
+
+/** What is kept of the form while the tab is open. */
+interface Draft { path: 'club' | 'academy' | null; first: string; last: string; email: string; phone: string; heard: HeardFrom | null; who: string; dist: Distance; time: string; race: string; year: string; noRace: boolean; interest: boolean }
 
 // Bidi isolation for the Latin/number runs inside the Hebrew copy (rich-text tag <ltr>).
 const ltr = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
@@ -70,11 +76,21 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
   const [groupId, setGroupId] = useState<string | null>(null);
   const [interest, setInterest] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
+  // Without the packs the last step has nothing to pick: said there, with a way to read them again.
+  const [packsRead, setPacksRead] = useState<'reading' | 'ok' | 'failed'>('reading');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ state: 'new' | 'pending' | 'member'; email: string } | null>(null);
 
-  useEffect(() => { fetch('/api/public/groups').then((r) => r.json()).then((d) => setGroups(d.groups || [])).catch(() => {}); }, []);
+  const readPacks = useCallback(() => {
+    setPacksRead('reading');
+    fetch('/api/public/groups')
+      .then((r) => r.json())
+      // An error answers without a list.
+      .then((d) => { if (!Array.isArray(d.groups)) throw new Error('no packs'); setGroups(d.groups); setPacksRead('ok'); })
+      .catch(() => setPacksRead('failed'));
+  }, []);
+  useEffect(() => { readPacks(); }, [readPacks]);
   const packs = useMemo(() => groups
     .map((g) => ({ ...g, goal: packGoal(g.marathonGoal || g.name) }))
     .filter((g): g is Group & { goal: number } => g.goal != null)
@@ -89,20 +105,62 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
   const recId = rec?.id ?? null;
   useEffect(() => { if (step === 'pack') setGroupId(recId); }, [step, recId]);
 
-  const go = (s: Step) => { setError(null); setStep(s); window.scrollTo(0, 0); };
+  /** What is wrong with the details, in words ('typo' = asked about); null = nothing. */
+  const detailsProblem = (): string | null => {
+    if (!first.trim() || !last.trim()) return t('errName');
+    // The club's roster is in English letters (lib/names/latin), as on Strava: a Hebrew name
+    // here was dropped at the approval link, which then showed an empty form instead of
+    // "הכול נכון" (sign-up E2E, 2026-10-27) — and an English one is what Strava sign-in matches.
+    if (path === 'club' && nameProblem(`${first} ${last}`) === 'not-latin') return t('errNameLatin');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return t('errEmail');
+    if (suggestEmail(email) && typoOk !== email.trim()) return 'typo';
+    if (phone.trim() && phone.replace(/\D/g, '').length < 9) return t('errPhone');
+    return null;
+  };
+  const { go, resume, openedNew, finish } = useStepHistory<Step>(initialPath ? 'details' : 'path', (s) => { setError(null); setStep(s); window.scrollTo(0, 0); }, (steps) => {
+    if (steps[steps.length - 1] === 'path' || steps[steps.length - 1] === 'details') return null;
+    const wrong = detailsProblem();
+    if (path !== 'club' || wrong) return { at: 'details', say: () => setError(wrong) };
+    if (steps[steps.length - 1] === 'pack' && !noRace && !parseTime(time)) {
+      const at = steps[steps.length - 2];
+      return { at, say: () => setError(t(at === 'fallback' ? 'errTime' : 'errMarathonTime')) };
+    }
+    return null;
+  });
+  // A reload, or Back from the academy's form: what was typed, and the step it was typed on. Opened anew (a link, the
+  // start button): whoever is here now does not meet what somebody else typed in this tab, nor on the academy's form after it.
+  const [draftRead, setDraftRead] = useState(false);
+  useEffect(() => {
+    if (openedNew()) clearDraft(JOIN_DRAFT_KEY, JOIN_HANDOFF_KEY, academyDraftKey(null));
+    const d = readDraft<Draft>(JOIN_DRAFT_KEY);
+    if (d) {
+      setPath(initialPath ?? d.path);
+      setFirst(d.first); setLast(d.last); setEmail(d.email); setPhone(d.phone); setHeard(d.heard); setWho(d.who);
+      setDist(d.dist); setTime(d.time); setRace(d.race); setYear(d.year); setNoRace(d.noRace); setInterest(d.interest);
+      const at = resume();
+      if (at) setStep(at);
+    }
+    setDraftRead(true);
+  }, [initialPath, resume, openedNew]);
+  useEffect(() => {
+    if (!draftRead || done) return;
+    saveDraft(JOIN_DRAFT_KEY, { path, first, last, email, phone, heard, who, dist, time, race, year, noRace, interest } satisfies Draft, [first, last, email, phone, heard, time]);
+  }, [draftRead, done, path, first, last, email, phone, heard, who, dist, time, race, year, noRace, interest]);
+  // Sent: nothing is kept.
+  const finished = useRef(false);
+  useEffect(() => {
+    if (!done || finished.current) return;
+    finished.current = true;
+    clearDraft(JOIN_DRAFT_KEY, JOIN_HANDOFF_KEY);
+    finish();
+  }, [done, finish]);
   const toAcademy = () => {
     try { sessionStorage.setItem(JOIN_HANDOFF_KEY, JSON.stringify({ firstName: first.trim(), lastName: last.trim(), email: email.trim(), phone: phone.trim(), heard, who: who.trim() })); } catch { /* private mode: the form asks again */ }
     router.push('/academy-register?from=join');
   };
   const details = () => {
-    if (!first.trim() || !last.trim()) return setError(t('errName'));
-    // The club's roster is in English letters (lib/names/latin), as on Strava: a Hebrew name
-    // here was dropped at the approval link, which then showed an empty form instead of
-    // "הכול נכון" (sign-up E2E, 2026-10-27) — and an English one is what Strava sign-in matches.
-    if (path === 'club' && nameProblem(`${first} ${last}`) === 'not-latin') return setError(t('errNameLatin'));
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(t('errEmail'));
-    if (suggestEmail(email) && typoOk !== email.trim()) return setError('typo');
-    if (phone.trim() && phone.replace(/\D/g, '').length < 9) return setError(t('errPhone'));
+    const wrong = detailsProblem();
+    if (wrong) return setError(wrong);
     if (path === 'academy') return toAcademy();
     go('marathon');
   };
@@ -231,12 +289,12 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
     <JourneyCard className="!bg-[#F1EBFF]">
       <b className="block text-[14.5px] font-black text-[#3B1F8F]">{t.rich('slowerTitle', { pace: paceOf(slowest.goal, DISTANCE_KM.marathon), ltr })}</b>
       <small className="mt-0.5 block text-[12.5px] text-[#4B3A7A]">{t('slowerDesc')}</small>
-      <button type="button" onClick={toAcademy} className="mt-2 min-h-[40px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">{t('toAcademy')}</button>
+      <button type="button" onClick={toAcademy} className="mt-2 min-h-[44px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">{t('toAcademy')}</button>
     </JourneyCard>
   );
   return (
     <JourneyScreen testId="join-pack" hero={hero(t('packTitle'), t('packSubtitle'))}
-      actions={<>{err}<PrimaryButton disabled={busy} onClick={() => void submit()}>{busy ? t('sending') : t('send')}</PrimaryButton></>}>
+      actions={<>{err}<PrimaryButton disabled={busy || !packs.length} onClick={() => void submit()}>{busy ? t('sending') : t('send')}</PrimaryButton></>}>
       <Back onClick={() => go(dist === 'marathon' && !noRace ? 'marathon' : 'fallback')} />
       {/* The address every mail from here goes to, said back once before sending: a typo
           in the name part (grosfeldofr@) is invisible to any checker (2026-10-20). */}
@@ -251,6 +309,9 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
           {rec ? t.rich('recPack', { n: rec.index + 1, b: (c) => <b>{c}</b> }) : t.rich('recAcademy', { b: (c) => <b>{c}</b> })}
         </p>
       )}
+      {!packs.length && (packsRead === 'reading'
+        ? <p role="status" className="py-6 text-center text-[14px]" style={{ color: JOURNEY.soft }}>{t('packsLoading')}</p>
+        : <LoadError onRetry={readPacks} title={t('packsFailed')} description={t('packsFailedSub')} className="py-6" />)}
       {academyFirst && academyCard}
       {packs.map((p) => (
         <button key={p.id} type="button" onClick={() => setGroupId(p.id)} aria-pressed={groupId === p.id}

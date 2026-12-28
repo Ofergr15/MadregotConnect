@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { appleSignInOn, isSignInEligible } from '@/lib/auth/apple-signin';
+import { accountFirstOn } from '@/lib/auth/one-account';
 import { appleAudiences, verifyAppleIdentityToken } from '@/lib/auth/apple-identity';
 import { notifyAdminNewSignupRequest, notifyRegistrationReceived } from '@/lib/email';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
@@ -12,6 +13,7 @@ import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-statu
 import { signupAlertName } from '@/lib/signup';
 import { entryQueueSignupUrl } from '@/lib/signup-queue';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { waitingAccountAt } from './account';
 import { answer, refuse, type Body } from './http';
 import { REPLACED_BY, checkAge, cleanPhone, readJoiner, withJoiner, type Joiner } from './joiner';
 import { REQUEST_COLUMNS, plainAddress, standingOf, waitingBody, type RequestRow } from './person';
@@ -101,11 +103,12 @@ export async function sendRequest(db: SupabaseClient, body: Body, request: Reque
   const channel = signupChannel(body.channel);
   const secret = newStatusSecret();
   const joiner: Joiner = { birthDate: age.birthDate, guardianPhone: age.guardianPhone, proven: hashOfEmail(email), ...(who.proof ? { via: who.proof.id } : {}) };
-  const values = { email, group_id: null, status: 'pending', source: 'public-form', channel, full_name: fullName, phone, status_secret_hash: hashStatusSecret(secret), apple_sub: who.apple?.sub ?? null };
+  const base = { email, group_id: null, status: 'pending', source: 'public-form', channel, full_name: fullName, phone, status_secret_hash: hashStatusSecret(secret), apple_sub: who.apple?.sub ?? null };
 
   let created: RequestRow | null = null;
   for (let turn = 0; turn < 2 && !created; turn++) {
     const old = standing.is === 'new' ? standing.unproven : null;
+    const values = { ...base, ...(standing.hasRow ? { apple_sub: null } : {}) };
     if (old) {
       // Somebody else's unproven form with this address: nothing of it stays, not even their key.
       const taken = await writing(
@@ -202,12 +205,16 @@ export async function correctRequest(db: SupabaseClient, body: Body): Promise<Re
 
   let stranger: RequestRow | null = null;
   if (proof && proof.email !== row.email) {
+    // The request belongs to the account at its address: moved to another one, it would open a second account.
+    if (await accountFirstOn(db) && await waitingAccountAt(db, row.email)) return refuse('address-taken', 409);
     const made = await requestOf(db, proof);
     if (made && made.id !== row.id) return refuse('proof', 401);
     const standing = await standingOf(db, proof.email);
     if (row.athlete_id || (standing.is !== 'new' && standing.is !== 'declined')) return refuse('address-taken', 409);
     if (standing.is === 'new') stranger = standing.unproven;
     patch.email = proof.email;
+    // The approval will find the row that is there: no Apple ID goes onto it, and it is opened by a code only.
+    if (standing.hasRow) Object.assign(patch, { apple_sub: null, status_grant_used_at: new Date().toISOString() });
     joiner = { ...joiner, proven: hashOfEmail(proof.email), via: proof.id };
   }
   if (proof) provenAt = proof.provenAt;
@@ -220,7 +227,7 @@ export async function correctRequest(db: SupabaseClient, body: Body): Promise<Re
     if (error) throw error;
   }
   // Conditions in the write itself: a decision, or another phone's new address, stands.
-  const { data, error } = await db.from('signup_requests').update(patch).eq('id', row.id).eq('status', 'pending').eq('email', row.email).select(REQUEST_COLUMNS);
+  const { data, error } = await writing(patch, (p) => db.from('signup_requests').update(p).eq('id', row.id).eq('status', 'pending').eq('email', row.email).select(REQUEST_COLUMNS));
   if (error?.code === '23505') return refuse('address-taken', 409);
   if (error) throw error;
   const now = (data as RequestRow[])[0];

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
     if (acts.error) return NextResponse.json({ error: 'Failed to read the runs' }, { status: 500 });
     // Without the tests on record, a run already saved as one would be offered as new.
     if (tests.error && !isSchemaMissing(tests.error)) {
-      console.error('GET /api/academy/tests/watch: the tests on record were not read:', tests.error);
+      console.error('GET /api/academy/tests/watch: the tests on record were not read:', errorCode(tests.error));
       return NextResponse.json({ error: 'Failed to read the tests' }, { status: 500 });
     }
 
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
       recorded: ((tests.error ? [] : tests.data) || []).map((t: any) => `${String(t.test_date).slice(0, 10)}:${t.protocol || '30min'}`),
     });
   } catch (err) {
-    console.error('GET /api/academy/tests/watch error:', err);
+    console.error('GET /api/academy/tests/watch error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to look' }, { status: 500 });
   }
 }

@@ -11,9 +11,11 @@ import { clubMatchFor, isSyntheticEmail, normalizeEmail, normalizePhone, suggest
 import { createMoveInInvite } from './move-in-invite';
 import { parseBulk } from './manage';
 import { runBulk } from './manage-server';
+import { watchMessageHeld } from '@/lib/notifications/send-approval';
 import { inviteUrl } from './intake';
 import { currentMail, loadMailStates, type MailState } from './invite-email';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
+import { errorCode } from '@/lib/errors/swallowed';
 import {
   coachForNick, importIntake, importStage, isImportedIntake, isStuck,
   type ImportRow, type ImportStage, type SheetResults,
@@ -196,7 +198,7 @@ export async function commitImport(supabase: Db, caller: VerifiedCaller, input: 
       skipped++;
       // The account got a card since the read (the partial unique index).
       if (linkTo && String((error as { code?: string }).code) === '23505') alreadyThere++;
-      else console.error('academy import: card insert failed:', error.message);
+      else console.error('academy import: card insert failed:', errorCode(error));
       continue;
     }
     cards.push({ id: `new-${r.key}`, name: r.name, email: r.email, phone: r.phone, athlete_id: linkTo, archived_at: null });
@@ -283,7 +285,7 @@ export function athleteExtrasFromIntake(intake: Record<string, any>): Record<str
   return out;
 }
 
-export interface InviteOutcome { cardId: string; ok: boolean; error?: string; emailed?: boolean; emailError?: string | null; moved?: boolean; /** Invited, and saving the coaches from the file failed: to be checked. */ coachesNotSet?: boolean }
+export interface InviteOutcome { cardId: string; ok: boolean; error?: string; emailed?: boolean; emailError?: string | null; moved?: boolean; /** Invited, and saving the coaches from the file failed: to be checked. */ coachesNotSet?: boolean; /** Item 142, `moved`: their message waits for an approval / could not be put up for one, so it is not sent. */ messageWaits?: true; messageLost?: true }
 
 /**
  * Takes this caller's "chosen by" off a card whose invitation failed. Only that: the answers are the ones on the card
@@ -297,7 +299,14 @@ async function unchoose(supabase: Db, cardId: string, by: string | null): Promis
   const { invitedBy: _mine, ...imp } = intake?._import ?? {};
   const { error } = unread ? { error: unread }
     : await supabase.from('academy_candidates').update({ intake: { ...intake, _import: imp } }).eq('id', cardId).is('invited_at', null);
-  if (error) console.error('academy import: not invited, and the card still says who chose it:', cardId, error.message);
+  if (error) console.error('academy import: not invited, and the card still says who chose it:', cardId, errorCode(error));
+}
+
+/** Item 142: are several of these club members, who hear on their phones? Asked only while group messages need an approval; not read = yes. */
+async function severalMembers(supabase: Db, cardIds: string[]): Promise<boolean> {
+  if (cardIds.length < 2 || !(await watchMessageHeld())) return false;
+  const { data, error } = await supabase.from('academy_candidates').select('id, athlete_id, invited_at').in('id', cardIds);
+  return !!error || ((data ?? []) as Array<{ athlete_id: string | null; invited_at: string | null }>).filter((c) => c.athlete_id && !c.invited_at).length > 1;
 }
 
 /**
@@ -307,11 +316,12 @@ async function unchoose(supabase: Db, cardId: string, by: string | null): Promis
  */
 export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardIds: string[]): Promise<InviteOutcome[]> {
   const out: InviteOutcome[] = [];
+  const partOfMany = await severalMembers(supabase, cardIds);
   for (const id of cardIds) {
     const { data: c, error: unread } = await supabase.from('academy_candidates')
       .select('id, name, email, phone, source, athlete_id, invited_at, intake').eq('id', id).maybeSingle();
     if (unread) {
-      console.error('academy import: card read failed, not invited:', unread.message);
+      console.error('academy import: card read failed, not invited:', errorCode(unread));
       out.push({ cardId: id, ok: false, error: 'read_failed' });
       continue;
     }
@@ -328,8 +338,8 @@ export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardI
     if (card.athlete_id) {
       const parsed = parseBulk({ athleteIds: [card.athlete_id], action: 'add', existing: true, coachIds, notify: true });
       if (typeof parsed === 'string') { out.push({ cardId: id, ok: false, error: parsed }); continue; }
-      const res = await runBulk(parsed, caller);
-      const json = await res.json().catch(() => ({})) as { results?: Array<{ ok: boolean; error?: string }> };
+      const res = await runBulk(parsed, caller, { partOfMany });
+      const json = await res.json().catch(() => ({})) as { results?: Array<{ ok: boolean; error?: string; messageWaits?: true; messageLost?: true }> };
       const r = json.results?.[0];
       if (!res.ok || !r?.ok) { out.push({ cardId: id, ok: false, error: r?.error || 'move_failed' }); continue; }
       // An existing account keeps a band it already has; one without gets the file's.
@@ -340,17 +350,17 @@ export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardI
         const { data: a, error: readError } = await supabase.from('athletes').select('academy_intake').eq('id', card.athlete_id).maybeSingle();
         const cur = ((a as { academy_intake?: Record<string, unknown> | null } | null)?.academy_intake) ?? {};
         // Unread answers are left alone (the trainee is moved already): the results stay on the card.
-        if (readError) console.error('academy import: answers read failed, sheet results not copied:', readError.message);
+        if (readError) console.error('academy import: answers read failed, sheet results not copied:', errorCode(readError));
         else if (!cur.sheet_results) await supabase.from('athletes').update({ academy_intake: { ...cur, sheet_results: intake.sheet_results } }).eq('id', card.athlete_id);
       }
-      out.push({ cardId: id, ok: true, moved: true });
+      out.push({ cardId: id, ok: true, moved: true, ...(r.messageWaits ? { messageWaits: true } : {}), ...(r.messageLost ? { messageLost: true } : {}) });
       continue;
     }
 
     if (!card.email) { out.push({ cardId: id, ok: false, error: 'no_email' }); continue; }
     // The staff block first, so the auto-accept knows who chose them (register → acceptImported).
     const stamp = await supabase.from('academy_candidates').update({ intake }).eq('id', id);
-    if (stamp.error && !isMissingColumn(stamp.error)) console.error('academy import: intake stamp failed:', stamp.error.message);
+    if (stamp.error && !isMissingColumn(stamp.error)) console.error('academy import: intake stamp failed:', errorCode(stamp.error));
     const result = await createMoveInInvite(caller, {
       name: card.name, email: card.email, phone: card.phone || '', coachIds, cardId: id, bandId,
       athleteExtras: athleteExtrasFromIntake(card.intake),

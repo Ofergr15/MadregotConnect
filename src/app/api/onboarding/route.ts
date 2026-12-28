@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -163,7 +164,7 @@ export async function GET(request: Request) {
       ...(card ? { card } : {}),
     });
   } catch (err) {
-    console.error('Failed to resolve onboarding state:', err);
+    console.error('Failed to resolve onboarding state:', errorCode(err));
     return NextResponse.json({ error: 'Failed to resolve onboarding state' }, { status: 500 });
   }
 }
@@ -222,7 +223,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, ...updates });
   } catch (err) {
-    console.error('Failed to save onboarding state:', err);
+    console.error('Failed to save onboarding state:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save onboarding state' }, { status: 500 });
   }
 }

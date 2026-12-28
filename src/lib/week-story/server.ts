@@ -28,7 +28,7 @@ import { markKm, pairKm, planKmPaces, type KmMark } from './long';
 import { weekTargetRange, type WeekPlanTotals } from '@/lib/plans/week-target';
 import { cleanLayout, memberChoices, pickTheme, pickWorkout, type StoryLayout, type Theme, type WorkoutPick } from './layout';
 import { addDays, storyWindow, weekdayOf, type StoryWindow, type WeekNumbers } from './model';
-import { buildWeekSummary, planWeekOfSummary, type SummaryPlan, type SummaryRun, type SummaryWindow, type WeekSummary } from './summary';
+import { buildWeekSummary, planHasDistances, planWeekOfSummary, type SummaryPlan, type SummaryRun, type SummaryWindow, type WeekSummary } from './summary';
 
 /**
  * "השבוע שלך" — what one athlete's week story is made of (lib/week-story/model.ts for the
@@ -142,7 +142,7 @@ export async function planBreakdownFor(db: Db, athleteId: string, weekStart: str
   // For staff that can be a week written by hand: its club days are the published ones (lib/plans/by-hand.ts).
   const plan = await pickedOneByHand(db, pickPlan(rows, athleteId), weekStart);
   if (opts.ownOnly && !plan?.athlete_id) return null;
-  const dayWorkouts = opts.ownOnly || noClub ? [] : await daySessionWorkouts(weekStart);
+  const dayWorkouts = opts.ownOnly || noClub ? [] : await daySessionWorkouts(weekStart, athleteId);
   const lane = plan && !plan.athlete_id ? (await groupNumberForAthlete(db as never, athleteId, weekStart)) as Lane : null;
   return breakdownForLane(plan, lane, dayWorkouts);
 }
@@ -425,6 +425,8 @@ async function readClubWeek(db: Db, w: StoryWindow): Promise<StoryClub> {
   };
 }
 
+interface StoryWeekScore { plannedCount?: number; avgScore?: number | null }
+
 async function academyFor(db: Db, athleteId: string, w: StoryWindow, activityIds: string[]): Promise<StoryAcademy | null> {
   const [{ computeAcademyWeekAdherence }, { loadBoardMarks }] = await Promise.all([
     import('@/lib/academy/report'), import('@/lib/academy/board-server'),
@@ -434,11 +436,13 @@ async function academyFor(db: Db, athleteId: string, w: StoryWindow, activityIds
     loadBoardMarks(db as never, { athleteId, weekStart: w.weekStart, weekEnd: w.weekEnd, activityIds }).catch(() => null),
     planBreakdownFor(db, athleteId, addDays(w.weekStart, 7), { ownOnly: true, isStaff: STORY_READER_IS_STAFF }).catch(() => null),
   ]);
-  const row = (adh as { athletes?: Array<{ athleteId?: string; week?: { plannedCount?: number; avgScore?: number | null } }> } | null)?.athletes?.[0];
+  const row = (adh as { athletes?: Array<{ athleteId?: string; week?: StoryWeekScore & { all?: StoryWeekScore } }> } | null)?.athletes?.[0];
   const comments = marks ? [...marks.commentsByDate.values()].reduce((s, n) => s + n, 0) : 0;
   const sessions = next?.sessions?.filter((s) => !s.optional).length ?? 0;
   // A week with nothing planned has no score: its average is 0 of 0, and would read as a plan nobody followed.
-  const graded = row?.week?.plannedCount ? row.week.avgScore : null;
+  // Over both workouts of a day that has two, as the weekly report scores the same week.
+  const scored = row?.week?.all ?? row?.week;
+  const graded = scored?.plannedCount ? scored.avgScore : null;
   return { comments, score: graded != null ? Math.round(graded * 100) : null, nextSessions: sessions, ...nextWeekKm(next) };
 }
 
@@ -600,6 +604,7 @@ export async function loadWeekSummary(db: Db, athleteId: string, w: SummaryWindo
     plan = {
       plannedKm: sum.plannedKm, km: sum.km, sessionsPlanned: sum.sessionsPlanned, sessionsDone: sum.sessionsDone,
       missed: sum.days.filter((d) => d.missed).map((d) => ({ dayOfWeek: d.dayOfWeek, plannedKm: d.planned })),
+      hasDistances: planHasDistances(breakdown.sessions),
     };
   }
   return buildWeekSummary({

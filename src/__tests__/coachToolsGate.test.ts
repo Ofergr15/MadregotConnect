@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PaceSession } from '@/lib/academy/coach-tools';
 import type { ReadinessInputs } from '@/lib/academy/readiness-board';
 import type { ReadinessRead } from '@/lib/academy/readiness-server';
@@ -68,7 +68,13 @@ vi.mock('@/lib/academy/pace-update-work', async (real) => ({ ...await real<objec
 let slowerSwitch = false;
 vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (f: string) => f === 'pace_slower_when_hr_rose' && slowerSwitch }));
 
+let caller: Record<string, unknown> = {};
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller }) }));
+vi.mock('@/lib/academy/pairing-server', () => ({ visibleTraineeIds: async () => new Set(IDS) }));
+
 const { buildCoachTools } = await import('@/lib/academy/coach-tools-build');
+const { GET } = await import('@/app/api/academy/coach-tools/route');
 const NOW = new Date('2026-10-13T17:15:00Z');
 
 beforeEach(() => {
@@ -233,5 +239,39 @@ describe('what could not be read', () => {
       failNotes = planned = false;
       failWeeks = [];
     }
+  });
+});
+
+describe('GET /api/academy/coach-tools, "view as" a coach who trains too', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); });
+  const list = async (athleteId: string, viewing: boolean) => {
+    caller = { athleteId, isStaff: true, isSuperUser: false, ...(viewing ? { viewingAsBy: 'admin@example.com' } : {}) };
+    const res = await GET(new Request('http://x/api/academy/coach-tools'));
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ pace: Array<{ athleteId: string; readiness?: object }>; paused: Array<{ athleteId: string; reasons: string[] }> }>;
+  };
+  const own = <T extends { athleteId: string }>(rows: T[], id: string) => rows.find((r) => r.athleteId === id);
+  const others = <T extends { athleteId: string }>(rows: T[], id: string) => rows.filter((r) => r.athleteId !== id);
+
+  it.each(['pain', 'rhr'])('their own row (%s) is not among the paused and says neither', async (id) => {
+    const was = await list(id, false);
+    const now = await list(id, true);
+    expect(own(was.paused, id)?.reasons).toEqual([id]);
+    expect(own(now.paused, id)).toBeUndefined();
+    expect(own(now.pace, id)?.readiness).toMatchObject({ pain: false, rhrFlag: false, rhrKnown: false });
+    expect(others(now.paused, id)).toEqual(was.paused.filter((r) => r.athleteId !== id));
+    expect(others(now.pace, id)).toEqual(was.pace);
+  });
+
+  it('a slower pace, which is never held, does not carry it either', async () => {
+    sessions.splice(0, sessions.length, ...faster.map((s) => ({ ...s, actualSec: 252 })));
+    expect(own((await list('pain', false)).pace, 'pain')?.readiness).toMatchObject({ pain: true, rhrKnown: true });
+    expect(own((await list('pain', true)).pace, 'pain')?.readiness).toMatchObject({ pain: false, rhrKnown: false });
+  });
+
+  it('what is not theirs alone stays: very tired, a weak feel, and every row of a coach who has none', async () => {
+    for (const id of ['tired', 'feel']) expect((await list(id, true)).paused).toEqual((await list(id, false)).paused);
+    expect(await list('coach', true)).toEqual(await list('coach', false));
   });
 });

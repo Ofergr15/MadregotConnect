@@ -165,4 +165,21 @@ describe('Strava callback, link mode', () => {
       expect((await callback(inApp)).headers.get('location')).toBe('madregot://data-sources/strava?result=error&reason=strava_stays_for_now');
     }
   });
+  it('a save the database turned down: only its code is logged, never the values of the row', async () => {
+    const d: ReturnType<typeof createMemoryDb> = createMemoryDb({
+      schema: { app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'garmin_auth', 'strava_auth', 'strava_athlete_id', 'strava_enabled', 'data_source', 'avatar_url'] },
+      unique: { app_settings: [['key']] },
+      fail: (q) => (q.table === 'athletes' && q.op === 'update' ? { code: '23505', message: 'duplicate key', details: 'Key (strava_athlete_id)=(777) already exists.' } as never : null),
+    });
+    d.tables.athletes.push({ id: VICTIM, garmin_auth: null, strava_auth: null, strava_athlete_id: null, strava_enabled: false, data_source: 'garmin', avatar_url: null });
+    clientImpl = () => d.client;
+    const lines: unknown[][] = [];
+    const spies = (['error', 'warn', 'info'] as const).map((k) => vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { lines.push(a); }));
+    const st = signLinkState(VICTIM)!;
+    await reserveLinkState(d.client, st, VICTIM);
+    await callback(st);
+    spies.forEach((x) => x.mockRestore());
+    expect(lines).toContainEqual(['Failed to save Strava auth:', '23505']);
+    expect(JSON.stringify(lines)).not.toContain('777');
+  });
 });

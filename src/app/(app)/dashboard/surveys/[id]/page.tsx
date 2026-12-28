@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { CheckCircle2, HelpCircle, Loader2 } from 'lucide-react';
-import { Card, EmptyState, LoadingBlock } from '@/components/ui';
+import { Card, EmptyState, LoadError, LoadingBlock } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { apiHeaders } from '@/lib/api';
+import { answerSurvey, lostAnswer, mineOf, type MyAnswers } from '@/lib/survey-answer';
 
 interface Survey {
   id: string;
@@ -39,17 +40,24 @@ export default function SurveyPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const id = localStorage.getItem('athlete_id') || '';
     setAthleteId(id);
     apiHeaders()
       .then(h => fetch(`/api/surveys/${surveyId}${id ? `?athleteId=${id}` : ''}`, { headers: h }))
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => { setSurvey(d.survey); setMine(d.myResponses ?? (d.myResponse != null ? [d.myResponse] : [])); setResults(d.results ?? null); })
-      .catch(() => setNotFound(true))
+      .then((r) => {
+        if (r.ok) return r.json();
+        // "Not found" is an answer (or a survey that is not for them); anything else was not read.
+        if (r.status === 404 || r.status === 403 || r.status === 400) { setNotFound(true); return null; }
+        throw new Error(String(r.status));
+      })
+      .then((d) => { if (!d) return; setSurvey(d.survey); setMine(d.myResponses ?? (d.myResponse != null ? [d.myResponse] : [])); setResults(d.results ?? null); })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  }, [surveyId]);
+  }, [surveyId, attempt]);
 
   // Refetched after an answer rather than patched in by hand, so the lists are
   // the server's and a changed answer moves the name instead of copying it.
@@ -65,18 +73,15 @@ export default function SurveyPage() {
     }
   };
 
+  const unsure = useRef(false);
   const answer = async (optionIndex: number) => {
     if (!athleteId || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch(`/api/surveys/${surveyId}/respond`, {
-        method: 'POST',
-        headers: await apiHeaders(true),
-        body: JSON.stringify({ athleteId, optionIndex }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || t('submitError'));
+      const end = await answerSurvey<MyAnswers & { results?: SurveyResult[] | null }>({ surveyId, athleteId, option: optionIndex, shown: mine, unsure });
+      if (end.state === 'moved') { setMine(mineOf(end.now)); setResults(end.now.results ?? null); if (lostAnswer(end.now, mine, optionIndex)) setError(t('submitError')); return; }
+      if (end.state === 'failed') throw new Error(end.message || t('submitError'));
       setMine((m) => (survey?.multi_answer ? (m.includes(optionIndex) ? m.filter((x) => x !== optionIndex) : [...m, optionIndex]) : [optionIndex]));
       void refresh();
     } catch (err: unknown) {
@@ -95,22 +100,24 @@ export default function SurveyPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4">
+      <div className="min-h-[60vh] flex items-center justify-center px-4">
         <LoadingBlock />
       </div>
     );
   }
 
+  if (failed) return <LoadError onRetry={() => { setFailed(false); setLoading(true); setAttempt((n) => n + 1); }} />;
+
   if (notFound || !survey) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4">
+      <div className="min-h-[60vh] flex items-center justify-center px-4">
         <EmptyState icon={HelpCircle} title={t('notFound')} />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-8">
+    <div className="min-h-[60vh] flex items-center justify-center px-4 py-8">
       <Card className="max-w-md w-full">
         <p className="text-xs font-bold text-brand-600 uppercase tracking-wider mb-2">{t('title')}</p>
         <h1 className="text-lg font-bold text-ink-700 mb-5" dir="auto">{question}</h1>

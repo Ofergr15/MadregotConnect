@@ -7,10 +7,13 @@ import { FEATURES } from '@/lib/features/flags';
 import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 
 type Push = { athleteId: string; kind: string; category?: string; actorAthleteId: string | null; tag?: string; copy: (l: 'he' | 'en') => { title: string; body: string } };
-const h = vi.hoisted(() => ({ caller: {} as Record<string, unknown>, push: vi.fn(async (_p: unknown) => ({})) }));
+const h = vi.hoisted(() => ({ caller: {} as Record<string, unknown>, push: vi.fn(async (_p: unknown) => ({})), lost: new Set<string>() }));
 let mem = createMemoryDb({ schema: {} });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
-vi.mock('@/lib/push', () => ({ notifyAthlete: h.push }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async (p: { athleteId: string; dedupKey?: string }) => {
+  if (p.dedupKey && !h.lost.has(p.athleteId)) mem.tables.scheduled_notifications?.push({ dedup_key: p.dedupKey, created_at: new Date().toISOString() });
+  return h.push(p);
+} }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>()), resolveVerifiedCaller: async () => ({ denied: null, caller: h.caller }) }));
 
 const COACH = { athleteId: 'c1', role: 'academy_coach', roles: ['academy_coach'], isStaff: true, isSuperUser: false };
@@ -23,10 +26,10 @@ const call = (route: unknown, method: string, body: unknown) =>
   (route as Route)[method](new Request('http://x/api', { method, body: JSON.stringify(body) }));
 
 beforeEach(() => {
-  h.push.mockClear(); h.caller = COACH;
+  h.push.mockClear(); h.lost.clear(); h.caller = COACH;
   mem = createMemoryDb({ schema: {
     athletes: ['id', 'name', 'coach_id', 'is_academy', 'approved', 'status', 'academy_coach_id', 'academy_band_id', 'academy_bands', 'academy_pace_offset_sec', 'group_id', 'role', 'extra_roles', 'is_youth', 'garmin_auth'],
-    academy_trainee_coaches: ['athlete_id', 'coach_id', 'created_at', 'since'],
+    academy_trainee_coaches: ['athlete_id', 'coach_id', 'created_at', 'since'], scheduled_notifications: ['dedup_key', 'created_at'],
     academy_tests: ['id', 'athlete_id', 'status', 'protocol', 'test_date'],
     academy_goals: ['athlete_id', 'goal_type', 'target_race', 'target_race_date', 'goal_time_sec', 'event_id', 'distance_km', 'location', 'date_is_estimate', 'result_sec', 'result_activity_id', 'result_at', 'updated_by', 'updated_at'],
     academy_candidates: ['id', 'athlete_id'], events: ['id', 'name', 'date'], groups: ['id', 'name'],
@@ -127,6 +130,27 @@ describe('a goal somebody else changed (E-08)', () => {
     turn(true); h.caller = TRAINEE;
     await save();
     expect(sent().map((p) => [p.athleteId, p.kind]).sort()).toEqual([['c1', 'academy_goal_set'], ['c2', 'academy_goal_set']]);
+  });
+
+  it('the trainee saves their own goal again with nothing changed: the coaches heard it once; a new target is told', async () => {
+    h.caller = TRAINEE;
+    await save(); await save();
+    expect(sent()).toHaveLength(2);
+    await save({ goalTimeSec: 11_400 });
+    expect(sent()).toHaveLength(4);
+  });
+
+  it('their own goal, and one coach was not told of it: saved again, that coach hears', async () => {
+    h.caller = TRAINEE; mem.tables.academy_goals.length = 0; h.lost.add('c2');
+    await save(); h.lost.clear();
+    await save(); await save();
+    expect(sent().map((p) => p.athleteId).sort()).toEqual(['c1', 'c2', 'c2']);
+  });
+
+  it('a first goal of their own is told', async () => {
+    h.caller = TRAINEE; mem.tables.academy_goals.length = 0;
+    await save();
+    expect(sent()).toHaveLength(2);
   });
 });
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { deleteApplication } from '@/lib/academy/manage-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function DELETE(request: Request) {
     }
     return await deleteApplication({ athleteId, candidateId });
   } catch (error) {
-    console.error('Academy application delete error:', error);
+    console.error('Academy application delete error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
   }
 }

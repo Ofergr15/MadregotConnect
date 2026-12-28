@@ -19,7 +19,13 @@ describe('what the coach still has to fill in', () => {
 const caller = vi.fn();
 const coaches = vi.fn(async () => true);
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: () => caller() }));
-vi.mock('@/lib/academy/pairing-server', () => ({ mayCoach: () => coaches() }));
+vi.mock('@/lib/academy/pairing-server', () => ({ mayCoach: () => coaches(), isAcademyManager: (c: { roles?: string[] }) => !!c.roles?.includes('academy_manager') }));
+const sw = { rule: false, choice: true };
+vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async () => sw.rule }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (k: string) => k === 'academy_track_choice' && sw.choice }));
+let u21: string[] = [];
+vi.mock('@/lib/academy/u21', () => ({ isU21: () => false, u21Among: async () => new Set(u21) }));
+let row: Record<string, unknown> = {};
 const updates: Array<Record<string, unknown>> = [];
 function q(result: unknown) {
   const o: Record<string, unknown> = {};
@@ -32,14 +38,14 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (t: string) => (t === 'academy_bands'
       ? q({ data: { id: 'b5', active: true } })
-      : q({ data: { academy_intake: { medicalHistory: 'בריא' } } })),
+      : q({ data: { academy_intake: { medicalHistory: 'בריא' }, ...row } })),
   }),
 }));
 
 const { GET, PUT } = await import('@/app/api/academy/trainee-setup/route');
 const put = (b: unknown) => PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify(b) }));
 
-beforeEach(() => { caller.mockReset(); coaches.mockReset(); coaches.mockResolvedValue(true); updates.length = 0; });
+beforeEach(() => { sw.rule = false; sw.choice = true; u21 = []; row = {}; caller.mockReset(); coaches.mockReset(); coaches.mockResolvedValue(true); updates.length = 0; });
 
 describe('PUT /api/academy/trainee-setup', () => {
   it('refuses the trainee themselves', async () => {
@@ -71,5 +77,35 @@ describe('PUT /api/academy/trainee-setup', () => {
   it('rejects a coaching type the academy does not sell', async () => {
     caller.mockResolvedValue({ denied: null, caller: { athleteId: 'coach' } });
     expect((await put({ athleteId: 'yossi', coachingType: 'x' })).status).toBe(400);
+  });
+});
+
+describe('the track beside the form\'s answer (academy_track_from_form)', () => {
+  const read = async (who: object) => {
+    caller.mockResolvedValue({ denied: null, caller: who });
+    const res = await GET(new Request('http://x/?athleteId=yossi'));
+    expect(res.status).toBe(200);
+    return (await res.json()).track;
+  };
+  const coach = { athleteId: 'coach', roles: ['academy_coach'] }, manager = { athleteId: 'boss', roles: ['academy_manager'] };
+  beforeEach(() => { row = { id: 'card', is_academy: true, academy_track: 'online' }; });
+  it('off: not in the answer', async () => { expect(await read(manager)).toBeUndefined(); });
+  it('the coach sees it; only the manager may set it, not while viewing as somebody and not with the choice closed', async () => {
+    sw.rule = true;
+    expect(await read(coach)).toEqual({ value: 'online', canSet: false });
+    expect(await read(manager)).toEqual({ value: 'online', canSet: true });
+    expect(await read({ ...manager, viewingAsBy: 'x' })).toEqual({ value: 'online', canSet: false });
+    sw.choice = false;
+    expect(await read(manager)).toEqual({ value: 'online', canSet: false });
+    row.academy_track = null;
+    expect(await read(manager)).toEqual({ value: null, canSet: false });
+    // That nobody chose is not said to a coach.
+    expect(await read(coach)).toBeUndefined();
+  });
+  it('nothing for under 21 and outside the academy', async () => {
+    sw.rule = true; u21 = ['yossi'];
+    expect(await read(manager)).toBeUndefined();
+    u21 = []; row.is_academy = false;
+    expect(await read(manager)).toBeUndefined();
   });
 });

@@ -5,6 +5,7 @@ import { isMissingSchema, isVisibleTo } from '@/lib/events/lifecycle';
 import { loadBlocks } from '@/lib/events/server';
 import { suggestPaceGroup } from '@/lib/events/pace-groups';
 import { chosenBand, eventDistanceM, loadPaceGroups, loadRunnerData } from '@/lib/events/runner-data';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +50,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (error && !isMissingSchema(error)) throw error;
     return NextResponse.json(await view(ctx.supabase!, ctx.event, ctx.athleteId!, (data?.answers as Record<string, unknown>) ?? null));
   } catch (e) {
-    console.error('event answers GET', e);
+    console.error('event answers GET', errorCode(e));
     return NextResponse.json({ error: 'Failed to load answers' }, { status: 500 });
   }
 }
@@ -86,7 +87,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
     return NextResponse.json(v);
   } catch (e) {
-    console.error('event answers PUT', e);
+    console.error('event answers PUT', errorCode(e));
     return NextResponse.json({ error: 'Failed to save answers' }, { status: 500 });
   }
 }

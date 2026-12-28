@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -82,7 +83,7 @@ export async function GET() {
       },
     });
   } catch (error: any) {
-    console.error('current-plan error:', error);
+    console.error('current-plan error:', errorCode(error));
     // Public route: the detail stays in the log above, not in an anonymous response.
     return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
   }

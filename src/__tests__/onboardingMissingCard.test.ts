@@ -11,6 +11,7 @@ type A = { data?: unknown; error?: unknown; count?: number };
 
 let user: Record<string, unknown>;
 let on: boolean;
+let byForm: boolean;
 let member: Record<string, unknown>;
 let fails: Set<string>;
 let rows: Record<string, unknown[]>;
@@ -24,6 +25,7 @@ function answer(q: Q): A {
   if (q.table === 'athletes') {
     if (fails.has('is_youth') && q.select.includes('is_youth')) return { error: missing('is_youth') };
     if (fails.has('youth row') && q.select.includes('is_youth')) return { error: { code: '57014', message: 'timeout' } };
+    if (fails.has('track') && q.select.includes('academy_track')) return { error: { code: '57014', message: 'timeout' } };
     return { data: member };
   }
   if (q.table === 'push_subscriptions') return { count: 0 };
@@ -34,6 +36,7 @@ vi.mock('@/lib/auth-session', () => ({
   requireSession: async () => ({ ok: true, user }),
   authError: () => new Response('{}', { status: 401 }),
 }));
+vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (k: string) => k === 'academy_track_from_form' && byForm }));
 vi.mock('@/lib/onboarding/phone-app', () => ({ phoneAppState: async () => ({ opened: true, link: null }) }));
 vi.mock('@/lib/features/server', () => ({
   readEnablementRows: async () => { const a = answer({ table: 'feature_enablements', select: '', filters: [] }); return { rows: a.data ?? [], failed: !!a.error }; },
@@ -60,7 +63,7 @@ const get = async () => (await GET(new Request('https://example.test/api/onboard
 
 beforeEach(() => {
   user = { athleteId: ME, role: 'runner', roles: ['runner'], isStaff: false };
-  on = true;
+  on = true; byForm = false;
   member = { id: ME, role: 'runner', group_id: null, is_academy: false, is_youth: false, birth_date: null, gender: null, pending_group_id: null, created_at: '2026-01-01T00:00:00Z' };
   fails = new Set();
   rows = {};
@@ -104,6 +107,25 @@ describe('GET /api/onboarding, card', () => {
     expect(reads.map((r) => r.table)).not.toContain('group_change_requests');
     member.is_academy = false; member.pending_group_id = 'g2';
     expect((await get()).card.pack).toBe('requested');
+  });
+
+  it('academy_track_from_form: a trainee of the packs track with no pack has one to choose, an online one does not', async () => {
+    member.is_academy = true;
+    const pack = async (track: string | null, focus?: string) => {
+      member.academy_track = track; member.academy_intake = focus ? { focus } : null;
+      return (await get()).card.pack;
+    };
+    expect(await pack('frontal')).toBe('not_for_you');
+    byForm = true;
+    expect(await pack('frontal')).toBe('none');
+    expect(await pack('online')).toBe('not_for_you');
+    expect(await pack(null)).toBe('not_for_you');
+    expect(await pack(null, 'רק אונליין')).toBe('not_for_you');
+    expect(await pack(null, 'מפגשים')).toBe('none');
+    rows = { group_change_requests: [{ id: 'q1' }] };
+    expect(await pack('frontal')).toBe('requested');
+    fails.add('track');
+    expect((await get()).card).not.toHaveProperty('pack');
   });
 
   it('says only "not applicable" to somebody under 21: the mark, the role or the birth date', async () => {

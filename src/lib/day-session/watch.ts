@@ -13,11 +13,14 @@ import { packKeyReader } from '@/lib/plans/pack-key';
 import { GarminClient } from '@/lib/garmin/client';
 import { personalDeliveryDays, pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
+import { watchMessageHeld, type HeldNote } from '@/lib/notifications/send-approval';
+import type { Handed } from '@/lib/watch/group-message';
 import { daySessionWatchCopy, watchSyncCopy } from '@/lib/notifications/catalog';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { SEND_RUNNING_ERROR, withSendLock } from '@/lib/watch/send-lock';
-import { approvedForWatch } from '@/lib/watch/approved';
-import { markStops, monitorOnlyOf, monitorStop } from '@/lib/watch/monitor-only';
+import { approvedForWatch, mayReceiveWorkouts, NOT_APPROVED_ERROR } from '@/lib/watch/approved';
+import { clubSendStop, noClubOn } from '@/lib/watch/easy-hold';
+import { markStops, monitorOnlyOf } from '@/lib/watch/monitor-only';
 import { ranDeliveries } from '@/lib/watch/ran';
 import { newBeforeOld, REPLACED_LATER } from '@/lib/watch/new-first';
 import { notPackSend, PACK_KEYS } from '@/lib/watch/pack-row';
@@ -26,9 +29,11 @@ import { firstOpenDay } from '@/lib/watch/local-day';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { EVENING_KIND } from '@/lib/watch/evening-reminder';
 import type { DaySession } from './model';
+import { daySessionMessageWaits } from './server';
+import { haveSecond } from './second';
 import { keptOwnDay, type KeptOwn } from './own-day';
-import { answerReason, countsOf, GENERAL_REASON, neverConfirmed, reasonText, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { answerReason, countsOf, GENERAL_REASON, neverConfirmed, reasonText, reasonWord, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 // "לשלוח לשעונים" for a one-day session (mockup watch-send-v3) — the planner's delivery
@@ -81,7 +86,7 @@ async function tryRows(db: Db, date: string, athleteIds?: string[], opts: { ours
   // A pack's library workout on an Apple Watch is not this session.
   if (!error) return ((data || []) as Row[]).filter(notPackSend);
   if (!isMissingColumn(error) && !opts.oursDo) {
-    console.error('[day-session/watch] rows unreadable:', error.message);
+    console.error('[day-session/watch] rows unreadable:', errorCode(error));
     return null;
   }
   // Before the Apple columns (migration 138): ours alone, by key.
@@ -90,7 +95,7 @@ async function tryRows(db: Db, date: string, athleteIds?: string[], opts: { ours
   if (athleteIds) basic = basic.in('athlete_id', athleteIds);
   const second = await basic;
   if (second.error) {
-    console.error('[day-session/watch] rows unreadable:', second.error.message);
+    console.error('[day-session/watch] rows unreadable:', errorCode(second.error));
     return null;
   }
   return (second.data || []) as Row[];
@@ -112,14 +117,14 @@ export function isSuperseded(rows: Array<Pick<Row, 'id' | 'workout_data' | 'crea
 // ── The send ───────────────────────────────────────────────────────────────────────────
 
 /** Why the send leaves somebody out. */
-export type LeftOut = 'not_approved' | 'no_watch' | 'monitor_only';
+export type LeftOut = 'not_approved' | 'no_watch' | 'monitor_only' | 'own_week';
 
 /**
  * WHO a day-session send reaches, of the people asked for: active, let into the club, with a watch to
  * write to. The send and its preview (lib/coach/send-preview) both ask here, so the number said before
  * is the number sent. `orThrow`, for both: "could not check", never a smaller number.
  */
-export async function daySessionTargets(db: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<{
+export async function daySessionTargets(db: Db, athleteIds: string[], opts: { orThrow?: boolean; date?: string } = {}): Promise<{
   athletes: Athlete[]; appleIds: Set<string>; left: Array<{ id: string; name: string; reason: LeftOut }>;
 }> {
   const { data: rows, error } = await db.from('athletes')
@@ -133,14 +138,16 @@ export async function daySessionTargets(db: Db, athleteIds: string[], opts: { or
   const approved = await approvedForWatch(db, active.map((a) => a.id), opts);
   // Marked "monitoring only" (lib/watch/monitor-only.ts). Not read throws, whatever `orThrow` says: nobody is sent to on a guess.
   const marked = markStops('club') ? await monitorOnlyOf(db, active.map((a) => a.id)) : new Set<string>();
-  const found = active.filter((a) => approved.has(a.id) && !marked.has(a.id));
+  // On an easy week (lib/watch/easy-hold.ts): the same, and not read throws too.
+  const own = await noClubOn(db, active.map((a) => a.id), opts.date ?? israelToday());
+  const found = active.filter((a) => approved.has(a.id) && !marked.has(a.id) && !own.has(a.id));
   const appleIds = await appleCandidates(db, found as never, opts);
   const reached = (a: Athlete) => !!a.garmin_auth || appleIds.has(a.id);
   return {
     athletes: found.filter(reached),
     appleIds,
-    left: active.filter((a) => !approved.has(a.id) || marked.has(a.id) || !reached(a))
-      .map((a) => ({ id: a.id, name: a.name || '', reason: !approved.has(a.id) ? 'not_approved' : marked.has(a.id) ? 'monitor_only' : 'no_watch' })),
+    left: active.filter((a) => !approved.has(a.id) || marked.has(a.id) || own.has(a.id) || !reached(a))
+      .map((a) => ({ id: a.id, name: a.name || '', reason: !approved.has(a.id) ? 'not_approved' : marked.has(a.id) ? 'monitor_only' : own.has(a.id) ? 'own_week' : 'no_watch' })),
   };
 }
 
@@ -155,6 +162,13 @@ export interface StartedSend {
   skipped: number;
   /** Of `queued`, who keeps the day their own coach filled and gets nothing. Absent: nobody. Null: could not be checked. */
   keptOwn?: KeptOwn | null;
+  /** Neither queued nor skipped: how many have the date's second session, so this one is not theirs (./second.ts). Absent: nobody. */
+  otherSession?: number;
+  /**
+   * Item 142, a send to more than one: does their message wait for an approval, or could it not be put to the owner. Known a moment after the
+   * answer's other fields, long before `work` is over. Absent: nothing is left unsaid.
+   */
+  asked?: Promise<HeldNote>;
   /** Whom it did not reach. Filled while `work` runs, so read it after that. */
   failed?: string[];
   work: Promise<void>;
@@ -215,9 +229,13 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
   // A day that has passed is not sent, and what is on the watches from it stays.
   if (s.date < firstOpenDay(today)) return { queued: 0, skipped: athleteIds.length, work: Promise.resolve() };
   const db = createServerClient();
-  const { athletes, appleIds } = await daySessionTargets(db, athleteIds, { orThrow: true }).catch((err) => { throw new RunnersNotRead(err); });
-  const skipped = athleteIds.length - athletes.length;
-  if (!athletes.length) return { queued: 0, skipped, work: Promise.resolve() };
+  const { athletes: found, appleIds } = await daySessionTargets(db, athleteIds, { orThrow: true, date: s.date }).catch((err) => { throw new RunnersNotRead(err); });
+  const skipped = athleteIds.length - found.length;
+  // One session a person a day: whose pack has the second one does not get this one on the watch.
+  const second = await haveSecond(db, found.map((a) => a.id), s.date).catch((err) => { throw new RunnersNotRead(err); });
+  const athletes = second.size ? found.filter((a) => !second.has(a.id)) : found;
+  const otherSession = second.size ? { otherSession: second.size } : {};
+  if (!athletes.length) return { queued: 0, skipped, ...otherSession, work: Promise.resolve() };
 
   // One session in the planner's shape, and each pack's copy of it.
   const dayOfWeek = new Date(`${s.date}T12:00:00`).getDay();
@@ -225,7 +243,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
   const grouped = splitIntoGroups({ workouts: base });
   const weekStartDate = getPlanWeekStart(new Date(`${s.date}T12:00:00`));
   const packKey = await packKeyReader(db);
-  const keptOwn = await keptOwnDay(db, athletes.filter((a) => resolveWatchProvider(a as never, appleIds) !== 'apple'), s.date);
+  const keptOwn = await keptOwnDay(db, athletes, s.date);
 
   const { data: queuedRows } = await db.from('workout_deliveries').insert(athletes.map((a) => ({
     plan_id: null, athlete_id: a.id, workout_date: s.date, workout_key: dayKey(s.date),
@@ -235,6 +253,25 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
 
   const results: PushResult[] = [];
   const failed: string[] = [];
+  // Item 142: to more than one runner, neither "on your watch" at the Apple ack nor "sync your watch" below is said. The session's own
+  // message, once approved, is the one message.
+  const unsaid = athleteIds.length > 1 && await watchMessageHeld();
+  // It has none yet, and the coach did not turn it off (kept out of the feed so far): what those with an Apple Watch would have been told goes
+  // to the owner as one question, as a library workout does. After 20:00 for tomorrow, those with a Garmin too. "Tell everybody" off = nobody is told.
+  const asks = unsaid && s.notify && !s.notifiedAt;
+  const late = () => s.date === addDaysToDateStr(israelToday(), 1) && israelNow().hour >= SYNC_NUDGE_FROM_HOUR;
+  const onApple = (a: Athlete) => resolveWatchProvider(a as never, appleIds) === 'apple';
+  const handed: Handed[] = [];
+  // For tomorrow after 20:00 there is one question, at the end, with those who have a Garmin in it: the answer says now that their message waits.
+  const together = asks && late() && athletes.some((a) => !onApple(a) && !keptOwn?.some((k) => k.athleteId === a.id));
+  const ask = async (): Promise<HeldNote> => {
+    const some = handed.splice(0);
+    if (!some.length) return { waits: false, lost: false };
+    // Loaded here: it brings the planner's senders with it.
+    const { askForMany } = await import('@/lib/watch/group-message');
+    const r = await askForMany(db, some, { packKey: `day-session:${s.date}` });
+    return { waits: r.waits.size > 0, lost: r.lost.size > 0 };
+  };
   const deliver = async (athlete: Athlete) => {
     const queueId = queueOf.get(athlete.id);
     if (queueId) await db.from('workout_deliveries').update({ workout_data: { queued: true, started: true } }).eq('id', queueId);
@@ -246,7 +283,9 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       // Taking the earlier copy off is part of the send, so the day is held around both.
       const out = await withSendLock(db, athlete.id, [s.date], async (): Promise<PushResult | null> => {
       // Marked since the runners were queued: asked before the earlier copy goes, for the mark takes nothing off a watch.
-      const stop = await monitorStop(db, athlete.id, null);
+      // Once, and before anything is deleted: the push goes by this answer (`mayGo`).
+      if (!(await mayReceiveWorkouts(db, athlete.id))) return { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: NOT_APPROVED_ERROR };
+      const stop = await clubSendStop(db, athlete.id, s.date);
       if (stop) return 'monitorOnly' in stop ? null : { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', ...stop };
       // The earlier copy of this session off this watch, and its rows, first. Read now, not when the
       // runners were queued: another send may have finished in between, and its copy is the earlier one.
@@ -286,7 +325,10 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
         today,
         // The session's own push already told everyone; one more about the watch is noise.
         notify: false,
+        unsaid,
+        ...(asks && (provider === 'apple' || late()) ? { hand: (message: Handed['message'], updated: boolean) => { handed.push({ message, updated }); } } : {}),
         lockHeld: true,
+        mayGo: true as const,
       };
       if (provider === 'apple') return deliverWeek('apple', input);
       const sent = await pushWeekToAthlete({ ...input, cleanDayOnce: true, deliveryKey: dayKey(s.date), newFirst });
@@ -320,8 +362,8 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
     results.push(result);
     if (result.status !== 'success') {
       failed.push(athlete.id);
-      // The screens get a reason of ours (watchStatus); what was really said is here.
-      console.error('[day-session/watch] send failed:', athlete.id, result.error);
+      // The screens get a reason of ours (watchStatus); what was really said is on the row, when there is one.
+      console.error('[day-session/watch] send failed:', athlete.id, reasonWord(result.error));
     }
     if (queueId) {
       if (result.status === 'success') await db.from('workout_deliveries').delete().eq('id', queueId);
@@ -331,18 +373,26 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
     // and reconnecting sends it by itself (lib/watch/reconnect.ts).
   };
 
-  const work = (async () => {
+  const toAll = async (list: Athlete[]) => {
     let next = 0;
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, athletes.length) }, async () => {
-      while (next < athletes.length) await deliver(athletes[next++]!);
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, list.length) }, async () => {
+      while (next < list.length) await deliver(list[next++]!);
     }));
+  };
+  // Those with an Apple Watch first when there is a question about them: it is a few writes of ours, and the answer to the coach waits for it.
+  const first = asks ? toAll(athletes.filter(onApple)).then(() => (together ? { waits: true, lost: false } : ask()))
+    .catch((err): HeldNote => { console.error('[day-session/watch] the message was not put to the owner:', errorCode(err)); return { waits: false, lost: true }; }) : null;
+  const asked = together ? Promise.resolve<HeldNote>({ waits: true, lost: false }) : first ? first
+    : unsaid && s.notifiedAt ? daySessionMessageWaits(s.date).then((waits): HeldNote => ({ waits, lost: false })) : undefined;
+  const work = (async () => {
+    if (first) { await first; await toAll(athletes.filter((a) => !onApple(a))); await ask(); } else await toAll(athletes);
     // A session for TOMORROW sent after 20:00 missed the evening reminder, and Garmin only
     // has it on the account: it reaches the watch at the next sync. One push to each runner
     // it reached, so the watch has it by the morning (2026-10-19 — 19.10 was on Ofer's
     // account and not on his watch at 07:05).
     const reached = results.filter((r) => r.status === 'success' && !leftAsItWas(r));
     const nowParts = israelNow();
-    if (s.date === addDaysToDateStr(israelToday(), 1) && nowParts.hour >= SYNC_NUDGE_FROM_HOUR) {
+    if (!unsaid && s.date === addDaysToDateStr(israelToday(), 1) && nowParts.hour >= SYNC_NUDGE_FROM_HOUR) {
       for (const r of reached) {
         try {
           await notifyAthlete({
@@ -366,7 +416,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       } catch (err) { noteSwallowed('day-session.watch', err); /* best-effort */ }
     }
   })();
-  return { queued: athletes.length, skipped, ...(keptOwn?.length === 0 ? {} : { keptOwn }), failed, work };
+  return { queued: athletes.length, skipped, ...(asked ? { asked } : {}), ...otherSession, ...(keptOwn?.length === 0 ? {} : { keptOwn }), failed, work };
 }
 
 // ── Taking it off the watches (Ofer, 2026-10-18) ───────────────────────────────────────
@@ -470,7 +520,7 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
       }
     } catch (err) {
       const said = err instanceof Error ? err.message : String(err);
-      console.error('[day-session/watch] not removed:', athleteId, said);
+      console.error('[day-session/watch] not removed:', athleteId, reasonWord(said), errorCode(err));
       const reason = reasonText(said);
       return { athleteId, status: 'failed', error: reason === GENERAL_REASON ? NOT_REMOVED : reason };
     } finally {
@@ -488,7 +538,7 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
     : { error };
   // For an Apple Watch the rows are the workout: still there, it was not removed. A second try finishes it.
   if (left) {
-    console.error('[day-session/watch] rows not removed:', left.message);
+    console.error('[day-session/watch] rows not removed:', errorCode(left));
     return { athleteId, status: 'failed', error: NOT_REMOVED };
   }
   return { athleteId, status: 'removed' };

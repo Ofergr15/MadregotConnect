@@ -414,6 +414,8 @@ export interface TraineeToday {
   feed: { run: DataFeed; night: DataFeed };
   /** A workout can be sent to the watch (Garmin connected): else 4 says it won't be. */
   canWatch: boolean;
+  /** Their plan is written outside the system (watch/monitor-only.ts): the screens say nothing about the watch. Absent = no mark. */
+  monitorOnly?: true;
   /** Only while the numbers are being learned (1ג). */
   yesterday: TodayYesterday | null;
   /** Plan weeks the overlay opens (the focus day's and the next day's). */
@@ -439,6 +441,7 @@ export interface TodayInput {
   test?: TestState;
   feed?: { run: DataFeed; night: DataFeed };
   canWatch?: boolean;
+  monitorOnly?: boolean;
   /** Activities still waiting to be priced (load-server `pending`). */
   pending?: number;
   loads: Array<LoadRow & { activityId: string }>;
@@ -504,6 +507,7 @@ export function buildTraineeToday(input: TodayInput): TraineeToday {
     test: input.test ?? (input.hasUsableTest ? { kind: 'ok', date: input.tests[input.tests.length - 1]?.date ?? today, ageDays: 0, old: false } : { kind: 'none' }),
     feed: input.feed ?? { run: { kind: 'none' }, night: { kind: 'none' } },
     canWatch: input.canWatch ?? true,
+    ...(input.monitorOnly ? { monitorOnly: true as const } : {}),
     yesterday: form.status === 'ok' ? null : todayYesterday({ rows: input.loads, distances: input.distances, avgHr: input.avgHr, today, title: input.yesterdayTitle }),
     weekStart: input.weekStartOf(date),
   };

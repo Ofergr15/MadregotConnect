@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
     if (error && error.code !== '42P01') throw error;
   } catch (err) {
     // 500 so Resend retries — a bounce we failed to record is worth another attempt.
-    console.error('Failed to record a Resend webhook event:', err);
+    console.error('Failed to record a Resend webhook event:', errorCode(err));
     return NextResponse.json({ error: 'could not record' }, { status: 500 });
   }
 

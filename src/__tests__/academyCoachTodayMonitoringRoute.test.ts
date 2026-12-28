@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { planWeekStartOf } from '@/lib/utils';
+import { DAY_REPORT_BACK, DID_NOT_RUN } from '@/lib/feedback/day-report';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { failingReads } from './helpers/failing-reads';
 
@@ -24,18 +25,20 @@ vi.mock('@/lib/academy/pairing-server', () => ({ visibleTraineeIds: async () => 
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => [MINE, OTHER] }));
 vi.mock('@/lib/academy/report', () => ({
   computeAcademyWeekAdherence: async (o: { weekStart: string }) => (failWeek(o.weekStart) ? Promise.reject(new Error('timeout')) : {
-    athletes: [MINE, OTHER].map((id, i) => ({ athleteId: id, name: i ? 'Ziv' : 'Aviv', week: { workouts } })),
+    athletes: [MINE, OTHER].map((id, i) => ({ athleteId: id, name: i ? 'Ziv' : 'Aviv', week: { workouts, ...(loose ? { unmatched: loose } : {}) } })),
   }),
 }));
 let workouts: unknown[] = [];
+let loose: unknown[] | null = null;
 let failWeek: (weekStart: string) => boolean = () => false;
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t) => t === failTable) }));
 let failTable: string | null = null;
 let monitoringOn = false;
+let runsOn = false;
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<typeof import('@/lib/features/server')>()),
-  isFeatureEnabled: async (key: string) => key === 'academy_monitoring_v1' && monitoringOn,
+  isFeatureEnabled: async (key: string) => (key === 'academy_monitoring_v1' && monitoringOn) || (key === 'coach_runs_without_plan' && runsOn),
 }));
 // The caller's pain scope: their own trainee only (OTHER stands for one outside it).
 vi.mock('@/lib/feedback/pain-server', async (orig) => ({
@@ -47,7 +50,7 @@ const { GET } = await import('@/app/api/academy/coach-today/route');
 const get = async () => (await GET(new Request('http://x/api/academy/coach-today'))).json();
 
 const SCHEMA: Record<string, string[]> = {
-  workout_feedback: ['athlete_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
+  workout_feedback: ['athlete_id', 'garmin_activity_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
   athletes: ['id', 'avatar_url', 'phone', 'is_academy', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level', 'read_at'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
@@ -55,6 +58,8 @@ const SCHEMA: Record<string, string[]> = {
 
 beforeEach(() => {
   monitoringOn = false;
+  runsOn = false;
+  loose = null;
   failWeek = () => false;
   failTable = null;
   workouts = [];
@@ -99,6 +104,55 @@ describe('coach-today monitoring reasons', () => {
     monitoringOn = true;
     await get();
     expect(db.log.some(l => l.op !== 'select')).toBe(false);
+  });
+});
+
+describe('"I did not run today" (lib/feedback/day-report)', () => {
+  const answered = (o: object) => db.tables.workout_feedback.push({ athlete_id: MINE, garmin_activity_id: null, feel: null, difficulty: null, pain: null, pain_detail: null, wants_feedback: null, comment: null, coach_reply: null, ...o });
+  it.each([DID_NOT_RUN, DAY_REPORT_BACK])('%s: the board is the one from before it: the last effort, the pain and the events', async (words) => {
+    answered({ garmin_activity_id: 5, created_at: at(-2), feel: 1, difficulty: 8, pain: true, pain_detail: 'knee' });
+    const before = await get();
+    const mine = (b: { trainees: Array<{ athleteId: string }> }) => b.trainees.find((t) => t.athleteId === MINE);
+    expect(mine(before)).toMatchObject({ lastFeel: { feel: 1, difficulty: 8 } });
+    expect(before.events).toMatchObject([{ athleteId: MINE, kind: 'pain', text: 'knee' }]);
+    answered({ created_at: at(0), comment: words });
+    expect(await get()).toEqual(before);
+  });
+  it('other words about no run, and an answer with no words, stay', async () => {
+    answered({ created_at: at(-1), comment: 'words' }); answered({ created_at: at(-2), feel: 3 }); answered({ garmin_activity_id: 5, created_at: at(-3), comment: DID_NOT_RUN });
+    expect((await get()).events.map((e: { text: string | null }) => e.text)).toEqual(['words', null, DID_NOT_RUN]);
+  });
+});
+
+describe('runs with no planned workout (`coach_runs_without_plan`)', () => {
+  const free = (id: string, offset: number) => ({ id, date: israelDay(offset), distance: 7200, duration: 2500, movingDuration: 2400, averagePace: 333, averageHr: 148 });
+  beforeEach(() => { loose = [free('r-today', 0), free('r-two', -2), free('r-old', -9)]; });
+
+  it('off: the answer has neither field', async () => {
+    const body = await get();
+    expect(body).not.toHaveProperty('runsWithoutPlan');
+    for (const t of body.trainees) expect(t.today).not.toHaveProperty('unplanned');
+  });
+
+  it('on: today\'s run is on the row, the last seven days are in the list once each, and all the rest is as it was', async () => {
+    const before = await get();
+    runsOn = true;
+    const { runsWithoutPlan, ...body } = await get();
+    const figures = { distanceM: 7200, durationSec: 2400, pace: 333, hr: 148 };
+    for (const t of body.trainees) expect(t.today.unplanned).toEqual([{ activityId: 'r-today', ...figures }]);
+    expect(runsWithoutPlan.map((r: { name: string; activityId: string }) => [r.name, r.activityId]))
+      .toEqual([['Aviv', 'r-today'], ['Ziv', 'r-today'], ['Aviv', 'r-two'], ['Ziv', 'r-two']]);
+    expect(runsWithoutPlan[0]).toEqual({ athleteId: MINE, name: 'Aviv', date: israelDay(0), activityId: 'r-today', ...figures });
+    for (const t of body.trainees) delete t.today.unplanned;
+    expect(body).toEqual(before);
+  });
+
+  it('on: a run that a planned workout took is not in it', async () => {
+    runsOn = true;
+    workouts = [{ date: israelDay(0), name: 'Run', completed: true, actual: free('r-today', 0), score: 0, pace: { status: 'unknown' }, distance: {}, duration: {}, planned: { date: israelDay(0), name: 'Run', durationSec: 2400, distanceMin: 7000, distanceMax: 7000 } }];
+    const body = await get();
+    expect(body.trainees[0].today).not.toHaveProperty('unplanned');
+    expect(body.runsWithoutPlan.some((r: { activityId: string }) => r.activityId === 'r-today')).toBe(false);
   });
 });
 

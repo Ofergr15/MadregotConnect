@@ -1,5 +1,6 @@
 'use client';
 
+import { isTrackAudience } from '@/lib/academy/track-audience';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { israelDateTime } from '@/lib/survey-reminders';
@@ -14,7 +15,7 @@ import { gotNoAnswer } from '@/lib/no-answer';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
 import { Sheet, Switch, SkeletonList, EmptyState } from '@/components/ui';
-import { SECTIONS, addDays, canEdit, customEdit, israelHourToIso, missLabel, toggled, watchesLabel, watchesUnknown, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
+import { SECTIONS, addDays, alsoPublishes, canEdit, customEdit, israelHourToIso, missLabel, toggled, watchesLabel, watchesUnknown, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
 import { resendTo } from '@/lib/week-setup/watch-results';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
 import { normalizeWeekData } from '@/lib/week-setup/normalize';
@@ -513,6 +514,7 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
   /** Only for who may approve (it failed quietly for everyone else, 10-24). */
   onApproveAll?: () => void;
 }) {
+  const tTrack = useTranslations('trackChoice');
   const dayNames = useDayNames();
   const pending = d.timeline.filter((r) => r.state === 'approve').length;
   return (
@@ -532,7 +534,7 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
               <button type="button" onClick={() => onOpen(r)} className="flex min-w-0 flex-1 flex-col text-start">
                 <b className={cn('truncate text-[13.5px] font-bold', off ? 'text-ink-300 line-through' : 'text-ink-900')}>{r.title}</b>
                 <span className="flex flex-wrap items-center gap-1 text-[11.5px] text-ink-400">
-                  {t(`aud_${audKey(r.audience)}`)} · <Pill tone={STATE_TONE[r.state]}>{t(`st_${r.state}`)}</Pill>
+                  {audienceWords(r.audience, t, tTrack)} · <Pill tone={STATE_TONE[r.state]}>{t(`st_${r.state}`)}</Pill>
                   {r.changed && !off && <span className="text-brand-600">{t('changedTag')}</span>}
                 </span>
               </button>
@@ -550,11 +552,15 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
   );
 }
 
+/** A message to one track of the academy says which. */
+const audienceWords = (a: string, t: T, tTrack: T) =>
+  (isTrackAudience(a) ? tTrack(a === 'academy_online' ? 'online' : 'teams') : t(`aud_${audKey(a)}`));
 const audKey = (a: string) => (a === 'all' || a === 'noAnswer' || a === 'ranThisWeek' ? a : a === 'group' ? 'group' : 'all');
 
 export function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
   row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean | string | Unsure>) => Promise<boolean>;
 }) {
+  const tTrack = useTranslations('trackChoice');
   const dayNames = useDayNames();
   const isNew = row === 'new';
   const r = row && row !== 'new' ? row : null;
@@ -629,7 +635,7 @@ export function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
                 {d.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
             </Field>
-          ) : r && <Field label={t('fAudience')}><div className={inputCls}>{t(`aud_${audKey(r.audience)}`)}</div></Field>}
+          ) : r && <Field label={t('fAudience')}><div className={inputCls}>{audienceWords(r.audience, t, tTrack)}</div></Field>}
           {past && (isNew || r?.stage === 'custom') && <p className="mt-2 text-[12.5px] font-bold text-[#AD3838]">{t('pastTime')}</p>}
 
           {wrong}
@@ -749,7 +755,12 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   // The planner's own send, prepared on the server (lib/week-setup/watch-batches) and posted to
   // the same route; `only` + resend: just the runners who didn't get it, their rows updated.
   const sendWeek = async (only?: string[]) => {
-    if (!only && before.length && !window.confirm(t('watchesSendAnyway', { dates, list: before.map((s) => t(`miss_${s}`)).join(' · ') }))) return;
+    // One question for both: what is still missing, and a draft that this send publishes too.
+    const also = only ? null : alsoPublishes(d.plan);
+    if (!only && (before.length || also)) {
+      const ask = before.length ? t('watchesSendAnyway', { dates, list: before.map((s) => t(`miss_${s}`)).join(' · ') }) : t('watchesSendAsk', { dates });
+      if (!window.confirm(also ? `${t(also)}\n${ask}` : ask)) return;
+    }
     setBusy(true); setErr(null); setSaid([]);
     try {
       const prep = await fetch(`/api/week-setup/watches?week=${d.weekStart}${only ? `&only=${only.join(',')}` : ''}`, { headers: await apiHeaders() });
@@ -764,6 +775,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
       const body = res ? await res.json().catch(() => null) : null;
       if (!res || gotNoAnswer(res, body)) throw new Error(tDoubt('noAnswer'));
       if (res.ok) setSaid(body?.results ?? []);
+      if (body?.code === 'bad_day' && body.error) throw new Error(body.error); // which workout, and what to do: said by the server
       if (!res.ok) throw new Error(t(body?.code === 'newer_draft' ? 'watchesNewerDraft' : res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));

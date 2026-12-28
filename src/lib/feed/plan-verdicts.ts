@@ -17,6 +17,7 @@ import { lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '
 import { satelliteIds } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { isEitherOfTwo } from '@/lib/plans/run-workout';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { flattenPlannedSteps, type EffortReport, type EffortRequirement } from '@/lib/academy/segments';
 import { dominantBlock, gradePlanBlocks, traceFromLaps, traceFromStream, type BlockReport } from '@/lib/academy/execution';
@@ -490,7 +491,7 @@ export async function loadFeedPlanVerdicts(
       const laneSource = lane === ran.lane ? ran.source : 'assigned';
       laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, saturday && saturday.on !== row.id ? null : own)); // the lane is written on a run's own match only
       const planned = plannedFor(lane);
-      if (!planned) continue;
+      if (!planned || isEitherOfTwo(workoutsFor(parsed, cacheKey, lane), date, match?.workoutKey, !!indiv)) continue;
       const tolerances = tolerancesFor(row.athlete_id);
       // A workout recorded in pieces: the main part is graded with the figures of all of them.
       const found = piecesFor(row, workoutsFor(parsed, cacheKey, lane).filter(w => w.dayOfWeek === dayOfWeek));

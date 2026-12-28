@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
+import { ASK_DAY, askedDayBody } from '@/lib/plans/bad-day';
 
 const NOW = '2026-12-20', NEXT = '2026-12-27';
 const key = (w: string) => `/api/week-setup?week=${w}`;
@@ -84,6 +85,37 @@ it('the question before the send says the dates', async () => {
   expect(h.gets).toEqual([]); expect(h.posts).toEqual([]);
 });
 
+describe('a full send that also publishes a draft', () => {
+  const w = he.weekSetup;
+  const plan = (status: string, newestStatus: string, more: object = {}) => ({ plan: { status, newestStatus, delivered: status === 'pushed', ...more } });
+  const missing = { readiness: { done: 6, total: 7, missing: ['polls'], next: 'polls' } };
+  const send = async (more: object, name = 'לשלוח את שבוע', yes = false) => {
+    h.byKey[key(NEXT)] = week(NEXT, 'draft', more);
+    const ask = vi.fn((_?: string) => yes); vi.stubGlobal('confirm', ask); window.confirm = ask;
+    await show(); await click(name);
+    return ask.mock.calls.map((c) => plain(c[0]));
+  };
+  it('a newer draft beside the sent week, and a sent week that is a draft again: each said, and "no" sends nothing', async () => {
+    expect(await send(plan('pushed', 'draft'))).toEqual([`${w.watchesSendsNewerDraft}\nלשלוח את שבוע 27–2.1 לשעונים?`]);
+    cleanup();
+    expect(await send(plan('draft', 'draft', { draftAgain: true }))).toEqual([`${w.watchesSendsDraft}\nלשלוח את שבוע 27–2.1 לשעונים?`]);
+    expect(h.gets).toEqual([]); expect(h.posts).toEqual([]);
+  });
+  it('something is missing too: one question with both, and "yes" sends', async () => {
+    const asked = await send({ ...plan('pushed', 'draft'), ...missing }, undefined, true);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(w.watchesSendsNewerDraft);
+    expect(asked[0]).toContain('עוד חסר: ');
+    expect(h.posts).toHaveLength(1);
+  });
+  it('an ordinary send asks nothing new: a first draft, a sent week again, and only those who did not get it', async () => {
+    expect(await send(plan('draft', 'draft'))).toEqual([]); cleanup();
+    expect(await send(plan('pushed', 'pushed'), 'לשלוח שוב לכולם')).toEqual([]); cleanup();
+    expect(await send({ ...plan('pushed', 'pushed'), ...failedOne }, 'לשלוח שוב רק ל')).toEqual([]);
+    expect(h.posts).toHaveLength(3);
+  });
+});
+
 describe('published, and the watches', () => {
   const w = he.weekSetup;
   const shown = async (delivered: boolean | null, more: object = {}) => {
@@ -124,6 +156,27 @@ describe('published, and the watches', () => {
     }
     await show(<WeekSetupGlance />);
     expect(document.body.textContent).toContain(w.miss_watches_unknown);
+  });
+});
+
+describe('the server stops the send', () => {
+  const answers = async (status: number, body: object) => {
+    vi.stubGlobal('fetch', vi.fn(async (_: string, init?: { method?: string }) => (init?.method === 'POST'
+      ? new Response(JSON.stringify(body), { status }) : new Response(JSON.stringify({ planId: 'p1', batches: [] })))));
+    h.byKey[key(NEXT)] = week(NEXT, 'pushed', { plan: { status: 'pushed', newestStatus: 'pushed', delivered: false } });
+    await show();
+    await click('לשלוח את שבוע');
+    return plain(document.body.textContent);
+  };
+  it('a workout with no known day: the coach reads which one', async () => {
+    const no = askedDayBody({ workouts: [{ name: `אימון ספיד · ${ASK_DAY}`, dayOfWeek: 3 }] }, 'send')!;
+    const text = await answers(400, no);
+    expect(text).toContain(no.error);
+    expect(text).not.toContain(he.weekSetup.failed);
+  });
+  it('any other refusal: as before', async () => {
+    expect(await answers(400, { error: 'internal words' })).toContain(he.weekSetup.failed);
+    expect(document.body.textContent).not.toContain('internal words');
   });
 });
 

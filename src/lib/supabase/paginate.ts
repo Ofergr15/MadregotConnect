@@ -87,6 +87,17 @@ export async function fetchAllRows<T>(
   return rest === null ? rows : rows.concat(rest);
 }
 
+/** fetchAllRows as a query answers: `{ data, error }`. A page that failed is the error of the whole read, with no rows. */
+export async function readAllRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<{ data: T[] | null; error: { code?: string; message?: string } | null }> {
+  try {
+    return { data: await fetchAllRows<T>(page as (from: number, to: number) => PromiseLike<PageResult<T>>), error: null };
+  } catch (error) {
+    return { data: null, error: (error ?? { message: 'not read' }) as { code?: string; message?: string } };
+  }
+}
+
 /**
  * The rest of a walk whose first page carried its total (`{ count: 'exact' }` on page 0):
  * exactly the pages that exist, all at once. Without the count a full first page sends the

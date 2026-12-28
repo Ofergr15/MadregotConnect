@@ -6,6 +6,8 @@ import { israelToday } from '@/lib/utils';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { MY_WEEK_FEATURE, callerPack, nextEvents, packWeek, weekDays } from '@/lib/feed/my-week';
+import { errorCode } from '@/lib/errors/swallowed';
+import { ownWeekOnlyFrom } from '@/lib/watch/easy-hold';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,10 +27,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'not found', code: 'feature_off' }, { status: 404 });
     }
     const today = israelToday();
-    const [pack, events] = await Promise.all([
+    const [pack, events, ownFrom] = await Promise.all([
       callerPack(db, caller.athleteId),
       nextEvents(db, today, caller.isStaff || caller.isSuperUser),
+      ownWeekOnlyFrom(db, caller.athleteId),
     ]);
+    // On an easy week the pack's week is not theirs, and an empty one would read as "not published yet": the app hides the card.
+    if (ownFrom !== null && getDisplayWeekStart(new Date()) >= ownFrom) return NextResponse.json({ error: 'not found', code: 'own_week' }, { status: 404 });
     // The week השבוע shows: rolls to next week at Saturday 20:00 Israel (Q-208/Q-220).
     const { weekStart, workouts } = pack ? await packWeek(db, today, pack.id, getDisplayWeekStart(new Date())) : { weekStart: null, workouts: [] };
     const days = weekStart ? weekDays(weekStart, workouts, today) : [];
@@ -45,7 +50,7 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     if (err instanceof PackLaneUnknownError) return NextResponse.json({ error: 'not found', code: 'pack_unclear' }, { status: 404 });
-    console.error('GET /api/feed/my-week error:', err);
+    console.error('GET /api/feed/my-week error:', errorCode(err));
     return NextResponse.json({ error: err?.message || 'failed', code: 'internal' }, { status: 500 });
   }
 }

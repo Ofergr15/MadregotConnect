@@ -1,5 +1,5 @@
 import { sameClock } from '@/lib/activity-dedup';
-import { activityLocalDateStr, activityWeekStart } from '@/lib/utils';
+import { activityLocalDateStr, activityWeekStart, MONDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 import { hidesPace } from '@/lib/records/board';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 
@@ -43,19 +43,19 @@ export interface PackRun {
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** The period's activity weeks (Monday) ending in the week of `today`, and the same span before it. */
-export function packWindow(today: string, period: PackPeriod) {
+/** The period's activity weeks (Monday; Sunday with `week=plan`) ending in the week of `today`, and the same span before it. */
+export function packWindow(today: string, period: PackPeriod, startDay: WeekStartDay = MONDAY_WEEK) {
   const n = PACK_PERIOD_WEEKS[period];
-  const thisMonday = activityWeekStart(`${today}T12:00:00+00:00`);
-  const from = addDays(thisMonday, -7 * (n - 1));
+  const thisWeek = activityWeekStart(`${today}T12:00:00+00:00`, startDay);
+  const from = addDays(thisWeek, -7 * (n - 1));
   return { from, to: today, previousFrom: addDays(from, -7 * n), previousTo: addDays(from, -1), weeks: n };
 }
 
-/** "23.11-16.12" and the first and last week's Monday as "23.11" / "14.12". */
+/** "23.11-16.12" and the first and last week's first day as "23.11" / "14.12". */
 export function packWindowLabels(w: ReturnType<typeof packWindow>): { rangeLabel: string; weekTicks: string[] } {
   const dm = (d: string) => `${Number(d.slice(8, 10))}.${d.slice(5, 7)}`;
-  const lastMonday = addDays(w.from, 7 * (w.weeks - 1));
-  return { rangeLabel: `${dm(w.from)}-${dm(w.to)}`, weekTicks: w.weeks > 1 ? [dm(w.from), dm(lastMonday)] : [dm(w.from)] };
+  const lastWeek = addDays(w.from, 7 * (w.weeks - 1));
+  return { rangeLabel: `${dm(w.from)}-${dm(w.to)}`, weekTicks: w.weeks > 1 ? [dm(w.from), dm(lastWeek)] : [dm(w.from)] };
 }
 
 /**

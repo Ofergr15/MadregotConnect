@@ -2,6 +2,7 @@
 
 import type { PaceAdjust } from '@/lib/academy/pace-kinds';
 import { useEffect, useMemo, useState } from 'react';
+import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { parseQuickText, quickToBook, type AssumptionCode } from '@/lib/academy/quick-text';
@@ -98,7 +99,7 @@ export function QuickTextScreen({ traineeName, thresholdSec, paceAdjust, onCance
           <ProfileBar segments={profileBar(steps, thresholdSec)} />
           {totals && (
             <p className="px-1 text-13 leading-normal text-ink-400">
-              {t.rich('quickTotals', { ...RICH, km: kmText(totals.distanceM), min: Math.round(totals.durationSec / 60) })}
+              <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /> {t.rich('quickTotals', { ...RICH, km: kmText(totals.distanceM), min: Math.round(totals.durationSec / 60) })}
               {typedPace && mainPace !== null && mainEffort?.zone && (
                 <> {t.rich('quickKept', { ...RICH, pace: clockText(mainPace), zone: t(`zone.${mainEffort.zone}`), name: traineeName.split(' ')[0] })}</>
               )}

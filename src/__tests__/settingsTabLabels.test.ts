@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import en from '../../messages/en.json';
 import he from '../../messages/he.json';
+import { PAGES } from '@/components/access/RoleTabs';
 
 /**
  * The tab-permissions matrix in Settings names each tab from the `nav` messages
@@ -22,20 +23,18 @@ function block(start: string, end: string): string {
 const tabKeys = (name: string) =>
   [...block(`const ${name} = [`, '\n];').matchAll(/\{ key: '([^']+)'/g)].map((m) => m[1]);
 
-const navKey = Object.fromEntries(
-  [...block('const TAB_NAV_KEY', '\n};').matchAll(/'([^']+)': '([^']+)'/g)].map((m) => [m[1], m[2]]),
-);
-
 describe('settings tab labels', () => {
-  const tabs = [...new Set([...tabKeys('allTabs'), ...tabKeys('allMobileTabs')])];
+  // The website's pages are listed once, in הרשאות; Settings has the mobile tabs.
+  const tabs = [...PAGES.map((p) => p.nav), ...tabKeys('allMobileTabs')];
 
   it('finds the tabs', () => {
-    expect(tabs).toContain('plan/new');
+    expect(PAGES.map((p) => p.key)).toEqual(expect.arrayContaining(['plan/new', 'photos', 'settings']));
+    expect(PAGES).toHaveLength(16);
     expect(tabs).toContain('practice');
   });
 
   it.each([['en', en.nav], ['he', he.nav]] as const)('every tab has a nav name in %s', (_locale, nav) => {
     const names = nav as Record<string, string>;
-    expect(tabs.filter((tab) => !names[navKey[tab] ?? tab])).toEqual([]);
+    expect(tabs.filter((tab) => !names[tab])).toEqual([]);
   });
 });

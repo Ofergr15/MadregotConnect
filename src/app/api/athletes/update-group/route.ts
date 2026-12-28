@@ -7,6 +7,7 @@ import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inacti
 import { keepsPause } from '@/lib/auth/pause';
 import { readPackHistory } from '@/lib/groups/pack-history';
 import { writePackMove } from '@/lib/groups/write-pack-move';
+import { personEdit } from '@/lib/groups/pack-manage-right';
 
 /**
  * Sets an athlete's pace group during sign-up. Session-gated since 2026-11-22: its
@@ -110,13 +111,22 @@ export async function POST(req: NextRequest) {
     // Removed by staff: only staff bring them back.
     if (athlete.status === 'removed') return accountNotActiveResponse();
 
+    // Staff for somebody else: as PUT /api/athletes (`pack_manage_right`). It may also make them active, so with no pack it is a status.
+    let clubPack = false;
+    if (!ownsAddress && caller.athleteId !== athlete.id) {
+      const { refused, clubPack: byPack } = await personEdit(supabase, caller, athlete.id, groupId ? { toGroupId: groupId } : { status: true });
+      clubPack = byPack;
+      if (refused) return NextResponse.json(refused.body, { status: refused.status });
+    }
+
     // Onboarding must NOT self-activate. A public sign-up only becomes 'active'
     // once the coach approves them (/api/admin/approve). Setting status='active'
     // here let unapproved sign-ups appear as full members (workout push, roster,
     // stats). Only block when approval is explicitly false — legacy rows with a
     // null 'approved' stay active for backward compatibility.
     const updates: Record<string, any> = {};
-    if (athlete.approved !== false && !(await keepsPause(supabase, athlete.status))) updates.status = 'active';
+    // An academy manager in a club pack: the pack alone, so a pause stays and so does the week.
+    if (!clubPack && athlete.approved !== false && !(await keepsPause(supabase, athlete.status))) updates.status = 'active';
     if (groupId) updates.group_id = groupId;
     // The member's own week boundary, chosen on the same sign-up screen as the
     // pace group (migration 119). Written here rather than left to a later visit to
@@ -124,7 +134,7 @@ export async function POST(req: NextRequest) {
     // now on is cut. Checked against 0/1 rather than coerced, so a junk body leaves
     // the column alone instead of writing a day nobody picked. Not a new surface:
     // same row, same gate.
-    if (weekStartDay === 0 || weekStartDay === 1) updates.week_start_day = weekStartDay;
+    if (!clubPack && (weekStartDay === 0 || weekStartDay === 1)) updates.week_start_day = weekStartDay;
 
     // A member's own change. Sign-up, an applicant who waits, and staff acting for somebody else keep the write below.
     // So does a row that is not under the club's coach_id: the move writes only the club's rows, and would refuse every try.
@@ -157,6 +167,7 @@ export async function POST(req: NextRequest) {
       await syncClubFollows(supabase, athlete.id);
     } catch { /* best-effort — never break the group update itself */ }
 
+    if (clubPack) delete updated?.email;
     return NextResponse.json({ success: true, athlete: updated });
   } catch (error: any) {
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });

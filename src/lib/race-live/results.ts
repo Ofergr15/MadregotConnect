@@ -23,6 +23,7 @@ import { cleanSplits, RACE_M, type PointKey, type Split } from './core';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { activityLocalDateStr, addDaysToDateStr } from '@/lib/utils';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { withoutOnlyMeRuns, type OnlyMeViewer } from '@/lib/feed/only-me';
 
 type Db = SupabaseClient;
 
@@ -128,9 +129,10 @@ async function readActivities(db: Db, ids: string[], date: string): Promise<Acti
 
 /**
  * Results for one race event. Opted-out runners are absent (as on the board), except the viewer's
- * own row. `date` is the event's calendar date (events.date, YYYY-MM-DD).
+ * own row. `date` is the event's calendar date (events.date, YYYY-MM-DD). `viewer`: runs marked "רק אני" are left out for them
+ * (`only_me_everywhere`, off); the times of the race itself stay.
  */
-export async function loadRaceResults(db: Db, eventId: string, viewerId: string | null): Promise<{ date: string | null; runners: RunnerResult[] }> {
+export async function loadRaceResults(db: Db, eventId: string, viewerId: string | null, viewer?: OnlyMeViewer): Promise<{ date: string | null; runners: RunnerResult[]; missing?: ['marks'] }> {
   const [evRes, entriesRes, splitsRes] = await Promise.all([
     db.from('events').select('date').eq('id', eventId).maybeSingle(),
     db.from('race_entries').select('athlete_id, bib, goal_sec, live_opt_out').eq('event_id', eventId),
@@ -144,11 +146,15 @@ export async function loadRaceResults(db: Db, eventId: string, viewerId: string 
   const date: string | null = ev?.date ? String(ev.date).slice(0, 10) : null;
   const visible = ((entries || []) as EntryRow[]).filter((e) => !e.live_opt_out || String(e.athlete_id) === viewerId);
   const ids = visible.map((e) => String(e.athlete_id));
-  const [{ data: people, error: peopleErr }, acts] = await Promise.all([
+  const [{ data: people, error: peopleErr }, read] = await Promise.all([
     ids.length ? db.from('athletes').select('id, name').in('id', ids) : Promise.resolve({ data: [] as PersonRow[], error: null }),
     date ? readActivities(db, ids, date) : Promise.resolve([] as ActivityRow[]),
   ]);
   if (peopleErr) throw new Error(`race results: athletes read failed: ${peopleErr.message}`);
+  let unread = false as boolean;
+  const acts = viewer
+    ? await withoutOnlyMeRuns(db, viewer, read, (a) => ({ id: String(a.id), athlete_id: String(a.athlete_id), start_time: String(a.start_time), distance: Number(a.distance) || 0, duration: Number(a.duration) || 0 }), () => { unread = true; })
+    : read;
   const nameOf = new Map(((people || []) as PersonRow[]).map((p) => [String(p.id), String(p.name ?? '')]));
   const runners = visible.map((e): RunnerResult => {
     const id = String(e.athlete_id);
@@ -176,5 +182,5 @@ export async function loadRaceResults(db: Db, eventId: string, viewerId: string 
       ...reconcile(live, act),
     };
   });
-  return { date, runners: orderResults(runners) };
+  return { date, runners: orderResults(runners), ...(unread && { missing: ['marks'] as ['marks'] }) };
 }

@@ -1,3 +1,5 @@
+import { errorCode } from '@/lib/errors/swallowed';
+import { keyed } from '@/lib/join-flow/limits';
 import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { workoutTitleOf } from '@/lib/run-analysis/workout';
 import { isGarminStrength } from '@/lib/activities/kinds';
@@ -53,6 +55,11 @@ type FeedRead = { data: ActivityFeedRow[] | null; error: { message: string } | n
 
 /** A row built for the athlete_activities upsert; the notify loop reads these three back. */
 type ActivityInsertRow = Record<string, unknown> & { distance: number; start_time: string; duration: number };
+
+/** A short one-way mark of a run's number, for the log: the same run has the same mark. Null without the server's key. */
+const runMark = (activityId: unknown): string | null => {
+  try { return keyed('run', String(activityId)).slice(0, 10); } catch { return null; }
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -328,7 +335,7 @@ export async function runSyncRequest(request: Request) {
             (id) => withTimeout(client.getExerciseSets(id), GARMIN_CALL_TIMEOUT_MS, 'Garmin exercise sets'),
             (id) => withTimeout(client.getActivityDetails(id, 1000), GARMIN_CALL_TIMEOUT_MS, 'Garmin strength HR'));
         } catch (e) {
-          console.error('Garmin strength sync failed (runs continue):', e);
+          console.error('Garmin strength sync failed (runs continue):', errorCode(e));
         }
 
         if (runActivities.length === 0) {
@@ -346,7 +353,7 @@ export async function runSyncRequest(request: Request) {
           .in('garmin_activity_id', runActivities.map(a => a.activityId));
         // Not read is not "all new": every run would cost its Garmin calls again. The next sync brings what is new.
         if (existingError) {
-          console.error('Garmin sync: stored runs not read:', existingError.message);
+          console.error('Garmin sync: stored runs not read:', errorCode(existingError));
           results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(strength?.inserted || strength?.upgraded ? { strength } : {}), error: 'Internal error' });
           continue;
         }
@@ -600,8 +607,8 @@ export async function runSyncRequest(request: Request) {
             } catch (e) {
               notStored++;
               const code = String((e as { code?: unknown } | null)?.code ?? '');
-              // The code only: the database's own words can carry the row.
-              console.error('Garmin sync: run not stored', { athleteId: athlete.id, garminActivityId: a.activityId, code: code || null });
+              // The code only: the database's own words can carry the row. `run` tells the same run failing again from another one.
+              console.error('Garmin sync: run not stored', { athleteId: athlete.id, day: a.startTimeLocal?.slice(0, 10) || null, run: runMark(a.activityId), code: errorCode(e) });
               // 22 / 23 = the database refused this row; the next one may be fine. Anything else twice, with nothing
               // stored yet, is the database itself: stop spending Garmin calls, the next pass tries again.
               if (!/^2[23]/.test(code)) otherFailures++;
@@ -612,7 +619,7 @@ export async function runSyncRequest(request: Request) {
             try {
               if (activityId) await saveActivityStream(supabase, { activityId, ...trace, source: 'garmin' });
             } catch (e) {
-              console.warn('Garmin sync: trace not stored', { athleteId: athlete.id, garminActivityId: a.activityId, error: (e as Error)?.name ?? null });
+              console.warn('Garmin sync: trace not stored', { athleteId: athlete.id, error: (e as Error)?.name ?? null });
             }
           }
 
@@ -649,7 +656,7 @@ export async function runSyncRequest(request: Request) {
               ({ error: upgradeError } = await supabase.from('athlete_activities').update(update).eq('id', rowId));
             }
             if (upgradeError) {
-              console.warn(`Upgrading Strava row ${rowId} to Garmin activity ${activity.activityId} failed:`, upgradeError);
+              console.warn(`Upgrading Strava row ${rowId} to its Garmin activity failed:`, errorCode(upgradeError));
               continue;
             }
             upgradedFromStrava++;
@@ -716,7 +723,7 @@ export async function runSyncRequest(request: Request) {
                     durationSeconds: row.duration,
                   });
                 } catch (notifyErr) {
-                  console.warn(`Teammate notify for Garmin activity ${a.activityId} failed:`, notifyErr);
+                  console.warn('Teammate notify for a Garmin activity failed:', errorCode(notifyErr));
                 }
               }),
             );
@@ -822,8 +829,8 @@ export async function runSyncRequest(request: Request) {
         if (authFailed) await markFailed(athlete);
         // R12: the body says only 'Internal error' (no internals to the client), so this line is
         // the one record of what broke — it used to be none, and the athlete's runs just stopped.
-        // Name + message only: a garmin-connect (axios) error carries the request config, headers and all.
-        console.error('Garmin sync failed for athlete', athlete.id, { status: errorStatus(e) ?? null, authFailed, error: e?.name ?? null }, String(e?.message ?? e).slice(0, 300));
+        // Name or code, and the status, only: a garmin-connect (axios) error carries the request config, headers and all.
+        console.error('Garmin sync failed for athlete', athlete.id, { status: errorStatus(e) ?? null, authFailed, error: errorCode(e) });
         results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: 'Internal error' });
       } finally {
         if (usedClient) await persistRefreshedGarminTokens(supabase, athlete.id, usedClient);
@@ -834,7 +841,7 @@ export async function runSyncRequest(request: Request) {
     // cron log is the signal that the club has outgrown one tick.
     return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}), ...(rateBraked.length ? { rateBraked: rateBraked.length } : {}) });
   } catch (error: any) {
-    console.error('Activity sync error:', error);
+    console.error('Activity sync error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Sync failed'), { status: 500 });
   }
 }
@@ -1215,7 +1222,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
-    console.error('Fetch activities error:', error);
+    console.error('Fetch activities error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to fetch'), { status: 500 });
   }
 }

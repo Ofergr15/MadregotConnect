@@ -4,6 +4,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { isRejectReason } from '@/lib/signup-decisions';
 import { cleanReason, suggestGroup, type GroupSuggestion } from '@/lib/join/suggest-group';
+import { errorCode } from '@/lib/errors/swallowed';
 import { POST as decideRegistration } from '@/app/api/admin/registrations/approve/route';
 import { loadPackGoals } from '../../load';
 
@@ -13,7 +14,7 @@ export const maxDuration = 300;
 
 /**
  * POST /api/admin/join-requests/{id}/decision
- * Body: { action: 'approve' | 'reject', reason?: string, reasonCode?: RejectReason, groupId?: string, acceptSuggestion?: boolean }
+ * Body: { action: 'approve' | 'reject', reason?: string, reasonCode?: RejectReason, groupId?: string, acceptSuggestion?: boolean, shownEmail?: string }
  *
  * The decision itself is NOT reimplemented here: it goes through
  * /api/admin/registrations/approve, the one path that creates the athlete row and sends the
@@ -25,6 +26,8 @@ export const maxDuration = 300;
  *  - the pace suggestion: `acceptSuggestion: true` with no `groupId` approves into the pack
  *    the applicant's best time points at. Never implied — without it the approver's group
  *    (or the one the applicant picked) is used, and no group is still a 400 from approve;
+ *  - `shownEmail`, on approve: the address the approver was looking at. It goes on to approve, which
+ *    answers 409 `request-changed` when the request holds another one by now. Left out = not checked;
  *  - an audit row (join_request_audit, migration 350) once the decision is committed.
  *    Before 350 the decision still goes through and the reply says `auditStored: false`.
  *
@@ -45,6 +48,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const reason = cleanReason(body.reason) ?? given;
   if (action === 'reject' && !reason) return NextResponse.json({ error: 'reason-required', code: 'bad_request' }, { status: 400 });
   if (body.groupId != null && typeof body.groupId !== 'string') return NextResponse.json({ error: 'groupId must be a string', code: 'bad_request' }, { status: 400 });
+
+  if (body.shownEmail != null && typeof body.shownEmail !== 'string') return NextResponse.json({ error: 'shownEmail must be a string', code: 'bad_request' }, { status: 400 });
+  const shownEmail = action === 'approve' && body.shownEmail ? body.shownEmail : null;
 
   try {
     const db = createServerClient();
@@ -68,7 +74,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const forwarded = new Request(new URL('/api/admin/registrations/approve', request.url), {
       method: 'POST',
       headers: request.headers,
-      body: JSON.stringify({ id, action, ...(groupId ? { groupId } : {}), ...(given ? { reasonCode: given } : {}) }),
+      body: JSON.stringify({ id, action, ...(groupId ? { groupId } : {}), ...(given ? { reasonCode: given } : {}), ...(shownEmail ? { shownEmail } : {}) }),
     });
     const res = await decideRegistration(forwarded);
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -85,10 +91,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       actor_email: auth.user.email || null,
       actor_athlete_id: auth.user.athleteId ?? null,
     });
-    if (audit.error && !isMissingTable(audit.error)) console.error('join_request_audit insert failed:', audit.error);
+    if (audit.error && !isMissingTable(audit.error)) console.error('join_request_audit insert failed:', errorCode(audit.error));
     return NextResponse.json({ ...out, suggestion, reason, groupSource, auditStored: !audit.error });
   } catch (err) {
-    console.error('POST /api/admin/join-requests/[id]/decision failed:', err);
+    console.error('POST /api/admin/join-requests/[id]/decision failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to decide join request', code: 'internal' }, { status: 500 });
   }
 }

@@ -13,7 +13,8 @@ import type { Compliance } from './compliance';
 import type { AllWorkouts } from './same-day';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { stepMetric, type StepUnits } from '@/lib/plans/step-display';
+import type { StepUnits } from '@/lib/plans/step-display';
+import { stepLength } from '@/lib/plans/workout-line';
 import { GOAL_KIND_LABELS, distanceForKind, goalProgress, goalTimeText, type GoalKind } from './goal';
 import { effectiveOffsetSec, type AcademyBand } from './bands';
 import { ZONE_INTENSITY, resolveIntensity } from './library';
@@ -81,8 +82,8 @@ export interface HomeWorkout extends PlannedRangeFields {
   compliance?: Pick<Compliance, 'color' | 'caret'>;
   /**
    * The day's other workouts, each with its own run (S54). The list keeps one row a date, which the apps key
-   * by. On these only: the key GET api/academy/workout opens one by, whether it is optional, and `notJudged`
-   * (the day's one run may have been both).
+   * by. On these only: the key GET api/academy/workout opens one by, and whether it is optional. `notJudged`:
+   * the day's one run may have been both, or is matched to neither.
    */
   sameDay?: HomeWorkout[];
   workoutKey?: string;
@@ -106,6 +107,8 @@ export interface HomeGoal {
   daysLeft: number | null;
   /** The goal module's banner (migration 148): the race day, and where today is in its block. */
   raceDate?: string | null;
+  /** false = a goal with a day and no race name: it stays on the page when the day is over, with no count. Missing = named. */
+  named?: boolean;
   dateIsEstimate?: boolean;
   goalTime?: string | null;
   week?: number;
@@ -146,6 +149,9 @@ export interface HomeRaceResult {
   run: { activityId: string; km: number; sec: number } | null;
 }
 
+/** A run no workout of the week claimed. `sameDay`: it is the run of one of a day's other workouts, already a row of its own. */
+export interface HomeUnplanned { activityId: string; date: string; distanceM: number | null; sameDay?: true }
+
 export interface TraineeHome {
   isMember: boolean;
   weekStart: string;
@@ -178,7 +184,7 @@ export interface TraineeHome {
   paces?: HomePaces | null;
   km?: { weeks: HomeKmWeek[]; plannedKm: number; plannedKmMin?: number; plannedKmMax?: number; avgKm: number | null };
   /** `all`: the counts and the planned km over every workout, when a day has two; the two above keep one a date. */
-  week?: { plannedCount: number; completedCount: number; workouts: HomeWorkout[]; all?: AllWorkouts & { plannedKm: number } };
+  week?: { plannedCount: number; completedCount: number; workouts: HomeWorkout[]; all?: AllWorkouts & { plannedKm: number }; unplanned?: HomeUnplanned[] };
   journey?: HomeJourney;
   /** "<coach> עדכן את הקצבים שלך" — the newest pace update, while fresh (migration 141). */
   paceUpdate?: PaceUpdateCard | null;
@@ -287,11 +293,8 @@ function stepPace(s: WorkoutStep): number | null {
   return Math.round((s.targetPaceMinPerKm + max) / 2);
 }
 
-/** "800" for metres inside a rep label (the × already says it's a rep), "2 ק״מ" past a kilometre. */
-function repLength(s: WorkoutStep): string {
-  if (s.durationType === 'distance' && s.durationValue && s.durationValue < 1000) return String(s.durationValue);
-  return stepMetric(s, HE_UNITS);
-}
+const TILE_UNITS = { ...HE_UNITS, openAlone: 'עד לחיצה על הקפה' };
+const tileLength = (s: WorkoutStep) => stepLength(s, TILE_UNITS);
 
 /**
  * Today's session as at most three tiles, side by side: warm-up · the main set ·
@@ -310,17 +313,17 @@ export function stepTiles(workout: Pick<ParsedWorkout, 'steps'>): StepTile[] {
     const legs = block.repeatSteps || [];
     const work = legs.find((l) => !isRest(l)) || legs[0];
     const rest = legs.find(isRest);
-    const restText = rest && stepMetric(rest, HE_UNITS) ? ` · מנוחה ${stepMetric(rest, HE_UNITS)}` : '';
-    main = { kind: 'main', label: `${block.repeatCount} × ${repLength(work)}${restText}`, pace: stepPace(work) };
+    const restText = rest && tileLength(rest) ? ` · ${rest.type === 'recovery' ? 'התאוששות' : 'מנוחה'} ${tileLength(rest)}` : '';
+    main = { kind: 'main', label: `${block.repeatCount} × ${tileLength(work)}${restText}`, pace: stepPace(work) };
   } else {
     const work = steps.find((s) => (s.type === 'active' || s.type === 'interval') && s !== warm && s !== cool);
-    if (work) main = { kind: 'main', label: stepMetric(work, HE_UNITS) || 'ריצה', pace: stepPace(work) };
+    if (work) main = { kind: 'main', label: tileLength(work) || 'ריצה', pace: stepPace(work) };
   }
 
   const tiles: StepTile[] = [];
-  if (warm) tiles.push({ kind: 'warmup', label: `חימום ${stepMetric(warm, HE_UNITS)}`.trim(), pace: stepPace(warm) });
+  if (warm) tiles.push({ kind: 'warmup', label: `חימום ${tileLength(warm)}`.trim(), pace: stepPace(warm) });
   if (main) tiles.push(main);
-  if (cool) tiles.push({ kind: 'cooldown', label: `שחרור ${stepMetric(cool, HE_UNITS)}`.trim(), pace: stepPace(cool) });
+  if (cool) tiles.push({ kind: 'cooldown', label: `שחרור ${tileLength(cool)}`.trim(), pace: stepPace(cool) });
   return tiles.length >= 2 ? tiles : [];
 }
 
@@ -430,7 +433,12 @@ export function goalCard(
       ...(block ? { week: block.week, totalWeeks: block.totalWeeks, weeksToBlock: block.weeksToBlock } : {}),
     };
   }
-  return { title: goalLabel as string, subtitle: bandGoal ? `היעד: ${bandGoal}` : null, daysLeft };
+  // The day goes out beside its count, so a copy the phone saved yesterday counts right today. Only while the count does: a
+  // date with no count makes the page (and the apps in people's hands) take the whole goal down.
+  return {
+    title: goalLabel as string, subtitle: bandGoal ? `היעד: ${bandGoal}` : null, daysLeft,
+    ...(c?.targetRaceDate && daysLeft != null ? { raceDate: c.targetRaceDate, named: false } : {}),
+  };
 }
 
 /** The mid-point of a named effort, sec/km, for a threshold pace. */

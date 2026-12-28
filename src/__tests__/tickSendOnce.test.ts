@@ -268,13 +268,13 @@ describe('the reminders by mail and to the approvers', () => {
 
   it('still waiting: the requests were not read, so the day is not marked as done', async () => {
     const { runPendingReminders } = await import('@/lib/onboarding/pending-reminder');
-    const order = vi.fn(async () => ({ data: null, error: DOWN }) as { data: unknown; error: unknown });
-    const chain: Record<string, unknown> = { order };
-    for (const k of ['select', 'eq', 'lte']) chain[k] = () => chain;
+    const range = vi.fn(async () => ({ data: null, error: DOWN }) as { data: unknown; error: unknown });
+    const chain: Record<string, unknown> = { range };
+    for (const k of ['select', 'eq', 'lte', 'order']) chain[k] = () => chain;
     const db = { from: () => chain } as never;
     await expect(runPendingReminders(db, NOW, await ledger())).rejects.toBe(DOWN);
     expect(rows('pendingReminder:2026-12-01')).toEqual([]);
-    order.mockResolvedValue({ data: [{ id: 's1', full_name: 'Dana Example', created_at: ago(2), athlete_id: null }], error: null });
+    range.mockResolvedValue({ data: [{ id: 's1', full_name: 'Dana Example', created_at: ago(2), athlete_id: null }], error: null });
     expect(await Promise.all([runPendingReminders(db, NOW, await ledger()), runPendingReminders(db, NOW, await ledger())])).toEqual(expect.arrayContaining([0, 1]));
     expect(sent.tags).toEqual(['pendingReminder:2026-12-01']);
   }, 30_000);

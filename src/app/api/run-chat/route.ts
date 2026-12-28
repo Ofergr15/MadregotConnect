@@ -12,6 +12,8 @@ import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { requireSession, authError } from '@/lib/auth-session';
+import { isClosedAthlete, isClosedRow } from '@/lib/auth/closed-row';
+import { chatClosesOn } from '@/lib/stream/closes-switch';
 import { createServerClient } from '@/lib/supabase/server';
 import {
   getStreamServerClient,
@@ -32,6 +34,7 @@ import { ensureChatSeeded } from '@/lib/run-chat/seed-chat';
 import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
 import { internalErrorBody } from '@/lib/api-error';
 import { insertRunChatOnce } from '@/lib/run-chat/insert-once';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +42,16 @@ const RunChatBody = z.looseObject({ activityId: z.string().optional(), receipts:
 export const maxDuration = 60;
 
 const maintainedChats = new Set<string>();
+
+/**
+ * Which of these athletes are closed (lib/auth/closed-row): they are not put in the chat, also not in their own run's.
+ * Its rule for a failed read holds here too: closed only on proof, so then it is as if they are not.
+ */
+async function closedAmong(db: ReturnType<typeof createServerClient>, ids: Array<string | null | undefined>): Promise<Set<string>> {
+  const asked = [...new Set(ids.filter((id): id is string => !!id))];
+  const closed = await Promise.all(asked.map((id) => isClosedAthlete(db, id)));
+  return new Set(asked.filter((_, i) => closed[i]));
+}
 
 /**
  * DELETE /api/run-chat?activityId=…
@@ -82,7 +95,7 @@ export async function DELETE(request: Request) {
       (err as { status?: number; response?: { status?: number } })?.status ||
       (err as { response?: { status?: number } })?.response?.status;
     if (status !== 404) {
-      console.error('Stream channel reset failed:', err);
+      console.error('Stream channel reset failed:', errorCode(err));
       return NextResponse.json({ error: 'Could not clear Stream chat' }, { status: 502 });
     }
   }
@@ -177,13 +190,16 @@ export async function POST(request: Request) {
       }
 
       if (openerMembershipReady) {
-        const { data: coachAthlete } = existingChat.coach_id
+        const { data: storedCoach } = existingChat.coach_id
           ? await supabase
               .from('athletes')
-              .select('id, name, email')
+              .select('id, name, email, status')
               .eq('id', existingChat.coach_id)
               .maybeSingle()
           : { data: null };
+        // Removed from the club: not shown as the coach, as on the full path below (`removed_member_chat_closes`; off = as before).
+        const coachLeft = !!storedCoach && isClosedRow(storedCoach) && (await chatClosesOn(supabase));
+        const coachAthlete = coachLeft ? null : storedCoach;
 
         // Backfills and artifact-version checks are useful, but they should not
         // hold every refresh behind several sequential Stream API round trips.
@@ -200,20 +216,21 @@ export async function POST(request: Request) {
                 supabase,
                 activity.athlete_id,
               );
-              const repairedMembers = [
+              const closed = await closedAmong(supabase, [activity.athlete_id, existingChat.coach_id, resolvedCoach?.athleteId]);
+              const repairedMembers = ([
                 activity.athlete_id,
                 AI_USER_ID,
                 user.athleteId!,
                 resolvedCoach?.streamId,
-              ].filter(Boolean) as string[];
-              await upsertStreamUsersFromAthletes(
+              ].filter(Boolean) as string[]).filter((id) => !closed.has(id));
+              const gone = await upsertStreamUsersFromAthletes(
                 fastStream,
                 supabase,
-                [activity.athlete_id, existingChat.coach_id, user.athleteId].filter(
+                ([activity.athlete_id, existingChat.coach_id, user.athleteId].filter(
                   Boolean,
-                ) as string[],
+                ) as string[]).filter((id) => !closed.has(id)),
               );
-              await fastChannel.addMembers([...new Set(repairedMembers)]);
+              await fastChannel.addMembers([...new Set(repairedMembers)].filter((m) => !gone?.includes(m)));
 
               const matched = await ensureMatchedWorkout(
                 supabase,
@@ -230,7 +247,7 @@ export async function POST(request: Request) {
               });
             } catch (maintenanceError) {
               maintainedChats.delete(existingChat.id);
-              console.warn('Run-chat background maintenance failed:', maintenanceError);
+              console.warn('Run-chat background maintenance failed:', errorCode(maintenanceError));
             }
           });
         }
@@ -270,14 +287,17 @@ export async function POST(request: Request) {
     // Stream user id matches token route: athletes.id, else email.
     const openerStreamId = user.athleteId ?? (user.isStaff ? user.email : null);
     if (openerStreamId) memberSet.add(openerStreamId);
-    const members = [...memberSet];
+    const closed = await closedAmong(supabase, [runnerId, resolvedCoach?.athleteId]);
+    // The opener has passed requireSession: never left out of the chat they are opening.
+    const goesIn = (id: string) => id === openerStreamId || !closed.has(id);
 
     // Sync profile photos onto Stream users so message avatars resolve.
-    await upsertStreamUsersFromAthletes(
+    const gone = await upsertStreamUsersFromAthletes(
       stream,
       supabase,
-      [runnerId, coachAthleteId, user.athleteId].filter(Boolean) as string[],
+      ([runnerId, coachAthleteId, user.athleteId].filter(Boolean) as string[]).filter(goesIn),
     );
+    const members = [...memberSet].filter((m) => goesIn(m) && !gone?.includes(m));
 
     const chId = channelId(activityId);
     const channel = stream.channel(CHANNEL_TYPE, chId, {
@@ -339,7 +359,7 @@ export async function POST(request: Request) {
           publishedImageUrl: matched?.clipboardImageUrl || null,
         });
       } catch (seedError) {
-        console.error('Run-chat background seeding failed:', seedError);
+        console.error('Run-chat background seeding failed:', errorCode(seedError));
       }
     });
 
@@ -359,7 +379,7 @@ export async function POST(request: Request) {
       ...(receipts ? { receipts } : {}), ...(readMarks ? { readMarks } : {}),
     });
   } catch (err: unknown) {
-    console.error('POST /api/run-chat error:', err);
+    console.error('POST /api/run-chat error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

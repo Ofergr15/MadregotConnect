@@ -22,6 +22,10 @@ describe('what a send says beside "sent"', () => {
     show('en', <WatchNotes results={[{ takenOff: { days: ['2026-12-24', '2026-12-25'] } }]} />);
     expect(text()).toBe('Cancelled workouts were taken off Garmin Connect: 24.12, 25.12');
   });
+  it('the message waits for an approval, or was not sent: once, however many runners', () => {
+    show('he', <WatchNotes results={[{ messageWaits: true }, { messageWaits: true }, { messageLost: true }, {}]} />);
+    expect(Array.from(document.querySelectorAll('li')).map((l) => l.textContent)).toEqual([he.publish.watchMessageWaits, he.publish.watchMessageLost]);
+  });
   it('one that may still be there, in both languages', () => {
     show('he', <WatchNotes results={[{ oldStays: true, days: ['2026-12-24'] }]} />);
     expect(text()).toBe('אימון קודם אולי עדיין בשעון: 24.12. אפשר לשלוח שוב את השבוע.');

@@ -20,7 +20,7 @@ import { LoadError, PartialNote } from '@/components/ui';
 import type { AcademyHomeResponse } from '@/lib/academy/home';
 import type { BoardTrainee } from '@/lib/academy/coach-today';
 
-interface Summary { trainees: number; coaches: number; unpaired: number; inFunnel: number | null; registrationOpen: boolean }
+interface Summary { trainees: number; coaches: number; unpaired: number; inFunnel: number | null; registrationOpen: boolean; tracks?: { teams: number; online: number; unknown: number } }
 
 function Row({ href, label, sub, tag }: { href: string; label: string; sub?: string; tag?: string }) {
   return (
@@ -100,6 +100,8 @@ export function AcademyManagerSummary() {
           </div>
         </section>
       )}
+
+      {summary?.tracks && <p className="px-1 text-xs text-ink-500">{t('tracksLine', summary.tracks)}</p>}
 
       {summary && (summary.unpaired > 0 || summary.coaches > 0) && (
         <p className="px-1 text-xs text-ink-500">

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { loadOrders, loadRound } from '@/lib/podium/server';
 import { receiveView } from '@/lib/podium/receive-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await receiveView(db, round));
   } catch (err) {
-    console.error('[podium/receive] read failed', err);
+    console.error('[podium/receive] read failed', errorCode(err));
     return NextResponse.json({ error: 'not set up', message: 'צריך להריץ את מיגרציה 173' }, { status: 503 });
   }
 }

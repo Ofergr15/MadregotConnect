@@ -7,6 +7,7 @@ import {
 } from '@/lib/photos/gallery-uploads';
 import { signGalleryPaths, storeGalleryPhoto } from '@/lib/photos/gallery-uploads-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ albumKey, uploaded, failed }, { status: uploaded.length ? 201 : 422, headers: PRIVATE });
   } catch (err) {
-    console.error('POST /api/photos/uploads failed:', err);
+    console.error('POST /api/photos/uploads failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -113,7 +114,7 @@ export async function GET(request: Request) {
       nextOffset: page.nextOffset,
     }, { headers: PRIVATE });
   } catch (err) {
-    console.error('GET /api/photos/uploads failed:', err);
+    console.error('GET /api/photos/uploads failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -133,7 +134,7 @@ export async function PATCH(request: Request) {
     if (error) return NextResponse.json(internalErrorBody(), { status: 500 });
     return NextResponse.json({ ok: true, albumKey, moved: data?.length ?? 0 });
   } catch (err) {
-    console.error('PATCH /api/photos/uploads failed:', err);
+    console.error('PATCH /api/photos/uploads failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -152,7 +153,7 @@ export async function DELETE(request: Request) {
     if (!data?.length) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('DELETE /api/photos/uploads failed:', err);
+    console.error('DELETE /api/photos/uploads failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

@@ -29,7 +29,8 @@ const { loadTraineeToday } = await import('@/lib/academy/today-server');
 const { loadGradedWeeks } = await import('@/lib/coach/graded-weeks-server');
 const { GET: members } = await import('@/app/api/academy/members/route');
 const { isClubMatch, loadNoClubWeek, matchIsTheirs, noClubWeekFor, withoutClubWeeksNotTheirs } = await import('@/lib/plans/club-week');
-const { planOutsideFrom } = await import('@/lib/watch/monitor-only');
+const { forgetSwitch, planOutsideFrom } = await import('@/lib/watch/monitor-only');
+const { forgetEasyUse } = await import('@/lib/watch/easy-hold');
 const { buildPlanWeekStatus } = await import('@/lib/academy/week-status');
 
 const run = (dayOfWeek: number) => ({ dayOfWeek, name: 'ריצה קלה', description: '', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 8000 }] });
@@ -164,6 +165,34 @@ describe('what stands on it', () => {
     const none = { rows: [], summary: {}, needsAttention: [] } as never;
     expect(buildPlanWeekStatus([entry({})] as never, none, { weekStart: WEEK })).toMatchObject({ noPlan: 1 });
     expect(buildPlanWeekStatus([entry({ monitorOnly: true })] as never, none, { weekStart: WEEK })).toMatchObject({ noPlan: 0, needs: [], monitorOnly: ['א'] });
+  });
+});
+
+describe('the two switches are one read', () => {
+  const ask = async () => { const from = db.log.length; const out = await planOutsideFrom(db.client as never, [T, OTHER]); return { out: [...out], reads: db.log.slice(from).filter((q) => q.table === 'feature_enablements').length }; };
+  const easy = () => db.tables.feature_enablements.push({ feature: 'easy_week_club_person', scope_type: 'athlete', scope_id: OTHER, enabled: true, set_at: '2026-12-20T08:00:00Z' });
+  beforeEach(() => { forgetSwitch(); forgetEasyUse(); });
+  it('both off: one read, whether or not this server knows already that nobody is on an easy week', async () => {
+    expect(await ask()).toEqual({ out: [], reads: 1 });
+    expect(await ask()).toEqual({ out: [], reads: 1 });
+  });
+  it('a mark with its switch off is not read; on, both answers are as they were', async () => {
+    mark(); easy();
+    expect(await ask()).toEqual({ out: [[OTHER, WEEK]], reads: 1 });
+    on();
+    expect(await ask()).toEqual({ out: [[OTHER, WEEK], [T, WEEK]], reads: 2 });
+  });
+  it('a row of the switch for one person is not the club\'s', async () => {
+    mark();
+    db.tables.feature_enablements.push({ feature: 'plan_kept_outside', scope_type: 'athlete', scope_id: T, enabled: true });
+    expect((await ask()).out).toEqual([]);
+  });
+  it('the read of both failed: the switch is asked for by itself', async () => {
+    on(); mark();
+    let first = true;
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => { if (t === 'feature_enablements' && first) { first = false; throw new Error('no answer'); } return from(t); }) as never);
+    expect((await ask()).out).toEqual([[T, WEEK]]);
   });
 });
 

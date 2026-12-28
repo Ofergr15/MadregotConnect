@@ -4,6 +4,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { setFolderMeta } from '@/lib/photos/folder-meta';
 import type { FolderKind } from '@/lib/photos/folder-kind';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,7 @@ export async function PATCH(request: Request) {
     });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[photos/folder-meta] failed:', err);
+    console.error('[photos/folder-meta] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Internal error'), { status: 500 });
   }
 }

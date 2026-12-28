@@ -28,6 +28,8 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   select() { return this; }
   eq(column: string, value: unknown) { this.filters.push((r) => r[column] === value); return this; }
   in(column: string, values: unknown[]) { this.filters.push((r) => values.includes(r[column])); return this; }
+  order() { return this; }
+  range() { return this; }
   private settle() {
     if (failing.has(this.table)) return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
     const rows = db[this.table];

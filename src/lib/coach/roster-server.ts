@@ -27,6 +27,7 @@ import { joinWeek, lapsTogether, piecesSince, type Pieces } from '@/lib/plan-exe
 import { assessWeek, averageScore, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
 import { otherRows, secondWorkouts } from '@/lib/academy/same-day';
+import { eachWorkout } from '@/lib/academy/both-workouts';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
@@ -57,7 +58,7 @@ import type { Lane } from '@/lib/academy/group-lane';
 import { ROUTED_KINDS, alertsByEveryRole, rolesOffered, routingMatrix } from '@/lib/notifications/routing';
 import {
   attentionRank, BAND_WEEKS, clubKmToDate, clubTotals, compareAttention, easyTooFast, isNewMember, isRepeatPain,
-  backOn, missedStreak, normalizeAvailability, normalizeSetBy, painSpot, populationsOf, qualityTooSlow, sessionKind, stripCell,
+  backOn, missedStreak, normalizeAvailability, normalizeSetBy, painSpot, populationsOf, qualityTooSlow, sessionKind, dayOfTwo, stripCell,
   type Availability, type AvailabilitySetBy, type BandFlag, type ClubTotals, type GradedPaceSession, type StripState,
 } from './attention';
 
@@ -161,6 +162,9 @@ export interface RosterPayload {
 
 const r1 = (m: number) => Math.round(m / 100) / 10;
 const midKm = (p: PlannedWorkout) => (p.distanceMin + p.distanceMax) / 2000;
+/** A day in one line: the names of both when it has two workouts. */
+const namesOf = (ofDay: WorkoutAdherence[]): string | null =>
+  (ofDay.length > 1 ? [...new Set(ofDay.map((w) => w.name).filter(Boolean))].join(' + ') || null : ofDay[0]?.name ?? null);
 
 const ATHLETE_COLS = 'id, name, avatar_url, group_id, is_academy, created_at, approved_at, status, approved, role, groups!group_id(name)';
 
@@ -421,7 +425,7 @@ export async function computeRoster(
 
   // Pass 1: grade every athlete's three plan weeks; collect the quality sessions
   // whose block pace needs the laps.
-  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; others: WorkoutAdherence[]; noGrade: boolean; pieces: Map<string, Pieces> };
+  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; others: WorkoutAdherence[]; /** What `others` were written as. */ othersRaw: ReadonlyMap<WorkoutAdherence, ParsedWorkout>; noGrade: boolean; pieces: Map<string, Pieces> };
   const gradedByAthlete = new Map<string, Graded[]>();
   const qualityNeeds: Array<{ athleteId: string; raw: ParsedWorkout; w: WorkoutAdherence; lane: Lane; pieces: Pieces | null }> = [];
   // The club's week as the runner's watch had it, by the pack they were in that day.
@@ -443,16 +447,18 @@ export async function computeRoster(
       const { planned: all, rawByDate } = plannedForWeek(workouts, week, { second });
       // A member's sessions before they joined are not theirs to miss.
       const planned = plannedSince(joined, end, all, acts);
-      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), second?.placed ?? matched);
+      const read = assessWeek(planned, inWeek, tolerancesFor(a.id), second?.placed ?? matched);
       // The day's other workouts (academy/same-day.ts): in the counts, the score and the km, behind the day's own row.
-      const others = otherRows(second, matched, adh, inWeek, tolerancesFor(a.id)).filter((x) => !x.row.notJudged).map((x) => x.row);
-      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, others, noGrade, pieces };
+      const others = otherRows(second, matched, read, inWeek, tolerancesFor(a.id)).filter((x) => !x.row.notJudged);
+      // One that nobody can judge is in none of them, as the others.
+      const adh = second?.unknown.size ? { ...read, workouts: read.workouts.filter((w) => !w.notJudged) } : read;
+      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, others: others.map((x) => x.row), othersRaw: new Map(others.map((x) => [x.row, x.raw])), noGrade, pieces };
     });
     gradedByAthlete.set(a.id, weeks);
     for (const g of weeks.slice(-BAND_WEEKS)) {
       if (g.noGrade) continue;
-      for (const w of g.adh.workouts) {
-        const raw = g.raw.get(w.date);
+      for (const w of eachWorkout(g.adh.workouts, g.others)) {
+        const raw = g.othersRaw.get(w) ?? g.raw.get(w.date);
         if (!raw || !w.completed || !w.actual || w.planned.optional || w.date > today) continue;
         if (sessionKind(raw) === 'quality') qualityNeeds.push({ athleteId: a.id, raw, w, lane: laneOn(w.date), pieces: g.pieces.get(w.actual.id) ?? null });
       }
@@ -500,19 +506,23 @@ export async function computeRoster(
     const prescribed = [...cur.adh.workouts, ...cur.others].filter((w) => !w.planned.optional);
     const strip: StripDay[] = Array.from({ length: 7 }, (_, dow) => {
       const date = addDaysToDateStr(planWeek, dow);
-      const w = prescribed.find((x) => x.date === date) ?? null;
+      const ofDay = prescribed.filter((x) => x.date === date);
+      const w = ofDay[0] ?? null;
+      const planned = ofDay.map((x) => x.planned);
       const dayActs = acts.filter((x) => x.date === date && x.distance > 0);
       const km = dayActs.length ? r1(dayActs.reduce((t, x) => t + x.distance, 0)) : null;
       const dayRuns = dayActs.filter(isKmRun);
       return {
         dow, date,
         // With no grade a run is a run: "partial" would be one.
-        s: stripCell({ date, today, planned: w && cur.noGrade && w.completed ? { completed: true, score: 1 } : w, ran: dayActs.length > 0, joined }),
+        s: dayOfTwo(ofDay.map((x) => stripCell({ date, today, planned: x, ran: dayActs.length > 0, joined })))
+          ?? stripCell({ date, today, planned: w && cur.noGrade && w.completed ? { completed: true, score: 1 } : w, ran: dayActs.length > 0, joined }),
         km,
         ...(startDay === SUNDAY_WEEK ? { runKm: dayRuns.length ? r1(dayRuns.reduce((t, x) => t + x.distance, 0)) : null } : {}),
-        plannedKm: w ? Math.round(midKm(w.planned) * 10) / 10 : 0,
-        ...(w?.planned.distanceWritten ? { plannedKmMin: r1(w.planned.distanceMin), plannedKmMax: r1(w.planned.distanceMax) } : {}),
-        name: w?.name ?? null,
+        // `km` is all of the day's, so the plan beside it is too.
+        plannedKm: Math.round(planned.reduce((t, p) => t + midKm(p), 0) * 10) / 10,
+        ...(planned.some((p) => p.distanceWritten) ? { plannedKmMin: r1(planned.reduce((t, p) => t + p.distanceMin, 0)), plannedKmMax: r1(planned.reduce((t, p) => t + p.distanceMax, 0)) } : {}),
+        name: namesOf(ofDay),
       };
     });
 
@@ -530,8 +540,8 @@ export async function computeRoster(
 
     const easy: GradedPaceSession[] = [];
     const quality: GradedPaceSession[] = [];
-    for (const g of weeks) if (!g.noGrade) for (const w of g.adh.workouts) {
-      const raw = g.raw.get(w.date);
+    for (const g of weeks) if (!g.noGrade) for (const w of eachWorkout(g.adh.workouts, g.others)) {
+      const raw = g.othersRaw.get(w) ?? g.raw.get(w.date);
       if (!raw || !w.completed || w.planned.optional || w.date > today) continue;
       const kind = sessionKind(raw);
       // An easy session's pace row is only a verdict when one band covers it (comparedMin set).
@@ -553,7 +563,8 @@ export async function computeRoster(
       repeat: isRepeatPain(pains.map((p) => ({ createdAt: p.created_at, detail: p.pain_detail ?? null }))),
     } : null;
 
-    const todayW = prescribed.find((w) => w.date === today) ?? null;
+    const todays = prescribed.filter((w) => w.date === today);
+    const todayW = todays[0] ?? null;
     if (todayW && !todaySession && squad === 1) todaySession = todayW.name;
     const weekEnds = plannedEndsMetres(prescribed.map((w) => w.planned));
     const toDateEnds = plannedEndsMetres(prescribed.filter((w) => w.date <= today).map((w) => w.planned));
@@ -602,8 +613,8 @@ export async function computeRoster(
         };
       }),
       plannedToday: !!todayW,
-      ranToday: !!todayW?.completed,
-      todayName: todayW?.name ?? null,
+      ranToday: todays.some((w) => w.completed),
+      todayName: namesOf(todays),
       attention: 0,
     };
     return row;

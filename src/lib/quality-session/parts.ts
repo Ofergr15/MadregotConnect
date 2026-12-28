@@ -154,17 +154,24 @@ export const paceOver = (ls: PLap[]) => {
 
 const median = (xs: number[]) => xs.slice().sort((a, b) => a - b)[xs.length >> 1];
 
+/** The words of a part's label: a page gives its own language's; what is saved or sent keeps these. */
+export interface Units { km: string; m: string }
+const UNITS: Units = { km: 'ק״מ', m: 'מ׳' };
+
 /** "4 × 45″", "5 × 300 מ׳", "10 × 1 ק״מ"; a non-set is its name and distance. */
 export function partLabel(p: Part): string {
-  if (p.kind !== 'set') return `${PART_NAME[p.kind]} ${(p.m / 1000).toFixed(1)} ק״מ`;
-  return `${p.reps.length} × ${repUnit(p)}`;
+  return partLabelIn(p, UNITS, PART_NAME);
+}
+export function partLabelIn(p: Part, u: Units, names: Record<PartKind, string>): string {
+  if (p.kind !== 'set') return `${names[p.kind]} ${(p.m / 1000).toFixed(1)} ${u.km}`;
+  return `${p.reps.length} × ${repUnit(p, u)}`;
 }
 /** One rep of the set: 45″, 2′, 300 מ׳, 1 ק״מ. */
-export function repUnit(p: Part): string {
-  if (p.unit === 'fart') return '1 ק״מ';
+export function repUnit(p: Part, u: Units = UNITS): string {
+  if (p.unit === 'fart') return `1 ${u.km}`;
   if (p.unit === 'dist') {
     const m = Math.round(median(p.reps.map(r => r.m)) / 100) * 100;
-    return m >= 1000 ? `${m / 1000} ק״מ` : `${m} מ׳`;
+    return m >= 1000 ? `${m / 1000} ${u.km}` : `${m} ${u.m}`;
   }
   const s = median(p.reps.map(r => r.s));
   return s < 60 ? `${Math.round(s / 5) * 5}″` : `${(Math.round(s / 15) * 15) / 60}′`;

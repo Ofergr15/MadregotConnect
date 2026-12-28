@@ -1,8 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
-
-/** Set by capture-5xx.ts: tells it this request's failure is already in Sentry. */
-export const ROUTE_REPORT_HOOK: unique symbol = Symbol.for('madregot.routeReport') as never;
-export interface RouteReportHook { reported: (err: unknown) => void }
+import { routeReportHook } from './route-report-hook';
 
 /** The `route` tag: `/api/admin/entry-queue` → `admin/entry-queue`. */
 export const routeTag = (path: string): string => path.replace(/^\/api\//, '');
@@ -13,7 +10,7 @@ export const routeTag = (path: string): string => path.replace(/^\/api\//, '');
  */
 export function failureAccountedFor(err: unknown): void {
   try {
-    (globalThis as { [ROUTE_REPORT_HOOK]?: RouteReportHook })[ROUTE_REPORT_HOOK]?.reported(err);
+    routeReportHook()?.reported(err);
   } catch {
     // Reporting must never be the reason the route fails.
   }
@@ -37,7 +34,7 @@ export function reportRouteError(
       tags: { route, status: String(status) },
       ...(extra ? { extra } : {}),
     });
-    (globalThis as { [ROUTE_REPORT_HOOK]?: RouteReportHook })[ROUTE_REPORT_HOOK]?.reported(err);
+    routeReportHook()?.reported(err);
   } catch {
     // Reporting must never be the reason the route fails.
   }

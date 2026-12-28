@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
@@ -48,7 +49,7 @@ function depsFor(supabase: Db, headers: Headers): ReviewerDeps {
       q = ip ? q.eq('code_hash', `${REVIEWER_FAIL_PREFIX}${ip}`) : q.like('code_hash', `${REVIEWER_FAIL_PREFIX}%`);
       const { count, error } = await q;
       if (error) {
-        console.error('[auth/reviewer] lockout read failed:', error.message);
+        console.error('[auth/reviewer] lockout read failed:', errorCode(error));
         return null;
       }
       return count ?? 0;
@@ -58,7 +59,7 @@ function depsFor(supabase: Db, headers: Headers): ReviewerDeps {
       const { error } = await supabase.from('login_codes').insert({
         email, code_hash: `${REVIEWER_FAIL_PREFIX}${ip}`, expires_at: new Date().toISOString(), attempts: MAX_ATTEMPTS,
       });
-      if (error) console.error('[auth/reviewer] lockout write failed:', error.message);
+      if (error) console.error('[auth/reviewer] lockout write failed:', errorCode(error));
     },
     async clearFailures(email) {
       await supabase.from('login_codes').delete().eq('email', email).like('code_hash', `${REVIEWER_FAIL_PREFIX}%`);
@@ -80,7 +81,7 @@ function depsFor(supabase: Db, headers: Headers): ReviewerDeps {
         return 'ok';
       }
       if (error && (error.status === 400 || error.status === 401 || /invalid/i.test(error.message))) return 'wrong';
-      if (error) console.error('[auth/reviewer] password check failed:', error.status, error.message);
+      if (error) console.error('[auth/reviewer] password check failed:', errorCode(error));
       return 'unavailable';
     },
     async loadRow(email) {
@@ -90,7 +91,7 @@ function depsFor(supabase: Db, headers: Headers): ReviewerDeps {
         .eq('email', email)
         .limit(2);
       if (error) {
-        console.error('[auth/reviewer] row read failed:', error.message);
+        console.error('[auth/reviewer] row read failed:', errorCode(error));
         return null;
       }
       // Two rows on one address is not a state this door should guess its way through.
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
     );
     return json(result.body, result.status);
   } catch (err) {
-    console.error('[auth/reviewer] failed:', err instanceof Error ? err.message : 'error');
+    console.error('[auth/reviewer] failed:', errorCode(err));
     return json({ error: 'failed' }, 500);
   }
 }

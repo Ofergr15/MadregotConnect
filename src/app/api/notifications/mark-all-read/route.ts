@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { INBOXES, isInboxKind, markAllRead, markTime, type InboxKind } from '@/lib/notifications/read-sync';
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ inboxes: r.state });
   } catch (error) {
-    console.error('[notifications/mark-all-read] POST failed:', error);
+    console.error('[notifications/mark-all-read] POST failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to mark read'), { status: 500 });
   }
 }

@@ -6,7 +6,7 @@ import { createMemoryDb, type QueryLog } from './helpers/memory-db';
 
 const K = '11111111-1111-4111-8111-111111111111'; // the coach
 const T1 = '22222222-2222-4222-8222-222222222222'; // their trainee
-const NOT_READ = new Error('trainees not read');
+const NOT_READ = Object.assign(new Error('trainees not read'), { name: 'TraineesNotRead' });
 /** As trainee-coaches.ts answers when its read failed: `orThrow` throws, otherwise nobody. `held` = it was read. */
 let held: string[] | null = null;
 vi.mock('@/lib/academy/trainee-coaches', async (orig) => ({
@@ -32,7 +32,7 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTa
 const as = (role: string) => { user = { email: 'k@x', athleteId: K, role, roles: [role], isStaff: true, isSuperUser: false, canApprove: false, isCoreRunner: false }; };
 const req = (path: string, method = 'GET', body?: object) => new Request(`http://x${path}`, { method, headers: { authorization: 'Bearer t' }, ...(body ? { body: JSON.stringify(body) } : {}) });
 /** The answer was an error because of THIS read, not of something the test database lacks. */
-const saidWhy = () => vi.mocked(console.error).mock.calls.some((c) => c.includes(NOT_READ));
+const saidWhy = () => vi.mocked(console.error).mock.calls.some((c) => c.includes(NOT_READ) || c.includes(NOT_READ.name)); // a line may hold only the error's name
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockReset().mockImplementation(() => {});
@@ -50,6 +50,8 @@ beforeEach(() => {
   );
 });
 
+// Loaded here once: on a busy machine it takes seconds, and they are not to come out of the first test's five.
+await import('@/app/api/academy/readiness/route');
 const LISTS: Array<[string, () => Promise<{ GET: (r: Request) => Promise<Response> }>, string?]> = [
   ['/api/academy/readiness', () => import('@/app/api/academy/readiness/route')],
   ['/api/academy/coach-today', () => import('@/app/api/academy/coach-today/route')],

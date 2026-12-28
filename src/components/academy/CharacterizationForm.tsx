@@ -59,7 +59,7 @@ const CHIP_OFF = 'bg-page text-ink-700';
 /** 16px or iOS Safari zooms the whole page the moment a field is focused. */
 const INPUT = 'w-full min-h-[44px] rounded-card bg-page px-3 text-[16px] text-ink-900 placeholder:text-ink-400';
 
-const LABEL = 'mb-1.5 block text-[11px] font-semibold text-ink-500';
+const LABEL = 'mb-1.5 block text-xs font-semibold text-ink-500';
 
 /** The distances somebody quotes a personal best at, in metres. */
 const PR_DISTANCES = [

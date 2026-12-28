@@ -9,10 +9,10 @@ import { json, readJson, str } from '@/lib/watch/http';
  * NEXT refresh token out. The presented refresh token is spent; see
  * lib/watch/device-auth.ts for the 120 s retry grace and reuse revocation.
  *
- * The app calls this on every launch and background wake, so it also carries the
- * device's current state (app version, APNs token, WorkoutKit/HealthKit
- * authorization) — which is what tells the server whether this athlete can be
- * delivered to at all (scheduler_authorized).
+ * It may also carry the device's current state (app version, APNs token,
+ * WorkoutKit/HealthKit authorization): scheduler_authorized is what tells the server
+ * whether this athlete can be delivered to at all. The iPhone app does not call this
+ * today: its push token arrives only with POST /api/device/register.
  */
 export const dynamic = 'force-dynamic';
 

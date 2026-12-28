@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getStreamServerClient } from '@/lib/stream/server';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
+import { errorCode } from '@/lib/errors/swallowed';
 import { readCharacterization, type Characterization } from './characterization';
 import { loadGoal, readCharacterizationRows } from './goal-server';
 import type { GoalKind } from './goal';
@@ -29,7 +30,7 @@ export interface CoachRow {
 export async function loadCoachRows(supabase: Db, athleteId: string, legacyCoachId: string | null): Promise<{ data: CoachRow[]; error: null; unread: boolean }> {
   let unread = false;
   const ids = await coachIdsOf(supabase, athleteId, legacyCoachId, { orThrow: true }).catch((err: unknown) => {
-    console.error('academy: a trainee\'s coaches not read:', err);
+    console.error('academy: a trainee\'s coaches not read:', errorCode(err));
     unread = true;
     // The first coach is on the trainee's own row, which was read (never the trainee themselves, as in mergeCoachLinks).
     return legacyCoachId && legacyCoachId !== athleteId ? [legacyCoachId] : [];
@@ -37,7 +38,7 @@ export async function loadCoachRows(supabase: Db, athleteId: string, legacyCoach
   if (!ids.length) return { data: [], error: null, unread };
   const { data, error } = await supabase.from('athletes').select('id, name, avatar_url').in('id', ids);
   if (error) {
-    console.error('academy: the coaches\' names not read:', error);
+    console.error('academy: the coaches\' names not read:', errorCode(error));
     unread = true;
   }
   const rows = (error ? [] : (data || [])) as CoachRow[];

@@ -1,6 +1,10 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
+import { secondsOfPeople } from '@/lib/day-session/second';
 import { loadQualityWorkout } from '@/lib/quality-session/server';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { tellsClubWorkoutsApart } from '@/lib/plans/day-sessions';
+import { workoutKeysOf } from '@/lib/plans/run-workout';
 
 // The name a QUALITY session's run goes under (Ofer, 2026-10-18: "like Strava — only the
 // quality sessions by the coach's name"). On a day the club has a quality session — the
@@ -25,6 +29,17 @@ export function longestPerDay(runs: NamedRun[]): Map<string, string> {
     if (!cur || Number(r.distance || 0) > Number(cur.distance || 0)) best.set(key, r);
   }
   return new Map([...best.values()].map((r) => [r.id, dayOf(r.start_time)]));
+}
+
+/**
+ * On a day whose morning and evening workouts are told apart, a run matched to the evening one is not the day's quality
+ * session, however long it was (quality-session/server.ts: an evening part never is). No read on any other day.
+ */
+async function withoutEvenings(db: Db, runs: NamedRun[]): Promise<NamedRun[]> {
+  const apart = runs.filter((r) => tellsClubWorkoutsApart(r.start_time));
+  if (!apart.length) return runs;
+  const keyOf = await workoutKeysOf(db, apart.map((r) => r.id));
+  return runs.filter((r) => !keyOf.get(r.id)?.endsWith('-evening'));
 }
 
 type DaySessionRow = { session_date?: string | null; title?: string | null; quality?: boolean | null; published_at?: string | null };
@@ -58,21 +73,43 @@ async function namesOfDays(db: Db, days: string[]): Promise<Map<string, string |
       return [d, q?.name?.trim() || null] as const;
     } catch (err) {
       // Not "no quality session": the run goes by its time of day until the plan can be read again.
-      console.error('[quality-name] the plan could not be read:', d, err instanceof Error ? err.message : err);
+      console.error('[quality-name] the plan could not be read:', d, errorCode(err));
       return [d, null] as const;
     }
   })));
 }
 
+/**
+ * A run of somebody whose pack had the date's second session takes that one's name (`day_session_second`), or none when it
+ * was not a quality one: the other pack's workout is not what they ran. Never throws: not read, null, as with the switch off.
+ */
+async function namesOfSeconds(db: Db, runs: NamedRun[], days: string[]): Promise<((athleteId: string, day: string) => { name: string | null } | null) | null> {
+  if (!days.length) return null;
+  const sorted = [...days].sort();
+  try {
+    const of = await secondsOfPeople(db, runs.map((r) => r.athlete_id), sorted[0], sorted[sorted.length - 1]);
+    return of && ((athleteId, day) => {
+      const s = of(athleteId, day);
+      // Both that day: the date's own name stands, for its longest run only.
+      return s && !s.also ? { name: s.quality ? s.title.trim() || null : null } : null;
+    });
+  } catch (err) {
+    console.error('[quality-name] the second sessions could not be read:', errorCode(err));
+    return null;
+  }
+}
+
 /** activity id -> the quality session's name, for the runs that take one. */
 export async function qualityNames(db: Db, runs: NamedRun[], maxDays = 14): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const pick = longestPerDay(runs);
+  const pick = longestPerDay(await withoutEvenings(db, runs));
   const days = [...new Set(pick.values())].sort().reverse().slice(0, maxDays);
   if (days.length === 0) return out;
-  const names = await namesOfDays(db, days);
+  const [names, second] = await Promise.all([namesOfDays(db, days), namesOfSeconds(db, runs, days)]);
+  const whose = new Map(runs.map((r) => [r.id, r.athlete_id]));
   for (const [id, day] of pick) {
-    const n = names.get(day);
+    const own = second?.(whose.get(id)!, day);
+    const n = own ? own.name : names.get(day);
     if (n) out.set(id, n);
   }
   return out;
@@ -97,7 +134,8 @@ export async function qualityNamesForPage(db: Db, page: NamedRun[]): Promise<Map
   // The days to name are the page's own days whatever the whole-day read below adds
   // (wholeDays only adds runs on a runner-day the page already holds), so their names
   // go out beside that read instead of after it (task 309: one round trip off the feed).
-  const namesRead = namesOfDays(db, [...new Set(page.map((r) => dayOf(r.start_time)))].sort().reverse().slice(0, 14));
+  const pageDays = [...new Set(page.map((r) => dayOf(r.start_time)))].sort().reverse().slice(0, 14);
+  const namesRead = Promise.all([namesOfDays(db, pageDays), namesOfSeconds(db, page, pageDays)]);
   let runs = page;
   try {
     const days = page.map((r) => dayOf(r.start_time)).sort();
@@ -107,11 +145,14 @@ export async function qualityNamesForPage(db: Db, page: NamedRun[]): Promise<Map
       .limit(1000);
     if (!error && data) runs = wholeDays(page, data as NamedRun[]);
   } catch { /* the page alone, as before */ }
-  const names = await namesRead;
+  runs = await withoutEvenings(db, runs);
+  const [names, second] = await namesRead;
+  const whose = new Map(page.map((r) => [r.id, r.athlete_id]));
   const ids = new Set(page.map((r) => r.id));
   const out = new Map<string, string>();
   for (const [id, day] of longestPerDay(runs)) {
-    const n = ids.has(id) ? names.get(day) : null;
+    const own = ids.has(id) ? second?.(whose.get(id)!, day) : null;
+    const n = own ? own.name : ids.has(id) ? names.get(day) : null;
     if (n) out.set(id, n);
   }
   return out;

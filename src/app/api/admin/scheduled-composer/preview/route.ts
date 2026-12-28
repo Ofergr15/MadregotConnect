@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const item = parsed.item;
   try {
     const db = createServerClient();
-    const ids = await surveyAudienceIds(db, item.audienceType, item.audienceId);
+    const ids = await surveyAudienceIds(db, item.audienceType, item.audienceId, { orThrow: true }); // not read is not "0 people"
     let pushDevices = 0;
     if (item.push && ids.length) {
       const reach = await pushReach(ids);

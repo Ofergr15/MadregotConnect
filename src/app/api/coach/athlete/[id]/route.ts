@@ -1,3 +1,4 @@
+import { dayReportOf, NOT_DAY_REPORT_OR } from '@/lib/feedback/day-report';
 import { RUN_TYPES } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -17,6 +18,7 @@ import { paceAtHr, type PaceRunInput } from '@/lib/fitness/pace-at-hr';
 import { addDaysToDateStr } from '@/lib/utils';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -57,9 +59,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const since = addDaysToDateStr(today, -(7 * PACE_WEEKS + 29));
     const [fbRes, volume, runs, lists] = await Promise.all([
       twice('feedback', () => db.from('workout_feedback')
-        .select('pain, pain_detail, difficulty, feel, comment, created_at')
+        .select('garmin_activity_id, pain, pain_detail, difficulty, feel, comment, created_at')
         .eq('athlete_id', id)
         .gte('created_at', `${addDaysToDateStr(today, -60)}T00:00:00Z`)
+        .or(NOT_DAY_REPORT_OR)
         .order('created_at', { ascending: false })
         .limit(50)),
       fetchWeeklyVolume(db, { athleteIds: [id], weeks: 5, currentWeekStart: roster.meta.activityWeek, startDay: choice.startDay }),
@@ -107,7 +110,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       mayToggle: !!toggleFacts && mayToggle(toggleCaller(caller), { scopeType: 'athlete', scopeId: id, athlete: toggleFacts }),
     };
 
-    const fb = (fbRes.error ? [] : fbRes.data || []) as any[];
+    // A "did not run" is not the last answer about a run: it would stand over one that said pain.
+    const fb = ((fbRes.error ? [] : fbRes.data || []) as any[]).filter((f) => !dayReportOf({ run: f.garmin_activity_id, comment: f.comment }));
     const latest = fb[0] ?? null;
     const seesLatest = sees(latest?.created_at ?? new Date().toISOString());
     const pains = fb.filter((f) => f.pain && sees(f.created_at));
@@ -154,7 +158,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       ...choice.echo,
     });
   } catch (error: any) {
-    console.error('[coach/athlete] failed:', error);
+    console.error('[coach/athlete] failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

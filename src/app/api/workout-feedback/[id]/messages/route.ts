@@ -4,19 +4,23 @@ import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { isClubStaff } from '@/lib/academy/staff-scope';
 import { hasRole } from '@/lib/auth/roles';
-import { notifyAthlete } from '@/lib/push';
+import { letFirstFinish, notifyOnce, onceFor } from '@/lib/notifications/once';
 import { coachReplyCopy } from '@/lib/notifications/copy';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { viewingOwnOf } from '@/lib/auth/view-as';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
 import { notifyCoachOfAnswer } from '@/lib/feedback/answer-notify';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
+import { coverStart, openFrom } from '@/lib/academy/coach-cover';
+import { coverOf } from '@/lib/academy/coach-cover-server';
 import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
+import { errorCode } from '@/lib/errors/swallowed';
+import { clientIdOf, insertOnce } from '@/lib/api/client-id';
 
 export const dynamic = 'force-dynamic';
 
-const MessageBody = z.looseObject({ body: z.string().optional() });
+const MessageBody = z.looseObject({ body: z.string().optional(), clientId: z.unknown().optional() });
 
 /** Resolves whether the session may act on this feedback thread, and as which side —
  * the owning athlete (first: never "staff" on their own feedback), or staff, by every
@@ -29,7 +33,7 @@ async function resolveSide(
   request: Request,
   caller: VerifiedCaller,
   ownerAthleteId: string,
-): Promise<{ side: 'athlete' | 'coach'; senderAthleteId: string } | 'not_found' | null> {
+): Promise<{ side: 'athlete' | 'coach'; senderAthleteId: string; /** Here only by a cover: what was written before this moment (ms) is not theirs. */ coverFrom?: number } | 'not_found' | null> {
   const me = caller.athleteId;
   if (!me) return null;
   if (me === ownerAthleteId) return { side: 'athlete', senderAthleteId: me };
@@ -37,8 +41,25 @@ async function resolveSide(
   if (isClubStaff(caller)) return { side: 'coach', senderAthleteId: me };
   const { denied, pair } = await requireTraineeAccess(request, ownerAthleteId);
   // requireTraineeAccess lets a manager through for any club member; the list does not.
+  // Whoever covers for one of their coaches today answers here too.
+  const cover = denied ? await coverOf(createServerClient(), me, ownerAthleteId) : null;
+  if (cover) return { side: 'coach', senderAthleteId: me, coverFrom: coverStart(cover) };
   if (denied || (hasRole(caller, 'academy_manager') && !pair?.isAcademy)) return 'not_found';
   return { side: 'coach', senderAthleteId: me };
+}
+
+/**
+ * Is this thread open to somebody who covers since `from`? The answer was given since then, or something was written in the
+ * thread since: the same threads as in their list (lib/feedback/cover-view.ts). A read that failed is an error, never a yes.
+ */
+async function openToCover(supabase: ReturnType<typeof createServerClient>, feedbackId: string, from: number): Promise<boolean> {
+  const fb = await supabase.from('workout_feedback').select('created_at').eq('id', feedbackId).maybeSingle();
+  if (fb.error) throw fb.error;
+  if (openFrom(from, (fb.data as { created_at?: string | null } | null)?.created_at ?? null)) return true;
+  const last = await supabase.from('workout_feedback_messages').select('created_at').eq('feedback_id', feedbackId)
+    .order('created_at', { ascending: false }).limit(1);
+  if (last.error) throw last.error;
+  return openFrom(from, (last.data as Array<{ created_at: string }> | null)?.[0]?.created_at ?? null);
 }
 
 // GET /api/workout-feedback/[id]/messages
@@ -62,21 +83,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .eq('id', id)
       .maybeSingle();
     if (fbError) throw fbError; // not read is not "gone": the app closes a thread that answers 404
-    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (!fb) return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
 
     const side = await resolveSide(request, caller, fb.athlete_id);
-    if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (side === 'not_found') return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
     if (!side) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     // "View as" the runner: their conversation is not the reader's. A thread with nothing in it, as below.
     if (viewingOwnOf(caller, fb.athlete_id)) return NextResponse.json({ messages: [], coachReply: null, viewerSide: side.side });
     // A thread on a pain answer is about the pain: only for whoever may see it, as in the list. To
     // anybody else it is a thread with nothing in it (a refusal on these alone would say "pain"),
     // and it is not stamped as read: they did not read it.
-    if (side.side === 'coach' && fb.pain === true && !(await painAnswerEyes(supabase, caller, [fb.athlete_id]))(fb.athlete_id, fb.created_at)) {
+    if (side.coverFrom !== undefined && !(await openToCover(supabase, id, side.coverFrom))) {
+      return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
+    }
+    if (side.side === 'coach' && side.coverFrom === undefined && fb.pain === true && !(await painAnswerEyes(supabase, caller, [fb.athlete_id], { cover: true }))(fb.athlete_id, fb.created_at)) {
       return NextResponse.json({ messages: [], coachReply: null, viewerSide: side.side });
     }
 
-    const { data: rows, error } = await supabase
+    const { data: all, error } = await supabase
       .from('workout_feedback_messages')
       .select('id, sender_athlete_id, body, created_at')
       .eq('feedback_id', id)
@@ -85,6 +109,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if ((error as { code?: string }).code === 'PGRST205') return NextResponse.json({ messages: [], viewerSide: side.side });
       throw error;
     }
+
+    const rows = (all || []).filter((r: { created_at: string }) => openFrom(side.coverFrom, r.created_at));
 
     const senderIds = Array.from(new Set((rows || []).map((r: { sender_athlete_id: string }) => r.sender_athlete_id)));
     const { data: senderRows } = senderIds.length
@@ -115,7 +141,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .eq('id', id)
       .maybeSingle();
     const reply = replyRow as { coach_reply?: string | null; coach_reply_at?: string | null; coach_reply_by?: string | null } | null;
-    const coachReply = reply?.coach_reply
+    const coachReply = reply?.coach_reply && openFrom(side.coverFrom, reply.coach_reply_at)
       ? { body: reply.coach_reply, createdAt: reply.coach_reply_at ?? null, senderName: await coachReplyName(supabase, reply) }
       : null;
 
@@ -127,14 +153,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       await supabase.from('workout_feedback').update({ [col]: new Date().toISOString() }).eq('id', id);
     } catch { /* best-effort */ }
 
-    return NextResponse.json({ messages, coachReply, viewerSide: side.side });
+    return NextResponse.json({
+      messages, coachReply, viewerSide: side.side,
+      ...(side.coverFrom === undefined ? {} : { coverFrom: new Date(side.coverFrom).toISOString() }),
+    });
   } catch (err) {
-    console.error('Failed to fetch feedback thread:', err);
+    console.error('Failed to fetch feedback thread:', errorCode(err));
     return NextResponse.json({ error: 'Failed to fetch thread' }, { status: 500 });
   }
 }
 
-// POST /api/workout-feedback/[id]/messages { body }
+// POST /api/workout-feedback/[id]/messages { body, clientId? }   the same clientId again is the first message: one row, told once.
 // Either side may post — the owning athlete, or staff (an academy coach only
 // on their own trainee's thread, see resolveSide). Pushes the
 // OTHER side: the runner under 'coach', the coach under 'management'.
@@ -152,6 +181,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const parsed = await parseJsonBody(request, MessageBody);
     if (!parsed.ok) return parsed.response;
     const { body } = parsed.data;
+    const clientId = clientIdOf(parsed.data.clientId);
     const trimmed = typeof body === 'string' ? body.trim().slice(0, 2000) : '';
     if (!trimmed) return NextResponse.json({ error: 'body is required' }, { status: 400 });
 
@@ -162,27 +192,33 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .eq('id', id)
       .maybeSingle();
     if (fbError) throw fbError;
-    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (!fb) return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
 
     const side = await resolveSide(request, caller, fb.athlete_id);
-    if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (side === 'not_found') return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
     if (!side) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (side.coverFrom !== undefined && !(await openToCover(supabase, id, side.coverFrom))) {
+      return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
+    }
 
-    const { data: message, error } = await supabase
-      .from('workout_feedback_messages')
-      .insert({ feedback_id: id, sender_athlete_id: side.senderAthleteId, body: trimmed })
-      .select('id, created_at')
-      .single();
-    if (error) throw error;
+    const { data: message, error, repeat } = await insertOnce<{ id: string; created_at: string; feedback_id?: string; body?: string }>(
+      clientId,
+      (own) => supabase.from('workout_feedback_messages').insert({ ...own, feedback_id: id, sender_athlete_id: side.senderAthleteId, body: trimmed }).select('id, created_at').single(),
+      (own) => supabase.from('workout_feedback_messages').select('id, created_at, feedback_id, body').eq('id', own).eq('sender_athlete_id', side.senderAthleteId).maybeSingle(),
+      (row) => row.feedback_id === id && row.body === trimmed,
+    );
+    if (error || !message) throw error;
 
     // The sender is caught up on their own message by definition.
     const myCol = side.side === 'athlete' ? 'athlete_last_read_at' : 'coach_last_read_at';
-    await supabase.from('workout_feedback').update({ [myCol]: message.created_at }).eq('id', id);
+    if (!repeat) await supabase.from('workout_feedback').update({ [myCol]: message.created_at }).eq('id', id);
 
     // Push the OTHER side: a coach's message goes to the runner, a runner's answer to the
     // one coach who wrote in this thread last (lib/feedback/answer-notify.ts says who else,
     // and when nobody). It never fails the send: the message is already saved.
-    if (side.side === 'athlete') await notifyCoachOfAnswer(supabase, { feedbackId: id, runnerId: fb.athlete_id });
+    const once = onceFor(clientId, message, repeat);
+    await letFirstFinish(once);
+    if (side.side === 'athlete') await notifyCoachOfAnswer(supabase, { feedbackId: id, runnerId: fb.athlete_id, firstAt: once?.firstAt });
     if (side.side === 'coach') {
       try {
         // notifyAthlete, not a bare push: it also writes the in-app notification row,
@@ -193,7 +229,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const senderAvatarUrl = (senderRow as { avatar_url?: string } | null)?.avatar_url?.trim() || '';
         // An academy member lands on their board's day, not the club page (launch N22).
         const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id, fb.id);
-        await notifyAthlete({
+        await notifyOnce({
           athleteId: fb.athlete_id,
           kind: 'feedback_reply',
           actorAthleteId: side.senderAthleteId,
@@ -204,13 +240,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           tag: `coach-reply-${id}`,
           category: 'coach',
           ...(senderAvatarUrl ? { icon: senderAvatarUrl } : {}),
-        });
+        }, once);
       } catch { /* push optional */ }
     }
 
     return NextResponse.json({ id: message.id, createdAt: message.created_at });
   } catch (err) {
-    console.error('Failed to post feedback message:', err);
+    console.error('Failed to post feedback message:', errorCode(err));
     return NextResponse.json({ error: 'Failed to send message' }, { status: 500 });
   }
 }

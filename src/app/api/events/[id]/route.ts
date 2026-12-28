@@ -12,6 +12,7 @@ import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
 import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
 import { eventCancelled, withCancelled } from '@/lib/events/cancelled';
 import { withSchedule } from '@/lib/events/schedule';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,10 +70,10 @@ export async function GET(
       event = { ...event, ...(p.fields ?? {}) };
       if (p.blocks) blocks = p.blocks;
     }
-    const off = await eventCancelled(supabase, id).catch((e) => { console.error('event: cancelled or not was not read', e); return null; });
+    const off = await eventCancelled(supabase, id).catch((e) => { console.error('event: cancelled or not was not read', errorCode(e)); return null; });
     return NextResponse.json({ event: withCancelled(withSchedule(event), off), blocks });
   } catch (error) {
-    console.error('Failed to fetch event:', error);
+    console.error('Failed to fetch event:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch event' }, { status: 500 });
   }
 }
@@ -167,12 +168,12 @@ export async function PATCH(
       try {
         const r = await withEventRsvpLock(supabase, id, () => rebalanceWaitlist(supabase, id, data.capacity ?? null));
         if (!r.ok) console.warn('event waitlist rebalance skipped: RSVP lock busy', id);
-      } catch (e) { console.error('event waitlist rebalance failed:', e); }
+      } catch (e) { console.error('event waitlist rebalance failed:', errorCode(e)); }
     }
 
     return NextResponse.json({ event: data, pending: false });
   } catch (error) {
-    console.error('Failed to update event:', error);
+    console.error('Failed to update event:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update event' }, { status: 500 });
   }
 }
@@ -205,7 +206,7 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to delete event:', error);
+    console.error('Failed to delete event:', errorCode(error));
     return NextResponse.json({ error: 'Failed to delete event' }, { status: 500 });
   }
 }

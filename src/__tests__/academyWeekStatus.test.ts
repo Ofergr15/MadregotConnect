@@ -107,7 +107,7 @@ describe('undeliveredReason', () => {
     // Their own week could not be checked: neither Garmin's fault nor a workout count.
     expect(undeliveredReason(e, [row('a', 'send_failed', { blame: 'ours', detail: 'לא הצלחנו לבדוק את השבוע האישי, ולכן שום אימון לא נשלח לשעון. צריך לשלוח שוב.' }), row('a', 'not_sent')]))
       .toBe('לא הצלחנו לבדוק את השבוע האישי, ולכן שום אימון לא נשלח לשעון. צריך לשלוח שוב.');
-    expect(undeliveredReason(e, [row('a', 'unconfirmed')])).toBe('Garmin קיבל ולא אישר');
+    expect(undeliveredReason(e, [row('a', 'unconfirmed')])).toBe('עוד לא ידוע אם נשלח');
     expect(undeliveredReason(e, [row('a', 'not_sent')])).toBe('לא נשלח לשעון');
   });
 });

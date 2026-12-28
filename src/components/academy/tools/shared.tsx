@@ -62,6 +62,17 @@ export interface Square {
   color: ComplianceColor | 'planned' | 'empty';
 }
 
+/** Of the best to the worst; a day with two graded workouts shows the worse one, or a missed one would be behind a green square. */
+const WORSE: Array<Square['color']> = ['grey', 'green', 'yellow', 'orange', 'red'];
+export function squareByDay(squares: Square[]): Map<number, Square> {
+  const out = new Map<number, Square>();
+  for (const s of squares) {
+    const had = out.get(s.dayOfWeek);
+    if (!had || !WORSE.includes(had.color) || WORSE.indexOf(s.color) > WORSE.indexOf(had.color) || !WORSE.includes(s.color)) out.set(s.dayOfWeek, s);
+  }
+  return out;
+}
+
 /**
  * The week as seven squares, Sunday first (on the right): a coloured top edge per session
  * (the compliance colours, or brand blue for a planned week being copied), the day, and the
@@ -69,7 +80,7 @@ export interface Square {
  */
 export function WeekSquares({ squares, label }: { squares: Square[]; label?: string }) {
   const t = useTranslations('workoutBook');
-  const byDay = new Map(squares.map(s => [s.dayOfWeek, s]));
+  const byDay = squareByDay(squares);
   return (
     <div className="grid grid-cols-7 gap-1.5" role="list" aria-label={label}>
       {WEEKDAY_KEYS.map((key, d) => {
@@ -79,7 +90,7 @@ export function WeekSquares({ squares, label }: { squares: Square[]; label?: str
         return (
           <div key={key} role="listitem" className="overflow-hidden rounded-xl bg-white text-center shadow-[0_1px_2px_rgba(20,22,40,.04),0_4px_12px_rgba(20,22,40,.05)]">
             <i aria-hidden className="block h-[4px]" style={{ background: top }} />
-            <small className="mt-1 block text-[11px] font-bold leading-none text-ink-400">{t(`dayShort.${key}`).replace(GERESH, '')}</small>
+            <small className="mt-1 block text-xs font-bold leading-none text-ink-400">{t(`dayShort.${key}`).replace(GERESH, '')}</small>
             <b className="mb-1.5 mt-1 block truncate px-0.5 text-[12.5px] font-black leading-tight text-ink-900">
               {text ? <bdi dir={HEBREW.test(text) ? 'rtl' : 'ltr'}>{text}</bdi> : '–'}
             </b>

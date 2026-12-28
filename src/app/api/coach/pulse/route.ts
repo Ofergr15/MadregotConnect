@@ -1,3 +1,4 @@
+import { dayReportOf } from '@/lib/feedback/day-report';
 import { isRunType } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
@@ -9,6 +10,7 @@ import { fetchAllRows, fetchAllRowsParallel } from '@/lib/supabase/paginate';
 import { daysAgo, painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { pulseFor, pulsePriority } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** The columns the PR + standout-week comparison needs. */
 interface PulseActivityRow {
@@ -25,6 +27,8 @@ interface PulseFeedbackRow {
   pain: boolean | null;
   pain_detail: string | null;
   wants_feedback: boolean | null;
+  garmin_activity_id: number | null;
+  comment: string | null;
   created_at: string;
 }
 
@@ -66,7 +70,7 @@ async function computePulse(days: number) {
     // OLDEST — so a pain that keeps coming back counted as a first one.
     fetchAllRows<PulseFeedbackRow>((from, to) => supabase
       .from('workout_feedback')
-      .select('athlete_id, difficulty, pain, pain_detail, wants_feedback, created_at')
+      .select('athlete_id, garmin_activity_id, comment, difficulty, pain, pain_detail, wants_feedback, created_at')
       .gte('created_at', sinceISO)
       .order('created_at', { ascending: false })
       .order('id')
@@ -83,7 +87,7 @@ async function computePulse(days: number) {
   const painCount = new Map<string, number>();
   const attentionByAthlete = new Map<string, { reasons: Set<string>; detail: string | null; when: string; painTimes: number }>();
   for (const r of fb) {
-    if (!meta.has(r.athlete_id)) continue;
+    if (!meta.has(r.athlete_id) || dayReportOf({ run: r.garmin_activity_id, comment: r.comment })) continue;
     const cur = attentionByAthlete.get(r.athlete_id) || { reasons: new Set<string>(), detail: null, when: r.created_at, painTimes: 0 };
     if (r.pain) { cur.reasons.add('pain'); cur.painTimes += 1; if (r.pain_detail && !cur.detail) cur.detail = r.pain_detail; painCount.set(r.athlete_id, (painCount.get(r.athlete_id) || 0) + 1); }
     if (r.wants_feedback) cur.reasons.add('wants');
@@ -190,7 +194,7 @@ export async function GET(request: Request) {
     // A day more than the window: the cached answer is a little older.
     return NextResponse.json(pulseFor(pulse, (id) => sees(id, daysAgo(days + 1))));
   } catch (err: any) {
-    console.error('pulse error:', err);
+    console.error('pulse error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

@@ -7,6 +7,7 @@ import { createGroupOrder, listRounds, loadOrderById, loadOrders, loadProducts, 
 import { openCopy, sendOpenPush } from '@/lib/podium/notify';
 import { readGrants } from '@/lib/access/grants';
 import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
       people: Object.fromEntries(all.map((m) => [m.id, { name: m.name, avatarUrl: m.avatarUrl, isCore: m.isCore, isStaff: m.isStaff }])),
     });
   } catch (err) {
-    console.error('[admin/podium] read failed', err);
+    console.error('[admin/podium] read failed', errorCode(err));
     return NextResponse.json({ error: 'not set up', message: 'צריך להריץ את מיגרציה 172' }, { status: 503 });
   }
 }
@@ -124,12 +125,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ order: o });
     } catch (err) {
       const e = err as { code?: string };
-      console.error('[admin/podium] group order failed', err);
+      console.error('[admin/podium] group order failed', errorCode(err));
       return need175(e) ?? NextResponse.json({ error: 'failed' }, { status: 500 });
     }
   }
   if (b.action === 'groupUpdate' && b.orderId) {
-    const o = await loadOrderById(db, b.orderId).catch((err: unknown) => { console.error('[admin/podium] order not read', err); return undefined; });
+    const o = await loadOrderById(db, b.orderId).catch((err: unknown) => { console.error('[admin/podium] order not read', errorCode(err)); return undefined; });
     if (o === undefined) return NextResponse.json({ error: 'not read', message: 'ההזמנה לא נטענה. נסו שוב.' }, { status: 503 });
     if (!o || o.athleteId) return NextResponse.json({ error: 'no such group order' }, { status: 404 });
     const patch: Record<string, unknown> = {};

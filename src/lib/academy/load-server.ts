@@ -42,7 +42,7 @@ import {
   type ActivityBreakdown, type LoadActivity, type LoadSource, type TestPoint,
 } from './load';
 import { PRICING_PROTOCOLS, pricingRows } from './coach-baseline';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -68,7 +68,7 @@ const RHR_DAYS = 30;
 const RHR_MIN_MORNINGS = 3;
 
 const LIGHT_COLUMNS = 'id, start_time, activity_type, max_hr, average_hr, distance, duration, source';
-const HEAVY_COLUMNS = 'id, start_time, activity_type, distance, duration, moving_duration, average_hr, max_hr, laps, splits, source';
+export const HEAVY_COLUMNS = 'id, start_time, activity_type, distance, duration, moving_duration, average_hr, max_hr, laps, splits, source';
 
 /** One priced activity, as stored or as computed. */
 export interface ActivityLoadRow {
@@ -203,7 +203,7 @@ export function rhrOn(nights: Array<{ date: string; resting_hr: number | null }>
   return all.length ? median(all.map(n => Number(n.resting_hr))) : null;
 }
 
-async function readNights(supabase: Db, athleteIds: string[], since: string, onUnread?: () => void): Promise<Map<string, Array<{ date: string; resting_hr: number | null }>>> {
+export async function readNights(supabase: Db, athleteIds: string[], since: string, onUnread?: () => void): Promise<Map<string, Array<{ date: string; resting_hr: number | null }>>> {
   const out = new Map<string, Array<{ date: string; resting_hr: number | null }>>();
   if (!athleteIds.length) return out;
   try {
@@ -262,7 +262,7 @@ export async function lapsArrived(supabase: Db, ids: string[]): Promise<Set<stri
       .select('id, lap2:laps->1, split2:splits->1')
       .in('id', ids.slice(i, i + 200)));
     if (error) {
-      console.error('laps check for pace_avg loads failed:', error);
+      console.error('laps check for pace_avg loads failed:', errorCode(error));
       return out;
     }
     for (const r of (data || []) as any[]) if (r.lap2 != null || r.split2 != null) out.add(String(r.id));
@@ -467,7 +467,7 @@ export async function ensureActivityLoads(
     const ids = batch.slice(i, i + PAGE).map(a => a.id);
     const { data, error } = await withRetry(() => supabase.from('athlete_activities').select(HEAVY_COLUMNS).in('id', ids));
     if (error) {
-      console.error('activity laps for loads failed:', error);
+      console.error('activity laps for loads failed:', errorCode(error));
       unread = true;
       break;
     }
@@ -481,7 +481,7 @@ export async function ensureActivityLoads(
       const chunk = rows.slice(i, i + PAGE);
       const { error } = await supabase.from(ACTIVITY_LOADS_TABLE).upsert(chunk.map(toStoredRow), { onConflict: 'activity_id' });
       if (error) {
-        console.error('activity_loads upsert failed:', error);
+        console.error('activity_loads upsert failed:', errorCode(error));
         break;
       }
       wrote += chunk.length;
@@ -675,7 +675,7 @@ export async function sweepActivityLoads(
       result.pending += r.pending;
       if (r.pending > 0) result.timedOut = now() - start >= opts.budgetMs;
     } catch (err) {
-      console.error('activity load sweep failed for', id, err);
+      console.error('activity load sweep failed for', id, errorCode(err));
     }
   }
   return result;
@@ -827,7 +827,7 @@ export async function activityLoadBreakdown(
       formula_version: LOAD_VERSION,
       computed_at: new Date().toISOString(),
     }, { onConflict: 'activity_id' });
-    if (error) console.error('activity_loads upsert failed:', error);
+    if (error) console.error('activity_loads upsert failed:', errorCode(error));
   }
   return breakdown;
 }

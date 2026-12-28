@@ -4,6 +4,7 @@ import { hasStar, STAR_HE } from '@/lib/signup';
 import { rowsAtAddress } from '@/lib/db/exact-address';
 import { clearMark } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
+import { easyWeekEnds } from '@/lib/plans/easy-week-end';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
@@ -12,6 +13,7 @@ import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOC
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { APPROVE_FIRST, DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { HIDDEN_NAME, neverLetIn, OPEN, waitingView } from '@/lib/admin/not-let-in';
+import { endChatSession } from '@/lib/stream/end-chat';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -19,6 +21,7 @@ import { authError, requireSession, type SessionUser } from '@/lib/auth-session'
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { athleteWriteError, denyAthleteWrite } from '@/lib/auth/athlete-write-scope';
 import { groupChangeDate } from '@/lib/groups/pending-change';
+import { personEdit, refuseClubOnly } from '@/lib/groups/pack-manage-right';
 import { notifyPackScheduled } from '@/lib/groups/pack-move';
 import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
@@ -28,11 +31,12 @@ import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { hasRole } from '@/lib/auth/roles';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
-import { eraseResultApprovals } from '@/lib/account/self-delete';
+import { eraseHealthDeclarations, eraseResultApprovals } from '@/lib/account/self-delete';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
 import { ASK_ADMIN, eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
 interface RosterDbRow {
@@ -176,7 +180,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ athletes: transformedAthletes || [], syncKnown });
   } catch (error) {
-    console.error('Failed to fetch athletes:', error);
+    console.error('Failed to fetch athletes:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch athletes' },
       { status: 500 }
@@ -191,6 +195,9 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
+    // An invitation makes a new person of the club (`pack_manage_right`). The academy invites from its own screen (/api/academy/candidates).
+    const refused = await refuseClubOnly(supabase, caller ?? {});
+    if (refused) return NextResponse.json(refused.body, { status: refused.status });
     const body = await request.json();
     const { name, email, publicLink, groupId, sendEmail } = body;
 
@@ -282,9 +289,8 @@ export async function POST(request: Request) {
       ...(sync ? { emailed: sync.emailed, emailReason: sync.emailReason } : {}),
     });
   } catch (error) {
-    // Not the whole error: for an address that is on a row already, the database puts the address in `details`.
-    const e = error as { code?: string; name?: string; message?: string } | null;
-    console.error('Failed to create athlete invitation:', e?.code ?? e?.name ?? null, e?.message ?? null);
+    // The code only: for an address that is on a row already, the database puts the address in the error.
+    console.error('Failed to create athlete invitation:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to create invitation' },
       { status: 500 }
@@ -328,6 +334,8 @@ export async function PUT(request: Request) {
       const groupId = body.pendingGroupId || null;
       // It goes into the filter below as text.
       if (groupId && !/^[\w-]+$/.test(String(groupId))) return NextResponse.json({ error: 'Unknown pack' }, { status: 400 });
+      const { refused } = await personEdit(supabase, auth.user, id, { toGroupId: groupId });
+      if (refused) return NextResponse.json(refused.body, { status: refused.status });
       const from = groupId ? groupChangeDate(israelToday()) : null;
       // The same move sent again (a retry, a second tap) writes nothing and tells nobody. It is one UPDATE
       // that matches only while this move is not waiting yet: of two at once, the database lets one match.
@@ -372,6 +380,15 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error }, { status: code });
     }
 
+    // The academy's staff: the pack and the status of academy people, and nobody of the club into the academy (`pack_manage_right`).
+    let clubPack = false;
+    if (auth.user.isStaff) {
+      const asked = { ...(groupId !== undefined ? { toGroupId: groupId || null } : {}), status: !!status, academy: isAcademy !== undefined };
+      const { refused, clubPack: byPack } = await personEdit(supabase, auth.user, id, asked);
+      clubPack = byPack;
+      if (refused) return NextResponse.json(refused.body, { status: refused.status });
+    }
+
     // The other way back into the club: same rule as the restore button (entry-queue/remove).
     if (status && status !== 'removed') {
       const { data: row, error: rowError } = await supabase.from('athletes').select('id, email, approved, role, extra_roles, is_super_user').eq('id', id).maybeSingle();
@@ -390,7 +407,7 @@ export async function PUT(request: Request) {
         .from('athletes').select('name, is_academy, academy_coach_id, approved, status').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
       // Taking them out writes before the row does (below), so it needs to know that they are in this club.
       if (nowError && !isAcademy) throw nowError;
-      if (nowError) console.warn('academy change not told, the row was not read:', nowError.message);
+      if (nowError) console.warn('academy change not told, the row was not read:', errorCode(nowError));
       leaves = !isAcademy && !!now;
       if (now && !!now.is_academy !== !!isAcademy) {
         // Letting somebody in: an approved club member only, as members/bulk 'add'. They would be told they joined, and could not enter.
@@ -422,6 +439,13 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Failed to update athlete', code: 'academy_not_removed' }, { status: 500 });
     }
 
+    // Out of the club, or back in it after leaving: an easy week does not go on from before (asked before the write). Another status changes nothing of it.
+    let endEasy: (() => Promise<void>) | null = null;
+    if (status) {
+      const { data: was } = status === 'removed' ? { data: null } : await supabase.from('athletes').select('status').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
+      if (status === 'removed' || was?.status === 'removed') endEasy = await easyWeekEnds(supabase, id, auth.user.athleteId);
+    }
+
     const updates: Record<string, unknown> = {};
     // The day they left goes with the status: written on the way out, cleared on the way back.
     if (status) Object.assign(updates, { status }, status === 'removed' ? await leavingDate(supabase, id) : BACK_IN);
@@ -444,7 +468,9 @@ export async function PUT(request: Request) {
     if (error) throw error;
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
+    if (status === 'removed') await endChatSession(id, supabase); // best effort, logged there
 
+    await endEasy?.();
     // The joined-on stamp (see membership-server.ts).
     if (isAcademy) await applyAcademyMembership(supabase, id, true);
     if (leaves) await clearMark(supabase, id);
@@ -457,11 +483,12 @@ export async function PUT(request: Request) {
       await syncClubFollows(supabase, id);
     } catch { /* best-effort — never break the athlete update itself */ }
 
+    if (clubPack) delete athlete.email;
     // Written already: when who waits cannot be read, the answer hides and does not say "failed".
     const seen = athlete.approved === false ? await waitingView(supabase, auth.user).then((view) => view(id), () => 'dash' as const) : OPEN(id);
     return NextResponse.json({ athlete: seen === 'open' ? athlete : { ...athlete, name: HIDDEN_NAME, email: null } });
   } catch (error) {
-    console.error('Failed to update athlete:', error);
+    console.error('Failed to update athlete:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to update athlete' },
       { status: 500 }
@@ -541,6 +568,9 @@ export async function DELETE(request: Request) {
     // No key ties these to the person's row, so they would stay. Before the login, for the same reason.
     const approvals = target && await eraseResultApprovals(supabase, id) && await eraseResultApprovals(supabase, id); // asked again once
     if (approvals) throw new Error(`not erased: ${approvals}`);
+    // The files of a health declaration do not go with its rows. The same place, for the same reason.
+    const health = target && await eraseHealthDeclarations(supabase, id) && await eraseHealthDeclarations(supabase, id); // asked again once
+    if (health) throw new Error(`not erased: ${health}`);
 
     // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms
     // and health answers are already gone), try again. No target (wrong id, another coach's row) → the delete below
@@ -574,7 +604,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true, ...(youth.erased && isAdmin ? { youthForms: youth.erased } : {}) });
   } catch (error) {
-    console.error('Failed to delete athlete:', error);
+    console.error('Failed to delete athlete:', errorCode(error));
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });
     return NextResponse.json(
       { error: 'Failed to delete athlete' },

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { after, NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
       .limit(MAX_PER_HOUR + 1);
     if (triedError || triesError || !mine) {
       // Includes "relation does not exist" where 098 was not applied. Said to everybody, match or not.
-      console.error('claim-member: could not count the tries', triedError ?? triesError);
+      console.error('claim-member: could not count the tries', errorCode(triedError ?? triesError));
       return NextResponse.json({ error: 'claim-unavailable', code: 'unavailable' }, { status: 503 });
     }
     if ((tries ?? []).length > MAX_PER_HOUR) {
@@ -114,7 +115,7 @@ export async function POST(request: Request) {
     // Same answer for "mailed" and "no such member". See the header.
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('claim-member failed:', err);
+    console.error('claim-member failed:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
@@ -125,7 +126,7 @@ async function mailClaim(c: { shellId: string; stravaName: string | null; target
     const supabase = createServerClient();
     // Could not check is a yes: no mail.
     const more = await rowGivesMore(supabase, c.target.id, null).catch((err: unknown) => {
-      console.error('claim-member: rights not read', err);
+      console.error('claim-member: rights not read', errorCode(err));
       return true;
     });
     if (more) return;
@@ -137,12 +138,12 @@ async function mailClaim(c: { shellId: string; stravaName: string | null; target
       sent_to: c.email,
     });
     if (error) {
-      console.error('claim-member: could not record the claim', error);
+      console.error('claim-member: could not record the claim', errorCode(error));
       return;
     }
     const sent = await notifyAthleteClaim({ email: c.email, token, stravaName: c.stravaName, targetName: c.target.name || null, athleteId: c.target.id });
-    if (!sent.ok) console.error('claim-member: the claim mail did not go out', sent.reason);
+    if (!sent.ok) console.error('claim-member: the claim mail did not go out', sent.code);
   } catch (err) {
-    console.error('claim-member: after the answer failed:', err);
+    console.error('claim-member: after the answer failed:', errorCode(err));
   }
 }

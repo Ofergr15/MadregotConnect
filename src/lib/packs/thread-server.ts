@@ -3,6 +3,7 @@ import { academyManagerSeatRoster, type Roster } from '@/lib/academy/thread-serv
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { chatYouthIds } from '@/lib/youth/chat';
 import { packLeaderIds, packMembers } from './server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export type { Roster };
 
@@ -60,7 +61,7 @@ export async function packThreadMembers(
   const young = all.filter((id) => youth.has(id));
   const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   if (failed.length) {
-    console.warn('pack roster incomplete; stale-member removal skipped', packId, failed.map((f) => String(f.reason?.message || f.reason)));
+    console.warn('pack roster incomplete; stale-member removal skipped', packId, failed.map((f) => errorCode(f.reason)).join(', '));
     return { ids, young, complete: false };
   }
   return { ids, young, complete: true };

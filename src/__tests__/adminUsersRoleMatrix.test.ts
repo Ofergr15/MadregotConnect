@@ -4,8 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextResponse } from 'next/server';
 import { createMemoryDb } from './helpers/memory-db';
 
-let unread = false;
-const db = createMemoryDb({ fail: (q) => (unread && q.op === 'select' && /status/.test(q.columns ?? '') ? { message: 'timeout' } : null), schema: { athletes: ['id', 'email', 'role', 'extra_roles', 'status', 'approved'] } });
+let unread: boolean | 'after' = false;
+const db: ReturnType<typeof createMemoryDb> = createMemoryDb({ fail: (q) => (unread && q.op === 'select' && /status/.test(q.columns ?? '') && (unread !== 'after' || db.log.some((l) => l.op === 'update')) ? { message: 'timeout' } : null), schema: { athletes: ['id', 'email', 'role', 'extra_roles', 'status', 'approved'] } });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<typeof import('@/lib/constants')>()), canGrantAdmin: (e?: string | null) => e === 'granter@example.test' }));
 let caller: any = null;
@@ -21,6 +21,7 @@ const put = async (email: string, role: string) => {
 const roleOf = (e: string) => db.tables.athletes.find((r) => r.email === e)!.role;
 
 beforeEach(() => {
+  db.log.length = 0;
   db.tables.athletes.length = 0;
   db.tables.athletes.push(
     { id: '1', email: 'runner@example.test', role: 'runner', status: 'active' },
@@ -101,6 +102,46 @@ describe('PUT /api/admin/users role matrix', () => {
     expect(roleOf('admin2@example.test')).toBe('admin');
     Object.assign(other, { status: 'active', approved: true });
     expect(await put('admin2@example.test', 'runner')).toBe(200);
+  });
+  it('two admins taken off at one moment: one of them stays', async () => {
+    caller = who('runner', true, 'granter@example.test', true);
+    db.tables.athletes.push({ id: '4', email: 'admin3@example.test', role: 'admin', status: 'active' });
+    const answers = await Promise.all([put('admin2@example.test', 'runner'), put('admin3@example.test', 'runner')]);
+    expect(answers).toContain(400);
+    expect([roleOf('admin2@example.test'), roleOf('admin3@example.test')]).toContain('admin');
+  });
+  it('the admins can not be read after the save: the role goes back', async () => {
+    caller = who('runner', true, 'granter@example.test', true);
+    db.tables.athletes.push({ id: '4', email: 'admin3@example.test', role: 'admin', status: 'active' });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    unread = 'after';
+    try {
+      expect(await put('admin2@example.test', 'runner')).toBe(500);
+      expect(roleOf('admin2@example.test')).toBe('admin');
+    } finally { unread = false; quiet.mockRestore(); }
+  });
+  it('the role was changed by somebody else before it could go back: not said to be back', async () => {
+    caller = who('runner', true, 'granter@example.test', true);
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.tables.athletes.push({ id: '4', email: 'admin3@example.test', role: 'admin', status: 'active' });
+    const from = db.client.from.bind(db.client);
+    let wrote = false;
+    const spy = vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      const update = q.update.bind(q);
+      q.update = (row: object) => {
+        // The other admin goes, and another save lands, between this save and its way back.
+        if (wrote) Object.assign(db.tables.athletes.find((r) => r.email === 'admin2@example.test')!, { role: 'coach' });
+        wrote = true;
+        Object.assign(db.tables.athletes.find((r) => r.id === '4')!, { status: 'paused' });
+        return update(row);
+      };
+      return q;
+    }) as never);
+    try {
+      expect(await put('admin2@example.test', 'runner')).toBe(500);
+      expect(roleOf('admin2@example.test')).toBe('coach');
+    } finally { spy.mockRestore(); quiet.mockRestore(); }
   });
   it('whether there is another admin can not be read: nothing changes', async () => {
     caller = who('admin', true, 'granter@example.test');

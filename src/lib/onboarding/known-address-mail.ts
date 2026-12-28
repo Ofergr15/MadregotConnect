@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createHmac } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { notifyFormAccountClosed } from '@/lib/email';
@@ -39,7 +40,7 @@ export async function mailClosedAccount(db: SupabaseClient, email: string, perso
     if (!mail.ok) console.error('[signup] closed-account mail not sent', mail.code);
     return mail.ok;
   } catch (err) {
-    console.error('[signup] closed-account mail failed:', err);
+    console.error('[signup] closed-account mail failed:', errorCode(err));
     return false;
   }
 }

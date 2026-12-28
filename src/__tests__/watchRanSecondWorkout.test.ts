@@ -14,6 +14,9 @@ const { stayedAnswer } = await import('@/lib/watch/old-stays');
 const { normalizeParsedWorkouts } = await import('@/lib/plans/normalize-plan');
 const { addToDay } = await import('@/lib/academy/day-send');
 const { lastPartOnRecord } = await import('@/lib/watch/ran');
+// The sender loads these when it first needs them, seconds on a busy machine. Loaded here, that is not taken from one test's five
+// seconds: after a send that was cut off in the middle, every test that follows fails too.
+await Promise.all([import('@/lib/watch/changes'), import('@/lib/watch/cancelled-off'), import('@/lib/plan-builder/server'), import('@/lib/plan-builder/timed-stopped'), import('@/lib/academy/club-week-start')]);
 
 const F = 'watch_ran_by_content';
 const on = (enabled = true) => { w.tables.feature_enablements = [{ feature: F, scope_type: 'athlete', scope_id: 'a', enabled }] as never; };

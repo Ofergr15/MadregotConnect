@@ -22,6 +22,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
+import { dayReportOf, NOT_DAY_REPORT_OR } from '@/lib/feedback/day-report';
 import { buildCoachBoard, type FeedbackRow, type CoachTodayPart } from '@/lib/academy/coach-today';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { backOn } from '@/lib/coach/attention';
@@ -31,11 +32,12 @@ import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
 import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { MISSED_STREAK_FEATURE, missedForScreen } from '@/lib/academy/missed-streak-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const FEEDBACK_COLS = 'athlete_id, created_at, feel, difficulty, pain, pain_detail, wants_feedback, comment, coach_reply';
+const FEEDBACK_COLS = 'athlete_id, garmin_activity_id, created_at, feel, difficulty, pain, pain_detail, wants_feedback, comment, coach_reply';
 
 export async function GET(request: Request) {
   try {
@@ -58,7 +60,7 @@ export async function GET(request: Request) {
 
     // This week is the board; the two beside it only add to it, so either may be missing and is then named.
     const missing: CoachTodayPart[] = [];
-    const lost = (part: CoachTodayPart, err: unknown) => { console.error(`coach-today: ${part} not read:`, err); missing.push(part); };
+    const lost = (part: CoachTodayPart, err: unknown) => { console.error(`coach-today: ${part} not read:`, errorCode(err)); missing.push(part); };
     const beside = (part: CoachTodayPart, weekStart: string) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids, showSecond: true })
       .catch((err: unknown) => { lost(part, err); return null; });
     /** A list that only adds to the board: [] when it is not there yet, [] and named when the read failed. */
@@ -72,6 +74,9 @@ export async function GET(request: Request) {
       .then((on) => (on ? missedForScreen(supabase, ids, today) : undefined))
       .catch((err: unknown) => { lost('missed', err); return null; });
 
+    // Switch `coach_runs_without_plan`: not known is off.
+    const withoutPlanP = isFeatureEnabled('coach_runs_without_plan', caller.athleteId, supabase).catch(() => false);
+
     const [current, previous, upcoming, feedback, people, monitoring, awayRows, missed] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
       computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true, showSecond: true }),
@@ -82,7 +87,10 @@ export async function GET(request: Request) {
         .select(FEEDBACK_COLS)
         .in('athlete_id', ids)
         .gte('created_at', `${addDaysToDateStr(today, -7)}T00:00:00Z`)
-        .then((res) => listOf<FeedbackRow>('feedback', res)),
+        .or(NOT_DAY_REPORT_OR)
+        // "I did not run today" is no answer about a run: it would stand over the last one, and look like one among the events.
+        .then((res) => listOf<FeedbackRow & { garmin_activity_id: number | null }>('feedback', res)
+          .filter((f) => !dayReportOf({ run: f.garmin_activity_id, comment: f.comment }))),
       // Photo and phone for the cards (the call / WhatsApp buttons). Staff only, like
       // every contact detail; a pre-061 database without `phone` just loses the buttons.
       supabase
@@ -109,6 +117,7 @@ export async function GET(request: Request) {
       back,
       ...(monitoring ? { monitoring } : {}),
       noData: await noDataP,
+      ...((await withoutPlanP) ? { withoutPlan: true } : {}),
       ...(missed === undefined ? {} : { missed: missed?.counts ?? new Map<string, number>() }),
     });
     const trainees = board.trainees.map((t) => ({
@@ -118,10 +127,11 @@ export async function GET(request: Request) {
       ...away.get(t.athleteId),
     }));
     return NextResponse.json({ today, trainees, events: board.events,
+      ...(board.runsWithoutPlan ? { runsWithoutPlan: board.runsWithoutPlan } : {}),
       ...(missed ? { missedStreak: { threshold: missed.threshold, people: missed.people, noData: missed.noData } } : {}),
       ...(awayRows ? {} : { availabilityUnread: true }), ...(missing.length ? { missing } : {}) });
   } catch (error) {
-    console.error('coach-today error:', error);
+    console.error('coach-today error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the board' }, { status: 500 });
   }
 }

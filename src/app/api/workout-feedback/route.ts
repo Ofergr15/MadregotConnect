@@ -1,3 +1,4 @@
+import { DAY_REPORT_BACK, dayReportOf, DID_NOT_RUN, NOT_DAY_REPORT_OR } from '@/lib/feedback/day-report';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
@@ -12,13 +13,16 @@ import {
 import { sendFeedbackAlerts } from '@/lib/feedback/feedback-alerts';
 import { dropHardAskRecords, forgetTakenBack, hardAskAlertOn, newRest, saysOf } from '@/lib/feedback/hard-ask-alert';
 import { feedbackWithoutPain } from '@/lib/feedback/pain-view';
-import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
+import { inScope, staffScopeSince } from '@/lib/academy/staff-scope';
+import { openFrom } from '@/lib/academy/coach-cover';
+import { feedbackSinceCover } from '@/lib/feedback/cover-view';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { viewingOwnOf } from '@/lib/auth/view-as';
 import { parseFeedbackInput } from '@/lib/feedback-scales';
 import { UUID_RE } from '@/lib/activities/activity-id';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** A `workout_feedback` row as baseCols() reads it, with the athlete embed. */
 interface FeedbackDbRow {
@@ -36,6 +40,10 @@ interface FeedbackDbRow {
   created_at?: string | null;
   athletes?: { name?: string | null; avatar_url?: string | null; approved?: boolean | null; groups?: { name?: string | null } | null } | null;
 }
+
+/** The coach's list holds this many answers about runs. Also the most ids that fit one request's address. */
+const LIST_ROWS = 300;
+const listParts = <T,>(rows: T[]): T[][] => Array.from({ length: Math.ceil(rows.length / LIST_ROWS) }, (_, i) => rows.slice(i * LIST_ROWS, (i + 1) * LIST_ROWS));
 
 interface ActiveAthleteDbRow {
   id: string;
@@ -244,11 +252,14 @@ export async function GET(request: Request) {
       // 1.6s regardless of how little data any one of them returned.
       // An academy coach reads their own trainees' feedback, not the club's (launch BL9 / N8c). Known first, so
       // the newest 300 are theirs: cut from the whole club's, the club's could push all of theirs out.
-      const scope = await staffAthleteScope(supabase, caller, { orThrow: true });
-      const newest = (extra: string) => {
+      // `from`: those the caller only covers for another coach, from the first day of it (lib/academy/coach-cover.ts).
+      const { scope, from: coverFrom, to: coverTo } = await staffScopeSince(supabase, caller, { orThrow: true });
+      const answers = (extra: string) => {
         const q = supabase.from('workout_feedback').select(baseCols(extra)).gte('created_at', since);
-        return (scope ? q.in('athlete_id', [...scope]) : q).order('created_at', { ascending: false }).limit(300);
+        return scope ? q.in('athlete_id', [...scope]) : q;
       };
+      let cols = REPLY_COLS;
+      const newest = (extra: string) => { cols = extra; return answers(extra).order('created_at', { ascending: false }).limit(LIST_ROWS); };
       const [feedbackRes, activeRes] = await Promise.all([
         newest(REPLY_COLS).then((res) => (res.error
           && ((res.error as { code?: string }).code === '42703' || /coach_reply/.test(res.error.message || ''))
@@ -262,7 +273,19 @@ export async function GET(request: Request) {
       ]);
       if (feedbackRes.error) throw feedbackRes.error;
       if (activeRes.error) throw activeRes.error;
-      const data = inScope(feedbackRes.data as unknown as FeedbackDbRow[] | null, scope, r => r.athlete_id);
+      let read = feedbackRes.data as unknown as FeedbackDbRow[] | null;
+      // The list is full, and "I did not run today" (lib/feedback/day-report) took places in it: read apart. The newest answers but these,
+      // as many as the list holds, and every day report from the same days. With none of them there, one read, as always.
+      if (read && read.length >= LIST_ROWS && read.some((r) => dayReportOf({ run: r.garmin_activity_id, comment: r.comment }))) {
+        const rest = await answers(cols).or(NOT_DAY_REPORT_OR).order('created_at', { ascending: false }).limit(LIST_ROWS);
+        if (rest.error) throw rest.error;
+        const others = (rest.data || []) as unknown as FeedbackDbRow[];
+        const oldest = others.length < LIST_ROWS ? since : others[others.length - 1].created_at ?? since;
+        const dayReports = await fetchAllRows<FeedbackDbRow>((from, to) => answers(cols).gte('created_at', oldest)
+          .is('garmin_activity_id', null).in('comment', [DID_NOT_RUN, DAY_REPORT_BACK]).order('created_at', { ascending: false }).order('id').range(from, to) as never);
+        read = [...others, ...dayReports].sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''));
+      }
+      const data = inScope(read, scope, r => r.athlete_id);
       const activeAthletes = inScope(activeRes.data as unknown as ActiveAthleteDbRow[] | null, scope, a => a.id);
 
       // Whoever was never let in keeps their row, with no name or picture, for whoever may not see them.
@@ -292,7 +315,7 @@ export async function GET(request: Request) {
         .order('id')
         .range(from, to) as never);
       const [sees, actsRes, threads, recentActs] = await Promise.all([
-        painAnswerEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id)),
+        painAnswerEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id), { cover: true }),
         actIds.length > 0
           ? supabase
             .from('athlete_activities')
@@ -301,7 +324,8 @@ export async function GET(request: Request) {
           : Promise.resolve({ data: [] as FeedbackActivityDbRow[] }),
         // Every card's reply thread, in two queries rather than one request per
         // card. `threadsForFeedback` explains what this replaces.
-        threadsForFeedback(supabase, feedbackRows.map((r) => r.id), caller.athleteId, new Map(feedbackRows.map((r) => [r.id, r.athlete_id]))),
+        Promise.all(listParts(feedbackRows).map((part) => threadsForFeedback(supabase, part.map((r) => r.id), caller.athleteId, new Map(part.map((r) => [r.id, r.athlete_id])))))
+          .then((all) => new Map(all.flatMap((m) => [...m]))),
         // Paged: up to 180 days of the whole club is far past the 1000-row cap, and the
         // newest-first cut dropped the OLDER runs — exactly the ones a "missing feedback"
         // list is about. Not read is a failed answer, after one more try: the apps say
@@ -312,9 +336,10 @@ export async function GET(request: Request) {
       const actMap = new Map<number, FeedbackActivityDbRow>();
       ((actsRes.data || []) as FeedbackActivityDbRow[]).forEach(a => actMap.set(a.garmin_activity_id, a));
 
-      const items = (data || []).map(r => {
+      const items = (data || []).flatMap(r => {
         const act = r.garmin_activity_id ? actMap.get(r.garmin_activity_id) : null;
-        const item = {
+        const day = dayReportOf({ run: r.garmin_activity_id, comment: r.comment });
+        const item = feedbackSinceCover({
           id: r.id,
           messages: (threads.get(r.id) || []).map((m) => (m.fromStaff || view(r.athlete_id) === 'open' ? m : { ...m, senderName: HIDDEN_NAME, senderAvatarUrl: null })),
           athleteId: r.athlete_id,
@@ -331,13 +356,17 @@ export async function GET(request: Request) {
           painDetail: r.pain_detail,
           wantsFeedback: r.wants_feedback,
           comment: r.comment,
+          // "I did not run today", or that it was taken back (lib/feedback/day-report): there is nothing to answer.
+          ...(day ? { dayReport: day } : {}),
           coachReply: r.coach_reply ?? null,
           coachReplyAt: r.coach_reply_at ?? null,
           createdAt: r.created_at,
-        };
+          ...(coverTo.has(r.athlete_id) ? { coverTo: coverTo.get(r.athlete_id) } : {}),
+        }, coverFrom.get(r.athlete_id));
+        if (!item) return [];
         // "View as": the runner of this row is the viewed person, and the answers to them are theirs.
         if (viewingOwnOf(caller, r.athlete_id)) Object.assign(item, { messages: [], coachReply: null, coachReplyAt: null });
-        return sees(r.athlete_id, r.created_at) ? item : feedbackWithoutPain(item);
+        return [sees(r.athlete_id, r.created_at) ? item : feedbackWithoutPain(item)];
       });
 
       // Missing: for each active athlete, is their MOST RECENT workout in this
@@ -355,6 +384,8 @@ export async function GET(request: Request) {
       const missing = (activeAthletes || [])
         .map(a => {
           const act = latestByAthlete.get(a.id);
+          // Nor a run from before the caller began to cover: whether it was answered is of that time.
+          if (act && !openFrom(coverFrom.get(a.id), act.start_time)) return null;
           if (!act || coveredKeys.has(feedbackKey(a.id, act.garmin_activity_id))) return null;
           return {
             athleteId: a.id,
@@ -367,13 +398,15 @@ export async function GET(request: Request) {
             activityType: act.activity_type || null,
             distance: act.distance ?? null,
             startTime: act.start_time || null,
+            ...(coverTo.has(a.id) ? { coverTo: coverTo.get(a.id) } : {}),
           };
         })
         .filter((m): m is NonNullable<typeof m> => m !== null)
         .sort((a, b) => (b.startTime || '').localeCompare(a.startTime || ''));
 
       // Not while an admin views the app as this coach (lib/auth/view-as.ts).
-      if (!caller.viewingAsBy) await markThreadsRead(supabase, feedbackRows, caller.athleteId);
+      const shown = new Set(items.map((i) => i.id));
+      if (!caller.viewingAsBy) await Promise.all(listParts(feedbackRows.filter((r) => shown.has(r.id))).map((part) => markThreadsRead(supabase, part, caller.athleteId)));
 
       return NextResponse.json({
         items,
@@ -384,7 +417,7 @@ export async function GET(request: Request) {
           // Some of the list is out of this caller's pain scope: `pain` is not the list's whole count.
           ...(items.some((i) => 'painHidden' in i) ? { painHidden: true } : {}),
           wantsFeedback: items.filter((i) => i.wantsFeedback === true).length,
-          withComment: items.filter((i) => !!i.comment).length,
+          withComment: items.filter((i) => !!i.comment && !('dayReport' in i)).length,
           missing: missing.length,
         },
       });
@@ -401,8 +434,10 @@ export async function GET(request: Request) {
 
     // Staff reading someone else's form: the same scope as the list above — an academy
     // coach sees their own trainees' pain details and comments, not the club's (BL9 / N8c).
+    let coverFrom: number | null = null;
     if (readCaller.athleteId !== athleteId) {
-      const scope = await staffAthleteScope(supabase, readCaller, { orThrow: true });
+      const { scope, from } = await staffScopeSince(supabase, readCaller, { orThrow: true });
+      coverFrom = from.get(athleteId) ?? null;
       if (scope && !scope.has(athleteId)) {
         return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
       }
@@ -423,7 +458,7 @@ export async function GET(request: Request) {
     if (!run && !runError && stravaId) ({ data: run, error: runError } = await readRun('strava_activity_id', stravaId));
     // Named by its row id, the saved answer is found only through this read: an empty form would hide it.
     if (runError && named.number == null) {
-      console.error('workout-feedback: reading the run failed', runError);
+      console.error('workout-feedback: reading the run failed', errorCode(runError));
       return NextResponse.json({ error: 'could not read the run, try again' }, { status: 500 });
     }
     const { garmin_activity_id: runNumber = null, ...activity } = run ?? {};
@@ -468,8 +503,11 @@ export async function GET(request: Request) {
     }
     let existing = answered.row;
     const givenAt = answered.at;
+    // From before the caller began to cover for the runner's coach: as if it were not there. `coverFrom` says from when they read.
+    if (!openFrom(coverFrom, givenAt)) existing = null;
+    const watchShown = openFrom(coverFrom, run?.start_time);
     // The same pain scope as the list, for staff reading one answer.
-    if (existing && !(await painAnswerEyes(supabase, readCaller, [athleteId]))(athleteId, givenAt)) {
+    if (existing && !(await painAnswerEyes(supabase, readCaller, [athleteId], { cover: true }))(athleteId, givenAt)) {
       const hadPain = existing.pain === true;
       existing = {
         ...existing, pain: null, pain_detail: null, painHidden: true,
@@ -485,12 +523,13 @@ export async function GET(request: Request) {
     return NextResponse.json({
       activity: run ? activity : null,
       // Watch Self-Evaluation → seed the form; adapt follow-ups off these.
-      watchRpe: run?.perceived_rpe ?? null,
-      watchFeel: run?.perceived_feel ?? null,
+      watchRpe: watchShown ? run?.perceived_rpe ?? null : null,
+      watchFeel: watchShown ? run?.perceived_feel ?? null : null,
       existing: existing || null,
+      ...(coverFrom === null ? {} : { coverFrom: new Date(coverFrom).toISOString() }),
     });
   } catch (err: unknown) {
-    console.error('GET /api/workout-feedback error:', err);
+    console.error('GET /api/workout-feedback error:', errorCode(err));
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
@@ -569,7 +608,7 @@ export async function POST(request: Request) {
       // nulled every field this request did not carry and re-fired the pain alert. Refuse instead —
       // the client keeps its answer and retries. (A missing column is the pre-migration DB: as before.)
       if (prevErr && !['42703', 'PGRST204'].includes((prevErr as { code?: string }).code ?? '')) {
-        console.error('workout-feedback: reading the previous answer failed', prevErr);
+        console.error('workout-feedback: reading the previous answer failed', errorCode(prevErr));
         return NextResponse.json({ error: 'could not read the saved answer, try again' }, { status: 500 });
       }
       before = (prev as Before | null) ?? null;

@@ -167,7 +167,7 @@ function CandidateCard({
       className="w-full flex items-center gap-3 px-4 py-3 min-h-[56px] text-start active:bg-page/60"
     >
       <span className={cn(
-        'shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-2xs font-bold',
+        'shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold',
         candidate.stuck ? 'bg-accent-red/10 text-accent-red' : 'bg-page text-ink-500',
       )}>
         {initialsOf(candidate.name)}
@@ -185,12 +185,12 @@ function CandidateCard({
         </span>
       </span>
       {likelyMember && (
-        <span className="shrink-0 rounded-full bg-[#FFF4E5] px-2 py-0.5 text-2xs font-bold text-[#8A4B00]">
+        <span className="shrink-0 rounded-full bg-[#FFF4E5] px-2 py-0.5 text-xs font-bold text-[#8A4B00]">
           {t('inClub')}
         </span>
       )}
       {candidate.stuck && (
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-accent-red/10 px-2 py-0.5 text-2xs font-bold text-accent-red">
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-accent-red/10 px-2 py-0.5 text-xs font-bold text-accent-red">
           <AlertTriangle className="h-3 w-3" />
           {t('stuck')}
         </span>
@@ -279,7 +279,7 @@ export function FunnelBoardView({
             <span className="block text-xs text-ink-400">{t('registrationsHint')}</span>
           </span>
           {!!registrationsPending && (
-            <span className="shrink-0 rounded-pill bg-accent-red px-2 py-0.5 text-2xs font-bold text-white"><bdi dir="ltr">{registrationsPending}</bdi></span>
+            <span className="shrink-0 rounded-pill bg-accent-red px-2 py-0.5 text-xs font-bold text-white"><bdi dir="ltr">{registrationsPending}</bdi></span>
           )}
           <ChevronLeft className="h-4 w-4 shrink-0 text-ink-400" />
         </button>
@@ -297,7 +297,7 @@ export function FunnelBoardView({
         <div className="space-y-5">
           {board.columns.filter(column => column.candidates.length > 0).map(column => (
             <div key={column.spec.key}>
-              <p className="px-4 mb-1.5 text-2xs font-bold uppercase tracking-wider text-ink-400">
+              <p className="px-4 mb-1.5 text-xs font-bold uppercase tracking-wider text-ink-400">
                 {column.spec.waiting}
                 <span className="font-normal normal-case"> · {ownerLabel(t, column.spec.owner)}</span>
               </p>
@@ -322,7 +322,7 @@ export function FunnelBoardView({
             // the top 1.5px of the row does not answer a tap, which on a target sized to
             // the floor puts it under the floor. A full-width disclosure row is an iOS
             // list row, and 48 is what that is elsewhere in the app.
-            className="flex w-full items-center gap-1.5 min-h-[48px] px-4 text-2xs font-bold uppercase tracking-wider text-ink-400"
+            className="flex w-full items-center gap-1.5 min-h-[48px] px-4 text-xs font-bold uppercase tracking-wider text-ink-400"
           >
             <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', !showArchived && 'ltr:-rotate-90 rtl:rotate-90')} />
             {t.rich('archivedCount', { n: board.archived, num })}
@@ -369,7 +369,7 @@ function EmptyStagesLine({ names }: { names: string[] }) {
   const t = useTranslations('candidateFunnel');
   if (!names.length) return null;
   return (
-    <p className="px-4 text-2xs leading-relaxed text-ink-400">
+    <p className="px-4 text-xs leading-relaxed text-ink-400">
       <span className="font-bold">{t('emptyStages')} </span>
       {names.map(emptyStageLabel).join(' · ')}
     </p>
@@ -573,7 +573,7 @@ export function StageLine({ steps }: { steps: TimelineStep[] }) {
                 state === 'todo' && 'h-3.5 w-3.5 border-2 border-[#BFC0C9] bg-white',
               )} />
             </div>
-            <span aria-hidden="true" className={cn('mt-1 whitespace-nowrap text-[10px] font-bold', state === 'now' ? 'text-brand-600' : 'text-ink-400')}>
+            <span aria-hidden="true" className={cn('mt-1 text-center text-xs font-bold leading-tight', state === 'now' ? 'text-brand-600' : 'text-ink-400')}>
               {STAGE_SHORT.has(step.spec.key) ? t(`stageShort.${step.spec.key}`) : step.spec.done}
             </span>
           </li>
@@ -787,7 +787,7 @@ export function CandidateSheet({
     : leaving && onArchive ? (
         <div className="w-full">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('leaveReason')}</span>
+            <span className="mb-1 block text-xs font-semibold text-ink-500">{t('leaveReason')}</span>
             <input
               value={reason}
               onChange={e => setReason(e.target.value)}
@@ -896,7 +896,7 @@ export function CandidateSheet({
           <div className="rounded-[14px] bg-[#FFF4E5] px-3 py-2.5">
             <p className="text-[13.5px] font-bold text-[#8A4B00]" dir="auto">{t('clubMatchTitle')}</p>
             <div className="mt-2 flex items-center gap-2.5 rounded-card bg-card px-2.5 py-2">
-              <span className="shrink-0 w-9 h-9 rounded-full bg-[#FC4C02] text-white text-2xs font-bold flex items-center justify-center">
+              <span className="shrink-0 w-9 h-9 rounded-full bg-[#FC4C02] text-white text-xs font-bold flex items-center justify-center">
                 {initialsOf(candidate.clubMatch.name)}
               </span>
               <span className="min-w-0 flex-1">
@@ -906,7 +906,7 @@ export function CandidateSheet({
                 </span>
               </span>
               <span className={cn(
-                'shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-bold text-white',
+                'shrink-0 rounded-pill px-2 py-0.5 text-xs font-bold text-white',
                 candidate.clubMatch.confidence === 'exact' ? 'bg-accent-700' : 'bg-brand-600',
               )}>
                 {candidate.clubMatch.confidence === 'exact' ? t('matchExact') : t('matchLikely')}
@@ -1101,7 +1101,7 @@ export function AddCandidateSheet({
     <Sheet open={open} onOpenChange={onOpenChange} title={t('newCandidate')}>
       <div className="space-y-3 px-4 pb-6">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('name')}</span>
+          <span className="mb-1 block text-xs font-semibold text-ink-500">{t('name')}</span>
           <input
             value={name}
             onChange={e => setName(e.target.value)}
@@ -1112,7 +1112,7 @@ export function AddCandidateSheet({
         </label>
 
         <div>
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('sourceField')}</span>
+          <span className="mb-1 block text-xs font-semibold text-ink-500">{t('sourceField')}</span>
           <SegmentedControl
             value={source}
             onChange={setSource}
@@ -1122,13 +1122,13 @@ export function AddCandidateSheet({
             ]}
             className="bg-page"
           />
-          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-400">
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-400">
             {source === 'form' ? t('addFormHint') : t('addInstagramHint')}
           </p>
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('goal')}</span>
+          <span className="mb-1 block text-xs font-semibold text-ink-500">{t('goal')}</span>
           <input
             value={goal}
             onChange={e => setGoal(e.target.value)}
@@ -1140,7 +1140,7 @@ export function AddCandidateSheet({
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('phone')}</span>
+            <span className="mb-1 block text-xs font-semibold text-ink-500">{t('phone')}</span>
             <input
               value={phone}
               onChange={e => setPhone(e.target.value)}
@@ -1151,7 +1151,7 @@ export function AddCandidateSheet({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('email')}</span>
+            <span className="mb-1 block text-xs font-semibold text-ink-500">{t('email')}</span>
             <input
               value={email}
               onChange={e => setEmail(e.target.value)}
@@ -1165,7 +1165,7 @@ export function AddCandidateSheet({
         </div>
 
         {error && (
-          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-accent-red-ink">
+          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-accent-red-ink">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
             <span>{error}</span>
           </p>

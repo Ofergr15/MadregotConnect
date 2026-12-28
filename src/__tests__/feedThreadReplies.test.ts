@@ -38,7 +38,7 @@ beforeEach(() => {
     schema: {
       feed_comments: ['id', 'feed_item_id', 'athlete_id', 'body', 'created_at', 'deleted_at'],
       athletes: ['id', 'group_id', 'role', 'is_test_account', 'extra_roles', 'is_super_user', 'email', 'approved', 'is_youth'],
-      feed_items: ['id', 'author_athlete_id', 'payload', 'visibility', 'deleted_at'],
+      feed_items: ['id', 'author_athlete_id', 'activity_id', 'payload', 'visibility', 'deleted_at'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
     },
   });

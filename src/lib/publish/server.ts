@@ -125,9 +125,10 @@ export interface RecentItem {
  * with its own numbers). `limit` 6 is the old hub's "פורסם לאחרונה".
  */
 export async function recentPublished(db: Db, limit = 6): Promise<RecentItem[]> {
-  const { data } = await db.from('feed_items').select('id, body, payload, media, occurred_at, like_count, comment_count')
+  const { data, error } = await db.from('feed_items').select('id, body, payload, media, occurred_at, like_count, comment_count')
     .eq('type', 'announcement').is('author_athlete_id', null).is('deleted_at', null)
     .order('occurred_at', { ascending: false }).limit(limit);
+  if (error) throw error;
   const rows = (data || []) as Array<{ id: string; body: string | null; payload: Record<string, unknown> | null; media: Array<{ url?: string }> | null; occurred_at: string; like_count: number | null; comment_count: number | null }>;
   const surveyIds = rows.map((r) => r.payload?.surveyId).filter((v): v is string => typeof v === 'string');
   const notifIds = rows.map((r) => r.payload?.notificationId).filter((v): v is string => typeof v === 'string');

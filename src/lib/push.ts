@@ -1,5 +1,12 @@
+import { COVER_ROW, isCoverRow } from '@/lib/academy/coach-cover';
+import { audienceTrack } from '@/lib/academy/track-audience';
+import { markedTracks, trackMemberIds } from '@/lib/academy/track-audience-server';
+import type { AcademyTrack } from '@/lib/academy/online';
+import { onlineApart } from '@/lib/academy/online-apart';
 import { PeopleNotRead } from '@/lib/notifications/people-not-read';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { readAllRows } from '@/lib/supabase/paginate';
+import { byParts, inChunks } from '@/lib/supabase/by-parts';
 import { randomUUID } from 'crypto';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { logRetry, withRetry } from '@/lib/http/retry';
@@ -29,8 +36,10 @@ import { apnsConfig, buildApnsPayload, sendApns } from '@/lib/apns';
 import { duplicateInstalls, siblingGhosts, type SubDevice, type SubHealth } from '@/lib/push-ghosts';
 import { isDevSurface } from '@/lib/dev-api-allowlist';
 import { DRY_RUN_MARK, isDeadStatus, pushDryRunTransport } from '@/lib/push-dry-run';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
+import type { Tells } from '@/lib/plan-builder/told-marks';
 import { heldAs, holdParts, withSendName, type HeldPart } from '@/lib/notifications/send-approval';
+import type { Still } from '@/lib/notifications/send-approval-still';
 
 /**
  * Given the maintenance allowlist (lowercased emails) and the athlete rows for
@@ -65,8 +74,14 @@ export async function filterForMaintenance<T extends { athlete_id: string }>(sub
       String(map['maintenance_allow'] || '').split(',').map(e => e.toLowerCase().trim()).filter(Boolean),
     );
     const ids = [...new Set(subs.map(s => s.athlete_id).filter(Boolean))];
-    const { data: aths } = await supabase.from('athletes').select('id, email').in('id', ids);
-    const allowedIds = computeMaintenanceAllowedIds(allowEmails, (aths || []) as Array<{ id: string; email: string | null }>);
+    const allowedIds = new Set(await byParts(ids, async (part) => {
+      try {
+        const { data: aths } = await supabase.from('athletes').select('id, email').in('id', part);
+        return [...computeMaintenanceAllowedIds(allowEmails, (aths || []) as Array<{ id: string; email: string | null }>)];
+      } catch {
+        return part; // fail open
+      }
+    }));
     return subs.filter(s => allowedIds.has(s.athlete_id));
   } catch {
     return subs; // fail open
@@ -95,6 +110,10 @@ function ensureConfigured(): boolean {
 // `group_chat` (S2, flag group_chat_notif_kind) is a push category without being in CATEGORIES —
 // see prefs.ts GROUP_CHAT_CATEGORY for why.
 export type NotificationCategory = PushCategory;
+
+/** Which kind of push a log line is about: its kind and the first word of its tag. The title can name a person. */
+const pushWord = (p: Pick<PushPayload, 'kind' | 'category' | 'tag'>): string =>
+  [p.kind ?? p.category, /^[a-z]+(?![a-z0-9])/i.exec(p.tag ?? '')?.[0]].filter(Boolean).join('/') || 'no kind';
 
 export interface PushPayload {
   title: string;
@@ -222,13 +241,18 @@ export async function filterByCategory<T extends { athlete_id: string }>(subs: T
   try {
     const supabase = createServerClient();
     const ids = [...new Set(subs.map(s => s.athlete_id).filter(Boolean))];
-    const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', ids);
-    if (error) return subs; // column not migrated yet → everyone opted in
-    let muted = computeMutedAthleteIds((data || []) as Array<PrefsRow>, category);
-    if (orCategory && muted.size > 0) {
-      const other = computeMutedAthleteIds((data || []) as Array<PrefsRow>, orCategory);
-      muted = new Set([...muted].filter((id) => other.has(id)));
-    }
+    const muted = new Set(await byParts(ids, async (part) => {
+      try {
+        const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', part);
+        if (error) return []; // column not migrated yet → everyone opted in
+        const off = [...computeMutedAthleteIds((data || []) as Array<PrefsRow>, category)];
+        if (!orCategory || off.length === 0) return off;
+        const other = computeMutedAthleteIds((data || []) as Array<PrefsRow>, orCategory);
+        return off.filter((id) => other.has(id));
+      } catch {
+        return []; // fail open
+      }
+    }));
     if (muted.size === 0) return subs;
     return subs.filter(s => !muted.has(s.athlete_id));
   } catch {
@@ -259,7 +283,7 @@ export async function filterByCategory<T extends { athlete_id: string }>(subs: T
  */
 export function matchesAudience(
   notif: { audience_type: string; audience_id: string | null; last_sent_at: string },
-  athlete: { group_id: string | null; is_academy?: boolean | null },
+  athlete: { group_id: string | null; is_academy?: boolean | null; track?: AcademyTrack | null },
   athleteId: string,
   since: string,
 ): boolean {
@@ -268,6 +292,7 @@ export function matchesAudience(
     notif.audience_type === 'all' ||
     (notif.audience_type === 'group' && notif.audience_id === athlete.group_id) ||
     (notif.audience_type === 'academy' && athlete.is_academy === true) ||
+    (!!athlete.track && athlete.is_academy === true && audienceTrack(notif.audience_type) === athlete.track) ||
     (notif.audience_type === 'athlete' && notif.audience_id === athleteId)
   );
 }
@@ -304,8 +329,8 @@ export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academ
  * Pure, so all five rules are testable without a DB.
  */
 export function countsTowardBadge(
-  notif: { kind: string; url?: string | null; audience_type: string; audience_id: string | null; last_sent_at: string },
-  athlete: { group_id: string | null; role?: string | null; is_academy?: boolean | null },
+  notif: { kind: string; url?: string | null; audience_type: string; audience_id: string | null; last_sent_at: string; created_by?: string | null },
+  athlete: { group_id: string | null; role?: string | null; is_academy?: boolean | null; track?: AcademyTrack | null },
   athleteId: string,
   since: string,
   prefs?: Record<string, boolean> | null,
@@ -331,14 +356,14 @@ export function countsTowardBadge(
 async function prefsByAthlete(athleteIds: string[], supabase = createServerClient()): Promise<Map<string, Record<string, boolean>>> {
   const byId = new Map<string, Record<string, boolean>>();
   if (athleteIds.length === 0) return byId;
-  try {
-    const { data, error } = await supabase
-      .from('athletes').select('id, notification_prefs').in('id', athleteIds);
-    if (error) { noteSwallowed('push.prefsByAthlete', error); return byId; }
-    for (const a of (data || []) as Array<{ id: string; notification_prefs?: Record<string, boolean> | null }>) {
-      if (a.notification_prefs) byId.set(a.id, a.notification_prefs);
-    }
-  } catch (err) { noteSwallowed('push.prefsByAthlete', err); /* fail open */ }
+  const rows = await byParts(athleteIds, async (part) => {
+    try {
+      const { data, error } = await supabase.from('athletes').select('id, notification_prefs').in('id', part);
+      if (error) noteSwallowed('push.prefsByAthlete', error);
+      return (error ? [] : data || []) as Array<{ id: string; notification_prefs?: Record<string, boolean> | null }>;
+    } catch (err) { noteSwallowed('push.prefsByAthlete', err); return []; /* fail open */ }
+  });
+  for (const a of rows) if (a.notification_prefs) byId.set(a.id, a.notification_prefs);
   return byId;
 }
 
@@ -354,15 +379,14 @@ async function prefsByAthlete(athleteIds: string[], supabase = createServerClien
 export async function localesForAthletes(athleteIds: string[]): Promise<Map<string, NotificationLocale>> {
   const byId = new Map<string, NotificationLocale>();
   if (athleteIds.length === 0) return byId;
-  try {
-    const supabase = createServerClient();
-    const { data, error } = await supabase
-      .from('athletes').select('id, notification_prefs').in('id', athleteIds);
-    if (error) { noteSwallowed('push.localesForAthletes', error); return byId; }
-    for (const a of (data || []) as Array<{ id: string; notification_prefs?: Record<string, unknown> | null }>) {
-      byId.set(a.id, localeFromPrefs(a.notification_prefs));
-    }
-  } catch (err) { noteSwallowed('push.localesForAthletes', err); /* fail open — callers treat a missing entry as the default */ }
+  const rows = await byParts(athleteIds, async (part) => {
+    try {
+      const { data, error } = await createServerClient().from('athletes').select('id, notification_prefs').in('id', part);
+      if (error) noteSwallowed('push.localesForAthletes', error);
+      return (error ? [] : data || []) as Array<{ id: string; notification_prefs?: Record<string, unknown> | null }>;
+    } catch (err) { noteSwallowed('push.localesForAthletes', err); return []; /* fail open — callers treat a missing entry as the default */ }
+  });
+  for (const a of rows) byId.set(a.id, localeFromPrefs(a.notification_prefs));
   return byId;
 }
 
@@ -428,6 +452,32 @@ export async function sendPushLocalized(
   return { sent, byAthlete };
 }
 
+/** The marked track, onto these rows: read only when something was sent to one track. Not read = such a message is not counted. */
+async function addTracks(db: ReturnType<typeof createServerClient>, people: Array<{ id: string; track?: AcademyTrack | null }>, sent: Array<{ audience_type: string }>): Promise<void> {
+  if (!sent.some((n) => audienceTrack(n.audience_type))) return;
+  try {
+    const tracks = await markedTracks(db, people.map((p) => p.id));
+    for (const p of people) p.track = tracks.get(p.id) ?? null;
+  } catch (err) { noteSwallowed('push.badgeTracks', err); }
+}
+
+type CoverMarked = { audience_id: string | null; created_by?: string | null; actor_athlete_id?: string | null; last_sent_at?: string | null };
+
+/** Of these rows, those that came by a cover which is over: the list leaves them out by the same rule (withoutOverCovers). Reads nothing when there is none. */
+async function overCoverRows(db: ReturnType<typeof createServerClient>, rows: CoverMarked[]): Promise<Set<unknown>> {
+  const over = new Set<unknown>();
+  const marked = rows.filter((r) => r.audience_id && isCoverRow(r));
+  if (!marked.length) return over;
+  const { withoutOverCovers } = await import('@/lib/academy/coach-cover-server');
+  for (const id of new Set(marked.map((r) => r.audience_id as string))) {
+    const mine = marked.filter((r) => r.audience_id === id);
+    // Not read leaves them out, as in the list.
+    const kept = new Set<unknown>(await withoutOverCovers(db, id, mine).catch(() => []));
+    for (const r of mine) if (!kept.has(r)) over.add(r);
+  }
+  return over;
+}
+
 export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   if (athleteIds.length === 0) return counts;
@@ -435,25 +485,25 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
   const supabase = createServerClient({ shortReads: true });
 
   // `role` for the mute rule — see countsTowardBadge. notifications_seen_at: migration 213 (read cutoff).
-  let { data: athletesData, error: athletesError } = await supabase
-    .from('athletes')
-    .select('id, group_id, role, is_academy, last_seen_at, notifications_seen_at, created_at')
-    .in('id', athleteIds);
-  if (isMissingColumn(athletesError)) {
-    ({ data: athletesData } = await supabase
-      .from('athletes')
-      .select('id, group_id, role, is_academy, last_seen_at')
-      .in('id', athleteIds) as unknown as { data: typeof athletesData; error: unknown });
-  }
   type BadgeAthlete = { id: string; group_id: string | null; role: string | null; is_academy: boolean | null; last_seen_at: string | null; notifications_seen_at?: string | null; created_at?: string | null };
-  const athleteById = new Map(((athletesData || []) as BadgeAthlete[]).map((a) => [a.id, a]));
+  // Whoever is in a part that was not read counts 1, below.
+  const athletesData = await byParts(athleteIds, async (part) => {
+    const { data, error } = await supabase
+      .from('athletes')
+      .select('id, group_id, role, is_academy, last_seen_at, notifications_seen_at, created_at')
+      .in('id', part);
+    if (!isMissingColumn(error)) return (data || []) as BadgeAthlete[];
+    const old = await supabase.from('athletes').select('id, group_id, role, is_academy, last_seen_at').in('id', part);
+    return (old.data || []) as BadgeAthlete[];
+  });
+  const athleteById = new Map(athletesData.map((a) => [a.id, a]));
   const prefsById = await prefsByAthlete(athleteIds, supabase);
   // Chat unread, in one batched call. The badge is one number to the person looking
   // at their home screen, so it has to include the thread — otherwise a trainee with
   // an unanswered question sees a clean icon.
   const streamById = await streamUnreadForAthletes(athleteIds);
 
-  const earliestSince = ((athletesData || []) as BadgeAthlete[]).reduce(
+  const earliestSince = athletesData.reduce(
     (min: string, a: BadgeAthlete) => {
       const since = readCutoff(a);
       return since < min ? since : min;
@@ -462,9 +512,11 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
   );
   const { data: recentNotifs } = await supabase
     .from('scheduled_notifications')
-    .select('kind, url, audience_type, audience_id, last_sent_at')
+    .select('kind, url, audience_type, audience_id, last_sent_at, created_by, actor_athlete_id')
     .eq('status', 'sent')
     .gt('last_sent_at', earliestSince);
+
+  await addTracks(supabase, [...athleteById.values()], (recentNotifs || []) as Array<{ audience_type: string }>);
 
   // The shoes switch is read only when one of them has an unread shoe alert, once for all of them.
   const shoeRows = ((recentNotifs || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
@@ -472,6 +524,7 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
   const shoesHidden = await shoesHiddenFor(shoeRows.length === 0 ? [] : [...athleteById.values()]
     .filter((a) => shoeRows.some((n) => countsTowardBadge(n, a, a.id, readCutoff(a), prefsById.get(a.id)))));
 
+  const over = await overCoverRows(supabase, (recentNotifs || []) as CoverMarked[]);
   for (const id of athleteIds) {
     const a = athleteById.get(id);
     if (!a) { counts[id] = 1; continue; }
@@ -479,7 +532,7 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     const prefs = prefsById.get(id);
     let count = 0;
     for (const n of (recentNotifs || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>) {
-      if (countsTowardBadge(n, a, id, since, prefs, shoesHidden.has(id))) count++;
+      if (!over.has(n) && countsTowardBadge(n, a, id, since, prefs, shoesHidden.has(id))) count++;
     }
     // +1 for the notification being delivered right now (send path). Only
     // reached for subscriptions that survived filterByCategory, so this
@@ -518,6 +571,7 @@ export async function unreadCountForAthlete(athleteId: string): Promise<number> 
     'audience_type.eq.all',
     a.group_id ? `and(audience_type.eq.group,audience_id.eq.${a.group_id})` : null,
     a.is_academy ? 'audience_type.eq.academy' : null,
+    a.is_academy ? 'audience_type.in.(academy_teams,academy_online)' : null,
     `and(audience_type.eq.athlete,audience_id.eq.${athleteId})`,
   ].filter(Boolean).join(',');
   // Was a head-only `count: 'exact'`, which is why this drifted from the inbox:
@@ -527,13 +581,16 @@ export async function unreadCountForAthlete(athleteId: string): Promise<number> 
   // countsTowardBadge rule decide here as in computeUnreadCounts.
   const { data: rows } = await supabase
     .from('scheduled_notifications')
-    .select('kind, url, audience_type, audience_id, last_sent_at')
+    .select('kind, url, audience_type, audience_id, last_sent_at, created_by, actor_athlete_id')
     .eq('status', 'sent')
     .gt('last_sent_at', since)
     .or(orClause);
+  const me = { ...a, id: athleteId };
+  await addTracks(supabase, [me], (rows || []) as Array<{ audience_type: string }>);
   const prefs = prefsMap.get(athleteId);
+  const over = await overCoverRows(supabase, (rows || []) as CoverMarked[]);
   const counted = ((rows || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
-    .filter((n) => countsTowardBadge(n, a, athleteId, since, prefs));
+    .filter((n) => !over.has(n) && countsTowardBadge(n, me, athleteId, since, prefs));
   // Read only when there is a shoe alert to leave out.
   const shoesHidden = counted.some((n) => n.kind === SHOE_ALERT_KIND) && (await shoesHiddenFor([{ ...a, id: athleteId }])).has(athleteId);
   const rowCount = shoesHidden ? counted.filter((n) => n.kind !== SHOE_ALERT_KIND).length : counted.length;
@@ -591,7 +648,7 @@ export async function sendPushDetailed(
   }
   // Dev surface: no web push to anyone (the dev DB may hold a real person's old subscription).
   if (isDevSurface()) {
-    console.warn(`[push] dev surface — suppressed "${payload.title}" for ${subs.length} subscription(s)`);
+    console.warn(`[push] dev surface — suppressed "${pushWord(payload)}" for ${subs.length} subscription(s)`);
     return empty;
   }
   // Item 142: a send to a group waits for the owner's yes (lib/notifications/send-approval). Throws when that is not known: nobody got anything.
@@ -611,11 +668,11 @@ export async function sendPushDetailed(
   };
   // Task 196: a dry run needs no keys — nothing leaves the process (lib/push-dry-run).
   const dry = pushDryRunTransport();
-  if (dry) console.warn(`[push] dry run — "${payload.title}" for ${subs.length} subscription(s), nothing sent`);
+  if (dry) console.warn(`[push] dry run — "${pushWord(payload)}" for ${subs.length} subscription(s), nothing sent`);
   if (!dry && !ensureConfigured()) {
     // Web-push can't go out, but an iOS device still can (APNs has its own keys).
     const web = subs.filter((s) => !s.apns_token);
-    if (web.length > 0) console.warn(`[push] VAPID keys missing — dropped "${payload.title}" for ${web.length} subscription(s)`);
+    if (web.length > 0) console.warn(`[push] VAPID keys missing — dropped "${pushWord(payload)}" for ${web.length} subscription(s)`);
     subs = subs.filter((s) => s.apns_token);
     if (subs.length === 0) return empty;
   }
@@ -631,7 +688,7 @@ export async function sendPushDetailed(
   note(allSubs.filter((x) => !subs.includes(x)), false, 'maintenance');
   if (subs.length === 0) {
     await recordDeliveries(deliveries);
-    console.warn(`[push] maintenance allowlist dropped all ${beforeMaintenance} subscription(s) for "${payload.title}"`);
+    console.warn(`[push] maintenance allowlist dropped all ${beforeMaintenance} subscription(s) for "${pushWord(payload)}"`);
     return empty;
   }
 
@@ -642,7 +699,7 @@ export async function sendPushDetailed(
   note(wanted.filter((x) => !subs.includes(x)), false, 'muted');
   if (subs.length === 0) {
     await recordDeliveries(deliveries);
-    console.warn(`[push] category "${payload.category}" muted by all ${beforeCategory} recipient(s) of "${payload.title}"`);
+    console.warn(`[push] category "${payload.category}" muted by all ${beforeCategory} recipient(s) of "${pushWord(payload)}"`);
     return empty;
   }
 
@@ -653,13 +710,18 @@ export async function sendPushDetailed(
   if (!payload.deferred) {
     try {
       const ids = [...new Set(subs.map((s) => s.athlete_id).filter(Boolean))];
-      const { data: qrows } = await supabase.from('athletes').select('id, notification_prefs').in('id', ids);
+      const qrows = await byParts(ids, async (part) => {
+        try {
+          const { data } = await supabase.from('athletes').select('id, notification_prefs').in('id', part);
+          return (data || []) as Array<{ id: string; notification_prefs: unknown }>;
+        } catch (err) { noteSwallowed('push.sendPush', err); return []; /* fail open */ }
+      });
       const now = Date.now();
       const quietDrop = new Set<string>();
       const quietKind = payload.kind ?? payload.quietKind;
       // SC-2: a member's own plan / training reminder is held, not dropped, while the club flag is on (one read).
       let hold: boolean | null = quietKind && HELD_KINDS.includes(quietKind) ? null : false;
-      for (const r of (qrows || []) as Array<{ id: string; notification_prefs: unknown }>) {
+      for (const r of qrows) {
         const q = readQuietHours(r.notification_prefs);
         if (hold === null && quietDecision(quietKind, q, now) !== 'send') hold = await quietHoldOn(supabase);
         const d = quietDecision(payload.kind ?? payload.quietKind, q, now, { hold: hold === true, morning: !!payload.holdOverQuiet });
@@ -696,11 +758,17 @@ export async function sendPushDetailed(
   try {
     const ids = [...new Set(subs.map((s) => s.athlete_id).filter(Boolean))];
     if (ids.length > 0) {
-      const { data: health } = await supabase
-        .from('push_subscriptions')
-        .select('id, athlete_id, created_at, last_success_at, user_agent')
-        .in('athlete_id', ids);
-      const ghosts = siblingGhosts((health || []) as SubHealth[]);
+      // Both rules below compare one person's own devices, so a part that was not read keeps every endpoint of its people.
+      const health = await byParts(ids, async (part) => {
+        try {
+          const { data } = await supabase
+            .from('push_subscriptions')
+            .select('id, athlete_id, created_at, last_success_at, user_agent')
+            .in('athlete_id', part);
+          return (data || []) as Array<SubHealth & SubDevice>;
+        } catch { return []; }
+      });
+      const ghosts = siblingGhosts(health);
       if (ghosts.length > 0) {
         await supabase.from('push_subscriptions').delete().in('id', ghosts);
         const gone = new Set(ghosts);
@@ -710,7 +778,7 @@ export async function sendPushDetailed(
       }
       // One copy per phone (lib/push-ghosts.ts duplicateInstalls): the other installs
       // on the same phone are skipped, not deleted.
-      const dupes = new Set(duplicateInstalls(((health || []) as SubDevice[]).filter((h) => !ghosts.includes(h.id))));
+      const dupes = new Set(duplicateInstalls(health.filter((h) => !ghosts.includes(h.id))));
       if (dupes.size > 0) subs = subs.filter((s) => !dupes.has(s.id));
     }
   } catch {
@@ -725,6 +793,8 @@ export async function sendPushDetailed(
   const byAthlete: Record<string, number> = {};
   const deadIds: string[] = [];
   const deadApns: string[] = [];
+  // Dead since a known time: cleared only in a row that was registered before it.
+  const diedApns: Array<{ id: string; token: string; at: number }> = [];
   const failures: string[] = [];
   // Whose device gave no answer (a timeout): the push may be on the phone all the same.
   const unsure = new Set<string>();
@@ -777,8 +847,9 @@ export async function sendPushDetailed(
         } else {
           note([s], false, `apns:${r.status}${r.reason ? ` ${r.reason}` : ''}`.slice(0, 80));
           if (noClearAnswer(r.status)) unsure.add(s.athlete_id);
-          if (r.dead) deadApns.push(s.id);
-          else failures.push(`apns:${s.apns_token.slice(0, 8)}…=${r.status} ${r.reason ?? ''}`);
+          if (r.dead && r.diedAt) diedApns.push({ id: s.id, token: s.apns_token, at: r.diedAt });
+          else if (r.dead) deadApns.push(s.id);
+          else failures.push(`apns=${r.status} ${r.reason ?? ''}`);
         }
         return;
       }
@@ -802,7 +873,7 @@ export async function sendPushDetailed(
         // say so. These were swallowed entirely, which meant an expired VAPID
         // key (401/403), an oversized payload (413), or push-service rate
         // limiting (429) all looked exactly like a normal quiet morning.
-        else failures.push(`${s.endpoint.slice(0, 40)}…=${status ?? (err as Error)?.message ?? 'unknown'}`);
+        else failures.push(`${s.endpoint.split('/')[2] ?? 'unknown'}=${status ?? errorCode(err)}`);
       }
     }),
   );
@@ -812,8 +883,12 @@ export async function sendPushDetailed(
   }
   if (deadApns.length > 0) {
     // 410 Unregistered: the app was deleted. Clear the token, keep the device row
-    // (its watch-delivery credentials are a separate thing); the app sends a fresh one if reinstalled.
+    // (its watch-delivery credentials are a separate thing). The app sends it again only with its next registration.
     try { await supabase.from('athlete_devices').update({ apns_token: null }).in('id', deadApns); } catch (err) { noteSwallowed('push.clearDeadApns', err); /* best effort */ }
+  }
+  for (const d of diedApns) {
+    // The phone may have registered again since, also while this send was on its way: then the token is alive, and stays.
+    try { await supabase.from('athlete_devices').update({ apns_token: null }).in('id', [d.id]).eq('apns_token', d.token).lt('created_at', new Date(d.at).toISOString()); } catch (err) { noteSwallowed('push.clearDeadApns', err); /* best effort */ }
   }
   await recordDeliveries(deliveries);
 
@@ -826,10 +901,10 @@ export async function sendPushDetailed(
   // The only writer is now /api/push/receipt, which the service worker calls
   // after showNotification actually resolved on the device.
   if (failures.length > 0) {
-    console.warn(`[push] "${payload.title}": ${failures.length}/${subs.length} failed — ${failures.join(', ')}`);
+    console.warn(`[push] "${pushWord(payload)}": ${failures.length}/${subs.length} failed — ${failures.join(', ')}`);
   }
   if (sent === 0) {
-    console.warn(`[push] "${payload.title}": reached 0 of ${subs.length} subscription(s) (${deadIds.length} pruned as dead)`);
+    console.warn(`[push] "${pushWord(payload)}": reached 0 of ${subs.length} subscription(s) (${deadIds.length} pruned as dead)`);
   }
   return { sent, byAthlete, ...(unsure.size ? { unsure: [...unsure] } : {}) };
 }
@@ -837,15 +912,17 @@ export async function sendPushDetailed(
 /**
  * Resolve an audience descriptor to the set of push subscriptions to send to.
  * 'all' = every athlete of the club; 'group' = athletes in a group;
- * 'academy' = academy members (`is_academy`); 'athlete' = a single athlete. Returns [] on unknown input.
+ * 'academy' = academy members (`is_academy`); 'academy_teams' / 'academy_online' = of them, whom staff put in that track; 'athlete' = a single athlete. Returns [] on unknown input.
  * Throws PeopleNotRead when the people, or all of their devices, could not be read: that is not "nobody".
+ * `wholePack`: also its online trainees, for a post that a teammate wrote.
  * `shortReads`, for a job that tries again: the list of people alone. The devices are not in it: with half of them read the
  * send goes on with that half, and who is allowed in is not known when not read.
+ * `someWillDo`, for a sender that does not try again: see subscriptionsForAthletes.
  */
 export async function resolveAudience(
   audienceType: string,
   audienceId: string | null,
-  opts: { shortReads?: boolean } = {},
+  opts: { shortReads?: boolean; wholePack?: boolean; someWillDo?: boolean } = {},
 ): Promise<SubRow[]> {
   const supabase = createServerClient(opts);
 
@@ -856,19 +933,27 @@ export async function resolveAudience(
     const { data, error } = await supabase.from('athletes').select('id').eq('group_id', audienceId);
     if (error) throw new PeopleNotRead('the group', error);
     athleteIds = (data || []).map((a) => a.id);
+    // `academy_online_apart`: what the staff send a pack is not for a trainee they marked online.
+    if (!opts.wholePack && athleteIds.length) {
+      const apart = await onlineApart(supabase);
+      athleteIds = athleteIds.filter((id) => !apart.has(id));
+    }
   } else if (audienceType === 'academy') {
     const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('is_academy', true);
     if (error) throw new PeopleNotRead('the academy', error);
     athleteIds = (data || []).map((a) => a.id);
+  } else if (audienceTrack(audienceType)) {
+    try { athleteIds = await trackMemberIds(supabase, audienceTrack(audienceType)!); } catch (err) { throw new PeopleNotRead('the academy track', err); }
   } else if (audienceType === 'all') {
     // The club's own admin account is not a runner (prefs.ts isClubAccount).
-    const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+    const { data, error } = await readAllRows<{ id: string }>((from, to) => supabase.from('athletes').select('id').eq('coach_id', COACH_ID)
+      .or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`).order('id').range(from, to));
     if (error) throw new PeopleNotRead('the club', error);
     athleteIds = (data || []).map((a) => a.id);
   }
 
   if (athleteIds.length === 0) return [];
-  return subscriptionsForAthletes(athleteIds, { orThrow: true });
+  return subscriptionsForAthletes(athleteIds, { orThrow: true, someWillDo: opts.someWillDo });
 }
 
 /**
@@ -905,9 +990,9 @@ async function filterBlockedRecipients(subs: SubRow[]): Promise<SubRow[]> {
   try {
     const supabase = createServerClient();
     const ids = [...new Set(subs.map((s) => s.athlete_id).filter(Boolean))];
-    const { data, error } = await supabase.from('athletes').select('id, status').in('id', ids);
-    if (error) return subs;
-    const silenced = computeSilencedAthleteIds((data || []) as Array<{ id: string; status: string | null }>);
+    // A part that was not read silences nobody of its own people; the others are still held back.
+    const parts = await Promise.all(inChunks(ids).map((chunk) => supabase.from('athletes').select('id, status').in('id', chunk)));
+    const silenced = computeSilencedAthleteIds(parts.flatMap(({ data, error }) => (error ? [] : data || []) as Array<{ id: string; status: string | null }>));
     if (silenced.size === 0) return subs;
     return subs.filter((s) => !silenced.has(s.athlete_id));
   } catch {
@@ -925,12 +1010,18 @@ async function filterBlockedRecipients(subs: SubRow[]): Promise<SubRow[]> {
  *
  * `orThrow`, for a sender that marks what it sent: PeopleNotRead when a read failed and no device was found. With some
  * devices found it goes on with those, as always, because trying again would reach them twice.
+ * A list longer than one read can also come back for some of its people only. That is PeopleNotRead too: nothing went out
+ * yet, and such a sender asks again. `someWillDo`, for one that never asks again: it goes on with whom it has.
+ * Without `orThrow` (a pain or a watch notice, a personal one) it always goes on: some who hear are better than nobody.
+ * Going on after a failed read is logged, with how many people were in it.
  * `onFailedRead`: told when a read failed, so somebody with no device here may have one.
  */
-export async function subscriptionsForAthletes(athleteIds: string[], opts: { orThrow?: boolean; onFailedRead?: () => void } = {}): Promise<SubRow[]> {
-  const { devices, error } = await readPushDevices(athleteIds);
-  if (error) opts.onFailedRead?.();
-  if (opts.orThrow && error && devices.length === 0) throw new PeopleNotRead('the devices', error);
+export async function subscriptionsForAthletes(athleteIds: string[], opts: { orThrow?: boolean; someWillDo?: boolean; onFailedRead?: () => void } = {}): Promise<SubRow[]> {
+  const { devices, error, unread, partly } = await readPushDevices(athleteIds);
+  if (!error) return devices;
+  opts.onFailedRead?.();
+  if (opts.orThrow && (devices.length === 0 || (partly && !opts.someWillDo))) throw new PeopleNotRead('the devices', error);
+  console.error(`[push] devices not read for ${unread} of ${new Set(athleteIds).size} people, going on with ${devices.length} devices:`, errorCode(error));
   return devices;
 }
 
@@ -939,27 +1030,36 @@ export async function subscriptionsForAthletes(athleteIds: string[], opts: { orT
  * `failed` = a read did not answer, so somebody without a device here may still have one:
  * a send goes on with what it has, a screen must not call that "off" (pushReach).
  * `error` = why, except for a table or column that is not there yet: trying again would not help.
+ * `unread` = how many people were in a read that failed. `partly` = one kind of device was read for some of the people
+ * and not for others, which only a list longer than one read can have.
  */
-async function readPushDevices(athleteIds: string[]): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown }> {
-  if (athleteIds.length === 0) return { devices: [], failed: false };
+async function readPushDevices(athleteIds: string[]): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown; unread: number; partly: boolean }> {
+  if (athleteIds.length === 0) return { devices: [], failed: false, unread: 0, partly: false };
   const supabase = createServerClient();
-  const { data: subs, error } = await supabase
-    .from('push_subscriptions')
-    .select('id, endpoint, p256dh, auth, athlete_id')
-    .in('athlete_id', athleteIds);
-  const ios = await apnsDevicesForAthletes(athleteIds);
+  // Each person once, so that nobody is in two reads and gets a push twice.
+  const chunks = inChunks([...new Set(athleteIds)]);
+  const web = await Promise.all(chunks.map(async (chunk) => {
+    const { data, error } = await supabase
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth, athlete_id')
+      .in('athlete_id', chunk);
+    return { devices: (data || []) as SubRow[], failed: !!error, error: error as unknown };
+  }));
+  const ios = await Promise.all(chunks.map((chunk) => apnsDevicesForAthletes(chunk)));
+  const seen = new Set<string>();
+  const phones = ios.flatMap((p) => p.devices).filter((d) => !seen.has(d.apns_token!) && !!seen.add(d.apns_token!)); // one token = one phone
+  const some = (parts: Array<{ failed: boolean }>) => parts.some((p) => p.failed) && !parts.every((p) => p.failed);
   return {
-    devices: await filterBlockedRecipients([...((subs || []) as SubRow[]), ...ios.devices]),
-    failed: !!error || ios.failed,
-    error: [error, ios.error].find((e) => e && !isSchemaMissing(e)),
+    devices: await filterBlockedRecipients([...web.flatMap((p) => p.devices), ...phones]),
+    failed: [...web, ...ios].some((p) => p.failed),
+    error: [...web, ...ios].map((p) => p.error).find((e) => e && !isSchemaMissing(e)),
+    unread: chunks.reduce((n, chunk, i) => n + (web[i].failed || ios[i].failed ? chunk.length : 0), 0),
+    partly: some(web) || some(ios),
   };
 }
 
 /** What a staff screen may know about a member's devices: how many, and whether one is the iPhone app. */
 export interface PushReach { devices: number; iphone: boolean }
-
-/** Ids per read: keeps the address short and the answer under PostgREST's 1000 rows. */
-const REACH_CHUNK = 200;
 
 /**
  * Who of these athletes a push reaches, by the same choice a send makes (MG-01: screens that
@@ -968,9 +1068,7 @@ const REACH_CHUNK = 200;
  * try: not known, never "off". No token, endpoint or device id leaves here.
  */
 export async function pushReach(athleteIds: string[]): Promise<Map<string, PushReach> | null> {
-  const ids = [...new Set(athleteIds)];
-  const chunks: string[][] = [];
-  for (let i = 0; i < ids.length; i += REACH_CHUNK) chunks.push(ids.slice(i, i + REACH_CHUNK));
+  const chunks = inChunks([...new Set(athleteIds)]);
   const read = (chunk: string[]) => readPushDevices(chunk).catch(() => ({ devices: [] as SubRow[], failed: true }));
   const parts = await Promise.all(chunks.map(async (chunk) => {
     const first = await read(chunk);
@@ -1074,18 +1172,18 @@ export function isFreshEnoughToAnnounce(
 export async function followersWhoPickedOrAll(
   supabase: ReturnType<typeof createServerClient>, followerIds: string[], runnerId: string,
 ): Promise<string[]> {
-  try {
-    const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', followerIds);
-    if (error || !data) return followerIds;
-    const drop = new Set(
-      (data as Array<{ id: string; role?: string | null; notification_prefs: unknown }>)
+  const drop = new Set(await byParts(followerIds, async (part) => {
+    try {
+      const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', part);
+      if (error || !data) return [];
+      return (data as Array<{ id: string; role?: string | null; notification_prefs: unknown }>)
         .filter((r) => { const t = readTeammateRuns(r.notification_prefs, isStaffRole(r.role), r.role); return t.scope === 'picked' && !t.picked.includes(runnerId); })
-        .map((r) => r.id),
-    );
-    return followerIds.filter((id) => !drop.has(id));
-  } catch {
-    return followerIds;
-  }
+        .map((r) => r.id);
+    } catch {
+      return []; // fail open
+    }
+  }));
+  return followerIds.filter((id) => !drop.has(id));
 }
 
 /**
@@ -1292,6 +1390,8 @@ export async function persistNotifications(
     /** d0112 (migration 400): what this is about, and its (kind, object, recipient) key — lib/notifications/send.ts. */
     objectId?: string | null;
     dedupKey?: string | null;
+    /** They get it only because they cover for a coach: to this day (lib/academy/coach-cover-server.ts). The sender says it; null = not a cover row. */
+    coverTo?: string | null;
   }>,
   sentByAthlete?: Record<string, number>,
   /**
@@ -1336,6 +1436,8 @@ export async function persistNotifications(
         // Only when a sender keyed the row — so every existing insert is byte-for-byte what it was.
         ...(r.objectId ? { object_id: r.objectId } : {}),
         ...(r.dedupKey ? { dedup_key: r.dedupKey } : {}),
+        // Their inbox shows it while they cover (withoutOverCovers).
+        ...(r.coverTo ? { created_by: `${COVER_ROW}${r.coverTo}` } : {}),
       }));
     const { error } = await supabase.from('scheduled_notifications').insert(shaped);
     // Migration 400 not applied yet: the row matters more than its key — write it without the two columns.
@@ -1371,6 +1473,8 @@ interface NotifyAthleteBase {
   actorAthleteId?: string | null;
   /** Do not write the actor on the inbox row, which would show their name and picture. Everything else that asks who it was still does. */
   hideActor?: boolean;
+  /** They get it only because they cover for a coach: to this day (persistNotifications). */
+  coverTo?: string | null;
   url: string;
   tag?: string;
   category?: NotificationCategory;
@@ -1384,8 +1488,18 @@ interface NotifyAthleteBase {
   /** d0112: what this is about + its dedup key, written on the inbox row (migration 400). Set by sendNotification. */
   objectId?: string | null;
   dedupKey?: string | null;
+  /** Item 142: what has to be so still when a message that waited is sent (send-approval-still.ts). One that goes at once does not ask. */
+  still?: Still;
   /** Item 142: a send to a group although its kind is not one (a staff message in a pack's chat). */
   groupSend?: boolean;
+  /** Item 142: these are one send and one question, though each of them opens a page of their own. */
+  sendKey?: string;
+  /** Item 142: the week a plan message is about, for the question that holds it (Held.about). */
+  about?: string;
+  /** Item 142: whose record of "told of this week" (plan-builder/week-told.ts) is written once this one is released. `first`: it goes only to whoever was not told by then. */
+  tells?: Tells;
+  /** Item 142: each of these has words of its own. The owner is asked once about all of them, under this kind's name and with these words, which name nobody's workout. */
+  askAs?: { kind: string; copy: (locale: NotificationLocale) => { title: string; body: string } };
 }
 
 /**
@@ -1415,6 +1529,8 @@ export interface NotifyResult {
   unsure?: true;
   /** No device took it and the inbox row could not be written: this person knows nothing. */
   lost?: true;
+  /** The actor gate stopped it before anything was tried: no push and no inbox row. Not a failure, so never `lost` too. */
+  suppressed?: true;
   /** Item 142: it waits for the owner's approval. Not a failure: no push and no inbox row yet. */
   held?: true;
 }
@@ -1452,13 +1568,14 @@ export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<Prom
 }
 
 function heldOne(opts: NotifyAthleteOptions): { part: HeldPart; text: Parameters<typeof holdParts>[3][number] } {
-  const { copy, pushCopy, title: _t, body: _b, locale: _l, groupSend: _g, ...o } = opts;
+  const { copy, pushCopy, title: _t, body: _b, locale: _l, groupSend: _g, sendKey: _k, askAs, ...o } = opts;
   const words = (l: NotificationLocale) => (copy ? copy(l) : { title: opts.title as string, body: opts.body as string });
   const he = words('he'), en = words('en');
   const other = (l: NotificationLocale, w: { title: string; body: string }) => { const p = pushCopy?.(l); return p && (p.title !== w.title || p.body !== w.body) ? { title: p.title, body: p.body } : undefined; };
   return {
-    part: { t: 'one', o, he, en, ...(pushCopy ? { phe: pushCopy('he'), pen: pushCopy('en') } : {}) },
-    text: { ...he, titleEn: en.title, bodyEn: en.body, lock: other('he', he), lockEn: other('en', en), ids: [opts.athleteId] },
+    part: { t: 'one', o, he, en, ...(opts.sendKey ? { once: true as const } : {}), ...(pushCopy ? { phe: pushCopy('he'), pen: pushCopy('en') } : {}) },
+    text: askAs ? { ...askAs.copy('he'), titleEn: askAs.copy('en').title, bodyEn: askAs.copy('en').body, ids: [opts.athleteId] }
+      : { ...he, titleEn: en.title, bodyEn: en.body, lock: other('he', he), lockEn: other('en', en), ids: [opts.athleteId] },
   };
 }
 
@@ -1470,10 +1587,10 @@ async function holdTogether(list: NotifyAthleteOptions[]): Promise<Array<NotifyR
   const one = async (o: NotifyAthleteOptions, i: number) => {
     const as = `${o.kind} ${!!o.groupSend}`;
     if (!names.has(as)) names.set(as, heldAs([o.kind], o.groupSend));
-    const name = await names.get(as);
+    const waitsAs = await names.get(as), name = waitsAs && (o.askAs?.kind ?? waitsAs);
     if (!name) return;
-    if (await suppressedForActor(o.actorAthleteId, o.athleteId)) { out[i] = { subscriptions: 0, delivered: 0 }; return; }
-    const held = heldOne(o), key = `${name} ${o.url}`, g = groups.get(key) ?? { name, url: o.url, at: [], held: [] };
+    if (await suppressedForActor(o.actorAthleteId, o.athleteId)) { out[i] = { subscriptions: 0, delivered: 0, suppressed: true }; return; }
+    const url = o.sendKey ?? o.url, held = heldOne(o), key = `${name} ${url}`, g = groups.get(key) ?? { name, url, at: [], held: [] };
     g.at.push(i); g.held.push(held); groups.set(key, g);
   };
   for (let i = 0; i < list.length; i += NOTIFY_FANOUT_CONCURRENCY) {
@@ -1493,7 +1610,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions, neutral?: boolea
   // A QA test account (migration 201) acting on someone else notifies nobody: no push,
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
   // A pending (not-yet-approved) actor, likewise (#481/#482 follow-up).
-  if (await suppressedForActor(opts.actorAthleteId, opts.athleteId)) return { subscriptions: 0, delivered: 0 };
+  if (await suppressedForActor(opts.actorAthleteId, opts.athleteId)) return { subscriptions: 0, delivered: 0, suppressed: true };
   // Item 142: written down for the owner's approval instead of sent. Not written down = nobody knows of it.
   try {
     const waitsAs = await heldAs([opts.kind], opts.groupSend);
@@ -1549,6 +1666,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions, neutral?: boolea
     url: opts.url,
     objectId: opts.objectId ?? null,
     dedupKey: opts.dedupKey ?? null,
+    ...(opts.coverTo ? { coverTo: opts.coverTo } : {}),
   }], byAthlete);
   const delivered = byAthlete ? byAthlete[opts.athleteId] ?? 0 : null;
   return { subscriptions, delivered, ...(unsure?.length ? { unsure: true as const } : {}), ...(stored === false && !delivered ? { lost: true as const } : {}) };
@@ -1617,7 +1735,8 @@ async function withoutPendingActorRows<T extends { athleteId: string; actorAthle
 export async function allAthleteIds(): Promise<string[]> {
   const supabase = createServerClient();
   // Not the club's own admin account: it is not a runner (prefs.ts isClubAccount).
-  const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+  const { data, error } = await readAllRows<{ id: string }>((from, to) => supabase.from('athletes').select('id').eq('coach_id', COACH_ID)
+    .or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`).order('id').range(from, to));
   if (error) throw error;
-  return (data || []).map((a: { id: string }) => a.id);
+  return (data || []).map((a) => a.id);
 }

@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { Bell, Camera, Crown, Ruler, Star, Timer, Zap, ZoomIn } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { getViewMode, useIsSuperUser } from '@/lib/impersonation';
 import { GROUP_HEX } from '@/lib/utils';
@@ -17,9 +19,10 @@ import {
   type QsClock, type QsRunner, type QsSession, type SortKey,
 } from '@/lib/quality-session/model';
 import {
-  mainSet, paceOver, parseParts, partLabel, repUnit, targetFor, PART_NAME,
+  mainSet, paceOver, parseParts, partLabelIn, repUnit, targetFor,
   type Parsed, type Part, type PlanRep, type SetTarget,
 } from '@/lib/quality-session/parts';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import { SessionPhotos } from '@/components/quality-session/SessionPhotos';
 import './quality-session.css';
 
@@ -38,7 +41,20 @@ import './quality-session.css';
 
 const REFRESH_MS = 60_000;
 const COLOR: Record<0 | Pack, string> = { 0: '#8E8E93', 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2] };
-const packName = (p: 0 | Pack) => (p ? `דבוקה ${p}` : 'בלי דבוקה');
+const ltr = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
+/** The page's words, with the names of packs and of a run's parts. */
+function useWords() {
+  const tr = useTranslations('qualitySession');
+  const tc = useTranslations('common');
+  const km = tc('km');
+  const partName: Record<Part['kind'], string> = { warm: tr('part_warm'), cool: tr('part_cool'), run: tr('part_run'), set: '' };
+  return {
+    tr, km, partName,
+    dayNames: tc.raw('dayNames') as string[],
+    packName: (p: 0 | Pack) => (p ? tr('pack', { n: p }) : tr('noPack')),
+    label: (p: Part) => partLabelIn(p, { km, m: tc('meters') }, partName),
+  };
+}
 const first = (n: string) => n.split(' ')[0] || n;
 const initials = (n: string) => n.split(' ').map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
 const km1 = (m: number) => (m / 1000).toFixed(1);
@@ -74,12 +90,13 @@ function see(runner: QsRunner, plan: PlanRep[] | undefined): Seen {
   };
 }
 
-function vsTarget(d: number) {
-  if (Math.abs(d) < 1 || (d > 0 && d <= 3)) return { t: 'ביעד', ok: true };
-  return d < 0 ? { t: `${Math.round(-d)}″ מהר מהיעד`, ok: true } : { t: `${Math.round(d)}″ לאט מהיעד`, ok: false };
+function vsTarget(d: number, tr: ReturnType<typeof useWords>['tr']) {
+  if (Math.abs(d) < 1 || (d > 0 && d <= 3)) return { t: tr('onTarget'), ok: true };
+  return d < 0 ? { t: tr('faster', { n: Math.round(-d) }), ok: true } : { t: tr('slower', { n: Math.round(d) }), ok: false };
 }
 
 export default function QualitySessionPage() {
+  const { tr, packName, dayNames } = useWords();
   const access = useQualitySessionAccessState();
   // A super user previewing someone else's app (view-as) sees what THEY would: the
   // screen used to render nothing at all for that, which read as a page stuck
@@ -169,23 +186,28 @@ export default function QualitySessionPage() {
     const exitViewAs = () => { localStorage.removeItem('view_as_role'); window.location.reload(); };
     return (
       <div className="qsx" dir="rtl">
-        <Link href="/feed" className="back">› פיד</Link>
-        <h1 className="ttl">אימון האיכות</h1>
+        <Link href="/feed" className="back">{tr('feed')}</Link>
+        <h1 className="ttl">{tr('title')}</h1>
         {previewHidesShare(viewAs) && access === 'yes' ? (
           <div className="card empty">
-            כרגע מוצגת תצוגה של משתמש אחר, ושם הדף הזה לא פתוח.
-            <button className="try" onClick={exitViewAs}>לחזור לתצוגה שלי ולפתוח</button>
+            {tr('otherView')}
+            <button className="try" onClick={exitViewAs}>{tr('exitView')}</button>
           </div>
         ) : access === 'no' ? (
-          <div className="card empty">הדף הזה פתוח רק למי שמשתף את אימון האיכות (המתג ״אינסטגרם״ במסך התפקידים).</div>
+          <div className="card empty">{tr('notOpen')}</div>
         ) : (
-          <div className="note">טוען…</div>
+          <div className="note">{tr('loading')}</div>
         )}
       </div>
     );
   }
 
-  const title = sess?.workout?.name ? <><bdi dir="ltr">{sess.workout.name}</bdi> · {sess.label.replace(/^אימון /, '')}</> : sess?.label;
+  // "שלישי · 22.9", from the session's date: `label` from the server is Hebrew only.
+  const dayLabel = (iso: string) => {
+    const [y, mo, d] = iso.split('-').map(Number);
+    return `${dayNames[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()]} · ${d}.${mo}`;
+  };
+  const title = !sess ? undefined : sess.workout?.name ? <><bdi dir="ltr">{sess.workout.name}</bdi> · {dayLabel(sess.date)}</> : tr('workoutOn', { day: dayLabel(sess.date) });
   const runners = packs.reduce<number>((n, p) => n + (byPack[p]?.length || 0), 0);
 
   const openShare = async () => {
@@ -198,7 +220,7 @@ export default function QualitySessionPage() {
       const bare = withoutHeartRate(item);
       setShareItem({ ...bare, activity: { ...bare.activity!, activityName: shareTitle(pack, sess?.workout ?? null) } });
     } catch {
-      toast('לא הצלחתי לפתוח את הריצה הזו');
+      toast(tr('runNotOpened'));
     } finally {
       setOpening(false);
     }
@@ -212,9 +234,9 @@ export default function QualitySessionPage() {
       const res = await fetch('/api/quality-session', {
         method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ date, at }),
       });
-      toast(res.ok ? '🔔 נשלחה לטלפון שלך' : res.status === 404 ? 'זה לא יום של אימון איכות' : 'לא הצלחתי לשלוח');
+      toast(res.ok ? tr('pushSent') : res.status === 404 ? tr('notQualityDay') : tr('sendFailed'));
     } catch {
-      toast('לא הצלחתי לשלוח');
+      toast(tr('sendFailed'));
     } finally {
       setPushing(false);
     }
@@ -229,9 +251,9 @@ export default function QualitySessionPage() {
       });
       if (!res.ok) throw new Error(String(res.status));
       await mutate();
-      toast(special ? '⭐ סומן כיום מיוחד' : 'הסימון הוסר');
+      toast(special ? tr('markedSpecial') : tr('unmarked'));
     } catch {
-      toast('לא הצלחתי לשמור');
+      toast(tr('saveFailed'));
     } finally {
       setMarking(false);
     }
@@ -245,7 +267,7 @@ export default function QualitySessionPage() {
     const next = { ...done, [pack]: true };
     setDone(next);
     const nxt = packs.find(p => !next[p] && byPack[p]?.length);
-    toast(nxt != null ? `✓ ${packName(pack)}. עוברים ל${packName(nxt)}.` : '✓ כל הדבוקות');
+    toast(nxt != null ? tr('nextPack', { done: packName(pack), next: packName(nxt) }) : tr('allPacksDone'));
     if (nxt != null) setPack(nxt);
     setDetail(false);
     top();
@@ -259,40 +281,40 @@ export default function QualitySessionPage() {
         <Detail s={picked} pack={pack} onBack={() => { setDetail(false); top(); }} onShare={openShare} opening={opening} />
       ) : (
         <>
-          <Link href="/feed" className="back">› פיד</Link>
-          <h1 className="ttl">{title || 'אימון האיכות'}</h1>
+          <Link href="/feed" className="back">{tr('feed')}</Link>
+          <h1 className="ttl">{title || tr('title')}</h1>
           {clock?.travelling && (
             <div className="travel">
-              ⏱ כאילו השעה <bdi dir="ltr">{fromMinutes(clock.minutes)}</bdi> ב-<bdi dir="ltr">{clock.date.split('-').reverse().slice(0, 2).join('.')}</bdi>
-              <a href="?at=off">לחזור לעכשיו</a>
+              <InlineIcon icon={Timer} /> {tr.rich('asIf', { time: fromMinutes(clock.minutes), date: clock.date.split('-').reverse().slice(0, 2).join('.'), bdi: ltr })}
+              <a href="?at=off">{tr('backToNow')}</a>
             </div>
           )}
           {sess?.workout && (
             <button className="try" disabled={pushing} onClick={sendPush}>
-              🔔 {pushing ? 'שולח…' : 'לשלוח לי את ההתראה של 7:30'}
+              <InlineIcon icon={Bell} /> {pushing ? tr('sending') : tr('sendMe')}
             </button>
           )}
-          {sess && !sess.workout && <div className="note">לפי התוכנית זה לא יום של אימון איכות. אפשר עדיין לבחור ולשתף.</div>}
+          {sess && !sess.workout && <div className="note">{tr('planNotQuality')}</div>}
           {sess && isSuper && !sess.workout && (
             <button className="try" disabled={marking} onClick={() => markSpecial(true)}>
-              ⭐ {marking ? 'שומר…' : 'לסמן את היום כמיוחד'}
+              <InlineIcon icon={Star} /> {marking ? tr('saving') : tr('markDay')}
             </button>
           )}
           {sess?.workout?.special && (
             <div className="note">
-              ⭐ יום מיוחד: מופיע בראש הפיד כל היום.
-              {isSuper && <button className="unmark" disabled={marking} onClick={() => markSpecial(false)}>להסיר</button>}
+              <InlineIcon icon={Star} /> {tr('specialDay')}
+              {isSuper && <button className="unmark" disabled={marking} onClick={() => markSpecial(false)}>{tr('remove')}</button>}
             </div>
           )}
           {sess && (
-            <div className="live"><i />{clock?.travelling ? 'נכון לשעה הזו' : 'מתעדכן'} · {runners} רצים סיימו</div>
+            <div className="live"><i />{clock?.travelling ? tr('asOf') : tr('live')} · {tr('finished', { n: runners })}</div>
           )}
           {/* Only before the first answer: a refresh keeps the morning on screen. */}
-          {!sess && !error && <div className="note">טוען…</div>}
+          {!sess && !error && <div className="note">{tr('loading')}</div>}
           {error && !sess && (
             <div className="note">
-              לא הצלחתי לטעון את האימון.
-              <button className="try" onClick={() => { void mutate(); }}>לנסות שוב</button>
+              {tr('loadFailed')}
+              <button className="try" onClick={() => { void mutate(); }}>{tr('retry')}</button>
             </div>
           )}
           {sess && (
@@ -300,18 +322,18 @@ export default function QualitySessionPage() {
               <div className="tabs">
                 {packs.map(p => (
                   <button key={p} className={p === pack ? 'on' : ''} style={{ ['--c' as string]: COLOR[p] }} onClick={() => setPack(p)}>
-                    <i />{p ? p : 'בלי'} · {byPack[p]?.length || 0}{done[p] ? ' ✓' : ''}
+                    <i />{p ? p : tr('without')} · {byPack[p]?.length || 0}{done[p] ? ' ✓' : ''}
                   </button>
                 ))}
               </div>
               {seen.length === 0 ? (
-                <div className="card empty">עוד אין ריצות שהסתיימו ב{packName(pack)}.</div>
+                <div className="card empty">{tr('noRunsIn', { pack: packName(pack) })}</div>
               ) : (
                 <>
                   <Scatter seen={seen} pack={pack} zoom={zoom} setZoom={setZoom} sel={sel[pack]} onPick={pick} />
                   <div className="sort">
-                    <button className={sortBy === 'reps' ? 'on f' : ''} onClick={() => setSortBy('reps')}>⚡ לפי הקצב</button>
-                    <button className={sortBy === 'km' ? 'on k' : ''} onClick={() => setSortBy('km')}>📏 לפי ק״מ</button>
+                    <button className={sortBy === 'reps' ? 'on f' : ''} onClick={() => setSortBy('reps')}><InlineIcon icon={Zap} className="me-1" />{tr('byPace')}</button>
+                    <button className={sortBy === 'km' ? 'on k' : ''} onClick={() => setSortBy('km')}><InlineIcon icon={Ruler} className="me-1" />{tr('byKm')}</button>
                   </div>
                   <div className="card rows">
                     {sorted.map((s, i) => <Row key={s.runner.run.id} s={s} i={i} seen={seen} on={sel[pack] === s.runner.run.id} onPick={() => pick(s.runner.run.id)} />)}
@@ -328,10 +350,10 @@ export default function QualitySessionPage() {
                   })}
                 </div>
                 {packChoices.length > 1 && (
-                  <button className="btn all" onClick={() => setPackShare(packChoices)}>שיתוף כל הדבוקות · מראה אחד</button>
+                  <button className="btn all" onClick={() => setPackShare(packChoices)}>{tr('shareAll')}</button>
                 )}
                 <button className="btn" disabled={!picked} onClick={() => { setDetail(true); top(); }}>
-                  {picked ? <>לאימון של <bdi dir="ltr">{first(picked.runner.run.name)}</bdi> ›</> : `בחירת רץ ב${packName(pack)}`}
+                  {picked ? tr.rich('toRunner', { name: first(picked.runner.run.name), bdi: ltr }) : tr('pickRunner', { pack: packName(pack) })}
                 </button>
               </div>
             </>
@@ -372,8 +394,9 @@ function niceStep(range: number, steps: number[]): number {
 function Scatter({ seen, pack, zoom, setZoom, sel, onPick }: {
   seen: Seen[]; pack: 0 | Pack; zoom: boolean; setZoom: (z: boolean) => void; sel?: string; onPick: (id: string) => void;
 }) {
+  const { tr, packName } = useWords();
   const pts = seen.filter(s => s.key != null);
-  if (!pts.length) return <div className="card empty">אין עדיין ריצות עם סט חזרות ב{packName(pack)}.</div>;
+  if (!pts.length) return <div className="card empty">{tr('noSetsIn', { pack: packName(pack) })}</div>;
   const xs = pts.map(s => s.runner.run.dist / 1000).sort((a, b) => a - b);
   const ys = pts.map(s => s.key as number).sort((a, b) => a - b);
   const q = (a: number[], f: number) => a[Math.min(a.length - 1, Math.max(0, Math.round(f * (a.length - 1))))];
@@ -415,11 +438,11 @@ function Scatter({ seen, pack, zoom, setZoom, sel, onPick }: {
   return (
     <div className="card">
       <div className="zoom">
-        <button className={zoom ? 'on' : ''} onClick={() => setZoom(true)}>🔍 זום</button>
-        <button className={zoom ? '' : 'on'} onClick={() => setZoom(false)}>הכול</button>
-        <span>{zoom && hidden ? `${hidden} בשוליים` : `${pts.length} רצים`}</span>
+        <button className={zoom ? 'on' : ''} onClick={() => setZoom(true)}><InlineIcon icon={ZoomIn} /> {tr('zoom')}</button>
+        <button className={zoom ? '' : 'on'} onClick={() => setZoom(false)}>{tr('all')}</button>
+        <span>{zoom && hidden ? tr('atEdges', { n: hidden }) : tr('runners', { n: pts.length })}</span>
       </div>
-      <div className="axy">↑ מהיר יותר בסט המרכזי</div>
+      <div className="axy">{tr('axisY')}</div>
       <div className="sc" style={{ height: SC_H }}>
         {yTicks.map(v => (
           <span key={`y${v}`}>
@@ -428,7 +451,7 @@ function Scatter({ seen, pack, zoom, setZoom, sel, onPick }: {
           </span>
         ))}
         {xTicks.map(v => <span key={`x${v}`} className="xl" style={{ left: pct(X(v)) }}>{v}</span>)}
-        {tgt != null && <div className="tgt" style={{ bottom: pct(Y(tgt)) }}><span>יעד {fmtPace(tgt)}</span></div>}
+        {tgt != null && <div className="tgt" style={{ bottom: pct(Y(tgt)) }}><span>{tr('target', { pace: fmtPace(tgt) })}</span></div>}
         {pts.map(s => {
           const p = at(s);
           return (
@@ -441,12 +464,13 @@ function Scatter({ seen, pack, zoom, setZoom, sel, onPick }: {
         })}
         {names.map(({ s, x, y }) => <span key={`n${s.runner.run.id}`} className="nm" style={{ left: pct(x), top: y }}>{first(s.runner.run.name)}</span>)}
       </div>
-      <div className="axx">יותר ק״מ →</div>
+      <div className="axx">{tr('axisX')}</div>
     </div>
   );
 }
 
 function Row({ s, i, seen, on, onPick }: { s: Seen; i: number; seen: Seen[]; on: boolean; onPick: () => void }) {
+  const { tr, km, label } = useWords();
   const { topK, topF } = crowns(seen);
   const r = s.runner.run;
   const sets = s.parsed.parts.filter(p => p.kind === 'set');
@@ -455,15 +479,15 @@ function Row({ s, i, seen, on, onPick }: { s: Seen; i: number; seen: Seen[]; on:
       <div className="top">
         <span className="rk">{i + 1}</span>
         <b className="n" dir="ltr">{r.name}</b>
-        {s === topF && <span className="crown f">👑 הכי מהר</span>}
-        {s === topK && <span className="crown k">👑 הכי הרבה</span>}
-        {isNew(r) && <span className="new">חדש</span>}
-        <span className="km">{km1(r.dist)} ק״מ</span>
+        {s === topF && <span className="crown f"><InlineIcon icon={Crown} /> {tr('fastest')}</span>}
+        {s === topK && <span className="crown k"><InlineIcon icon={Crown} /> {tr('longest')}</span>}
+        {isNew(r) && <span className="new">{tr('new')}</span>}
+        <span className="km">{km1(r.dist)} {km}</span>
       </div>
       <div className="parts">
-        {sets.map((p, k) => <span key={k} className={`chip ${p === s.main ? 'main' : ''}`}>{partLabel(p)}</span>)}
-        {!sets.length ? <span className="chip miss">{s.noFart ? 'בלי הפארטלק' : r.laps.length > 1 ? 'בלי סט חזרות' : 'בלי הקפות'}</span>
-          : s.noFart && <span className="chip miss">בלי הפארטלק</span>}
+        {sets.map((p, k) => <span key={k} className={`chip ${p === s.main ? 'main' : ''}`}>{label(p)}</span>)}
+        {!sets.length ? <span className="chip miss">{s.noFart ? tr('noFartlek') : r.laps.length > 1 ? tr('noReps') : tr('noLaps')}</span>
+          : s.noFart && <span className="chip miss">{tr('noFartlek')}</span>}
       </div>
       {s.main && <MainBars s={s} />}
     </button>
@@ -471,6 +495,7 @@ function Row({ s, i, seen, on, onPick }: { s: Seen; i: number; seen: Seen[]; on:
 }
 
 function MainBars({ s }: { s: Seen }) {
+  const { tr } = useWords();
   const main = s.main as Part;
   const fart = main.unit === 'fart';
   const reps = main.reps.map(l => l.p);
@@ -480,7 +505,7 @@ function MainBars({ s }: { s: Seen }) {
   if (hi - lo < 30) { const c = (hi + lo) / 2; lo = c - 15; hi = c + 15; }
   const H = (p: number) => 18 + ((hi - p) / (hi - lo)) * 82;
   const fl = fart ? paceOver(main.floats) : null;
-  const vs = t != null ? vsTarget(main.p - t) : null;
+  const vs = t != null ? vsTarget(main.p - t, tr) : null;
   return (
     <>
       <div className="bars">
@@ -488,18 +513,18 @@ function MainBars({ s }: { s: Seen }) {
         {t != null && <div className="tl" style={{ bottom: `${H(t)}%` }} />}
       </div>
       <div className="vs">
-        <span>{fart ? 'מהיר' : 'ממוצע'} <b>{fmtPace(main.p)}</b>{vs && <> <span className={vs.ok ? 'ok' : 'bad'}>({vs.t})</span></>}</span>
-        {fl != null && <span>משוחרר <b>{fmtPace(fl)}</b></span>}
-        <span>{s.tgt ? `${main.reps.length}/${s.tgt.planned}` : main.reps.length} {fart ? 'ק״מ מהירים' : 'חזרות'}</span>
+        <span>{fart ? tr('fast') : tr('average')} <b>{fmtPace(main.p)}</b>{vs && <> <span className={vs.ok ? 'ok' : 'bad'}>({vs.t})</span></>}</span>
+        {fl != null && <span>{tr('easy')} <b>{fmtPace(fl)}</b></span>}
+        <span>{s.tgt ? `${main.reps.length}/${s.tgt.planned}` : main.reps.length} {fart ? tr('fastKms') : tr('reps')}</span>
       </div>
     </>
   );
 }
 
 /** "10×1k", "4×45″", "חימום": a part's name in the strip, where space is short. */
-function shortLabel(p: Part) {
-  if (p.kind !== 'set') return PART_NAME[p.kind];
-  return `${p.reps.length}×${p.unit === 'fart' ? '1k' : repUnit(p).replace(' מ׳', 'm').replace(' ק״מ', 'k')}`;
+function shortLabel(p: Part, partName: Record<Part['kind'], string>) {
+  if (p.kind !== 'set') return partName[p.kind];
+  return `${p.reps.length}×${p.unit === 'fart' ? '1k' : repUnit(p, { km: 'k', m: 'm' }).replace(' ', '')}`;
 }
 // The strip's width, assumed, to decide which labels fit.
 const STRIP_W = 330;
@@ -507,13 +532,14 @@ const STRIP_W = 330;
 function Detail({ s, pack, onBack, onShare, opening }: {
   s: Seen; pack: 0 | Pack; onBack: () => void; onShare: () => void; opening: boolean;
 }) {
+  const { tr, km, packName, partName, label } = useWords();
   const [part, setPart] = useState<number | null>(null);
   const run = s.runner.run;
   const P = s.parsed.parts;
   const tot = P.reduce((a, p) => a + p.s, 0) || 1;
   const fl = P.map(p => Math.max(p.s / tot, 0.05)), flSum = fl.reduce((a, x) => a + x, 0);
   const show = part == null ? P.map((_, k) => k) : [part];
-  const mainLbl = !s.main ? 'קצב בסט המרכזי' : s.main.unit === 'fart' ? 'קצב בק״מים המהירים' : `קצב ב-${partLabel(s.main)}`;
+  const mainLbl = !s.main ? tr('paceMain') : s.main.unit === 'fart' ? tr('paceFast') : tr('paceIn', { part: label(s.main) });
   return (
     <>
       <button className="back" onClick={onBack}>› {packName(pack)}</button>
@@ -521,46 +547,47 @@ function Detail({ s, pack, onBack, onShare, opening }: {
         <div className="av" style={{ background: COLOR[pack] }}>{initials(run.name)}</div>
         <div>
           <b dir="ltr">{run.name}</b>
-          <div className="sub">{packName(pack)} · סיים <bdi dir="ltr">{run.end}</bdi></div>
+          <div className="sub">{packName(pack)} · {tr.rich('finishedAt', { time: run.end, bdi: ltr })}</div>
         </div>
       </div>
       <div className="kp">
-        <div><b>{(run.dist / 1000).toFixed(2)}</b><span>ק״מ</span></div>
+        <div><b>{(run.dist / 1000).toFixed(2)}</b><span>{km}</span></div>
         <div><b>{s.key != null ? fmtPace(s.key) : '–'}</b><span>{mainLbl}</span></div>
-        <div><b>{clockText(run.dur)}</b><span>זמן · קצב כולל <bdi dir="ltr">{fmtPace(run.pace)}</bdi></span></div>
+        <div><b>{clockText(run.dur)}</b><span>{tr.rich('timeAndPace', { pace: fmtPace(run.pace), bdi: ltr })}</span></div>
       </div>
       {P.length ? (
         <>
           <div className="pstrip">
             {P.map((p, k) => {
-              const t = shortLabel(p), w = (fl[k] / flSum) * STRIP_W;
+              const t = shortLabel(p, partName), w = (fl[k] / flSum) * STRIP_W;
               return (
                 <button key={k} className={`${p.kind === 'set' ? `s${p === s.main ? ' main' : ''}` : 'w'} ${part === k ? 'on' : ''}`}
-                  style={{ flex: fl[k] }} onClick={() => setPart(part === k ? null : k)} aria-label={partLabel(p)}>
+                  style={{ flex: fl[k] }} onClick={() => setPart(part === k ? null : k)} aria-label={label(p)}>
                   <span dir="ltr">{t.length * 6.2 + 6 < w ? t : ''}</span>
                 </button>
               );
             })}
           </div>
           <div className="stripl">
-            {part == null ? 'נוגעים בחלק כדי לראות רק אותו' : <button onClick={() => setPart(null)}>כל החלקים</button>}
+            {part == null ? tr('touchPart') : <button onClick={() => setPart(null)}>{tr('allParts')}</button>}
           </div>
           {show.map(k => <PartCard key={k} s={s} p={P[k]} />)}
         </>
-      ) : <div className="note">אין הקפות בריצה הזו, אז אי אפשר לחלק אותה לחלקים.</div>}
+      ) : <div className="note">{tr('noParts')}</div>}
       <div className="foot">
-        <button className="btn" disabled={opening} onClick={onShare}>{opening ? '…' : '📸 לבחור איך לשתף'}</button>
+        <button className="btn" disabled={opening} onClick={onShare}>{opening ? '…' : <><InlineIcon icon={Camera} className="me-1.5" />{tr('howToShare')}</>}</button>
       </div>
     </>
   );
 }
 
 function PartCard({ s, p }: { s: Seen; p: Part }) {
+  const { tr, km, partName, label } = useWords();
   if (p.kind !== 'set') {
     return (
       <div className="card part">
-        <h3>{PART_NAME[p.kind]} <small>{km1(p.m)} ק״מ</small></h3>
-        <div className="sum"><span>קצב <b>{fmtPace(p.p)}</b></span><span>זמן <b>{clockText(p.s)}</b></span></div>
+        <h3>{partName[p.kind]} <small>{km1(p.m)} {km}</small></h3>
+        <div className="sum"><span>{tr('pace')} <b>{fmtPace(p.p)}</b></span><span>{tr('time')} <b>{clockText(p.s)}</b></span></div>
       </div>
     );
   }
@@ -583,15 +610,15 @@ function PartCard({ s, p }: { s: Seen; p: Part }) {
   if (hi - lo < 40) { const c = (hi + lo) / 2; lo = c - 20; hi = c + 20; }
   const H = (v: number) => 12 + ((hi - v) / (hi - lo)) * 70;
   const fl = fart ? paceOver(p.floats) : null;
-  const sub = fart ? 'ק״מ מהיר, ק״מ משוחרר' : p.rest ? `עם ${clockText(p.rest / Math.max(1, p.reps.length))} הליכה` : '';
+  const sub = fart ? tr('fartlekSub') : p.rest ? tr('walkRest', { time: clockText(p.rest / Math.max(1, p.reps.length)) }) : '';
   return (
     <div className="card part">
-      <h3>{partLabel(p)} {sub && <small>{sub}</small>}</h3>
+      <h3>{label(p)} {sub && <small>{sub}</small>}</h3>
       <div className="sum">
-        <span>{fart ? 'מהיר' : 'ממוצע'} <b>{fmtPace(p.p)}</b></span>
-        {fl != null && <span>משוחרר <b>{fmtPace(fl)}</b></span>}
-        {paces.length > 1 && one == null && <span>בתוכנית: <bdi dir="ltr">{paces.map(fmtPace).join(' → ')}</bdi></span>}
-        {tgt && <span>{p.reps.length}/{tgt.planned} {fart ? 'ק״מ מהירים' : 'חזרות'}</span>}
+        <span>{fart ? tr('fast') : tr('average')} <b>{fmtPace(p.p)}</b></span>
+        {fl != null && <span>{tr('easy')} <b>{fmtPace(fl)}</b></span>}
+        {paces.length > 1 && one == null && <span>{tr.rich('inPlan', { paces: paces.map(fmtPace).join(' → '), bdi: ltr })}</span>}
+        {tgt && <span>{p.reps.length}/{tgt.planned} {fart ? tr('fastKms') : tr('reps')}</span>}
       </div>
       <div className="pb">
         {cols.map((c, k) => (
@@ -601,10 +628,10 @@ function PartCard({ s, p }: { s: Seen; p: Part }) {
             <s>{c.after != null ? fmtPace(c.after) : k + 1}</s>
           </div>
         ))}
-        {one != null && <div className="tl" style={{ bottom: `${H(one)}%` }}><span>יעד {fmtPace(one)}</span></div>}
+        {one != null && <div className="tl" style={{ bottom: `${H(one)}%` }}><span>{tr('target', { pace: fmtPace(one) })}</span></div>}
       </div>
       {fart
-        ? <div className="leg"><span><i />הק״מ המהיר</span><span className="mute">מתחת: הק״מ המשוחרר שאחריו{tgt?.float ? <> (יעד <bdi dir="ltr">{fmtPace(tgt.float)}</bdi>)</> : null}</span></div>
+        ? <div className="leg"><span><i />{tr('legendFast')}</span><span className="mute">{tr('legendEasy')}{tgt?.float ? <> {tr.rich('legendTarget', { pace: fmtPace(tgt.float), bdi: ltr })}</> : null}</span></div>
         : <div style={{ height: 16 }} />}
     </div>
   );

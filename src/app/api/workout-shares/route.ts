@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
  *
  * POST /api/workout-shares { toAthleteId | groupId, planDay: { weekStart, day } | activityId, message? }
  *   → 201 { share, notified }. The sender is the verified session's athlete — never a body field.
+ *   Switch `send_approval_gate` on and staff share with a pack: `messageWaits` (`notified` 0), or `messageLost` when it could not be put up for an approval.
  * GET  /api/workout-shares?box=incoming|outgoing&limit=&before= → { box, shares, nextBefore }
  *
  * Club members only; a share is a reference (plan day / own activity), never a track.

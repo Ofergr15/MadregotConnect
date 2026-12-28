@@ -17,6 +17,9 @@ import { bothNames } from '@/lib/plans/day-names';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { buildWeekSessions, dedupeWorkoutsByDay, planDayKey } from '@/lib/plans/workout-parsing';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import { EASY_SWITCH, onEasyWeek } from '@/lib/watch/easy-hold';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { activityLocalDateStr, addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -36,7 +39,7 @@ export interface MemberStatus {
   doneCount: number;
   dueCount: number;
   /** Why there are no marks (`days` empty, both counts 0). Null = the member is marked against the pack's plan. */
-  noMarks: 'academy_trainee' | null;
+  noMarks: 'academy_trainee' | 'own_week' | null;
   /** Wrote to the coach and still waits for an answer (T120). Null = unknown (not a trainee / Stream down). */
   waitingForCoach: { since: string; waitingHours: number } | null;
 }
@@ -74,6 +77,23 @@ export async function traineeIds(db: SupabaseClient, ids: string[]): Promise<Set
   return new Set(((data || []) as Array<{ id: string; is_academy: boolean | null }>).filter((a) => a.is_academy).map((a) => a.id));
 }
 
+/**
+ * Who of these has a week of their own that staff wrote: the pack's plan is not theirs to be marked by. An easy week (lib/watch/easy-hold.ts), and
+ * for whoever has `easy_week_club` a race week too, in the same words: so the words say nothing about the reason. A failed read throws.
+ */
+export async function ownWeekIds(db: SupabaseClient, ids: string[], weekStart: string): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const out = await onEasyWeek(db as never, ids, addDaysToDateStr(weekStart, 6));
+  const { data, error } = await db.from('weekly_plans').select('athlete_id, parsed_workouts').in('athlete_id', ids).eq('week_start_date', weekStart);
+  if (error) throw new Error(error.message);
+  for (const r of (data || []) as Array<{ athlete_id: string; parsed_workouts: unknown }>) {
+    if (out.has(r.athlete_id) || !isManualPlan(r)) continue;
+    // One that ended in the middle of this week is still not the pack's whole week.
+    if ((r.parsed_workouts as { easyWeek?: unknown }).easyWeek || await isFeatureEnabled(EASY_SWITCH, r.athlete_id, db)) out.add(r.athlete_id);
+  }
+  return out;
+}
+
 export function buildMemberStatus(
   members: PackMember[],
   days: Array<PlanDay & { asked: AskedSession[] | null }>,
@@ -81,11 +101,13 @@ export function buildMemberStatus(
   waiting: Map<string, { since: string; waitingHours: number }>,
   today: string,
   trainees: ReadonlySet<string> = new Set(),
+  ownWeek: ReadonlySet<string> = new Set(),
 ): MemberStatus[] {
   return members.map((m) => {
     const who = { athleteId: m.athleteId, name: m.name, avatarUrl: m.avatarUrl };
     const waitingForCoach = waiting.get(m.athleteId) ?? null;
     if (trainees.has(m.athleteId)) return { ...who, days: [], doneCount: 0, dueCount: 0, noMarks: 'academy_trainee', waitingForCoach };
+    if (ownWeek.has(m.athleteId)) return { ...who, days: [], doneCount: 0, dueCount: 0, noMarks: 'own_week', waitingForCoach };
     const runs = runsByAthlete.get(m.athleteId) ?? [];
     const rows = days.map((d) => ({ date: d.date, status: dayStatus(d.asked, d.date, today, runs.filter((r) => r.date === d.date)) }));
     return {

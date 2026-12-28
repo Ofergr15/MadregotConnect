@@ -52,7 +52,7 @@ export function changedSince(athleteId: string, seen: string, now: unknown, writ
 /** The lease name the club's own week is saved under, in place of a runner's id. */
 export const CLUB = 'club';
 /** The club's week is a list per pack; one stored as a single list is the same list for all three. */
-const packsOf = (stored: unknown): ParsedWorkout[][] =>
+export const packsOf = (stored: unknown): ParsedWorkout[][] =>
   (['group1', 'group2', 'group3'] as const).map((g) => workoutsOf((stored as Record<string, unknown> | null | undefined)?.[g] ?? stored));
 /** What GET gives with the club's week: a version per pack. */
 export const clubWeekVersion = (stored: unknown): string => packsOf(stored).map(weekVersionOf).join('/');

@@ -13,6 +13,7 @@ import { likedByViewer, visibleInteractionCounts } from '@/lib/feed/interaction-
 import { internalErrorBody } from '@/lib/api-error';
 import { runPrivateFromCaller } from '@/lib/feed/private-run';
 import { authorHiddenFrom, isStaffAthlete } from '@/lib/feed/author-gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +88,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       givers: denied ? [] : likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
     });
   } catch (err: unknown) {
-    console.error('GET kudos error:', err);
+    console.error('GET kudos error:', errorCode(err));
     return NextResponse.json({ ...internalErrorBody(), ...EMPTY }, { status: 500 });
   }
 }
@@ -166,7 +167,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     return NextResponse.json({ given: true });
   } catch (err: unknown) {
-    console.error('kudos error:', err);
+    console.error('kudos error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -202,7 +203,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     return NextResponse.json({ given: false });
   } catch (err: unknown) {
-    console.error('kudos error:', err);
+    console.error('kudos error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

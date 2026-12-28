@@ -6,6 +6,7 @@ import { parseAt } from '@/lib/quality-session/model';
 import { notifyAthlete } from '@/lib/push';
 import { isStoryEditor } from '@/lib/quality-session/access';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await loadQualitySession(createServerClient(), date));
   } catch (err) {
-    console.error('[quality-session] GET failed:', err);
+    console.error('[quality-session] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load the session' }, { status: 500 });
   }
 }
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[quality-session] POST failed:', err);
+    console.error('[quality-session] POST failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }
@@ -97,7 +98,7 @@ export async function PUT(request: Request) {
     if (error) throw error;
     return NextResponse.json({ ok: true, special });
   } catch (err) {
-    console.error('[quality-session] PUT failed:', err);
+    console.error('[quality-session] PUT failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

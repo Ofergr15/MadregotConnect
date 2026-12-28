@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 let walkCalls: Array<{ athleteId?: string | null; fromPage?: number; maxPages?: number }>;
 /** What the fake walk returns, keyed by athlete. `Error` to make it throw. */
-let walkResults: Map<string, { imported: number; nextPage: number | null; oldestStored: string | null } | Error>;
+let walkResults: Map<string, { imported: number; nextPage: number | null; oldestStored: string | null; warning?: string } | Error>;
 
 vi.mock('@/lib/garmin/history-backfill', () => ({
   backfillGarminHistory: async (_s: unknown, options: { athleteId?: string; fromPage?: number; maxPages?: number }) => {
@@ -31,6 +31,7 @@ vi.mock('@/lib/garmin/history-backfill', () => ({
         pagesFetched: 2,
         oldestStored: outcome.oldestStored,
         nextPage: outcome.nextPage,
+        ...(outcome.warning ? { warning: outcome.warning } : {}),
       }],
       imported: outcome.imported,
       more: outcome.nextPage != null,
@@ -95,6 +96,16 @@ beforeEach(() => {
 });
 
 describe('runScheduledHistoryBackfill', () => {
+  it('badges that failed after the runs came in are kept apart from a stop, and go with the next clean tick', async () => {
+    garminAthletes = ['a1'];
+    walkResults.set('a1', { imported: 7, nextPage: 3, oldestStored: null, warning: 'badges: down' });
+    await runScheduledHistoryBackfill(fakeSupabase());
+    expect(cursors().a1).toMatchObject({ page: 3, error: null, warning: 'badges: down' });
+    walkResults.set('a1', { imported: 1, nextPage: 5, oldestStored: null });
+    await runScheduledHistoryBackfill(fakeSupabase());
+    expect(cursors().a1).not.toHaveProperty('warning');
+  });
+
   it('a map that could not be read stops the tick: nobody is walked and nothing is written over it', async () => {
     settingValue = JSON.stringify({ a1: { page: 9, imported: 7, pages: 2, oldest: null, updatedAt: '2026-09-01T05:00:00Z' } });
     const before = settingValue;

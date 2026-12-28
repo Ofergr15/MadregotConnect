@@ -34,6 +34,7 @@ import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-priva
 import { DEFAULT_MAX_HR } from '@/components/activity/format';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
 import { UUID_RE, activityCacheControl, badActivityId } from '@/lib/activities/activity-id';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,7 +120,7 @@ export async function GET(request: Request) {
       ...(hidePace ? { paceHidden: true } : {}),
     }, { headers: { 'Cache-Control': activityCacheControl(selfOrStaff) } });
   } catch (error) {
-    console.error('activities/stream failed:', error);
+    console.error('activities/stream failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the trace' }, { status: 500 });
   }
 }

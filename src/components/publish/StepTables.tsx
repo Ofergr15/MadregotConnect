@@ -5,7 +5,8 @@ import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { textDir } from '@/lib/bidi';
 import { cn } from '@/lib/utils';
 import { stepPaceTokens } from '@/lib/garmin/pace';
-import { isRestStep, stepMetric, stepQualifier, type StepUnits } from '@/lib/plans/step-display';
+import { isRestStep, stepQualifier, type StepUnits } from '@/lib/plans/step-display';
+import { stepLength } from '@/lib/plans/workout-line';
 import { workoutDistanceEstimate, type EstimateOptions } from '@/lib/plans/step-estimate';
 import { tableRows, workoutSections } from '@/lib/plans/workout-shape';
 import { GROUPS, GROUP_CELL, GROUP_MARKS, GROUP_TEXT, roundKm } from './groups';
@@ -150,8 +151,8 @@ export function StepTables({
                         {row.kind === 'leg' && <span className="me-1.5 text-ink-300">└</span>}
                         {stepTypeName(step)}
                       </td>
-                      <td className="whitespace-nowrap px-2.5 py-1.5 text-13 font-bold text-ink-900">
-                        <bdi dir="ltr">{stepMetric(step, units) || te('stepOpen')}</bdi>
+                      <td className={cn('px-2.5 py-1.5 text-13 font-bold text-ink-900', stepLength(step, units) && 'whitespace-nowrap')}>
+                        <bdi dir="ltr">{stepLength(step, { ...units, openAlone: te('stepOpen'), noAmount: te('stepNoAmount') })}</bdi>
                       </td>
                       {!pace1 ? (
                         <td colSpan={3} className="px-2.5 py-1.5 text-center text-3xs text-ink-400">—</td>

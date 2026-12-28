@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { createClient } from '@supabase/supabase-js';
 import { timeStep } from '@/lib/perf/server-timing';
 import { verifyAccessTokenLocally } from '@/lib/auth/local-jwt';
@@ -466,7 +467,6 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
       console.warn('[auth] getUser rejected a token', {
         status: error.status,
         code: (error as { code?: string }).code,
-        message: error.message,
       });
       // Only an upstream 4xx is evidence about the TOKEN. A 429 or a 5xx is
       // evidence about the auth service, and answering 401 for that tells the
@@ -482,7 +482,7 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
   } catch (err) {
     // Network-level failure reaching the auth service — never the token's
     // fault, so this one is unconditionally 503.
-    console.warn('[auth] getUser threw', err instanceof Error ? err.message : err);
+    console.warn('[auth] getUser threw', errorCode(err));
     return { ok: false, status: 503, error: 'Could not verify session, try again' };
   }
   if (!email) return { ok: false, status: 401, error: 'Session has no email' };

@@ -7,6 +7,7 @@ import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildCoachDashboard, HISTORY_WEEKS } from '@/lib/academy/coach-dashboard';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
-    console.error('GET /api/academy/coach-dashboard error:', err);
+    console.error('GET /api/academy/coach-dashboard error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

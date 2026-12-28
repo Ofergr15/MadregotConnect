@@ -40,13 +40,19 @@ export function rpeHex(v: number | null | undefined): string {
   return RPE_HEX[i];
 }
 
+/** The effort in one word: the key of its name (messages, feedbackInbox.effort_*). */
+export function rpeBand(v: number): 'easy' | 'easyMid' | 'midHard' | 'hard' | 'veryHard' {
+  if (v <= 2) return 'easy';
+  if (v <= 4) return 'easyMid';
+  if (v <= 6) return 'midHard';
+  if (v <= 8) return 'hard';
+  return 'veryHard';
+}
+
+const RPE_WORD = { easy: 'קל', easyMid: 'קל-בינוני', midHard: 'בינוני-קשה', hard: 'קשה', veryHard: 'קשה מאוד' } as const;
+
 export function rpeLabel(v: number | null | undefined): string {
-  if (v == null) return '—';
-  if (v <= 2) return 'קל';
-  if (v <= 4) return 'קל-בינוני';
-  if (v <= 6) return 'בינוני-קשה';
-  if (v <= 8) return 'קשה';
-  return 'קשה מאוד';
+  return v == null ? '—' : RPE_WORD[rpeBand(v)];
 }
 
 /**

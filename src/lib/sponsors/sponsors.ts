@@ -6,6 +6,8 @@
 
 export const SPONSORS_FEATURE = 'native_sponsors' as const;
 export const SPONSORS_TABLE = 'sponsors';
+/** The cards. The club's own list (placement 'club', lib/sponsors/club) is an admin's, so staff neither see nor touch it here. */
+export const CARD_PLACEMENTS = ['home', 'event'];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

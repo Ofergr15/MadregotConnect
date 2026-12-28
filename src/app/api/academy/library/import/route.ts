@@ -10,6 +10,10 @@ import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { loadShownPacks, loadThresholds } from '@/lib/academy/book-server';
 import { buildImport, daySessionRow, fillRows, importSummary, sourceCounts, templateRow, type ImportPlanRow } from '@/lib/academy/book-import';
 import { hasAbsolutePaces, type LibraryStep } from '@/lib/academy/library';
+import { errorCode } from '@/lib/errors/swallowed';
+import { shelvesSeenBy } from '@/lib/academy/book-shelves';
+import { saveManyGuarded, type NotBrought } from '@/lib/workouts/book-duplicates';
+import { librarySwitchOn } from '@/lib/workouts/library';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -25,6 +29,10 @@ export const maxDuration = 60;
  *                                               book does not, each one unclassified (its type a
  *                                               guess until a manager chooses it — migration 159).
  *                                               Idempotent: a second run adds nothing.
+ *
+ * Item 159, with the switch `workout_book_no_duplicates` for the caller: both writes also take { saveAnyway?: true | keys[] } and answer
+ *   { written, skipped, duplicates: [{ key, name, code: 'already_in_book' | 'name_taken', existing: { id, name } | null }], duplicatesChecked }
+ * A row that is in the book, or that is the same as one before it, is told and not written; the others are. `skipped` counts it too.
  *
  * The history is every store a workout was ever written in: the club's weeks and the
  * academy's personal weeks (`weekly_plans`), the one-day sessions (`day_sessions`) and the
@@ -132,7 +140,7 @@ export async function GET(request: Request) {
       })),
     });
   } catch (error) {
-    console.error('library import GET error:', error);
+    console.error('library import GET error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to build the import' }, { status: 500 });
   }
 }
@@ -145,7 +153,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Only a coach with an athlete record may write to the book' }, { status: 403 });
     }
     const body = await request.json().catch(() => ({}));
-    if (body?.action === 'fill') return fill(caller.athleteId);
+    const guarded = await librarySwitchOn(createServerClient(), 'workout_book_no_duplicates', caller.athleteId);
+    const anyway = guarded ? anywayOf(body?.saveAnyway) : null;
+    if (body?.action === 'fill') return fill(caller.athleteId, anyway);
     const keys = new Set(Array.isArray(body?.keys) ? (body.keys as unknown[]).filter((k): k is string => typeof k === 'string') : []);
     if (!keys.size) return NextResponse.json({ error: 'keys are required' }, { status: 400 });
     // Each entry's type is the manager's choice, never the import's guess (kind-choice.ts).
@@ -158,7 +168,7 @@ export async function POST(request: Request) {
     if (result.notSetUp) return NextResponse.json({ error: 'library not set up', tableMissing: true }, { status: 503 });
 
     const chosen = result.candidates.filter(c => keys.has(c.key) && c.saveable && c.steps && !hasAbsolutePaces(c.steps));
-    if (!chosen.length) return NextResponse.json({ written: 0, skipped: keys.size });
+    if (!chosen.length && !anyway) return NextResponse.json({ written: 0, skipped: keys.size });
 
     const payload = chosen.map(c => ({
       scope: 'academy',
@@ -172,6 +182,18 @@ export async function POST(request: Request) {
       // The structure it came in under, so the history fill knows it is already here.
       import_key: c.key,
     }));
+    if (anyway) {
+      const done = await bring(supabase, caller.athleteId, payload, anyway);
+      if (done.outcome === 'error') return NextResponse.json({ error: 'Failed to write the import', code: 'server-error' }, { status: 500 });
+      // Asked for, and the list knew them already: an entry with the same structure, or the one they were imported as.
+      const known: NotBrought[] = result.candidates.filter(c => keys.has(c.key) && c.existingId).map(c => {
+        const there = done.seen.find(e => e.id === c.existingId);
+        return { key: c.key, name: c.name, code: 'already_in_book', existing: there ? { id: there.id, name: there.name } : null };
+      });
+      return NextResponse.json({
+        written: done.written, skipped: keys.size - done.written, duplicates: [...known, ...done.duplicates], duplicatesChecked: done.checked,
+      });
+    }
     let { data, error } = await supabase.from('academy_workout_library').insert(payload).select('id');
     if (error && isMissingColumn(error, 'import_key')) {
       ({ data, error } = await supabase.from('academy_workout_library').insert(withoutColumns(payload, ['import_key'])).select('id'));
@@ -184,16 +206,42 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ written: (data || []).length, skipped: keys.size - chosen.length });
   } catch (error) {
-    console.error('library import POST error:', error);
+    console.error('library import POST error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to write the import' }, { status: 500 });
   }
+}
+
+/** Whose twin is saved as well, under its free name: `true` = all of them, or only the keys that are listed. */
+function anywayOf(v: unknown): (key: string) => boolean {
+  const some = new Set(Array.isArray(v) ? v : []);
+  return key => v === true || some.has(key);
+}
+
+/** Item 159: what is not in the book yet, written; what is, told. Compared with the shelves this manager sees. */
+async function bring(
+  supabase: ReturnType<typeof createServerClient>, ownerId: string,
+  rows: Array<{ import_key: string; name: string; steps: LibraryStep[] | null }>, anyway: (key: string) => boolean,
+) {
+  const byKey = new Map(rows.map(r => [r.import_key, r]));
+  return saveManyGuarded(rows.map(r => ({ key: r.import_key, name: r.name, steps: r.steps })), {
+    shelf: 'academy',
+    saveAnyway: anyway,
+    read: () => shelvesSeenBy(supabase, ownerId),
+    insert: async some => {
+      const payload = some.map(({ key, id }) => ({ ...byKey.get(key)!, id }));
+      const { error } = await supabase.from('academy_workout_library').insert(payload).select('id');
+      // The fill's rows say that their type is a guess, and are never written without it.
+      if (!error || !isMissingColumn(error, 'import_key') || 'kind_confirmed' in payload[0]) return { error };
+      return supabase.from('academy_workout_library').insert(withoutColumns(payload, ['import_key'])).select('id');
+    },
+  });
 }
 
 /**
  * "למלא את הספר מכל ההיסטוריה": every session not yet in the book, written unclassified.
  * Row by row on a name clash, so one taken name never blocks the other ninety.
  */
-async function fill(ownerId: string) {
+async function fill(ownerId: string, anyway: ((key: string) => boolean) | null) {
   const supabase = createServerClient();
   const result = await build(supabase);
   if (result.notSetUp) return NextResponse.json({ error: 'library not set up', tableMissing: true }, { status: 503 });
@@ -211,6 +259,14 @@ async function fill(ownerId: string) {
     use_count: r.uses,
     last_used_at: r.lastWeek ? `${r.lastWeek}T12:00:00Z` : null,
   }));
+  if (anyway) {
+    const done = await bring(supabase, ownerId, rows, anyway);
+    if (done.outcome === 'done') {
+      return NextResponse.json({ written: done.written, skipped: rows.length - done.written, duplicates: done.duplicates, duplicatesChecked: done.checked });
+    }
+    if (isMissingColumn(done.error)) return NextResponse.json({ error: 'migration 159 needed', code: 'needs_migration', needsMigration: 159 }, { status: 409 });
+    return NextResponse.json({ error: 'Failed to fill the book', code: 'server-error' }, { status: 500 });
+  }
   if (!rows.length) return NextResponse.json({ written: 0, skipped: 0 });
 
   const table = () => supabase.from('academy_workout_library');

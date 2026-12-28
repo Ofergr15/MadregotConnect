@@ -187,7 +187,7 @@ export function GoalSheet({ open, onOpenChange, goal, onDone, busy, error, athle
                         <span className="block text-[15px] font-bold text-ink-900" dir="auto">{r.name}</span>
                         <span className="block text-xs text-ink-400"><bdi dir="ltr">{dm(r.date)}</bdi>{r.location && <> · <span dir="auto">{r.location}</span></>}</span>
                       </span>
-                      <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold', weeks <= 4 ? 'bg-band-3/10 text-band-3-ink' : 'bg-page text-ink-500')}>
+                      <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-xs font-bold', weeks <= 4 ? 'bg-band-3/10 text-band-3-ink' : 'bg-page text-ink-500')}>
                         {weeks === 0 ? t('thisWeek') : t('weeksLeft', { n: weeks })}
                       </span>
                     </button>
@@ -297,7 +297,7 @@ export function GoalSheet({ open, onOpenChange, goal, onDone, busy, error, athle
                     <button key={k} type="button" role="radio" aria-checked={choice === k} onClick={() => setChoice(k)}
                       className={cn('rounded-[18px] p-3 text-center', choice === k ? 'bg-brand-600 text-white' : 'bg-[#F0F0F4]')}>
                       <p className="text-[18px] font-black tabular-nums" dir="ltr">{goalTimeText(est[k])}</p>
-                      <p className={cn('text-[11px] font-bold', choice === k ? 'text-white/80' : 'text-ink-400')}>{t(k)}</p>
+                      <p className={cn('text-xs font-bold', choice === k ? 'text-white/80' : 'text-ink-400')}>{t(k)}</p>
                     </button>
                   ))}
                 </div>
@@ -326,7 +326,7 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
     <div>
       <span className="mb-1 block px-1 text-xs font-bold text-ink-400">{label}</span>
       {children}
-      {hint && <p className="mt-1 px-1 text-[11.5px] text-ink-400">{hint}</p>}
+      {hint && <p className="mt-1 px-1 text-xs text-ink-400">{hint}</p>}
     </div>
   );
 }

@@ -40,11 +40,12 @@ export interface WeekVsPlanRow {
   overall: { score: number | null; direction: string; status: string } | null;
   /** The day's other workouts (same-day.ts), each by its own run. */
   sameDay?: OtherVsPlanRow[];
+  /** The day's run may have been both workouts, or is matched to neither: neither done nor missed. */
+  notJudged?: true;
 }
-/** `notJudged`: the day's run may have been both workouts, so this one is neither done nor missed. */
-export type OtherVsPlanRow = Omit<WeekVsPlanRow, 'sameDay'> & { workoutKey?: string; notJudged?: true };
+export type OtherVsPlanRow = Omit<WeekVsPlanRow, 'sameDay'> & { workoutKey?: string };
 
-export const otherVsPlanRow = (w: WorkoutAdherenceRow): OtherVsPlanRow => ({ ...toWeekVsPlanRow(w), workoutKey: w.planned.workoutKey, ...(w.notJudged ? { notJudged: true as const } : {}) });
+export const otherVsPlanRow = (w: WorkoutAdherenceRow): OtherVsPlanRow => ({ ...toWeekVsPlanRow(w), workoutKey: w.planned.workoutKey });
 export type GradedWeek = { plannedCount: number; completedCount: number; workouts: WorkoutAdherenceRow[]; sameDay?: WorkoutAdherenceRow[]; all?: AllWorkouts };
 export const allCounts = (week: Pick<GradedWeek, 'all'>) => (week.all ? { all: { plannedCount: week.all.plannedCount, completedCount: week.all.completedCount } } : {});
 
@@ -73,6 +74,7 @@ export function toWeekVsPlanRow(w: WorkoutAdherenceRow): WeekVsPlanRow {
     date: w.date,
     name: w.name,
     completed: w.completed,
+    ...(w.notJudged ? { notJudged: true as const } : {}),
     activityId: w.actual?.id ?? null,
     distance: notRun
       ? no('not_run')

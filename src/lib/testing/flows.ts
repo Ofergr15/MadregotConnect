@@ -20,6 +20,10 @@ export const isTestEmail = (e: string | null | undefined) => !!e && TEST_EMAIL_L
 
 export interface CopyValue { label: string; value: string }
 export type Where = 'פרטי' | 'האפליקציה שלך' | 'Gmail' | 'אוטומטי';
+/** The places the screen compares with: values of `where`, not words to translate. */
+export const WHERE_PRIVATE: Where = 'פרטי', WHERE_YOURS: Where = 'האפליקציה שלך', WHERE_AUTO: Where = 'אוטומטי';
+/** Sent to POST /api/admin/tests with the cleanup, which refuses any other word. */
+export const CLEANUP_WORD = 'מחיקה';
 export interface FlowStepDef {
   /** The fact that proves this step happened — see lib/testing/status. */
   key: string;
@@ -56,7 +60,7 @@ export const FLOWS: FlowDef[] = [
       },
       { key: 'received_mail', title: 'מייל "קיבלנו" נשלח', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'נושא: "קיבלנו את הבקשה שלכם, Test 🏃"', look: `Gmail · ${SCREEN}` },
       { key: 'staff_alert', title: 'התראה לצוות על בקשה חדשה', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'התראה "👋 בקשת הרשמה חדשה" · "Test Club · …" — לחשבון שלך וגם ל־Madregot Admin', look: `התראה בטלפון · ${SCREEN}` },
-      { key: 'approved', title: 'מאשרים', where: 'האפליקציה שלך', do: [`פותחים ${BASE}/dashboard/entry-queue`, 'הכרטיס "Test Club": כתוב "ביקש/ה דבוקה 2 — כבר מסומן" ← "אשר ושלח קישור"'], look: SCREEN, shots: ['c06-approve'] },
+      { key: 'approved', title: 'מאשרים', where: 'האפליקציה שלך', do: [`פותחים ${BASE}/dashboard/entry-queue`, 'הכרטיס "Test Club": כתוב "ביקש/ה דבוקה 2 — כבר מסומן" ← "לאשר ולשלוח קישור"'], look: SCREEN, shots: ['c06-approve'] },
       { key: 'approved_mail', title: 'מייל "ההרשמה אושרה" נשלח', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'נושא: "✅ ההרשמה אושרה! ככה נכנסים לאפליקציה של מדרגות" · כפתור "להתחלה ←"', look: `Gmail · ${SCREEN}` },
       {
         key: 'signed_in', title: 'נכנסים בפעם הראשונה', where: 'פרטי',

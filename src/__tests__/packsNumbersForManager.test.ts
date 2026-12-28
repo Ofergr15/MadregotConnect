@@ -112,7 +112,7 @@ describe('the academy manager', () => {
     walk(JSON.parse(text));
     // Exactly these fields; one more is a decision somebody has to make.
     expect([...keys].sort()).toEqual(['date', 'dayOfWeek', 'days', 'displayName', 'donePct', 'hasPlan', 'hex', 'hidden', 'id', 'index', 'kmDone', 'kmDonePct', 'kmPlanned',
-      'memberCount', 'name', 'numbers', 'paceText', 'packs', 'ranThisWeek', 'ranToday', 'sessionsDone', 'sessionsDonePct', 'sessionsPlanned', 'steps', 'trend', 'view', 'weekStart'].sort());
+      'memberCount', 'name', 'numbers', 'packPaces', 'paceText', 'packs', 'ranThisWeek', 'ranToday', 'sessionsDone', 'sessionsDonePct', 'sessionsPlanned', 'steps', 'trend', 'view', 'weekStart'].sort());
     const secrets = [...people, ...PACKS].flatMap((r) => Object.entries(r).filter(([k]) => ['id', 'name', 'email', 'avatar_url'].includes(k)).map(([, v]) => String(v)))
       .concat(db.tables.athlete_activities.flatMap((a) => [a.id, a.name]), 'cccccccc-0000-4000-8000-000000000001');
     for (const s of secrets) expect(text).not.toContain(s);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_DEFAULT_ON, CLUB_SCOPE_ID, type FeatureKey } from '@/lib/features/flags';
 
-/** GET /api/features/me: `route_area_cut` is there only when the switches were really read. Every other key as before. */
+/** GET /api/features/me: `route_area_cut` and `analytics_id_only` are there only when the switches were really read. Every other key as before. */
 const world = { on: false, broken: '' as '' | 'switches' | 'switchesThrow' | 'athlete' | 'noAthlete' | 'noTable', many: 0 };
 const who = vi.hoisted(() => ({ caller: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: who.caller }) }));
@@ -33,9 +33,21 @@ vi.mock('@/lib/supabase/server', () => ({
 const { GET } = await import('@/app/api/features/me/route');
 const answer = () => GET(new Request('http://x/api/features/me'));
 const ask = async () => (await (await GET(new Request('http://x/api/features/me'))).json()) as { features: Record<string, boolean> };
-const without = ({ route_area_cut: _x, ...rest }: Record<string, boolean>) => rest;
+const without = ({ route_area_cut: _x, analytics_id_only: _y, ...rest }: Record<string, boolean>) => rest;
 
 beforeEach(() => { world.on = false; world.broken = ''; world.many = 0; who.caller = { athleteId: 'a1', isStaff: false, isSuperUser: false, role: 'runner', roles: [] }; });
+
+describe('GET /api/features/me and analytics_id_only', () => {
+  it('read: said, off', async () => { expect((await ask()).features.analytics_id_only).toBe(false); });
+  it.each(['switches', 'switchesThrow', 'athlete'] as const)('%s not read: the key is not there', async (broken) => {
+    world.broken = broken;
+    expect((await ask()).features).not.toHaveProperty('analytics_id_only');
+  });
+  it('a staff login with no athlete: not there', async () => {
+    who.caller = { ...who.caller, athleteId: null, isStaff: true, role: 'admin', roles: ['admin'] };
+    expect((await ask()).features).not.toHaveProperty('analytics_id_only');
+  });
+});
 
 describe('GET /api/features/me and route_area_cut', () => {
   it('read: on or off is said', async () => {

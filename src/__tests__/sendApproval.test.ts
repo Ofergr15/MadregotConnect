@@ -263,6 +263,65 @@ describe('a message with a time (a row of the minute job)', () => {
   });
 });
 
+describe('the same words at two hours, minutes apart', () => {
+  const time = (min: number) => new Date(T0 + min * MIN).toISOString();
+  const two = () => { row({ next_run_at: time(121) }); row({ id: 'r2', next_run_at: time(128) }); };
+  const states = () => ['r1', 'r2'].map((id) => db.tables.scheduled_notifications.find((r) => r.id === id)!.status);
+  const byHour = async () => (await items()).sort((a, b) => a.dueAt!.localeCompare(b.dueAt!));
+
+  it('two questions, each with its own hour and answered until then', async () => {
+    two(); await run(61); await run(68);
+    expect((await byHour()).map((i) => [i.state, i.dueAt, i.answerBy])).toEqual([['waiting', time(121), time(121)], ['waiting', time(128), time(128)]]);
+    expect(asks()).toBe(2);
+  });
+  it('the first went: the second can still be stopped, and nothing goes twice', async () => {
+    two(); await run(61); await run(68);
+    for (const i of await byHour()) await say(i, 'approve');
+    await run(121);
+    expect([got(), states()]).toEqual([['p1', 'p2', 'p3'], ['sent', 'scheduled']]);
+    expect(await say((await byHour()).at(-1)!, 'stop')).toMatchObject({ status: 200, body: { item: { state: 'stopped' } } });
+    await run(128); await run(129);
+    expect([got(), states()]).toEqual([['p1', 'p2', 'p3'], ['sent', 'cancelled']]);
+  });
+  it.each([['first', 0, 121], ['second', 1, 128]])('only the %s approved: only it goes, at its hour', async (_n, k, min) => {
+    two(); await run(61); await run(68);
+    await say((await byHour())[k], 'approve');
+    await run(min - 1);
+    expect(got()).toEqual([]);
+    for (const m of [min, 128, 129, 140]) await run(m);
+    expect([got(), states()]).toEqual([['p1', 'p2', 'p3'], k ? ['cancelled', 'sent'] : ['sent', 'cancelled']]);
+  });
+  it('both approved: each goes once, at its hour', async () => {
+    two(); await run(61); await run(68);
+    for (const i of await byHour()) await say(i, 'approve');
+    await run(127);
+    expect(got()).toEqual(['p1', 'p2', 'p3']);
+    await run(128); await run(129);
+    expect([got(), states()]).toEqual([['p1', 'p1', 'p2', 'p2', 'p3', 'p3'], ['sent', 'sent']]);
+  });
+  it.each([['on an hour', 'once_at', [120, 120]], ['written to go now, seconds apart', 'now', [0, 0.05]]])('one message to two packs, %s: one question, and one answer for both', async (_n, schedule_type, [a, b]) => {
+    db.tables.athletes.find((p) => p.id === 'p2')!.group_id = 'g2';
+    row({ schedule_type, next_run_at: time(a), audience_type: 'group', audience_id: 'g1' });
+    row({ id: 'r2', schedule_type, next_run_at: time(b), audience_type: 'group', audience_id: 'g2' });
+    await run(a ? 61 : 1);
+    const [i, ...more] = await items();
+    expect([more, asks()]).toEqual([[], 1]);
+    await say(i, 'approve'); await run(a || 2);
+    expect(states()).toEqual(['sent', 'sent']);
+    expect(got()).toContain('p2');
+  });
+  it('with the switch off: each goes at its hour, once, and nothing is asked or written down', async () => {
+    flag(false); two();
+    await run(68); await run(120);
+    expect(got()).toEqual([]);
+    await run(121); await run(127);
+    expect([got(), states()]).toEqual([['p1', 'p2', 'p3'], ['sent', 'scheduled']]);
+    await run(128); await run(129);
+    expect([got(), states()]).toEqual([['p1', 'p1', 'p2', 'p2', 'p3', 'p3'], ['sent', 'sent']]);
+    expect([asks(), db.tables.app_settings]).toEqual([0, []]);
+  });
+});
+
 describe('not read = not sent, and not lost', () => {
   const reads = () => { let n = 0; fails = (q) => q.table === 'feature_enablements' && ++n > 0; return () => n; };
   it('the switch not read: the next sends of the same seconds do not each wait for it again', async () => {
@@ -460,7 +519,88 @@ describe('the people rows could not be taken away when it ended', () => {
       expect([bodies(), got(), asks(), await items()]).toEqual([[], [], 0, []]);
     });
   }
-  it('kept without a question for more than a day: taken away, not sent, and the log says how many', async () => {
+  it.each([['off', false, 2 * 60 + 5], ['off', false, 5 * 60], ['on', true, 65], ['on', true, 5 * 60], ['on', true, DAY + 1], ['off', false, DAY + 1]] as const)('the switch not read, and then %s after a long time (%s, %s minutes): not sent, not asked, and the list says so with how many', async (_n, on, min) => {
+    fails = (q) => q.table === 'feature_enablements';
+    await event(['p1', 'p2']);
+    flag(on); fails = () => false;
+    await run(min); await run(min + 1); await run(min + 5);
+    expect([got(), asks(), bodies(), inbox('event_new')]).toEqual([[], 0, [], []]);
+    expect(await items()).toEqual([expect.objectContaining({ state: 'expired', reason: 'not_read', title: 'אירוע חדש', asked: false, decidedAt: null, sentAt: null, sentCount: null, audience: { total: 2, roles: [{ key: 'runner', count: 1 }, { key: 'academy', count: 1 }] } })]);
+  });
+  describe('the switch still not read', () => {
+    const unread = (more: (q: QueryLog) => boolean = () => false) => { fails = (q) => q.table === 'feature_enablements' || more(q); };
+    const notSent = expect.objectContaining({ state: 'expired', reason: 'not_read', title: 'אירוע חדש', asked: false, decidedAt: null, sentAt: null, sentCount: null, audience: { total: 2, roles: [{ key: 'runner', count: 1 }, { key: 'academy', count: 1 }] } });
+    it.each([['on', true], ['off', false]])('after two hours it is on the list as not sent; read again, and %s: it stays so, and nothing goes out', async (_n, on) => {
+      unread(); await event(['p1', 'p2']);
+      await run(119); expect([bodies().length, await items()]).toEqual([1, []]);
+      await run(121); await run(122);
+      expect([await items(), bodies()]).toEqual([[notSent], []]);
+      flag(on); fails = () => false;
+      await run(123); await run(130); await run(DAY);
+      expect([got(), asks(), inbox('event_new'), await items()]).toEqual([[], 0, [], [notSent]]);
+    });
+    it('younger than two hours, it waits: read again and off it goes once, on it is asked about', async () => {
+      unread(); await event(['p1', 'p2']); await run(50);
+      flag(false); fails = () => false; await run(51); await run(52);
+      expect(got()).toEqual(['p1', 'p2']);
+      phones.length = 0; unread(); at(60); await event(['p1', 'p2'], 'עוד אחת'); await run(110);
+      flag(true); fails = () => false; await run(111); await run(112);
+      expect([got(), asks()]).toEqual([[], 1]);
+    });
+    it('two runs at once: one line on the list', async () => {
+      unread(); await event(['p1', 'p2']); at(130);
+      await Promise.all([1, 2].map(() => cron.GET(new Request('http://x.test/api/cron/notifications') as never)));
+      await run(131);
+      expect([await items(), got()]).toEqual([[notSent], []]);
+    });
+    it('its question was written, and the minute job could not read the switch since: the same', async () => {
+      await event(['p1', 'p2']); unread(); await run(59); expect(await items()).toEqual([]);
+      await run(61); expect([await items(), bodies(), got(), asks()]).toEqual([[notSent], [], [], 0]);
+    });
+    it('one the owner was asked about, or said yes to, is left as it is', async () => {
+      await event(['p1', 'p2']); await run(1);
+      await say((await items())[0], 'approve');
+      const before = JSON.stringify(db.tables.app_settings);
+      unread(); await run(130);
+      expect([JSON.stringify(db.tables.app_settings), got()]).toEqual([before, []]);
+    });
+    it('what is kept, its people, or the write not possible: nothing is sent or lost, and it is listed once it can be', async () => {
+      unread(); await event(['p1', 'p2']);
+      for (const [i, more] of [(q: QueryLog) => q.table === 'app_settings', (q: QueryLog) => q.table === 'athletes', (q: QueryLog) => q.table === 'app_settings' && q.op !== 'select'].entries()) { unread(more); await run(130 + i); expect([bodies().length, got()]).toEqual([1, []]); }
+      unread(); await run(140);
+      expect([await items(), bodies(), got()]).toEqual([[notSent], [], []]);
+    });
+    it('the switch was read all along, and only the minute job stood still: the old words', async () => {
+      await event(['p1', 'p2']); await run(70);
+      expect((await items()).map((i) => i.reason)).toEqual(['not_asked']);
+    });
+  });
+  it('one that is too old beside a new one of the same kind: only the new one goes', async () => {
+    fails = (q) => q.table === 'feature_enablements';
+    await event(['p1']); at(3 * 60); await event(['p2']);
+    flag(false); fails = () => false;
+    await run(3 * 60 + 2); await run(3 * 60 + 3);
+    expect([got(), (await items()).map((i) => [i.state, i.audience])]).toEqual([['p2'], expect.arrayContaining([['sent', expect.anything()], ['expired', expect.objectContaining({ total: 1 })]])]);
+  });
+  it('its people cannot be counted: not sent, and listed once they are', async () => {
+    fails = (q) => q.table === 'feature_enablements';
+    await event(['p1', 'p2']);
+    flag(false); fails = (q) => q.table === 'athletes' && q.filters.some((f) => f.includes('p1'));
+    await run(3 * 60); expect([got(), (await items()).filter((i) => i.state === 'sent')]).toEqual([[], []]);
+    fails = () => false; await run(3 * 60 + 1);
+    expect([got(), (await items()).map((i) => i.state)]).toEqual([[], ['expired']]);
+  });
+  it.each([['on', true], ['off', false]])('a part of it is missing, the gate %s: closed at once as not sent, without a number, and no error every minute', async (_n, on) => {
+    fails = (q) => q.table === 'feature_enablements';
+    await event(['p1']); await sendPushDetailed(await subscriptionsForAthletes(['p2']), { title: 't', body: 'b', kind: 'event_new', url: '/e/1' } as never);
+    flag(on); fails = (q) => q.table === 'athletes';
+    await run(3 * 60); expect([bodies().length, await items()]).toEqual([2, []]);
+    db.tables.app_settings.splice(db.tables.app_settings.indexOf(bodies()[0]), 1); fails = () => false;
+    vi.mocked(console.error).mockClear(); await run(3 * 60 + 1); await run(3 * 60 + 2);
+    expect(await items()).toEqual([expect.objectContaining({ state: 'expired', reason: 'not_read', audience: { total: 0, roles: [] } })]);
+    expect([got(), asks(), bodies(), vi.mocked(console.error).mock.calls]).toEqual([[], 0, [], []]);
+  });
+  it('kept without a question for more than a day: not sent, and the log says how many', async () => {
     fails = (q) => q.table === 'feature_enablements';
     await event(['p1', 'p2']);
     flag(false); fails = () => false;

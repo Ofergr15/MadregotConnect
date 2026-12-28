@@ -305,11 +305,14 @@ export async function notifyLoginCode(user: {
   unknownAddress?: boolean;
   /** Not a sign-in: the code saves this address on a member's account (lib/account/set-email). Says nothing about who asked. */
   toSave?: boolean;
+  /** Not a sign-in: the code confirms a change in how the member signs in (a password, another account). */
+  toConfirm?: 'password' | 'connect';
 }): Promise<SendResult> {
   const first = firstName(user.name);
   const line = `הקוד שלך הוא ${user.code}`;
-  const how = user.toSave ? 'מקלידים את הקוד באפליקציה כדי לשמור את הכתובת הזאת בחשבון. הוא בתוקף לעשר דקות.' : 'מקלידים את הקוד באפליקציה. הוא בתוקף לעשר דקות.';
-  const notYou = user.toSave ? 'לא ביקשתם קוד? אפשר להתעלם מהמייל. לא מעבירים את הקוד לאף אחד.' : 'לא ביקשתם קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.';
+  const how = user.toConfirm ? `מקלידים את הקוד באפליקציה כדי ${user.toConfirm === 'password' ? 'לבחור סיסמה חדשה' : 'לחבר עוד דרך כניסה לחשבון'}. הוא בתוקף לעשר דקות.`
+    : user.toSave ? 'מקלידים את הקוד באפליקציה כדי לשמור את הכתובת הזאת בחשבון. הוא בתוקף לעשר דקות.' : 'מקלידים את הקוד באפליקציה. הוא בתוקף לעשר דקות.';
+  const notYou = user.toSave || user.toConfirm ? 'לא ביקשתם קוד? אפשר להתעלם מהמייל. לא מעבירים את הקוד לאף אחד.' : 'לא ביקשתם קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.';
   const font = "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;";
   return sendEmail({
     template: 'login_code',
@@ -319,12 +322,55 @@ export async function notifyLoginCode(user: {
     athleteId: user.athleteId ?? null,
     text: `${line}\n\n${how}\n${notYou}\n\nצוות מדרגות`,
     html: renderEmail({
-      eyebrow: user.toSave ? 'הוספת כתובת מייל' : 'כניסה לאפליקציה',
-      title: user.toSave ? 'קוד אישור' : first ? `היי ${first}` : 'קוד כניסה',
+      eyebrow: user.toConfirm ? 'שינוי בכניסה לחשבון' : user.toSave ? 'הוספת כתובת מייל' : 'כניסה לאפליקציה',
+      title: user.toSave || user.toConfirm ? 'קוד אישור' : first ? `היי ${first}` : 'קוד כניסה',
       preheader: line,
       bodyHtml: `<p style="${font} font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0 0 14px;">הקוד שלך הוא <span dir="ltr" style="display: block; font-size: 40px; font-weight: 800; line-height: 1.4; color: #1D1E26; background-color: #F5F6FA; border-radius: 16px; padding: 14px 0; margin: 8px 0 0;">${esc(user.code)}</span></p>
         <p style="${font} font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0;">${how}</p>`,
       notes: [notYou],
+    }),
+  });
+}
+
+/** What changed in how a member signs in (lib/account/sign-in-changed), to the address on the account. */
+export async function notifySignInChanged(user: { email: string; name?: string | null; athleteId: string; change: 'password' | 'link' | 'apple' }): Promise<SendResult> {
+  const first = firstName(user.name);
+  const what = {
+    password: ['נבחרה סיסמה לחשבון שלך', 'נבחרה סיסמה לחשבון שלך במדרגות. מעכשיו אפשר להיכנס איתה, ואחריה קוד במייל.'],
+    link: ['נשלח קישור לבחירת סיסמה', 'צוות מדרגות שלח לך קישור לבחירת סיסמה. הוא מגיע במייל נפרד ובתוקף לשעה.'],
+    apple: ['חשבון Apple חובר לחשבון שלך', 'חשבון Apple חובר לחשבון שלך במדרגות. מעכשיו אפשר להיכנס איתו.'],
+  }[user.change];
+  return sendEmail({
+    template: 'sign_in_changed',
+    to: user.email,
+    subject: what[0],
+    replyTo: ADMIN_EMAIL,
+    athleteId: user.athleteId,
+    html: renderEmail({
+      eyebrow: 'כניסה לאפליקציה',
+      title: first ? `היי ${first}` : what[0],
+      preheader: what[0],
+      paragraphs: [what[1], 'זה לא נעשה על ידך? פשוט משיבים למייל הזה, והצוות יעזור.'],
+    }),
+  });
+}
+
+/** The staff's one-time link for choosing a password (lib/auth/password-link). An hour, one use. */
+export async function notifyPasswordLink(user: { email: string; name?: string | null; athleteId: string; link: string }): Promise<SendResult> {
+  const first = firstName(user.name);
+  return sendEmail({
+    template: 'password_link',
+    to: user.email,
+    subject: 'קישור לבחירת סיסמה במדרגות',
+    replyTo: ADMIN_EMAIL,
+    athleteId: user.athleteId,
+    html: renderEmail({
+      eyebrow: 'כניסה לאפליקציה',
+      title: first ? `היי ${first}` : 'בחירת סיסמה',
+      preheader: 'הקישור בתוקף לשעה',
+      paragraphs: ['צוות מדרגות שלח לך קישור לבחירת סיסמה. הוא בתוקף לשעה ונועד לשימוש אחד.'],
+      cta: { label: 'לבחירת סיסמה ←', href: user.link },
+      notes: ['לא ביקשת את הקישור? אפשר להתעלם ממנו, או להשיב למייל הזה. לא מעבירים אותו לאף אחד.'],
     }),
   });
 }
@@ -1085,6 +1131,8 @@ export interface AcademyWeeklyReportParams {
   kmWeekStart?: string;
   kmWeekEnd?: string;
   rows: AcademyReportRow[];
+  /** The same numbers by the academy's two tracks. Absent = not said. */
+  tracks?: Record<'teams' | 'online' | 'unknown', { trainees: number; planned: number; done: number }>;
   to?: string;
   idempotencyKey?: string;
 }
@@ -1111,6 +1159,13 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
   const totalPlanned = rows.reduce((a, r) => a + r.plannedCount, 0);
   const totalDone = rows.reduce((a, r) => a + r.completedCount, 0);
   const overall = totalPlanned ? totalDone / totalPlanned : 0;
+  // Nobody had a planned workout: one line says so, in place of a percent of nothing (`academy_report_no_plan`).
+  const noneLine = 'בשבוע שעבר לא היו אימונים מתוכננים באקדמיה.';
+
+  const trackLines = params.tracks ? ([['teams', 'אקדמיה בדבוקות'], ['online', 'אקדמיה אונליין'], ['unknown', 'עוד לא נבחר']] as const)
+    .map(([key, name]) => ({ name, ...params.tracks![key] })).filter((x) => x.trainees > 0)
+    .map((x) => `
+          <div style="color: #4F4F4F; font-size: 13px;">${x.name}: ${x.trainees} ${x.trainees === 1 ? 'מתאמן' : 'מתאמנים'} · ${x.done} מתוך ${x.planned}</div>`).join('') : '';
 
   // Worst first: the point of the digest is who needs a phone call.
   const cell = 'padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center;';
@@ -1120,7 +1175,7 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
     .map(r => `
       <tr>
         <td style="${cell} text-align: right; font-weight: 700; color: #1D1E26;">${esc(r.name)}</td>
-        ${r.noPlan ? `<td colspan="3" style="${cell} color: #5F5F5F;">אין תוכנית לשבוע הזה</td>` : `<td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
+        ${r.noPlan || !totalPlanned ? `<td colspan="3" style="${cell} color: #5F5F5F;">${totalPlanned ? 'אין תוכנית לשבוע הזה' : 'לא הייתה תוכנית'}</td>` : `<td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
         <td style="${cell} font-weight: 800; color: ${rateColor(r.completionRate)};">${pct(r.completionRate)}</td>
         <td style="${cell} color: #5F5F5F;">${r.avgScore == null ? 'ללא ציון' : pct(r.avgScore)}</td>`}${showKm ? `
         <td style="${cell} color: #2D2E38;">${(r.kmWeek ?? 0).toFixed(1)}</td>` : ''}
@@ -1133,13 +1188,13 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
       signoff: false,
       eyebrow: 'דוח שבועי',
       title: 'האקדמיה השבוע',
-      preheader: `${pct(overall)} מהאימונים בוצעו · מי צריך שיחה.`,
-      paragraphs: [`${fmt(weekStart)} – ${fmt(weekEnd)} · מהחלש לחזק, כדי לדעת למי להתקשר.`],
-      bodyHtml: `
+      preheader: totalPlanned ? `${pct(overall)} מהאימונים בוצעו · מי צריך שיחה.` : noneLine,
+      paragraphs: [totalPlanned ? `${fmt(weekStart)} – ${fmt(weekEnd)} · מהחלש לחזק, כדי לדעת למי להתקשר.` : `${fmt(weekStart)} – ${fmt(weekEnd)} · ${noneLine}`],
+      bodyHtml: `${totalPlanned ? `
         <div style="text-align: center; background: #F4F1FF; border-radius: 16px; padding: 16px; margin: 16px 0;">
           <div style="font-size: 34px; font-weight: 800; color: ${rateColor(overall)};">${pct(overall)}</div>
-          <div style="color: #4F4F4F; font-size: 14px;">מהאימונים בוצעו · ${totalDone} מתוך ${totalPlanned} · ${rows.length} ${rows.length === 1 ? 'מתאמן' : 'מתאמנים'}</div>
-        </div>
+          <div style="color: #4F4F4F; font-size: 14px;">מהאימונים בוצעו · ${totalDone} מתוך ${totalPlanned} · ${rows.length} ${rows.length === 1 ? 'מתאמן' : 'מתאמנים'}</div>${trackLines}
+        </div>` : ''}
         <table dir="rtl" style="width: 100%; border-collapse: collapse; font-size: 14px;">
           <thead>
             <tr style="color: #5F5F5F; font-size: 12px;">
@@ -1154,7 +1209,7 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
         </table>`,
       cta: { label: 'לאקדמיה ←', href: openInAppHref(APP_URL, '/dashboard/academy') },
       notes: [
-        '"לפי התוכנית" = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.',
+        ...(totalPlanned ? ['"לפי התוכנית" = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.'] : []),
         // The two anchors, said out loud (CLAUDE.md "Week starts"): the plan counts
         // Sun–Sat, the km column counts the watch's Mon–Sun, so neither looks wrong
         // next to the device.

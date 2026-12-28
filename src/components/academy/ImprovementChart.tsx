@@ -73,7 +73,7 @@ export function monthLabel(date: string, months: readonly string[]): string {
  * print the same text twice side by side. The ends always survive — they are the span the
  * headline is quoted over — and the interior is thinned to whatever fits.
  */
-const MIN_LABEL_GAP = 48;
+const MIN_LABEL_GAP = 52;
 export function labelledIndexes(xs: number[]): Set<number> {
   const keep = new Set<number>();
   if (xs.length === 0) return keep;
@@ -173,7 +173,7 @@ function TrendLine({ points, months }: { points: TrendPoint[]; months: readonly 
               key={point.testId}
               x={x} y={HEIGHT - 6}
               textAnchor={i === 0 ? 'start' : i === coords.length - 1 ? 'end' : 'middle'}
-              className="fill-ink-400 text-3xs"
+              className="fill-ink-400 text-xs"
             >
               {monthLabel(point.date, months)}
             </text>
@@ -221,21 +221,21 @@ export function ImprovementChart({
       <div className="flex items-baseline justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-ink-900">{heading ?? t('heading')}</h3>
-          {subtitle && <p className="text-[11px] text-ink-400">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-ink-400">{subtitle}</p>}
         </div>
         {/* The headline number, and only when there are two tests to compare. One test
             is a baseline, and quoting it as a change would invent a comparison. */}
         {totalDeltaSec !== null && totalDirection && (
           <span className={cn('shrink-0 text-lg font-bold tabular-nums', DIRECTION_TONE[totalDirection])}>
             <DeltaText sec={totalDeltaSec} />
-            <span className="ms-1 text-[11px] font-semibold">{t('secPerKm')}</span>
+            <span className="ms-1 text-xs font-semibold">{t('secPerKm')}</span>
           </span>
         )}
       </div>
 
       {/* Says what is plotted AND which way is good, because a pace axis is the one
           chart where a reader can be confidently wrong. */}
-      <p className="flex items-center gap-1.5 text-[11px] text-ink-500">
+      <p className="flex items-center gap-1.5 text-xs text-ink-500">
         <TrendingUp className="h-3 w-3 shrink-0" />
         {t('axisNote', { protocol: trend.protocol === '30min' ? t('protocol30min') : trend.protocol })}
       </p>
@@ -245,7 +245,7 @@ export function ImprovementChart({
       {/* The table under the graph. The graph shows the shape; this is where the coach
           reads the actual numbers, and the mockup asks for both. */}
       <div className="space-y-1">
-        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 px-1 text-3xs font-semibold text-ink-400">
+        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 px-1 text-xs font-semibold text-ink-400">
           {/* The unit is on the header, because the cell is `6.42` and the form that
               produced it asked for METRES. A coach who typed 6420 and reads a bare 6.42
               next to a pace in minutes per kilometre has to guess which one changed. */}
@@ -258,7 +258,7 @@ export function ImprovementChart({
         {[...points].reverse().map(point => (
           <div
             key={point.testId}
-            className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-[11px] tabular-nums"
+            className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-xs tabular-nums"
           >
             <span className="text-ink-700"><bdi dir="ltr">{isoToShort(point.date)}</bdi></span>
             <span className="text-end text-ink-500">
@@ -278,7 +278,7 @@ export function ImprovementChart({
           recorded looks like data loss, and the reason is what makes it readable later. */}
       {excluded.length > 0 && (
         <div className="rounded-card bg-band-2/10 px-3 py-2">
-          <p className="text-[11px] text-band-2-ink">
+          <p className="text-xs text-band-2-ink">
             {excluded.length === 1 ? t('excludedOne') : t.rich('excludedMany', { count: String(excluded.length), num })}
             {': '}
             {excluded.map(e => `${isoToShort(e.date)} — ${e.reason}`).join(' · ')}
@@ -287,7 +287,7 @@ export function ImprovementChart({
       )}
 
       {points.length > 1 && spanDays !== null && totalDeltaSec !== null && (
-        <p className="text-[11px] leading-relaxed text-ink-500">
+        <p className="text-xs leading-relaxed text-ink-500">
           {t.rich(totalDeltaSec < 0 ? 'summaryFaster' : 'summarySlower', {
             sec: String(Math.abs(Math.round(totalDeltaSec))),
             months: String(Math.round(spanDays / 30)),

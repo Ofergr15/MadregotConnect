@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import he from '../../messages/he.json';
 import {
   AREA_OF, AREAS, defaultSectionOf, sectionAllowed, sectionForTab, subTabsOf,
 } from '@/lib/academy/areas';
@@ -16,14 +17,14 @@ import { DEFAULT_COACH_CAPACITY, normalizeSettings } from '@/lib/academy/setting
 
 describe('areas', () => {
   it('is five areas in the mockup order', () => {
-    expect(AREAS.map((a) => a.label)).toEqual(['בית', 'אנשים', 'תוכניות', 'מעקב', 'שיחות']);
+    expect(AREAS.map((a) => he.academyShell[`area_${a}`])).toEqual(['בית', 'אנשים', 'תוכניות', 'מעקב', 'שיחות']);
   });
 
   it('gives a manager three people tabs and a coach one', () => {
-    expect(subTabsOf('people', true).map((t) => t.label)).toEqual(['מתאמנים', 'מועמדים', 'מאמנים']);
-    expect(subTabsOf('people', false).map((t) => t.section)).toEqual(['members']);
-    expect(subTabsOf('plans', false).map((t) => t.label)).toEqual(['השבוע', 'ספר אימונים', 'שעונים']);
-    expect(subTabsOf('track', false).map((t) => t.label)).toEqual(['מוכנות', 'ביצוע', 'טסטים', 'תוצאות']);
+    expect(subTabsOf('people', true).map((t) => he.academyShell[`sub_${t}`])).toEqual(['מתאמנים', 'מועמדים', 'מאמנים']);
+    expect(subTabsOf('people', false)).toEqual(['members']);
+    expect(subTabsOf('plans', false).map((t) => he.academyShell[`sub_${t}`])).toEqual(['השבוע', 'ספר האימונים', 'השבוע בשעונים']);
+    expect(subTabsOf('track', false).map((t) => he.academyShell[`sub_${t}`])).toEqual(['מוכנות', 'ביצוע', 'טסטים', 'תוצאות']);
   });
 
   it('puts payments and settings behind the ⚙, in no area', () => {
@@ -144,7 +145,7 @@ describe('waiting for you', () => {
     expect(list[0]).toMatchObject({ title: '2 הודעות מחכות', sub: 'Yoav, Noa', ageHours: 30, action: 'לענות' });
     expect(list[0].target.threadId).toBeUndefined();
     expect(list[1]).toMatchObject({ title: 'טופס חדש · Lior Katz', ageHours: 48, target: { section: 'funnel', candidateId: 'c1' } });
-    expect(list[2]).toMatchObject({ title: '2 לא הגיעו לשעון', ageHours: 5, target: { section: 'dispatch' } });
+    expect(list[2]).toMatchObject({ title: 'ל־2 לא נשלח לשעון', ageHours: 5, target: { section: 'dispatch' } });
   });
 
   it('opens the one thread when only one person is waiting', () => {

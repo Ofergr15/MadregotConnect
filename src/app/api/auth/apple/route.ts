@@ -1,10 +1,11 @@
-import { NextResponse } from 'next/server';
+import { errorCode, errorWord } from '@/lib/errors/swallowed';
+import { NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { appleAudiences, verifyAppleIdentityToken } from '@/lib/auth/apple-identity';
 import { stampSignedIn } from '@/lib/auth/invite-token';
-import { appleSignInOn, linkAppleToAthlete, matchAppleIdentity } from '@/lib/auth/apple-signin';
+import { appleSwitches, linkAppleToAthlete, matchAppleIdentity } from '@/lib/auth/apple-signin';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
 import { readCappedJson } from '@/lib/public-sinks';
@@ -21,6 +22,10 @@ export const dynamic = 'force-dynamic';
 //                                                  Same Apple ID again → 200 (idempotent).
 //                                                  409 { error: 'already-linked-self' } caller's row has a DIFFERENT Apple ID
 //                                                  409 { error: 'apple-taken' }         this Apple ID is on another account
+//                                                  With `join_account_first` it also takes `code`, from
+//   { action: 'link-code' }                     -> { ok: true }: a code to the caller's own address. 409 no-address;
+//                                                  429 too-many. Without a right code:
+//                                                  403 { error: 'needs-code' }
 //                                                  Neither 409 names the other account or echoes a sub / Apple email.
 //
 // The token is verified against Apple's keys (lib/auth/apple-identity: RS256, iss, aud = APPLE_BUNDLE_ID,
@@ -36,7 +41,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status }
 
 export async function POST(request: Request) {
   const supabase = createServerClient();
-  if (!(await appleSignInOn(supabase))) return json({ error: 'Not available' }, 404);
+  const { on, accountFirst } = await appleSwitches(supabase);
+  if (!on) return json({ error: 'Not available' }, 404);
   if (!allowFromIp(clientIp(request.headers))) return json({ error: 'too-many' }, 429);
 
   const audiences = appleAudiences();
@@ -48,6 +54,14 @@ export async function POST(request: Request) {
   const rawNonce = typeof body.nonce === 'string' ? body.nonce : '';
 
   try {
+    if (body.action === 'link-code' && accountFirst) {
+      const { denied, caller } = await resolveVerifiedCaller(request);
+      if (denied) return denied;
+      if (!caller.athleteId || caller.viewingAsBy) return json({ error: 'no-athlete' }, 403);
+      const { sendConnectCode } = await import('@/lib/auth/connect-code');
+      const sent = await sendConnectCode(supabase as never, caller.athleteId, (work) => after(work));
+      return sent === 'sent' ? json({ ok: true }) : json({ error: sent }, sent === 'too-many' ? 429 : 409);
+    }
     const verified = await verifyAppleIdentityToken(body.identityToken, { audiences, rawNonce });
     if (!verified.ok) {
       if (verified.error === 'jwks-unavailable') return json({ error: 'apple-unavailable' }, 503);
@@ -61,20 +75,23 @@ export async function POST(request: Request) {
       const { denied, caller } = await resolveVerifiedCaller(request);
       if (denied) return denied;
       if (!caller.athleteId) return json({ error: 'no-athlete' }, 403);
+      const connect = accountFirst ? await import('@/lib/auth/connect-code') : null;
+      if (connect && (caller.viewingAsBy || !(await connect.useConnectCode(supabase as never, caller.athleteId, body.code)))) return json({ error: 'needs-code' }, 403);
       const linked = await linkAppleToAthlete(supabase, caller.athleteId, claims.sub);
+      if (linked.ok && connect) after(() => connect.tellConnected(supabase as never, caller.athleteId as string));
       if (linked.ok) return json({ ok: true, linked: true });
       const status = linked.error === 'not-ready' ? 503 : linked.error === 'no-athlete' ? 403 : 409;
       return json({ error: linked.error }, status);
     }
 
-    const match = await matchAppleIdentity(supabase, claims);
+    const match = await matchAppleIdentity(supabase, claims, accountFirst);
     if (match.kind === 'not-ready') return json({ error: 'not-ready' }, 503);
     if (match.kind === 'closed') return json({ error: 'account-closed' }, 403);
     if (match.kind === 'not-linked') return json({ error: 'not-linked' }, 403);
 
     const minted = await mintMemberSession(supabase, match.member, { way: 'apple', headers: request.headers });
     if (!minted.ok) {
-      console.error('[auth/apple] session mint failed:', minted.error);
+      console.error('[auth/apple] session mint failed:', errorWord(minted.error));
       return json({ error: 'failed' }, 500);
     }
     await stampSignedIn(supabase, match.member.id);
@@ -83,7 +100,7 @@ export async function POST(request: Request) {
     if (device) response.cookies.set(DEVICE_COOKIE, device, DEVICE_COOKIE_OPTIONS);
     return response;
   } catch (err) {
-    console.error('[auth/apple] failed:', err);
+    console.error('[auth/apple] failed:', errorCode(err));
     return json({ error: 'failed' }, 500);
   }
 }

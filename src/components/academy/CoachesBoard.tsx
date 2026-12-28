@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft, Plus, UserPlus } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { LoadError, PartialNote } from '@/components/ui';
 import { SizedImg } from '@/components/SizedImg';
 import type { AcademyCoachesResponse } from '@/app/api/academy/coaches/route';
 import {
@@ -50,7 +51,7 @@ function Face({ name, url, ring = 'ring-card', size = 26 }: { name: string; url?
   return (
     <span
       style={{ width: size, height: size }}
-      className={cn('grid shrink-0 place-items-center rounded-full bg-brand-600/15 text-3xs font-extrabold text-brand-600 ring-2', ring)}
+      className={cn('grid shrink-0 place-items-center rounded-full bg-brand-600/15 text-xs font-extrabold text-brand-600 ring-2', ring)}
     >
       {initialsOf(name)}
     </span>
@@ -87,8 +88,8 @@ export function CoachesBoard({
   const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
   // The coach list is the manager's read (it also lists who could be made a coach). A
   // coach looking at this board sees only the coaches their members name.
-  const { data, mutate } = useApi<AcademyCoachesResponse>(canManage ? '/api/academy/coaches' : null);
-  const { data: settingsData } = useApi<{ settings?: unknown }>('/api/academy/settings');
+  const { data, error, mutate } = useApi<AcademyCoachesResponse>(canManage ? '/api/academy/coaches' : null);
+  const { data: settingsData, error: settingsError, mutate: rereadSettings } = useApi<{ settings?: unknown }>('/api/academy/settings');
   const capacity = coachCapacityOf(settingsData?.settings);
   const { mutate: mutateKeys } = useSWRConfig();
 
@@ -163,6 +164,7 @@ export function CoachesBoard({
     }
   };
 
+  if (!coaches && error) return <LoadError onRetry={() => void mutate()} />;
   if (!coaches) {
     return (
       <div className="space-y-2.5" aria-busy>
@@ -173,6 +175,8 @@ export function CoachesBoard({
 
   return (
     <div className="space-y-2.5" dir="rtl">
+      {/* The places per coach are the usual number, not the saved one. */}
+      {!settingsData && !!settingsError && <PartialNote onRetry={() => void rereadSettings()} />}
       {cards.length === 0 && (
         <div className="rounded-card bg-card px-4 py-5 text-center text-sm text-ink-500">
           {canManage ? t('emptyManager') : t('emptyViewer')}
@@ -234,7 +238,7 @@ export function CoachesBoard({
                     </button>
                   ))}
                   {taken > FACES && (
-                    <span className="-ms-1 grid h-11 place-items-center px-1 text-2xs font-bold text-ink-400">
+                    <span className="-ms-1 grid h-11 place-items-center px-1 text-xs font-bold text-ink-400">
                       +<bdi dir="ltr">{taken - FACES}</bdi>
                     </span>
                   )}

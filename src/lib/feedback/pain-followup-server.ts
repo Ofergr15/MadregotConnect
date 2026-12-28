@@ -10,11 +10,12 @@ type Db = ReturnType<typeof createServerClient>;
  * the runner's academy coaches / club coaches), and admins / the super user, who see
  * everything anyway. A coach in scope whom the routing screen switched off can still read
  * the report but does not get the follow-up queue. Never the runner (owner).
+ * `at`: when the report was filed. Whoever covers for a coach works only on those of their days.
  */
-export async function mayFollowUp(db: Db, caller: VerifiedCaller, runnerId: string, cache?: Map<string, string[]>): Promise<boolean> {
+export async function mayFollowUp(db: Db, caller: VerifiedCaller, runnerId: string, cache?: Map<string, string[]>, at?: string | null): Promise<boolean> {
   if (!caller.athleteId && !caller.isSuperUser) return false;
   if (caller.athleteId === runnerId) return false;
-  if ((await callerMaySeePain(db, caller, runnerId)) !== 'staff') return false;
+  if ((await callerMaySeePain(db, caller, runnerId, { cover: { at } })) !== 'staff') return false;
   const roles = caller.roles ?? [caller.role];
   if (caller.isSuperUser || roles.includes('admin')) return true;
   let ids = cache?.get(runnerId);

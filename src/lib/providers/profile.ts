@@ -18,6 +18,7 @@
  *    that won't answer a profile question must cost nothing more than the profile
  *    question.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type Gender = 'male' | 'female';
@@ -124,12 +125,12 @@ export async function fillMissingProfileFields(
     if (Object.keys(updates).length === 0) return [];
     const { error } = await supabase.from('athletes').update(updates).eq('id', athleteId);
     if (error) {
-      console.warn(`Provider profile fill failed for ${athleteId}:`, error.message);
+      console.warn(`Provider profile fill failed for ${athleteId}:`, errorCode(error));
       return [];
     }
     return Object.keys(updates);
   } catch (error) {
-    console.warn(`Provider profile fill skipped for ${athleteId}:`, error);
+    console.warn(`Provider profile fill skipped for ${athleteId}:`, errorCode(error));
     return [];
   }
 }

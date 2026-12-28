@@ -78,7 +78,7 @@ export async function GET(request: Request) {
         .order('last_sent_at', { ascending: false })
         .limit(1),
       // The club's last posts, for "פורסם לאחרונה" (lib/publish/server.ts).
-      recentPublished(supabase, 40).catch(() => []),
+      recentPublished(supabase, 40).catch(() => null),
       clubMembers(supabase).catch(() => [] as string[]),
     ]);
 
@@ -115,7 +115,9 @@ export async function GET(request: Request) {
         ? { title: lastSent.title_he, sentAt: lastSent.last_sent_at, reached: lastSent.sent_count ?? 0 }
         : null,
       latestNote: latestNote ? { title: latestNote.title, date: latestNote.date } : null,
-      recent: recent.filter((p) => (levels[postType(p)] ?? 0) >= 1),
+      recent: (recent ?? []).filter((p) => (levels[postType(p)] ?? 0) >= 1),
+      // Not read is not "nothing was published": a send looks here for itself (lib/publish/find-sent).
+      ...(recent ? {} : { recentUnread: true }),
       // The denominator of each post's "reached X/N" (Content v4).
       members: members.length,
     });

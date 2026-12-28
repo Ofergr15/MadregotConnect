@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -32,7 +33,7 @@ export async function readIn<T>(
       return await fetchAllRows<T>((from, to) => page(chunk, from, to));
     } catch (err) {
       if (opts.orThrow) throw err;
-      console.warn(`[cron/tick] batched read failed: ${label}`, (err as { message?: string } | null)?.message ?? err);
+      console.warn(`[cron/tick] batched read failed: ${label}`, errorCode(err));
       return [];
     }
   }));

@@ -29,7 +29,7 @@ export function PlanDeadlineCard({ enabled }: { enabled: boolean }) {
   const { data, mutate } = useApi<{ card: DeadlineCard | null }>(enabled && on ? '/api/plan-builder/deadline' : null, { refreshInterval: 5 * 60_000 });
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'failed' | 'backFailed' | null>(null);
   const c = data?.card;
   if (!enabled || !on || !c) return null;
 
@@ -38,7 +38,7 @@ export function PlanDeadlineCard({ enabled }: { enabled: boolean }) {
   const when = (iso: string) => {
     const at = new Date(iso);
     const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(at.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short' }));
-    return { day: t(`day${dow}`), at: at.toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) };
+    return { day: t(`day${dow}`), at: at.toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }), message: c.messageApproval ?? 'goes' };
   };
   const names = (list: MissingTrainee[]) => {
     const shown = new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(list.slice(0, NAMES).map((m) => (m.lost ? t('nameLost', { name: m.name }) : m.draft ? t('nameDraft', { name: m.name }) : m.name)));
@@ -57,12 +57,13 @@ export function PlanDeadlineCard({ enabled }: { enabled: boolean }) {
   const hours = Math.max(0, Math.floor((Date.parse(c.deadline) - Date.now()) / 3_600_000));
 
   const setOff = async (off: boolean) => {
-    setBusy(true); setFailed(false);
+    const said = off ? 'failed' : 'backFailed';
+    setBusy(true); setFailed(null);
     try {
       const res = await fetch('/api/plan-builder/deadline', { method: 'PUT', headers: await bearerHeaders(true), body: JSON.stringify({ week: c.week, off }) });
-      if (!res.ok) setFailed(true);
+      if (!res.ok) setFailed(said);
       await mutate();
-    } catch { setFailed(true); } finally { setBusy(false); }
+    } catch { setFailed(said); } finally { setBusy(false); }
   };
 
   const link = 'inline-flex min-h-11 items-center text-sm font-bold text-ink-900 underline';
@@ -74,6 +75,7 @@ export function PlanDeadlineCard({ enabled }: { enabled: boolean }) {
       {c.off ? (
         <>
           <p className="mt-2 text-sm text-ink-900">{t('offSaid')}</p>
+          <p className="mt-0.5 text-sm text-ink-700">{t('offNote')}</p>
           {c.mayOff && <button type="button" className={link} disabled={busy} onClick={() => void setOff(false)}>{t('back')}</button>}
         </>
       ) : c.done ? (
@@ -85,7 +87,9 @@ export function PlanDeadlineCard({ enabled }: { enabled: boolean }) {
         <>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-[#FFF3DC] px-3 py-2.5 text-sm text-[#7A4B00]">
             <b>{c.late ? t('passed') : t(manager ? 'dueManager' : 'due')}</b>
-            <span>{!c.late ? t('left', { hours }) : !manager ? t('stillOpen') : rows.length ? t('missingAt', { n: rows.length }) : null}</span>
+            {!c.late && <span>{t('left', { hours })}</span>}
+            {c.late && manager && rows.length > 0 && <span className="w-full">{t('missingAt', { n: rows.length })}</span>}
+            {c.late && <span className="w-full">{t('lateGoes')}</span>}
           </div>
           <ul className="mt-1 divide-y divide-page">
             {c.club && !(manager && c.late && clubIn) && (
@@ -97,16 +101,15 @@ export function PlanDeadlineCard({ enabled }: { enabled: boolean }) {
               sub={mine.missing.length ? names(mine.missing) : `✓ ${t('none')}`} end={t('count', { done: mine.done, total: mine.total })} />}
             {rows.map((x) => (
               <Row key={x.id} title={x.name} end={t('count', { done: x.done, total: x.total })}
-                sub={x.done === x.total ? `✓ ${t('none')}` : x.missing?.length ? names(x.missing) : t('missing', { names: x.total - x.done })} />
+                sub={x.done === x.total ? `✓ ${t('none')}` : x.missing?.length ? names(x.missing) : t('missingN', { n: x.total - x.done })} />
             ))}
-            {c.noCoach > 0 && <Row title={t('noCoach')} sub={t('noCoachSub')} end={String(c.noCoach)} />}
+            {c.noCoach > 0 && <Row title={t('noCoach')} sub={t('noCoachSub')} end={t('trainees', { n: c.noCoach })} />}
           </ul>
-          {!manager && <Link href={enterUrl} className="mt-3 flex min-h-12 items-center justify-center rounded-full bg-ink-900 px-4 text-[15px] font-bold text-white">{one ? t('enterOf', { name: one.name }) : t('enter')}</Link>}
-          {manager && c.late && <p className="mt-2 text-13 text-ink-700">{t('nothingSent')}</p>}
+          {!manager && <Link href={enterUrl} className="mt-3 flex min-h-12 items-center justify-center rounded-full bg-ink-900 px-4 text-[15px] font-bold text-white">{c.club && !clubIn ? t('enterClub') : one ? t('enterOf', { name: one.name }) : t('enter')}</Link>}
           {c.mayOff && <button type="button" className={link} disabled={busy} onClick={() => setAsking(true)}>{t('off')}</button>}
         </>
       )}
-      {failed && <p role="alert" className="mt-1 text-13 text-accent-red">{t('failed')}</p>}
+      {failed && <p role="alert" className="mt-1 text-13 text-accent-red">{t(failed)}</p>}
       <ConfirmSheet open={asking} onOpenChange={setAsking} title={t('offAsk', { date })} description={t('offText')} confirmLabel={t('offYes')} cancelLabel={t('cancel')} danger={false}
         onConfirm={() => { setAsking(false); void setOff(true); }} />
     </section>

@@ -6,6 +6,7 @@ import { countsInTotals, currentPeriod, periodTotals } from '@/lib/activities/pe
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { weekChoiceOf } from '@/lib/week-choice';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -172,7 +173,7 @@ export async function GET(request: Request) {
       ...choice.echo,
     });
   } catch (err: any) {
-    console.error('summary error:', err);
+    console.error('summary error:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

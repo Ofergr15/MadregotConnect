@@ -22,6 +22,9 @@ const GROUPS = [
 ];
 
 beforeEach(() => {
+  // Each test is a tab of its own: the form keeps what was typed in one.
+  sessionStorage.clear();
+  window.history.replaceState(null, '');
   vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve({
     json: () => Promise.resolve(String(url).includes('/api/public/groups') ? { groups: GROUPS } : { features: {} }),
   })));
@@ -123,10 +126,14 @@ describe('JoinFlow i18n', () => {
     expect(text()).toContain('Joining Madregot 👋');
     expect(text()).not.toMatch(HEBREW);
     cleanup();
+    sessionStorage.clear();
+    window.history.replaceState(null, '');
     await mount('en', 'club');
     expect(text()).toContain('Track: 🏃 The club · Change');
     expect(text()).not.toMatch(HEBREW);
     cleanup();
+    sessionStorage.clear();
+    window.history.replaceState(null, '');
     await walkToPack('en', '2:41:20');
     expect(text()).toContain('Based on 2:41:20 (Marathon) — Pack 1 suits you');
     expect(text()).not.toMatch(HEBREW);

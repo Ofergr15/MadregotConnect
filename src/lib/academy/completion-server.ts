@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 import { thresholdPaceSec } from './tests';
 import { buildCompletion, type Completion, type CompletionRow } from './completion';
 import { loadGoals } from './goal-server';
@@ -104,7 +105,7 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
     coachIdsByTrainee(db, undefined, people.map(p => ({ id: p.id, academy_coach_id: p.academy_coach_id ?? null })), { orThrow: true }),
     // The list is about tests, bands and coaches (and "ask for tests" needs no goal): it stands without the goals.
     loadGoals(db, ids).catch((err: unknown) => {
-      console.error('academy completion: goals read failed:', err);
+      console.error('academy completion: goals read failed:', errorCode(err));
       return null;
     }),
   ]);
@@ -117,7 +118,7 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
   const coachNames = new Map<string, string>();
   if (allCoachIds.length) {
     const { data, error } = await db.from('athletes').select('id, name').in('id', allCoachIds);
-    if (error) console.error('academy completion: coach names not read:', error);
+    if (error) console.error('academy completion: coach names not read:', errorCode(error));
     for (const c of (data || []) as any[]) coachNames.set(String(c.id), String(c.name || ''));
   }
 

@@ -30,17 +30,17 @@ const { default: Page } = await import('@/app/(app)/dashboard/plan/new/page');
 const run = (name: string) => ({ dayOfWeek: 0, name, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 8000, targetType: 'no_target' }] }) as ParsedWorkout;
 const packs = (name: string) => splitIntoGroups({ workouts: [run(name)] } as never);
 type Put = { plan_id?: string; onlyWhileDraft?: true; status?: string; parsed_workouts?: ReturnType<typeof packs> };
-let status: string, puts: Put[], fail: boolean, hold: Promise<void> | null, reading: Promise<void> | null, sentMeanwhile: boolean;
-let first: string | null, boardsStopped: string | null;
+let status: string, puts: Put[], fail: boolean, hold: Promise<void> | null, reading: Promise<void> | null, sentMeanwhile: boolean, changedMeanwhile: boolean;
+let first: string | null, boardsStopped: string | null, refused: object | null;
 const t = he.planner;
 
 beforeEach(() => {
-  first = null; boardsStopped = null; status = 'pushed'; puts = []; fail = false; hold = null; reading = null; sentMeanwhile = false; nav.push.mockClear(); nav.replace.mockClear();
+  first = null; boardsStopped = null; refused = null; status = 'pushed'; puts = []; fail = false; hold = null; reading = null; sentMeanwhile = false; changedMeanwhile = false; nav.push.mockClear(); nav.replace.mockClear();
   vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
     const answer = (code: number, body: unknown) => new Response(JSON.stringify(body), { status: code });
     if (url.startsWith('/api/plans?')) { const week = new URLSearchParams(url.split('?')[1]).get('week_start_date')!; first ??= week; return answer(200, { plans: [{ id: week === first ? 'p' : 'q', week_start_date: week, status, created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs(week === first ? 'old' : 'the other week') }] }); }
     if (url === '/api/plans/sync-from-program') { await reading; return answer(200, { workouts: [run('new text')] }); }
-    if (url === '/api/plans' && init?.method === 'PUT') { const b = JSON.parse(init.body!) as Put; puts.push(b); await hold; if (b.onlyWhileDraft && sentMeanwhile) return answer(409, { code: 'week_sent', plan: { id: 'p', week_start_date: first, status: 'pushed', created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs('theirs') } }); return fail ? answer(500, { error: 'down' }) : answer(200, { plan: {} }); }
+    if (url === '/api/plans' && init?.method === 'PUT') { const b = JSON.parse(init.body!) as Put; puts.push(b); await hold; if (refused) return answer(400, refused); if (b.onlyWhileDraft && changedMeanwhile) return answer(409, { code: 'week_changed', error: 'x', days: [0], weekVersion: 'v' }); if (b.onlyWhileDraft && sentMeanwhile) return answer(409, { code: 'week_sent', plan: { id: 'p', week_start_date: first, status: 'pushed', created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs('theirs') } }); return fail ? answer(500, { error: 'down' }) : answer(200, { plan: {} }); }
     if (url === '/api/plans/p/clipboards' && boardsStopped) return answer(409, { error: 'x', code: boardsStopped });
     if (url === '/api/plans/p/clipboards') return answer(200, { plan: { parsed_workouts: packs('published') } });
     return answer(404, {});
@@ -101,6 +101,20 @@ describe('until it is saved', () => {
     expect(puts.map((p) => [names(p), p.status])).toEqual([[['new text'], undefined]]);
     expect(week()).toBe('published');
     expect(said()).toBe(false);
+  });
+  it('the save before the publish was refused: the coach reads why, and not the general line; a fault of the server is the general line', async () => {
+    const why = 'השבוע לא נשמר: לא ידוע באיזה יום ״tempo״.';
+    refused = { error: why, code: 'bad_day' };
+    await read();
+    await press(t.reviewAndPublishShort + t.reviewAndPublish);
+    await press('publish it');
+    expect(document.body.textContent).toContain(why);
+    expect(document.body.textContent).not.toContain(t.errors.couldNotSaveReviewed);
+    expect(week()).toBe('new text');
+    refused = null; fail = true;
+    await press('publish it');
+    expect(document.body.textContent).toContain(t.errors.couldNotSaveReviewed);
+    expect(document.body.textContent).not.toContain('down');
   });
   it.each([['week_changed', t.errors.boardsWeekChanged], ['week_busy', t.errors.weekBusy]])('the boards were stopped (%s): the coach is told why, and the week is not shown as published', async (code, words) => {
     boardsStopped = code;
@@ -178,6 +192,16 @@ describe('while the file is being read', () => {
     expect(said()).toBe(true);
     await press('edit');
     expect(puts).toHaveLength(1);
+  });
+  it('a day changed by somebody else while it was being saved: said in the words of every other save, the text stays, and theirs can be loaded', async () => {
+    status = 'draft'; changedMeanwhile = true;
+    await reads(); await done();
+    expect(week()).toBe('new text');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t.errors.weekChanged.split('(')[0]);
+    expect(document.body.textContent).not.toContain(t.errors.failedToSaveDraft);
+    await press(t.loadChangedWeek);
+    await waitFor(() => expect(week()).toBe('old'), { timeout: 20_000 });
+    expect(document.body.textContent).not.toContain(t.errors.weekChanged.split('(')[0]);
   });
   it.each(['pushed', 'draft'])('another week is on the screen when it ends (%s): the text is dropped, that week is not touched, and it is said', async (st) => {
     status = st;

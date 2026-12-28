@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -23,7 +24,7 @@ async function run(request: Request) {
     console.log('[partner-orders]', JSON.stringify(result));
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    console.error('[partner-orders] failed:', error);
+    console.error('[partner-orders] failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

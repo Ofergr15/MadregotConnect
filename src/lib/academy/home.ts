@@ -320,8 +320,8 @@ export function buildWaiting(input: WaitingInput): WaitingItem[] {
     const people = [...new Map(dispatch.map((d) => [d.athleteId, d.name])).values()];
     out.push({
       key: 'dispatch', kind: 'dispatch',
-      title: people.length === 1 ? `${people[0]} · לא הגיע לשעון` : `${people.length} לא הגיעו לשעון`,
-      sub: people.length === 1 ? 'אימון שלא אושר על השעון' : firstNames(people),
+      title: people.length === 1 ? `${people[0]} · לא נשלח לשעון` : `ל־${people.length} לא נשלח לשעון`,
+      sub: people.length === 1 ? 'אימון שלא נשלח, או שעוד לא ידוע אם נשלח' : firstNames(people),
       ageHours: oldest(dispatch.map((d) => hoursSince(d.sentAt, now))),
       action: 'לשעונים',
       target: { section: 'dispatch' },

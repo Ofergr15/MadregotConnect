@@ -37,33 +37,36 @@ export class FakeGarminClient {
   async verifyWorkoutOnAccount(id: string) { if (!garmin.account.has(id)) throw new Error('not on account'); }
 }
 
-export function watchWorld() {
+/** `more`: tables, or columns beside a table's own, that a test needs too, and what is unique in them. */
+export function watchWorld(more: { schema?: Record<string, string[]>; unique?: Record<string, string[][]> } = {}) {
   Object.assign(garmin, { creates: 0, fail: null, gate: null });
   garmin.account.clear();
+  const schema: Record<string, string[]> = {
+    athletes: ['id', 'name', 'email', 'coach_id', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'group_id',
+      'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'max_hr_bpm',
+      // What connecting and disconnecting a source writes and reads.
+      'garmin_authed_at', 'garmin_auth_failed_at', 'garmin_last_sync_at', 'garmin_connected_at', 'garmin_connected_via', 'onboarding_status',
+      'strava_auth', 'strava_athlete_id', 'strava_connected_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'data_source',
+      // What an approval writes and asks.
+      'approved_at', 'approved_by', 'invite_token', 'first_seen_at', 'removed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'birth_date'],
+    signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at'],
+    academy_candidates: ['id', 'email', 'athlete_id'],
+    groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
+    weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
+    weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'published_by', 'publish_at', 'publish_opts', 'created_by', 'created_at', 'source', 'version', 'body'],
+    workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'workout_key', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'device_confirmed_at', 'provider', 'superseded_at', 'provider_plan_id', 'removed_at'],
+    athlete_activities: ['id', 'athlete_id', 'garmin_workout_id', 'activity_name', 'start_time', 'distance', 'duration', 'source', 'activity_type'],
+    activity_plan_matches: ['id', 'weekly_plan_id', 'athlete_id', 'workout_key'],
+    feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
+    app_settings: ['key', 'value', 'updated_at'],
+    scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
+    day_sessions: ['session_date', 'published_at'],
+    plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
+  };
+  for (const [t, cols] of Object.entries(more.schema ?? {})) schema[t] = [...new Set([...(schema[t] ?? []), ...cols])];
   const db = createMemoryDb({
-    schema: {
-      athletes: ['id', 'name', 'email', 'coach_id', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'group_id',
-        'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'max_hr_bpm',
-        // What connecting and disconnecting a source writes and reads.
-        'garmin_authed_at', 'garmin_auth_failed_at', 'garmin_last_sync_at', 'garmin_connected_at', 'garmin_connected_via', 'onboarding_status',
-        'strava_auth', 'strava_athlete_id', 'strava_connected_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'data_source',
-        // What an approval writes and asks.
-        'approved_at', 'approved_by', 'invite_token', 'first_seen_at', 'removed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'birth_date'],
-      signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at'],
-      academy_candidates: ['id', 'email', 'athlete_id'],
-      groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
-      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
-      weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'published_by', 'publish_at', 'publish_opts', 'created_by', 'created_at', 'source', 'version', 'body'],
-      workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'workout_key', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'device_confirmed_at', 'provider', 'superseded_at', 'provider_plan_id'],
-      athlete_activities: ['id', 'athlete_id', 'garmin_workout_id', 'activity_name', 'start_time', 'distance', 'duration', 'source', 'activity_type'],
-      activity_plan_matches: ['id', 'weekly_plan_id', 'athlete_id', 'workout_key'],
-      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
-      app_settings: ['key', 'value', 'updated_at'],
-      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
-      day_sessions: ['session_date', 'published_at'],
-      plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
-    },
-    unique: { plan_push_status: [['athlete_id', 'version_id']] },
+    schema,
+    unique: { plan_push_status: [['athlete_id', 'version_id']], ...more.unique },
     // As Postgres: a status outside the enum `plan_status` refuses the whole query, a filter as much as a write.
     fail: (q) => {
       if (q.table !== 'weekly_plans') return null;

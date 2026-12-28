@@ -28,7 +28,8 @@ somebody not let in yet (`not_a_member`), or an under-21 (`not_here`; a neutral 
 - `returned` by the academy manager: only while a recorded leave is why they are out, else 409 `not_left`. Whom an admin took out only an admin brings back.
 - `edit_reason`: send what changes; null clears it. Also adds a reason for somebody an admin took out.
 
-200: `{ ok, state: { status, availability, availabilityReason, removedAt, leftReason }, event, needsWatchReconnect? }`. `event` null = done, but not in the history.
+200: `{ ok, state: { status, availability, availabilityFrom?, availabilityUntil?, availabilityReason, removedAt, leftReason }, event, needsWatchReconnect? }`. `event` null = done, but not in the history.
+`availabilityFrom` `availabilityUntil` (null = until they say): the days of a break that is on or still ahead (`availability` is then `active`). Its kind is not told. Not of an under-21.
 
 Errors `{ error, code }`: 400 `bad_action` `bad_reason` `bad_note` `bad_effective_on` `bad_can_return` `bad_return_after` `nothing_to_change` · 403 above and `academy_only` ·
 404 `not_found` · 409 `already_left` `not_left` `is_left` `no_change` `already_active` `nothing_to_undo` `undo_expired` `deleted_account` `changed` (read again) ·
@@ -52,7 +53,7 @@ Not in it, and not counted: admins, test accounts, deleted accounts, under-21s. 
 ## Where they came from
 
 One place: the member's own newest join request (`signup_requests.intake`). `heardFrom` is their answer (the form, or `POST /api/onboarding/heard`);
-an admin's word is kept beside it as `staffSource` and is the one shown. No migration. Nothing is stamped at the sign-up and the door (invite, Strava, Apple) is not read as a source.
+an admin's word is kept beside it as `staffSource` and is the one shown. When nobody said, the door on the request is it, with `via: "signup"`: `invite` (`channel`) or `strava` (`source`). No migration. Apple is not written on a request, so it is never read.
 
 - `GET /api/admin/members/{id}/acquisition`: admin, and the academy manager about an academy member.
   `{ available, canEdit, acquisition: { source, via: "staff" | "signup", note, referredBy: { id, name } | null, setBy, setAt } | null }`. `canEdit` false without a join request.

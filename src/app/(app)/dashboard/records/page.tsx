@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Trophy } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { SkeletonList, SegmentedControl, EmptyState } from '@/components/ui';
+import { SkeletonList, SegmentedControl, EmptyState, LoadError } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { formatTime } from '@/lib/academy/benchmark';
 import { cn } from '@/lib/utils';
@@ -55,7 +55,7 @@ function recordYear(date: string | null): string {
 
 export default function ClubRecordsPage() {
   const t = useTranslations('records');
-  const { data } = useApi<{ buckets?: Bucket[]; computedAt?: string; athleteCount?: number }>('/api/club/records?view=buckets');
+  const { data, error, mutate } = useApi<{ buckets?: Bucket[]; computedAt?: string; athleteCount?: number }>('/api/club/records?view=buckets');
   // Memoised, not `data?.buckets || []`: a fresh [] every render would be a new
   // dependency for the useMemo below on every render.
   const buckets = useMemo(() => data?.buckets || [], [data]);
@@ -94,6 +94,8 @@ export default function ClubRecordsPage() {
 
       {view === 'champions' ? (
         <Champions />
+      ) : loading && error ? (
+        <LoadError onRetry={() => void mutate()} />
       ) : loading ? (
         <SkeletonList count={6} />
       ) : buckets.length === 0 ? (

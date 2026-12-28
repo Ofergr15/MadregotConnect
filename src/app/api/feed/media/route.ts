@@ -8,6 +8,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { IMMUTABLE_CACHE_SECONDS, PHOTO_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
 import { photoWithoutMetadata } from '@/lib/images/without-metadata';
 import { storeVariants } from '@/lib/images/variants-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
       .upload(path, buffer, { contentType, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
-      console.error('Feed media upload: storage rejected the upload:', uploadError.message);
+      console.error('Feed media upload: storage rejected the upload:', errorCode(uploadError));
       return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
     }
 
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
       media: { path, url: withVariantMarker(urlData.publicUrl, sizes), w: Number.isFinite(w) ? w : null, h: Number.isFinite(h) ? h : null, sizes },
     });
   } catch (err: unknown) {
-    console.error('Feed media upload error:', err);
+    console.error('Feed media upload error:', errorCode(err));
     return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
   }
 }

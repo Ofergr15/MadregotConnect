@@ -227,9 +227,10 @@ export async function clubAfterAcademy(o: AfterClubSend): Promise<string[]> {
       if (!(await o.garmin.workoutExists(row.garmin_workout_id))) continue;
 
       const line = `day=${row.workout_date} key=${row.workout_key} plan=${row.plan_id} delivery=${row.id} garmin=${row.garmin_workout_id}${row.noBirth ? ' birth=unknown' : ''}`;
+      const said = line.replace(/ garmin=\S*/, '');
       const event = (message: string) => o.supabase.from('client_events').insert([{ kind: LEFT_ACADEMY_KIND, route: 'push-week', athlete_id: o.athleteId, message }]);
       const note = (what: string) => event(`${what} ${line}`);
-      const stays = async (why: string) => { console.info(`[left-academy] ${why} ${line}`); await note(why); };
+      const stays = async (why: string) => { console.info(`[left-academy] ${why} ${said}`); await note(why); };
 
       const kept = structureOf(row.workout_data);
       if (!kept) { await stays('kept_steps'); continue; }
@@ -253,7 +254,7 @@ export async function clubAfterAcademy(o: AfterClubSend): Promise<string[]> {
       } catch (err) {
         noteSwallowed('watch.left-academy.garmin', err);
       }
-      console.info(`[left-academy] ${off ? 'removed' : 'not_clear'} ${line}`);
+      console.info(`[left-academy] ${off ? 'removed' : 'not_clear'} ${said}`);
       if (!off) { await note('not_clear'); break; }
       gone.push(row.workout_date);
       // The row says "on the watch", which is not true any more. The coach's week itself stays as it is.

@@ -6,10 +6,10 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
-import { SkeletonList } from '@/components/ui';
+import { BackNav, SkeletonList } from '@/components/ui';
 import { FeatureSettings, StateCard, type StoriesHome } from '@/components/stories/StoryAdmin';
 import { Group, SectionHead } from '@/components/content/hub-ui';
-import { birthdayHref, birthdayReady, dayWord, shortDate } from '@/lib/stories/area';
+import { birthdayHref, birthdayReady, dayWord, type DayWords, shortDate } from '@/lib/stories/area';
 import type { BirthdayConfig } from '@/lib/birthday-year/server';
 import type { StoryState } from '@/lib/stories/gate';
 import { cn } from '@/lib/utils';
@@ -25,10 +25,12 @@ interface Prep { athleteId: string; name: string | null; avatarUrl: string | nul
 const VARS = { '--c': '#e0306e', '--c2': '#fde8ef', '--ci': '#a01d4c' } as CSSProperties;
 
 /** "היום" / "מחר", else the date ("ש׳ 24.10"). */
-const when = (day: string, today: string) => { const w = dayWord(day, today); return w === 'היום' || w === 'מחר' ? w : shortDate(day); };
+const when = (day: string, today: string, words: DayWords) => { const w = dayWord(day, today, words); return w === words.today || w === words.tomorrow ? w : shortDate(day, words.days); };
 
 export default function BirthdaysPage() {
   const t = useTranslations('birthdaysPage');
+  const tHome = useTranslations('storiesHome');
+  const words: DayWords = { today: tHome('today'), tomorrow: tHome('tomorrow'), days: useTranslations('common').raw('dayNamesShort') as string[] };
   const { data: st, mutate: reSt } = useApi<StoriesHome>('/api/admin/stories');
   const { data: up, error } = useApi<{ today: string; rows: Up[] }>('/api/admin/stories/upcoming?feature=birthday');
   const { data: prep } = useApi<{ rows: Prep[] }>('/api/admin/birthdays');
@@ -59,7 +61,7 @@ export default function BirthdaysPage() {
   return (
     <div style={VARS} className="pb-8" dir="rtl">
       <div className="flex h-11 items-center">
-        <Link href="/dashboard/content" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">‹ {t('back')}</Link>
+        <BackNav label={t('back')} href="/dashboard/content" swipe={false} className="mb-0" />
       </div>
       <div className="flex items-center gap-3 pb-3">
         <span aria-hidden className="grid h-[46px] w-[46px] place-items-center rounded-[12px] text-[24px]" style={{ background: 'var(--c)' }}>🎂</span>
@@ -73,7 +75,7 @@ export default function BirthdaysPage() {
 
       {waiting.length > 0 && (<>
         <SectionHead trailing={<span className="rounded-full px-2 text-[11px] font-extrabold text-white" style={{ background: 'var(--c)' }}>{waiting.length}</span>}>{t('waiting')}</SectionHead>
-        <Group>{waiting.map((r) => row(r, <span className="text-[12.5px] font-extrabold" style={{ color: 'var(--c)' }}>{t('prepare')}</span>, t('waitingSub', { when: when(r.period, today) })))}</Group>
+        <Group>{waiting.map((r) => row(r, <span className="text-[12.5px] font-extrabold" style={{ color: 'var(--c)' }}>{t('prepare')}</span>, t('waitingSub', { when: when(r.period, today, words) })))}</Group>
       </>)}
 
       {week.length > 0 && (<>
@@ -81,13 +83,13 @@ export default function BirthdaysPage() {
         <Group>{week.map((r) => row(r,
           skipped(r) ? <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-extrabold text-ink-400">{t('skipped')}</span>
             : known ? <span className="text-[12.5px] font-extrabold text-[#15803d]">{t('ready')}</span> : null,
-          `${when(r.period, today)}${r.summary && r.summary !== 'ברירת מחדל' ? ` · ${r.summary}` : ''}`))}</Group>
+          `${when(r.period, today, words)}${r.summary && r.summary !== 'ברירת מחדל' ? ` · ${r.summary}` : ''}`))}</Group>
       </>)}
 
       {later.length > 0 && (<>
         <SectionHead gray>{t('later')}</SectionHead>
         <Group>{later.map((p) => row({ athleteId: p.athleteId, name: p.name, avatarUrl: p.avatarUrl, period: p.birthday },
-          null, shortDate(p.birthday)))}</Group>
+          null, shortDate(p.birthday, words.days)))}</Group>
       </>)}
 
       {up && prep && waiting.length === 0 && week.length === 0 && later.length === 0 && (

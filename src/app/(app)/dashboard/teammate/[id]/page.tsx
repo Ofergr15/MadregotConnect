@@ -7,7 +7,7 @@ import { AlertCircle, Star, UserCheck, UserPlus } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { StaffAthletePanel } from '@/components/staff/StaffAthletePanel';
 import { useAthleteId } from '@/lib/use-athlete-id';
-import { Button, EmptyState, LoadingBlock, Skeleton, BackNav, SaveFailed } from '@/components/ui';
+import { Button, EmptyState, LoadError, LoadingBlock, Skeleton, BackNav, SaveFailed } from '@/components/ui';
 import { cn, profilePackChip } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import CoreRunnerBadge from '@/components/CoreRunnerBadge';
@@ -70,7 +70,7 @@ export default function TeammateProfilePage() {
   // on render #1 there is no "not read yet" state left to distinguish.
   const viewerId = useAthleteId();
 
-  const { data: profile, error: profileError, isLoading: profileLoading } = useApi<PublicProfile>(
+  const { data: profile, error: profileError, isLoading: profileLoading, mutate: rereadProfile } = useApi<PublicProfile>(
     id ? `/api/athletes/${id}/public` : null,
   );
 
@@ -171,6 +171,16 @@ export default function TeammateProfilePage() {
   }
 
   if (profileLoading) return <LoadingBlock className="min-h-[60vh]" />;
+
+  const profileStatus = (profileError as { status?: number } | undefined)?.status;
+  if (!profile && profileError && profileStatus !== 404 && profileStatus !== 403 && profileStatus !== 400) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-4">
+        <BackNav label={tc('back')} onBack={() => router.back()} />
+        <LoadError onRetry={() => { void rereadProfile(); }} />
+      </div>
+    );
+  }
 
   if (profileError || !profile) {
     return (

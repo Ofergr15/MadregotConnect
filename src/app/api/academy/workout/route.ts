@@ -23,6 +23,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { newestFirst, reviewOfRun, type ReviewKey } from '@/lib/academy/review-of-run';
 import { isStrengthRow, loadStrengthDays, strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
 import { strengthVerdicts } from '@/lib/activities/strength-adherence';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** The run as read: the load columns plus the keys and feel the extras read. NUMERIC arrives as a string. */
 type WorkoutActRow = Omit<LoadActivity, 'distance' | 'duration'> & {
@@ -137,7 +138,7 @@ async function loadExtras(
     console.error('Academy workout: the saved answer was not read:', (feedbackRes.error as { code?: string }).code);
     return { ...extras, feedbackUnread: true, activity: extras.activity && { ...extras.activity, garminId: null } };
   } catch (err) {
-    console.error('Academy workout extras failed (the sheet still answers):', err);
+    console.error('Academy workout extras failed (the sheet still answers):', errorCode(err));
     return null;
   }
 }
@@ -151,7 +152,7 @@ export const dynamic = 'force-dynamic';
  * One planned workout, planned vs actual — the sheet the trainee opens by tapping
  * a row on their academy home (mockup academy-plan-vs-actual). A date answers its first workout, as every installed
  * app asks; `workoutKey` answers that workout of the day, with its own run or none (404 when the day has no such key).
- * `notJudged`: the day has a run nobody matched to this workout, so it is neither done nor missed.
+ * `notJudged`: the day has a run nobody matched to this workout, so it is neither done nor missed (the day's first one too).
  *
  * WHO: the trainee themselves, their own coach, and the manager — `mayCoach`, the
  * academy's 1:1 line, not `mayActFor`'s "any staff". A grade is between a runner
@@ -212,7 +213,7 @@ export async function GET(request: Request) {
     // at) before they are priced or given a watch range. Tests that can't be read cost the extras, not the screen.
     let testsUnread = false;
     const testsP: Promise<TestPoint[] | null> = loadTestsFor(supabase, [athleteId], () => { testsUnread = true; }).then(t => t[athleteId] || [], (err) => {
-      console.error('Academy workout tests not read (the sheet still answers):', err);
+      console.error('Academy workout tests not read (the sheet still answers):', errorCode(err));
       return null;
     });
     const basisP = testsP.then(t => loadPlanBasis(supabase, athleteId, sundayOf(date), t?.length ? t[t.length - 1].thresholdSec : null))
@@ -248,7 +249,7 @@ export async function GET(request: Request) {
     let feedback: { text: string; mentorName: string | null } | null = null;
     // The sheet stands without it; no review is then not "your coach wrote nothing".
     const reviewUnread = !!feedbackRes.error && !isSchemaMissing(feedbackRes.error);
-    if (reviewUnread) console.error('Academy workout review not read (the sheet still answers):', feedbackRes.error);
+    if (reviewUnread) console.error('Academy workout review not read (the sheet still answers):', errorCode(feedbackRes.error));
     const reviews = (feedbackRes.error ? [] : feedbackRes.data ?? []) as Array<{ note?: string; rendered?: string; author_id?: string } & ReviewKey>;
     // The graded run's own, else the day's, else the newest: a review of the day is never hidden.
     // Another workout of the day has only its own run's: the day's review stands on the first.
@@ -281,8 +282,8 @@ export async function GET(request: Request) {
     }
     const strength = strengthRowFields(row, strengthOf);
     const ranThatDay = [...(week?.workouts ?? []).map((w) => w.actual), ...(week?.unmatched ?? [])].some((r) => r?.date === date);
-    const notJudged = !!other && !other.completed && !other.planned.optional && date < israelToday() && !('strengthActivityId' in strength)
-      && (inList ? !!inList.notJudged : ranThatDay || isStrengthRow(other));
+    const notJudged = !('strengthActivityId' in strength) && (!!row.notJudged || (!!other && !other.completed && !other.planned.optional && date < israelToday()
+      && (inList ? !!inList.notJudged : ranThatDay || isStrengthRow(other))));
     const sheet = buildWorkoutSheet({
       row,
       tolerances: report.tolerances,
@@ -297,7 +298,7 @@ export async function GET(request: Request) {
         : null,
       feedback,
     });
-    if (sheet.status.kind === 'missed' && other && (notJudged || other.planned.optional)) sheet.status = { kind: 'upcoming' };
+    if (sheet.status.kind === 'missed' && (notJudged || other?.planned.optional)) sheet.status = { kind: 'upcoming' };
     const extras = tests && await loadExtras(supabase, { athleteId, date, row, sheet, write: !caller.viewingAsBy, tests, testsUnread, basis });
     // An academy manager may open a club runner here (mayCoach) but not their pain. The answer is about a run of this week, so it is not older.
     if (extras?.feedback && !(await callerMaySeePainAnswer(supabase, caller, athleteId, `${sundayOf(date)}T00:00:00+03:00`))) {
@@ -306,7 +307,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ sheet, ...(reviewUnread ? { reviewUnread: true } : {}), ...(extras ?? {}), ...strength, ...(notJudged ? { notJudged: true } : {}),
       ...(listed.length ? { sameDay: [...(first ? [first] : []), ...listed].filter((w) => w.planned.workoutKey !== graded.planned.workoutKey).map((w) => ({ workoutKey: w.planned.workoutKey, name: w.name })) } : {}) });
   } catch (error: unknown) {
-    console.error('Academy workout sheet error:', error);
+    console.error('Academy workout sheet error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the workout' }, { status: 500 });
   }
 }

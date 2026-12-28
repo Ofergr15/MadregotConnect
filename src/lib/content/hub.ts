@@ -56,15 +56,18 @@ export function postsOf(posts: PublishedPost[], type: ContentType): PublishedPos
   return posts.filter((p) => postType(p) === type).sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** `contentHub` messages. The functions that take it speak the reader's language; without it, Hebrew. */
+export type HubWords = (key: string, v?: Record<string, string | number>) => string;
+
 /** The chips a published row carries: only the numbers this post has. */
 export interface ResultChip { key: 'likes' | 'delivered' | 'answers' | 'comments' | 'photos'; text: string }
-export function resultChips(p: PublishedPost, members: number): ResultChip[] {
+export function resultChips(p: PublishedPost, members: number, t?: HubWords): ResultChip[] {
   const out: ResultChip[] = [];
-  if (p.answers != null) out.push({ key: 'answers', text: `${p.answers} ענו` });
+  if (p.answers != null) out.push({ key: 'answers', text: t ? t('answered', { n: p.answers }) : `${p.answers} ענו` });
   else out.push({ key: 'likes', text: String(p.likes) });
   if (p.delivered != null && p.delivered > 0) out.push({ key: 'delivered', text: members > 0 ? `${Math.min(p.delivered, members)}/${members}` : String(p.delivered) });
   if (p.comments > 0) out.push({ key: 'comments', text: String(p.comments) });
-  if (p.photos) out.push({ key: 'photos', text: `${p.photos} תמונות` });
+  if (p.photos) out.push({ key: 'photos', text: t ? t('photosN', { n: p.photos }) : `${p.photos} תמונות` });
   return out;
 }
 
@@ -104,19 +107,19 @@ export type Waiting =
   | { type: 'cheers'; title: string; sub: string; athleteId: string; action: 'approve' };
 
 /** Photos in the folder the club hasn't seen yet. Nothing found, or all of it out: nothing waits. */
-export function photosWaiting(s: PhotosStatus | null | undefined): Waiting | null {
+export function photosWaiting(s: PhotosStatus | null | undefined, t?: HubWords): Waiting | null {
   if (!s) return null;
   const fresh = s.found - s.published;
   if (fresh <= 0) return null;
   return {
     type: 'photos', action: 'publish', previews: s.previews,
-    title: s.published ? `${fresh} תמונות חדשות · ${s.name}` : `${s.found} תמונות · ${s.name}`,
-    sub: s.published ? 'להוסיף לכרטיס בפיד' : 'מחכות לאישור',
+    title: t ? t(s.published ? 'waitPhotosNew' : 'waitPhotos', { n: s.published ? fresh : s.found, name: s.name }) : s.published ? `${fresh} תמונות חדשות · ${s.name}` : `${s.found} תמונות · ${s.name}`,
+    sub: t ? t(s.published ? 'waitPhotosNewSub' : 'waitPhotosSub') : s.published ? 'להוסיף לכרטיס בפיד' : 'מחכות לאישור',
   };
 }
 
 /** The survey that closes soonest and still has people who haven't answered. */
-export function surveyWaiting(open: OpenSurvey[], members: number, today: string): Waiting | null {
+export function surveyWaiting(open: OpenSurvey[], members: number, today: string, t?: HubWords): Waiting | null {
   const pending = open.filter((s) => members <= 0 || s.answers < members);
   if (!pending.length) return null;
   // A missing or malformed closing day is "no closing date", never a label (QA 11-17: "undefined").
@@ -124,15 +127,21 @@ export function surveyWaiting(open: OpenSurvey[], members: number, today: string
   const s = [...pending].sort((a, b) => (until(a) || '9999').localeCompare(until(b) || '9999'))[0];
   const u = until(s);
   const missing = members > 0 ? members - s.answers : null;
-  const closes = !u ? 'פתוח' : u === today ? 'נסגר היום' : u === nextDay(today) ? 'נסגר מחר' : `נסגר ${shortDay(u)}`;
-  return { type: 'surveys', action: 'open', surveyId: s.id, title: s.title, opened: validDay(s.day) ? s.day : '', sub: missing != null ? `${closes} · ${missing} עוד לא ענו` : closes };
+  const closes = t ? closesWords(u, today, t) : !u ? 'פתוח' : u === today ? 'נסגר היום' : u === nextDay(today) ? 'נסגר מחר' : `נסגר ${shortDay(u)}`;
+  return { type: 'surveys', action: 'open', surveyId: s.id, title: s.title, opened: validDay(s.day) ? s.day : '', sub: missing != null ? `${closes} · ${t ? t('notAnswered', { n: missing }) : `${missing} עוד לא ענו`}` : closes };
 }
 
 /** The newest suggestion nobody has posted a cheer for yet. */
-export function cheerWaiting(suggestions: CheerSuggestion[]): Waiting | null {
+export function cheerWaiting(suggestions: CheerSuggestion[], t?: HubWords): Waiting | null {
   const s = suggestions[0];
   if (!s) return null;
-  return { type: 'cheers', action: 'approve', athleteId: s.athleteId, title: `${s.name} · ${s.detail}`, sub: suggestions.length > 1 ? `ברכה מוצעת · ועוד ${suggestions.length - 1}` : 'ברכה מוצעת' };
+  return { type: 'cheers', action: 'approve', athleteId: s.athleteId, title: `${s.name} · ${s.detail}`, sub: t ? t(suggestions.length > 1 ? 'waitCheerMore' : 'waitCheer', { n: suggestions.length - 1 }) : suggestions.length > 1 ? `ברכה מוצעת · ועוד ${suggestions.length - 1}` : 'ברכה מוצעת' };
+}
+
+/** When a survey closes: open, today, tomorrow or on its day. */
+export function closesWords(until: string | null | undefined, today: string, t: HubWords): string {
+  const u = validDay(until) ? until : '';
+  return !u ? t('surveyStateOpen') : u === today ? t('closesToday') : u === nextDay(today) ? t('closesTomorrow') : t('closesOn', { date: shortDay(u) });
 }
 
 function nextDay(day: string): string {
@@ -152,9 +161,9 @@ export function shortDay(day: string | null | undefined): string {
 }
 const DOW_SHORT = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 /** ד׳ 19.10 — the day a survey row is about, so same-titled surveys tell apart. '' when unknown. */
-export function dowDay(day: string | null | undefined): string {
+export function dowDay(day: string | null | undefined, days: string[] = DOW_SHORT): string {
   if (!validDay(day)) return '';
-  return `${DOW_SHORT[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${shortDay(day)}`;
+  return `${days[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${shortDay(day)}`;
 }
 /**
  * A survey row's own date: "נפתח ד׳ 19.10 · פתוח". The cron's same-titled surveys
@@ -163,8 +172,9 @@ export function dowDay(day: string | null | undefined): string {
 export function surveyDateLine(
   s: { createdAt: string | null | undefined; open: boolean },
   t: (key: 'surveyOpened' | 'surveyStateOpen' | 'surveyStateClosed', v?: { date: string }) => string,
+  days?: string[],
 ): string {
-  const opened = dowDay(israelDayOf(s.createdAt));
+  const opened = dowDay(israelDayOf(s.createdAt), days);
   const state = s.open ? t('surveyStateOpen') : t('surveyStateClosed');
   return opened ? `${t('surveyOpened', { date: opened })} · ${state}` : state;
 }

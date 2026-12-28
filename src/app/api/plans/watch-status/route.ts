@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { planWatchStatus } from '@/lib/plans/watch-status';
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await planWatchStatus(planId, weekStart));
   } catch (err) {
-    console.error('[plans/watch-status] failed:', err);
+    console.error('[plans/watch-status] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
   }
 }

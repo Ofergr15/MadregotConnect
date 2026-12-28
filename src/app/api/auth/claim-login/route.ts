@@ -1,3 +1,4 @@
+import { errorCode, errorWord } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
     // Includes "relation does not exist" until migration 082 is applied. Say
     // nothing useful to the caller; the app treats it the same as "nothing
     // waiting" and falls back to the normal login.
-    console.error('claim-login: lookup failed', error);
+    console.error('claim-login: lookup failed', errorCode(error));
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
   if (!claimed?.auth_email) {
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
     // The row is already spent. Deliberate: a verifier that failed here must not
     // be retryable, or a bug in session minting becomes an unlimited retry
     // window on a login that was authorised minutes ago.
-    console.error('claim-login: session mint failed', session.error);
+    console.error('claim-login: session mint failed', errorWord(session.error));
     return NextResponse.json({ error: 'Login failed' }, { status: 500 });
   }
 

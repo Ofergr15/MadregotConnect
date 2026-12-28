@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isPointKey, parseClock } from '@/lib/race-live/core';
 import { announceMilestones, postFinisherCard, storeSplits, type RaceConfig } from '@/lib/race-live/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (body.point === 'finish' && changed.length) await postFinisherCard(db, eventId, String(body.athleteId), splits);
     return NextResponse.json({ ok: true, pushed });
   } catch (error: unknown) {
-    console.error('race manual split failed', eventId, error);
+    console.error('race manual split failed', eventId, errorCode(error));
     return NextResponse.json({ error: 'save failed' }, { status: 500 });
   }
 }

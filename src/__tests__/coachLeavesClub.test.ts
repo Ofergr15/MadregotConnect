@@ -174,6 +174,21 @@ describe('the trainees cannot all be released', () => {
   });
 });
 
+describe('the full deletion stops at the faces of somebody who used to coach', () => {
+  const ID = '44444444-4444-4444-8444-444444444444';
+  it.each(['athlete_merge_log', 'athlete_faces'])('%s was not read: their trainees stay, and nobody hears that they left', async (table) => {
+    db.tables.athletes.push(person(ID, { name: 'Gil Bar' }));
+    row('t1')!.academy_coach_id = ID;
+    db.tables.academy_trainee_coaches.push({ athlete_id: 't1', coach_id: ID });
+    const before = structuredClone(db.tables);
+    failing = (q) => q.table === table;
+    const r = await selfDeleteAccount(db.client, { ...row(ID), strava_auth: null } as never, null, { everything: true });
+    expect(r.failed).toEqual([expect.stringMatching(/^faces unread: /)]);
+    expect(db.tables).toEqual(before);
+    expect([logins, told()]).toEqual([[], []]);
+  });
+});
+
 describe('who can be picked as a coach', () => {
   it.each([['removed', { status: 'removed' }], ['disconnected', { status: 'disconnected' }], ['not approved', { approved: false }]])(
     '%s: not in the list, and refused by every way to assign', async (_n, state) => {

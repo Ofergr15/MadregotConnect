@@ -16,7 +16,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft, MessagesSquare } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { useFeatureState } from '@/lib/features/use-feature';
-import { SkeletonList } from '@/components/ui';
+import { LoadError, SkeletonList } from '@/components/ui';
 import { MuteToggle } from '@/components/group-chat/MuteToggle';
 import { badgeOf, lastAtLabel, withMuted, type ChatList, type MuteFailure } from '@/lib/group-chat/web';
 import { cn } from '@/lib/utils';
@@ -56,7 +56,9 @@ export default function GroupChatListPage() {
       )}
       {data?.streamError && <p className="mb-3 text-[13px] text-ink-400">{t('streamDown')}</p>}
       {(chatOn === null || (!data && !error)) && <SkeletonList count={4} />}
-      {error && <p className="text-sm font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {error && (data
+        ? <p className="text-sm font-bold text-accent-red-ink">{t('loadFail')}</p>
+        : <LoadError onRetry={() => { void mutate(); }} />)}
       {data && !data.chats.length && <p className="py-8 text-center text-ink-400">{t('empty')}</p>}
 
       {!!data?.chats.length && (

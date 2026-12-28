@@ -6,6 +6,8 @@ import { FakeGarminClient, NOW, WEEK, dateOf, garmin, watchWorld } from './helpe
 let w: ReturnType<typeof watchWorld>;
 let user: Record<string, unknown>;
 const alerts = vi.hoisted(() => ({ on: false }));
+const approval = vi.hoisted(() => ({ said: undefined as 'needed' | 'unread' | undefined }));
+vi.mock('@/lib/plan-builder/message-approval', () => ({ messageApproval: async () => (approval.said ? { messageApproval: approval.said } : {}) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => w.client }));
 vi.mock('@/lib/garmin/client', () => ({ GarminClient: FakeGarminClient }));
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: vi.fn() }));
@@ -189,6 +191,18 @@ describe('what is different before a workout is sent again', () => {
     expect(r.days[0].detail!.was).toBeUndefined();
     expect(r.removed).toMatchObject([{ key: 'day-5-part-1-single', date: dateOf(5), dayOfWeek: 5, athletes: expect.arrayContaining(['p1', 'p2', 'p3']) }]);
     expect((await planWatchChanges(plan, w.client as never, undefined, { detail: true, workouts: [] })).removed).toHaveLength(2);
+  });
+
+  it('a week says whether its message needs an approval; one day does not, and off says nothing', async () => {
+    const plan = w.plan(null, [], 'x', {}, { workouts: [full(4)] });
+    try {
+      for (const said of ['needed', 'unread', undefined] as const) {
+        approval.said = said;
+        expect((await get(`planId=${plan}`)).messageApproval).toBe(said);
+        expect('messageApproval' in (await get(`planId=${plan}`))).toBe(!!said);
+        expect(await get(`date=${dateOf(4)}`)).not.toHaveProperty('messageApproval');
+      }
+    } finally { approval.said = undefined; }
   });
 
   it('a week that is on no watch says so: not a check that failed, and not "all up to date"', async () => {

@@ -4,6 +4,7 @@ import type { BookStep } from '@/lib/academy/book-steps';
 import type { SeniorPick } from '@/lib/academy/senior-pick';
 import type { Lane } from '@/lib/academy/group-lane';
 import type { PaceAdjust } from '@/lib/academy/pace-kinds';
+import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 
 /** GET /api/academy/day-plan */
 export interface DayPlanData {
@@ -31,6 +32,8 @@ export interface DayPlanData {
   existing: ParsedWorkout[];
   /** The server checks a send's `expected` (lib/academy/day-expected). Absent: it would ignore it, so it is not sent. */
   checksExpected?: boolean;
+  /** Item 142: the message of a send to more than one waits for an approval; 'unread' = not known. Absent: it does not. */
+  messageApproval?: MessageApproval;
   /** That day, already in their plan, as an editable draft — re-open, fix, resend. */
   existingEdit?: SeniorPick['today'] | null;
   others: Array<{ id: string; name: string; thresholdSec: number | null; paceBasis?: 'test' | 'band' | 'coach' | null; paceAdjust?: PaceAdjust; hasGarmin: boolean; lane: Lane | null; busy: boolean }>;
@@ -62,4 +65,7 @@ export interface SendResult {
   monitorOnly?: true;
   /** 'band' when the trainee has no test yet and was priced from their band. */
   paceBasis?: 'test' | 'band' | 'coach';
+  /** Item 142: saved, and their message waits for an approval, or could not be put to the owner and is not sent. */
+  messageWaits?: true;
+  messageLost?: true;
 }

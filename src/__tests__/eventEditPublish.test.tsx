@@ -197,3 +197,68 @@ describe('deleting: the question says what goes', () => {
     for (const w of ofRace) expect(words).not.toContain(w);
   });
 });
+
+describe('a new event whose save got no answer', () => {
+  const add = he.calendar.addEvent;
+  const own = { kind: 'race', name: 'Race', location: 'Park', description: null, capacity: null };
+  let there: Array<Record<string, unknown>> | null;
+  const open = async () => {
+    render(
+      <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><EventSheet open onClose={onClose} onSaved={onSaved} /></NextIntlClientProvider>,
+    );
+    setName('Race');
+    fireEvent.change(document.querySelector(`input[aria-label="${add.locationPlaceholder}"]`)!, { target: { value: 'Park' } });
+    await press(add.create);
+  };
+  beforeEach(() => { there = []; read = () => (there ? json({ events: there }) : null); save = () => null; });
+  it('it is there: the form closes, and nothing more is sent', async () => {
+    save = () => { there = [{ ...own, date: date()!.value }]; return null; };
+    await open();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(sent('POST')).toHaveLength(1);
+  });
+  it('not seen yet: it says that it is not known, and the next press looks before it sends', async () => {
+    await open();
+    expect(text()).toContain(he.publish.noAnswer);
+    expect(onClose).not.toHaveBeenCalled();
+    there = [{ ...own, date: date()!.value }];
+    await press(add.create);
+    expect(sent('POST')).toHaveLength(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('really not there: the next press sends it', async () => {
+    await open();
+    save = () => json({ event: {} });
+    await press(add.create);
+    expect(sent('POST')).toHaveLength(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('one just like it from before does not count', async () => {
+    save = () => { there = [{ ...own, date: date()!.value, created_at: new Date(Date.now() - 3_600_000).toISOString() }]; return null; };
+    await open();
+    expect(text()).toContain(he.publish.noAnswer);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+  it('cannot be looked for: nothing more is sent', async () => {
+    there = null;
+    await open(); await press(add.create);
+    expect(sent('POST')).toHaveLength(1);
+  });
+  it('changed after the lost answer, and the first one is there: it stops once', async () => {
+    await open();
+    there = [{ ...own, date: date()!.value }];
+    setName('Race 2');
+    await press(add.create);
+    expect(sent('POST')).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+    save = () => json({ event: {} });
+    await press(add.create);
+    expect(sent('POST')[1].body).toMatchObject({ name: 'Race 2' });
+  });
+  it('refused: the reason, as before', async () => {
+    save = () => json({ error: 'no' }, 500);
+    await open();
+    expect(text()).toContain('no');
+    expect(sent('GET')).toHaveLength(0);
+  });
+});

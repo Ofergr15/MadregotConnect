@@ -16,6 +16,8 @@ export function getStreamServerClient(): StreamChat {
 
 export { CHANNEL_TYPE, AI_USER_ID, channelId } from './constants';
 import { AI_USER_ID, AI_USER_NAME } from './constants';
+import { isClosedRow } from '@/lib/auth/closed-row';
+import { chatClosesOn } from './closes-switch';
 
 /** Absolute avatar URL — Stream clients load this cross-origin. */
 export function aiCoachAvatarUrl(): string {
@@ -67,24 +69,32 @@ export async function ensureAiUser(client: StreamChat) {
 /**
  * Sync Stream user profiles (name + avatar) for the given athlete ids so
  * message avatars show club photos instead of blank initials.
+ *
+ * Returns the ids among them who were removed from the club: not to be added to a channel, and their
+ * Stream user is left alone (it carries the token revocation, lib/stream/end-chat). A failed read names nobody,
+ * and so does `removed_member_chat_closes` while it is off: then everybody is written, as before.
  */
 export async function upsertStreamUsersFromAthletes(
   client: StreamChat,
   supabase: SupabaseClient,
   athleteIds: string[],
-) {
+): Promise<string[]> {
   const ids = [...new Set(athleteIds.filter(Boolean))];
-  if (ids.length === 0) return;
+  if (ids.length === 0) return [];
 
   const { data: rows } = await supabase
     .from('athletes')
-    .select('id, name, email, role, avatar_url')
+    .select('id, name, email, role, avatar_url, status')
     .in('id', ids);
 
-  if (!rows?.length) return;
+  if (!rows?.length) return [];
 
-  await client.upsertUsers(
-    rows.map((row) => {
+  // The switch is read only when somebody here was removed.
+  const closed = rows.filter((row) => isClosedRow(row));
+  const gone = closed.length && (await chatClosesOn(supabase)) ? closed.map((row) => String(row.id)) : [];
+  const here = rows.filter((row) => !gone.includes(String(row.id)));
+  if (here.length) await client.upsertUsers(
+    here.map((row) => {
       const roleLabel = roleToHebrew(row.role);
       const baseName = row.name || row.email || row.id;
       return {
@@ -95,6 +105,7 @@ export async function upsertStreamUsersFromAthletes(
       };
     }),
   );
+  return gone;
 }
 
 /**
@@ -120,11 +131,15 @@ export async function resolveCoachStreamUser(
     .maybeSingle();
   if (!coach?.email) return null;
 
-  const { data: found, error } = await rowsAtAddress<{ id: string; name: string | null; email: string }>(
-    supabase.from('athletes').select('id, name, email'), 'email', coach.email);
+  const { data: found, error } = await rowsAtAddress<{ id: string; name: string | null; email: string; status: string | null }>(
+    supabase.from('athletes').select('id, name, email, status'), 'email', coach.email);
   // Not read is not "no such member": the chat would get a second user for the same coach.
   if (error) throw new Error(`coach not read: ${error.message}`);
   const coachAthlete = found.length === 1 ? found[0] : null;
+
+  // Removed from the club: not a coach here any more, and an upsert would write over the token
+  // revocation on their Stream user (lib/stream/end-chat).
+  if (coachAthlete && isClosedRow(coachAthlete) && (await chatClosesOn(supabase))) return null;
 
   const streamId = coachAthlete?.id || coach.email.toLowerCase();
   const name = coachAthlete?.name || coach.name || coach.email;

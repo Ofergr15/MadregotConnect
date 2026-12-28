@@ -1,6 +1,7 @@
 import { internalErrorBody } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { onlineGate, onlineHome } from '@/lib/academy/online-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   try {
     return await onlineHome(g.db, g.caller.athleteId as string);
   } catch (error) {
-    console.error('[academy/online/me] GET failed:', error);
+    console.error('[academy/online/me] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load the online academy'), { status: 500 });
   }
 }

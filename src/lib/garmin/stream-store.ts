@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActivityStream, ParsedStream } from './streams';
 
@@ -65,7 +66,7 @@ export async function saveActivityStream(
     .from('activity_streams')
     .upsert(payload, { onConflict: 'activity_id' });
   if (error && !isMissingTable(error)) {
-    console.error('activity_streams write failed:', error.message);
+    console.error('activity_streams write failed:', errorCode(error));
   }
   return !error;
 }

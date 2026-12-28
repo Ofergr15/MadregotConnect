@@ -159,7 +159,8 @@ describe('the builder and the table', () => {
   });
   it('the pace editor never gets an empty pace to write back as 0:00', () => {
     const [unified] = mergeGroupsToUnified(week(P1, { targetType: 'no_target' }, P3)).workouts[0].steps;
-    expect(packPaces(unified)!.every((p) => p.min > 0 && p.max > 0)).toBe(true);
+    // Pack 2 has none, and says so: not 0:00, and not pack 1's.
+    expect(packPaces(unified)).toEqual([{ min: 230, max: 240 }, null, { min: 250, max: 260 }]);
   });
   it('a cell with only one other pack keeps that pack\'s pace', () => {
     const b = (n: number) => ({ min: n, max: n });

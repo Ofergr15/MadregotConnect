@@ -13,6 +13,8 @@ import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { errorCode } from '@/lib/errors/swallowed';
+import { secondsOfPack } from '@/lib/day-session/second';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
@@ -68,9 +70,13 @@ const fmtPace = (sec: unknown) =>
  * The pack's session on a date: the coach's one-day session (day_sessions, migration 150) when
  * published, else that day of the club's group plan (weekly_plans, athlete_id IS NULL, plan
  * week = Sunday), read from the pack's own list (lib/groups/pack-lane.ts; throws PackLaneUnknownError when
- * nobody can say which list that is). Null = no session that day. `strict`: a failed read throws, so null is only ever "none".
+ * nobody can say which list that is). With `day_session_second` on, the date's second session when it is this pack's. Null = no session that day. `strict`: a failed read throws, so null is only ever "none".
  */
 export async function packSession(db: Db, date: string, packId: string, opts: { strict?: boolean } = {}): Promise<PackSession | null> {
+  // Not strict and not read: the date's own, as a failed read of that one is passed over below.
+  const second = (await secondsOfPack(db as never, packId, date, date).catch((err) => { if (opts.strict) throw err; return new Map() as never; })).get(date);
+  // Both that day: the practice that is announced and registered stays the date's own.
+  if (second && !second.also) return { date, title: second.title, place: second.place, time: second.startTime, startMin: parseTimeOfDay(second.startTime), paceText: null };
   const { data: day, error: dayError } = await db.from('day_sessions')
     .select('session_date, start_time, place, title, pack_paces, published_at')
     .eq('session_date', date).maybeSingle();
@@ -146,7 +152,7 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
       .order('start_time', { ascending: false }).order('id')
       .range(from, to));
   } catch (err) {
-    console.error('[packs] daysSinceRun read failed:', err);
+    console.error('[packs] daysSinceRun read failed:', errorCode(err));
     return out;
   }
   const daysAgo = (day: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000));
@@ -161,7 +167,7 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
     .eq('athlete_id', id).lt('start_time', `${since}T00:00:00`)
     .order('start_time', { ascending: false }).limit(1).maybeSingle()));
   older.forEach(({ data, error }, i) => {
-    if (error) console.error('[packs] daysSinceRun older run not read:', none[i], error);
+    if (error) console.error('[packs] daysSinceRun older run not read:', none[i], errorCode(error));
     else out.set(none[i], data?.start_time ? daysAgo(String(data.start_time).slice(0, 10)) : 'none');
   });
   return out;
@@ -214,7 +220,7 @@ export async function packRegister(
     return { session, rows: await attendanceRows(db, packId, date, members, session, { strict: true, newest }) };
   } catch (err) {
     const rows = await attendanceRows(db, packId, date, members, null, { strict: true, newest });
-    console.error('[packs] register without the watch:', packId, date, err);
+    console.error('[packs] register without the watch:', packId, date, errorCode(err));
     return { session, rows, watchMissing: true, ...(planRead ? {} : { planRead: false }) };
   }
 }
@@ -252,7 +258,7 @@ export async function attendanceHistory(db: Db, packId: string, n: number, membe
     const old = byDate.get(date);
     // A day of the coach's that was not read is left out: what is known of it could say that almost nobody came.
     const present = old == null
-      ? await coachDayCount(db, packId, date, members, newest).catch((err) => { console.error('[packs] day not read:', packId, date, err); return null; })
+      ? await coachDayCount(db, packId, date, members, newest).catch((err) => { console.error('[packs] day not read:', packId, date, errorCode(err)); return null; })
       : date < newest.since ? old
         : packDay(newest.days.get(date), rows.filter((r) => r.session_date === date), packId, isMember).filter((r) => r.status === 'present').length;
     return present == null ? [] : [{ date, present, total: memberCount }];

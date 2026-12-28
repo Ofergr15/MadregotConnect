@@ -9,6 +9,7 @@
  */
 
 import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import type { ActualActivity } from './adherence';
 import type { AthleteAdherence, WorkoutAdherenceRow } from './report';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { plannedEndsMetres } from './planned-ends';
@@ -29,9 +30,20 @@ export interface BoardToday extends PlannedRangeFields {
   /** Plan-vs-execution accuracy 0..100, when graded. */
   score: number | null;
   direction: string | null;
+  /** Switch `coach_runs_without_plan`: today's runs that no planned workout took. Absent = none, or off. */
+  unplanned?: UnplannedRun[];
   /** The day's other workouts, each done by its own run (report.ts `sameDay`). */
   sameDay?: Array<{ name: string; plannedM: number; state: 'done' | 'notyet'; workoutKey?: string; actual: { distanceM: number } | null; score: number | null; optional?: true }>;
 }
+
+/** A run no planned workout took. Never its name: a watch may write a place in it. */
+export interface UnplannedRun { activityId: string; distanceM: number; durationSec: number; pace: number | null; hr: number | null }
+
+/** One of the last seven days' runs with no planned workout, for the list of what was done. */
+export interface RunWithoutPlan extends UnplannedRun { athleteId: string; name: string; date: string }
+
+/** So many in the list, as the events beside it are 15: a week of a whole academy is not a list anybody reads. */
+export const RUNS_WITHOUT_PLAN_MAX = 50;
 
 export type Reason =
   | { kind: 'missedStreak'; count: number }
@@ -86,6 +98,14 @@ export interface FeedbackRow {
 const mid = (w: { planned: { distanceMin: number; distanceMax: number } }) =>
   Math.round((w.planned.distanceMin + w.planned.distanceMax) / 2);
 
+const unplannedRun = (r: ActualActivity): UnplannedRun => ({
+  activityId: r.id,
+  distanceM: r.distance || 0,
+  durationSec: r.movingDuration || r.duration || 0,
+  pace: r.averagePace ?? null,
+  hr: r.averageHr ?? null,
+});
+
 const isPlanned = (w: WorkoutAdherenceRow) => !w.planned.optional;
 
 /** A score this low on a run that drifted is worth a coach's eye. */
@@ -115,18 +135,21 @@ export function buildCoachBoard(input: {
    * flag off, and neither `rpeHigh` nor `newPain` is ever raised.
    */
   monitoring?: { reports: Array<TraineeReportRow & { athlete_id: string }>; painReports: Array<PainReportRow & { athlete_id: string }> };
-}): { trainees: BoardTrainee[]; events: BoardEvent[] } {
+  /** Switch `coach_runs_without_plan`: with `today.unplanned` and `runsWithoutPlan`. Absent = off, and neither is there. */
+  withoutPlan?: boolean;
+}): { trainees: BoardTrainee[]; events: BoardEvent[]; runsWithoutPlan?: RunWithoutPlan[] } {
   const { today } = input;
   const tomorrow = addDaysToDateStr(today, 1);
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(today, i - 6));
 
   // Every planned workout of every trainee, by athlete, across the weeks given.
-  const byAthlete = new Map<string, { name: string; rows: WorkoutAdherenceRow[]; more: WorkoutAdherenceRow[] }>();
+  const byAthlete = new Map<string, { name: string; rows: WorkoutAdherenceRow[]; more: WorkoutAdherenceRow[]; loose: ActualActivity[] }>();
   input.reports.forEach((report) => {
     for (const a of report) {
-      const entry = byAthlete.get(a.athleteId) ?? { name: a.name, rows: [], more: [] };
+      const entry = byAthlete.get(a.athleteId) ?? { name: a.name, rows: [], more: [], loose: [] };
       entry.rows.push(...a.week.workouts);
       entry.more.push(...(a.week.sameDay ?? []));
+      entry.loose.push(...(a.week.unmatched ?? []));
       byAthlete.set(a.athleteId, entry);
     }
   });
@@ -140,10 +163,11 @@ export function buildCoachBoard(input: {
 
   const trainees: BoardTrainee[] = [];
   const events: BoardEvent[] = [];
+  const runsWithoutPlan: RunWithoutPlan[] = [];
 
   const thisWeek = new Map((input.reports[0] ?? []).map((a) => [a.athleteId, a]));
 
-  for (const [athleteId, { name, rows, more }] of byAthlete) {
+  for (const [athleteId, { name, rows, more, loose }] of byAthlete) {
     const planned = rows.filter(isPlanned);
     const onDay = (d: string) => planned.filter((w) => w.date === d);
 
@@ -153,6 +177,8 @@ export function buildCoachBoard(input: {
       if (!ws.length) return { date: d, state: 'rest' as DayState };
       if (ws.every((w) => w.completed)) return { date: d, state: 'done' as DayState };
       if (d === today) return { date: d, state: 'today' as DayState };
+      // A run that is matched to neither of the day's two workouts: the neutral dot, as below.
+      if (ws.some((w) => w.notJudged)) return { date: d, state: 'rest' as DayState };
       // Nobody knows that they missed it: the neutral dot, which every installed app draws. It is no streak either.
       if (noData && d < today) return { date: d, state: 'rest' as DayState };
       return { date: d, state: (d < today ? 'missed' : 'upcoming') as DayState };
@@ -195,6 +221,15 @@ export function buildCoachBoard(input: {
       }));
     }
 
+    if (input.withoutPlan) {
+      // The run of a day's second workout is said there.
+      const taken = new Set([...rows, ...more].flatMap((w) => (w.actual ? [w.actual.id] : [])));
+      const free = [...new Map(loose.map((r) => [r.id, r])).values()].filter((r) => !taken.has(r.id) && r.date >= days[0] && r.date <= today);
+      const todays = free.filter((r) => r.date === today).map(unplannedRun);
+      if (todays.length) t.unplanned = todays;
+      runsWithoutPlan.push(...free.map((r) => ({ athleteId, name, date: r.date, ...unplannedRun(r) })));
+    }
+
     const next = onDay(tomorrow)[0];
 
     // Missed in a row, counting back from yesterday — rest days don't break a streak; the day they came back stops it.
@@ -207,13 +242,13 @@ export function buildCoachBoard(input: {
       if (s === 'missed') streak++;
       else break;
     }
-    if (todayState === 'notyet' && streak > 0) streak++; // today not done yet extends a live streak
+    if (todayState === 'notyet' && !main?.notJudged && streak > 0) streak++; // today not done yet extends a live streak
 
     // This plan week's km — the rows of the week that contains today. Done is every run of it, also one that no session
     // claims and one of an optional session, as in the member list and the club's week table (lib/coach/week-km.ts): G-02.
     const weekStart = planWeekStartOf(today);
     const weekEnd = addDaysToDateStr(weekStart, 6);
-    const weekRows = planned.filter((w) => w.date >= weekStart && w.date <= weekEnd);
+    const weekRows = planned.filter((w) => !w.notJudged && w.date >= weekStart && w.date <= weekEnd);
     const ends = plannedEndsMetres(weekRows.map((w) => w.planned));
     const weekKm = {
       done: Math.round((rows.reduce((s, w) => s + (w.date >= weekStart && w.date <= weekEnd ? w.actual?.distance ?? 0 : 0), 0)
@@ -281,5 +316,6 @@ export function buildCoachBoard(input: {
     + (x.reasons.some((r) => r.kind === 'missedStreak') ? 3 : 0);
   trainees.sort((a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name));
   events.sort((a, b) => b.at.localeCompare(a.at));
-  return { trainees, events: events.slice(0, 15) };
+  runsWithoutPlan.sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+  return { trainees, events: events.slice(0, 15), ...(input.withoutPlan ? { runsWithoutPlan: runsWithoutPlan.slice(0, RUNS_WITHOUT_PLAN_MAX) } : {}) };
 }

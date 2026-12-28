@@ -56,6 +56,6 @@ export async function POST(request: Request) {
     ok: true,
     garmin,
     strava,
-    status: await loadDataSourcesStatus(db, athleteId),
+    status: await loadDataSourcesStatus(db, athleteId, { done: true }),
   });
 }

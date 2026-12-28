@@ -5,6 +5,7 @@ import { isStoryEditor } from '@/lib/quality-session/access';
 import { MAX_SESSION_PHOTOS } from '@/lib/quality-session/photos';
 import { pullAlbumPhotos } from '@/lib/quality-session/album-fetch';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
     if (!out.ok) return NextResponse.json({ error: out.error }, { status: out.error === 'unsupported' ? 400 : 422 });
     return NextResponse.json({ media: out.media, found: out.found });
   } catch (err) {
-    console.error('[quality-session/photos/import] failed:', err);
+    console.error('[quality-session/photos/import] failed:', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

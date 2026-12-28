@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Search, SquarePen } from 'lucide-react';
+import { Check, CheckCheck, Search, SquarePen } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -103,6 +103,7 @@ export function ChatList({ data, onOpen }: { data: ChatPayload; onOpen?: (athlet
 
 function ConvRow({ row, data, onOpen }: { row: ChatRow; data: ChatPayload; onOpen?: (athleteId: string) => void }) {
   const t = useTranslations('academyChatList');
+  const tt = useTranslations('threadTranscript');
   const unread = row.unreadCount > 0;
   const owed = row.reason === 'awaiting_reply';
   const preview = chatPreview(row, data.viewerId ?? null, data.viewerGender);
@@ -119,15 +120,17 @@ function ConvRow({ row, data, onOpen }: { row: ChatRow; data: ChatPayload; onOpe
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <span className={cn('truncate text-[14px]', unread ? 'font-semibold text-ink-900' : 'text-ink-400')} dir="auto">
-            {preview.mine && <b className={cn('me-1 font-bold', row.seenByTrainee ? 'text-[#2f8fdb]' : 'text-ink-400')}>{row.seenByTrainee ? '✓✓' : '✓'}</b>}
+            {preview.mine && (row.seenByTrainee
+              ? <CheckCheck role="img" aria-label={tt('read')} className="me-1 inline-block h-4 w-4 align-[-3px] text-[#2f8fdb]" />
+              : <Check role="img" aria-label={tt('sent')} className="me-1 inline-block h-4 w-4 align-[-3px] text-ink-400" />)}
             {preview.text}
           </span>
           {unread ? (
             <span className="flex h-[21px] min-w-[21px] shrink-0 items-center justify-center rounded-full bg-[#16a34a] px-1.5 text-[12px] font-extrabold text-white tabular-nums">{row.unreadCount}</span>
           ) : owed ? (
-            <span className="shrink-0 rounded-md bg-accent-red/10 px-1.5 py-0.5 text-[11px] font-extrabold text-accent-red-ink">{t('badgeWaiting')}</span>
+            <span className="shrink-0 rounded-md bg-accent-red/10 px-1.5 py-0.5 text-xs font-extrabold text-accent-red-ink">{t('badgeWaiting')}</span>
           ) : quietDays != null ? (
-            <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-[11px] font-bold text-ink-500">
+            <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-xs font-bold text-ink-500">
               {t.rich('quietDays', { days: quietDays, num: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}
             </span>
           ) : null}

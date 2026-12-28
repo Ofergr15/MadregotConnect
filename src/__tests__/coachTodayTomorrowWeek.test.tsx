@@ -36,7 +36,7 @@ afterEach(cleanup);
 
 it('a published Sunday is published all Saturday, with nothing to publish', async () => {
   const text = await show();
-  expect(text).toContain('פורסם · 1 בשעונים');
+  expect(text).toContain('פורסם · נשלח ל־1 שעונים');
   expect(text).toContain('3 אישרו הגעה');
   expect(text).not.toContain(t.tomorrowNotPublished);
   expect(link()).toBeUndefined();
@@ -68,7 +68,7 @@ it('this week was not read: today is not called "no session"', async () => {
   const text = await show();
   expect(text).toContain(t.weekUnread);
   expect(text).not.toContain(t.noSession);
-  expect(text).toContain('פורסם · 1 בשעונים');
+  expect(text).toContain('פורסם · נשלח ל־1 שעונים');
 });
 it('who is coming was not read: said, never "nobody"', async () => {
   h.byKey['/api/attendance'] = { error: new Error('500') };

@@ -11,6 +11,7 @@ import { rosterFull, toMeetup, factsFor, visibleTo, planBlockFor, type MeetupRow
 import { TIME_PASSED, hourPassed } from '@/lib/runs/meetups';
 import { canSeeExact, changeFanout, distanceM, jitterArea } from '@/lib/runs/together';
 import { clubSpots, cancelRun } from '@/lib/runs/together-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,7 +113,8 @@ export async function PATCH(request: Request, { params }: Params) {
     const got = await load(id, hostId);
     if (!got) return NextResponse.json({ error: 'No such run' }, { status: 404 });
     if (got.m.host_athlete_id !== hostId) return NextResponse.json({ error: 'Not your meetup' }, { status: 403 });
-    if (got.m.status === 'cancelled') return NextResponse.json({ error: 'This run is cancelled' }, { status: 409 });
+    // Cancelled again: whoever was not told of it is (cancelRun).
+    if (got.m.status === 'cancelled' && body.cancel !== true) return NextResponse.json({ error: 'This run is cancelled' }, { status: 409 });
     const { db, m } = got;
 
     if (body.cancel === true) {
@@ -174,7 +176,7 @@ export async function PATCH(request: Request, { params }: Params) {
     }
     return NextResponse.json({ ok: true, changed: true });
   } catch (err: unknown) {
-    console.error('Meetup edit error:', err);
+    console.error('Meetup edit error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to edit meetup' }, { status: 500 });
   }
 }

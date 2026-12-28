@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   cols: [] as string[],
   twice: false,
   asked: '',
+  web: false as boolean | 'fails',
 }));
 
 const step = (order: number, type: string, meters: number, more: Row = {}) =>
@@ -57,6 +58,14 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   resolveVerifiedCaller: vi.fn(async () => ({ denied: null, caller: h.caller })),
 }));
 vi.mock('@/lib/auth/pending-athletes', () => ({ isPendingAthlete: vi.fn(async () => false), seesPending: () => false }));
+vi.mock('@/lib/features/server', async (orig) => ({
+  ...(await orig<typeof import('@/lib/features/server')>()),
+  isFeatureEnabled: vi.fn(async (key: string) => {
+    if (key !== 'web_run_kind_from_plan') return false;
+    if (h.web === 'fails') throw new Error('not read');
+    return h.web;
+  }),
+}));
 vi.mock('@/lib/garmin/stream-store', () => ({ loadActivityStream: vi.fn(async () => null) }));
 vi.mock('@/lib/activities/quality-name', () => ({ qualityNames: vi.fn(async () => new Map()) }));
 
@@ -74,7 +83,7 @@ async function activity(include: string | null): Promise<Row> {
 }
 
 beforeEach(() => {
-  Object.assign(h, { caller: RUNNER_CALLER, matches: [match(TUE, KEY(2))], fail: '', read: [], cols: [], twice: false, asked: TUE });
+  Object.assign(h, { caller: RUNNER_CALLER, matches: [match(TUE, KEY(2))], fail: '', read: [], cols: [], twice: false, asked: TUE, web: false });
 });
 
 describe('activities/details, include=plan_kind', () => {
@@ -124,6 +133,20 @@ describe('activities/details, include=plan_kind', () => {
       h.fail = table;
       expect(await activity('plan_kind'), table).not.toHaveProperty('plan_kind');
     }
+  });
+
+  it('answers the website only while its own switch is on, and to the same people', async () => {
+    for (const web of [false, 'fails'] as const) {
+      h.web = web; h.read = [];
+      expect(await activity('plan_kind_web')).not.toHaveProperty('plan_kind');
+      expect(h.read).not.toContain('activity_plan_matches');
+    }
+    h.web = true;
+    expect((await activity('plan_kind_web')).plan_kind).toBe('quality');
+    h.caller = STAFF;
+    expect((await activity('plan_kind_web')).plan_kind).toBe('quality');
+    h.caller = TEAMMATE;
+    expect(await activity('plan_kind_web')).not.toHaveProperty('plan_kind');
   });
 
   it('gives a run recorded twice one word, whichever recording is opened', async () => {

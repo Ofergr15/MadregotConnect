@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { planTargetForDate } from '@/lib/post-workout';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +58,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       type: target.type,
     });
   } catch (e) {
-    console.error('plan-match: read failed', e);
+    console.error('plan-match: read failed', errorCode(e));
     return reply({ error: 'plan-match-failed' }, 500);
   }
 }

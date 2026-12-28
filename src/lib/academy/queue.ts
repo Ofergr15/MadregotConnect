@@ -46,10 +46,15 @@ export interface QueueWorkout {
   reviewed: boolean;
   /** A missed session, and somebody on the staff wrote to them after its day (`QueueOptions.staffWroteOn`): no longer asked for. */
   messaged?: true;
+  /** Switch `coach_runs_without_plan`: a run no planned workout took, and how far it was. It has no sheet (api/academy/workout is a 404): it opens as a run. */
+  unplanned?: true;
+  distanceM?: number;
   /** On a day's other workout: which one it is. Absent on the day's own row. */
   workoutKey?: string;
   /** The day's other workouts (report.ts `sameDay`), each with its own run. One review covers the day. */
-  sameDay?: Array<QueueWorkout & { notJudged?: true }>;
+  sameDay?: QueueWorkout[];
+  /** The day's runs do not say whether it was done (same-day.ts): not missed. */
+  notJudged?: true;
 }
 
 export interface QueueRow {
@@ -136,7 +141,7 @@ function pickHeadline(workouts: QueueWorkout[], reason: QueueReason): QueueWorko
   if (reason === 'missed') {
     // The FIRST missed session, not the worst: consecutive misses are one story and
     // the mentor wants to know when it started.
-    return pending.filter(w => !w.completed && !w.optional).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+    return pending.filter(w => !w.completed && !w.optional && !w.notJudged).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
   }
   if (reason === 'off_target') {
     return [...pending].sort((a, b) =>
@@ -189,6 +194,8 @@ export interface QueueOptions {
    * answered: a run that never happened has no review to write. Without it, only a review takes it off, as before.
    */
   staffWroteOn?: Map<string, string>;
+  /** Switch `coach_runs_without_plan`: in a week with nothing planned every run waits for a word, not only one with a report. */
+  withoutPlan?: boolean;
 }
 
 /** A run with a report: which one, and the day it was run (not the day it was planned for). */
@@ -211,6 +218,7 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       name: w.name,
       completed: w.completed,
       ...(w.planned?.optional ? { optional: true as const } : {}),
+      ...(w.notJudged ? { notJudged: true as const } : {}),
       activityId: w.actual?.id ?? null,
       // A missed session has no pace to be outside a band, and calling that `0`
       // would file it as "ran it perfectly".
@@ -220,14 +228,17 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       ...(wroteOn && !w.completed && isPast(w.date) && wroteOn > w.date ? { messaged: true as const } : {}),
     });
     const workouts: QueueWorkout[] = a.week.workouts.map(w => {
-      const sameDay = extra.filter(x => x.date === w.date).map(x => ({ ...toQueue(x), workoutKey: x.planned.workoutKey, ...(x.notJudged ? { notJudged: true as const } : {}) }));
+      const sameDay = extra.filter(x => x.date === w.date).map(x => ({ ...toQueue(x), workoutKey: x.planned.workoutKey }));
       return { ...toQueue(w), ...(sameDay.length ? { sameDay } : {}) };
     });
-    // A run no session claimed is not the coach's to answer, unless it reports pain or asks for a word (with no plan, every run is one).
+    // A run no session claimed is not the coach's to answer, unless it reports pain or asks for a word (with no plan, every run is one),
+    // or, with the switch, the week has no plan at all: then no other row would ever say that they ran.
+    const everyRun = !!opts.withoutPlan && !everyRow.length;
     for (const r of unmatched) {
-      if (!flaggedIds.has(r.id)) continue;
+      if (!everyRun && !flaggedIds.has(r.id)) continue;
       workouts.push({
         date: r.date, name: 'ריצה לא מתוכננת', completed: true, activityId: r.id, deviationSec: null, score: null,
+        ...(opts.withoutPlan ? { unplanned: true as const, distanceM: r.distance || 0 } : {}),
         reviewed: reviewedKeys.has(reviewKey(a.athleteId, r.date, null)) || reviewedKeys.has(reviewKey(a.athleteId, r.date, r.id)),
       });
     }
@@ -237,7 +248,7 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       name: a.name,
       plannedCount: a.week.plannedCount,
       completedCount: a.week.completedCount,
-      missedCount: workouts.filter(w => !w.completed && !w.optional && !w.reviewed && !w.messaged && isPast(w.date)).length,
+      missedCount: workouts.filter(w => !w.completed && !w.optional && !w.notJudged && !w.reviewed && !w.messaged && isPast(w.date)).length,
       reviewedCount: workouts.filter(w => w.reviewed).length,
       pendingCount: workouts.filter(w => w.completed && !w.reviewed).length,
       workouts,

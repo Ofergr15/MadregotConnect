@@ -133,18 +133,18 @@ function Row({ row, onOpen }: { row: InboxRow; onOpen?: (athleteId: string) => v
             {row.name}
             {row.coachNames?.length ? <span className="font-semibold text-[#16A34A]"> · {row.coachNames.map(n => n.split(' ')[0]).join(' · ')}</span> : null}
           </span>
-          <span className={cn('flex shrink-0 items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', r.chip)}>
+          <span className={cn('flex shrink-0 items-center gap-1 rounded-pill px-2 py-0.5 text-xs font-semibold', r.chip)}>
             {r.icon}
             {t(`reason.${row.reason}`)}
           </span>
         </div>
         {/* Second line, not the same line: the name is what you scan for and a wait
             time competing with it truncated the name in the weekly queue. */}
-        {detail && <p className="mt-0.5 text-[11px] text-ink-400">{detail}</p>}
+        {detail && <p className="mt-0.5 text-xs text-ink-400">{detail}</p>}
       </div>
 
       {row.unreadCount > 0 && (
-        <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 px-1.5 text-[11px] font-bold text-white tabular-nums">
+        <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 px-1.5 text-xs font-bold text-white tabular-nums">
           {row.unreadCount}
         </span>
       )}

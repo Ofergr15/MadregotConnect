@@ -6,6 +6,7 @@ import { loadQualitySession, loadQualityWorkout } from '@/lib/quality-session/se
 import { packRuns, runnersOf, suggestOrder } from '@/lib/quality-session/model';
 import { israelToday } from '@/lib/utils';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ today, past } satisfies ShareDays);
   } catch (err) {
-    console.error('[quality-session/days] GET failed:', err);
+    console.error('[quality-session/days] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

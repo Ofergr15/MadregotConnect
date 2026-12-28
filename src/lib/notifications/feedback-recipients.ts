@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { withCoverers, type At, type CoverTo } from '@/lib/academy/coach-cover-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
@@ -13,7 +14,7 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 // account nobody coaches from. staff.ts says what the fix must be — this caller gets
 // its own recipient list rather than widening the shared fallback a third time:
 //
-//   - an academy trainee: every coach of theirs (all equal), plus the academy
+//   - an academy trainee: every coach of theirs (all equal) and whoever covers for one of them today, plus the academy
 //     managers (academy_manager holders and super users — the chat's own definition,
 //     thread-server.ts), who have authority over every trainee; a trainee with no
 //     coach still reaches the managers;
@@ -94,7 +95,9 @@ export async function adminRecipientIds(supabase: Db, onUnread?: () => void): Pr
 export async function feedbackRecipients(
   supabase: Db,
   runnerId: string,
-): Promise<ReturnType<typeof pickFeedbackRecipients> & { incomplete?: true }> {
+  /** When what is told was written: whoever covers hears only of their days. Left out: now. */
+  at?: At,
+): Promise<ReturnType<typeof pickFeedbackRecipients> & { incomplete?: true; /** Who of them hears only by a cover, to which day. */ coverTo?: CoverTo }> {
   const isAcademy = await academyMembership(supabase, runnerId);
   if (isAcademy === null) {
     const ids = (await adminRecipientIds(supabase)).filter((id) => id !== runnerId);
@@ -103,11 +106,13 @@ export async function feedbackRecipients(
   let incomplete = false;
   let academyCoaches: string[] = [];
   let managers: string[] = [];
+  let coverTo: CoverTo = new Map();
   let clubCoaches: string[] = [];
   if (isAcademy) {
     [academyCoaches, managers] = await Promise.all([
       coachIdsOf(supabase, runnerId, undefined, { orThrow: true })
-        .catch(() => { incomplete = true; return coachIdsOf(supabase, runnerId).catch(() => [] as string[]); }),
+        .catch(() => { incomplete = true; return coachIdsOf(supabase, runnerId).catch(() => [] as string[]); })
+        .then((ids) => withCoverers(supabase, runnerId, ids, at)).then((w) => { coverTo = w.coverTo; return w.ids; }),
       academyManagerAthleteIds(supabase, { strict: true })
         .catch(() => { incomplete = true; return academyManagerAthleteIds(supabase); }),
     ]);
@@ -123,5 +128,5 @@ export async function feedbackRecipients(
     clubCoaches = rows.filter((r) => !isFixtureEmail(r.email) && (r.status ?? 'active') === 'active').map((r) => r.id);
   }
   const picked = pickFeedbackRecipients(runnerId, { isAcademy, academyCoaches, managers, clubCoaches });
-  return incomplete ? { ...picked, incomplete: true } : picked;
+  return { ...picked, ...(coverTo.size ? { coverTo } : {}), ...(incomplete ? { incomplete: true as const } : {}) };
 }

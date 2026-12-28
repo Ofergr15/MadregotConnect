@@ -38,6 +38,7 @@ function ActivityCard({
 }) {
   const t = useTranslations('activities');
   const ta = useTranslations('activityFeed');
+  const tr = useTranslations('runPage'); // the plan's kind, in the run page's own words
   const locale = useLocale();
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
@@ -74,8 +75,8 @@ function ActivityCard({
   const maxHR = Math.max(DEFAULT_MAX_HR, activity.max_hr ?? 0);
   const hrZone = activity.average_hr ? getHRZone(activity.average_hr, maxHR) : null;
   // The provider's own sport first (trail / treadmill / track); the distance-and-
-  // pace guess only for a plain road run.
-  const runType = resolveRunTypeBadge(activity.activity_type, distKmNum, activity.average_pace);
+  // pace guess only for a plain road run. What the plan says beats both, as on the run's own page.
+  const runType = resolveRunTypeBadge(activity.activity_type, distKmNum, activity.average_pace, activity.plan_kind);
 
   const handleExpand = () => {
     if (!expanded) load();
@@ -181,7 +182,7 @@ function ActivityCard({
               <span className="hidden sm:inline">{runChatLabel}</span>
             </button>
             <span className={cn('text-3xs font-bold px-2 py-0.5 rounded', runType.bg, runType.color)}>
-              {t(`runType_${runType.type}` as 'runType_easy')}
+              {(activity.plan_kind ? tr : t)(`runType_${runType.type}` as 'runType_easy')}
             </span>
             {expanded ? <ChevronUp className="h-4 w-4 text-ink-400" /> : <ChevronDown className="h-4 w-4 text-ink-400" />}
           </div>

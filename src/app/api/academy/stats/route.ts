@@ -11,6 +11,7 @@ import { isRosterTrainee } from '@/lib/academy/report';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 
 interface AthleteStat {
@@ -122,7 +123,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ athletes: result, team, weekStart, ...choice.echo });
   } catch (error: any) {
-    console.error('Academy stats error:', error);
+    console.error('Academy stats error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to compute stats'), { status: 500 });
   }
 }

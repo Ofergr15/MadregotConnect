@@ -9,6 +9,7 @@ import { syncGroupChats } from '@/lib/group-chat/server';
 import { chatYouthIds } from '@/lib/youth/chat';
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,7 @@ async function postMoment(packId: string, momentId: string, text: string, userId
       await stream.channel(CHANNEL_TYPE, packChannelId(packId)).sendMessage({ id: messageId, text, user_id: userId } as never);
       return true;
     } catch (err) {
-      console.warn('pack moment: Stream post failed', err);
+      console.warn('pack moment: Stream post failed', errorCode(err));
       return !!(await stream.getMessage(messageId))?.message;
     }
   } catch {
@@ -87,12 +88,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const { error: undo } = await db.from('pack_moments').update({ sent_at: null, sent_by: null })
         .eq('id', mid).eq('pack_id', id).eq('sent_at', claimedAt);
       if (!undo) break;
-      console.error('pack moment: not posted, and still marked sent', mid, undo);
+      console.error('pack moment: not posted, and still marked sent', mid, errorCode(undo));
     }
     const { status, ...body } = refusal;
     return NextResponse.json({ ...body, posted: false }, { status });
   } catch (err: any) {
-    console.error('POST /api/packs/[id]/moments/[mid]/send error:', err);
+    console.error('POST /api/packs/[id]/moments/[mid]/send error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

@@ -37,6 +37,9 @@ export interface WeekCard {
     sessionsPlanned: number | null;
     /** Planned days with no run: 0 = Sunday. */
     missed: Array<{ dayOfWeek: number; plannedKm: number }>;
+    /** The two sides of `share`, on the plan week's days (Sunday–Saturday, so `ranKm` can differ from `km`). Both null when the plan names no distances. */
+    plannedKm: number | null;
+    ranKm: number | null;
   } | null;
   best: WeekBest;
   /** The caller's group, only aggregates of others. Null without a group or under 4 runners. */
@@ -75,6 +78,8 @@ export function buildWeekCard(summary: WeekSummary, compare: WeekCompare | null)
       sessionsDone: n.sessionsDone,
       sessionsPlanned: n.sessionsPlanned,
       missed: summary.missed.map((m) => ({ dayOfWeek: m.dayOfWeek, plannedKm: m.plannedKm })),
+      plannedKm: summary.planKm?.planned ?? null,
+      ranKm: summary.planKm?.ran ?? null,
     },
     best: {
       longestRun: summary.best.longestRun,

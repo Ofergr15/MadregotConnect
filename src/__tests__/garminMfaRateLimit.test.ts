@@ -60,7 +60,7 @@ vi.mock('axios', () => {
 });
 
 vi.useFakeTimers({ toFake: ['setTimeout'] });
-const { encryptSession, garminVerifyMfa, garminLogin, GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR } = await import('@/lib/garmin/auth-mfa');
+const { encryptSession, garminFinishLaterError, garminResumeMfa, garminVerifyMfa, garminLogin, GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR } = await import('@/lib/garmin/auth-mfa');
 const { resetGarminBrake, garminBrakeRemaining, tripGarminBrake, BRAKE_MS } = await import('@/lib/garmin/auth-guard');
 
 const session = () => encryptSession({ cookies: ['SESSION=a'], csrf: 'c', signinParams: 'id=gauth-widget' });
@@ -81,7 +81,7 @@ describe('MFA verify when Garmin rate-limits the ticket exchange', () => {
   it('a 429 is not sent again 2 s later: Garmin is asked once, and the ticket is kept for the next tap', async () => {
     preauthStatuses = [429, 200];
     const r = await run(session());
-    expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: expect.any(String) });
+    expect(r).toMatchObject({ error: garminFinishLaterError((r as { resumeUntil: number }).resumeUntil), resumeSessionId: expect.any(String) });
     expect(preauthCalls()).toBe(1);
   });
 
@@ -96,7 +96,7 @@ describe('MFA verify when Garmin rate-limits the ticket exchange', () => {
   it('a persistent 429 says it does not work now, not that the code failed', async () => {
     preauthStatuses = [429];
     const r = await run(session());
-    expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR, why: { code: 'rate_limited', askedGarmin: true } });
+    expect(r).toMatchObject({ error: expect.stringMatching(/^החיבור ל-Garmin לא מצליח כרגע\./), why: { code: 'rate_limited', askedGarmin: true } });
     expect(GARMIN_RATE_LIMITED_ERROR).not.toContain('דקות');
   });
 
@@ -131,6 +131,34 @@ describe('resume: the accepted code is not burned', () => {
     preauthStatuses = [401];
     const again = await run((r as { resumeSessionId: string }).resumeSessionId);
     expect(again).toEqual({ error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.', why: { code: 'refused', askedGarmin: true } });
+  });
+});
+
+describe('until when a kept sign-in can be finished', () => {
+  const kept = (ms: number) => encryptSession({ cookies: ['SESSION=a'], csrf: 'c', signinParams: 'id=gauth-widget' }, Date.now() + ms);
+  it('the time it really ends, also on the next tap, and not "no need to try today"', async () => {
+    preauthStatuses = [429];
+    const at = Date.now();
+    const r = await run(session()) as { error: string; resumeSessionId: string; resumeUntil: number };
+    expect(r.resumeUntil - at).toBeGreaterThanOrEqual(15 * 60_000 - 1000);
+    expect(r.resumeUntil - at).toBeLessThan(15 * 60_000 + 5000);
+    expect(r.error).toContain('בלי להיכנס שוב עד ');
+    expect(r.error).toContain('ייתכן שגם זה לא יצליח.');
+    expect(r.error).not.toContain('אין צורך לנסות שוב היום');
+    resetGarminBrake();
+    preauthStatuses = [429];
+    const again = await garminResumeMfa(r.resumeSessionId);
+    expect(again).toMatchObject({ error: r.error, resumeUntil: r.resumeUntil });   // the end does not move
+  });
+  it('one that ends before our own minute is over promises nothing', async () => {
+    preauthStatuses = [429];
+    const r = await run(kept(45_000));
+    expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: expect.any(String) });
+    expect(r).not.toHaveProperty('resumeUntil');
+  });
+  it("is said in the device's clock, else in Israel's", () => {
+    const at = Date.parse('2026-12-28T10:15:59Z');
+    for (const [zone, time] of [[undefined, '12:15'], ['Europe/Rome', '11:15'], ['nowhere', '12:15'], [5, '12:15']] as const) expect(garminFinishLaterError(at, zone)).toContain(`עד ${time}.`);
   });
 });
 

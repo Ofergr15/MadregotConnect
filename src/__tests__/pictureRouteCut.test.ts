@@ -136,6 +136,13 @@ describe('the one cut', () => {
     world.rows.push(run('a', 'runner', LOOP));
     expect(nearest((await cut('p', PAST))!)).toBeGreaterThan(COVER);
   });
+  it('a recorded value outside the map changes nothing: the same line as without it', async () => {
+    const good = await cut();
+    const raw = [{ lat: 180, lng: 180 }, ...LOOP, { lat: 95, lng: 33 }];
+    expect((await loadPictureLine(fakeDb(), [{ id: 'a', athleteId: 'runner', points: raw }]))!('a', raw)).toEqual(good);
+    world.rows = [{ ...run('a', 'runner', raw), gps_points: raw }];
+    expect(await cut('a', raw)).toEqual(good);
+  });
   it('a run that is not there, or has no runner: no line', async () => {
     expect(await cut('gone')).toBeNull();
     expect((await loadPictureLine(fakeDb(), [{ id: 'a', athleteId: null }]))!('a', LOOP)).toBeNull();

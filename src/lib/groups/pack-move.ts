@@ -7,14 +7,16 @@ import type { PaceGroupKey } from '@/lib/plans/pace-group';
 import { packKeyReader } from '@/lib/plans/pack-key';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { hasSteps } from '@/lib/plans/workout-parsing';
-import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { personalDeliveryDays } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { notifyAthlete } from '@/lib/push';
 import { packLeftCopy, packMovedCopy } from '@/lib/notifications/copy';
 import { laneOfName, recordPackChange } from './pack-history';
 import { notPackSend } from '@/lib/watch/pack-row';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -137,11 +139,13 @@ async function loadWatchEffect(
 
 /**
  * The week's days (0 = Sunday) that carry a workout of the runner's own week and stay as they are: the
- * Garmin send leaves these alone. The iPhone's doesn't, so there none is said to stay.
+ * send leaves these alone, on Garmin and in the iPhone's queue. With no watch nothing is sent, so none is said to stay.
  */
 async function ownDaysLeft(supabase: SupabaseServer, athlete: Loaded['athlete'], weekStart: string): Promise<Set<number>> {
-  if (!athlete?.garmin_auth) return new Set();
-  return new Set([...await personalDeliveryDays(supabase, athlete.id, weekStart, { orThrow: true })].map((d) => dowOf(weekStart, d)));
+  if (!athlete) return new Set();
+  const live = !athlete.garmin_auth;
+  if (live && !(await appleCandidates(supabase, [{ id: athlete.id, name: athlete.name || '' }], { orThrow: true })).size) return new Set();
+  return new Set([...await personalDeliveryDays(supabase, athlete.id, weekStart, { orThrow: true, ...(live ? { live } : {}) })].map((d) => dowOf(weekStart, d)));
 }
 
 /** The effect summary alone: nothing is written and nothing is sent. Never throws (null on a failed read). */
@@ -152,7 +156,7 @@ export async function previewWatchEffect(
   try {
     return (await loadWatchEffect(supabase, p)).effect;
   } catch (err) {
-    console.error('pack-move: watch preview failed', err);
+    console.error('pack-move: watch preview failed', errorCode(err));
     return null;
   }
 }
@@ -216,7 +220,7 @@ export async function resendIfShapeChanged(
       both: (out.oldStays ?? []).map((d) => dowOf(effect.weekStart, d)),
     };
   } catch (err) {
-    console.error('pack-move: watch check failed', err);
+    console.error('pack-move: watch check failed', errorCode(err));
     return known ?? { sent: [], notUpdated: [], both: [], unread: true };
   }
 }
@@ -253,18 +257,43 @@ export async function afterPackMove(
   // Their own week, this one or the next, has only their own paces in it: not "every pack's pace".
   const personal = watch.unread || !watch.sent.length && (await Promise.all([0, 7]
     .map((n) => personalDeliveryDays(supabase, p.athleteId, addDaysToDateStr(planWeekStartOf(p.fromDate), n))))).some((days) => [...days].some((d) => d >= p.fromDate));
+  const quiet = !watch.sent.length && !watch.notUpdated.length && !watch.both.length;
+  const words = quiet ? await watchWords(supabase, p.athleteId, p.fromDate, watch.unread) : undefined;
   try {
     const { data: group } = await supabase.from('groups').select('name').eq('id', p.toGroupId).maybeSingle();
     await notifyAthlete({
       athleteId: p.athleteId,
       kind: 'pack_moved',
       actorAthleteId: p.byAthleteId ?? null,
-      copy: (locale) => packMovedCopy(locale, { lane: laneOfName(group?.name), resent: watch.sent.length > 0, personal, notUpdated: watch.notUpdated, both: watch.both }),
+      copy: (locale) => packMovedCopy(locale, { lane: laneOfName(group?.name), resent: watch.sent.length > 0, personal, notUpdated: watch.notUpdated, both: watch.both, watch: words }),
       url: '/dashboard/profile?tab=group', // the pack section, not the profile's top
       tag: 'pack-moved',
     });
   } catch (err) {
-    console.error('pack-move: push failed', err);
+    console.error('pack-move: push failed', errorCode(err));
+  }
+}
+
+/**
+ * Behind `pack_move_true_words` (off = the words as before): what the push may say of the watch when nothing was sent.
+ * 'none' = no workout of this plan week or the next is on it, or there is no watch; 'unread' = not known. Undefined = the
+ * usual words are true. Words only: nothing is sent, and nobody else is told. An unread switch is off.
+ */
+async function watchWords(supabase: SupabaseServer, athleteId: string, fromDate: string, unread = false): Promise<'none' | 'unread' | undefined> {
+  try {
+    if (!(await isFeatureEnabled('pack_move_true_words', athleteId, supabase))) return undefined;
+  } catch {
+    return undefined;
+  }
+  if (unread) return 'unread';
+  try {
+    const { data, error } = await supabase.from('workout_deliveries').select('workout_date, workout_key')
+      .eq('athlete_id', athleteId).eq('status', 'success')
+      .gte('workout_date', fromDate).lte('workout_date', addDaysToDateStr(planWeekStartOf(fromDate), 13));
+    if (error) return 'unread';
+    return (data || []).some(notPackSend) ? undefined : 'none';
+  } catch {
+    return 'unread';
   }
 }
 
@@ -282,7 +311,7 @@ async function tellLeftPack(supabase: SupabaseServer, p: { athleteId: string; by
       copy: (locale) => packLeftCopy(locale, { resent }), url: '/dashboard/profile?tab=group', tag: 'pack-moved',
     });
   } catch (err) {
-    console.error('pack-move: left-pack push failed', err);
+    console.error('pack-move: left-pack push failed', errorCode(err));
   }
 }
 
@@ -295,6 +324,7 @@ export async function notifyPackScheduled(
   supabase: SupabaseServer,
   p: { athleteId: string; groupId: string; from: string; byAthleteId?: string | null },
 ): Promise<void> {
+  const words = await watchWords(supabase, p.athleteId, israelToday());
   try {
     const { data: group } = await supabase.from('groups').select('name').eq('id', p.groupId).maybeSingle();
     await notifyAthlete({
@@ -305,11 +335,12 @@ export async function notifyPackScheduled(
         lane: laneOfName(group?.name),
         resent: false,
         from: `${Number(p.from.slice(8, 10))}.${Number(p.from.slice(5, 7))}`,
+        watch: words,
       }),
       url: '/dashboard/profile?tab=group', // the pack section, not the profile's top
       tag: 'pack-moved',
     });
   } catch (err) {
-    console.error('pack-move: scheduled push failed', err);
+    console.error('pack-move: scheduled push failed', errorCode(err));
   }
 }

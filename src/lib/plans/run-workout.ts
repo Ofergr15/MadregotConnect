@@ -4,18 +4,21 @@ import { mainWorkoutOf } from '@/lib/academy/trainee-today';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { normalizeParsedWorkouts } from './normalize-plan';
 import { extractWorkouts } from './workout-parsing';
-import { daySessions, tellsWorkoutsApart } from './day-sessions';
+import { clubDaySessions, daySessions, tellsClubWorkoutsApart, tellsWorkoutsApart } from './day-sessions';
 
 /**
- * The workouts of a trainee's own day that has more than one, each a list of its parts, or null: then the day is
- * measured whole, as it always was (before the start day, the club's week, one workout).
+ * The workouts of a day that has more than one, each a list of its parts, or null: then the day is measured whole, as it
+ * always was (before the start day, one workout). The club's week has a start day of its own, and only a morning and an
+ * evening are two there (day-sessions.ts).
  */
 export function ownDayWorkouts(plan: { athlete_id?: string | null; parsed_workouts: unknown }, date: string): { sessions: ParsedWorkout[][]; weekWith: (parts: ParsedWorkout[]) => { workouts: ParsedWorkout[] } } | null {
-  if (!plan.athlete_id || !tellsWorkoutsApart(date)) return null;
+  const own = !!plan.athlete_id;
+  if (!(own ? tellsWorkoutsApart : tellsClubWorkoutsApart)(date)) return null;
   // Normalized: a week saved before the keys has them too.
   const all = extractWorkouts(normalizeParsedWorkouts(plan.parsed_workouts));
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const sessions = daySessions(all.filter((w) => w.dayOfWeek === dow));
+  const day = all.filter((w) => w.dayOfWeek === dow);
+  const sessions = own ? daySessions(day) : clubDaySessions(day);
   if (sessions.length < 2) return null;
   // The other days stay in: a run without a pace takes the week's easy pace.
   return { sessions, weekWith: (parts) => ({ workouts: all.filter((w) => w.dayOfWeek !== dow || parts.includes(w)) }) };
@@ -32,4 +35,18 @@ export async function workoutKeysOf(db: SupabaseClient, runIds: string[]): Promi
   const { data, error } = await db.from('activity_plan_matches').select('activity_id, workout_key').in('activity_id', runIds);
   if (error) { noteSwallowed('run-workout.matches', error); return new Map(); }
   return new Map(((data ?? []) as Array<{ activity_id: string; workout_key: string }>).map((r) => [String(r.activity_id), r.workout_key]));
+}
+
+/**
+ * A day of two workouts and a run with no stored match, or with one to a workout that is no longer in the week: nobody knows
+ * which of the two it was, so it is graded by neither (it was graded by the day's first). `own`: the week is the trainee's own, with its own start day and its own rule of what
+ * two are (day-sessions.ts). False before the start day, and on any other day.
+ */
+export function isEitherOfTwo(workouts: ParsedWorkout[], date: string, workoutKey: string | null | undefined, own: boolean): boolean {
+  if (!(own ? tellsWorkoutsApart : tellsClubWorkoutsApart)(date)) return false;
+  const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const day = workouts.filter((w) => w.dayOfWeek === dow);
+  // A week saved before the keys has none to look for: its match is believed.
+  if (workoutKey && (day.some((w) => !w.workoutKey) || workouts.some((w) => w.workoutKey === workoutKey))) return false;
+  return (own ? daySessions : clubDaySessions)(day).length > 1;
 }

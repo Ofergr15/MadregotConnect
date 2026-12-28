@@ -135,7 +135,9 @@ describe('GET /api/pain-reports?staff=1 — scope before the cap, no N+1 (T112)'
     const items = await list();
     expect(items).toHaveLength(20);
     expect(new Set(items.map((r) => r.athleteId))).toEqual(new Set([id('b', 0), id('b', 1)]));
-    expect(queries.length).toBeLessThanOrEqual(5);
+    // One more for an academy coach only: is somebody covering at all (coach_cover, 757f194d1)? Off, as here, nothing else is read.
+    expect(queries.filter((q) => q.table === 'feature_enablements')).toHaveLength(1);
+    expect(queries.filter((q) => q.table !== 'feature_enablements').length).toBeLessThanOrEqual(5);
   });
 
   it('an admin gets the newest 200 of all 251 listable reports, the limit counting listed rows', async () => {

@@ -21,7 +21,7 @@ const row = (scope_type: string, scope_id: string, enabled: boolean) => db.table
 const reads = (table: string) => db.log.filter((l) => l.table === table).length;
 const setUp = (withSwitches = true) => {
   const athletes = Object.keys(athlete(A));
-  const scheduled_notifications = ['id', 'kind', 'url', 'audience_type', 'audience_id', 'status', 'last_sent_at'];
+  const scheduled_notifications = ['id', 'kind', 'url', 'audience_type', 'audience_id', 'status', 'last_sent_at', 'created_by', 'actor_athlete_id'];
   const feature_enablements = ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'];
   db = createMemoryDb({ schema: withSwitches ? { athletes, scheduled_notifications, feature_enablements } : { athletes, scheduled_notifications } });
   db.tables.athletes.push(athlete(A), athlete(B), athlete(C, { extra_roles: ['coach'] }));

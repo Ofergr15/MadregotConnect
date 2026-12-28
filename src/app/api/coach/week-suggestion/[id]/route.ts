@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { saveSuggestion, suggestGate } from '@/lib/coach/week-suggestion-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     return await saveSuggestion(g, id, await request.json().catch(() => null));
   } catch (error) {
-    console.error('[coach/week-suggestion/:id] PUT failed:', error);
+    console.error('[coach/week-suggestion/:id] PUT failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save the suggestion'), { status: 500 });
   }
 }

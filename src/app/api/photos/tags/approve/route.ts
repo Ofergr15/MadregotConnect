@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { tagsGate } from '@/lib/photos/tags-gate';
 import { isDriveId, missingTable } from '@/lib/photos/tags';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     if (!data?.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[api/photos/tags/approve]', err);
+    console.error('[api/photos/tags/approve]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

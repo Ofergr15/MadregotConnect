@@ -25,11 +25,12 @@ Saturday 20:00 Israel). Always check `hasPlan` before drawing days.
       "date": "2026-12-15",
       "name": "טמפו",
       "workoutKey": "w-2-0",
-      "paceText": "4:40-5:15 · 3:30 (3:40) ((3:50))",
+      "paceText": "4:40–5:15 · 3:30 (3:40) ((3:50))",
+      "packPaces": ["4:40–5:15 · 3:30", "4:40–5:15 · 3:40", "4:40–5:15 · 3:50"],
       "steps": [
-        { "name": "חימום", "paceText": "4:40-5:15" },
-        { "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))" },
-        { "name": "שחרור", "paceText": null }
+        { "name": "חימום", "paceText": "4:40–5:15", "packPaces": ["4:40–5:15", "4:40–5:15", "4:40–5:15"] },
+        { "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))", "packPaces": ["3:30", "3:40", "3:50"] },
+        { "name": "שחרור", "paceText": null, "packPaces": [null, null, null] }
       ]
     }
   ],
@@ -41,7 +42,8 @@ Saturday 20:00 Israel). Always check `hasPlan` before drawing days.
       "displayName": "Group 1",
       "hex": "#22C55E",
       "memberCount": 9,
-      "days": [ { "dayOfWeek": 2, "date": "2026-12-15", "name": "טמפו", "workoutKey": "w-2-0", "paceText": "4:40-5:15 · 3:30" } ],
+      "days": [ { "dayOfWeek": 2, "date": "2026-12-15", "name": "טמפו", "workoutKey": "w-2-0", "paceText": "4:40–5:15 · 3:30",
+                  "packPaces": ["4:40–5:15 · 3:30", "4:40–5:15 · 3:40", "4:40–5:15 · 3:50"] } ],
       "push": { "packId": "g-uuid-1", "athleteCount": 9 }
     }
   ]
@@ -51,8 +53,16 @@ Saturday 20:00 Israel). Always check `hasPlan` before drawing days.
 - `days` is the club view: every pace in club notation — plain = pack 1, `( )` = pack 2,
   `(( ))` = pack 3; a pace all packs share is written once. `paceText` on a day is the
   distinct step paces joined with ` · `.
+- `packPaces` is beside every `paceText`: always three, pack 1, pack 2, pack 3, each pack's own pace with no brackets.
+  **Use it to say who runs what:** `paceText` "3:50" is written both when all three run 3:50 (`["3:50","3:50","3:50"]`) and
+  when only pack 1 has a pace (`["3:50",null,null]`). null = that pack has no pace there, never "as pack 1". On a day: the
+  pack's different paces, joined with ` · `. It can have paces while `paceText` is null (pack 1 has none, pack 2 has).
+  Missing (an older server, or a pack whose steps or sessions that day are built differently, so its own can't be told): show `paceText`.
 - `packs[].days` is that pack's own copy (its pace only). `index` 1–3 comes from
   `resolveGroup()`; `0` = a group whose name maps to no pack (sorted last). Use `hex` for colour.
+- `messageApproval` (switch `send_approval_gate`): `'needed'` = the message about a workout sent to more than one runner goes
+  out only after an approval; `'unread'` = the switch could not be read, so promise no message. Not there = off: they are
+  notified at once. To one runner alone it goes at once in every case. The numbers-only answer does not have it.
 - No plan this week: `hasPlan: false`, `planId: null`, `days: []`, packs still listed with `days: []`.
 
 ## GET for an academy manager (RR-24, 24.12)
@@ -70,8 +80,8 @@ such a manager and only while `coach_packs_overview` is on. No `packs.view` = th
   "weekStart": "2026-12-20",
   "hasPlan": true,
   "days": [
-    { "dayOfWeek": 2, "date": "2026-12-22", "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))",
-      "steps": [ { "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))" } ] }
+    { "dayOfWeek": 2, "date": "2026-12-22", "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))", "packPaces": ["3:30", "3:40", "3:50"],
+      "steps": [ { "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))", "packPaces": ["3:30", "3:40", "3:50"] } ] }
   ],
   "packs": [
     {
@@ -83,13 +93,15 @@ such a manager and only while `coach_packs_overview` is on. No `packs.view` = th
         "ranThisWeek": 8, "ranToday": 3,
         "trend": [ { "weekStart": "2026-11-15", "kmPlanned": 400, "kmDone": 350.2, "donePct": 88 } ]
       },
-      "days": [ { "dayOfWeek": 2, "date": "2026-12-22", "name": "טמפו", "paceText": "3:30", "steps": [ { "name": "טמפו", "paceText": "3:30" } ] } ]
+      "days": [ { "dayOfWeek": 2, "date": "2026-12-22", "name": "טמפו", "paceText": "3:30", "packPaces": ["3:30", "3:40", "3:50"],
+                  "steps": [ { "name": "טמפו", "paceText": "3:30", "packPaces": ["3:30", "3:40", "3:50"] } ] } ]
     },
     { "id": "pack-3", "index": 3, "displayName": "Group 3", "hex": "#EF4444", "hidden": true, "memberCount": null, "numbers": null, "days": [] }
   ]
 }
 ```
 
+- `packPaces` on days and steps: as in the answer above.
 - `id` is a list key ("pack-1"), not a database id: nothing else can be asked with it.
 - Under 4 members: `hidden: true`, `memberCount` and `numbers` are null, the planned week stays.
 - **null means "do not show", never 0.** From Saturday 20:00 the next week is shown, and until it begins (Sunday 00:00
@@ -137,6 +149,9 @@ arrived (`src/lib/watch/pack-row.ts`).
   "libraryItemId": "lib-uuid"
 }
 ```
+
+With `send_approval_gate` on, a result may carry `messageWaits: true` (the message waits for the approval) or `messageLost: true`
+(the workout went, and the message could not be put to approval: it is not sent).
 
 An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": …, "acceptsAthleteIds": true }`.
 

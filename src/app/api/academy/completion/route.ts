@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { isAcademyManager, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { loadCompletion } from '@/lib/academy/completion-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
       canAssign: isAcademyManager(caller) && !visible,
     });
   } catch (err) {
-    console.error('GET /api/academy/completion error:', err);
+    console.error('GET /api/academy/completion error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

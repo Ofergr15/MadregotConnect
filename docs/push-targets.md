@@ -12,8 +12,8 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 
 | Pattern | Native kind | Screen | Native only |
 |---|---|---|---|
-| `/feed` | `feed` | Feed (optionally ?item=, ?activity=, ?weekStory=1) |  |
-| `/dashboard` | `home` | Home (optionally ?youth= on a staff youth_message: whose thread) |  |
+| `/feed` | `feed` | Feed (optionally ?item= with &comments=1, ?activity=, ?weekStory=1) |  |
+| `/dashboard` | `home` | Home (optionally ?youth= on a staff youth_message: whose thread; ?packWeek=<groups.id> on a missed_streak_leader: the leader's "השבוע של הדבוקה" of that pack, in the app) |  |
 | `/dashboard/profile` | `profile` | Own profile (optionally ?tab=badges) |  |
 | `/dashboard/teammate/:id` | `teammate` | Teammate's profile |  |
 | `/dashboard/teammate/:id/records/:bucket` | `recordHistory` | A runner's record history for one distance |  |
@@ -40,7 +40,7 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/quality-session` | `qualitySession` | Quality session |  |
 | `/dashboard/staff/daily-summary` | `dailySummary` | Staff: numbers of a day with a marked workout (?date=) |  |
 | `/dashboard/push-health` | `pushHealth` | Staff: push health |  |
-| `/dashboard/photos` | `photos` | Photos gallery |  |
+| `/dashboard/photos` | `photos` | Photos gallery (optionally ?folder=<album>) |  |
 | `/dashboard/week` | `weekSetup` | Staff: week setup |  |
 | `/dashboard/settings` | `settings` | Settings |  |
 | `/dashboard/review` | `review` | Staff: review |  |

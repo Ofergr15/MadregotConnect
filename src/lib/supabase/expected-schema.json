@@ -1143,6 +1143,36 @@
     "updated_at": "096_email_log.sql"
    }
   },
+  "evening_map_lines": {
+   "from": "469_evening_map.sql",
+   "columns": {
+    "activity_id": "469_evening_map.sql",
+    "athlete_id": "469_evening_map.sql",
+    "evening": "469_evening_map.sql",
+    "group_size": "469_evening_map.sql",
+    "lines": "469_evening_map.sql",
+    "pack_id": "469_evening_map.sql"
+   }
+  },
+  "evening_map_people": {
+   "from": "469_evening_map.sql",
+   "columns": {
+    "athlete_id": "469_evening_map.sql",
+    "evening": "469_evening_map.sql",
+    "gone": "469_evening_map.sql",
+    "pack_id": "469_evening_map.sql"
+   }
+  },
+  "evening_map_squares": {
+   "from": "469_evening_map.sql",
+   "columns": {
+    "athlete_id": "469_evening_map.sql",
+    "cell_col": "469_evening_map.sql",
+    "cell_row": "469_evening_map.sql",
+    "since": "469_evening_map.sql",
+    "used_on": "469_evening_map.sql"
+   }
+  },
   "event_answers": {
    "from": "184_events_v2.sql",
    "columns": {
@@ -1478,6 +1508,23 @@
     "claimed_at": "082_login_handoffs.sql",
     "created_at": "082_login_handoffs.sql",
     "expires_at": "082_login_handoffs.sql"
+   }
+  },
+  "member_password_tries": {
+   "from": "467_member_passwords.sql",
+   "columns": {
+    "created_at": "467_member_passwords.sql",
+    "id": "467_member_passwords.sql",
+    "place": "467_member_passwords.sql",
+    "who": "467_member_passwords.sql"
+   }
+  },
+  "member_passwords": {
+   "from": "467_member_passwords.sql",
+   "columns": {
+    "athlete_id": "467_member_passwords.sql",
+    "changed_at": "467_member_passwords.sql",
+    "scrambled": "467_member_passwords.sql"
    }
   },
   "migration_080_discarded": {

@@ -6,6 +6,7 @@ import { planWeekStartOf } from '@/lib/utils';
 import { cleanMomentInput, isMomentKind } from '@/lib/academy/week-moments';
 import { coachWeek, MomentsNotMigrated } from '@/lib/academy/week-moments-server';
 import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     return NextResponse.json(await coachWeek(createServerClient(), caller.athleteId, weekStart, new Date().toISOString()));
   } catch (e) {
     if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: 'Internal error', code: e.code }, { status: 503 });
-    console.error('GET /api/academy/week-moments', e);
+    console.error('GET /api/academy/week-moments', errorCode(e));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -66,7 +67,7 @@ export async function PUT(request: Request) {
     const saved = data as { id: string; scheduled_at: string | null };
     return NextResponse.json({ id: saved.id, saved: true, scheduledAt: saved.scheduled_at });
   } catch (e) {
-    console.error('PUT /api/academy/week-moments', e);
+    console.error('PUT /api/academy/week-moments', errorCode(e));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

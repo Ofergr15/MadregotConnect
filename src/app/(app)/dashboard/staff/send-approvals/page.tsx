@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { StaffBack } from '@/components/staff/StaffBack';
@@ -20,14 +20,12 @@ type Note = 'changed' | 'unknown' | 'late' | 'failed';
 
 export default function SendApprovalsPage() {
   const t = useTranslations('sendApprovals');
-  const { data, error, isLoading, mutate } = useApi<{ items: SendApprovalItem[] }>(URL, { refreshInterval: 30_000 });
+  const { data, error, isLoading, mutate } = useApi<{ items: SendApprovalItem[]; at?: string }>(URL, { refreshInterval: 30_000 });
   const [notes, setNotes] = useState<Record<string, Note>>({});
   /** What was on the screen when an answer was refused because the message changed: shown next to the new words. */
   const [before, setBefore] = useState<SendApprovalItem | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const readAt = useRef<number | null>(null);
-  useEffect(() => { if (data) readAt.current = Date.now(); }, [data]);
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(i); }, []);
   const status = (error as { status?: number } | undefined)?.status;
   const old = !!data && !!error;
@@ -81,7 +79,7 @@ export default function SendApprovalsPage() {
       return i.sentCount === null ? t.rich('sentAtOnly', { b, count, at: hour(i.sentAt!) }) : t.rich('sentAt', { b, count, at: hour(i.sentAt!), sent: i.sentCount });
     }
     if (i.state === 'stopped') return t.rich('stoppedAt', { b, at: hour(i.decidedAt!) });
-    return t.rich(i.reason === 'not_asked' ? 'expiredNotAsked' : 'expired', { b });
+    return t.rich(i.reason === 'not_read' ? 'expiredNotRead' : i.reason === 'not_asked' ? 'expiredNotAsked' : 'expired', { b });
   };
   const button = 'min-h-[48px] w-full rounded-full px-4 text-[16px] font-bold active:opacity-80';
   const second = `${button} border-[1.5px] border-ink-300 text-ink-900 disabled:opacity-40`;
@@ -121,7 +119,7 @@ export default function SendApprovalsPage() {
       )}
       {old && (
         <div role="alert" className="mb-3 rounded-[16px] bg-card p-4">
-          <p className="text-balance pb-3 text-[15px] font-medium leading-snug text-ink-900">{t('old', { at: readAt.current ? hour(new Date(readAt.current).toISOString()) : '' })}</p>
+          <p className="text-balance pb-3 text-[15px] font-medium leading-snug text-ink-900">{data?.at ? t('old', { at: at(data.at) }) : t('oldNoHour')}</p>
           <button type="button" onClick={() => void mutate()} className={second}>{t('refresh')}</button>
         </div>
       )}

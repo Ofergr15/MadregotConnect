@@ -7,6 +7,8 @@
  * "nights were stored". The summary is now also written here, returned by
  * /api/admin/trainee-data-coverage, and printed as one plain line on /dashboard/data-check.
  */
+import { errorCode } from '@/lib/errors/swallowed';
+
 export const WELLNESS_LAST_SWEEP_KEY = 'wellness_last_sweep';
 
 export interface WellnessSweepSummary {
@@ -56,10 +58,10 @@ export async function saveLastSweep(supabase: Db, summary: WellnessSweepSummary)
       { key: WELLNESS_LAST_SWEEP_KEY, value: JSON.stringify(summary), updated_at: summary.at },
       { onConflict: 'key' },
     );
-    if (error) console.error('wellness_last_sweep not saved:', error);
+    if (error) console.error('wellness_last_sweep not saved:', errorCode(error));
     return !error;
   } catch (err) {
-    console.error('wellness_last_sweep not saved:', err);
+    console.error('wellness_last_sweep not saved:', errorCode(err));
     return false;
   }
 }

@@ -11,6 +11,7 @@ import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildTrend, trendWeeks, type TrendWeek } from '@/lib/academy/trends';
 import { isRosterTrainee } from '@/lib/academy/report';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
 
     const adherenceRead = Promise.all(weeks.map(async (weekStart) => {
       const report = await computeAcademyWeekAdherence({ weekStart }).catch((err: unknown) => {
-        console.error('academy trends: week not graded:', weekStart, err);
+        console.error('academy trends: week not graded:', weekStart, errorCode(err));
         return null;
       });
       if (!report) return [weekStart, null] as const;
@@ -95,7 +96,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ weeks: series, scope: visible ? 'coach' : 'academy', ...choice.echo });
   } catch (error) {
-    console.error('Academy trends error:', error);
+    console.error('Academy trends error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the trends' }, { status: 500 });
   }
 }

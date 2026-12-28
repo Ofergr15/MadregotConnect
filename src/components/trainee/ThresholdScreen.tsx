@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
-import { SkeletonList } from '@/components/ui';
+import { LoadError, SkeletonList } from '@/components/ui';
 import type { TrendSeries } from '@/lib/academy/tests';
 import type { TestInvitation } from '@/lib/academy/testInvite';
 import type { TraineeHome } from '@/lib/academy/trainee-home';
@@ -41,7 +41,7 @@ export function ThresholdScreen({ athleteId, home, focusTests = false }: {
   const [resultJustSent, setResultJustSent] = useState(false);
   const [more, setMore] = useState(focusTests);
   const focusRef = useRef<HTMLDivElement>(null);
-  const { data, error } = useApi<TestsResponse>(`/api/academy/tests?protocol=${PROTOCOL}&athleteId=${encodeURIComponent(athleteId)}`);
+  const { data, error, mutate } = useApi<TestsResponse>(`/api/academy/tests?protocol=${PROTOCOL}&athleteId=${encodeURIComponent(athleteId)}`);
 
   // A deep link to the tests scrolls the invitation (or the tests card) into view once the
   // screen has its content, whatever sits above it.
@@ -61,7 +61,8 @@ export function ThresholdScreen({ athleteId, home, focusTests = false }: {
 
   return (
     <div className="flex flex-col gap-2.5" dir="rtl">
-      <div className={cn(CARD, 'px-4 py-3.5')}>
+      {/* Not read is not "no test yet". The invitation below has its own read and stays. */}
+      {!data ? <div className={CARD}><LoadError onRetry={() => { void mutate(); }} className="py-6" /></div> : <div className={cn(CARD, 'px-4 py-3.5')}>
         {latest ? (
           <>
             <div className="flex items-baseline justify-between gap-2">
@@ -89,7 +90,7 @@ export function ThresholdScreen({ athleteId, home, focusTests = false }: {
         {latest && home?.test?.kind === 'ok' && home.test.old && (
           <p className="mt-1 text-[13px] font-bold leading-snug text-[#A8510A]">{t.rich('old', { ...RICH, months: Math.round(home.test.ageDays / 30) })}</p>
         )}
-      </div>
+      </div>}
 
       {points.length > 0 && <ThresholdChart points={points.map(p => ({ date: p.date, paceSec: p.paceSec as number }))} />}
 

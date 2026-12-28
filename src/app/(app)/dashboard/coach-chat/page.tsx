@@ -5,16 +5,16 @@
 // questions. With the flag off the API answers 404 and the page says the coach isn't available.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Send, Sparkles, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { TEXT_MAX } from '@/lib/ai-coach/limits';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
+import { BackNav, LoadError } from '@/components/ui';
 
 interface Msg { id: string; role: 'user' | 'assistant'; content: string; status: string; createdAt: string }
-type Phase = 'loading' | 'off' | 'not_set_up' | 'consent' | 'ready';
+type Phase = 'loading' | 'off' | 'not_set_up' | 'consent' | 'ready' | 'failed';
 
 function AiAvatar() {
   return (
@@ -37,16 +37,17 @@ export default function CoachChatPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
+  const read = useCallback(async () => {
     const res = await fetch('/api/ai-coach', { headers: await bearerHeaders(false), cache: 'no-store' });
     if (res.status === 404 || res.status === 403) return setPhase('off');
     if (res.status === 503) return setPhase('not_set_up');
-    if (!res.ok) return setPhase('off');
+    if (!res.ok) throw new Error(String(res.status));
     const body = (await res.json()) as { consent: boolean; messages: Msg[]; questionsLeft: number };
     setMessages(body.messages);
     setLeft(body.questionsLeft);
     setPhase(body.consent ? 'ready' : 'consent');
   }, []);
+  const load = useCallback(() => read().catch(() => setPhase('failed')), [read]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, sending, notice]);
@@ -105,7 +106,7 @@ export default function CoachChatPage() {
   const header = (
     <>
       <div className="flex h-11 items-center">
-        <Link href="/dashboard" className="inline-flex min-h-[44px] items-center text-[17px] text-brand">{t('back')}</Link>
+        <BackNav label={t('back')} href="/dashboard" swipe={false} className="mb-0" />
       </div>
       <div className="flex items-center gap-2.5 pb-1">
         <AiAvatar />
@@ -119,6 +120,9 @@ export default function CoachChatPage() {
 
   if (phase === 'loading') {
     return <div className="mx-auto max-w-xl pb-4" dir="rtl">{header}<p className="py-6 text-[15px] text-ink-500">{t('loading')}</p></div>;
+  }
+  if (phase === 'failed') {
+    return <div className="mx-auto max-w-xl pb-4" dir="rtl">{header}<LoadError onRetry={() => { setPhase('loading'); void load(); }} /></div>;
   }
   if (phase === 'off' || phase === 'not_set_up') {
     return (

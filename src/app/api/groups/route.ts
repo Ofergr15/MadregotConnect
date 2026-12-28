@@ -9,6 +9,8 @@ import { applyView, neverLetIn, OPEN, waitingGuarded, waitingView, type WaitingV
 import type { SessionUser } from '@/lib/auth-session';
 import { forYouthWorld, youthAthleteIds } from '@/lib/youth/world';
 import { feedLevelsFor } from '@/lib/academy/feed-levels';
+import { errorCode } from '@/lib/errors/swallowed';
+import { GOAL_LINE_MAX, goalLine, packManageOn, refuseClubOnly, refusePackEdit, storedGoalLine } from '@/lib/groups/pack-manage-right';
 
 const DEMO_COACH_ID = COACH_ID;
 
@@ -31,7 +33,7 @@ export const dynamic = 'force-dynamic';
 // watching the result of.
 const MEMO_TTL_MS = 10_000;
 type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null; garminUnread?: true };
-const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; waiting: Set<string>; expires: number }>();
+const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; waiting: Set<string>; goals: Map<string, string>; expires: number }>();
 
 /** Called by this file's own POST/PUT/DELETE. */
 function clearGroupsMemo(): void {
@@ -43,13 +45,13 @@ function clearGroupsMemo(): void {
  * app reads the group list (Header, tab bar, profile, leaderboards) and every one
  * of those callers is signed in.
  */
-async function requireStaff(request: Request) {
+async function requireStaff(request: Request): Promise<{ denied: Response; user: null } | { denied: null; user: SessionUser }> {
   const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
+  if (!auth.ok) return { denied: authError(auth), user: null };
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return { denied: NextResponse.json({ error: 'Staff access required' }, { status: 403 }), user: null };
   }
-  return null;
+  return { denied: null, user: auth.user };
 }
 
 /**
@@ -127,6 +129,12 @@ async function forWaiting<B extends { groups: Array<{ athletes: Array<{ id?: str
   };
 }
 
+/** The packs' goal lines, for the staff alone and while `pack_manage_right` is on. Never in the kept body. No line written = nothing is read. */
+async function withGoalLines<B extends { groups: Array<object> }>(db: ReturnType<typeof createServerClient>, body: B, caller: CallerView, goals: Map<string, string>): Promise<B> {
+  if (!goals.size || !caller.isStaff || !(await packManageOn(db).catch(() => false))) return body;
+  return { ...body, groups: body.groups.map((g) => { const line = goals.get((g as { id?: string }).id ?? ''); return line ? { ...g, description: line } : g; }) };
+}
+
 // GET - List all groups for the coach with athlete details
 export async function GET(request: Request) {
   try {
@@ -152,7 +160,8 @@ export async function GET(request: Request) {
     };
     if (hit && hit.expires > Date.now()) {
       const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-      return NextResponse.json(await withLevels(await forWaiting(supabase, forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth), auth.user, hit.waiting)));
+      const out = await forWaiting(supabase, forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth), auth.user, hit.waiting);
+      return NextResponse.json(await withLevels(await withGoalLines(supabase, out, auth.user, hit.goals)));
     }
 
     // `garmin_auth` / `strava_auth` are deliberately NOT selected here even
@@ -277,13 +286,15 @@ export async function GET(request: Request) {
     // Who was never let in (never somebody on the staff): asked about per caller, never part of the kept body.
     const waiting = new Set((groups ?? []).flatMap((g) => (Array.isArray(g.athletes) ? g.athletes : []) as Array<{ id: string } & Parameters<typeof neverLetIn>[0]>)
       .filter(neverLetIn).map((a) => a.id));
+    const goals = new Map((groups ?? []).flatMap((g) => { const line = storedGoalLine(g.pace_profile); return line ? [[g.id as string, line] as const] : []; }));
     // Nor one with a connection lookup that failed: the next reader asks again.
-    if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, waiting, expires: Date.now() + MEMO_TTL_MS });
+    if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, waiting, goals, expires: Date.now() + MEMO_TTL_MS });
 
     const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-    return NextResponse.json(await withLevels(await forWaiting(supabase, forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth), auth.user, waiting)));
+    const out = await forWaiting(supabase, forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth), auth.user, waiting);
+    return NextResponse.json(await withLevels(await withGoalLines(supabase, out, auth.user, goals)));
   } catch (error) {
-    console.error('Failed to fetch groups:', error);
+    console.error('Failed to fetch groups:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch groups' },
       { status: 500 }
@@ -294,10 +305,12 @@ export async function GET(request: Request) {
 // POST - Create a new group
 export async function POST(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, user } = await requireStaff(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
+    const refused = await refuseClubOnly(supabase, user);
+    if (refused) return NextResponse.json(refused.body, { status: refused.status });
     const body = await request.json();
     const { name, paceOffsetSeconds, level, marathonGoal } = body;
 
@@ -332,7 +345,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ group });
   } catch (error) {
-    console.error('Failed to create group:', error);
+    console.error('Failed to create group:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to create group' },
       { status: 500 }
@@ -343,12 +356,12 @@ export async function POST(request: Request) {
 // PUT - Update a group
 export async function PUT(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, user } = await requireStaff(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
     const body = await request.json();
-    const { id, name, paceOffsetSeconds, level, marathonGoal } = body;
+    const { id, name, paceOffsetSeconds, level, marathonGoal, description } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -357,11 +370,21 @@ export async function PUT(request: Request) {
       );
     }
 
+    const fields = Object.entries({ name, paceOffsetSeconds, level, marathonGoal, description }).filter(([, v]) => v !== undefined).map(([k]) => k);
+    const refused = await refusePackEdit(supabase, user, String(id), fields);
+    if (refused) return NextResponse.json(refused.body, { status: refused.status });
+    // The goal line belongs to `pack_manage_right`: with it off the field is not read, as before.
+    const line = description !== undefined && await packManageOn(supabase);
+    if (line && description !== null && typeof description !== 'string') {
+      return NextResponse.json({ error: `description must be a line of up to ${GOAL_LINE_MAX} characters, or null`, code: 'bad_request' }, { status: 400 });
+    }
+
     const updates: any = {};
     if (name !== undefined) updates.name = name;
 
     // Update pace_profile if offset, level, or marathonGoal is provided
-    if (paceOffsetSeconds !== undefined || level !== undefined || marathonGoal !== undefined) {
+    const paces = paceOffsetSeconds !== undefined || level !== undefined || marathonGoal !== undefined;
+    if (paces || line) {
       // The stored pace_profile, to keep what was not sent. Not read = not saved: the rest would become an empty goal and pace 0.
       const { data: existing, error: notRead } = await supabase
         .from('groups')
@@ -371,9 +394,15 @@ export async function PUT(request: Request) {
       if (notRead) throw notRead;
 
       const existingProfile = (existing?.pace_profile as any) || {};
+      const kept = storedGoalLine(existingProfile);
+      const goal = line ? goalLine(description) : kept;
       const nextOffsetSeconds = paceOffsetSeconds ?? existingProfile.offsetSeconds ?? 0;
 
-      updates.pace_profile = {
+      // The goal line alone changes no pace. An edit of the paces writes its three fields and keeps the line, whatever the switch says.
+      const { description: _was, ...rest } = existingProfile;
+      if (!paces) updates.pace_profile = { ...rest, ...(goal ? { description: goal } : {}) };
+      else updates.pace_profile = {
+        ...(goal ? { description: goal } : {}),
         offsetSeconds: nextOffsetSeconds,
         // An explicit `level` always wins (deliberate override). Otherwise,
         // if the offset itself changed, recompute from the new offset rather
@@ -399,7 +428,7 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ group });
   } catch (error) {
-    console.error('Failed to update group:', error);
+    console.error('Failed to update group:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to update group' },
       { status: 500 }
@@ -410,10 +439,12 @@ export async function PUT(request: Request) {
 // DELETE - Delete a group
 export async function DELETE(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, user } = await requireStaff(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
+    const refused = await refuseClubOnly(supabase, user);
+    if (refused) return NextResponse.json(refused.body, { status: refused.status });
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -436,7 +467,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to delete group:', error);
+    console.error('Failed to delete group:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to delete group' },
       { status: 500 }

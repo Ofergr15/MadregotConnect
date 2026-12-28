@@ -17,7 +17,7 @@ import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { readPackHistory } from '@/lib/groups/pack-history';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { loadShownPacks } from './book-server';
-import { dayCards, stillAsSent, type SentRow } from './day-cards';
+import { dayCards, watchDates, watchKeys, type SentRow } from './day-cards';
 import { secondWorkouts } from './same-day';
 import { isRunType, shiftDate } from './load';
 import { hasActivityLoadsTable, loadDailyRows, loadTestsFor, readAll } from './load-server';
@@ -29,6 +29,8 @@ import {
   type ReminderBody, type ReminderForm, type ReminderLines, type SkipReason,
 } from './morning-reminder';
 import { notPackSend } from '@/lib/watch/pack-row';
+import { mayBeOf } from '@/lib/watch/session-day';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type Db = SupabaseClient<any, any, any>;
 
@@ -124,12 +126,12 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
       .eq('is_academy', true)
       .eq('status', 'active');
     if (error) {
-      console.error('[morning-reminder] academy read failed:', error.message);
+      console.error('[morning-reminder] academy read failed:', errorCode(error));
       return result;
     }
 
     // ── Who is due this tick (no reads beyond the one above) ──
-    const due: Array<{ id: string; groupId: string | null; prefs: unknown; target: string }> = [];
+    let due: Array<{ id: string; groupId: string | null; prefs: unknown; target: string }> = [];
     for (const p of (people || []) as any[]) {
       const pref = readReminderPref(p.notification_prefs, TRAINEE_V2_FOR_ALL);
       if (!pref.enabled) { skip('disabled'); continue; }
@@ -140,20 +142,37 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
     result.due = due.length;
     if (!due.length) return result;
 
+    // The ledger first: in the later ticks of the window most have had theirs, and nothing more is read for them.
+    const ledgerRes = await db.from('scheduled_notifications').select('url').eq('kind', LEDGER_KIND).in('url', due.map(d => reminderLedgerUrl(d.id, d.target)));
+    const notSent = (error: { message: string }) => {
+      console.error('[morning-reminder] nothing sent, the ledger, the deliveries or the personal weeks were not read:', errorCode(error));
+      result.skipped.unread = due.length;
+      return result;
+    };
+    if (ledgerRes.error) return notSent(ledgerRes.error);
+    const sentAlready = new Set((ledgerRes.data || []).map((r: { url: unknown }) => String(r.url)));
+    due = due.filter((d) => {
+      const left = !sentAlready.has(reminderLedgerUrl(d.id, d.target));
+      if (!left) skip('sent');
+      return left;
+    });
+    if (!due.length) return result;
+
     const ids = due.map(d => d.id);
     const targets = [...new Set(due.map(d => d.target))];
-    const weekStarts = [...new Set(targets.map(d => planWeekStartOf(d)))];
-    const urls = due.map(d => reminderLedgerUrl(d.id, d.target));
+    const weekStarts = [...new Set(targets.map(d => planWeekStartOf(d)))].sort();
 
-    const [groupPlans, ownPlans, packs, deliveriesRes, ledgerRes, planPushRes, actsRes, nightsRes, testsBy, loads] = await Promise.all([
+    const [groupPlans, ownPlans, packs, deliveriesRes, planPushRes, actsRes, nightsRes, testsBy, loads] = await Promise.all([
       db.from('weekly_plans').select('id, week_start_date, parsed_workouts, status, athlete_id, created_at')
         .eq('coach_id', COACH_ID).is('athlete_id', null).in('week_start_date', weekStarts),
       db.from('weekly_plans').select('id, week_start_date, parsed_workouts, status, athlete_id, created_at')
         .eq('coach_id', COACH_ID).in('athlete_id', ids).in('week_start_date', weekStarts),
       // Not clear or not read: a club day is still announced, without a pace.
       loadShownPacks(db as never),
-      db.from('workout_deliveries').select('athlete_id, workout_date, status, plan_id, workout_key, workout_data').in('athlete_id', ids).in('workout_date', targets),
-      db.from('scheduled_notifications').select('url').eq('kind', LEDGER_KIND).in('url', urls),
+      // Of the whole week, as on their home, for the workout of that day may have been moved to another one (day-cards.ts
+      // plannedDate); but only what may be of that day, and what arrived: each row holds a whole workout. Paged.
+      readAll<SentRow & { athlete_id: string }>((from, to) => db.from('workout_deliveries').select('athlete_id, workout_date, status, plan_id, workout_key, workout_data').in('athlete_id', ids)
+        .eq('status', 'success').or(mayBeOf(targets)).gte('workout_date', weekStarts[0]).lte('workout_date', shiftDate(weekStarts[weekStarts.length - 1], 6)).order('id').range(from, to)),
       // The coach's own "sent to your watch" push (push-week.ts, kind plan_pushed) of the
       // last day: the reminder then takes its tag, so the phone shows ONE notification.
       db.from('scheduled_notifications').select('audience_id, last_sent_at').eq('kind', 'plan_pushed').in('audience_id', ids)
@@ -170,33 +189,30 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
       hasActivityLoadsTable(db).then(ok => (ok ? loadDailyRows(db, ids, shiftDate(today, -400), { today }) : { rows: [], stored: false })),
     ]);
 
-    // Without the ledger a reminder already sent would go again, without the deliveries it would say "not on the watch"
+    // Without the ledger (above) a reminder already sent would go again, without the deliveries it would say "not on the watch"
     // to someone who has it, and without the personal weeks it would announce the club's workout: nobody is sent to, and
     // the next tick of the 30-minute window tries again. A database without `athlete_id` has no personal weeks. An
     // unread club week needs no guard: it is "no plan", which writes nothing, so the next tick tries that again too.
-    const unread = ledgerRes.error ?? deliveriesRes.error ?? (isMissingColumn(ownPlans.error, 'athlete_id') ? null : ownPlans.error);
-    if (unread) {
-      console.error('[morning-reminder] nothing sent, the ledger, the deliveries or the personal weeks were not read:', unread.message);
-      result.skipped.unread = due.length;
-      return result;
-    }
-    if (actsRes.error) console.error("[morning-reminder] today's runs not read:", actsRes.error.message);
+    const unread = (deliveriesRes.error as { message: string } | null) ?? (isMissingColumn(ownPlans.error, 'athlete_id') ? null : ownPlans.error);
+    if (unread) return notSent(unread);
+    if (actsRes.error) console.error("[morning-reminder] today's runs not read:", errorCode(actsRes.error));
 
     // S30: a plan nobody was given is never announced (given-plan.ts), by the morning reminder or the evening preview.
     // A race written by hand is left out first, as dayCards does: it must not answer for the week their coach planned.
     const split = await splitGivenPlans(db as never,
       ([...((groupPlans.error ? [] : groupPlans.data) || []), ...((ownPlans.error ? [] : ownPlans.data) || [])] as any[]).filter(r => !isManualPlan(r)));
     const droppedIds = new Set(split.dropped.map(r => String(r.id)));
+    // Whose plan is written outside the system: also what is said of the watch, below. Not read = nobody, as before.
+    const outsideP = planOutsideFrom(db as never, ids);
     // Whose week the club's is not: a youth, and a trainee with no pack when it started (club-week.ts, as the home).
     // One read for everyone due, only when there is a club week. null = not read.
     const notTheirs = split.given.some(r => !r.athlete_id) || split.unread.some(r => !r.athlete_id)
-      ? await Promise.all([readPackHistory(db as never, ids, { orThrow: true }), youthAthleteIds(db), planOutsideFrom(db as never, ids)])
+      ? await Promise.all([readPackHistory(db as never, ids, { orThrow: true }), youthAthleteIds(db), outsideP])
         .then(([history, youth, outside]) => noClubWeekFor(due.map(d => ({ id: d.id, is_academy: true, group_id: d.groupId })), history, youth, { everyWeek: true, outside }))
-        .catch((err: unknown) => { console.error("[morning-reminder] whose week the club's is was not read:", err); return null; })
+        .catch((err: unknown) => { console.error("[morning-reminder] whose week the club's is was not read:", errorCode(err)); return null; })
       : () => false;
-    const sentAlready = new Set((ledgerRes.data || []).map((r: any) => String(r.url)));
     // A workout of a week that was taken back says nothing about the one announced now.
-    const deliveries = ((deliveriesRes.data || []) as any[]).filter(d => notPackSend(d) && (!d.plan_id || !droppedIds.has(String(d.plan_id))));
+    const deliveries = deliveriesRes.data.filter(d => notPackSend(d) && (!d.plan_id || !droppedIds.has(String(d.plan_id))));
     const planPushedTo = new Set(((planPushRes.error ? [] : planPushRes.data) || []).map((r: any) => String(r.audience_id)));
     const acts = (actsRes.error ? [] : actsRes.data || []) as any[];
     const nights = (nightsRes.error ? [] : nightsRes.data || []) as any[];
@@ -211,6 +227,8 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
       return set ? set.has(id) : true;
     };
 
+    const outside = await outsideP;
+
     for (const person of due) {
       try {
         // Today's workout may already be done, and that is not known.
@@ -223,17 +241,24 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         const noClub = !person.groupId || !!notTheirs?.(person.id, week);
         if (weeksNotRead(split, person.id, () => !noClub).has(week)) { skip('unread'); continue; }
         const sentToWatch = deliveries.filter(d => d.athlete_id === person.id && d.status === 'success');
-        // Corrected after it was sent: not on the watch, as on their home. Only the words change, never whether it is sent.
-        const asSent = (d: SentRow, key?: string) => { const p = split.given.find(r => !!d.plan_id && String(r.id) === String(d.plan_id)); return !p || stillAsSent(p, d, today, key); };
-        const onWatch = new Set(sentToWatch.filter(d => asSent(d)).map(d => String(d.workout_date).slice(0, 10)));
-        const keysOnWatch = new Set(sentToWatch.filter(d => String(d.workout_date).slice(0, 10) === person.target && asSent(d, d.workout_key ?? undefined)).map(d => String(d.workout_key)));
+        const planRows = split.given.filter(r => (r.athlete_id ? r.athlete_id === person.id : !(noClub && String(r.week_start_date).slice(0, 10) === week)));
+        // What is on the watch, by the one rule of their home and the coach's board: corrected after it was sent is not there, and
+        // one that was moved to another day counts for its own day. Only the words change, never whether it is sent.
+        const ofPlan = (d: { plan_id?: string | null }) => !!d.plan_id && split.given.some(r => String(r.id) === String(d.plan_id));
+        const asked = { athleteId: person.id, planRows, deliveries: sentToWatch.filter(ofPlan), today };
+        // A row of no plan that was read here says only that something was sent for its date, as before.
+        const loose = sentToWatch.filter(d => !ofPlan(d) && String(d.workout_date).slice(0, 10) === person.target);
+        const onWatch = watchDates({ ...asked, dates: [person.target], weekStartOf: planWeekStartOf });
+        if (loose.length) onWatch.add(person.target);
+        const keysOnWatch = new Set([...watchKeys(asked), ...loose.map(d => `${person.target}|${d.workout_key}`)]
+          .filter(k => k.startsWith(`${person.target}|`)).map(k => k.slice(person.target.length + 1)));
         const ranToday = acts.some(a => a.athlete_id === person.id && isRunType(a.activity_type) && ranBefore(a.start_time, today, nowMin));
         const tests = testsBy[person.id] || [];
         const { cards, planWeeks } = dayCards({
           dates: [person.target],
           athleteId: person.id,
           groupId: person.groupId,
-          planRows: split.given.filter(r => (r.athlete_id ? r.athlete_id === person.id : !(noClub && String(r.week_start_date).slice(0, 10) === week))),
+          planRows,
           packs,
           tests,
           onWatch,
@@ -245,7 +270,8 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         const found = cards[person.target] ?? null;
         // With two workouts the first is on the watch by its own send, not by the other's.
         const otherKeys = new Set(found?.sameDay?.map(w => w.workoutKey));
-        const card = found?.sameDay ? { ...found, onWatch: [...keysOnWatch].some(k => !otherKeys.has(k)) } : found;
+        const asSent = found?.sameDay ? { ...found, onWatch: [...keysOnWatch].some(k => !otherKeys.has(k)) } : found;
+        const card = asSent && outside.has(person.id) ? { ...asSent, monitorOnly: true as const } : asSent;
         const hasPlan = !!planWeeks[week];
         const url = reminderLedgerUrl(person.id, person.target);
 
@@ -321,16 +347,16 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           last_sent_at: new Date().toISOString(), sent_count: 1,
           url,
         });
-        if (ledgerErr) console.error('[morning-reminder] ledger write failed:', ledgerErr.message);
+        if (ledgerErr) console.error('[morning-reminder] ledger write failed:', errorCode(ledgerErr));
         sentAlready.add(url);
         if (delivery.delivered === 0) skip('notDelivered');
         else result.sent += 1;
       } catch (err) {
-        console.error('[morning-reminder] failed for', person.id, err);
+        console.error('[morning-reminder] failed for', person.id, errorCode(err));
       }
     }
   } catch (err) {
-    console.error('[morning-reminder] dispatch failed:', err);
+    console.error('[morning-reminder] dispatch failed:', errorCode(err));
   }
   return result;
 }

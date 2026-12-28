@@ -1,9 +1,11 @@
 'use client';
 
+import { foldedLine } from '@/lib/plans/workout-line';
+import { useLineWords } from '@/components/useLineWords';
 import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { useTranslations } from 'next-intl';
-import { Check, Loader2, X } from 'lucide-react';
+import { Banana, Check, Loader2, Pencil, Trash2, Watch, X } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { LoadError, Sheet, Spinner } from '@/components/ui';
@@ -32,6 +34,12 @@ type RunnerState = 'waiting' | 'working' | 'removed' | 'failed';
 const AT_ONCE = 3;
 const RICH_RUN = (text: string) => numberRuns(text).map((r, i) => (r.ltr ? <bdi key={i} dir="ltr">{r.text}</bdi> : <span key={i}>{r.text}</span>));
 
+/** The saved title may be the summary as it was written when it was saved; a step it leaves out (an open run) still needs the line. */
+function titleSaysIt(s: { steps: DaySession['steps']; title?: string | null }, summary: string): boolean {
+  const saved = workoutSummary(s.steps);
+  return saved === s.title && saved.split(' + ').length === summary.split(' · ').length;
+}
+
 export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
   today: string;
   tomorrow: string;
@@ -41,6 +49,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
 }) {
   const t = useTranslations('daySession');
   const tc = useTranslations('common');
+  const words = useLineWords();
   const dayNames = tc.raw('dayNames') as string[];
   const { data, error, mutate } = useApi<ListAnswer>('/api/day-session?list=1');
   const { mutate: refresh } = useSWRConfig();
@@ -60,7 +69,8 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
       {data && data.sessions.length === 0 && <p className="px-1 text-sm text-ink-400">{t('listEmpty')}</p>}
       {data?.sessions.map((s) => {
         const watches: number | undefined = data.watches[s.date];
-        const summary = workoutSummary(s.steps);
+        const summary = foldedLine(s.steps, words);
+        const isTitle = titleSaysIt(s, summary);
         return (
           <div key={s.id} className={cn(CARD, 'overflow-hidden')}>
             <div className="flex gap-3 p-3.5">
@@ -76,20 +86,20 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
                   {s.startTime && <bdi dir="ltr">{s.startTime}</bdi>}
                 </p>
                 <p className="text-[21px] font-extrabold leading-tight text-ink-900">{RICH_RUN(s.title || summary)}</p>
-                {summary && summary !== s.title && <p className="truncate text-sm text-ink-700">{RICH_RUN(summary)}</p>}
+                {summary && !isTitle && summary !== s.title && <p className="truncate text-sm text-ink-700">{RICH_RUN(summary)}</p>}
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <Chip ok={!!s.publishedAt}>{s.publishedAt ? t('chipInFeed') : t('chipHidden')}</Chip>
-                  <Chip ok={!!watches}>⌚ {watches ? t('chipWatches', { n: watches }) : t(watches === undefined ? 'chipWatchesUnread' : 'chipNoWatches')}</Chip>
-                  {s.nutrition.length > 0 && <Chip>🍌 {t('nutrition')}</Chip>}
+                  <Chip ok={!!watches}><Watch className="me-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />{watches ? t('chipWatches', { n: watches }) : t(watches === undefined ? 'chipWatchesUnread' : 'chipNoWatches')}</Chip>
+                  {s.nutrition.length > 0 && <Chip><Banana className="me-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />{t('nutrition')}</Chip>}
                 </div>
               </div>
             </div>
             <div className="grid grid-cols-2 border-t border-[#EFEFF4]">
               <button type="button" onClick={() => onEdit(s.date)} className="min-h-[48px] border-e border-[#EFEFF4] text-[15px] font-extrabold text-brand-600">
-                ✎ {t('cardEdit')}
+                <Pencil className="me-1 inline h-4 w-4 align-[-3px]" aria-hidden />{t('cardEdit')}
               </button>
               <button type="button" onClick={() => setDeleting(s)} className="min-h-[48px] text-[15px] font-extrabold text-accent-red">
-                🗑 {t('cardDelete')}
+                <Trash2 className="me-1 inline h-4 w-4 align-[-3px]" aria-hidden />{t('cardDelete')}
               </button>
             </div>
           </div>
@@ -140,7 +150,8 @@ function DeleteFlow({ session, watches, label, whenText, onClose, onDeleted }: {
   const [holders, setHolders] = useState<Holder[]>([]);
   const [state, setState] = useState<Record<string, { s: RunnerState; error?: string }>>({});
   const [error, setError] = useState<string | null>(null);
-  const summary = workoutSummary(session.steps);
+  const words = useLineWords();
+  const summary = foldedLine(session.steps, words);
 
   const deleteRow = async () => {
     const res = await fetch(`/api/day-session?date=${session.date}`, { method: 'DELETE', headers: await apiHeaders() });
@@ -204,7 +215,7 @@ function DeleteFlow({ session, watches, label, whenText, onClose, onDeleted }: {
       <div className="px-1 pb-2">
         <div className="mb-3 rounded-xl bg-page/70 px-3 py-2.5">
           <p className="text-sm font-bold text-ink-900">{whenText}{session.startTime && <> · <bdi dir="ltr">{session.startTime}</bdi></>} · {RICH_RUN(session.title || summary)}</p>
-          {summary && summary !== session.title && <p className="text-13 text-ink-500">{RICH_RUN(summary)}</p>}
+          {summary && !titleSaysIt(session, summary) && summary !== session.title && <p className="text-13 text-ink-500">{RICH_RUN(summary)}</p>}
         </div>
 
         {stage === 'confirm' && (
@@ -280,7 +291,7 @@ function Line({ ok = false, children }: { ok?: boolean; children: React.ReactNod
   return (
     <li className="flex min-h-[32px] items-center gap-2 text-[15px] text-ink-900">
       <span className={cn('grid h-[22px] w-[22px] flex-none place-items-center rounded-full text-xs font-extrabold', ok ? 'bg-accent-600/10 text-accent-900' : 'bg-page text-ink-400')}>
-        {ok ? '✓' : '✕'}
+        {ok ? <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden /> : <X className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />}
       </span>
       {children}
     </li>

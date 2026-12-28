@@ -19,6 +19,7 @@ import { backfillAthlete } from '@/lib/photos/backfill';
 import { sendNotification } from '@/lib/notifications/send';
 import { photosTaggedCopy } from '@/lib/notifications/catalog';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -118,7 +119,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ enrolled: true, photosFound: tagged });
   } catch (error: unknown) {
-    console.error('POST /api/photos/enroll-selfie error:', error);
+    console.error('POST /api/photos/enroll-selfie error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

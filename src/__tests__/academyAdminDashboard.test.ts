@@ -10,6 +10,8 @@ class Query {
   select() { return this; }
   eq(col: string, v: unknown) { this.rows = this.rows.filter(r => col === 'coach_id' || r[col] === v); return this; }
   in(col: string, vs: unknown[]) { this.rows = this.rows.filter(r => vs.includes(r[col])); return this; }
+  order() { return this; }
+  range() { return this; }
   upsert(row: Record<string, unknown>) { upserts.push(row); return Promise.resolve({ error: null }); }
   maybeSingle() { return Promise.resolve({ data: this.rows[0] ?? null, error: null }); }
   then(res: (v: unknown) => unknown) { return Promise.resolve({ data: this.rows, error: null }).then(res); }
@@ -19,6 +21,9 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t:
 
 const requireAcademyManager = vi.fn();
 vi.mock('@/lib/academy/pairing-server', () => ({ requireAcademyManager: (...a: unknown[]) => requireAcademyManager(...a) }));
+
+let byForm = false;
+vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (k: string) => k === 'academy_track_from_form' && byForm }));
 
 const { parseRegistrationOpen, mayRegister, isRegistrationOpen } = await import('@/lib/academy/registration');
 const { academyCoachIds, holdsAcademyCoachRole } = await import('@/lib/academy/coaches');
@@ -104,5 +109,17 @@ describe('the control room summary', () => {
     asManager();
     const body = await (await summary.GET(new Request('http://x/api/academy/summary'))).json();
     expect(body).toEqual({ trainees: 2, coaches: 2, unpaired: 1, inFunnel: 1, registrationOpen: true });
+  });
+
+  it('academy_track_from_form: the same trainees by track, counts only', async () => {
+    asManager();
+    const t = (id: string, over: object) => ({ id, role: 'runner', extra_roles: null, is_academy: true, approved: true, academy_coach_id: 'dana', ...over });
+    db.athletes.push(t('on', { academy_track: 'online' }), t('form', { academy_intake: { focus: 'רק תכנית אימון' } }), t('team', { academy_track: 'frontal' }), t('young', { academy_track: 'online', is_youth: true }));
+    byForm = true;
+    const body = await (await summary.GET(new Request('http://x/api/academy/summary'))).json();
+    byForm = false;
+    // t1 and t2 are not known, p1 waits for approval, and the under-21 one is in the total alone.
+    expect(body).toMatchObject({ trainees: 6, tracks: { teams: 1, online: 2, unknown: 2 } });
+    expect(await (await summary.GET(new Request('http://x/api/academy/summary'))).json()).not.toHaveProperty('tracks');
   });
 });

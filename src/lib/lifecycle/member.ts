@@ -6,9 +6,12 @@ import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { neverLetIn } from '@/lib/admin/not-let-in';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { SOFT_REMOVED } from '@/lib/admin/purge-athlete';
+import { easyWeekEnds } from '@/lib/plans/easy-week-end';
+import { endChatSession } from '@/lib/stream/end-chat';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { isUnder21 } from '@/lib/athletes/injury-right';
 import { isProtectedEmail } from '@/lib/constants';
+import { forgetEveningMember } from '@/lib/evening-map/store';
 import { logCode } from '@/lib/log-code';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
@@ -126,6 +129,7 @@ export async function recordLeave(db: Db, caller: VerifiedCaller, m: Member, bod
     athlete_id: m.id, kind: 'left', reason: said.reason, note: said.note, can_return: said.canReturn, return_after: said.returnAfter,
     effective_on: day, removed_at: removedAt, from_status: m.status, by_athlete_id: caller.athleteId,
   });
+  const endEasy = await easyWeekEnds(db, m.id, caller.athleteId);
   let written = false;
   let failure: unknown = null;
   try {
@@ -143,8 +147,11 @@ export async function recordLeave(db: Db, caller: VerifiedCaller, m: Member, bod
     if (failure) throw failure;
     no(409, 'changed');
   }
+  await endEasy();
   const push = await db.from('push_subscriptions').delete().eq('athlete_id', m.id);
   if (push.error) console.error('[lifecycle] devices not disconnected:', logCode(push.error));
+  await forgetEveningMember(db, m.id);
+  await endChatSession(m.id, db); // best effort, logged there
   return { event };
 }
 
@@ -164,6 +171,8 @@ export async function bringBack(db: Db, caller: VerifiedCaller, m: Member, actio
     status = left.from_status === 'invited' || left.from_status === 'disconnected' ? left.from_status : 'active';
   }
   if (!(await writeAsRead(db, m, { status, removed_at: null }))) no(409, 'changed');
+  // One that did not end when they left.
+  await (await easyWeekEnds(db, m.id, caller.athleteId))();
   return { event: await noted(db, { athlete_id: m.id, kind: action === 'undo' ? 'undone' : 'returned', by_athlete_id: caller.athleteId }), needsWatchReconnect: true };
 }
 

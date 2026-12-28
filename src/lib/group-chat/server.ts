@@ -6,6 +6,8 @@ import { chatYouthIds, sharedYouthRead } from '@/lib/youth/chat';
 import { chatExclusions } from './mutes';
 import { withPackChat } from './switch';
 import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
+import { closedAmong } from '@/lib/auth/closed-row';
+import { chatClosesOn } from '@/lib/stream/closes-switch';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { recentlySynced, rosterUnsure, visibleGroupIds } from './logic';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -55,12 +57,23 @@ export async function currentMemberIds(channel: ReturnType<StreamChat['channel']
  * Removal runs only when `roster.complete` (every read behind it succeeded, or found no such
  * table/column): one failed read must never eject the staff (Q29-2). Adds always run.
  * `clean`: nobody is in the room who should not be. False when that was not checked, or a removal failed.
+ * `gone`: who is on the roster and was removed from the club.
  */
 export async function ensureGroupChannel(
   stream: StreamChat, db: SupabaseClient, groupId: string, roster: Room, createdBy: string | null,
 ) {
-  const members = roster.ids;
-  for (const part of inParts(members)) await upsertStreamUsersFromAthletes(stream, db, part);
+  // A removed manager still holds the role on the row: not put in, and not left in either. Nobody is named while `removed_member_chat_closes` is off.
+  const gone = new Set<string>();
+  for (const part of inParts([...new Set(roster.ids)])) {
+    for (const m of (await upsertStreamUsersFromAthletes(stream, db, part)) ?? []) gone.add(m);
+  }
+  // Who may only stay is looked up and not written to Stream: people under 21 can be among them.
+  const added = new Set(roster.ids);
+  const stay = [...new Set(roster.stay ?? [])].filter((m) => !added.has(m));
+  if (stay.length && (await chatClosesOn(db))) {
+    for (const part of inParts(stay)) for (const m of await closedAmong(db, part)) gone.add(m);
+  }
+  const members = roster.ids.filter((m) => !gone.has(m));
   const id = groupChannelId(groupId);
   const channel = stream.channel(CHANNEL_TYPE, id, { members: members.slice(0, AT_ONCE), created_by_id: createdBy || members[0] } as Record<string, unknown>);
   if (members.length) {
@@ -72,11 +85,11 @@ export async function ensureGroupChannel(
   const removed: string[] = [];
   if (!roster.complete) {
     console.warn('group chat: roster incomplete, skipping stale-member removal', id);
-    return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed, clean: false };
+    return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed, clean: false, gone: [...gone] };
   }
   let clean = true;
   try {
-    const leaving = membersLeaving(await currentMemberIds(channel), [...members, ...(roster.stay ?? [])]);
+    const leaving = membersLeaving(await currentMemberIds(channel), [...members, ...(roster.stay ?? []).filter((m) => !gone.has(m))]);
     for (const part of inParts(leaving)) { await channel.removeMembers(part); removed.push(...part); }
   } catch (err) {
     clean = false;
@@ -84,7 +97,7 @@ export async function ensureGroupChannel(
   }
   // Whoever is out now may belong again in a minute (their birth date is saved): the next open checks the room.
   if (removed.length || !clean) recentlySynced.forget(groupId);
-  return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed, clean };
+  return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed, clean, gone: [...gone] };
 }
 
 /**

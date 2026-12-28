@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { deviceAuthError, requireDevice } from '@/lib/watch/require-device';
 import { pendingWorkouts } from '@/lib/watch/pending';
 import { json } from '@/lib/watch/http';
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
   try {
     return json(await pendingWorkouts(auth.supabase, auth.device.athleteId));
   } catch (error) {
-    console.error('device pending-workouts error:', error);
+    console.error('device pending-workouts error:', errorCode(error));
     return json({ error: 'Failed to read pending workouts' }, 500);
   }
 }

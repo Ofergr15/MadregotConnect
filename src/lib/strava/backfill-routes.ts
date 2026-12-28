@@ -25,6 +25,7 @@
  * returns before any client is constructed. So this fixes the gap and then goes
  * quiet, rather than becoming a standing per-tick cost.
  */
+import { errorCode } from '@/lib/errors/swallowed';
 import { youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
@@ -221,8 +222,8 @@ export async function backfillStravaRoutes(
           .eq('id', row.id);
         if (updateError) {
           console.warn(
-            `Route backfill for Strava activity ${row.strava_activity_id} failed:`,
-            updateError.message,
+            `Route backfill for ${row.id} failed:`,
+            errorCode(updateError),
           );
           continue;
         }

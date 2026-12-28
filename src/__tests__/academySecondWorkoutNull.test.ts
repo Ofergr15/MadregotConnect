@@ -63,7 +63,12 @@ const graded = async () => (await (await import('@/lib/coach/graded-weeks-server
 const grid = async () => (await (await import('@/lib/coach/team-grid')).computeTeamGrid(db.client as never, { scope: null })).packs[0].runners[0];
 const roster = async () => (await (await import('@/lib/coach/roster-server')).computeRoster(db.client as never, {} as never)).runners.find((r) => r.id === RUNNER)!;
 const board = () => get(`week-board?athleteId=${RUNNER}&weekStart=${WEEK}`, import('@/app/api/academy/week-board/route'));
-const me = () => get(`me?athleteId=${RUNNER}&weekStart=${WEEK}`, import('@/app/api/academy/me/route'));
+const me = async () => {
+  const res = await get(`me?athleteId=${RUNNER}&weekStart=${WEEK}`, import('@/app/api/academy/me/route'));
+  // `unplanned` came later and on purpose (a463fe4b9): the runs no workout claimed. traineeHomeRuns checks it; the rest is as it was.
+  const { unplanned: _unplanned, ...week } = res.body.week;
+  return { ...res, body: { ...res.body, week } };
+};
 const day = (more = '') => get(`workout?athleteId=${RUNNER}&date=${TUE}${more}`, import('@/app/api/academy/workout/route'));
 const home = async () => {
   vi.setSystemTime(new Date(`${TUE}T19:00:00+02:00`));

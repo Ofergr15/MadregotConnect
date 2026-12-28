@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import expected from '@/lib/supabase/expected-schema.json';
 import { COACH_ID } from '@/lib/constants';
+import { CLUB_SCOPE_ID } from '@/lib/features/flags';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
@@ -534,7 +535,8 @@ describe('the trainee\u2019s own screens: no club week, and nothing in its place
     const home = async (id: string) => (await get('academy/me', `athleteId=${id}&weekStart=${LAST}`)).body;
     for (const id of [ONLY, YOUTH]) {
       const body = await home(id);
-      expect(body.week, NAMES[id]).toEqual({ plannedCount: 0, completedCount: 0, workouts: [] });
+      // Their own run stands by itself, as one no workout claimed (a463fe4b9).
+      expect(body.week, NAMES[id]).toEqual({ plannedCount: 0, completedCount: 0, workouts: [], unplanned: [{ activityId: expect.any(String), date: expect.any(String), distanceM: 10000 }] });
       expect(body.km, NAMES[id]).toMatchObject({ plannedKm: 0 });
       expect(body.km.weeks.find((w: { weekStart: string }) => w.weekStart === LAST), NAMES[id]).toMatchObject({ km: 10, plannedKm: 0 });
     }
@@ -720,5 +722,39 @@ describe('week board: the runs of a trainee with no week of their own, while the
     const before = await board(ONLY);
     ruleFrom = ALWAYS;
     expect(await board(ONLY)).toEqual(before);
+  });
+});
+
+describe('month: a trainee with no pack and no week of their own, while the engine still grades by the club week', () => {
+  type Month = { days: Array<{ date: string; color: string | null; ran?: true }>; summary: { done: number; planned: number; km: number; missed: number } };
+  const month = async (id: string) => (await get('academy/month', `athleteId=${id}&month=${at(LAST, 1).slice(0, 7)}`)).body as Month;
+  const turn = (enabled: boolean) => db.tables.feature_enablements.push({ id: uid(), feature: 'month_no_club_week', scope_type: 'club', scope_id: CLUB_SCOPE_ID, enabled });
+  beforeEach(() => { ruleFrom = null; });
+
+  it('off: the answer is as it was', async () => {
+    const m = await month(ONLY);
+    expect(m.days.find((d) => d.date === at(LAST, 1))?.color).toBe('green');
+    expect(m.summary.missed).toBeGreaterThan(0);
+  });
+
+  it('on: nothing done, missed or planned, and the run is there with its km', async () => {
+    const before = await month(ONLY);
+    const extra = at(LAST, 1).slice(0, 7) === at(LAST, 5).slice(0, 7) ? at(LAST, 5) : null;
+    if (extra) run(ONLY, extra, 7000);
+    turn(true);
+    const m = await month(ONLY);
+    expect(m.days.every((d) => d.color === null)).toBe(true);
+    expect(m.days.filter((d) => d.ran).map((d) => d.date)).toEqual([at(LAST, 1), ...(extra ? [extra] : [])]);
+    expect(m.summary).toMatchObject({ done: 0, planned: 0, missed: 0, km: before.summary.km + (extra ? 7 : 0) });
+  });
+
+  it('on: a pack or an own week: the same answer, byte for byte', async () => {
+    const all = async () => { const out: string[] = []; for (const id of [BOTH, OWN, CLUBBER, YOUTH]) out.push(JSON.stringify(await month(id))); return out; };
+    const before = await all();
+    turn(true);
+    expect(await all()).toEqual(before);
+    const only = JSON.stringify(await month(ONLY));
+    ruleFrom = ALWAYS;
+    expect(JSON.stringify(await month(ONLY))).toBe(only);
   });
 });

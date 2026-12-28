@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
 import { Eye } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { SkeletonList } from '@/components/ui';
+import { BackNav, SkeletonList } from '@/components/ui';
 import { FeatureSettings, ReceiversList, StateCard, TestersCard, type StoriesHome, type UpRow } from '@/components/stories/StoryAdmin';
 import { FEATURE_META } from '@/lib/stories/area';
 import type { StoryFeature } from '@/lib/stories/gate';
@@ -21,6 +21,7 @@ const BG: Record<string, string> = { weekly: '#1f6feb', annual: '#7638FA' };
 
 export default function StoryFeaturePage() {
   const t = useTranslations('storyFeaturePage');
+  const tHome = useTranslations('storiesHome');
   const router = useRouter();
   const { feature } = useParams<{ feature: string }>();
   const f = (feature === 'weekly' || feature === 'annual' ? feature : null) as StoryFeature | null;
@@ -40,14 +41,14 @@ export default function StoryFeaturePage() {
   return (
     <div style={{ '--c': BG[f] } as CSSProperties} className="pb-8" dir="rtl">
       <div className="flex h-11 items-center justify-between">
-        <Link href="/dashboard/content" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">{t('back')}</Link>
+        <BackNav label={t('back')} href="/dashboard/content" swipe={false} className="mb-0" />
         {state !== 'off' && (f === 'weekly'
           ? previewWho && <button type="button" onClick={() => setWatch(previewWho)} className="inline-flex min-h-[44px] items-center gap-1 text-[15px] font-bold text-ink-900"><Eye className="h-4 w-4" />{t('preview')}</button>
           : <Link href={preview} className="inline-flex min-h-[44px] items-center gap-1 text-[15px] font-bold text-ink-900"><Eye className="h-4 w-4" />{t('preview')}</Link>)}
       </div>
       <div className="flex items-center gap-3 pb-3">
         <span aria-hidden className="grid h-[46px] w-[46px] place-items-center rounded-[12px] text-[24px]" style={{ background: BG[f] }}>{FEATURE_META[f].emoji}</span>
-        <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{FEATURE_META[f].title}</h1>
+        <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{tHome(`feature_${f}`)}</h1>
       </div>
       {!home ? <SkeletonList count={3} /> : (
         <>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (error) {
     // 23514 = a CHECK (migration 320: poll_to before poll_from or the gun) — the caller's input, not a server fault.
     if (error.code === '23514') return NextResponse.json({ error: 'invalid race window', code: 'bad_request' }, { status: 422 });
-    console.error('race config save failed', eventId, error);
+    console.error('race config save failed', eventId, errorCode(error));
     return NextResponse.json({ error: 'save failed', code: 'internal' }, { status: 500 });
   }
   // Restarting a replay clears its own rehearsal rows (never feed/manual ones).

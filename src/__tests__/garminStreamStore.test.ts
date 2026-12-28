@@ -109,7 +109,7 @@ describe('saveActivityStream', () => {
   it('any other write error is logged, never thrown, and reports false', async () => {
     const s = db({ error: { code: '23505', message: 'duplicate key' } });
     await expect(saveActivityStream(s.client, { activityId: 'a1', stream: stream() })).resolves.toBe(false);
-    expect(err).toHaveBeenCalledWith('activity_streams write failed:', 'duplicate key');
+    expect(err).toHaveBeenCalledWith('activity_streams write failed:', '23505');
   });
 });
 

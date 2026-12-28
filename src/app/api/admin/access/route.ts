@@ -5,6 +5,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { CONTENT_KINDS, DRAFTABLE, grantsToChange, readGrants, readLog, setContentLevel, setPodiumForOthers, type ContentKind, type Level } from '@/lib/access/grants';
 import { stravaToCheck } from '@/lib/strava/whose';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,7 +53,7 @@ export async function PUT(request: Request) {
       const grants = await setPodiumForOthers(db, { athleteId, on: b.podiumForOthers });
       return NextResponse.json({ grants, ...await strava(db, athleteId, b.podiumForOthers && !had) });
     } catch (err) {
-      console.error('[admin/access] podium grant failed:', err);
+      console.error('[admin/access] podium grant failed:', errorCode(err));
       return NextResponse.json({ error: 'Save failed' }, { status: 500 });
     }
   }
@@ -71,7 +72,7 @@ export async function PUT(request: Request) {
     });
     return NextResponse.json({ grants, ...await strava(db, athleteId, level > had) });
   } catch (err) {
-    console.error('[admin/access] PUT failed:', err);
+    console.error('[admin/access] PUT failed:', errorCode(err));
     return NextResponse.json({ error: 'Save failed' }, { status: 500 });
   }
 }

@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
+import { requestMark } from '@/lib/onboarding/request-mark';
 
 // Q-178 race sweep: two approvers tap Approve on the same request at the same moment. Both
 // read `pending`; before the claim, both wrote the athlete (the second overwriting the
@@ -120,5 +121,39 @@ describe('registration approve race (Q-178)', () => {
     // Looked at again: the corrected address is the one approved.
     expect((await approve()).status).toBe(200);
     expect(mails).toEqual([expect.objectContaining({ email: 'dana.new@gmail.com' })]);
+  });
+
+  describe('a screen that shows no address sends the mark of its list', () => {
+    const send = (more: object) => POST(new Request('https://example.test/', { method: 'POST', body: JSON.stringify({ id: 'req-1', action: 'approve', groupId: 'g1', ...more }) }));
+    const row = () => db.tables.signup_requests[0];
+    const markNow = () => requestMark(row() as { id: string })!;
+    beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'ab'.repeat(32)); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('the same request: approved', async () => {
+      expect((await send({ shownMark: markNow() })).status).toBe(200);
+      expect(mails).toHaveLength(1);
+    });
+    it.each([['email', 'dana.new@gmail.com'], ['full_name', 'Dana Other']])('another %s since: 409, and nobody is approved or mailed', async (column, value) => {
+      const mark = markNow();
+      row()[column] = value;
+      const res = await send({ shownMark: mark });
+      expect([res.status, (await res.json()).error]).toEqual([409, 'request-changed']);
+      expect(row()).toMatchObject({ status: 'pending', invite_token: null });
+      expect([db.tables.athletes.length, mails.length]).toEqual([0, 0]);
+      expect((await send({ shownMark: markNow() })).status).toBe(200);
+    });
+    it.each([[{}], [{ shownMark: '' }], [{ shownMark: null }], [{ shownMark: 7 }]])('no mark (%j): as before', async (more) => {
+      expect((await send(more)).status).toBe(200);
+    });
+    it('no key on the server: no mark is made, and one that comes is not checked', async () => {
+      vi.stubEnv('ENCRYPTION_KEY', '');
+      expect(requestMark(row() as { id: string })).toBeNull();
+      expect((await send({ shownMark: 'x' })).status).toBe(200);
+    });
+    it('the mark holds nothing of the address or the name', () => {
+      expect(markNow()).toMatch(/^[\w-]{22}$/);
+      expect(markNow()).not.toMatch(/dana|gmail/i);
+    });
   });
 });

@@ -263,7 +263,7 @@ export function RecordTest({
           is exactly how a "30 minute test" ends up recorded as 28 minutes. */}
       {shape?.fixed === 'duration' ? (
         <>
-          <p className="text-[11px] text-ink-400">
+          <p className="text-xs text-ink-400">
             {t.rich('fixedDuration', { duration: formatTime(shape.value), v: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}
           </p>
           <Field label={t('distanceLabel')}>
@@ -276,7 +276,7 @@ export function RecordTest({
         </>
       ) : shape?.fixed === 'distance' ? (
         <>
-          <p className="text-[11px] text-ink-400">
+          <p className="text-xs text-ink-400">
             {t.rich('fixedDistance', { distance: shape.value, v: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}
           </p>
           <Field label={t('timeLabel')}>
@@ -305,7 +305,7 @@ export function RecordTest({
           under the field knows instantly whether he typed what he meant. */}
       <div className="rounded-card bg-page px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[11px] text-ink-500">{t('paceLabel')}</span>
+          <span className="text-xs text-ink-500">{t('paceLabel')}</span>
           {/* Toned when it is not a pace a human runs. Without this the screen's most
               prominent number looked equally confident either way: `6.42` in the metres
               field renders as "4672:54", which is nonsense — and nonsense in the same bold
@@ -315,7 +315,7 @@ export function RecordTest({
             implausible ? 'text-band-3-ink' : 'text-ink-900',
           )}>
             {paceSec === null ? <span className="text-sm font-normal text-ink-400">—</span>
-              : <><bdi dir="ltr">{formatPace(paceSec)}</bdi> <span className="text-[11px] font-semibold">{t('perKm')}</span></>}
+              : <><bdi dir="ltr">{formatPace(paceSec)}</bdi> <span className="text-xs font-semibold">{t('perKm')}</span></>}
           </span>
         </div>
         {implausible && (
@@ -340,7 +340,7 @@ export function RecordTest({
         {/* 11px and not 10. The audit flags 10 as unreadable, and this is the one caption on
             the form carrying a distinction worth a few beats in every HR-written workout —
             a note nobody can read is the same as not writing it. */}
-        <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
+        <p className="mt-1 text-xs leading-relaxed text-ink-400">
           {t('hrHint')}
         </p>
       </Field>
@@ -387,7 +387,7 @@ const SELECT = 'w-full h-11 rounded-card bg-page px-3 text-[16px] text-ink-900';
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-ink-500">{label}</span>
+      <span className="mb-1 block text-xs font-semibold text-ink-500">{label}</span>
       {children}
     </label>
   );
@@ -396,7 +396,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function Note({ tone, children }: { tone: 'warn' | 'error'; children: React.ReactNode }) {
   return (
     <p className={cn(
-      'mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed',
+      'mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed',
       tone === 'error' ? 'text-accent-red-ink' : 'text-band-3-ink',
     )}>
       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />

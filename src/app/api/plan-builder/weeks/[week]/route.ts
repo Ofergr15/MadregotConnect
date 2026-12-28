@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { saveDraft, weekState, readLock } from '@/lib/plan-builder/server';
+import { saveDraft, watchSendDays, weekState, readLock } from '@/lib/plan-builder/server';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { waitingAt } from '@/lib/plan-builder/week-told-clock';
 import { DRAFT_NOT_SAVED, DraftChanged, mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { isWeekVersion } from '@/lib/plan-builder/week-version';
 import { lockView } from '@/lib/plan-builder/lock';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 import { WeekChanged, weekChangedBody } from '@/lib/plans/week-guard';
+import { openable, settleDays } from '@/lib/plans/bad-day';
 import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
 import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 
@@ -30,10 +32,21 @@ type P = { params: Promise<{ week: string }> };
  * the first of a day is, on every day of this week or on some.
  * Switch `saturday_plan_push`: `announceAt` = when the message about the published week goes out by itself (ISO), null = none
  * waits. Not there = the switch is off, or it could not be read: the page does not know.
+ * Switch `send_approval_gate`: `messageApproval` 'needed' = the message about this week goes out only after an approval, also when the week
+ * is timed; 'unread' = the switch was not read, so no message may be promised. Not there = off.
  * Switch `week_watches_all_packs`: `noWatchHasWeek: true` = the club's week is up and was not sent to the watches, so a publish
  * with them goes to every pack (whoever sent it to their own watch is not sent it again). Not there = only the packs that changed.
+ * Switch `watch_changed_days_only`, a trainee's week: `watchSendDays` [0-6] = the days a publish to their watch would send now, of the draft
+ * (or, with none, of the week that is out); PUT says it of what it saved. [] = nothing new for the watch. By our own records: a workout the
+ * runner deleted in Garmin is found only by the send, and goes too. Not there = every day still ahead goes, or it is not known.
+ * `prepWeek` (1-60) = this is "week X of the preparation", by the club's dates (../../config `prep`). Not there = no start date, before
+ * it, after the race, or it could not be read: nothing is said.
+ * `publishing`: 'running' = a publish of this week is on its way (`published` has no `published_at`); 'cut' = one stopped in the middle,
+ * nobody was told and nothing was sent: publish it again. Within minutes it is the `draft` again, with 'cut' until it is published.
  * `lastParts` { date: n } = the highest part number a workout of that day ever had, over everybody in a club week: a new one takes the
  * next (lib/plan-builder/last-parts). Not there = nothing went out yet, or it could not be read.
+ * A workout that was saved with no day of the week comes on a day of its own, `dayUnsure: true` and its question in its name
+ * (lib/plans/bad-day): it is saved like every week, and published once the coach chose its day and took the question out of its name.
  */
 export async function GET(req: NextRequest, { params }: P) {
   const { denied, me, caller, who } = await gate(req);
@@ -43,9 +56,11 @@ export async function GET(req: NextRequest, { params }: P) {
   if (bad) return bad;
   try {
     const db = createServerClient();
-    const [state, announceAt] = await Promise.all([weekState(db, week, me, who), waitingAt(db, week, who)]);
+    const [state, announceAt, approval, sendDays] = await Promise.all([weekState(db, week, me, who), waitingAt(db, week, who), messageApproval(!!who), watchSendDays(db, week, who)]);
     return NextResponse.json({
-      ...state, ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, draft: state.draft && withDraftVersion(state.draft),
+      ...state, ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, ...approval, ...(sendDays ? { watchSendDays: sendDays } : {}),
+      // The version is of the week as it is stored.
+      published: openable(state.published), draft: state.draft && openable(withDraftVersion(state.draft)),
       ...(caller.viewingAsBy ? {} : mayDeleteDraft(who, state.draft)), ...(who && tellsWorkoutsApart(week) ? { countsAllSessions: true } : {}),
     });
   }
@@ -53,7 +68,7 @@ export async function GET(req: NextRequest, { params }: P) {
 }
 
 /**
- * PUT { body: { workouts }, weekVersion?, draftVersion?, publishedId? } → { draft, weekVersion?, mayDeleteDraft? }: saves the draft (new version after a publish).
+ * PUT { body: { workouts }, weekVersion?, draftVersion?, publishedId? } → { draft, weekVersion?, mayDeleteDraft?, watchSendDays? }: saves the draft (new version after a publish).
  * 409 if locked by someone else. `weekVersion` (a trainee's week): the one the screen was given; the first save of a
  * draft is begun on that week, and a later save does not move it. Sent and older than the week the draft was begun on, a
  * save that would put its day over a newer one → 422 { error, code: 'week_changed', days, weekVersion }, nothing saved;
@@ -63,6 +78,8 @@ export async function GET(req: NextRequest, { params }: P) {
  * draft stands, as before. `publishedId`: the `published.id` the page read, or 'none': a newer week that is out → the same 409. The same week sent again after a lost answer is answered with the draft that is there.
  * `keepTiming: true` (switch `coach_plan_deadline`): a week that is timed stays timed with what was saved, and the `draft` of the answer says
  * so (`state: 'scheduled'`). Not sent, or a week that can't go out as it is = the timing is cancelled, as before.
+ * A workout whose `dayOfWeek` is not 0-6 is saved on a day of its own, with the question in its name, as GET gives it: a phone with edits
+ * that are not saved yet never gets stuck. The publish asks for the day.
  */
 export async function PUT(req: NextRequest, { params }: P) {
   const { denied, me, who } = await gate(req);
@@ -72,14 +89,16 @@ export async function PUT(req: NextRequest, { params }: P) {
   if (bad) return bad;
   try {
     const { body, weekVersion, draftVersion, publishedId, keepTiming } = await req.json();
-    if (!Array.isArray(body?.workouts)) return NextResponse.json({ error: 'body.workouts required' }, { status: 400 });
+    if (!Array.isArray(body?.workouts)) return NextResponse.json({ error: 'body.workouts required', code: 'bad_request' }, { status: 400 });
+    body.workouts = settleDays(body.workouts);
     const db = createServerClient();
     const lock = lockView(await readLock(db, week, who), me);
     if (lock.state === 'other') return NextResponse.json({ error: 'locked', lock }, { status: 409 });
     const draft = await saveDraft(db, week, body, me, who, isWeekVersion(weekVersion) ? weekVersion : undefined, false,
       typeof draftVersion === 'string' && draftVersion ? draftVersion : undefined, typeof publishedId === 'string' && publishedId ? publishedId : undefined, keepTiming === true);
     const seen = who ? draft.source?.seen : undefined;
-    return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(seen !== undefined ? { weekVersion: seen } : {}) });
+    const sendDays = await watchSendDays(db, week, who);
+    return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(seen !== undefined ? { weekVersion: seen } : {}), ...(sendDays ? { watchSendDays: sendDays } : {}) });
   } catch (e) {
     if (e instanceof DraftChanged) return NextResponse.json(DRAFT_NOT_SAVED, { status: 409 });
     if (e instanceof WeekChanged) return NextResponse.json(await weekChangedBody(createServerClient(), [e.week]), { status: 422 });

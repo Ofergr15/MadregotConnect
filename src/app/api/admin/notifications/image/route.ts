@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
 import { requireApprover } from '@/lib/auth/require-approver';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,15 +42,15 @@ export async function POST(request: Request) {
       .from('notification-images')
       .upload(path, buffer, { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
-      console.error('[api/admin/notifications/image]', uploadError);
+      console.error('[api/admin/notifications/image]', errorCode(uploadError));
       return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
     }
 
     const { data: urlData } = supabase.storage.from('notification-images').getPublicUrl(path);
     return NextResponse.json({ path, url: urlData.publicUrl });
   } catch (err: unknown) {
-    console.error('Notification image upload error:', err);
-    console.error('[api/admin/notifications/image]', err);
+    console.error('Notification image upload error:', errorCode(err));
+    console.error('[api/admin/notifications/image]', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

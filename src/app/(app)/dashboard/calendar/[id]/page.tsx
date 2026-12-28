@@ -23,7 +23,7 @@ import {
 import { useApi } from '@/lib/api';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { authedFetch } from '@/lib/auth/authed-fetch';
-import { Card, Button, EmptyState, LoadingBlock, Spinner, InsetSection, InsetRow } from '@/components/ui';
+import { Card, Button, EmptyState, LoadError, LoadingBlock, PartialNote, Spinner, InsetSection, InsetRow } from '@/components/ui';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { AthleteLink } from '@/components/AthleteLink';
 import { BenchmarkLeaderboard } from '@/components/BenchmarkLeaderboard';
@@ -154,6 +154,9 @@ export default function EventDetailPage() {
 
   const [registrations, setRegistrations] = useState<RegistrationsPayload | null>(null);
   const [registrationsLoading, setRegistrationsLoading] = useState(true);
+  const [registrationsFailed, setRegistrationsFailed] = useState(false);
+  /** What the last saved tap made of me, until the list is read again: a list from before it does not know. */
+  const [saved, setSaved] = useState<{ status: Participant['status'] | null } | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<'actionError' | 'rsvpEventOver' | 'rsvpClosed' | 'rsvpCancelled' | null>(null);
 
@@ -166,9 +169,11 @@ export default function EventDetailPage() {
       const res = await authedFetch(`/api/events/${id}/registrations`);
       if (!res.ok) throw new Error('Failed to load registrations');
       setRegistrations(await res.json());
+      setSaved(null);
+      setRegistrationsFailed(false);
     } catch {
-      // Leave `registrations` as-is; the participants section just shows its
-      // empty/loading state and the RSVP action stays hidden until it resolves.
+      // With nothing read before: not "nobody registered", and no button, for who is registered is not known.
+      setRegistrationsFailed(true);
     } finally {
       setRegistrationsLoading(false);
     }
@@ -178,7 +183,8 @@ export default function EventDetailPage() {
     loadRegistrations();
   }, [loadRegistrations]);
 
-  const myStatus = registrations?.participants.find((p) => p.athleteId === athleteId)?.status ?? null;
+  const myStatus = saved ? saved.status : registrations?.participants.find((p) => p.athleteId === athleteId)?.status ?? null;
+  const unread = registrationsFailed && !registrations;
 
   const handleRegister = async () => {
     setActionPending(true);
@@ -192,6 +198,8 @@ export default function EventDetailPage() {
         return;
       }
       if (!res.ok) throw new Error('Failed to register');
+      const mine = ((await res.json().catch(() => null)) as { registration?: { status?: Participant['status'] } } | null)?.registration?.status;
+      if (mine) setSaved({ status: mine });
       await loadRegistrations();
     } catch {
       setActionError('actionError');
@@ -206,6 +214,7 @@ export default function EventDetailPage() {
     try {
       const res = await authedFetch(`/api/events/${id}/register`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to cancel registration');
+      setSaved({ status: null });
       await loadRegistrations();
     } catch {
       setActionError('actionError');
@@ -434,6 +443,8 @@ export default function EventDetailPage() {
           <div className="flex justify-center py-4">
             <Spinner size={20} />
           </div>
+        ) : unread ? (
+          <LoadError onRetry={() => { setRegistrationsLoading(true); void loadRegistrations(); }} className="py-4" />
         ) : !registrations || registeredParticipants.length === 0 ? (
           <EmptyState title={t('noParticipants')} className="py-4" />
         ) : (
@@ -465,6 +476,8 @@ export default function EventDetailPage() {
 
         {/* Capacity bar — same visual convention as the dashboard's weekly-volume
             goal bar (thin track, rounded, brand-color fill). */}
+        {registrationsFailed && !unread && !registrationsLoading && <PartialNote text={t('notRefreshed')} onRetry={() => void loadRegistrations()} />}
+
         {registrations?.capacity != null && (
           <div className="mt-3">
             <div className="w-full h-1.5 bg-page/50 rounded-full overflow-hidden">
@@ -484,7 +497,7 @@ export default function EventDetailPage() {
 
         {/* RSVP action — only rendered for real athlete accounts (coaches with
             no athlete row have nothing to register as). */}
-        {athleteId && !registrationsLoading && (
+        {athleteId && !registrationsLoading && !unread && (
           <div className="mt-4 pt-3 border-t border-page/40">
             {myStatus === 'registered' && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-accent-600/30 bg-accent-600/10 px-3 py-2.5">

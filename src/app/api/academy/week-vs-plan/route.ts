@@ -4,6 +4,7 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { toWeekVsPlan } from '@/lib/academy/week-vs-plan';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
       : { athleteId, weekStart: report.weekStart, plannedCount: 0, completedCount: 0, rows: [] };
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
-    console.error('GET /api/academy/week-vs-plan error:', err);
+    console.error('GET /api/academy/week-vs-plan error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

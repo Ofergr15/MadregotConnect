@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyRequest, isStaff } from '@/lib/auth/verify';
 import { createServerClient } from '@/lib/supabase/server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ url: signed?.signedUrl ?? null });
   } catch (error: unknown) {
-    console.error('GET /api/photos/selfie-url error:', error);
+    console.error('GET /api/photos/selfie-url error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

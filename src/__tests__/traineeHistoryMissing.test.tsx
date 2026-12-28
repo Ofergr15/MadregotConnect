@@ -63,6 +63,16 @@ describe('the weeks behind the numbers were not read', () => {
     return html(<MonthBoard athleteId="a1" onView={() => {}} onOpenDay={() => {}} />);
   };
 
+  it('a run on a day with nothing planned is drawn grey and said, and opens', () => {
+    api = (url) => (String(url).includes('/month') ? { month: '2026-12', today: '2026-12-28', summary: { done: 0, planned: 0, km: 9, onPlan: 0, bitOff: 0, farOff: 0, missed: 0 },
+      days: [{ date: '2026-12-27', color: null, race: false, today: false, ran: true }, { date: '2026-12-28', color: null, race: false, today: true }] } : undefined);
+    const out = html(<MonthBoard athleteId="a1" onView={() => {}} onOpenDay={() => {}} />);
+    expect(out).toContain(`<button type="button" aria-label="27 · ${he.execution.unplannedTitle}"`);
+    expect(out.split('#D5D6DE').length - 1).toBe(1);
+    expect(out).toContain('aria-label="28 · ');
+    expect(out).not.toContain(`<button type="button" aria-label="28 · `);
+  });
+
   it('the month says part did not load, not that the trainee has too few weeks', () => {
     expect(month()).toContain(LEARNING);
     const out = month(['history']);

@@ -1,3 +1,4 @@
+import { withCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { eraseNames } from './names';
 import { erasePictures } from './pictures';
@@ -24,7 +25,7 @@ async function erase(db: SupabaseClient, athleteId: string, parts: typeof PARTS,
   const e = eraser(db, athleteId, until);
   if (!e) return ['everything: not a person\'s id'];
   for (const part of parts) {
-    try { await part(e); } catch (err) { e.failed.push(`${part.name}: ${(err as Error)?.message ?? 'failed'}`); }
+    try { await part(e); } catch (err) { e.failed.push(`${part.name}: ${withCode(err)}`); }
   }
   if (e.left.length) console.error(`[account/delete] ${e.id}: left as it was, needs the technical team:`, e.left.join(', '));
   return e.failed;

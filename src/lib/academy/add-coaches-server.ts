@@ -3,6 +3,7 @@ import { COACH_ID } from '@/lib/constants';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { getStreamServerClient } from '@/lib/stream/server';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 import { syncAcademyThreadCoaches } from './thread-server';
 import { TRAINEE_COACHES_TABLE, coachesOf, mergeCoachLinks, type SetCoachesResult } from './trainee-coaches';
 
@@ -24,7 +25,7 @@ async function readNow(supabase: Db, athleteId: string): Promise<{ links: Link[]
   if (rowErr || !row) return null;
   const tableMissing = !!read.error && isMissingTable(read.error);
   if (read.error && !tableMissing) {
-    console.error('academy_trainee_coaches read failed:', read.error);
+    console.error('academy_trainee_coaches read failed:', errorCode(read.error));
     return null;
   }
   const links = tableMissing ? null : ((read.data ?? []) as Link[]);
@@ -60,7 +61,7 @@ export async function addTraineeCoaches(
       { onConflict: 'athlete_id,coach_id', ignoreDuplicates: true },
     );
     if (error) {
-      console.error('academy_trainee_coaches insert failed:', error);
+      console.error('academy_trainee_coaches insert failed:', errorCode(error));
       return { ok: false, reason: 'failed' };
     }
   }
@@ -72,7 +73,7 @@ export async function addTraineeCoaches(
     const set = await supabase.from('athletes').update({ academy_coach_id: lead })
       .eq('id', athleteId).eq('coach_id', COACH_ID).is('academy_coach_id', null).select('id');
     const took = !set.error && !(Array.isArray(set.data) && set.data.length === 0);
-    if (set.error) console.error('Academy first coach write failed:', set.error);
+    if (set.error) console.error('Academy first coach write failed:', errorCode(set.error));
     // Before 135 the column is all there is. After it, the link is in and the coach is theirs.
     if (!took && !links) return { ok: false, reason: 'failed' };
     if (took && !before.length) await openHistory(supabase, athleteId, lead, actor.reason ?? null);
@@ -100,7 +101,7 @@ export async function removeTraineeCoach(
   if (links?.some((l) => l.coach_id === coachId)) {
     const { error } = await supabase.from(TRAINEE_COACHES_TABLE).delete().eq('athlete_id', athleteId).eq('coach_id', coachId);
     if (error) {
-      console.error('academy_trainee_coaches delete failed:', error);
+      console.error('academy_trainee_coaches delete failed:', errorCode(error));
       return { ok: false, reason: 'failed' };
     }
   }
@@ -111,7 +112,7 @@ export async function removeTraineeCoach(
     if (links) {
       const left = await linksOf(supabase, athleteId);
       if (left.error) {
-        console.error('academy_trainee_coaches read failed:', left.error);
+        console.error('academy_trainee_coaches read failed:', errorCode(left.error));
         return { ok: false, reason: 'failed' };
       }
       after = merged(athleteId, null, (left.data ?? []) as Link[]).filter((c) => c !== coachId);
@@ -121,7 +122,7 @@ export async function removeTraineeCoach(
     const set = await supabase.from('athletes').update({ academy_coach_id: lead })
       .eq('id', athleteId).eq('coach_id', COACH_ID).eq('academy_coach_id', coachId).select('id');
     if (set.error) {
-      console.error('Academy first coach write failed:', set.error);
+      console.error('Academy first coach write failed:', errorCode(set.error));
       return { ok: false, reason: 'failed' };
     }
     const took = !(Array.isArray(set.data) && set.data.length === 0);
@@ -134,10 +135,10 @@ export async function removeTraineeCoach(
 async function openHistory(supabase: Db, athleteId: string, coachId: string | null, reason: string | null): Promise<void> {
   const today = israelToday();
   const closed = await supabase.from('academy_coach_history').update({ ended_on: today }).eq('athlete_id', athleteId).is('ended_on', null);
-  if (closed.error) console.error('Academy coach history close failed:', closed.error);
+  if (closed.error) console.error('Academy coach history close failed:', errorCode(closed.error));
   if (!coachId) return;
   const opened = await supabase.from('academy_coach_history').insert({ athlete_id: athleteId, coach_id: coachId, started_on: today, reason });
-  if (opened.error) console.error('Academy coach history open failed:', opened.error);
+  if (opened.error) console.error('Academy coach history open failed:', errorCode(opened.error));
 }
 
 /** `addTraineeCoaches` plus the shared chat, which gains the new coaches and loses nobody. */
@@ -155,14 +156,14 @@ async function withChat(athleteId: string, write: (supabase: Db) => Promise<SetC
   const supabase = createServerClient();
   // One trainee whose write threw is that trainee's failure, not the end of the whole request.
   const result = await write(supabase).catch((err: unknown): SetCoachesResult => {
-    console.error('Academy coach write threw:', err);
+    console.error('Academy coach write threw:', errorCode(err));
     return { ok: false, reason: 'failed' };
   });
   if (result.ok && (result.added.length || result.removed.length) && process.env.STREAM_API_KEY && process.env.STREAM_API_SECRET) {
     try {
       await syncAcademyThreadCoaches(getStreamServerClient(), supabase, athleteId, result.removed);
     } catch (err) {
-      console.error('Academy thread membership sync failed (the pair is saved):', err);
+      console.error('Academy thread membership sync failed (the pair is saved):', errorCode(err));
     }
   }
   return result;

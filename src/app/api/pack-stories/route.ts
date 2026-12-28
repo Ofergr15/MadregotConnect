@@ -7,6 +7,7 @@ import { buildSession, type ActivityRow, type AthleteRow, type AttendanceRow, ty
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { youthAthleteIds } from '@/lib/youth/world';
+import { isMarked, readOnlyMeRuns } from '@/lib/feed/only-me';
 import { maskPackRun, shareHiddenSet } from '@/lib/share/mask';
 import { readRunsHidden } from '@/lib/share/mask-server';
 import { loadPictureLine } from '@/lib/share/picture-route';
@@ -53,7 +54,11 @@ export async function GET(request: Request) {
     // U21 youth (migration 414): this screen is every runner's GPS route, so a youth run is not on it.
     const youth = await youthAthleteIds(supabase);
     if (youth.failed) throw new Error('youth read failed');
-    const runs = ((acts.data || []) as ActivityRow[]).filter((a) => !youth.ids.has(String((a as { athlete_id?: unknown }).athlete_id)));
+    const adults = ((acts.data || []) as ActivityRow[]).filter((a) => !youth.ids.has(String((a as { athlete_id?: unknown }).athlete_id)));
+    // The run's own setting, for every caller: a run kept to its runner is not listed, and neither is its second copy.
+    const marks = await readOnlyMeRuns(supabase, [...new Set(adults.map((r) => String(r.athlete_id)))]);
+    if (!marks) throw new Error('run settings read failed');
+    const runs = adults.filter((r) => !isMarked(marks.get(String(r.athlete_id)), r.id, r.start_time));
     const line = await loadPictureLine(supabase, runs.filter((r) => r.gps_points?.length).map((r) => ({ id: r.id, athleteId: r.athlete_id, points: r.gps_points })));
     const session = buildSession(
       date,

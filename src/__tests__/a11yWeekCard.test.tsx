@@ -28,7 +28,7 @@ afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHT
 const card: WeekCard = {
   v: 1, weekStart: '2026-11-16', weekEnd: '2026-11-22', km: 41.1, runs: 3, seconds: 13700, paceSeconds: 332.6,
   dayKm: [8, 12, 0, 0, 21.1, 0, 0], lastWeekKm: 30,
-  vsPlan: { planWeek: '2026-11-15', share: 0.91, sessionsDone: 3, sessionsPlanned: 4, missed: [{ dayOfWeek: 6, plannedKm: 4 }] },
+  vsPlan: { planWeek: '2026-11-15', share: 0.91, sessionsDone: 3, sessionsPlanned: 4, missed: [{ dayOfWeek: 6, plannedKm: 4 }], plannedKm: null, ranKm: null },
   best: { longestRun: { day: '2026-11-20', km: 21.1 }, fastestKm: { day: '2026-11-17', seconds: 280 }, dayStreak: 2, weekStreak: 9 },
   group: { groupId: 'g2', name: 'Group 2', runners: 4, avgKm: 32.8, medianKm: 35.6, myKm: 41.1, myRank: 1, vsAvgPct: 25 },
   trend: { avg4Km: 7.5, deltaPct: 448, direction: 'up' },

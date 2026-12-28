@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { KIND_REQUIRED_TEXT, kindHint, missingKinds, type KindChoice } from '@/lib/academy/kind-choice';
 import { LIBRARY_KINDS } from '@/lib/academy/library';
 import { importTickedByDefault } from '@/lib/academy/book-import';
@@ -10,7 +10,8 @@ import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { fromLibrarySteps, profileBar } from '@/lib/academy/book-steps';
 import type { ImportCandidate, ImportStatus } from '@/lib/academy/book-import';
-import { BarButton, CARD, FlowOverlay, FlowScreen, N, PrimaryButton, ProfileBar, RICH } from './ui';
+import { Sheet } from '@/components/ui';
+import { BarButton, CARD, N, PrimaryButton, ProfileBar, RICH } from './ui';
 
 // ── "כל האימונים שכבר באפליקציה ייובאו לכאן" — the review before the import ─────────────
 //
@@ -29,7 +30,8 @@ interface ImportResponse {
   tableMissing?: boolean;
 }
 
-export function BookImport({ onClose, onImported }: { onClose: () => void; onImported?: () => void }) {
+/** Kept mounted and opened by `open` (the shared sheet owns a history entry): every opening starts from a new scan. */
+export function BookImport({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported?: () => void }) {
   const t = useTranslations('workoutBook');
   const [data, setData] = useState<ImportResponse | null>(null);
   const [error, setError] = useState(false);
@@ -40,7 +42,13 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
   const [written, setWritten] = useState<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // Which opening an answer belongs to: a save that lands after the sheet was closed and opened again is not this one's.
+  const run = useRef(0);
+
   useEffect(() => {
+    if (!open) return;
+    run.current += 1;
+    setData(null); setError(false); setPicked(new Set()); setKinds({}); setBusy(false); setWritten(null); setSaveError(null);
     let cancelled = false;
     (async () => {
       try {
@@ -55,12 +63,14 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [open]);
 
   const rows = useMemo(() => data?.candidates ?? [], [data]);
   const summary = data?.summary ?? { new: 0, existing: 0, review: 0 };
 
   const save = async () => {
+    const mine = run.current;
+    const here = () => mine === run.current;
     setBusy(true);
     setSaveError(null);
     try {
@@ -70,13 +80,13 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
         body: JSON.stringify({ keys: [...picked], kinds }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setSaveError(res.status === 409 ? t('import.nameTaken') : t('import.failed')); return; }
-      setWritten(Number(body.written || 0));
+      if (!res.ok) { if (here()) setSaveError(res.status === 409 ? t('import.nameTaken') : t('import.failed')); return; }
+      if (here()) setWritten(Number(body.written || 0));
       onImported?.();
     } catch {
-      setSaveError(t('import.failed'));
+      if (here()) setSaveError(t('import.failed'));
     } finally {
-      setBusy(false);
+      if (here()) setBusy(false);
     }
   };
 
@@ -97,11 +107,17 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
   }, [rows]);
 
   return (
-    <FlowOverlay label={t('import.title')}>
-      <FlowScreen
-        title={t('import.title')}
-        leading={<BarButton onClick={onClose}>{written !== null ? t('close') : t('cancel')}</BarButton>}
-        footer={written !== null
+    <Sheet
+      open={open}
+      onOpenChange={o => { if (!o) onClose(); }}
+      beforeClose={() => written !== null || !Object.keys(kinds).length || window.confirm(t('import.leaveAsk'))}
+      title={t('import.title')}
+      leadingAction={<BarButton onClick={onClose}>{written !== null ? t('close') : t('cancel')}</BarButton>}
+      className="mx-auto max-w-2xl bg-[#F4F4F8]"
+      bodyClassName="flex flex-col gap-3.5 [&>*]:shrink-0"
+      footer={(
+        <div className="flex flex-none flex-col gap-2.5 px-4 pb-4 pt-2" dir="rtl">
+          {written !== null
           ? <PrimaryButton onClick={onClose}>{t.rich('import.written', { ...RICH, n: written })}</PrimaryButton>
           : (
             <>
@@ -109,7 +125,9 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
               <PrimaryButton onClick={() => void save()} disabled={!picked.size || missing.length > 0} busy={busy}>{t('import.save', { n: picked.size })}</PrimaryButton>
             </>
           )}
-      >
+        </div>
+      )}
+    >
         {error && <p className="py-6 text-center text-sm text-accent-red-ink">{t('import.loadFailed')}</p>}
         {!data && !error && <p className="py-6 text-center text-sm text-ink-400">{t('import.scanning')}</p>}
         {data?.tableMissing && <p className="py-6 text-center text-sm text-ink-400">{t('bookNotSetUp')}</p>}
@@ -180,7 +198,6 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
             </div>
           </>
         )}
-      </FlowScreen>
-    </FlowOverlay>
+    </Sheet>
   );
 }

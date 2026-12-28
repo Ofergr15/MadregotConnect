@@ -284,7 +284,7 @@ export async function POST(req: NextRequest) {
     // callback used to make — so send them through onboarding, where they give a
     // real email that can actually be matched to the roster.
     if (stravaId) {
-      console.warn('resolve-role: no athlete row for strava identity', stravaId);
+      console.warn('resolve-role: no athlete row for strava identity');
       return NextResponse.json({
         role: 'runner',
         email: lowerEmail,

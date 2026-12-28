@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
+import { reportSayingNoPlan } from '@/lib/academy/no-plan-said';
+import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { mayCoach, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/academy/adherence?weekStart=YYYY-MM-DD&athleteId=xxx
  * Per-academy-athlete compliance for a week: planned vs actual (distance/duration/pace).
+ * `academy_no_plan_said`: the club's week is not shown as the plan of a trainee with no club group and no week of their own.
  */
 export async function GET(request: Request) {
   try {
@@ -33,9 +37,10 @@ export async function GET(request: Request) {
       withExecution: true,
       showSecond: true,
     });
-    return NextResponse.json(visible ? { ...report, athletes: report.athletes.filter(a => visible.has(a.athleteId)) } : report);
+    const shown = visible ? { ...report, athletes: report.athletes.filter(a => visible.has(a.athleteId)) } : report;
+    return NextResponse.json(await reportSayingNoPlan(createServerClient, shown, caller.athleteId));
   } catch (error: any) {
-    console.error('Academy adherence error:', error);
+    console.error('Academy adherence error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to compute adherence'), { status: 500 });
   }
 }

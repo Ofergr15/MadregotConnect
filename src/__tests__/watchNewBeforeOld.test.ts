@@ -2,6 +2,7 @@
 // Off (the default) the earlier one goes first, as always. The real senders on a Garmin in memory. Synthetic people only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGarminClient, NOW, WEEK, dateOf, garmin, onAccount, watchWorld } from './helpers/watch-world';
+import { onMovedClock } from './helpers/moved-clock';
 import { isAdminOnlyFeature, FEATURES } from '@/lib/features/flags';
 
 let w: ReturnType<typeof watchWorld>;
@@ -468,14 +469,11 @@ it('tried again: what can\'t be taken off asks for another try, also with no oth
 
 it('the switch that does not answer within two seconds is off', async () => {
   const { newBeforeOld } = await import('@/lib/watch/new-first');
-  vi.useRealTimers();
   const slow = { from: () => new Promise(() => {}) };
   const chain: Record<string, unknown> = { then: () => {} };
   for (const m of ['select', 'in', 'eq', 'limit', 'maybeSingle']) chain[m] = () => chain;
   slow.from = () => chain as never;
-  const t = Date.now();
-  expect(await newBeforeOld(slow as never, 'a')).toBe(false);
-  expect(Date.now() - t).toBeLessThan(3500);
+  expect(await onMovedClock(() => newBeforeOld(slow as never, 'a'))).toEqual({ value: false, ms: 2000 });
 });
 
 // "timeout" is also what a slow database says. Only Garmin's own errors mean that Garmin takes no more.

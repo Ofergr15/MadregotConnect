@@ -36,6 +36,9 @@ export function personMatches(name: string | null | undefined, query: string, ..
   return nameMatches(name, q);
 }
 
+/** A title that is not a person's (a file, a folder), by its plain letters. `words` comes lower case and trimmed. */
+export const titleHas = (title: string, words: string): boolean => title.toLowerCase().includes(words);
+
 /** Lower case, and "10x400" / "10 X 400" / "10*400" / "10 × 400" all as "10×400". */
 function foldText(s: string): string {
   // A repeat being typed ("6 ×", "6x") folds the same way as a whole one.

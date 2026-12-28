@@ -1,5 +1,5 @@
 import { ageFrom } from '@/lib/email/academy-new-applicant';
-import { chosenTrack } from '@/lib/academy/online';
+import { chosenTrack, trackFromForm } from '@/lib/academy/online';
 import { GROUP_DISPLAY } from '@/lib/academy/intake-display';
 import { cleanIntake } from '@/lib/join/intake';
 import { MIN_PEOPLE } from '@/lib/quality-session/team-summary';
@@ -93,11 +93,8 @@ export function experienceOf(clubIntake: unknown): string {
 
 /** What the staff chose, else what the person asked for in the form (`focus`), else not known. */
 export function academyKind(staffTrack: unknown, academyIntake: unknown): 'teams' | 'online' | 'academy' {
-  const chosen = chosenTrack(staffTrack);
-  if (chosen) return chosen === 'online' ? 'online' : 'teams';
-  const focus = text(obj(academyIntake).focus);
-  if (focus.startsWith('רק')) return 'online';
-  return focus.includes('מפגשים') ? 'teams' : 'academy';
+  const track = chosenTrack(staffTrack) ?? trackFromForm(obj(academyIntake).focus);
+  return track === 'frontal' ? 'teams' : track ?? 'academy';
 }
 
 // ── who ──────────────────────────────────────────────────────────────────────

@@ -35,13 +35,14 @@ export async function readAway(db: Db, ids: string[]): Promise<AwayDbRow[] | nul
 
 /**
  * What a staff answer adds for each runner who is out, or has a break ahead. `sees`: who may know the kind of a break.
+ * `must`: whose injury is said whatever the switch says, for a coach who stands in for theirs and has to train them safely.
  * The switch is read only when somebody is out.
  */
-export async function awayById(db: Db, rows: AwayDbRow[], today: string, callerId: string | null, sees: (id: string) => boolean): Promise<Map<string, AwayFields>> {
+export async function awayById(db: Db, rows: AwayDbRow[], today: string, callerId: string | null, sees: (id: string) => boolean, must: (id: string) => boolean = () => false): Promise<Map<string, AwayFields>> {
   const out = rows.filter((r) => r.availability === 'injured' || r.availability === 'paused');
   if (!out.length) return new Map();
   const on = await isFeatureEnabled('injury_staff_only', callerId, db).catch(() => false);
-  return new Map(out.map((r) => [r.id, awayFields(r, today, { on, kind: sees(r.id) })] as [string, AwayFields]).filter(([, f]) => Object.keys(f).length > 0));
+  return new Map(out.map((r) => [r.id, awayFields(r, today, { on: on || must(r.id), kind: sees(r.id) })] as [string, AwayFields]).filter(([, f]) => Object.keys(f).length > 0));
 }
 
 /** Of these who are stored as paused: whose break is over, or has not begun. A break is told from its days (./away). null = not read. */

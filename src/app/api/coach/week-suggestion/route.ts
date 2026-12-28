@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { err, getSuggestion, parseGroup, suggestGate } from '@/lib/coach/week-suggestion-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   try {
     return await getSuggestion(g, group);
   } catch (error) {
-    console.error('[coach/week-suggestion] GET failed:', error);
+    console.error('[coach/week-suggestion] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to build the suggestion'), { status: 500 });
   }
 }

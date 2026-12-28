@@ -61,7 +61,7 @@ function Note({ children }: { children: React.ReactNode }) {
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mb-1.5 mt-4 px-1 text-[11px] font-semibold text-ink-500" dir="auto">
+    <p className="mb-1.5 mt-4 px-1 text-xs font-semibold text-ink-500" dir="auto">
       {children}
     </p>
   );
@@ -123,7 +123,7 @@ export function ScheduledTest({
           and burying them under a status changes which of the two the eye lands on. */}
       <div className="rounded-card bg-card px-3.5 py-3">
         <div className="flex items-center gap-2.5">
-          <span className="flex shrink-0 items-center gap-1 rounded-pill bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">
+          <span className="flex shrink-0 items-center gap-1 rounded-pill bg-brand-600 px-2 py-0.5 text-xs font-bold text-white">
             <Timer className="h-3 w-3" />
             {t('badge')}
           </span>

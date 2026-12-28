@@ -12,6 +12,7 @@ import type { TraineeStrip } from '@/lib/academy/coach-tools-payload';
 import type { ReadinessAlert } from '@/lib/academy/readiness-board';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
+import { TrendMark } from './book/ui';
 import { EmptyState, SkeletonList, SaveFailed } from '@/components/ui';
 import {
   ageLabel, initialsLine, weekSquares,
@@ -174,19 +175,19 @@ export function AcademyHome({
           </div>
           <div className="flex shrink-0 gap-1.5">
             {!!home?.month.joined && (
-              <span className="rounded-pill bg-accent-600/15 px-2 py-0.5 text-2xs font-black text-accent-900">
-                {th.rich('joinedMonth', { count: home.month.joined, m })}
+              <span className="rounded-pill bg-accent-600/15 px-2 py-0.5 text-xs font-black text-accent-900">
+                <TrendMark up label={th('up')} /> {th.rich('joinedMonth', { count: home.month.joined, m })}
               </span>
             )}
             {!!home?.month.left && (
-              <span className="rounded-pill bg-accent-red/10 px-2 py-0.5 text-2xs font-black text-accent-red-ink">
+              <span className="rounded-pill bg-accent-red/10 px-2 py-0.5 text-xs font-black text-accent-red-ink">
                 {th.rich('leftMonth', { count: home.month.left, m })}
               </span>
             )}
           </div>
         </div>
         <GrowthChart weeks={home ? home.weeks ?? [] : undefined} />
-        <div className="mt-0.5 flex gap-3 text-3xs font-bold text-ink-400">
+        <div className="mt-0.5 flex gap-3 text-xs font-bold text-ink-400">
           <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-[3px] bg-brand-600 align-[-1px]" />{th('legendExisting')}</span>
           <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-[3px] bg-[#9FA8FF] align-[-1px]" />{th('legendJoined')}</span>
           <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-full bg-[#E5484D] align-[-1px]" />{th('legendLeft')}</span>
@@ -216,7 +217,7 @@ export function AcademyHome({
             <span className="text-xs font-bold text-ink-400">
               {th.rich('ofPlan', { percent: Math.round(rate * 100), m })}
               {rateDiff !== null && rateDiff !== 0 && (
-                <> · <span className={rateDiff > 0 ? 'text-accent-900' : 'text-accent-red-ink'}>{rateDiff > 0 ? '▲' : '▼'} <bdi dir="ltr">{Math.abs(rateDiff)}%</bdi></span></>
+                <> · <span className={rateDiff > 0 ? 'text-accent-900' : 'text-accent-red-ink'}><TrendMark up={rateDiff > 0} label={th(rateDiff > 0 ? 'up' : 'down')} /> <bdi dir="ltr">{Math.abs(rateDiff)}%</bdi></span></>
               )}
             </span>
           )}
@@ -236,7 +237,7 @@ export function AcademyHome({
           </span>
           <span className="min-w-0 flex-1">
             <b className="block text-[13.5px] font-black leading-tight text-ink-700" dir="auto">{suggestion.title}</b>
-            <small className="block truncate text-2xs text-ink-500" dir="auto">{suggestion.sub}</small>
+            <small className="block break-words text-xs text-ink-500" dir="auto">{suggestion.sub}</small>
             {suggestionFailed && <SaveFailed text={suggestionFailed} />}
           </span>
           <button
@@ -282,9 +283,9 @@ export function AcademyHome({
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#F1EAFE] text-[#7C3AED]"><MessageSquare className="h-[18px] w-[18px]" /></span>
           <span className="min-w-0 flex-1">
             <b className="block text-sm font-extrabold text-ink-700">{th.rich('threads', { count: threadsCount ?? 0, m })}</b>
-            <small className="block text-2xs text-ink-500">{isManager ? th('threadsManager') : th('threadsCoach')}</small>
+            <small className="block text-xs text-ink-500">{isManager ? th('threadsManager') : th('threadsCoach')}</small>
           </span>
-          {!!threadsUnread && <bdi dir="ltr" className="rounded-pill bg-accent-red px-2 text-2xs font-black leading-5 text-white">{threadsUnread}</bdi>}
+          {!!threadsUnread && <bdi dir="ltr" className="rounded-pill bg-accent-red px-2 text-xs font-black leading-5 text-white">{threadsUnread}</bdi>}
           <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
         </button>
       )}
@@ -318,7 +319,7 @@ function TraineeRows({ members, showCoach, onOpen }: {
           return (
             <button key={m.athleteId} type="button" onClick={() => onOpen(m.athleteId)} data-tour="coach-trainee" data-tour-athlete={m.athleteId}
               className="flex min-h-[58px] w-full items-center gap-3 border-b border-page px-3 py-2 text-start last:border-b-0 active:bg-page/60">
-              <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#F1EAFE] text-[11px] font-black text-[#7C3AED]">
+              <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#F1EAFE] text-xs font-black text-[#7C3AED]">
                 {m.avatarUrl
                   ? <SizedImg src={m.avatarUrl} px={48} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                   : m.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('')}
@@ -326,9 +327,9 @@ function TraineeRows({ members, showCoach, onOpen }: {
               <span className="min-w-0 flex-1">
                 <b className="block truncate text-sm font-extrabold text-ink-700"><bdi>{m.name}</bdi></b>
                 {m.band && (
-                  <small className="block truncate text-2xs text-ink-400">{levelName(m.band.name)}{bandMeaning(m.band) ? ` · ${bandMeaning(m.band)}` : ''}</small>
+                  <small className="block break-words text-xs text-ink-400">{levelName(m.band.name)}{bandMeaning(m.band) ? ` · ${bandMeaning(m.band)}` : ''}</small>
                 )}
-                <small className="block truncate text-2xs text-ink-500">
+                <small className="block break-words text-xs text-ink-500">
                   {showCoach && (coach ? <><bdi>{coach}</bdi> · </> : <span className="text-band-3-ink">{th('noCoach')} · </span>)}
                   {m.hasPersonalPlan === false ? <span className="font-bold text-band-3-ink">{th('noPlan')}</span>
                     : m.hasPersonalPlan ? <span className="font-bold text-accent-900">{th('hasPlan')}</span> : null}
@@ -395,13 +396,14 @@ function TraineeStrips({ strips, onOpen }: { strips: TraineeStrip[]; onOpen?: (a
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ECEBFF] text-xs font-black text-[#5B21D6]">{initialsLine([s.name], 1)}</span>
             <span className="min-w-0 flex-1">
               <b className="block truncate text-sm font-extrabold text-ink-700"><bdi>{s.name}</bdi></b>
-              <small className="block text-2xs text-ink-400">
+              <small className="block text-xs text-ink-400">
                 {s.planned ? t.rich('count', { done: s.done, planned: s.planned, m: (c) => <bdi dir="ltr">{c}</bdi> }) : t('none')}
               </small>
             </span>
             <span className="flex shrink-0 gap-1" aria-hidden>
-              {s.colors.slice(0, 7).map((c, i) => (
-                <i key={i} className="block h-[26px] w-[26px] overflow-hidden rounded-lg bg-page/70 shadow-[inset_0_0_0_1px_rgba(20,22,40,.06)]">
+              {/* One a workout: with days of two there can be more than seven, all of them drawn, narrower. */}
+              {s.colors.map((c, i) => (
+                <i key={i} className={cn('block h-[26px]', s.colors.length > 7 ? 'w-[9px]' : 'w-[26px]', 'overflow-hidden rounded-lg bg-page/70 shadow-[inset_0_0_0_1px_rgba(20,22,40,.06)]')}>
                   <i className="block h-[4px]" style={{ background: COMPLIANCE_HEX[c] }} />
                 </i>
               ))}
@@ -427,7 +429,7 @@ function ReadinessStory({ alert, held, onOpen }: { alert: ReadinessAlert; held: 
       className="flex min-h-[64px] w-full items-center gap-2.5 rounded-card bg-[#FDE7E5] py-2.5 pe-2 ps-3.5 text-start active:opacity-90">
       <span className="min-w-0 flex-1">
         <b className="block text-[14px] font-black leading-snug text-ink-700">{ta.rich(key, { ...tags, name: first, gender, n: Math.max(3, alert.aboveRun) })}</b>
-        <small className="mt-0.5 block text-2xs leading-snug text-ink-500">{held ? ta('held', { gender }) : ta('plain')} · {ta('story')}</small>
+        <small className="mt-0.5 block text-xs leading-snug text-ink-500">{held ? ta('held', { gender }) : ta('plain')} · {ta('story')}</small>
       </span>
       <ChevronLeft className="h-4 w-4 shrink-0 text-ink-400" />
     </button>
@@ -438,7 +440,7 @@ function Mini({ value, label, tone }: { value: React.ReactNode; label: string; t
   return (
     <div className="flex items-baseline justify-center gap-1.5 rounded-xl bg-page/60 px-2 py-1.5">
       <b className={cn('text-base font-black tabular-nums', tone === 'slow' ? 'text-band-3-ink' : 'text-ink-700')} style={tone === 'violet' ? { color: VIOLET } : undefined}>{value}</b>
-      <span className="truncate text-2xs font-extrabold text-ink-500">{label}</span>
+      <span className="min-w-0 break-words text-xs font-extrabold leading-tight text-ink-500">{label}</span>
     </div>
   );
 }
@@ -456,8 +458,8 @@ function Square({ tone, n, label, names, onClick }: {
     <button type="button" onClick={onClick} disabled={n === 0}
       className={cn('min-h-[76px] rounded-2xl px-2 pb-2 pt-2.5 text-center transition-transform active:scale-[0.98] disabled:active:scale-100', SQUARE_TONE[tone])}>
       <b className="block text-[26px] font-black leading-none tabular-nums">{n}</b>
-      <span className="mt-0.5 block text-2xs font-extrabold">{label}</span>
-      <small className="mt-1 block truncate text-3xs opacity-80" dir="ltr">{n ? initialsLine(names) : '—'}</small>
+      <span className="mt-0.5 block text-xs font-extrabold">{label}</span>
+      <small className="mt-1 block break-words text-xs opacity-80" dir="ltr">{n ? initialsLine(names) : '—'}</small>
     </button>
   );
 }
@@ -506,14 +508,14 @@ function WaitingRow({ item, onClick }: { item: WaitingItem; onClick: () => void 
   return (
     <button type="button" onClick={onClick}
       {...(item.kind === 'no_plan' && item.target.athleteId ? { 'data-tour': 'coach-trainee', 'data-tour-athlete': item.target.athleteId } : {})}
-      className={cn('flex w-full items-center gap-2.5 border-b border-page/70 px-3 text-start last:border-0 active:bg-page/40', tool ? 'min-h-[58px] py-2' : 'h-[58px]')}>
+      className={cn('flex w-full items-center gap-2.5 border-b border-page/70 px-3 text-start last:border-0 active:bg-page/40', 'min-h-[58px] py-2')}>
       <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-xl', cls)}><Icon className="h-[18px] w-[18px]" /></span>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
           <b className={cn('text-sm font-extrabold text-ink-700', tool ? 'line-clamp-2 leading-tight' : 'truncate')} dir={tool ? 'rtl' : 'auto'}>{item.title}</b>
-          {age && <bdi className="shrink-0 rounded-md bg-page/70 px-1.5 text-3xs font-extrabold text-ink-400">{age}</bdi>}
+          {age && <bdi className="shrink-0 rounded-md bg-page/70 px-1.5 text-xs font-extrabold text-ink-400">{age}</bdi>}
         </span>
-        <small className={cn('block text-2xs text-ink-400', tool ? 'mt-0.5 line-clamp-2 leading-snug' : 'truncate')} dir={tool ? 'rtl' : 'auto'}>{item.sub}</small>
+        <small className={cn('block text-xs text-ink-400', tool ? 'mt-0.5 line-clamp-2 leading-snug' : 'break-words')} dir={tool ? 'rtl' : 'auto'}>{item.sub}</small>
       </span>
       <span className="shrink-0 rounded-xl bg-brand-600/10 px-3 py-2 text-[12.5px] font-extrabold text-brand-600">{item.action}</span>
     </button>
@@ -545,7 +547,7 @@ export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
   const scale = (v: number) => (v / max) * (BASE - TOP - 8);
   const labels = new Set<number>([0, n - 1]);
   for (let i = 1; i < n - 1; i++) {
-    if (weeks[i].weekStart.slice(5, 7) !== weeks[i - 1].weekStart.slice(5, 7) && i > 2 && i < n - 3) labels.add(i);
+    if (weeks[i].weekStart.slice(5, 7) !== weeks[i - 1].weekStart.slice(5, 7) && i > 2 && i < n - 4) labels.add(i);
   }
   const p = picked !== null ? weeks[picked] : null;
 
@@ -566,10 +568,10 @@ export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
               {hJ > 0 && <rect x={x} y={BASE - hE - hJ - (hE > 0 ? 2 : 0)} width={bw} height={hJ} rx={4} fill="#9FA8FF" />}
               {w.left > 0 && <circle cx={x + bw / 2} cy={85} r={3.2} fill="#E5484D" />}
               {i === n - 1 && (
-                <text x={x + bw / 2} y={BASE - hE - hJ - 6} textAnchor="middle" style={{ fontSize: 11, fontWeight: 900, fill: '#1F2030' }}>{w.trainees}</text>
+                <text x={x + bw / 2} y={BASE - hE - hJ - 6} textAnchor="middle" style={{ fontSize: 12, fontWeight: 900, fill: '#1F2030' }}>{w.trainees}</text>
               )}
               {labels.has(i) && (
-                <text x={x + bw / 2} y={95} textAnchor="middle" style={{ fontSize: 9.5, fill: '#5F5F5F' }}>
+                <text x={i === 0 ? 0 : i === n - 1 ? W : x + bw / 2} y={95} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} style={{ fontSize: 12, fill: '#5F5F5F' }}>
                   {i === n - 1 ? th('thisWeek') : month.format(new Date(`${w.weekStart}T12:00:00Z`))}
                 </text>
               )}
@@ -578,7 +580,7 @@ export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
         })}
       </svg>
       {p && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto w-fit rounded-pill bg-ink-700 px-2.5 py-1 text-2xs font-bold text-white">
+        <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto w-fit rounded-pill bg-ink-700 px-2.5 py-1 text-xs font-bold text-white">
           {th.rich('pickedWeek', { day: fmtDay(p.weekStart), count: p.trainees, m })}
           {p.joined > 0 && <> · <bdi dir="ltr">+{p.joined}</bdi></>}
           {p.left > 0 && <> · {th.rich('pickedLeft', { count: p.left, m })}</>}

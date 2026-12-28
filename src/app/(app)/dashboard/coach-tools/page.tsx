@@ -21,6 +21,7 @@ import { DAY_SESSION_FOR_ALL } from '@/lib/day-session/flag';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { AcademyCoachToday } from '@/components/management/AcademyCoachToday';
+import { HealthDeclarationStaffRow } from '@/components/health-declaration/StaffRow';
 import { AcademyManagerSummary } from '@/components/management/AcademyManagerSummary';
 import { ActionCards } from '@/components/academy/ActionCards';
 import { buildActionCards, type ActionKind } from '@/lib/academy/action-cards';
@@ -211,6 +212,7 @@ function CoachToolsClassic() {
           <AcademyCoachToday scope="coach" />
           <InsetSection>
             <InsetRow icon={GraduationCap} iconBg="bg-band-2-ink" label={tn('academy')} href="/dashboard/academy" />
+            {!isAcademyManagerLens && !isAdminLens && <HealthDeclarationStaffRow />}
           </InsetSection>
         </section>
       )}
@@ -220,6 +222,7 @@ function CoachToolsClassic() {
         <section className="space-y-2">
           <h2 className="px-1 text-xs font-bold text-ink-400">{t('academyHeader')}</h2>
           <AcademyManagerSummary />
+          <HealthDeclarationStaffRow section />
         </section>
       )}
 
@@ -262,6 +265,7 @@ function CoachToolsClassic() {
           href="/dashboard/control-room"
         />
         <ResultApprovalsRow />
+        <HealthDeclarationStaffRow />
         <InsetRow icon={BarChart3} iconBg="bg-ink-900" label={t('clubNumbers')} sublabel={t('clubNumbersSub')} href="/dashboard/numbers" />
       </InsetSection>}
 

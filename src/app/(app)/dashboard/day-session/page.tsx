@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Plus, X } from 'lucide-react';
+import { Banana, ChevronLeft, ChevronRight, CupSoda, Droplet, Footprints, Pencil, Plus, Watch, X, type LucideIcon } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { addDaysToDateStr, cn, israelNow, israelToday } from '@/lib/utils';
@@ -23,8 +23,10 @@ import {
 import { hasRunning, workoutTitle } from '@/lib/day-session/workout';
 import { WatchChoose, WatchTrack, useRoster, useWatchTrack } from '@/components/day-session/WatchSend';
 import { countsOf } from '@/lib/day-session/watch-status';
+import { WatchNotes } from '@/components/WatchNotes';
 import { SessionList } from '@/components/day-session/SessionList';
 import { packPace, paceRangeText } from '@/lib/plans/session-profile';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 // ── "אימון ליום אחד" — the coach's form (mockup manual-day-workout, phones 1 and 2) ──────
@@ -47,7 +49,7 @@ import { useConfirm } from '@/components/ui/ConfirmStrip';
 // its sentence — so the same form edits it and takes it off the feed. Gated by
 // lib/day-session/model.ts; the route says 403 to anyone else.
 
-const FOOD_ICON: Record<NutritionWhen, string> = { before: '🍌', during: '💧', after: '🥤' };
+const FOOD_ICON: Record<NutritionWhen, LucideIcon> = { before: Banana, during: Droplet, after: CupSoda };
 const BLANK_FOOD: NutritionLine[] = NUTRITION_WHENS.map((when) => ({ when, text: '' }));
 
 type Chip = 'today' | 'tomorrow' | 'dayAfter' | 'other';
@@ -71,7 +73,7 @@ export default function DaySessionPage() {
   const whenText = (d: string) => (d === today ? t('today') : d === addDaysToDateStr(today, 1) ? t('tomorrow') : dateLabel(d));
 
   const { data: reminderCfg } = useApi<{ config?: { workoutHour?: number } }>('/api/reminder-config');
-  const { data: loaded, error: loadError, mutate } = useApi<{ setup: boolean; session: DaySession | null }>(`/api/day-session?date=${date}`, { keepPreviousData: false });
+  const { data: loaded, error: loadError, mutate } = useApi<{ setup: boolean; session: DaySession | null; messageApproval?: 'needed' | 'unread'; messageWaits?: boolean; messageNotSent?: boolean }>(`/api/day-session?date=${date}`, { keepPreviousData: false });
   // ⌚ Edited since it went to the watches (mockup watch-update, 1): who holds the previous version.
   const { data: watchChanges, mutate: recheckChanges } = useApi<{ staleAthletes: string[] }>(`/api/watch/changes?date=${date}`);
   const staleOnWatch = watchChanges?.staleAthletes ?? [];
@@ -108,6 +110,8 @@ export default function DaySessionPage() {
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  // What the last send to the watches said of the runners' message (item 142).
+  const [sentNote, setSentNote] = useState<{ messageWaits?: boolean; messageLost?: boolean } | null>(null);
 
   // What the form held when it was last filled, for which date, and which save of it that was.
   const fields = { time, place, mode, text, edited, title, titleTouched, description, food, inFeed, notify, quality, pushTitle, pushBody };
@@ -205,6 +209,12 @@ export default function DaySessionPage() {
   const loadFailed = !!loadError && !forbidden && loaded === undefined;
   const notSetUp = loaded?.setup === false;
   const alreadySent = !!existing?.notifiedAt;
+  // Marked as told and still waiting for an approval: nobody has it yet.
+  const messageWaits = alreadySent && loaded?.messageWaits === true;
+  // Under "tell everybody". The switch was not read = nothing is promised.
+  const notifySub = loaded?.messageNotSent ? t('notMarked') : messageWaits ? tDoubt('watchMessageWaits') : alreadySent ? t('notifyAlreadySent')
+    : loaded?.messageApproval === 'needed' ? tDoubt('watchMessageWaits') : loaded?.messageApproval ? null
+      : DAY_SESSION_FOR_ALL ? t('notifyEveryone') : t('notifyOnlyYou');
 
   const dateLabel = (d: string) => `${dayNames[new Date(`${d}T12:00:00`).getDay()]} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
@@ -234,7 +244,7 @@ export default function DaySessionPage() {
       });
       if (res.status === 503) { setMessage({ tone: 'bad', text: t('notSetUp') }); return; }
       if (res.status === 400) { setMessage({ tone: 'bad', text: t('notUnderstood') }); return; }
-      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string; notNotified?: string } | null;
+      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string; notNotified?: string; notifyUnsure?: string; messageWaits?: boolean; messageLost?: boolean } | null;
       if (body?.code === 'session_changed') { setChangedTo({ session: body.session ?? null }); return; }
       if (!res.ok) { setMessage({ tone: 'bad', text: t('failed') }); return; }
       if (body?.session) filled.current = { key: keyOf({ ...fields, inFeed: publish }), date, seen: body.session.updatedAt };
@@ -246,8 +256,13 @@ export default function DaySessionPage() {
       }
       // Stays here: publishing again tries the notification again.
       if (publish && body?.notNotified) { setMessage({ tone: 'bad', text: t(body.notNotified === 'not_marked' ? 'notMarked' : 'notNotified') }); return; }
+      if (publish && body?.messageLost) { setMessage({ tone: 'bad', text: t('notMarked') }); return; }
+      // Marked as sent, so publishing again would send nothing: only said.
+      const unsure = publish && body?.notifyUnsure ? { tone: 'bad' as const, text: t('notifyUnsure') }
+        : publish && body?.messageWaits ? { tone: 'ok' as const, text: `${t('published')}. ${tDoubt('watchMessageWaits')}` } : null;
       // "גם לשעונים": straight on to who gets it (mockup watch-send-v3).
-      if (publish && toWatch) { setMessage(null); setStep('watch'); return; }
+      if (publish && toWatch) { setMessage(unsure); setStep('watch'); return; }
+      if (unsure) { setMessage(unsure); return; }
       setMessage({ tone: 'ok', text: publish ? t('published') : t('saved') });
       if (publish) router.push('/feed');
     } catch {
@@ -278,14 +293,16 @@ export default function DaySessionPage() {
     if (!ids.length || sending) return;
     setSending(true);
     setMessage(null);
+    setSentNote(null);
     try {
       const res = await fetch('/api/day-session/watch', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ date, athleteIds: ids }) }).catch(() => null);
-      const why = (await res?.json().catch(() => null)) as { reason?: string; most?: number } | null;
+      const why = (await res?.json().catch(() => null)) as { reason?: string; most?: number; messageWaits?: boolean; messageLost?: boolean } | null;
       if (!res || gotNoAnswer(res, why)) { setMessage({ tone: 'bad', text: tDoubt('noAnswer') }); return; }
       if (!res.ok) {
         setMessage({ tone: 'bad', text: why?.reason === 'too-many' ? t('watchTooMany', { most: why.most ?? 300, picked: ids.length }) : t('failed') });
         return;
       }
+      setSentNote(why);
       track.wake();
       await track.mutate();
       setStep('track');
@@ -312,7 +329,7 @@ export default function DaySessionPage() {
   // The session line both watch screens open with.
   const sessionLine = (
     <div className={cn(CARD, 'flex items-center gap-3 px-3.5 py-3')}>
-      <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-brand-600/10 text-[22px]">🏃</span>
+      <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-brand-600/10 text-brand-600"><Footprints className="h-[22px] w-[22px]" /></span>
       <span className="min-w-0 flex-1">
         <b className="block text-base text-ink-900">{whenText(date)} · {dayNames[new Date(`${date}T12:00:00`).getDay()]}{time && <> · <bdi dir="ltr">{time}</bdi></>}</b>
         <small className="block truncate text-13 text-ink-500">{numberRuns(shownTitle).map((r, i) => (r.ltr ? <bdi key={i} dir="ltr">{r.text}</bdi> : <span key={i}>{r.text}</span>))}</small>
@@ -325,7 +342,7 @@ export default function DaySessionPage() {
   // publishing has it too: it can go to a watch while nobody sees it in the feed.
   const watchRow = existing ? (
     <button type="button" onClick={() => { setMessage(null); setStep(trackCounts?.total ? 'track' : 'watch'); }} className={cn(CARD, 'flex min-h-[64px] w-full items-center gap-3 px-4 text-start')}>
-      <span aria-hidden className="text-[22px]">⌚</span>
+      <Watch className="h-[22px] w-[22px] shrink-0 text-ink-700" aria-hidden />
       <span className="min-w-0 flex-1">
         <b className="block text-[15px] text-ink-900">{trackCounts?.total ? t('watchSentRow') : t('watchSendRow')}</b>
         <small className="block text-13 text-ink-400">{trackCounts?.total ? (track.onTheWay ? t('watchOnTheWay') : t('watchSentAt', { time: track.data?.sentAt ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(track.data.sentAt)) : '' })) : t('watchSendSub')}</small>
@@ -335,15 +352,15 @@ export default function DaySessionPage() {
           {trackCounts.failed ? '!' : '✓'} <bdi dir="ltr">{trackCounts.ok}/{trackCounts.total}</bdi>
         </span>
       ) : null}
-      <span aria-hidden className="text-xl text-ink-300">‹</span>
+      <ChevronLeft className="h-5 w-5 shrink-0 text-ink-300" aria-hidden />
     </button>
   ) : null;
 
   if (step === 'watch') {
     return (
       <FlowOverlay label={t('toWatches')}>
-        <FlowScreen title={t('toWatches')} leading={<BarButton onClick={() => setStep(existing ? 2 : 1)}>‹ {t('back')}</BarButton>} trailing={exitButton} className="gap-0 p-0 pt-3">
-          {message?.tone === 'bad' && <p role="alert" className="mx-4 mb-3 rounded-[14px] bg-accent-red/10 px-3 py-2.5 text-sm font-bold text-accent-red">{message.text}</p>}
+        <FlowScreen title={t('toWatches')} leading={<BarButton onClick={() => setStep(existing ? 2 : 1)}><ChevronRight className="h-5 w-5" aria-hidden />{t('back')}</BarButton>} trailing={exitButton} className="gap-0 p-0 pt-3">
+          {message && <p role={message.tone === 'bad' ? 'alert' : 'status'} className={cn('mx-4 mb-3 rounded-[14px] px-3 py-2.5 text-sm font-bold', message.tone === 'ok' ? 'bg-accent-600/10 text-accent-900' : 'bg-accent-red/10 text-accent-red')}>{message.text}</p>}
           {roster ? (
             <WatchChoose roster={roster} paces={packPaces} session={sessionLine} busy={sending} onSend={sendToWatches} />
           ) : <p className="p-6 text-center text-sm text-ink-400">…</p>}
@@ -357,13 +374,14 @@ export default function DaySessionPage() {
       <FlowOverlay label={t('trackTitle')}>
         <FlowScreen
           title={track.onTheWay ? t('trackSending') : t('trackTitle')}
-          leading={<BarButton onClick={() => setStep(2)}>‹ {t('back')}</BarButton>}
+          leading={<BarButton onClick={() => setStep(2)}><ChevronRight className="h-5 w-5" aria-hidden />{t('back')}</BarButton>}
           trailing={<div className="flex items-center gap-3"><BarButton onClick={() => router.push('/feed')}>{t('toFeed')}</BarButton>{exitButton}</div>}
           className="gap-0 p-0 pt-3"
         >
           {track.data ? (
             <>
               {message && <p role="status" className="mx-4 mb-3 rounded-[14px] bg-accent-red/10 px-3 py-2.5 text-sm font-bold text-accent-red">{message.text}</p>}
+              <WatchNotes results={sentNote ? [sentNote] : null} className="mx-4 mb-3 space-y-1 text-13 text-ink-700" />
               <WatchTrack data={track.data} busy={sending} onResend={sendToWatches} />
               <div className="shrink-0 px-4 pb-7 pt-1">
                 <button type="button" onClick={() => setStep('watch')} className="min-h-[44px] w-full text-[15px] font-bold text-brand-600">{t('watchSendMore')}</button>
@@ -389,7 +407,7 @@ export default function DaySessionPage() {
   if (loadFailed && (step === 1 || step === 2)) {
     return (
       <FlowOverlay label={t('formTitle')}>
-        <FlowScreen title={t('formTitle')} leading={<BarButton onClick={() => setStep('list')}>‹ {t('listBack')}</BarButton>} trailing={exitButton}>
+        <FlowScreen title={t('formTitle')} leading={<BarButton onClick={() => setStep('list')}><ChevronRight className="h-5 w-5" aria-hidden />{t('listBack')}</BarButton>} trailing={exitButton}>
           <LoadError onRetry={() => { void mutate(); }} />
         </FlowScreen>
       </FlowOverlay>
@@ -400,11 +418,11 @@ export default function DaySessionPage() {
     <>
       {existing && staleOnWatch.length > 0 && !sending && (
         <div className="rounded-[18px] border-[1.5px] border-[#F5C04A] bg-[#FFF7E6] px-3.5 py-3" role="alert">
-          <b className="block text-[15px] text-ink-900">⌚ השתנה מאז ששלחת לשעונים</b>
-          <p className="mt-0.5 text-13 leading-snug text-[#6B5A2E]"><bdi dir="ltr">{staleOnWatch.length}</bdi> רצים קיבלו את הגרסה הקודמת לשעון. העדכון מוחק אותה ושולח את החדשה.</p>
+          <b className="block text-[15px] text-ink-900"><InlineIcon icon={Watch} /> {t('changedSinceSent')}</b>
+          <p className="mt-0.5 text-13 leading-snug text-[#6B5A2E]">{t.rich('changedSinceSentSub', { n: staleOnWatch.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}</p>
           <button type="button" onClick={() => { void sendToWatches(staleOnWatch).then(() => recheckChanges()); }}
             className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white">
-            ⌚ לעדכן בשעונים · <bdi dir="ltr">{staleOnWatch.length}</bdi>
+            <InlineIcon icon={Watch} className="me-1.5" />{t('updateWatches')} · <bdi dir="ltr">{staleOnWatch.length}</bdi>
           </button>
         </div>
       )}
@@ -431,7 +449,7 @@ export default function DaySessionPage() {
   if (step === 'list') {
     return (
       <FlowOverlay label={t('formTitle')}>
-        <FlowScreen title={t('formTitle')} leading={<BarButton onClick={close}>‹ {t('coachTools')}</BarButton>} trailing={exitButton}>
+        <FlowScreen title={t('formTitle')} leading={<BarButton onClick={close}><ChevronRight className="h-5 w-5" aria-hidden />{t('coachTools')}</BarButton>} trailing={exitButton}>
           <SessionList
             today={today}
             tomorrow={addDaysToDateStr(today, 1)}
@@ -449,7 +467,7 @@ export default function DaySessionPage() {
       <FlowOverlay label={t('formTitle')}>
         <FlowScreen
           title={existing ? t('editTitle') : t('formTitle')}
-          leading={<BarButton onClick={() => setStep('list')}>‹ {t('listBack')}</BarButton>} trailing={exitButton}
+          leading={<BarButton onClick={() => setStep('list')}><ChevronRight className="h-5 w-5" aria-hidden />{t('listBack')}</BarButton>} trailing={exitButton}
           footer={<PrimaryButton onClick={() => setStep(2)} disabled={!ready}>{t('toNutrition')}</PrimaryButton>}
         >
           {existing && (
@@ -586,7 +604,7 @@ export default function DaySessionPage() {
                   <span className="shrink-0 text-13 font-bold text-ink-400">{t('titleLabel')}</span>
                   <span className="min-w-0 flex-1 truncate text-end text-base font-bold text-ink-900">
                     {numberRuns(shownTitle).map((r, i) => (r.ltr ? <bdi key={i} dir="ltr">{r.text}</bdi> : <span key={i}>{r.text}</span>))}
-                    <span className="ms-2 text-brand-600" aria-hidden>✎</span>
+                    <InlineIcon icon={Pencil} className="ms-2 text-brand-600" />
                   </span>
                 </button>
               )}
@@ -627,7 +645,7 @@ export default function DaySessionPage() {
     <FlowOverlay label={t('formTitle')}>
       <FlowScreen
         title={t('formTitle')}
-        leading={<BarButton onClick={() => setStep(1)}>‹ {t('back')}</BarButton>} trailing={exitButton}
+        leading={<BarButton onClick={() => setStep(1)}><ChevronRight className="h-5 w-5" aria-hidden />{t('back')}</BarButton>} trailing={exitButton}
         footer={(
           <>
             {inFeed && doubt && <p role="note" className="text-13 leading-normal text-[#8A4308]"><span className="block">{doubtWhy}</span><span className="block">{t('doubtStops')}</span></p>}
@@ -645,7 +663,7 @@ export default function DaySessionPage() {
         <div className={cn(CARD, 'overflow-hidden')}>
           {food.map((line, i) => (
             <div key={i} className="flex items-center gap-2 border-b border-[#EFEFF4] px-3 py-1.5 last:border-0">
-              <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-[#E4F6F0] text-base">{FOOD_ICON[line.when]}</span>
+              <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-[#E4F6F0] text-[#0F7A5A]"><InlineIcon icon={FOOD_ICON[line.when]} className="h-4 w-4" /></span>
               <select
                 value={line.when}
                 onChange={(e) => setFood((f) => f.map((l, j) => (j === i ? { ...l, when: e.target.value as NutritionWhen } : l)))}
@@ -695,7 +713,7 @@ export default function DaySessionPage() {
             <span className="min-w-0">
               <b className="block text-[15px] text-ink-900">{t('notifyAll')}</b>
               <small className="block text-13 text-ink-400">
-                {alreadySent ? t('notifyAlreadySent') : DAY_SESSION_FOR_ALL ? t('notifyEveryone') : t('notifyOnlyYou')}
+                {notifySub}
               </small>
             </span>
             <Switch checked={notify && !alreadySent} onChange={setNotify} disabled={alreadySent} activeColor="bg-[#1FA55B]" ariaLabel={t('notifyAll')} />
@@ -705,7 +723,7 @@ export default function DaySessionPage() {
             // be rewritten, and ↺ goes back to the default.
             <div className="space-y-2 border-b border-[#EFEFF4] px-4 py-3">
               <div className="rounded-[18px] bg-[#F2F2F7] px-3.5 py-2.5" aria-label={t('pushPreview')}>
-                <div className="flex items-center gap-2 text-xs font-bold text-ink-400"><span aria-hidden>🏃</span>MADREGOT<span className="ms-auto font-normal">{t('now')}</span></div>
+                <div className="flex items-center gap-2 text-xs font-bold text-ink-400"><InlineIcon icon={Footprints} />MADREGOT<span className="ms-auto font-normal">{t('now')}</span></div>
                 <p dir="auto" className="mt-1 text-[15px] font-bold leading-snug text-ink-900">{pushTitle ?? pushDefault.title}</p>
                 <p dir="auto" className="text-[15px] leading-snug text-ink-700">{pushBody ?? pushDefault.body}</p>
               </div>

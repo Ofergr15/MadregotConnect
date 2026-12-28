@@ -219,7 +219,7 @@ export function LinkAthleteSheet({
                           </span>
                         )}
                       </span>
-                      <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-bold', BADGE[confidence])} dir="auto">
+                      <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-xs font-bold', BADGE[confidence])} dir="auto">
                         {confidence === 'exact' ? t('confidenceExact') : confidence === 'likely' ? t('confidenceLikely') : t('confidenceWeak')}
                       </span>
                     </button>
@@ -229,7 +229,7 @@ export function LinkAthleteSheet({
             )}
 
             <label className="mt-4 block">
-              <span className="mb-1.5 block text-[11px] font-semibold text-ink-500" dir="auto">
+              <span className="mb-1.5 block text-xs font-semibold text-ink-500" dir="auto">
                 {suggestions.length > 0 ? t('searchLabelOr') : t('searchLabel')}
               </span>
               <span className="relative block">
@@ -308,7 +308,7 @@ export function LinkAthleteSheet({
             })}
           </p>
           {/* What the link does, said before it happens: two of the three are writes. */}
-          <ul className="mt-1 list-disc ps-4 text-[11px] leading-relaxed text-ink-500" dir="auto">
+          <ul className="mt-1 list-disc ps-4 text-xs leading-relaxed text-ink-500" dir="auto">
             <li>{t('effectAnswersMove')}</li>
             {fromForm && <li>{t('effectFormAccountDeleted')}</li>}
             <li>{t('effectAppUnchanged')}</li>

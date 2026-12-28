@@ -3,7 +3,9 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { List, Map as MapIcon, Plus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useDayWords } from '@/components/run-together/use-day-words';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { byDay, dayHeading, paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
@@ -28,6 +30,8 @@ export default function RunTogetherPage() {
 }
 
 function Board() {
+  const t = useTranslations('runTogether');
+  const words = useDayWords();
   const router = useRouter();
   const params = useSearchParams();
   const { data, mutate } = useApi<Board>('/api/runs/meetups');
@@ -61,9 +65,9 @@ function Board() {
   );
   const filters = (
     <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1.5">
-      {chip('all', 'כל הדבוקות')}
-      {([1, 2, 3] as const).map((p) => chip(p, <><i className="h-2.5 w-2.5 rounded-full" style={{ background: packHex(p) }} />דבוקה {p}</>, counts[p]))}
-      {myPace && chip('pace', '⚡ בקצב שלי', counts.pace)}
+      {chip('all', t('allPacks'))}
+      {([1, 2, 3] as const).map((p) => chip(p, <><i className="h-2.5 w-2.5 rounded-full" style={{ background: packHex(p) }} />{t('packChip', { pack: p })}</>, counts[p]))}
+      {myPace && chip('pace', t('myPaceChip'), counts.pace)}
     </div>
   );
   const toggle = (
@@ -71,16 +75,16 @@ function Board() {
       {(['list', 'map'] as const).map((v) => (
         <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
           className={cn('flex h-11 items-center gap-1 rounded-[10px] px-3 text-[12.5px] font-extrabold', view === v ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-500')}>
-          {v === 'list' ? <List className="h-4 w-4" /> : <MapIcon className="h-4 w-4" />}{v === 'list' ? 'רשימה' : 'מפה'}
+          {v === 'list' ? <List className="h-4 w-4" /> : <MapIcon className="h-4 w-4" />}{t(v === 'list' ? 'viewList' : 'viewMap')}
         </button>
       ))}
     </div>
   );
   const fab = (compact: boolean) => (
-    <button type="button" onClick={() => setComposing(true)} aria-label="ריצה חדשה"
+    <button type="button" onClick={() => setComposing(true)} aria-label={t('newRun')}
       className={cn('fixed z-[45] flex h-[58px] items-center justify-center gap-1.5 rounded-full bg-brand-600 text-white shadow-[0_12px_24px_-8px_rgba(21,37,255,0.65),0_2px_6px_rgba(0,0,0,0.2)] active:scale-95 start-auto end-4 md:end-8',
         compact ? 'w-[58px] bottom-[calc(env(safe-area-inset-bottom)+238px)]' : 'ps-4 pe-5 bottom-[calc(env(safe-area-inset-bottom)+88px)]')}>
-      <Plus className="h-6 w-6" strokeWidth={2.6} />{!compact && <b className="text-[15.5px] font-black">ריצה חדשה</b>}
+      <Plus className="h-6 w-6" strokeWidth={2.6} />{!compact && <b className="text-[15.5px] font-black">{t('newRun')}</b>}
     </button>
   );
 
@@ -88,8 +92,8 @@ function Board() {
     <div dir="rtl" className="pb-24">
       <div className="mb-3 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[30px] font-black leading-tight tracking-tight text-ink-900">לרוץ ביחד</h1>
-          <p className="text-[13px] font-semibold text-ink-400">{all.length ? `${all.length} ${all.length === 1 ? 'ריצה' : 'ריצות'} · ${runners} רצים` : 'מתי ואיפה רצים — ומי בא'}</p>
+          <h1 className="text-[30px] font-black leading-tight tracking-tight text-ink-900">{t('boardTitle')}</h1>
+          <p className="text-[13px] font-semibold text-ink-400">{all.length ? t('boardCount', { n: all.length, runners }) : t('boardSub')}</p>
         </div>
         {all.length > 0 && toggle}
       </div>
@@ -98,15 +102,15 @@ function Board() {
       {all.length === 0 ? (
         <div className="mt-6 rounded-[24px] bg-card px-6 py-10 text-center">
           <p className="text-[40px] leading-none">🏃‍♀️🏃</p>
-          <p className="mt-3 text-lg font-black text-ink-900">עוד אף אחד לא פרסם ריצה</p>
-          <p className="mx-auto mt-1 max-w-[260px] text-sm text-ink-500">יוצאים לרוץ? ספרו מתי ואיפה — הדבוקה שלכם תקבל התראה, ואולי מישהו יצטרף.</p>
-          <button type="button" onClick={() => setComposing(true)} className="mt-5 h-12 rounded-2xl bg-brand-600 px-6 text-[15px] font-black text-white">לפרסם ריצה</button>
+          <p className="mt-3 text-lg font-black text-ink-900">{t('boardEmpty')}</p>
+          <p className="mx-auto mt-1 max-w-[260px] text-sm text-ink-500">{t('boardEmptySub')}</p>
+          <button type="button" onClick={() => setComposing(true)} className="mt-5 h-12 rounded-2xl bg-brand-600 px-6 text-[15px] font-black text-white">{t('postRun')}</button>
         </div>
       ) : view === 'list' ? (
         shown.length === 0 ? (
-          <p className="mt-8 text-center text-sm font-bold text-ink-400">אין ריצות בסינון הזה</p>
+          <p className="mt-8 text-center text-sm font-bold text-ink-400">{t('noneInFilter')}</p>
         ) : byDay(shown).map(({ date, items }) => {
-          const h = dayHeading(date, today);
+          const h = dayHeading(date, today, words);
           return (
             <section key={date} className="mt-3">
               <p className="mb-2 flex items-baseline gap-2 px-1"><b className="text-xl font-black tracking-tight text-ink-900">{h.title}</b><span className="text-[13px] font-bold text-ink-400"><bdi>{h.sub}</bdi></span></p>
@@ -119,12 +123,12 @@ function Board() {
           <MeetupsMap meetups={onMap} selected={sel?.id ?? null} onSelect={setSelected} className="absolute inset-0" />
           {onMap.length < shown.length && (
             <p className="absolute start-1/2 top-3 z-[500] -translate-x-1/2 whitespace-nowrap rounded-full bg-ink-900 px-3 py-1.5 text-xs font-extrabold text-white rtl:translate-x-1/2">
-              {shown.length - onMap.length} בלי נקודת מפגש — ברשימה
+              {t('noPoint', { n: shown.length - onMap.length })}
             </p>
           )}
           {sel && (
             <div className="absolute inset-x-3 bottom-3 z-[500]">
-              <RunCard m={sel} myPace={myPace} dayLabel={dayHeading(sel.date, today).title} className="shadow-[0_14px_30px_-10px_rgba(0,0,0,0.35)]" />
+              <RunCard m={sel} myPace={myPace} dayLabel={dayHeading(sel.date, today, words).title} className="shadow-[0_14px_30px_-10px_rgba(0,0,0,0.35)]" />
               {onMap.length > 1 && (
                 <div className="mt-2 flex justify-center gap-1.5">
                   {onMap.map((m) => (

@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Check, ChevronDown, MessageCircle, Phone } from 'lucide-react';
+import { Bandage, Check, ChevronDown, Footprints, Heart, MessageCircle, NotebookPen, Phone } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
@@ -147,7 +147,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
   const done = (tr: Trainee) => {
     if (tr.today.state === 'done' && tr.today.actual) {
       const a = tr.today.actual;
-      return <span className="font-bold text-ink-700"><Num>{km(a.distanceM)}</Num> {t('km')} · <Num>{formatDuration(a.durationSec)}</Num>{a.pace ? <> · <Num>{formatPace(a.pace)}</Num></> : null}{a.hr ? <> · ♥ <Num>{Math.round(a.hr)}</Num></> : null}</span>;
+      return <span className="font-bold text-ink-700"><Num>{km(a.distanceM)}</Num> {t('km')} · <Num>{formatDuration(a.durationSec)}</Num>{a.pace ? <> · <Num>{formatPace(a.pace)}</Num></> : null}{a.hr ? <> · <span role="img" aria-label={t('hrLabel')} className="inline-block align-[-2px]"><Heart className="h-3.5 w-3.5 fill-current" aria-hidden /></span> <Num>{Math.round(a.hr)}</Num></> : null}</span>;
     }
     if (tr.today.state === 'notyet') return <span className="font-bold text-band-3-ink">{t('notYet')}</span>;
     return <span className="text-ink-400">—</span>;
@@ -222,7 +222,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
               <FeedAvatar name={tr.name} url={tr.avatarUrl} className="h-8 w-8" />
               <div className="min-w-0 flex-1">
                 <b className="block truncate text-sm text-ink-900">{tr.name}</b>
-                <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <>✓ {tr.today.name}</> : tr.today.state === 'rest' ? restText(tr) : <>{t('today')}: {tr.today.name}</>}</span>
+                <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <><Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /> {tr.today.name}</> : tr.today.state === 'rest' ? restText(tr) : <>{t('today')}: {tr.today.name}</>}</span>
               </div>
               <Strip strip={tr.strip} />
               {tr.today.score != null ? <Ring score={tr.today.score} size={30} /> : <ChevronDown className="h-4 w-4 text-ink-300" />}
@@ -295,7 +295,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
                   <FeedAvatar name={tr.name} url={tr.avatarUrl} className="h-8 w-8" />
                   <div className="min-w-0 flex-1">
                     <b className="block truncate text-sm text-ink-900">{tr.name}</b>
-                    <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <>✓ {tr.today.name}{tr.today.actual && <> · <Num>{km(tr.today.actual.distanceM)}</Num> {t('km')}</>}</> : tr.today.state === 'rest' ? restText(tr) : <>{t('today')}: {tr.today.name}</>}</span>
+                    <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <><Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /> {tr.today.name}{tr.today.actual && <> · <Num>{km(tr.today.actual.distanceM)}</Num> {t('km')}</>}</> : tr.today.state === 'rest' ? restText(tr) : <>{t('today')}: {tr.today.name}</>}</span>
                   </div>
                   <Strip strip={tr.strip} />
                   {tr.today.score != null && <Ring score={tr.today.score} size={30} />}
@@ -313,7 +313,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
           <div className="divide-y divide-page overflow-hidden rounded-card border border-page bg-card">
             {(allEvents ? data.events : data.events.slice(0, 3)).map((e, i) => (
               <div key={`${e.athleteId}-${e.at}-${i}`} className="flex items-start gap-2.5 px-3 py-2.5">
-                <span className="mt-0.5 text-base" aria-hidden>{e.kind === 'run' ? '🏃' : e.kind === 'pain' ? '🩹' : e.kind === 'reply' ? '💬' : '📝'}</span>
+                <EventIcon kind={e.kind} />
                 <div className="min-w-0 flex-1 text-xs leading-snug text-ink-700" dir="auto">
                   <b>{e.name.split(' ')[0]}</b>{' '}
                   {e.kind === 'run' ? t('evRun', { name: e.text || '' }) : e.kind === 'pain' ? t('evPain') : e.kind === 'reply' ? t('evReply') : t('evFeedback')}
@@ -330,4 +330,10 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
       )}
     </div>
   );
+}
+
+/** Beside a line that says in words what happened. */
+function EventIcon({ kind }: { kind: string }) {
+  const Icon = kind === 'run' ? Footprints : kind === 'pain' ? Bandage : kind === 'reply' ? MessageCircle : NotebookPen;
+  return <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', kind === 'pain' ? 'text-accent-red' : 'text-ink-500')} aria-hidden />;
 }

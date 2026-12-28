@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, GraduationCap } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 
@@ -16,10 +16,10 @@ export function MigrationEntry({ onOpen }: { onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen}
       className="mb-2.5 flex min-h-[56px] w-full items-center gap-3 rounded-card bg-card px-3.5 py-2 text-start active:bg-page/40">
-      <span aria-hidden className={s.stuck ? 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-band-3/10 text-[18px]' : 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-band-2/15 text-[18px]'}>🎓</span>
+      <span aria-hidden className={s.stuck ? 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-band-3/10 text-band-3-ink' : 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-band-2/15 text-band-2-ink'}><GraduationCap className="h-5 w-5" /></span>
       <span className="min-w-0 flex-1">
         <b className="block text-[14.5px] font-extrabold text-ink-700">{t('migrationEntryTitle')}</b>
-        <small className="block text-2xs text-ink-400">
+        <small className="block text-xs text-ink-400">
           <bdi dir="ltr">{s.done}</bdi> {t('migrationEntryDone')} · <bdi dir="ltr">{s.onTheWay}</bdi> {t('migrationEntryOnTheWay')}{s.stuck ? <> · <bdi dir="ltr">{s.stuck}</bdi> {t('migrationEntryStuck')}</> : null}
         </small>
       </span>

@@ -17,8 +17,10 @@ import type { TickLedger } from '@/lib/cron/tick-ledger';
 import { askCoachUnhandledLeaderCopy, askCoachUnhandledStaffCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday } from '@/lib/utils';
 import { academyThreadUrl } from './deep-links';
+import { coverersByTrainee, type CoverTo } from './coach-cover-server';
 import { coachIdsForWrite } from './trainee-coaches';
 import { teammateHref } from '@/lib/athletes/profile-link';
+import { errorCode } from '@/lib/errors/swallowed';
 import { academyChannelId, snapshotFromMessages, type ThreadSnapshot } from './thread';
 import {
   ASK_COACH_LEADER_REMINDER_HOURS, ASK_COACH_REMINDER_HOURS_KEY, ASK_COACH_UNHANDLED_KIND,
@@ -51,7 +53,7 @@ async function closedQuestions(db: SupabaseClient, athleteIds: string[]): Promis
   const out = new Map<string, string | null>();
   for (let i = 0; i < athleteIds.length; i += CLOSED_PAGE) {
     const { data, error } = await db.from('app_settings').select('key, value').in('key', athleteIds.slice(i, i + CLOSED_PAGE).map(closedKey));
-    if (error) { console.error('[ask-coach-unhandled] closed questions not read:', error); return null; }
+    if (error) { console.error('[ask-coach-unhandled] closed questions not read:', errorCode(error)); return null; }
     for (const r of (data ?? []) as Array<{ key: string; value: string | null }>) out.set(r.key, r.value);
   }
   return out;
@@ -73,7 +75,7 @@ export async function readReminderHours(db: SupabaseClient): Promise<{ hours: nu
     const hours = parseReminderHours((data as { value: string | null } | null)?.value ?? null);
     return hours == null ? { hours: ASK_COACH_LEADER_REMINDER_HOURS, isDefault: true } : { hours, isDefault: false };
   } catch (err) {
-    console.error('[ask-coach-unhandled] reminder hours unreadable, using the default:', err);
+    console.error('[ask-coach-unhandled] reminder hours unreadable, using the default:', errorCode(err));
     return { hours: ASK_COACH_LEADER_REMINDER_HOURS, isDefault: true, unread: true };
   }
 }
@@ -109,7 +111,7 @@ export async function loadUnanswered(
     .select('id, name, is_academy, approved, status, group_id')
     .eq('coach_id', COACH_ID);
   // Not read is not "nobody is waiting".
-  if (error) { console.error('[ask-coach-unhandled] trainees not read:', error); return { rows: [], degraded: true }; }
+  if (error) { console.error('[ask-coach-unhandled] trainees not read:', errorCode(error)); return { rows: [], degraded: true }; }
   const only = opts.onlyIds ? new Set(opts.onlyIds) : null;
   const roster = ((data || []) as Array<{ id: string; name: string | null; is_academy: boolean | null; approved: boolean | null; status: string | null; group_id: string | null }>)
     .filter((a) => isRosterTrainee(a) && (!only || only.has(a.id)));
@@ -133,7 +135,7 @@ export async function loadUnanswered(
       }
     }
   } catch (err) {
-    console.error('[ask-coach-unhandled] Stream unavailable:', err);
+    console.error('[ask-coach-unhandled] Stream unavailable:', errorCode(err));
     return { rows: [], degraded: true };
   }
 
@@ -150,7 +152,7 @@ type Person = { id: string; role: string | null; extra_roles: string[] | null; i
 const GONE = ['removed', 'inactive', 'disconnected', 'paused'];
 
 /** Which of these are under 21: marked, or holding the u21 role. THROWS on a read that failed. */
-async function under21(db: SupabaseClient, ids: string[]): Promise<Set<string>> {
+export async function under21(db: SupabaseClient, ids: string[]): Promise<Set<string>> {
   const all = [...new Set(ids)];
   const out = new Set<string>();
   for (let i = 0; i < all.length; i += CLOSED_PAGE) for (const id of await u21Among(db, all.slice(i, i + CLOSED_PAGE))) out.add(id);
@@ -158,7 +160,7 @@ async function under21(db: SupabaseClient, ids: string[]): Promise<Set<string>> 
 }
 
 /** Of these ids, who may be told at all: `staff`, or a `member`. Only people who are in the club now, and nobody under 21. THROWS on a read that failed. */
-async function inTheClub(db: SupabaseClient, ids: string[]): Promise<Map<string, 'staff' | 'member'>> {
+export async function inTheClub(db: SupabaseClient, ids: string[]): Promise<Map<string, 'staff' | 'member'>> {
   const rows = await readIn<Person>('who is reminded', ids, (chunk, from, to) => db.from('athletes')
     .select('id, role, extra_roles, is_super_user, approved, status').in('id', chunk).order('id').range(from, to), { orThrow: true });
   const young = await under21(db, ids);
@@ -185,10 +187,10 @@ async function toldOn(db: SupabaseClient, tags: string[]): Promise<Map<string, s
 }
 
 /** One question and who hears about it this evening: `staff` = its coaches, who can open the thread; a leader only the trainee's profile. */
-interface Hears { u: UnhandledRow; staff: boolean; ids: string[] }
+interface Hears { u: UnhandledRow; staff: boolean; ids: string[]; /** Who of them hears only by a cover, to which day. */ covers?: CoverTo }
 
 /**
- * Who hears about each question. Nobody but the trainee's coaches and the leaders of their pack is ever in the answer.
+ * Who hears about each question. Nobody but the trainee's coaches, whoever covers for one, and the leaders of their pack is ever in the answer.
  * A coach counts while they are paired with the trainee, staff, and in the club.
  *   1. While the first step is open: its coaches, until each of them was reminded of it.
  *   2. From hours + 24: the leaders, when at least one coach was reminded of it and none of them today. A coach who was not
@@ -209,6 +211,9 @@ async function whoHears(db: SupabaseClient, rows: UnhandledRow[], hours: number,
     if (coaches) paired.push({ u, coaches: coaches.filter((id) => id !== u.athleteId) });
     else console.error('[ask-coach-unhandled] coaches not read');
   }
+  // Whoever covers today is reminded beside the coach, and counts as one of them: of a question from before their days, not.
+  const covering = await coverersByTrainee(db, new Map(paired.map((p) => [p.u.athleteId, p.coaches])), (id) => paired.find((p) => p.u.athleteId === id)?.u.askedAt);
+  for (const p of paired) p.coaches = [...p.coaches, ...(covering.get(p.u.athleteId)?.keys() ?? [])];
   const inClub = await inTheClub(db, paired.flatMap((p) => p.coaches));
   for (const p of paired) p.coaches = p.coaches.filter((id) => inClub.get(id) === 'staff');
   const told = await toldOn(db, paired.filter((p) => second(p.u)).flatMap((p) => p.coaches.map((id) => reminderTag(id, p.u))));
@@ -220,7 +225,7 @@ async function whoHears(db: SupabaseClient, rows: UnhandledRow[], hours: number,
     if (!coaches.length) { if (first) toLeaders.push(u); continue; }
     const days = coaches.map((id) => told.get(reminderTag(id, u)));
     // A coach who has not heard of it yet comes before the leader, as long as the first step is open.
-    if (first && (!second(u) || days.includes(undefined))) { out.push({ u, staff: true, ids: coaches }); continue; }
+    if (first && (!second(u) || days.includes(undefined))) { out.push({ u, staff: true, ids: coaches, covers: covering.get(u.athleteId) }); continue; }
     const on = days.filter((d): d is string => !!d);
     if (on.length && on.every((d) => d < day)) toLeaders.push(u);
   }
@@ -228,7 +233,7 @@ async function whoHears(db: SupabaseClient, rows: UnhandledRow[], hours: number,
   const leadersOf = new Map<string, string[]>();
   for (const pack of new Set(toLeaders.map((u) => u.groupId))) {
     if (!pack) continue;
-    try { leadersOf.set(pack, await packLeaderIds(db, pack, { strict: true })); } catch (err) { console.error('[ask-coach-unhandled] pack leaders not read:', err); }
+    try { leadersOf.set(pack, await packLeaderIds(db, pack, { strict: true })); } catch (err) { console.error('[ask-coach-unhandled] pack leaders not read:', errorCode(err)); }
   }
   const leaders = await inTheClub(db, [...leadersOf.values()].flat());
   for (const u of toLeaders) {
@@ -258,15 +263,15 @@ export async function runAskCoachLeaderReminders(
   // The hours not read, the same: the default may be earlier than what the staff set.
   if (closedUnread || unread) return 0;
 
-  type Item = { u: UnhandledRow; staff: boolean };
+  type Item = { u: UnhandledRow; staff: boolean; coverTo?: string | null };
   const byPerson = new Map<string, Item[]>();
   const day = israelToday(now);
   let hears: Hears[];
   try { hears = await whoHears(db, rows, hours, day); } catch (err) {
-    console.error('[ask-coach-unhandled] who hears was not read, nobody is reminded this time:', err);
+    console.error('[ask-coach-unhandled] who hears was not read, nobody is reminded this time:', errorCode(err));
     return 0;
   }
-  for (const { u, staff, ids } of hears) for (const id of ids) byPerson.set(id, [...(byPerson.get(id) ?? []), { u, staff }]);
+  for (const { u, staff, ids, covers } of hears) for (const id of ids) byPerson.set(id, [...(byPerson.get(id) ?? []), { u, staff, coverTo: covers?.get(id) }]);
   // One read for all of them, not one each every five minutes (Sentry WEB-6).
   const fired = await firedTags(db, [...byPerson].flatMap(([id, list]) => [eveningTag(id, day), ...list.map(({ u }) => reminderTag(id, u))]));
   let sent = 0;
@@ -284,32 +289,41 @@ export async function runAskCoachLeaderReminders(
     for (const i of fresh) if (await ledger.claimFired(reminderTag(id, i.u))) told.push(i);
     // Nothing to say: the evening is given back, or it would stop the next run of it.
     if (!told.length) { await ledger.releaseFired(evening); continue; }
-    const tags = [evening, ...told.map((i) => reminderTag(id, i.u))];
-    const staff = told.some((i) => i.staff);
-    const only = told.length === 1 ? told[0].u : null;
-    const p = { names: told.map(({ u }) => u.name), hours: told[0].u.waitingHours };
-    try {
-      const res = await notifyAthlete({
-        athleteId: id,
-        kind: ASK_COACH_UNHANDLED_KIND,
-        actorAthleteId: null,
-        copy: (locale) => (staff ? askCoachUnhandledStaffCopy(locale, p) : askCoachUnhandledLeaderCopy(locale, p)),
-        url: staff
-          ? academyThreadUrl({ recipientIsStaff: true, traineeId: only?.athleteId ?? null })
-          : teammateHref(only?.athleteId) ?? '/dashboard', // who asked; never the thread
-        tag: 'ask-coach-unhandled',
-        category: staff ? 'management' : 'coach',
-      });
-      // No phone took it and no inbox row was saved: nobody was told. Not known whether a phone has it = told.
-      if (res.lost && res.delivered === 0 && !res.unsure) throw new Error('neither the push nor the inbox row went');
-      sent += 1;
-    } catch (err) {
-      // notifyAthlete throws only before the push, and what was lost reached nobody: the next run may.
-      console.error('[ask-coach-unhandled] reminder failed:', err);
-      for (const t of tags) await ledger.releaseFired(t);
-      continue;
+    // The names of whom they only cover are gone from the inbox with the cover, so those are a row of their own.
+    const byCover = (i: Item) => typeof i.coverTo === 'string';
+    const parts = [told.filter((i) => !byCover(i)), told.filter(byCover)].filter((part) => part.length);
+    let reached = false;
+    for (const part of parts) {
+      const tags = part.map((i) => reminderTag(id, i.u));
+      const staff = part.some((i) => i.staff);
+      const coverTo = part.flatMap((i) => i.coverTo ?? []).sort().pop();
+      const only = part.length === 1 ? part[0].u : null;
+      const p = { names: part.map(({ u }) => u.name), hours: part[0].u.waitingHours };
+      try {
+        const res = await notifyAthlete({
+          athleteId: id,
+          kind: ASK_COACH_UNHANDLED_KIND,
+          actorAthleteId: null,
+          ...(coverTo ? { coverTo } : {}),
+          copy: (locale) => (staff ? askCoachUnhandledStaffCopy(locale, p) : askCoachUnhandledLeaderCopy(locale, p)),
+          url: staff
+            ? academyThreadUrl({ recipientIsStaff: true, traineeId: only?.athleteId ?? null })
+            : teammateHref(only?.athleteId) ?? '/dashboard', // who asked; never the thread
+          tag: coverTo && parts.length > 1 ? 'ask-coach-unhandled-cover' : 'ask-coach-unhandled',
+          category: staff ? 'management' : 'coach',
+        });
+        // No phone took it and no inbox row was saved: nobody was told. Not known whether a phone has it = told.
+        if (res.lost && res.delivered === 0 && !res.unsure) throw new Error('neither the push nor the inbox row went');
+        reached = true;
+      } catch (err) {
+        // notifyAthlete throws only before the push, and what was lost reached nobody: the next run may.
+        console.error('[ask-coach-unhandled] reminder failed:', errorCode(err));
+        for (const t of tags) await ledger.releaseFired(t);
+        continue;
+      }
+      for (const t of tags) await ledger.markFired(t, 1); // finished, or the tick would report them as cut
     }
-    for (const t of tags) await ledger.markFired(t, 1); // finished, or the tick would report them as cut
+    if (reached) { sent += 1; await ledger.markFired(evening, 1); } else await ledger.releaseFired(evening);
   }
   return sent;
 }

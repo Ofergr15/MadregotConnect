@@ -23,8 +23,7 @@ const KEY = 'active_view';
 const ROLE_KEY = 'active_view_role';
 
 /**
- * Hebrew names for rolePreview's line on the admin roles screen, which is not
- * translated yet. The switcher's own copy is `roleSwitcher.*` in messages/.
+ * Hebrew names for rolePreview's line, when no messages are given. The switcher's own copy is `roleSwitcher.*` in messages/.
  */
 const ROLE_VIEW_LABEL: Record<RoleView, string> = {
   runner: 'רץ',
@@ -50,11 +49,11 @@ export function viewsFor(roles: readonly string[], isSuper = false): RoleView[] 
  * The admin screen's "בראש המסך יראה:" line for a set of roles — whether a chip
  * is drawn at all, and what it will offer. Same rule as the chip itself.
  */
-export function rolePreview(roles: readonly string[], shown: RoleView): { chip: boolean; text: string } {
+export function rolePreview(roles: readonly string[], shown: RoleView, t?: (key: string, v?: Record<string, string>) => string): { chip: boolean; text: string } {
   const views = viewsFor(roles);
-  if (views.length < 2) return { chip: false, text: 'בלי תווית, כמו כל רץ' };
-  const others = views.filter(v => v !== shown).map(v => ROLE_VIEW_LABEL[v]);
-  return { chip: true, text: `ויוכל לעבור לתצוגת ${others.join(' / ')}` };
+  if (views.length < 2) return { chip: false, text: t ? t('noChip') : 'בלי תווית, כמו כל רץ' };
+  const others = views.filter(v => v !== shown).map(v => (t ? t(`view_${v}`) : ROLE_VIEW_LABEL[v]));
+  return { chip: true, text: t ? t('canSwitch', { views: others.join(' / ') }) : `ויוכל לעבור לתצוגת ${others.join(' / ')}` };
 }
 
 /**

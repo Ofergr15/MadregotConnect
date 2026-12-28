@@ -5,6 +5,7 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { previewRecipients, previewWeekStart, reportRows, reportSkip } from '@/lib/academy/report-preview';
 import { academyWeeklyReportEmail } from '@/lib/email';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
       html: mail?.html ?? null,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err: unknown) {
-    console.error('GET /api/academy/report-preview error:', err);
+    console.error('GET /api/academy/report-preview error:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

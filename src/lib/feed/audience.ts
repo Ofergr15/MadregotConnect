@@ -30,6 +30,7 @@
  */
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
+import { onlyMeCardHidden } from '@/lib/feed/only-me';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -71,6 +72,7 @@ export interface AudienceRow {
   payload?: unknown;
   author_athlete_id?: string | null;
   visibility?: unknown;
+  activity_id?: string | null;
 }
 
 /**
@@ -131,10 +133,10 @@ export function withoutOtherPacks<T extends AudienceRow>(
  */
 export async function itemHiddenByAudience(db: Db, itemId: string, viewer: AudienceViewer): Promise<boolean> {
   try {
-    const { data, error } = await db.from('feed_items').select('payload, author_athlete_id, visibility').eq('id', itemId).maybeSingle();
+    const { data, error } = await db.from('feed_items').select('payload, author_athlete_id, visibility, activity_id').eq('id', itemId).maybeSingle();
     if (error) return true;
     if (!data) return false;
-    return !visibleToViewer(data as AudienceRow, viewer);
+    return !visibleToViewer(data as AudienceRow, viewer) || (await onlyMeCardHidden(db, viewer, data as AudienceRow));
   } catch {
     return true;
   }

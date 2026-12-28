@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { APP_DEFAULT_ON, defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature, SERVER_READ_FEATURES } from '@/lib/features/flags';
+import { APP_DEFAULT_ON, CLOSED_FEATURES, defaultReaches, FEATURES, FEATURE_KEYS, OFFERED_FEATURE_KEYS, isAdminOnlyFeature, SERVER_READ_FEATURES } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
 
@@ -10,13 +10,13 @@ export const dynamic = 'force-dynamic';
 // GET /api/features/me → { features: { feedback_pain: boolean }, manage: ScopeType[], catalog?: CatalogEntry[] }
 // What THIS caller sees switched on, plus which scopes they may manage (for the
 // staff screen's entry point). Fails closed: no row / no table = off.
-// `catalog` (T93) is every key in FEATURES with its Hebrew label, so the native staged-rollout
+// `catalog` (T93) is every key in FEATURES that is not closed (CLOSED_FEATURES) with its Hebrew label, so the native staged-rollout
 // screen can list all flags, not only the ones it hard-codes. Only sent when `manage` is
 // non-empty: a regular runner gets no catalog field at all.
 interface CatalogEntry { key: string; label: string; defaultEnabled: boolean; adminOnly: boolean }
 
 function featureCatalog(): CatalogEntry[] {
-  return FEATURE_KEYS.map((key) => ({
+  return OFFERED_FEATURE_KEYS.map((key) => ({
     key,
     label: FEATURES[key].label,
     defaultEnabled: FEATURES[key].defaultEnabled,
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   if (denied) { denied.headers.set('Cache-Control', 'private, no-store'); return denied; }
   const db = createServerClient();
   const t0 = performance.now();
-  // The enablement rows (two halves) and the athlete, side by side — was two reads per key, in series.
+  // The enablement rows (in parts) and the athlete, side by side — was two reads per key, in series.
   let unread = !caller.athleteId;
   let readFailed = false;
   const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db, (failed) => { unread = true; readFailed = failed; }) : null;
@@ -37,14 +37,15 @@ export async function GET(request: Request) {
   const features: Record<string, boolean> = {};
   // A staff switch that is on by DEFAULT is on only for the people its screen is for (DEFAULT_AUDIENCE); a row decides as is.
   for (const f of FEATURE_KEYS) {
+    if (CLOSED_FEATURES.includes(f)) { features[f] = false; continue; }
     const r = resolved?.[f];
     // The app's own kill switches (S33): off only when a row says so, never because a read failed.
     if (!r?.source && APP_DEFAULT_ON.includes(f)) { features[f] = true; continue; }
     features[f] = !!r?.enabled && (!!r.source || defaultReaches(f, caller));
   }
   // The site waits with a shared picture while this one is not known (lib/share/full-route.ts), so "not read" is not "off".
-  // This key only: every other one keeps its fallback.
-  if (unread) delete features.route_area_cut;
+  // The same for what it tells PostHog (lib/analytics/identity.ts): not known = by id only. These two only: every other key keeps its fallback.
+  if (unread) { delete features.route_area_cut; delete features.analytics_id_only; }
   const manage = caller.isStaff || caller.isSuperUser
     ? allowedScopeTypes({ athleteId: caller.athleteId, role: caller.role, roles: caller.roles, isSuperUser: caller.isSuperUser })
     : [];

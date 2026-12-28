@@ -134,7 +134,6 @@ const UNRESOLVED: readonly string[] = [
   'api/athletes/:param/pack-easy-pace',
   'api/auth/email-link/redeem',
   'api/client-metrics',
-  'api/pro/white-papers',
 ];
 
 // ─── static analysis: route file + does each handler reach requireSession ─────────────────────────────────────

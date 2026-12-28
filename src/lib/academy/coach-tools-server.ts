@@ -9,6 +9,7 @@
  * and later copies do not know about the update. `stored: false` says so to the client.
  */
 
+import { dayReportOf } from '@/lib/feedback/day-report';
 import { setIndividualPlanStatus, writeIndividualWeek } from '@/lib/plan-builder/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
@@ -16,7 +17,7 @@ import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
-import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { pushWeekToAthlete, type PushWeekInput } from '@/lib/garmin/push-week';
 import { RAN_UNCLEAR, stayedAnswer } from '@/lib/watch/old-stays';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
@@ -28,6 +29,7 @@ import { PlanNotRead, splitGivenPlans, takenBackIds, type GivenPlanRow } from '@
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { weekVersionOf } from '@/lib/plan-builder/week-version';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { errorCode } from '@/lib/errors/swallowed';
 import { thresholdPaceSec } from './tests';
 import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from './report';
 import { complianceOf } from './compliance';
@@ -101,7 +103,7 @@ export async function loadDecisions(supabase: Db, athleteIds: string[], opts: { 
       .order('created_at', { ascending: true });
     if (error) {
       if (opts.orThrow && !isSchemaMissing(error)) throw error;
-      if (!isMissingTable(error)) console.error('academy_coach_decisions read failed:', error);
+      if (!isMissingTable(error)) console.error('academy_coach_decisions read failed:', errorCode(error));
       return { stored: false, rows: [] };
     }
     return {
@@ -120,7 +122,7 @@ export async function loadDecisions(supabase: Db, athleteIds: string[], opts: { 
     };
   } catch (err) {
     if (opts.orThrow) throw err;
-    console.error('academy_coach_decisions read threw:', err);
+    console.error('academy_coach_decisions read threw:', errorCode(err));
     return { stored: false, rows: [] };
   }
 }
@@ -160,12 +162,12 @@ export async function recordDecisionOnce(supabase: Db, row: DecisionRow): Promis
     });
     if (error) {
       if (row.id && error.code === '23505') return 'exists';
-      if (!isMissingTable(error)) console.error('academy_coach_decisions write failed:', error);
+      if (!isMissingTable(error)) console.error('academy_coach_decisions write failed:', errorCode(error));
       return 'failed';
     }
     return 'stored';
   } catch (err) {
-    console.error('academy_coach_decisions write threw:', err);
+    console.error('academy_coach_decisions write threw:', errorCode(err));
     return 'failed';
   }
 }
@@ -260,7 +262,7 @@ export async function loadEvidence(
   // No `showSecond`: every session here is a counted square of a "done of planned" strip, or evidence for a missed week.
   const reports = await Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({
     weekStart, onlyAthleteIds: athleteIds, keepDetail: true,
-  }).catch((err) => { console.error('coach-tools evidence week failed:', weekStart, err); onUnread?.(); return null; })));
+  }).catch((err) => { console.error('coach-tools evidence week failed:', weekStart, errorCode(err)); onUnread?.(); return null; })));
 
   reports.forEach((report, wi) => {
     const weekStart = weeks[wi];
@@ -271,7 +273,7 @@ export async function loadEvidence(
       if (!bucket) continue;
       // With the days' other workouts (same-day.ts), in the week's order, but for one nobody can judge.
       const others = (a.week.sameDay ?? []).filter((o) => !o.notJudged);
-      const sessions = a.week.workouts.flatMap((w) => [w, ...others.filter((o) => o.date === w.date)]).map((row) => {
+      const sessions = a.week.workouts.flatMap((w) => [...(w.notJudged ? [] : [w]), ...others.filter((o) => o.date === w.date)]).map((row) => {
         const raw = row.detail?.workout;
         const plannedM = (row.distance.plannedMin + row.distance.plannedMax) / 2 || null;
         const excused = !row.completed && !!rowExcuse(row.date, today, false, { ...excuses.get(a.athleteId), optional: !!raw?.optional });
@@ -328,7 +330,7 @@ export async function loadNotes(supabase: Db, athleteIds: string[], sinceIso: st
   if (!athleteIds.length) return out;
   const [fb, msgs] = await Promise.all([
     supabase.from('workout_feedback')
-      .select('id, athlete_id, comment, pain, pain_detail, created_at')
+      .select('id, athlete_id, garmin_activity_id, comment, pain, pain_detail, created_at')
       .in('athlete_id', athleteIds)
       .gte('created_at', sinceIso),
     supabase.from('workout_feedback_messages')
@@ -338,6 +340,7 @@ export async function loadNotes(supabase: Db, athleteIds: string[], sinceIso: st
   ]);
   for (const { error } of [fb, msgs]) if (error && !isSchemaMissing(error)) throw error;
   for (const r of (fb.error ? [] : fb.data || []) as any[]) {
+    if (dayReportOf({ run: r.garmin_activity_id, comment: r.comment })) continue; // it says what this screen knows, and no reason
     const text = [r.comment, r.pain_detail].filter(Boolean).join(' · ');
     if (text || r.pain) out[r.athlete_id]?.push({ text: text || '', at: String(r.created_at), pain: !!r.pain });
   }
@@ -388,9 +391,9 @@ export interface WeekWriteResult {
  * Save one trainee's week (update the newest row, else insert) and send the asked days
  * through `pushWeekToAthlete` — the same door as the book's send and "לשלוח שוב".
  * `onWatchFailed`: called instead of the staff alert when the watch did not take it. For a caller that writes many weeks
- * from one press and alerts once at the end.
+ * from one press and alerts once at the end. `hand`: the trainee's message is given to it and not sent (pushWeekToAthlete).
  */
-export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDayOnce?: boolean; ifChanged?: 'stopAny'; onWatchFailed?: () => void } = {}): Promise<WeekWriteResult> {
+export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDayOnce?: boolean; ifChanged?: 'stopAny'; onWatchFailed?: () => void; hand?: PushWeekInput['hand'] } = {}): Promise<WeekWriteResult> {
   const parsed = normalizeParsedWorkouts({ workouts: write.workouts });
   // A coach's write here is a send: published watch or not (plan-status.ts sentPlanStatus).
   const sentDays = new Set(write.pushDays);
@@ -415,7 +418,7 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     .maybeSingle();
   // Saved, and whether they have a watch is not known: "not on the watch", never "they have none".
   if (athleteError) {
-    console.error('[coach-tools] a saved week was not sent, its watch could not be read:', athleteError);
+    console.error('[coach-tools] a saved week was not sent, its watch could not be read:', errorCode(athleteError));
     return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'push', detail: null };
   }
   if (!(athlete as any)?.garmin_auth) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved' };
@@ -429,6 +432,7 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     cleanDayOnce: !!opts.cleanDayOnce,
     sayHeld: true,
     from: 'academy-tools',
+    ...(opts.hand ? { notify: false, hand: opts.hand } : {}),
   });
   // A race written for them keeps every day of this send, or every day is behind: saved, and nothing went to the watch.
   const unclear = stayedAnswer({ ranUnclear: push.ranUnclear, sentDates: push.sentDates });
@@ -578,7 +582,7 @@ export async function reresolveFuturePlans(supabase: Db, input: {
       if (res.status === 'sent') { sent += pushDays.filter(d => !left.includes(addDaysToDateStr(weekStart, d))).length; reached += 1; }
       if (res.status === 'failed') unfinished.push({ weekStart, days: pushDays, stage: res.stage ?? 'save' });
     } catch (err) {
-      console.error('pace update week failed:', weekStart, err);
+      console.error('pace update week failed:', weekStart, errorCode(err));
       unfinished.push({ weekStart, days: pushDays, stage: 'save' });
     }
   }
@@ -671,7 +675,7 @@ export async function loadPaceUpdateCard(supabase: Db, athleteId: string, today 
       fromWeek: now.fromWeek,
     };
   } catch (err) {
-    console.error('pace update card failed:', err);
+    console.error('pace update card failed:', errorCode(err));
     return none;
   }
 }
@@ -693,7 +697,7 @@ export async function loadPaceAdjusts(supabase: Db, athleteIds: string[], weekSt
     }
   } catch (err) {
     if (opts.orThrow) throw err;
-    console.error('pace adjusts read failed (resolving without them):', err);
+    console.error('pace adjusts read failed (resolving without them):', errorCode(err));
   }
   return out;
 }

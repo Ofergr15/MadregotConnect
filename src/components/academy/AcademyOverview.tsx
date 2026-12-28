@@ -22,6 +22,7 @@ import {
 } from './types';
 import { usableAvatarUrl } from '@/lib/avatar-url';
 import { SizedImg } from '@/components/SizedImg';
+import { TrendMark } from './book/ui';
 import { levelName } from '@/lib/academy/bands';
 
 // The manager's landing screen, in the order the questions get asked:
@@ -145,8 +146,8 @@ export function AcademyOverview({
           <div className="grid grid-cols-[1.2fr_1fr_1fr_1fr] overflow-hidden rounded-card bg-card">
             <div className="bg-brand-600 px-1.5 py-2.5 text-center text-white">
               <span className="block text-[22px] font-black leading-tight tabular-nums">{team.approved}</span>
-              <span className="block text-3xs opacity-85">{isAcademyScope ? to('trainees') : to('myTrainees')}</span>
-              {joinedThisMonth > 0 && <span className="block text-3xs font-bold opacity-90">{to.rich('joinedThisMonth', { n: joinedThisMonth, bdi })}</span>}
+              <span className="block text-xs opacity-85">{isAcademyScope ? to('trainees') : to('myTrainees')}</span>
+              {joinedThisMonth > 0 && <span className="block text-xs font-bold opacity-90">{to.rich('joinedThisMonth', { n: joinedThisMonth, bdi })}</span>}
             </div>
             <Stat label={to('ranThisWeek')} value={<bdi dir="ltr">{team.activeThisWeek}<span className="text-xs font-bold text-ink-400">/{team.approved}</span></bdi>}
               delta={prev ? diffLabel(team.activeThisWeek - prev.team.activeThisWeek, '') : null} />
@@ -267,16 +268,17 @@ const daysBetween = (from: string, to: string) =>
 function Stat({ label, value, delta, note, onClick }: {
   label: string; value: React.ReactNode; delta?: { text: string; tone: 'up' | 'down' | 'flat' } | null; note?: string; onClick?: () => void;
 }) {
+  const t = useTranslations('academyHome');
   const inner = (
     <>
       <span className="block text-[22px] font-black leading-tight tabular-nums text-ink-700">{value}</span>
-      <span className="block text-3xs text-ink-400">{label}</span>
+      <span className="block text-xs text-ink-400">{label}</span>
       {delta && delta.tone !== 'flat' && (
-        <span className={cn('block text-3xs font-bold', delta.tone === 'up' ? 'text-accent-900' : 'text-accent-red')}>
-          <bdi dir="ltr">{delta.text}</bdi>
+        <span className={cn('block text-xs font-bold', delta.tone === 'up' ? 'text-accent-900' : 'text-accent-red')}>
+          <TrendMark up={delta.tone === 'up'} label={t(delta.tone === 'up' ? 'up' : 'down')} /> <bdi dir="ltr">{delta.text}</bdi>
         </span>
       )}
-      {note && <span className="block text-3xs font-bold text-band-3-ink">{note}</span>}
+      {note && <span className="block text-xs font-bold text-band-3-ink">{note}</span>}
     </>
   );
   const cls = 'border-s border-page px-1 py-2.5 text-center';
@@ -312,22 +314,21 @@ function TraineeRow({ m, showCoach, onClick, reason, noCoach, noBand, kmUnit }: 
         </span>
       </span>
       {worst ? (
-        <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-3xs font-semibold', ATTENTION_STYLE[worst])}>{reason(worst)}</span>
+        <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-xs font-semibold', ATTENTION_STYLE[worst])}>{reason(worst)}</span>
       ) : (
-        <span className="shrink-0 text-sm font-bold tabular-nums text-ink-700">{m.weekKm.toFixed(1)} <span className="text-3xs font-normal text-ink-400">{kmUnit}</span></span>
+        <span className="shrink-0 text-sm font-bold tabular-nums text-ink-700">{m.weekKm.toFixed(1)} <span className="text-xs font-normal text-ink-400">{kmUnit}</span></span>
       )}
     </button>
   );
 }
 
 /**
- * "▲ 2 משבוע שעבר", "▼ 38", or no change. No change carries no text: `Stat` draws nothing for
+ * "2 משבוע שעבר", "38", or no change; `Stat` draws up or down from the tone. No change carries no text: `Stat` draws nothing for
  * a flat delta (it used to say "ללא שינוי", which no screen showed).
  */
 export function diffLabel(diff: number, suffix: string, unit = ''): { text: string; tone: 'up' | 'down' | 'flat' } {
   if (diff === 0) return { text: '', tone: 'flat' };
-  const arrow = diff > 0 ? '▲' : '▼';
-  return { text: `${arrow} ${Math.abs(diff)}${unit}${suffix ? ` ${suffix}` : ''}`, tone: diff > 0 ? 'up' : 'down' };
+  return { text: `${Math.abs(diff)}${unit}${suffix ? ` ${suffix}` : ''}`, tone: diff > 0 ? 'up' : 'down' };
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -438,15 +439,16 @@ function SectionHeader({ title, count, actionLabel, onAction }: {
 function Tile({ label, value, delta, onClick }: {
   label: string; value: string; delta: { text: string; tone: 'up' | 'down' | 'flat' } | null; onClick?: () => void;
 }) {
+  const t = useTranslations('academyHome');
   const inner = (
     <>
-      <div className="text-3xs font-semibold text-ink-400">{label}</div>
+      <div className="text-xs font-semibold text-ink-400">{label}</div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xl font-bold leading-tight tabular-nums text-ink-700">{value}</span>
         {delta && (
-          <span className={cn('truncate text-3xs font-bold',
+          <span className={cn('min-w-0 break-words text-end text-xs font-bold',
             delta.tone === 'up' ? 'text-accent-700' : delta.tone === 'down' ? 'text-accent-red' : 'text-ink-400')}>
-            {delta.text}
+            {delta.tone !== 'flat' && <><TrendMark up={delta.tone === 'up'} label={t(delta.tone === 'up' ? 'up' : 'down')} /> </>}{delta.text}
           </span>
         )}
       </div>
@@ -473,7 +475,7 @@ function StoryCard({ icon: Icon, tone, title, body, chip, onClick }: {
         <span className="block truncate text-sm font-bold text-ink-700">{title}</span>
         <span className="block truncate text-xs text-ink-400">{body}</span>
       </span>
-      <span className={cn('shrink-0 rounded-lg px-2 py-0.5 text-3xs font-bold',
+      <span className={cn('shrink-0 rounded-lg px-2 py-0.5 text-xs font-bold',
         tone === 'red' ? 'bg-accent-red/10 text-accent-red' : 'bg-band-3/15 text-band-3-ink')}>{chip}</span>
     </button>
   );

@@ -2,7 +2,16 @@ export interface ParsedWeeklyPlan {
   workouts: ParsedWorkout[];
   /** Days (0–6) the coach wrote only "מנוחה" for: read, with nothing to run. Said by the typed plan's reader alone. */
   restDays?: number[];
+  /** `entry_same_result`: hard workouts with no warm-up or cool-down in what was read. There = it was looked for, also when empty. Never saved. */
+  notWritten?: NotWritten[];
+  /** `entry_same_result`: rests of the reading that the coach did not write, or that nobody knows if they did. There = it was looked for, also when empty. Never saved. */
+  restsNotWritten?: RestNotWritten[];
 }
+
+/** `stepPath`: indices from `workout.steps` down through `repeatSteps`, as in AutoFix. A rest that is written is not in the list. */
+export interface RestNotWritten { dayOfWeek: number; partIndex: number; stepPath: number[]; written: 'no' | 'unknown' }
+
+export interface NotWritten { dayOfWeek: number; partIndex: number; parts: Array<'warmup' | 'cooldown'> }
 
 export interface ParsedWorkout {
   dayOfWeek: number; // 0=Sunday, 6=Saturday
@@ -27,6 +36,11 @@ export interface ParsedWorkout {
   originalKey?: string;
   /** 1-based position when a day contains separately recorded workout parts. */
   partIndex?: number;
+  /**
+   * Where it stands in its day, when that is not the order of the part numbers: a new workout before one that keeps its number. For
+   * showing only, never part of a key, and only for this day and number (lib/plans/day-order.ts). Absent = by `partIndex`.
+   */
+  dayPlace?: { day: number; part: number; place: number };
   partCount?: number;
   /**
    * What kind of part this is. `morning`/`evening` are the two-a-day case the
@@ -74,6 +88,8 @@ export interface ParsedWorkout {
    * the coach typed it for one date with no weekly plan. Never stored on a plan.
    */
   daySession?: DaySessionMark;
+  /** The day was not read: it was put on `dayOfWeek` for the coach to choose (lib/plans/bad-day.ts). Not kept once the week is saved. */
+  dayUnsure?: true;
   steps: WorkoutStep[];
 }
 
@@ -95,6 +111,10 @@ export interface DaySessionMark {
    * RSVP cards drew `startTime` and kept saying 05:00. Absent on marks from before this field.
    */
   startsAt?: string | null;
+  /** The date's second session, this reader's pack's (`day_session_second`); absent = the date's own. */
+  second?: true;
+  /** With `second`: it is not sent to a watch, whatever the date's delivery says. */
+  onWatch?: false;
 }
 
 /** A repair the import made to a step, and what the step said before it. */

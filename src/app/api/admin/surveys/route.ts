@@ -1,3 +1,5 @@
+import { isTrackAudience } from '@/lib/academy/track-audience';
+import { refuseTrackAudience } from '@/lib/academy/track-audience-gate';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { logWeek } from '@/lib/week-setup/server';
@@ -14,6 +16,7 @@ import { closesAt } from '@/lib/publish/model';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
 import { reachAnswer, SURVEY_OUT } from '@/lib/publish/reach';
 import { hasMigration161, pinPost, publishClubPost } from '@/lib/publish/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +45,7 @@ export async function GET(request: Request) {
     const responses = surveyIds.length
       ? await fetchAllRows<{ survey_id: string; option_index: number; athlete_id: string }>((from, to) => supabase
         .from('survey_responses').select('survey_id, option_index, athlete_id').in('survey_id', surveyIds).order('id').range(from, to))
-        .catch((err: unknown) => { console.error('[api/admin/surveys] responses read failed:', err); return []; })
+        .catch((err: unknown) => { console.error('[api/admin/surveys] responses read failed:', errorCode(err)); return []; })
       : [];
 
     const countsBySurvey = new Map<string, number[]>();
@@ -63,7 +66,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ surveys: withCounts });
   } catch (err: unknown) {
-    console.error('[api/admin/surveys]', err);
+    console.error('[api/admin/surveys]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
@@ -76,12 +79,16 @@ export async function GET(request: Request) {
 // Notification Center list as every other notification, then pushes.
 export async function POST(request: Request) {
   try {
-    const g = await publishGate(request, 'surveys', '/api/admin/surveys', (u) => isAdminCaller(u));   // Q-187: admin-only (approvers no longer); a content grant still applies
+    const g = await publishGate(request, 'surveys', '/api/admin/surveys', (u) => isAdminCaller(u),
+      // One track is the academy manager's to pick: theirs waits for an approval like any other survey, anybody else's is not kept.
+      (b, u) => refuseTrackAudience(createServerClient(), u, (b as { audience_type?: unknown } | null)?.audience_type));   // Q-187: admin-only (approvers no longer); a content grant still applies
     if (g.denied) return g.denied;
     const actorEmail = g.user.email ?? '';
 
     const body = await request.json();
     const { question_he, question_en, options_he, options_en, audience_type, audience_id } = body;
+    const refused = await refuseTrackAudience(createServerClient(), g.user, audience_type);
+    if (refused) return refused;
     // From "לפרסם › סקר" (mockup publish, C3): when it closes, whether it pushes, and a card on the feed.
     // `closesAt` is the date and time picked (polls-proposal, 10-20); `closes` the older quick choice.
     const picked = typeof body.closesAt === 'string' && Number.isFinite(Date.parse(body.closesAt)) ? new Date(body.closesAt).toISOString() : null;
@@ -108,7 +115,7 @@ export async function POST(request: Request) {
     if (anonymous && !(await hasMigration164(createServerClient()))) {
       return NextResponse.json({ error: MIGRATION_164 }, { status: 409 });
     }
-    const audienceType = audience_type === 'group' || audience_type === 'academy' ? audience_type : 'all';
+    const audienceType = audience_type === 'group' || audience_type === 'academy' || isTrackAudience(audience_type) ? audience_type : 'all';
     const push = body.push !== false;
     // One push a day: a club poll published shortly before "מגיעים מחר?" rides inside it.
     const joinAt = push && audienceType === 'all' ? await dayBeforePushSoon(createServerClient()).catch(() => null) : null;
@@ -136,23 +143,25 @@ export async function POST(request: Request) {
       }, planReminders(closes, keys, custom), actorEmail ?? null);
     } catch (e) {
       // The poll is out; a reminder that failed to be scheduled must not report it as failed.
-      console.error('[admin/surveys] reminders not scheduled:', e);
+      console.error('[admin/surveys] reminders not scheduled:', errorCode(e));
       await cancelSurveyReminders(createServerClient(), survey.id).catch(() => {});
     }
     // The survey on the feed, to answer in place (FeedCard's SurveyCard reads payload.surveyId).
     // The survey is out by now: a card or a pin that fails is said, never "failed", or a second try sends it to everybody again.
     let feedItemId: string | null = null;
     let missed: string | null = null;
-    if (body.feed === true) {
+    // To one track there is no card, or the whole club would read the question; so there is nothing to pin either.
+    const oneTrack = isTrackAudience(audienceType);
+    if (body.feed === true && !oneTrack) {
       try {
         feedItemId = await publishClubPost(createServerClient(), { body: question_he.trim(), payload: { surveyId: survey.id } });
         if (pin && feedItemId) await pinPost(createServerClient(), feedItemId, pin);
       } catch (e) {
-        console.error('[admin/surveys] the survey is out, its feed card is not as asked:', survey.id, feedItemId, e);
+        console.error('[admin/surveys] the survey is out, its feed card is not as asked:', survey.id, feedItemId, errorCode(e));
         missed = feedItemId ? SURVEY_OUT.notPinned : SURVEY_OUT.noCard;
       }
     }
-    const reach = feedItemId ? reachAnswer(audienceType, false) : { visibleTo: 'none' as const, notice: undefined };
+    const reach = feedItemId || oneTrack ? reachAnswer(audienceType, false) : { visibleTo: 'none' as const, notice: undefined };
 
     // In the week's log — a Saturday's poll is for the coming week (lib/week-setup, 10-24).
     await logWeek(createServerClient(), weekOfAction(israelToday()), { athleteId: g.user.athleteId ?? null, name: g.user.name ?? '' }, 'polls', 'poll_created', String(question_he || '').slice(0, 60));
@@ -163,10 +172,11 @@ export async function POST(request: Request) {
       ...(waiting ? { waiting } : {}),
       // The survey's card on the feed is the whole club's, also for one pack or the academy: said, not assumed.
       ...reach,
+      ...(oneTrack && pin ? { pinned: false } : {}),
       ...(missed ? { ...(pin ? { pinned: false } : {}), notice: [reach.notice, missed].filter(Boolean).join(' ') } : {}) });
   } catch (err: unknown) {
-    console.error('Failed to create survey:', err);
-    console.error('[api/admin/surveys]', err);
+    console.error('Failed to create survey:', errorCode(err));
+    console.error('[api/admin/surveys]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

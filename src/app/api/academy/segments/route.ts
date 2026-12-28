@@ -37,6 +37,7 @@ import { lapsWorthStoring, narrowLaps, normalizeStoredLaps, type StoredLap } fro
 import { narrowExecutedWorkout, type ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { isEitherOfTwo } from '@/lib/plans/run-workout';
 import { loadNoClubWeek, planRowsOrThrow } from '@/lib/plans/club-week';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
@@ -61,6 +62,7 @@ interface SegmentActRow {
   executed_workout?: unknown;
 }
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -277,7 +279,7 @@ async function handleGET(request: Request) {
       workouts = planBlob ? laneWorkouts(planBlob, lane) : [];
     }
     const workoutKey = runMatch?.workoutKey ?? null;
-    const dayPlanned = pickPlanned(workouts, dayOfWeek, workoutKey);
+    const dayPlanned = isEitherOfTwo(workouts, date.slice(0, 10), workoutKey, fromOwnPlan) ? undefined : pickPlanned(workouts, dayOfWeek, workoutKey);
     if (!dayPlanned) {
       const reason = 'no planned workout for this day';
       if (wantsBands || wantsVerdict) {
@@ -608,7 +610,7 @@ async function handleGET(request: Request) {
     // feedback table's uniqueness is (athlete, date, activity).
     return NextResponse.json({ ...report, activityId: activity.id, efforts, blocks });
   } catch (error: any) {
-    console.error('Academy segments error:', error);
+    console.error('Academy segments error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to compute segments'), { status: 500 });
   }
 }

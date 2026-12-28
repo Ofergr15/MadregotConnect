@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     stored = true;
     await noteGarminConnectedInApp(athleteId);
     const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
-    return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
+    return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId, { done: true }), watchResent });
   } catch (error: any) {
     console.error('garmin native sso: store failed', error?.code);
     if (!stored) await noteGarminTryFailed(athleteId, 'app', { code: 'save_failed', askedGarmin: true });

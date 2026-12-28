@@ -116,7 +116,7 @@ function makeDb(opts: { migrated?: boolean; without?: string[] } = {}) {
     schema: {
       athletes: ATHLETE_COLS.filter((c) => !without.includes(c) && (migrated || !c.startsWith('academy_track'))),
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
-      app_settings: ['key', 'value'],
+      app_settings: ['key', 'value', 'updated_at'],
       content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'pack_id', 'event_id', 'created_at'],
       ...(migrated ? { academy_online_goals: ['id', 'athlete_id', 'set_by', 'text', 'done', 'done_at', 'created_at'] } : {}),
     },

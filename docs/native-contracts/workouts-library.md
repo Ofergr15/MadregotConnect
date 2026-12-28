@@ -123,3 +123,103 @@ Logic: `src/lib/workouts/library-save.ts`.
 | 401 / 403 / 404 / 500 | as in GET | |
 
 A row that is there is never changed or replaced.
+
+# Item 144: the whole book (`workout_book_history`, off)
+
+- `GET ?history=1` (also `q`, `minPace`, `maxPace` in seconds per km, `limit` to 1000; 200, the ordinary route's most, also means all) → the library and the published club weeks of the last
+  12 months as one list, each workout once per pack. The answer has `book: { history: "ready" | "failed", copy, update }`; without `book` the
+  switch is off and the answer is the ordinary one. `history: "failed"` = the library alone is here. `copy` = this person may save.
+  `update` = this person may put a new version in the place of a week's workout.
+- An item also has `usedOn` (up to ten days a workout with its name and structure stood in a published week, newest first), `plannedOn` (the
+  newest, or `null`), `byHand: true` when somebody saved it by hand (never joined with another row) and, only when this person may write over it, `version`. An id that starts with `week-` is of a workout only a week has.
+- Trainees' own weeks, drafts and one-day sessions are not read. A trainee's structure that the library already keeps is there as before.
+- `POST` takes `group` (1–3, the paces are of that pack) and `replaces` (an item's id: the new workout takes its place in the book; the week
+  stays). With `group` only that pack's row is replaced, and it must be the item's own pack (else 400); without it all the packs' rows are. 400 while the switch is off, 403 `not_yours` for whoever may not update, 409 `changed` when the item is no longer there.
+- `PATCH { id, version, workout, keepNotes, sameName }`: a new version of a workout that was saved by hand, by whoever saved it or by an
+  admin or a club coach. `200 { saved: true, item }`, `200 { already: true }`, `409 same_name`, `409 changed` (another version is there by
+  now, nothing written), `403 not_yours`, `404 gone`. No week, delivery or watch changes.
+
+# Item 159: no workout twice under two names (`workout_book_no_duplicates`, off, opened by an admin)
+
+**מה המשתמש רואה:** אימון חדש חייב שם. אם יש כבר אימון עם אותם צעדים ואותם קצבים, רואים "כבר יש אימון כזה: <שם>" ובוחרים: להשתמש בקיים, או לשמור בכל זאת בשם אחר.
+
+Asked for the caller (club or person), on the `POST` and the `PATCH` of both shelves: `/api/workouts/library` (the club's) and
+`/api/academy/library` (the academy's), on the academy's import (`POST /api/academy/library/import`) and on the composer's templates
+(`POST /api/academy/workouts`). Off = all of them answer as above, to the letter. The app reads the switch from `/api/features/me`. Logic:
+`src/lib/workouts/book-duplicates.ts`. The table is a new workout; an edit, the import and the templates are below it.
+
+Request: as before, and `saveAnyway: true` = the person saw which workout is there and saves this one too. `sameName` is not read while the switch is on.
+
+| status | body | when |
+|---|---|---|
+| 201 club, 200 academy | as before, and `duplicatesChecked: true` | saved; nothing like it is in the book |
+| the same | `duplicatesChecked: false` | saved, but the book or a part of it was not read: say "לא הצלחנו לבדוק אם יש כבר אימון כזה", never "no duplicate" |
+| 400 | `{ code: "name_missing" }` | no name, or nothing in it that can be read |
+| 409 | `{ code: "already_in_book", existing: { id, name } }` | the same workout is there; nothing was saved. With `saveAnyway` only when it is there under this very name |
+| 409 | `{ code: "name_taken", existing: { id, name } or null }` | another workout has this name; nothing was saved, also with `saveAnyway`: ask for another name. `null` = the shelf refused the name and could not be read |
+| 200 club | `{ saved: false, already: true }` | only with `replaces`: the new version is the old one as it is |
+
+- **Use the existing one:** `existing.id` is an item's id in the same shelf's `GET` (the club's with `history=1` when that is on; it may start with `week-`).
+- **The same workout** = the same steps in the same order with the repeats written out, to the metre and the second: kind, length, recoveries and
+  pace. "interval" and "active" are one kind; a rest and a recovery run are two. The name, the description, the day and the words of a note
+  do not count; a pace in a note does ("3:30 (3:40) ((3:50))"), and so do the words of a work step that has no length.
+- **Paces:** another pace = another workout. A workout for everybody is found when all three packs have it with their own paces; one pack's
+  (`group`), when that pack has it, also inside a workout for everybody. The academy's relative paces are compared as they are written.
+- **A name** is the same without regard to case, spaces, quotes and ×/x/*. One pack may use the name another pack has for the same steps.
+  With `replaces` and `group`, the other packs' rows of the workout that is replaced do not take its name, also when the new steps are others.
+- **Only what this person may see:** the club shelf as `GET` shows it to them (published weeks only with `workout_book_history`), and on the
+  academy's the academy shelf and their own. A workout on another coach's own shelf is not compared and not named. The two shelves are not compared with each other.
+- **Not asked:** what a published week adds to the library.
+- **Two saves at once** of one workout on one shelf: one row, the other gets `already_in_book`. Not promised: two different workouts under
+  one name at the same moment on the club shelf; a workout for everybody and the same one for a pack; the academy's and one's own shelf; two saves with `saveAnyway`
+  under two names; a workout whose first row was edited into another since.
+
+## An edit or a rename (`PATCH`, both shelves)
+
+Also `saveAnyway`, and the same 400 and 409. A saved edit is 200 as before, with `duplicatesChecked`.
+
+- **A workout is never compared with itself**, and only what the edit changes is asked: new steps, whether that workout is there; a new name,
+  whether it is free. A workout that already has a twin can get another name or other words without being asked about the twin again. An edit
+  of the words, the type or nothing at all is not compared, and then there is **no** `duplicatesChecked` in the answer.
+- `already_in_book` = the edit would make it the workout `existing`: nothing was written. "Save anyway" keeps both, each under its own name.
+- The club's answers come in this order: `gone`, `not_yours`, `changed`, `already`, and only then the book. `sameName` is not read.
+- The academy: a manager who edits an entry on another coach's own shelf is compared with the academy's shelf alone. `name_taken` with
+  `existing: null` = the shelf has that name, on an entry this person does not see or that was not read.
+- Two edits at the same moment into one workout are not caught; two saves of the very same content on the club shelf are (the table's key).
+
+## The academy's import (`POST /api/academy/library/import`, `{ keys, kinds }` and `{ action: 'fill' }`)
+
+200 `{ written, skipped, duplicates: [{ key, name, code, existing }], duplicatesChecked }`. One duplicate does not stop the others.
+
+- `duplicates` = the rows that were not saved because of this rule: `already_in_book` (in the book, or the same as one before it in this
+  import) or `name_taken`. `existing` is `{ id, name }`, or `null` when this manager does not see that entry. `name` = the row's name in the list.
+- `skipped` = everything that was not saved, the duplicates too; `written + skipped` = what was asked for.
+- `saveAnyway: true` = all of them, or `saveAnyway: [keys]` = only those: saved under the row's own name, which the list already made free.
+  `name_taken` stays also then (a name that differs only by × and x, spaces or quotes): the entry that has the name is renamed first.
+- Two imports at once: what the other one saved is told as a duplicate and the rest is saved, where without the switch all of it was a 409.
+- `GET` does not know the rule: its `status: new` and `fill.toAdd` may count a row that `POST` will say is in the book.
+
+## The composer's templates (`POST /api/academy/workouts`)
+
+`{ name, workout, saveAnyway? }` → 201 `{ workout, duplicatesChecked }`, and the same 400 and 409. Compared with the other templates only,
+never with the two shelves. No name and no `workout` is 400 as before. Two templates with no steps are not one workout.
+
+## What apps 47 (bee29c120) and 28 (43523469d) do with these answers
+
+Read in the code, not tried on a phone. Neither knows `name_missing`, `already_in_book`, `duplicatesChecked` or the switch, and neither sends
+`saveAnyway`. `name_taken` is known to one other screen only (access groups). Nothing crashes, nothing is lost, and what was typed stays on the screen.
+
+| where | app | a 409 of this rule is shown as | so the person |
+|---|---|---|---|
+| academy's shelf, new and edit | 47, 28 | "יש בספר כבר אימון בשם הזה." for any 409 | is told the wrong thing when the name is free and the workout is the duplicate: another name does not help, and there is no way to save |
+| a day's workout to the academy's book, with the send | 47, 28 | "כבר יש בספר שלך אימון בשם הזה." The send itself is not touched | the same |
+| club shelf, new | 47, 28 | "לא נשמר בספר. מה שכתבתם נשאר כאן." | does not learn why, and trying again does not help |
+| club shelf, edit | 28 (47 has no such edit) | "לא נשמר. מה ששינית נשאר כאן." | the same |
+| import, `keys` and `fill` | 47, 28 | the count from `written`, and `skipped` as "לא נכנסו (שם תפוס או שהשתנו)" | sees how many, not which |
+| composer's templates | 47, 28 | 47: "משהו השתבש.", 28: "לא נשמר. נסו שוב." | tries again, and it never helps |
+
+The website: the book shows the server's English sentence, the composer says that the save failed, the import shows `written` only.
+
+**The rule for opening the switch:** only for people, never for the club, and only for those whose app reads these codes and can send
+`saveAnyway` (neither 47 nor 28; the first build that has it is written here). The website needs the same first for whoever edits the book
+there. A person with an older app keeps working, but cannot save a twin on purpose and is told the wrong reason on the academy's shelf.

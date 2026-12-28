@@ -4,10 +4,12 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { COACH_ID } from '@/lib/constants';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
 import { daysByMark } from '@/lib/quality-session/marked-days';
-import { PLAN_DAYS_KEY, weekQuality } from '@/lib/quality-session/plan-days';
+import { PLAN_DAYS_KEY, parsePlanDays, weekQuality } from '@/lib/quality-session/plan-days';
 import { loadOwners, logWeek } from '@/lib/week-setup/server';
 import { canEdit } from '@/lib/week-setup/model';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
+import { ChangedMeanwhile, changeSetting } from '@/lib/app-setting';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +21,8 @@ const isSunday = (d: string) => isCalendarDate(d) && new Date(`${d}T12:00:00Z`).
 //      detected, and the ones that count (the pick when there is one).
 // PUT { week, days: number[] | null } -> the same, after saving. null drops the
 //   pick, so the week goes back to what the plan says.
+// `seen: number[]` = the days this screen read. Others stand now, and not the ones sent: 409 `quality_changed` with what
+//   stands, nothing written. Without it: not checked, as before.
 //
 // The week's quality owner (lib/week-setup canEdit: an admin, or the coach when the
 // admin gave them the part) — it was the super user's alone, and the week screen's
@@ -37,7 +41,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await load(createServerClient(), week));
   } catch (err) {
-    console.error('[quality-session/plan-days] GET failed:', err);
+    console.error('[quality-session/plan-days] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -61,22 +65,33 @@ export async function PUT(request: Request) {
     const supabase = createServerClient();
     // Kept to the last ten weeks: nothing reads a pick older than the screen's history.
     const floor = new Date(Date.now() - 70 * 86400000).toISOString().slice(0, 10);
-    const all = await loadPlanDays(supabase);
-    const kept = Object.fromEntries(Object.entries(all).filter(([w]) => w !== week && w >= floor));
-    if (days) kept[week] = days;
-    const { error } = await supabase.from('app_settings').upsert(
-      { key: PLAN_DAYS_KEY, value: JSON.stringify(kept), updated_at: new Date().toISOString() },
-      { onConflict: 'key' },
-    );
-    if (error) throw error;
+    const seen = Array.isArray(body?.seen) ? daysKey(body.seen) : null;
+    const before = seen === null ? null : await load(supabase, week);
+    if (before && daysKey(before.days) !== seen && !(days && daysKey(before.days) === daysKey(days))) throw new ChangedMeanwhile(before);
+    let checked: string | undefined;
+    // Every week's pick is in this one row: another week saved at the same moment stays.
+    await changeSetting<unknown>(supabase, PLAN_DAYS_KEY, {}, (raw) => {
+      const all = parsePlanDays(JSON.stringify(raw));
+      const pick = JSON.stringify(all[week] ?? null);
+      if (seen !== null && checked !== undefined && checked !== pick) throw new ChangedMeanwhile();
+      checked = pick;
+      const kept = Object.fromEntries(Object.entries(all).filter(([w]) => w !== week && w >= floor));
+      if (days) kept[week] = days;
+      return kept;
+    });
     const D = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
     await logWeek(supabase, week, { athleteId: auth.user.athleteId, name: auth.user.name }, 'quality', 'quality_saved', days ? days.map((d) => D[d]).join(' · ') || 'אין' : 'לפי התכנית');
     return NextResponse.json(await load(supabase, week));
   } catch (err) {
-    console.error('[quality-session/plan-days] PUT failed:', err);
+    if (err instanceof ChangedMeanwhile) {
+      return NextResponse.json({ error: 'The quality days were changed meanwhile', code: 'quality_changed', ...(err.stands as object | undefined) }, { status: 409 });
+    }
+    console.error('[quality-session/plan-days] PUT failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }
+
+const daysKey = (d: unknown[]) => JSON.stringify([...new Set(d)].sort());
 
 async function mayEditQuality(u: { isSuperUser: boolean; isStaff: boolean; role: string; roles?: string[] }): Promise<boolean> {
   if (u.isSuperUser) return true;

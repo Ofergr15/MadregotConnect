@@ -10,6 +10,9 @@ import {
   type LibraryStep,
 } from '@/lib/academy/library';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { shelvesSeenBy } from '@/lib/academy/book-shelves';
+import { changeGuarded, hasName, saveGuarded, type Existing, type GuardedChange } from '@/lib/workouts/book-duplicates';
+import { librarySwitchOn } from '@/lib/workouts/library';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,6 +82,13 @@ function toEntry(row: any): LibraryEntry {
     ...(row.kind_confirmed === false ? { kindConfirmed: false } : {}),
   };
 }
+
+/** The two refusals of item 159. `existing` null = the shelf's own one-name rule, and whose name it is stays unsaid. */
+const inBook = (existing: Existing) =>
+  NextResponse.json({ error: 'This workout is in the book', code: 'already_in_book', existing }, { status: 409 });
+const nameTaken = (existing: Existing | null) => (existing
+  ? NextResponse.json({ error: 'Another workout has this name', code: 'name_taken', existing }, { status: 409 })
+  : NextResponse.json({ error: 'A workout by that name is already on this shelf', code: 'name_taken', existing: null }, { status: 409 }));
 
 /** Migration 109 is pasted in by hand, so every handler has to survive its absence. */
 const NOT_SET_UP = { entries: [], tableMissing: true };
@@ -182,6 +192,10 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({}));
     const name = String(body?.name || '').trim();
+    const supabase = createServerClient();
+    // Item 159: a new workout is compared with the shelves this coach sees. See docs/native-contracts/workouts-library.md.
+    const guarded = await librarySwitchOn(supabase, 'workout_book_no_duplicates', caller.athleteId);
+    if (guarded && !hasName(name)) return NextResponse.json({ error: 'A workout needs a name', code: 'name_missing' }, { status: 400 });
     if (!name) return NextResponse.json({ error: 'A workout needs a name' }, { status: 400 });
     if (!isLibraryKind(body?.kind)) return NextResponse.json({ error: 'Unknown workout kind' }, { status: 400 });
 
@@ -194,20 +208,37 @@ export async function POST(request: Request) {
     const checked = validateSteps(body?.steps);
     if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
 
-    const supabase = createServerClient();
-    const { data, error } = await supabase
+    const row = {
+      scope,
+      owner_id: caller.athleteId,
+      name,
+      kind: body.kind,
+      notes: String(body?.notes || '').trim() || null,
+      steps: checked.steps,
+    };
+    const insert = (id?: string) => supabase
       .from('academy_workout_library')
-      .insert({
-        scope,
-        owner_id: caller.athleteId,
-        name,
-        kind: body.kind,
-        notes: String(body?.notes || '').trim() || null,
-        steps: checked.steps,
-      })
+      .insert(id ? ({ ...row, id } as typeof row) : row)
       .select(COLUMNS_BASE)
       .single();
 
+    if (guarded) {
+      const owner = caller.athleteId;
+      const done = await saveGuarded<unknown>({ name, group: null, steps: checked.steps }, {
+        shelf: scope === 'academy' ? 'academy' : `mine:${owner}`,
+        saveAnyway: body?.saveAnyway === true,
+        read: () => shelvesSeenBy(supabase, owner),
+        insert: async id => insert(id),
+      });
+      if (done.outcome === 'saved') return NextResponse.json({ entry: toEntry(done.row), duplicatesChecked: done.checked });
+      if (done.outcome === 'already_in_book') return inBook(done.existing);
+      if (done.outcome === 'name_taken') return nameTaken(done.existing);
+      if (done.outcome === 'conflict') return nameTaken(null);
+      if (isMissingTable(done.error)) return NextResponse.json(NOT_SET_UP, { status: 503 });
+      return NextResponse.json({ error: 'Failed to save the workout' }, { status: 500 });
+    }
+
+    const { data, error } = await insert();
     if (error) {
       if (isMissingTable(error)) return NextResponse.json(NOT_SET_UP, { status: 503 });
       // The unique index. Said in the coach's terms rather than as a constraint name: the
@@ -227,7 +258,7 @@ export async function POST(request: Request) {
 /**
  * Edit, archive, or record that an entry was pushed.
  *
- *   { id, action: 'edit', name?, kind?, notes?, steps? }
+ *   { id, action: 'edit', name?, kind?, notes?, steps?, saveAnyway? }   → saveAnyway: item 159, as in POST
  *   { id, action: 'classify', kind }   → the history fill's guessed type, chosen (migration 159)
  *   { id, action: 'archive' }
  *   { id, action: 'used', trainees: 6 }
@@ -338,9 +369,11 @@ export async function PATCH(request: Request) {
 
     if (action !== 'edit') return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
 
+    const guarded = await librarySwitchOn(supabase, 'workout_book_no_duplicates', caller.athleteId ?? null);
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body?.name !== undefined) {
       const name = String(body.name || '').trim();
+      if (guarded && !hasName(name)) return NextResponse.json({ error: 'A workout needs a name', code: 'name_missing' }, { status: 400 });
       if (!name) return NextResponse.json({ error: 'A workout needs a name' }, { status: 400 });
       patch.name = name;
     }
@@ -357,21 +390,48 @@ export async function PATCH(request: Request) {
       patch.steps = checked.steps;
     }
 
-    let { data, error } = await supabase
-      .from('academy_workout_library')
-      .update(patch)
-      .eq('id', id)
-      .select(COLUMNS)
-      .single();
-    if (error && isMissingColumn(error, 'kind_confirmed')) {
+    const write = async (): Promise<{ data: Record<string, unknown> | null; error: { code?: string; message?: string } | null }> => {
+      const first = await supabase
+        .from('academy_workout_library')
+        .update(patch)
+        .eq('id', id)
+        .select(COLUMNS)
+        .single();
+      if (!first.error || !isMissingColumn(first.error, 'kind_confirmed')) return first;
       delete patch.kind_confirmed;
-      ({ data, error } = await supabase
+      return await supabase
         .from('academy_workout_library')
         .update(patch)
         .eq('id', id)
         .select(COLUMNS_BASE)
-        .single());
+        .single();
+    };
+
+    if (guarded && (patch.name !== undefined || patch.steps !== undefined)) {
+      const held = await supabase.from('academy_workout_library').select('name, steps').eq('id', id).maybeSingle();
+      const now = held.error ? null : held.data;
+      const next = { name: String(patch.name ?? now?.name ?? ''), steps: patch.steps ?? now?.steps };
+      // An entry on another coach's own shelf is compared with the academy's alone: the writer's own shelf is not where it stands.
+      const owner = existing.scope === 'academy' || isOwn ? caller.athleteId ?? null : null;
+      // The entry itself was not read: nothing to compare with, and the edit is still saved.
+      const unread = async (): Promise<GuardedChange<Record<string, unknown>>> => {
+        const { data, error } = await write();
+        if (!error) return { outcome: 'saved', row: data, checked: false };
+        return error.code === '23505' ? { outcome: 'conflict' } : { outcome: 'error', error };
+      };
+      const done = now
+        ? await changeGuarded<Record<string, unknown>>({ id, name: String(now.name || ''), group: null, steps: now.steps }, next, {
+          saveAnyway: body?.saveAnyway === true, read: () => shelvesSeenBy(supabase, owner), write,
+        })
+        : await unread();
+      if (done.outcome === 'already_in_book') return inBook(done.existing);
+      if (done.outcome === 'name_taken') return nameTaken(done.existing);
+      if (done.outcome === 'conflict') return nameTaken(null);
+      if (done.outcome === 'error' || !done.row) return NextResponse.json({ error: 'Failed to save the workout', code: 'server-error' }, { status: 500 });
+      return NextResponse.json({ entry: toEntry(done.row), ...(done.checked === null ? {} : { duplicatesChecked: done.checked }) });
     }
+
+    const { data, error } = await write();
     if (error) {
       if (String((error as any).code) === '23505') {
         return NextResponse.json({ error: 'A workout by that name is already on this shelf' }, { status: 409 });

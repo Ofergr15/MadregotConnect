@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cronPaused } from '@/lib/cron-pause';
@@ -18,7 +19,7 @@ async function run(request: NextRequest) {
   try {
     return NextResponse.json(await dryRunDueComposerItems(createServerClient()));
   } catch (error) {
-    console.error('scheduled-composer dry run failed', error);
+    console.error('scheduled-composer dry run failed', errorCode(error));
     return NextResponse.json({ error: 'dry run failed', code: 'internal' }, { status: 500 });
   }
 }

@@ -5,6 +5,7 @@ import { cleanSplits, isPointKey, type Split } from '@/lib/race-live/core';
 import { raceWindowOpen } from '@/lib/race-live/phone';
 import { raceDayStatus, type StatusRunnerInput } from '@/lib/race-live/status';
 import { readOfficialState } from '@/lib/race-live/official-results-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const status = raceDayStatus({ nowMs, runners, poller: cfg.data ?? null, official: (await readOfficialState(db))[eventId] ?? null });
     return NextResponse.json({ eventId, checkedAt: new Date(nowMs).toISOString(), windowOpen, ...status }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    console.error('[race-live/status] failed', err);
+    console.error('[race-live/status] failed', errorCode(err));
     return NextResponse.json({ error: 'Failed to load', code: 'internal' }, { status: 500 });
   }
 }

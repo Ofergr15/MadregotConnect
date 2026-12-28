@@ -16,6 +16,7 @@ import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { withoutAccountMark } from '@/lib/garmin/account-change';
 import { WATCH_TEXT, isWhatWasSent } from '@/lib/garmin/watch-text';
 import { bodyRev } from '@/lib/plan-builder/draft-version';
+import { movedFrom } from '@/lib/watch/session-day';
 
 /**
  * A trainee's planned day as the card the home draws (lib/academy/trainee-today.ts
@@ -128,12 +129,13 @@ interface SentPlan { id?: string | null; week_start_date: string; athlete_id?: s
  * As before, by the delivery alone: a day that has passed (it is not sent again), the club's week (each pack's copy is
  * built by its sender), and a row that is not in Garmin's form (an Apple Watch's, or one that kept no workout).
  * `key` not given: the main workout of the day, which is the one the day's card shows.
+ * `planned`: the date the plan has it on, when it stands on another one (`plannedDate`).
  */
-export function stillAsSent(plan: SentPlan, d: SentRow, today: string, key?: string): boolean {
+export function stillAsSent(plan: SentPlan, d: SentRow, today: string, key?: string, planned?: string): boolean {
   const date = String(d.workout_date).slice(0, 10);
   if (!plan.athlete_id || date < today || !Array.isArray((d.workout_data as { workoutSegments?: unknown } | null | undefined)?.workoutSegments)) return true;
   try {
-    const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
+    const dow = dayOf(planned ?? date);
     const day = normalizeParsedWorkouts({ workouts: extractWorkouts(plan.parsed_workouts as never) }).workouts.filter(w => w.dayOfWeek === dow);
     const w = key === undefined ? mainWorkoutOf(day) ?? day[0] : day.find(x => x.workoutKey === key);
     if (!w?.steps?.length) return false;
@@ -148,12 +150,35 @@ export function stillAsSent(plan: SentPlan, d: SentRow, today: string, key?: str
   } catch { return false; } // cannot be built: it would not be sent like this
 }
 
-/** `<date>|<workout key>` of these plans' workouts that are on the watch as they are now: for a day's other workouts. */
-export function watchKeys(input: { planRows: SentPlan[]; deliveries: SentRow[]; today: string }): Set<string> {
-  const plans = new Map(input.planRows.map(p => [String(p.id), p]));
+const dayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+/**
+ * The date in the plan of a workout that was sent. A coach may move one to another day for one runner: the plan stays as
+ * it is, and the workout is on the watch, on that other day. Then it is the workout of its own day, not of the day it
+ * stands on. Where the plan itself was changed the watch still has it on the old day, so the row answers for that day only.
+ */
+function plannedDate(plan: SentPlan, d: SentRow): string {
+  const at = String(d.workout_date).slice(0, 10);
+  const home = movedFrom({ plan_id: d.plan_id, workout_key: d.workout_key, workout_date: at });
+  if (!home) return at;
+  try {
+    const { workouts } = normalizeParsedWorkouts({ workouts: extractWorkouts(plan.parsed_workouts as never) });
+    return workouts.some(w => w.workoutKey === d.workout_key && w.dayOfWeek === dayOf(home)) ? home : at;
+  } catch { return at; }
+}
+
+/**
+ * `<date>|<workout key>` of the trainee's workouts that are on the watch as they are now: for a day's other workouts.
+ * Only their OWN weeks are asked, here and not by each screen: only such a week tells a day's workouts apart
+ * (same-day.ts), and the club's has the same keys, so what was left of a club send would answer for a workout of theirs.
+ */
+export function watchKeys(input: { athleteId: string; planRows: SentPlan[]; deliveries: SentRow[]; today: string }): Set<string> {
+  const plans = new Map(input.planRows.filter(p => p.athlete_id === input.athleteId).map(p => [String(p.id), p]));
   return new Set(input.deliveries.flatMap((d) => {
     const plan = d.status === 'success' && d.plan_id ? plans.get(String(d.plan_id)) : undefined;
-    return plan && stillAsSent(plan, d, input.today, d.workout_key ?? undefined) ? [`${String(d.workout_date).slice(0, 10)}|${d.workout_key}`] : [];
+    if (!plan) return [];
+    const date = plannedDate(plan, d);
+    return stillAsSent(plan, d, input.today, d.workout_key ?? undefined, date) ? [`${date}|${d.workout_key}`] : [];
   }));
 }
 
@@ -164,7 +189,8 @@ export function watchKeys(input: { planRows: SentPlan[]; deliveries: SentRow[]; 
  * watch no longer reads as "on the watch" above a personal workout that did not.
  * A day session (no plan_id, `workout_key` `day:<date>`) counts only under the club
  * week, where it is the club's session of that day. And it counts only while the workout
- * is still the one that was sent (`stillAsSent`).
+ * is still the one that was sent (`stillAsSent`). One that was moved for this runner counts for its day in the plan
+ * (`plannedDate`), so `deliveries` are those of the whole week.
  */
 export function watchDates(input: {
   dates: string[];
@@ -180,9 +206,9 @@ export function watchDates(input: {
     const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), input.athleteId);
     const personal = !!plan?.athlete_id;
     const hit = input.deliveries.some((d) => {
-      if (d.status !== 'success' || String(d.workout_date).slice(0, 10) !== date) return false;
-      if (d.plan_id) return !!plan?.id && String(d.plan_id) === String(plan.id) && stillAsSent(plan, d, input.today);
-      return !personal && !!d.workout_key?.startsWith('day:');
+      if (d.status !== 'success') return false;
+      if (d.plan_id) return !!plan?.id && String(d.plan_id) === String(plan.id) && plannedDate(plan, d) === date && stillAsSent(plan, d, input.today, undefined, date);
+      return String(d.workout_date).slice(0, 10) === date && !personal && !!d.workout_key?.startsWith('day:');
     });
     if (hit) out.add(date);
   }

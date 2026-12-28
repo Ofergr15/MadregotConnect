@@ -11,12 +11,11 @@ import { PeopleTab, PersonPage, levelText, logText, roleLine, sentence, type G, 
 
 /**
  * הרשאות › אנשים (components/access/PeopleTab) moved to next-intl under `accessPeople`.
- * Hebrew renders exactly as the hardcoded copy did; English carries no Hebrew except the
- * Content type names, which still come from lib/content/hub.
+ * Hebrew renders exactly as the hardcoded copy did; English carries no Hebrew. The Content
+ * type names are the ones of lib/content/hub, letter for letter.
  */
 
 const HEBREW = /[֐-׿]/;
-const CONTENT_LABELS = TYPE_ORDER.map((k) => CONTENT_TYPES[k].label);
 
 let api: Record<string, unknown> = {};
 vi.mock('@/lib/api', () => ({
@@ -41,7 +40,6 @@ async function mount(locale: Locale, node: React.ReactNode) {
 const text = () => document.body.textContent ?? '';
 const attrs = () => Array.from(document.querySelectorAll('[aria-label],[placeholder]'))
   .map((e) => `${e.getAttribute('aria-label') ?? ''} ${e.getAttribute('placeholder') ?? ''}`).join(' ');
-const strip = (s: string) => [...CONTENT_LABELS].sort((a, b) => b.length - a.length).reduce((acc, w) => acc.split(w).join(''), s);
 const button = (label: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
 
 beforeEach(() => { api = {}; });
@@ -64,12 +62,16 @@ describe('PeopleTab helpers', () => {
     expect(logText({ athleteId: 'r', at: '', kind: 'messages', from: 1, to: 3 } as LogEntry, t)).toBe(`${CONTENT_TYPES.messages.label}: רואה ← מפרסם`);
   });
 
+  it('the Content type names are the hub\'s own', () => {
+    for (const k of TYPE_ORDER) expect(tr('he')(`type_${k}`)).toBe(CONTENT_TYPES[k].label);
+  });
+
   it('English has no Hebrew of its own', () => {
     const t = tr('en');
     expect(sentence(coach, grants, t)).toBe('the coach pages and their own academy trainees · publishes in all Content');
     for (const p of [coach, core, plain]) {
       expect(HEBREW.test(roleLine(p, grants, t))).toBe(false);
-      expect(HEBREW.test(strip(sentence(p, grants, t)))).toBe(false);
+      expect(HEBREW.test(sentence(p, grants, t))).toBe(false);
     }
   });
 });
@@ -86,10 +88,10 @@ describe('PeopleTab render', () => {
 
   it('en: no Hebrew left in the list or the groups', async () => {
     await mount('en', <PeopleTab people={[coach, core, plain]} grants={grants} onOpen={() => {}} onChanged={() => {}} />);
-    expect(HEBREW.test(strip(text()) + attrs())).toBe(false);
+    expect(HEBREW.test(text() + attrs())).toBe(false);
     await act(async () => { fireEvent.click(button('By group')); });
     expect(text()).toContain('Academy managers');
-    expect(HEBREW.test(strip(text()) + attrs())).toBe(false);
+    expect(HEBREW.test(text() + attrs())).toBe(false);
   });
 });
 
@@ -97,14 +99,14 @@ describe('PersonPage render', () => {
   it('he: questions, switches and empty states read as before', async () => {
     api = { '/api/admin/notifications': { kinds: [] } };
     await mount('he', <PersonPage p={core} grants={grants} log={[]} busy={false} onBack={() => {}} onChanged={() => {}} onSetLevel={() => {}} />);
-    for (const s of ['‹ הרשאות', 'מה התפקיד שלו?', 'מה עוד מותר לו?', 'שיתוף האימון (אינסטגרם)', 'אילו עמודים נוספים הוא רואה?', '— מעבר לתפקיד',
+    for (const s of ['הרשאות', 'מה התפקיד שלו?', 'מה עוד מותר לו?', 'שיתוף האימון (אינסטגרם)', 'אילו עמודים נוספים הוא רואה?', '— מעבר לתפקיד',
       'פתוח', 'מה הוא עושה בתוכן?', 'אף אחת.', 'נקבע לפי התפקיד, בלשונית ״התראות״.', 'עוד לא שונה אצלו כלום מכאן.', 'באישור', 'מפרסם']) expect(text()).toContain(s);
   });
 
-  it('en: no Hebrew besides the Content type names', async () => {
+  it('en: no Hebrew', async () => {
     api = { '/api/admin/notifications': { kinds: [] } };
     await mount('en', <PersonPage p={coach} grants={grants} log={[]} busy={false} onBack={() => {}} onChanged={() => {}} onSetLevel={() => {}} />);
     expect(text()).toContain('Publishes · from the role');
-    expect(HEBREW.test(strip(text()) + attrs())).toBe(false);
+    expect(HEBREW.test(text() + attrs())).toBe(false);
   });
 });

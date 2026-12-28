@@ -56,8 +56,8 @@ describe('the home screen numbers', () => {
   });
 
   it('labels a change against last week', () => {
-    expect(diffLabel(2, '')).toEqual({ text: '▲ 2', tone: 'up' });
-    expect(diffLabel(-4, '', '%')).toEqual({ text: '▼ 4%', tone: 'down' });
+    expect(diffLabel(2, '')).toEqual({ text: '2', tone: 'up' });
+    expect(diffLabel(-4, '', '%')).toEqual({ text: '4%', tone: 'down' });
     // No change has no text: the tile draws nothing for a flat delta.
     expect(diffLabel(0, '')).toEqual({ text: '', tone: 'flat' });
   });

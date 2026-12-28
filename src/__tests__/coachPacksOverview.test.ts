@@ -32,6 +32,9 @@ function builder(table: string) {
 }
 const fakeDb = { from: (t: string) => builder(t) };
 
+/** `send_approval_gate`; null = it cannot be read. */
+let gate: boolean | null = false;
+vi.mock('@/lib/notifications/send-approval-switch', () => ({ readApprovalSwitch: async () => gate }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb }));
 vi.mock('@/lib/auth/self-or-staff', () => ({
   requireStaff: async () => denied,
@@ -103,6 +106,15 @@ describe('GET/POST /api/coach/packs/overview', () => {
     const j = await (await GET(req('GET'))).json();
     expect(j).toMatchObject({ hasPlan: true, planId: 'p1', splitsClubWorkouts: true });
     expect(j.packs[0]).toMatchObject({ id: 'g1', index: 1, memberCount: 2 });
+  });
+  it.each([['on', true, 'needed'], ['not read', null, 'unread'], ['off', false, undefined]] as const)('GET says whether the message of a workout for a pack waits for an approval: the switch %s', async (_n, is, says) => {
+    const { resetSendApprovalMemo } = await import('@/lib/notifications/send-approval');
+    const { GET } = await import('@/app/api/coach/packs/overview/route');
+    gate = is; resetSendApprovalMemo();
+    try {
+      const r = await GET(req('GET')), j = await r.json();
+      expect([r.status, j.packs.length, j.messageApproval, 'messageApproval' in j]).toEqual([200, 2, says, !!says]);
+    } finally { gate = false; resetSendApprovalMemo(); }
   });
   it('POST forwards the library workout to the pack through push-workouts', async () => {
     const { POST } = await import('@/app/api/coach/packs/overview/route');

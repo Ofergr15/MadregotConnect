@@ -19,6 +19,8 @@ export const ACADEMY_ONLINE_FEATURE = 'native_academy_online' as const;
  *  switch, on by default, so the choice can be made while the online home is still closed. The route also opens with
  *  native_academy_online, whose pane moves a trainee too. */
 export const ACADEMY_TRACK_CHOICE_FEATURE = 'academy_track_choice' as const;
+/** The app's mark of a trainee's track in the lists. On for a coach = the members list says the track of their own trainees. */
+export const ACADEMY_TRACK_MARKS_FEATURE = 'native_academy_track_marks' as const;
 export const ACADEMY_ONLINE_GOALS_TABLE = 'academy_online_goals';
 export const ACADEMY_ONLINE_SEASON_KEY = 'academy_online_season';
 export const GOAL_TITLE_MAX = 120;
@@ -38,6 +40,14 @@ export function trackOf(v: unknown): AcademyTrack {
 /** What somebody chose: null = nobody has yet. Where people are listed for choosing, that is not "frontal". */
 export function chosenTrack(v: unknown): AcademyTrack | null {
   return v === 'online' || v === 'frontal' ? v : null;
+}
+
+/** What the person asked for in the academy form (`academy_intake.focus`): training with meetings, or online alone.
+ *  Anything else is not an answer. The one reading of that question. */
+export function trackFromForm(focus: unknown): AcademyTrack | null {
+  const f = typeof focus === 'string' ? focus.trim() : '';
+  if (f.startsWith('רק')) return 'online';
+  return f.includes('מפגשים') ? 'frontal' : null;
 }
 
 /**

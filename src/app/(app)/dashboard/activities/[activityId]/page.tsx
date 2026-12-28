@@ -17,7 +17,7 @@ import { runRecordsKey, takeActivityAthlete } from '@/lib/activity/open-hint';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { AlertCircle, ArrowRight, MessageCircle, Share2 } from 'lucide-react';
-import { BackNav, Button, EmptyState, LoadingBlock } from '@/components/ui';
+import { BackNav, Button, EmptyState, LoadError, LoadingBlock } from '@/components/ui';
 import { ActivitySyncEditor } from '@/components/ActivitySyncEditor';
 import { ActivityDetailBody } from '@/components/activity/ActivityDetailBody';
 import { ActivityName } from '@/components/activity/ActivityName';
@@ -62,15 +62,25 @@ export default function ActivityDetailPage() {
 
   // No athleteId to pass — arriving here from a feed card, the activity uuid is
   // all we have. The route looks it up by id and returns the summary row with it.
-  const { details, loading, error, planned, plannedContinuous, verdict } = useActivityDetails({
+  const { details, loading, error, planned, plannedContinuous, verdict, load } = useActivityDetails({
     activityId,
     auto: true,
+    include: 'plan_kind_web',
   });
 
   const act = details?.activity ?? null;
   const prRuns = usePrRuns();
 
   if (loading && !act) return <LoadingBlock className="min-h-[60vh]" />;
+
+  if (error === 'failed' && !act) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-4">
+        <BackNav label={tc('back')} onBack={() => router.back()} />
+        <LoadError onRetry={() => void load()} />
+      </div>
+    );
+  }
 
   if (error || !act) {
     return (
@@ -94,7 +104,7 @@ export default function ActivityDetailPage() {
   // the same rule the feed card applies. It used to show to every member here.
   const canRunChat = isMyActivity || isStaff;
   const runChatLabel = isStaff && !isMyActivity ? taf('chatWithRunner') : taf('chatWithCoach');
-  const runType = resolveRunTypeBadge(act.activity_type, act.distance / 1000, act.average_pace);
+  const runType = resolveRunTypeBadge(act.activity_type, act.distance / 1000, act.average_pace, act.plan_kind);
   const source = act.source === 'garmin' ? 'Garmin' : act.source === 'strava' ? 'Strava' : null;
   const floatBtn = 'grid h-11 w-11 place-items-center rounded-full bg-white/95 text-ink-700 shadow-md backdrop-blur';
 

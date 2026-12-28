@@ -48,7 +48,10 @@ export async function GET(request: Request) {
     const access = await storyAccess('birthday', { viewerId: caller.athleteId, ownerId: athleteId, isAdmin, period, now, forcePreview },
       defaultAccessDeps(supabase));
     if (!access.allowed) return NextResponse.json({ story: null });
-    const story = await loadStory(supabase, athleteId, today, { preview: access.preview, lookbackDays: 31 });
+    const story = await loadStory(supabase, athleteId, today, {
+      preview: access.preview, lookbackDays: 31,
+      viewer: { athleteId: caller.athleteId, isStaff: caller.isStaff || isAdmin, isSuperUser: caller.isSuperUser },
+    });
     if (!story || (!access.preview && legacyClosed(story.config))) return NextResponse.json({ story: null });
     // `club_result_approval` (off = the same numbers): a teammate is not shown a best that waits for an admin.
     if (story.stats && !mayActFor(caller, athleteId)) {

@@ -27,12 +27,22 @@ let onList = false;
 let joinFlow = false;
 let listError: unknown = null;
 let youth: string[] = [];
+/** The address on the waiting form: by default nobody's row. */
+let formEmail = 'stranger@example.com';
+/** Forms that were turned down. */
+let rejected: Array<Record<string, unknown>> = [];
+/** The form waits; false = it was decided. */
+let formWaits = true;
+/** How the turned-down forms were asked for: the column, and how many values in one read. */
+let askedIn: Array<[string, number]> = [];
 let u21: { data: unknown[] | null; error: unknown } = { data: [], error: null };
 function from(table: string) {
   const sel: { cols: string } = { cols: '' };
   const b: Record<string, unknown> = {};
   b.maybeSingle = async () => ({ data: onList ? { enabled: true } : null, error: listError });
   for (const m of ['eq', 'not', 'in', 'order', 'range', 'is']) b[m] = () => b;
+  let only: [string, string[]] | null = null;
+  b.in = (col: string, values: string[]) => { only = [col, values]; if (sel.cols.includes('rejected_at')) askedIn.push([col, values.length]); return b; };
   b.select = (cols: string) => { sel.cols = cols; return b; };
   const rows = (): unknown[] => {
     if (table === 'athletes') return ATHLETES;
@@ -40,8 +50,10 @@ function from(table: string) {
     if (table === 'feature_enablements') return joinFlow ? ['native_join_flow', 'signup_rejection_mail'].map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: true })) : [];
     if (table === 'signup_requests') {
       if (sel.cols.includes('notify_email')) return [{ athlete_id: SHELL, notify_email: 'shell-notify@example.com' }];
+      if (sel.cols.includes('rejected_at')) return rejected.filter((r) => !only || only[1].includes(r[only[0]] as string));
+      if (!formWaits) return [];
       if (sel.cols.includes('intake')) return [{ id: ORPHAN, full_name: 'מצטרפת חדשה', intake: { noRace: true, race: 'מרוץ הלילה', academyInterest: true, joiner: { birthDate: '2010-01-02', guardianPhone: '050-000-0001', proven: 'x' } } }];
-      return [{ id: ORPHAN, email: 'stranger@example.com', source: 'register', created_at: '2026-12-20T08:00:00Z', group_id: null, athlete_id: null }];
+      return [{ id: ORPHAN, email: formEmail, source: 'register', created_at: '2026-12-20T08:00:00Z', group_id: null, athlete_id: null }];
     }
     return [];
   };
@@ -82,7 +94,7 @@ const read = async () => {
 };
 const ADDRESSES = ['member@example.com', 'nameless@example.com', 'shell-notify@example.com', 'stranger@example.com'];
 
-beforeEach(() => { onList = false; joinFlow = false; vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); listError = null; u21 = { data: [], error: null }; youth = []; clearYouthCache(); as({ role: 'coach' }); });
+beforeEach(() => { askedIn = []; rejected = []; formWaits = true; formEmail = 'stranger@example.com'; onList = false; joinFlow = false; vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); listError = null; u21 = { data: [], error: null }; youth = []; clearYouthCache(); as({ role: 'coach' }); });
 
 describe('S7: a staff member who may not approve reads the queue without contacts', () => {
   for (const role of ['coach', 'academy_coach']) {
@@ -210,6 +222,94 @@ describe('the new sign-up form: the birth date and the parent\'s phone', () => {
       as({ role });
       expect((await read()).text, role).not.toMatch(/2010-01-02|joiner|050-000-0001/);
     }
+  });
+});
+
+describe('a form sent by somebody who already has an invited row', () => {
+  const INVITED = '66666666-6666-4666-8666-666666666666';
+  const withRow = async (more: object, run: () => Promise<void>) => {
+    ATHLETES.push({ id: INVITED, name: 'מוזמנת ישנה', email: 'invited@example.com', status: 'invited', role: 'runner', approved: false, ...more } as (typeof ATHLETES)[number]);
+    formEmail = 'invited@example.com'; joinFlow = true;
+    try { await run(); } finally { ATHLETES.pop(); }
+  };
+  const card = (b: unknown) => (b as { members: Array<{ id: string; request?: unknown }> }).members.find((m) => m.id === INVITED)!;
+  it('whoever may approve reads its answers on that card, once', async () => {
+    await withRow({}, async () => {
+      as({ role: 'coach', canApprove: true });
+      const { body } = await read();
+      expect(card(body).request).toMatchObject({ id: ORPHAN, email: 'invited@example.com', fullName: 'מצטרפת חדשה', intake: expect.arrayContaining([expect.any(String)]), joiner: { birthDate: '2010-01-02', guardianPhone: '050-000-0001', minor: true } });
+      expect(body.orphanRequests).toEqual([]);
+    });
+  });
+  it('the flow off: the card is as before, for whoever may approve too', async () => {
+    await withRow({}, async () => {
+      as({ role: 'coach', canApprove: true });
+      joinFlow = false; rejected = [{ email: 'invited@example.com', athlete_id: null, rejected_at: '2026-12-21T08:00:00Z', created_at: null }];
+      const { text, body } = await read();
+      expect(Object.keys(card(body)).filter((k) => k.startsWith('request'))).toEqual([]);
+      expect(body.orphanRequests).toEqual([]);
+      expect(text).not.toMatch(/מצטרפת חדשה|joiner|requestDeclinedAt/);
+    });
+  });
+  it('turned down: the row stays, and whoever may approve reads when; nobody else', async () => {
+    await withRow({}, async () => {
+      formWaits = false;
+      const at = (d: string, more: object = {}) => ({ email: 'invited@example.com', athlete_id: null, rejected_at: `2026-12-${d}T08:00:00Z`, created_at: null, ...more });
+      rejected = [at('21'), at('22'), at('24', { email: 'Invited@example.com' }), at('25', { athlete_id: MEMBER })];
+      as({ role: 'coach', canApprove: true });
+      expect(card((await read()).body)).toMatchObject({ approved: false, requestDeclinedAt: '2026-12-22T08:00:00Z' });
+      // Under an address this server made up, it is theirs by the row.
+      rejected.push(at('23', { email: 'strava_5@strava.madregot.local', athlete_id: INVITED }));
+      expect(card((await read()).body)).toMatchObject({ requestDeclinedAt: '2026-12-23T08:00:00Z' });
+      // A new form waits: that one is on the card.
+      formWaits = true;
+      const again = card((await read()).body);
+      expect(again).toMatchObject({ request: { id: ORPHAN } });
+      expect(again).not.toHaveProperty('requestDeclinedAt');
+      formWaits = false;
+      for (const c of [{ role: 'coach' }, { role: 'admin' }, { role: 'runner', isStaff: false, isSuperUser: true }]) { as(c); expect((await read()).text).not.toContain('requestDeclinedAt'); }
+    });
+  });
+  it('many who wait: the turned-down forms are read in parts of 100, and the last part counts', async () => {
+    joinFlow = true; formWaits = false;
+    const many = Array.from({ length: 249 }, (_, i) => ({ id: `77777777-7777-4777-8777-${String(i).padStart(12, '0')}`, name: `Runner ${i}`, email: `r${i}@example.com`, status: 'invited', role: 'runner', approved: false }));
+    ATHLETES.push(...many);
+    try {
+      const at = '2026-12-22T08:00:00Z';
+      rejected = [{ email: 'r0@example.com', athlete_id: null, rejected_at: at }, { email: 'r248@example.com', athlete_id: null, rejected_at: at }, { email: 'x@strava.madregot.local', athlete_id: many[247].id, rejected_at: at }];
+      as({ role: 'coach', canApprove: true });
+      const { body } = await read();
+      expect((body.members as unknown as Array<{ id: string; requestDeclinedAt?: string }>).filter((m) => m.requestDeclinedAt).map((m) => m.id).sort()).toEqual([many[0].id, many[247].id, many[248].id]);
+      // 249, and the one who always waits in this file.
+      expect(askedIn).toEqual([['email', 100], ['email', 100], ['email', 50], ['athlete_id', 100], ['athlete_id', 100], ['athlete_id', 50]]);
+    } finally { ATHLETES.splice(-many.length); }
+  });
+  it('no answer to "approved" on the row: the form is on that card too', async () => {
+    await withRow({ approved: null }, async () => {
+      as({ role: 'coach', canApprove: true });
+      expect(card((await read()).body)).toMatchObject({ approved: false, request: { id: ORPHAN } });
+    });
+  });
+  it('nobody else, on the list or not: as GET /api/admin/join-requests', async () => {
+    await withRow({}, async () => {
+      for (const c of [{ role: 'coach' }, { role: 'academy_coach' }, { role: 'coach', roles: ['coach', 'academy_manager'] }, { role: 'admin' }, { role: 'runner', isStaff: false, isSuperUser: true }]) {
+        for (const listed of [false, true]) {
+          as(c); onList = listed;
+          const { status, text, body } = await read();
+          expect(status).toBe(200);
+          expect(card(body), JSON.stringify(c)).not.toHaveProperty('request');
+          expect(text).not.toMatch(/מצטרפת חדשה|2010-01-02|joiner|050-000-0001|עניין גם באקדמיה/);
+        }
+      }
+    });
+  });
+  it.each([['approved', { approved: true, status: 'active' }], ['removed', { status: 'removed' }], ['the academy', { is_academy: true }], ['another spelling', { email: 'Invited@example.com' }]])('%s: the card is as before', async (_n, more) => {
+    await withRow(more, async () => {
+      as({ role: 'coach', canApprove: true });
+      const { body } = await read();
+      expect(card(body)).not.toHaveProperty('request');
+      expect(body.orphanRequests).toEqual([]);
+    });
   });
 });
 

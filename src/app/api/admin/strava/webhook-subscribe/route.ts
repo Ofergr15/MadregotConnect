@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -126,7 +127,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ subscription: data, removed, callbackUrl: want, nextStep: NEW_ID_STEP });
   } catch (error) {
-    console.error('Strava webhook subscribe failed:', error);
+    console.error('Strava webhook subscribe failed:', errorCode(error));
     return NextResponse.json({ error: 'Subscription request failed', code: 'strava_subscribe_failed' }, { status: 500 });
   }
 }
@@ -183,7 +184,7 @@ export async function GET(request: Request) {
           : `Registered callback is ${plainAddress(subscriptions[0]?.callback_url)}, which is not this deployment. POST here to replace it. ${NEW_ID_STEP}`,
     });
   } catch (error) {
-    console.error('Strava webhook subscription lookup failed:', error);
+    console.error('Strava webhook subscription lookup failed:', errorCode(error));
     return NextResponse.json({ error: 'Lookup failed', code: 'strava_lookup_failed' }, { status: 500 });
   }
 }
@@ -213,7 +214,7 @@ export async function DELETE(request: Request) {
     }
     return NextResponse.json({ removed, remaining: existing.length - removed.length });
   } catch (error) {
-    console.error('Strava webhook unsubscribe failed:', error);
+    console.error('Strava webhook unsubscribe failed:', errorCode(error));
     return NextResponse.json({ error: 'Unsubscribe failed', code: 'strava_unsubscribe_failed' }, { status: 500 });
   }
 }

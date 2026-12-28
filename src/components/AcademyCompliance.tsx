@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ChartColumn, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Minus, ListChecks, ClipboardCheck, Info } from 'lucide-react';
-import { cn, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
+import { cn, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { formatPace } from '@/lib/garmin/pace';
 import { useApi } from '@/lib/api';
 import { Spinner, LoadingBlock, EmptyState } from '@/components/ui';
@@ -13,6 +13,7 @@ import type { EffortReport } from '@/lib/academy/segments';
 import { WorkoutFeedbackPanel } from '@/components/academy/WorkoutFeedback';
 import { useSegmentReport } from '@/components/academy/useSegmentReport';
 import { scoped } from '@/lib/academy/client-scope';
+import { wholeWeek } from '@/lib/academy/both-workouts';
 
 // Mirror of the adherence API response (kept structural to avoid importing server types).
 type MetricStatus = 'on_target' | 'under' | 'over' | 'unknown';
@@ -53,6 +54,8 @@ interface WorkoutAdherence {
    * on this screen is usually a paced session whose laps nobody has fetched yet.
    */
   execution?: ExecutionSummary | null;
+  /** On a day's other workout: its runs do not say whether it was done (lib/academy/report.ts). */
+  notJudged?: true;
 }
 
 interface WeekAdherence {
@@ -64,6 +67,9 @@ interface WeekAdherence {
   avgAccuracy?: number | null;
   gradedCount?: number;
   workouts: WorkoutAdherence[];
+  /** The other workouts of the days with two, and the counts with them. */
+  sameDay?: WorkoutAdherence[];
+  all?: { plannedCount: number; completedCount: number; completionRate: number };
 }
 
 interface AthleteAdherence {
@@ -218,7 +224,8 @@ export function AcademyCompliance() {
     tolerances?: AdherenceTolerances;
   }>(scoped(`/api/academy/adherence?weekStart=${weekStart}`));
 
-  const data = adherence?.athletes ?? [];
+  // A day with two workouts is two rows here, both counted.
+  const data = (adherence?.athletes ?? []).map(a => ({ ...a, week: wholeWeek<WorkoutAdherence, WeekAdherence>(a.week) }));
 
   const isCurrentWeek = weekStart === planWeekStartOf();
 
@@ -370,7 +377,9 @@ export function AcademyCompliance() {
                               <div className="text-3xs text-ink-400 font-medium">{tc(`day${dayIdx}` as 'day0')}</div>
                               {wk.completed
                                 ? <CheckCircle2 className="h-5 w-5 text-accent-600 mx-auto mt-1" />
-                                : <XCircle className="h-5 w-5 text-ink-400 mx-auto mt-1" />}
+                                : unsure(wk)
+                                  ? <Minus className="h-5 w-5 text-ink-400 mx-auto mt-1" />
+                                  : <XCircle className="h-5 w-5 text-ink-400 mx-auto mt-1" />}
                             </div>
                             <div className="flex-1 min-w-0">
                               {/* The ring rides with the title, not in a column of
@@ -470,7 +479,7 @@ export function AcademyCompliance() {
                                 </>
                               ) : (
                                 <div className="mt-1 text-xs text-ink-400 flex items-center gap-1">
-                                  <Minus className="h-3 w-3" /> {tc('notDone')}
+                                  <Minus className="h-3 w-3" /> {tc(unsure(wk) ? 'notKnown' : 'notDone')}
                                 </div>
                               )}
                             </div>
@@ -553,6 +562,9 @@ function Stat({ label, value, color, note }: {
   );
 }
 
+/** Its day came, and its runs do not say whether this one was done: not "not done". */
+const unsure = (wk: WorkoutAdherence) => !!wk.notJudged && wk.date <= israelToday();
+
 /**
  * What a week dot means, in words, for its tooltip.
  *
@@ -561,7 +573,7 @@ function Stat({ label, value, color, note }: {
  * says "done" is how a coach ends up trusting the wrong one.
  */
 function dotTitle(wk: WorkoutAdherence, t: ExecutionTranslator, tc: ComplianceTranslator): string {
-  if (!wk.completed) return tc('notDone');
+  if (!wk.completed) return tc(unsure(wk) ? 'notKnown' : 'notDone');
   const score = wk.execution?.score;
   if (score == null || !wk.execution) return tc('dotNoScore');
   return `${score}% ${t('accuracyShort')} · ${t(directionKey(wk.execution) as 'dir_unknown')}`;

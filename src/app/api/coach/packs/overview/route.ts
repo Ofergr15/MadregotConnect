@@ -17,11 +17,15 @@ import { loadPackWeekAggregate } from '@/lib/club/pack-week';
 import { POST as pushWorkouts } from '@/app/api/garmin/push-workouts/route';
 import { markPackSend } from '@/lib/garmin/pack-send';
 import { packSendKey } from '@/lib/watch/pack-row';
+import { errorCode } from '@/lib/errors/swallowed';
+import { messageApproval } from '@/lib/plan-builder/message-approval';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 // GET  /api/coach/packs/overview            → PacksOverview (lib/coach/packs-overview.ts);
+//      and `messageApproval` ('needed' | 'unread', switch `send_approval_gate`, as GET /api/week-setup): the message of a workout sent to more
+//      than one runner goes out only after an approval; 'unread' = promise none. Not there = off;
 //      an academy manager gets PacksNumbers instead (lib/coach/packs-numbers.ts)
 // POST /api/coach/packs/overview { libraryItemId, packId, date, athleteIds? } → the push-workouts answer
 //
@@ -63,16 +67,16 @@ export async function GET(request: Request) {
       const weeks = await Promise.all(groups.map((g) => loadPackWeekAggregate(db, g.id, { week: weekStart, now, drafts: true })));
       return NextResponse.json(buildPacksNumbers({ weekStart, today: israelToday(now), plan, packs: groups.map((g, i) => ({ name: g.name, week: weeks[i] })) }));
     }
-    const counted = await countedMembers(db);
-    return NextResponse.json(buildOverview({
+    const [counted, approval] = await Promise.all([countedMembers(db), messageApproval(false)]);
+    return NextResponse.json({ ...buildOverview({
       weekStart,
       plan,
       groups: (groupsRes.data || []) as Array<{ id: string; name: string | null }>,
       memberCounts: counted ? countByPack(counted) : counts,
       sendCounts: counts,
-    }));
+    }), ...approval });
   } catch (err) {
-    console.error('[coach/packs/overview] GET failed:', err);
+    console.error('[coach/packs/overview] GET failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the packs overview'), { status: 500 });
   }
 }
@@ -130,7 +134,7 @@ export async function POST(request: NextRequest) {
     const answer = await res.json().catch(() => ({}));
     return NextResponse.json({ ...answer, packId, date, libraryItemId, acceptsAthleteIds: true }, { status: res.status });
   } catch (err) {
-    console.error('[coach/packs/overview] POST failed:', err);
+    console.error('[coach/packs/overview] POST failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to push the workout'), { status: 500 });
   }
 }

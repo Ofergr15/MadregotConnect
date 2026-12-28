@@ -15,6 +15,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -158,7 +159,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ clusters });
   } catch (error: unknown) {
-    console.error('GET /api/photos error:', error);
+    console.error('GET /api/photos error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

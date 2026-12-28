@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { apiHeaders } from '@/lib/api';
 import { addDaysToDateStr as addDaysStr } from '@/lib/utils';
 import { previewWeekStart } from '@/lib/academy/report-preview';
+import { BackNav } from '@/components/ui';
 
 /**
  * The academy weekly report, previewed for staff (task 306). Dry run: GET /api/academy/report-preview
@@ -59,8 +60,7 @@ function ReportPreview() {
 
   return (
     <main className="mx-auto max-w-3xl space-y-3 p-3" dir="rtl" aria-busy={state.kind === 'loading'}>
-      <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push('/dashboard/academy'))}
-        className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">‹ {t('back')}</button>
+      <BackNav label={t('back')} onBack={() => (window.history.length > 1 ? router.back() : router.push('/dashboard/academy'))} />
       <h1 className="text-[22px] font-extrabold text-ink-900">{t('title')}</h1>
       <p className="rounded-xl bg-card px-3 py-2 text-[14px] text-ink-700">{t('dryRun')}</p>
 

@@ -5,12 +5,13 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { alertWords } from '@/lib/notifications/alert-words';
 import { personMatches } from '@/lib/search/match';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { CONTENT_TYPES, TYPE_ORDER, type ContentType } from '@/lib/content/hub';
 import { rolesChangedTo, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import type { Grants, LogEntry } from '@/lib/access/grants';
-import { SaveFailed } from '@/components/ui';
+import { BackNav, PartialNote, SaveFailed, Sheet } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // הרשאות › אנשים (mockups/access-people.html, Ofer 10-24: "a combination of the
@@ -60,7 +61,7 @@ export function sentence(p: RolePerson, g: G, t: T): string {
   else if (p.roles.includes('academy_coach')) staffBits.push(t('s_academyOwn'));
   if (staffBits.length) parts.push(t('s_staff', { list: list(t, staffBits) }));
   if (!isStaff(p, g)) {
-    const at = (l: Lvl) => TYPE_ORDER.filter((k) => levelOf(p, g, k).level === l).map((k) => CONTENT_TYPES[k].label);
+    const at = (l: Lvl) => TYPE_ORDER.filter((k) => levelOf(p, g, k).level === l).map((k) => t(`type_${k}`));
     if (at(3).length) parts.push(t('s_publishes', { list: list(t, at(3)) }));
     if (at(2).length) parts.push(t('s_drafts', { list: list(t, at(2)) }));
     if (at(1).length) parts.push(t('s_sees', { list: list(t, at(1)) }));
@@ -210,10 +211,8 @@ export function PeopleTab({ people, grants, onOpen, onChanged }: { people: RoleP
         );
       })}
 
-      {adding && (
-        <div className="fixed inset-0 z-[320] flex items-end bg-black/40" onClick={() => setAdding(null)} dir="rtl">
-          <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-[22px] bg-white px-4 pb-8 pt-3" onClick={(e) => e.stopPropagation()}>
-            <p className="mb-2 text-center text-[16px] font-extrabold text-ink-900">{t('addTo', { group: title(adding.key) })}</p>
+      <Sheet open={!!adding} onOpenChange={(o) => { if (!o) setAdding(null); }} title={adding ? t('addTo', { group: title(adding.key) }) : ''}>
+        {adding && (
             <PickPerson people={people.filter((p) => !adding.has(p, grants))} onPick={async (p) => {
               let more = '';
               const say = (line: string) => { more = ` ${line}`; };
@@ -222,9 +221,8 @@ export function PeopleTab({ people, grants, onOpen, onChanged }: { people: RoleP
               setAdding(null);
               onChanged();
             }} />
-          </div>
-        </div>
-      )}
+        )}
+      </Sheet>
     </>
   );
 }
@@ -248,19 +246,36 @@ export function PickPerson({ people, onPick }: { people: RolePerson[]; onPick: (
 // ── one person, everything about them ─────────────────────────────────────────
 interface Routed { kind: string; label: string; roles: Record<string, boolean> }
 
-export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy, levelFailed, levelNote }: {
+/** What a save of roles said: why it failed, or what to do about one that worked. */
+export interface Said { err: string | null; note: string | null }
+export const NOTHING_SAID: Said = { err: null, note: null };
+export function SaidLines({ said }: { said: Said }) {
+  return (
+    <>
+      {said.err && <p role="alert" className="mt-2 rounded-[12px] bg-[#FEE2E2] px-3 py-2 text-13 font-bold text-[#b91c1c]">{said.err}</p>}
+      {said.note && <CheckNote>{said.note}</CheckNote>}
+    </>
+  );
+}
+
+export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy, levelFailed, levelNote, said, onSaid }: {
   p: RolePerson; grants: G; log: LogEntry[]; onBack: () => void; onChanged: () => void | Promise<void>;
   onSetLevel: (k: ContentType, l: Lvl) => void; busy: boolean;
   /** The last content level was not saved. */
   levelFailed?: boolean;
   /** It was saved, and there is a Strava to check. */
   levelNote?: boolean;
+  /** Held by the page, so that it is still said when this one is taken down. */
+  said?: Said; onSaid?: React.Dispatch<React.SetStateAction<Said>>;
 }) {
   const t = useTranslations('accessPeople');
-  const { data: routing } = useApi<{ kinds: Routed[] }>('/api/admin/notifications');
+  const { alertName } = alertWords(useTranslations('roleTabs'));
+  const { data: routing, error: routingError, mutate: rereadRouting } = useApi<{ kinds: Routed[] }>('/api/admin/notifications');
   const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [own, setOwn] = useState<Said>(NOTHING_SAID);
+  const say = onSaid ?? setOwn;
+  const setErr = (err: string | null) => say((s) => ({ ...s, err }));
+  const setNote = (note: string | null) => say((s) => ({ ...s, note }));
   const f = flagsOf(p);
   const sup = isSuper(p, grants);
   const save = async (next: Flags) => {
@@ -269,20 +284,19 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
     try { const e = await saveFlags(p.id, next, t, f, setNote); setErr(e); await onChanged(); } finally { setSaving(false); }
   };
   const roleSet = new Set(p.roles);
-  const receives = (routing?.kinds ?? []).filter((k) => sup || [...roleSet].some((r) => k.roles[r]) || (sup && k.roles.admin)).map((k) => k.label);
+  const receives = (routing?.kinds ?? []).filter((k) => sup || [...roleSet].some((r) => k.roles[r]) || (sup && k.roles.admin)).map(alertName);
   const mine = log.filter((e) => e.athleteId === p.id).slice(0, 6);
   const first = p.name.split(' ')[0];
 
   return (
     <div className="pb-10" dir="rtl">
-      <button type="button" onClick={onBack} className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">{t('back')}</button>
+      <BackNav label={t('back')} onBack={onBack} />
       <div className="flex items-center gap-3 px-0.5 pb-2.5">
         <FeedAvatar name={p.name} url={p.avatarUrl} className="h-14 w-14 shrink-0 text-[17px]" />
         <span className="min-w-0"><b dir="auto" className="block text-[21px] font-extrabold text-ink-900">{p.name}</b><small className="text-13 text-ink-500">{roleLine(p, grants, t)}</small></span>
       </div>
       <p className="rounded-[16px] bg-card px-3.5 py-3 text-[14px] leading-relaxed text-ink-700"><b className="text-ink-900">{first}</b> — {sentence(p, grants, t)}.</p>
-      {err && <p role="alert" className="mt-2 rounded-[12px] bg-[#FEE2E2] px-3 py-2 text-13 font-bold text-[#b91c1c]">{err}</p>}
-      {note && <CheckNote>{note}</CheckNote>}
+      <SaidLines said={said ?? own} />
 
       <Q>{t('qRole')}</Q>
       <div className="rounded-[16px] bg-card px-3 py-2.5">
@@ -337,7 +351,7 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
           return (
             <div key={k} className="flex items-center gap-2 border-t-[0.5px] border-black/[0.06] px-3 py-2 first:border-t-0">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: CONTENT_TYPES[k].color }} />
-              <b className="flex-1 text-[13.5px] text-ink-900">{CONTENT_TYPES[k].label}</b>
+              <b className="flex-1 text-[13.5px] text-ink-900">{t(`type_${k}`)}</b>
               {locked ? (
                 <span className="rounded-full bg-[#E6F4EC] px-2 py-1 text-[11px] font-extrabold text-[#0B6B35]">{from === 'role' ? t('lockedRole') : t('lockedShare')}</span>
               ) : (
@@ -356,10 +370,10 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
       {levelFailed && <SaveFailed text={t('errTryAgain')} className="mt-2 px-1" />}
 
       <Q>{t('qAlerts')}</Q>
-      <div className="rounded-[16px] bg-card px-3.5 py-3 text-13 leading-relaxed text-ink-600">
+      {routingError && !routing ? <PartialNote text={t('alertsUnread')} onRetry={() => void rereadRouting()} /> : <div className="rounded-[16px] bg-card px-3.5 py-3 text-13 leading-relaxed text-ink-600">
         {receives.length ? receives.join(' · ') : t('alertsNone')}
         <small className="mt-1 block text-[11.5px] text-ink-400">{t('alertsHint')}</small>
-      </div>
+      </div>}
 
       <Q>{t('qRecent')}</Q>
       <div className="overflow-hidden rounded-[16px] bg-card">
@@ -377,7 +391,7 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
 
 export function logText(e: LogEntry, t: T): string {
   if (e.what) return e.what;
-  const k = e.kind ? CONTENT_TYPES[e.kind as ContentType]?.label ?? e.kind : '';
+  const k = e.kind ? (e.kind in CONTENT_TYPES ? t(`type_${e.kind as ContentType}`) : e.kind) : '';
   return `${k}: ${levelText(t, (e.from ?? 0) as Lvl)} ← ${levelText(t, (e.to ?? 0) as Lvl)}`;
 }
 export const dm = (iso: string) => { const d = new Date(iso); return `${d.getDate()}.${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };

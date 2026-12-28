@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import { Ban, Check, Search, Shirt, TriangleAlert, Unplug, User, Users, Watch, X } from 'lucide-react';
+import { InlineIcon } from '@/components/ui/InlineIcon';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { COACH_ID } from '@/lib/constants';
@@ -134,10 +135,10 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
   return (
     <div className="space-y-3">
         <div className="flex rounded-[13px] bg-[#E3E3E9] p-[3px]" role="tablist">
-          {([['all', '👥', t('mode_all')], ['pack', '🎽', t('mode_pack')], ['one', '👤', t('mode_one')]] as const).map(([m, e, label]) => (
+          {([['all', Users, t('mode_all')], ['pack', Shirt, t('mode_pack')], ['one', User, t('mode_one')]] as const).map(([m, e, label]) => (
             <button key={m} type="button" role="tab" aria-selected={v.mode === m} onClick={() => set({ mode: m })}
               className={cn('flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-[11px] text-[15px] font-bold', v.mode === m ? 'bg-white text-ink-900 shadow-[0_2px_8px_rgba(0,0,0,0.08)]' : 'text-ink-500')}>
-              <span aria-hidden className="text-[17px] leading-none">{e}</span>{label}
+              <InlineIcon icon={e} className="h-[18px] w-[18px]" />{label}
             </button>
           ))}
         </div>
@@ -160,7 +161,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
             </div>
             {noWatch.length > 0 && (
               <div className={cn(CARD, 'flex items-center gap-3 px-4 py-3')}>
-                <span aria-hidden className="text-xl">🔌</span>
+                <Unplug className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <b className="block text-[15px] text-ink-900">{t.rich('noWatch_count', { count: noWatch.length, bdi })}</b>
                   <small className="block truncate text-13 text-ink-400">{noWatch.map((p) => p.name).join(', ')}</small>
@@ -170,7 +171,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
             )}
             {outside.length > 0 && (
               <div className={cn(CARD, 'flex items-center gap-3 px-4 py-3')} data-testid="out-of-pack">
-                <span aria-hidden className="text-xl">🚫</span>
+                <Ban className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <b className="block text-[15px] text-ink-900">{t.rich('outOfPack_count', { count: outside.length, bdi })}</b>
                   <small className="block truncate text-13 text-ink-400">{outside.map((p) => p.name).join(', ')}</small>
@@ -312,7 +313,7 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
       <div className="shrink-0 border-t border-[#E6E6EC] bg-page/95 px-4 pb-7 pt-3">
         <button type="button" disabled={!ids.length || busy} onClick={() => (question ? setAsking(true) : onSend(ids))}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-[17px] bg-brand-600 text-[17px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(21,37,255,0.6)] disabled:opacity-40">
-          <span aria-hidden>⌚</span>{busy ? t('sending') : recipientsLabel(value, ids.length, t)}
+          <InlineIcon icon={Watch} />{busy ? t('sending') : recipientsLabel(value, ids.length, t)}
         </button>
       </div>
       {asking && question && !busy && ids.length > 0 && (
@@ -396,7 +397,7 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
             <p className="px-4 pt-3 text-13 font-extrabold text-[#E5383B]">{t('needsAction')}</p>
             {failed.map((r) => (
               <div key={r.athleteId} className="flex items-center gap-3 border-b border-[#EFEFF4] px-4 py-3 last:border-0">
-                <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FDEBEB] text-lg">⚠️</span>
+                <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FDEBEB] text-[#E5383B]"><TriangleAlert className="h-5 w-5" /></span>
                 <span className="min-w-0 flex-1">
                   <b className="block text-[15px] text-ink-900">{r.name} · {t('pack', { n: r.pack + 1 })}</b>
                   <small className="block text-13 leading-snug text-ink-500">{reasonText(r.error)}</small>
@@ -442,7 +443,7 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
         <div className="shrink-0 border-t border-[#E6E6EC] bg-page/95 px-4 pb-7 pt-3">
           <button type="button" disabled={busy} onClick={() => onResend(failed.map((r) => r.athleteId))}
             className="flex h-14 w-full items-center justify-center gap-2 rounded-[17px] bg-white text-[17px] font-extrabold text-ink-900">
-            <span aria-hidden>⌚</span>{t.rich('resendFailed', { count: failed.length, bdi })}
+            <InlineIcon icon={Watch} />{t.rich('resendFailed', { count: failed.length, bdi })}
           </button>
         </div>
       )}

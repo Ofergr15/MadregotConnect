@@ -2,7 +2,7 @@
 // Personal details: nothing can be saved before they were read, a save carries only what was changed, and a refused value
 // is said beside its field. Synthetic people only.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 
@@ -104,14 +104,19 @@ describe('a refused value is said beside its field', () => {
   it.each([
     ['a refusal', { status: 400, body: {} }, w.valueRefused],
     ['a name rule only the server knows', { status: 400, body: { code: 'not-latin' } }, w.nameEnglishOnly],
-    ['a failure', { status: 500, body: {} }, he.manageMembersSheets.saveFailed, 4000],
+    ['a failure', { status: 500, body: {} }, he.manageMembersSheets.saveFailed, 2000], // what is stored is read twice, two seconds apart, first
     ['a 200 that does not show the value', { status: 200, body: { athlete: { name: 'Synthetic Member' } } }, he.manageMembersSheets.saveFailed],
     ['a 200 that kept the old value', { status: 200, body: { athlete: { phone: '0500000000' } } }, he.manageMembersSheets.saveFailed],
-  ] as Array<[string, { status: number; body: Record<string, unknown> }, string, number?]>)('%s: the sheet stays with what was typed', async (_name, answer, words, wait = 1000) => {
+  ] as Array<[string, { status: number; body: Record<string, unknown> }, string, number?]>)('%s: the sheet stays with what was typed', async (_name, answer, words, after = 0) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     h.answer = answer;
     await open();
     await type('pi-phone', phone, '0511111111');
-    await vi.waitFor(() => expect(alerts()).toEqual([words]), { timeout: wait });
+    await pass(0);
+    if (after) { await pass(after - 1); expect(alerts()).toEqual([]); await pass(1); }
+    expect(alerts()).toEqual([words]);
     expect((phone() as HTMLInputElement).value).toBe('0511111111');
     expect(phoneSheet()).toBe('open');
   });

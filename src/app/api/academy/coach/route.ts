@@ -6,6 +6,7 @@ import { loadPair, pairLookupError, requireAcademyManager, setPairCoaches } from
 import { canTakeTrainees } from '@/lib/academy/coaches';
 import { notifyCoachChange } from '@/lib/academy/coach-change-notify';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -144,7 +145,7 @@ export async function PUT(request: Request) {
       added: result.added, removed: result.removed, unchanged: result.unchanged,
     });
   } catch (error: any) {
-    console.error('Academy coach assign error:', error);
+    console.error('Academy coach assign error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to assign the coach'), { status: 500 });
   }
 }

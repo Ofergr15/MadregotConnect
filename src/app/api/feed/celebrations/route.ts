@@ -12,6 +12,7 @@ import { readConfig as readBirthdayConfig } from '@/lib/birthday-year/server';
 
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { CLUB_STORIES_KEY, PHOTOS_STORY_LABEL, PHOTOS_STORY_PREFIX, activeClubStories, photosFolderHref, readClubStories, storyAuthors, type ClubStory } from '@/lib/feed/club-stories';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,7 +100,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ today, entries, club });
   } catch (err) {
-    console.error('[feed/celebrations] failed:', err);
+    console.error('[feed/celebrations] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

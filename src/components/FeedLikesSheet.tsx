@@ -54,7 +54,6 @@ export function FeedLikesSheet({ itemId, likeCount, seed = [], onClose }: Props)
           <X className="h-5 w-5" />
         </button>
       }
-      className="max-h-[80vh]"
       bodyClassName="px-4 py-2"
     >
       {loading && likers.length === 0 && (

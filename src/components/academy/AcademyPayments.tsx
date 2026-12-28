@@ -123,7 +123,7 @@ export function PaymentsView({
         </button>
         <div className="text-center">
           <div className="text-sm font-bold text-ink-900">{month} <bdi dir="ltr">{year}</bdi></div>
-          <div className="text-[11px] text-ink-400">
+          <div className="text-xs text-ink-400">
             {t.rich('summary', {
               trainees: board.kpi.trainees,
               collected: ils(board.kpi.collectedIls),
@@ -207,7 +207,7 @@ export function PaymentsView({
       {/* Said on the screen and not only in a migration comment. The single most likely way
           this feature does damage is somebody treating a marked month as proof of payment. */}
       <div className="rounded-card bg-page px-3.5 py-3">
-        <p className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-500">
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-ink-500">
           <Banknote className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{t.rich('moneyStaysInGo', { b: strong })}</span>
         </p>
@@ -220,7 +220,7 @@ export function PaymentsView({
             {/* An average, labelled as one. A per-trainee figure computed from a single fee
                 would read as the club's economics when it is one row of them. */}
             {economicsBasis && (
-              <span className="text-[10px] text-ink-400">
+              <span className="text-xs text-ink-400">
                 {t.rich('economicsBasis', { fees: economicsBasis.feesRecorded, trainees: economicsBasis.trainees, num })}
               </span>
             )}
@@ -230,11 +230,11 @@ export function PaymentsView({
           <MoneyRow label={t('mentor')} value={-economics.mentorIls} />
           <MoneyRow label={t('partners')} value={-economics.partnersIls} />
           <MoneyRow label={t('remaining')} value={economics.remainingIls} bold tone="text-accent-900" />
-          <p className="text-[11px] leading-relaxed text-ink-500">
+          <p className="text-xs leading-relaxed text-ink-500">
             {t.rich('mentorCostNote', { b: strong })}
           </p>
           {economicsBasis && economicsBasis.feesRecorded < economicsBasis.trainees && (
-            <p className="text-[11px] leading-relaxed text-band-2-ink">
+            <p className="text-xs leading-relaxed text-band-2-ink">
               {t.rich('feesMissing', { n: economicsBasis.trainees - economicsBasis.feesRecorded, num })}
             </p>
           )}
@@ -244,11 +244,11 @@ export function PaymentsView({
       {payouts.length > 0 && (
         <section className="rounded-card bg-card p-3.5 space-y-2">
           <h3 className="text-xs font-bold text-ink-900">{t('payoutsTitle', { month })}</h3>
-          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-1 text-[10px] font-semibold text-ink-400">
+          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-1 text-xs font-semibold text-ink-400">
             <span>{t('mentor')}</span><span className="text-end">{t('colTrainees')}</span><span className="text-end">{t('colPayout')}</span>
           </div>
           {payouts.map(p => (
-            <div key={p.coachId} className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-[11px]">
+            <div key={p.coachId} className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-xs">
               <span className="truncate text-ink-700" dir="auto">{p.coachName}</span>
               <span className="text-end tabular-nums text-ink-500"><bdi dir="ltr">{p.trainees}</bdi></span>
               {/* A mentor with no recorded rate shows a gap, never a zero: a zero in this
@@ -259,14 +259,14 @@ export function PaymentsView({
             </div>
           ))}
           {ratesMissing && (
-            <p className="text-[11px] leading-relaxed text-band-2-ink">
+            <p className="text-xs leading-relaxed text-band-2-ink">
               {t('ratesMissingNote')}
             </p>
           )}
         </section>
       )}
 
-      <p className="px-1 text-[11px] text-ink-400">
+      <p className="px-1 text-xs text-ink-400">
         {board.needsAttention === 0
           ? t('nothingToDo')
           : t.rich('needsAttention', { n: board.needsAttention, num })}
@@ -277,7 +277,7 @@ export function PaymentsView({
           already live. */}
       <Sheet open={reminder !== null} onOpenChange={o => { if (!o) setReminder(null); }} title={t('reminderTitle')}>
         <div className="space-y-3 px-4 pb-6" dir="rtl">
-          <p className="text-[11px] leading-relaxed text-ink-500">
+          <p className="text-xs leading-relaxed text-ink-500">
             {t('reminderNoSend')}
           </p>
           <p className="rounded-card bg-page px-3 py-3 text-sm leading-relaxed text-ink-900">{reminderText}</p>
@@ -301,14 +301,14 @@ function Kpi({ value, label, tone }: { value: number; label: string; tone: strin
   return (
     <div className="rounded-card bg-card px-2 py-2.5 text-center">
       <div className={cn('text-lg font-bold tabular-nums', tone)}><bdi dir="ltr">{value}</bdi></div>
-      <div className="text-[11px] leading-tight text-ink-500">{label}</div>
+      <div className="text-xs leading-tight text-ink-500">{label}</div>
     </div>
   );
 }
 
 function MoneyRow({ label, value, bold, tone }: { label: string; value: number; bold?: boolean; tone?: string }) {
   return (
-    <div className="flex items-center justify-between text-[11px]">
+    <div className="flex items-center justify-between text-xs">
       <span className="text-ink-500">{label}</span>
       <span className={cn('tabular-nums', bold && 'font-bold', tone || 'text-ink-900')}>
         {/* A minus written as a Hebrew-safe sign and isolated: a bare "-₪124" in an RTL
@@ -340,19 +340,19 @@ function PaymentRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-bold text-ink-900" dir="auto">{row.name}</span>
-          <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-semibold', STATE_CHIP[row.state])}>
+          <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold', STATE_CHIP[row.state])}>
             {t(`state_${row.state}`)}
           </span>
         </div>
         {failed && <SaveFailed />}
-        <p className="mt-0.5 text-[11px] text-ink-400">
+        <p className="mt-0.5 text-xs text-ink-400">
           {/* Band and mentor on the payment row on purpose: this is the screen where "who is
               getting coaching" and "who is paying for it" are supposed to sit together. */}
           {row.bandNumber !== null ? t.rich('band', { n: row.bandNumber, num }) : t('noBand')}
           {row.coachName && <>{t.rich('rowMentor', { name: row.coachName, num })}</>}
           {row.monthlyAmountIls !== null && <> · <bdi dir="ltr">{ils(row.monthlyAmountIls)}</bdi></>}
         </p>
-        {row.note && <p className="mt-0.5 truncate text-[11px] text-ink-500">{row.note}</p>}
+        {row.note && <p className="mt-0.5 break-words text-xs text-ink-500">{row.note}</p>}
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
@@ -364,7 +364,7 @@ function PaymentRow({
             type="button"
             onClick={() => setUnmarking(true)}
             disabled={busy || !onAction}
-            className="min-h-[44px] rounded-pill px-2.5 text-[11px] font-semibold text-ink-400 disabled:opacity-40"
+            className="min-h-[44px] rounded-pill px-2.5 text-xs font-semibold text-ink-400 disabled:opacity-40"
           >
             {t('unmarkPaid')}
           </button>
@@ -375,7 +375,7 @@ function PaymentRow({
                 type="button"
                 onClick={() => onAction?.(row, 'link_sent')}
                 disabled={busy || !onAction}
-                className="min-h-[44px] rounded-pill bg-page px-2.5 text-[11px] font-bold text-brand-600 disabled:opacity-40"
+                className="min-h-[44px] rounded-pill bg-page px-2.5 text-xs font-bold text-brand-600 disabled:opacity-40"
               >
                 {t('markLinkSent')}
               </button>
@@ -384,7 +384,7 @@ function PaymentRow({
                 type="button"
                 onClick={onRemind}
                 disabled={!onRemind}
-                className="min-h-[44px] rounded-pill bg-page px-2.5 text-[11px] font-bold text-brand-600 disabled:opacity-40"
+                className="min-h-[44px] rounded-pill bg-page px-2.5 text-xs font-bold text-brand-600 disabled:opacity-40"
               >
                 {t('reminderDraft')}
               </button>
@@ -394,7 +394,7 @@ function PaymentRow({
               onClick={() => onAction?.(row, 'mark_paid')}
               disabled={busy || !onAction}
               aria-label={t('markPaidAria', { name: row.name })}
-              className="flex min-h-[44px] items-center gap-1 rounded-pill bg-accent-900/10 px-2.5 text-[11px] font-bold text-accent-900 disabled:opacity-40"
+              className="flex min-h-[44px] items-center gap-1 rounded-pill bg-accent-900/10 px-2.5 text-xs font-bold text-accent-900 disabled:opacity-40"
             >
               <Check className="h-3.5 w-3.5" />
               {t('markPaid')}

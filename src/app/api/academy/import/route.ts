@@ -5,6 +5,7 @@ import { cleanRows } from '@/lib/academy/sheet-import';
 import {
   commitImport, inviteImported, loadCoachesAndBands, loadImportBoard, previewImport, remindStuck, setCardEmail,
 } from '@/lib/academy/sheet-import-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     const [{ coaches, bands }, rows] = await Promise.all([loadCoachesAndBands(supabase), loadImportBoard(supabase)]);
     return NextResponse.json({ coaches, bands, rows });
   } catch (err) {
-    console.error('GET /api/academy/import error:', err);
+    console.error('GET /api/academy/import error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
     if (action === 'remind') return NextResponse.json({ reminded: await remindStuck(supabase) });
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (err) {
-    console.error('POST /api/academy/import error:', err);
+    console.error('POST /api/academy/import error:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }
@@ -77,7 +78,7 @@ export async function PATCH(request: Request) {
     if (typeof b.cardId !== 'string' || typeof b.email !== 'string') return NextResponse.json({ error: 'cardId and email are required' }, { status: 400 });
     return await setCardEmail(createServerClient(), b.cardId, b.email);
   } catch (err) {
-    console.error('PATCH /api/academy/import error:', err);
+    console.error('PATCH /api/academy/import error:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

@@ -7,6 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { pdfGlyphs } from '@/lib/plans/verify/pdf-glyphs';
 import { verifyPlan } from '@/lib/plans/verify/compare';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
     const report = verifyPlan(await pdfGlyphs(bytes), plan.data.parsed_workouts);
     return NextResponse.json({ report, planSavedAt: plan.data.created_at, pdfUrl: url });
   } catch (err) {
-    console.error('[plans/verify] failed:', err);
+    console.error('[plans/verify] failed:', errorCode(err));
     return NextResponse.json({ error: 'Verification failed' }, { status: 500 });
   }
 }

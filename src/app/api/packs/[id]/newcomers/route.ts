@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { LINE_MAX, PACK_JOIN_PREF, readLine } from '@/lib/packs/welcome';
 import { leadsPack, newcomers, sendWelcome, welcomeCopy, welcomeOn, welcomePack, type WelcomePack } from '@/lib/packs/welcome-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ async function asLeader(request: Request, ctx: Ctx, write: boolean, run: (db: Db
     const row = me.data as { name: string | null; notification_prefs: Record<string, unknown> | null };
     return await run(db, pack, { id: caller.athleteId, name: (row.name ?? '').trim(), prefs: row.notification_prefs ?? {} });
   } catch (err) {
-    console.error(`${request.method} /api/packs/[id]/newcomers error:`, err);
+    console.error(`${request.method} /api/packs/[id]/newcomers error:`, errorCode(err));
     return fail(500, 'internal');
   }
 }

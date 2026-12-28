@@ -57,16 +57,16 @@ it("the club's week: the same sentence, in the answer and in the stored row", as
 });
 
 it.each([
-  ['429 Too Many Requests', 'גרמין עמוס. לנסות שוב עוד כמה דקות'],
-  ['Garmin API 502: Bad Gateway', 'גרמין לא ענה. לנסות שוב'],
-  ['boom', 'גרמין לא קיבל את האימון'],
-])('a one-day session that failed with "%s": Hebrew in the answer, the original only in the log', async (raw, said) => {
+  ['429 Too Many Requests', 'גרמין עמוס. לנסות שוב עוד כמה דקות', 'garmin_busy'],
+  ['Garmin API 502: Bad Gateway', 'גרמין לא ענה. לנסות שוב', 'no_answer'],
+  ['boom', 'גרמין לא קיבל את האימון', 'other'],
+])('a one-day session that failed with "%s": Hebrew in the answer, a fixed word in the log, the original only in the row', async (raw, said, word) => {
   garmin.fail = raw;
   await (await startDaySessionSend(session(), ['a'], null)).work;
   const [row] = (await watchStatus(dateOf(4))).runners;
   expect(row).toMatchObject({ state: 'failed', error: said });
   expect(reasonText(row.error)).toBe(said); // the website reads the same answer
-  expect(logged()).toContain(raw);
+  expect(logged()).toBe(`[day-session/watch] send failed: a ${word}`);
   // The stored row keeps it: who has to reconnect is decided by it.
   expect(w.tables.workout_deliveries.map((r) => r.error_message)).toContain(raw);
 });
@@ -78,17 +78,17 @@ it('an expired Garmin login: the text the installed apps know as "connect again"
   // Word for word: WatchFailureBlame.isReconnect in the app compares it.
   expect(row).toMatchObject({ state: 'failed', error: 'No Garmin auth token', reminder: 'tonight' });
   expect(reasonText(row.error)).toBe('החיבור לגרמין פג. צריך להתחבר מחדש');
-  expect(logged()).toContain('status code 401');
+  expect(logged()).toBe('[day-session/watch] send failed: a login_expired');
 });
 
 it.each([
-  ['boom', 'לא הצלחנו להסיר את האימון. אפשר לנסות שוב.'],
-  ['429 Too Many Requests', 'גרמין עמוס. לנסות שוב עוד כמה דקות'],
-])('not taken off the watch, "%s": Hebrew, and not "did not accept"', async (raw, said) => {
+  ['boom', 'לא הצלחנו להסיר את האימון. אפשר לנסות שוב.', 'other'],
+  ['429 Too Many Requests', 'גרמין עמוס. לנסות שוב עוד כמה דקות', 'garmin_busy'],
+])('not taken off the watch, "%s": Hebrew, and not "did not accept"', async (raw, said, word) => {
   w.delivery('a', null, 4, { workout_key: `day:${dateOf(4)}` });
   vi.spyOn(FakeGarminClient.prototype, 'workoutExists').mockRejectedValue(new Error(raw));
   expect(await removeFromOneWatch(dateOf(4), 'a')).toEqual({ athleteId: 'a', status: 'failed', error: said });
-  expect(logged()).toContain(raw);
+  expect(logged()).toBe(`[day-session/watch] not removed: a ${word} Error`);
 });
 
 it('our own refusals have their own sentence', () => {

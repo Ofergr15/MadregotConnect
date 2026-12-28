@@ -7,6 +7,7 @@ import { distanceForKind } from '@/lib/academy/goal';
 import { loadGoal, loadThresholdPace } from '@/lib/academy/goal-server';
 import { raceForecastFor } from '@/lib/profile/race-forecast';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       thresholdSecPerKm,
     }));
   } catch (err) {
-    console.error('[race-forecast] failed:', err);
+    console.error('[race-forecast] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }

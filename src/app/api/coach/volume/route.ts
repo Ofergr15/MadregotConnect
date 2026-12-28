@@ -6,6 +6,7 @@ import { requireStaff } from '@/lib/auth/self-or-staff';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { currentWeekStartFor, weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -88,7 +89,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ weeks: weekAxis, athletes: out, ...choice.echo });
   } catch (err: any) {
-    console.error('coach volume error:', err);
+    console.error('coach volume error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

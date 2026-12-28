@@ -134,10 +134,11 @@ describe('sendPushDetailed — per-athlete delivery counts', () => {
 
   it('logs every non-404/410 failure WITH its status code', async () => {
     sendNotification.mockRejectedValue(pushError(413)); // payload too large
-    await sendPushDetailed([sub('s1', 'a1')], { title: 'oversized', body: 'x' });
+    await sendPushDetailed([sub('s1', 'a1')], { title: 'oversized', body: 'x', kind: 'week_plan', tag: 'week-7f3c' });
     const logged = warnings().join('\n');
     expect(logged).toContain('413');
-    expect(logged).toContain('oversized');
+    expect(logged).toContain('"week_plan/week"'); // which push it was: its kind, not its title
+    expect(logged).not.toContain('oversized');
   });
 
   it('warns when nothing at all got through, even with subscriptions present', async () => {

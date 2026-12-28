@@ -32,11 +32,12 @@ async function coachedOf(db: Db, caller: VerifiedCaller, runnerIds: string[]): P
   }
 }
 
-/** `painEyes` for the answers of a run, on a staff route: the staff rule, and the trainee's own coach. */
-export async function painAnswerEyes(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<SeesAnswer> {
-  const staff = await painEyes(db, caller, runnerIds);
+/** `painEyes` for the answers of a run, on a staff route: the staff rule, and the trainee's own coach. `cover` as in ./pain-server. */
+export async function painAnswerEyes(db: Db, caller: VerifiedCaller, runnerIds: string[], opts: { cover?: boolean } = {}): Promise<SeesAnswer> {
+  const staff = await painEyes(db, caller, runnerIds, opts);
+  // Whoever covers is asked about by date, so here they are among those the staff rule does not open.
   const coached = await coachedOf(db, caller, [...new Set(runnerIds)].filter((id) => id && !staff(id)));
-  return (id, givenAt) => staff(id) || (!!id && coached.ids.has(id) && (momentOf(givenAt) ?? -Infinity) >= coached.since);
+  return (id, givenAt) => staff(id, givenAt) || (!!id && coached.ids.has(id) && (momentOf(givenAt) ?? -Infinity) >= coached.since);
 }
 
 /** `callerMaySeePain` for the answers of a run, on a staff route. `givenAt` as in SeesAnswer. */

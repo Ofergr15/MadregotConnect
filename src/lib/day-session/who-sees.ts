@@ -7,9 +7,11 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pickPlan, withoutDraftsFor } from '@/lib/plans/scope';
 import { isManualPlan, noClubWeekIds, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { personalDates } from '@/lib/plans/personal-week';
+import { onlineApart } from '@/lib/academy/online-apart';
 import { approvedForWatch } from '@/lib/watch/approved';
 import { planWeekStartOf } from '@/lib/utils';
 import { mayEditDaySession } from './model';
+import { haveSecond } from './second';
 import { mergeDaySessions } from './week-merge';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -25,11 +27,13 @@ const PAGE = 100;
  *   - somebody the club has not let in, or removed (lib/watch/approved);
  *   - somebody with no club week: a youth, and an academy trainee with no pack (noClubWeekIds);
  *   - somebody whose own week has a workout of theirs on that date: their week shows that one (week-merge).
+ *   - somebody whose pack has the date's second session (`day_session_second`): theirs is that one.
  * A day the CLUB's week already has a session on hides it from nobody here: the pack's page and the pack leader's screen
  * show the one-day session on that date, and it goes to the watches.
  * Whoever may edit one-day sessions has the list of them, so they see it whatever their own week holds.
  * `practice`: about the club's practice and not a workout in somebody's week (the evening "are you coming?"): their own
  * week is not asked, because a trainee with a pack may come whatever is in it.
+ * With `academy_online_apart` on, a trainee the staff marked online is not asked it at all; not read = asked, as before.
  * THROWS when any of it was not read: "could not tell" is neither "sees it" nor "does not".
  */
 export async function whoOfTheseSees(db: Db, ids: string[], date: string, opts: { practice?: boolean } = {}): Promise<string[]> {
@@ -58,18 +62,20 @@ async function editorsOf(db: Db, ids: string[]): Promise<ReadonlySet<string>> {
 
 async function onePage(db: Db, ids: string[], date: string, practice: boolean): Promise<string[]> {
   const week = planWeekStartOf(date);
-  const [approved, editors, noClub, rows] = await Promise.all([
+  const [approved, editors, noClub, apart, rows, second] = await Promise.all([
     approvedForWatch(db, ids, { orThrow: true }),
     editorsOf(db, ids),
     noClubWeekIds(db, ids),
+    practice ? onlineApart(db) : new Set<string>(),
     practice ? [] : fetchAllRows<OwnRow>((from, to) => db.from('weekly_plans').select('id, athlete_id, parsed_workouts, status')
       .eq('coach_id', COACH_ID).in('athlete_id', ids).eq('week_start_date', week)
       .order('created_at').order('id').range(from, to) as never),
+    practice ? new Set<string>() : haveSecond(db, ids, date),
   ]);
   const seen = await Promise.all(ids.map(async (id) => {
     if (!approved.has(id)) return false;
     if (editors.has(id)) return true;
-    if (noClub.has(id)) return false;
+    if (noClub.has(id) || apart.has(id) || second.has(id)) return false;
     return !(await ownWorkoutOn(rows.filter((r) => r.athlete_id === id), id, week, date));
   }));
   return ids.filter((_, i) => seen[i]);

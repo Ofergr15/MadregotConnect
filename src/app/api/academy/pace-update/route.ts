@@ -15,6 +15,7 @@ import {
 import type { PaceAdjust } from '@/lib/academy/coach-tools';
 import type { PaceUpdateResponse } from '@/lib/academy/coach-tools-payload';
 import { notifyPaceUpdate } from '@/lib/academy/loop-notify';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // Re-sending the planned weeks that are already on the watch: a few Garmin calls per week.
@@ -147,7 +148,7 @@ export async function POST(request: Request) {
       fromWeek, priceFrom: fromWeek, target, thresholdSec: basis.thresholdSec, today,
     });
   } catch (error) {
-    console.error('pace-update error:', error);
+    console.error('pace-update error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update the paces' }, { status: 500 });
   }
 }
@@ -177,7 +178,7 @@ async function carryOut(supabase: SupabaseClient, u: {
       work.owed = [...work.owed.filter(o => o.weekStart !== week.weekStart), week];
       await savePaceWork(supabase, u.id, u.evidence, work);
     },
-  }).catch((err) => { console.error('pace-update weeks failed:', err); return null; });
+  }).catch((err) => { console.error('pace-update weeks failed:', errorCode(err)); return null; });
 
   const left = resolved?.unfinished ?? [];
   const unsaved = left.filter(w => w.stage === 'save').length;
@@ -224,7 +225,7 @@ const OTHER_ACTION = {
   half: 'עדכון קודם, של חצי מהשינוי, עוד לא הושלם. קודם מאשרים אותו שוב כדי להשלים.',
 };
 
-const unread = (err: unknown) => { console.error('pace-update: not read, nothing saved:', err); return null; };
+const unread = (err: unknown) => { console.error('pace-update: not read, nothing saved:', errorCode(err)); return null; };
 
 /** Only before the first write of this press: 503 `unavailable` is the server's "not now, nothing was done". */
 const nothingSaved = () => apiError(503, 'Could not read what the suggestion stands on. Nothing was saved.');

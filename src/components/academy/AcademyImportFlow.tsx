@@ -2,9 +2,10 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Check, ChevronRight, FileSpreadsheet } from 'lucide-react';
+import { Check, ChevronRight, FileSpreadsheet, Mail, Repeat, Smartphone } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { Sheet } from '@/components/ui';
 import { readWorkbook } from '@/lib/xlsx/read';
 import { coachForNick, coachNicks, parseAcademyWorkbook, type ParsedImport } from '@/lib/academy/sheet-import';
 import type { BoardRow, CommitResult, ImportBand, ImportCoach, PreviewNeed } from '@/lib/academy/sheet-import-server';
@@ -47,7 +48,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
   return (
     <button type="button" onClick={() => onChange(!on)} aria-pressed={on}
       className={cn('min-h-[36px] shrink-0 rounded-full px-3 text-[13px] font-extrabold', on ? 'bg-[#7C3AED] text-white' : 'bg-[#F1EAFE] text-[#6D28D9]')}>
-      {label}
+      {label}{on && <> <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /></>}
     </button>
   );
 }
@@ -284,7 +285,7 @@ function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: (r: Sav
                         <b className="block text-[16px] font-bold text-ink-900"><span dir="auto">{nick}</span> → {id ? <span dir="auto">{coachName(id)}</span> : <span className="text-[#B45309]">?</span>}</b>
                         <span className="block text-[13.5px] text-ink-500">{t.rich(id ? 'nickCount' : 'nickCountUnset', { n: count, num })}</span>
                       </span>
-                      <span className={cn('shrink-0 rounded-full px-3 py-1.5 text-[13px] font-extrabold', id ? 'text-[#16A34A]' : 'bg-[#F1EAFE] text-[#6D28D9]')}>{id ? '✓' : t('pick')}</span>
+                      <span className={cn('shrink-0 rounded-full px-3 py-1.5 text-[13px] font-extrabold', id ? 'text-[#16A34A]' : 'bg-[#F1EAFE] text-[#6D28D9]')}>{id ? <Check className="h-4 w-4" strokeWidth={3} aria-hidden /> : t('pick')}</span>
                       <select aria-label={t('coachFor', { nick })} value={id ?? ''} onChange={(e) => setCoachMap((m) => ({ ...m, [nick]: e.target.value || null }))}
                         className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0">
                         <option value="">{t('noCoachYet')}</option>
@@ -405,7 +406,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
         {([[t('tileNotInvited'), count('not_invited')], [t('tileInvited'), count('invited')], [t('tileConfirmed'), count('confirmed')], [t('tileInApp'), count('in_app')]] as const).map(([label, n]) => (
           <div key={label} className={cn(CARD, 'p-2.5 text-center')}>
             <p className="text-[22px] font-black tabular-nums text-ink-900">{n}</p>
-            <p className="text-[11.5px] font-bold text-ink-400">{label}</p>
+            <p className="text-xs font-bold text-ink-400">{label}</p>
           </div>
         ))}
       </div>
@@ -518,7 +519,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
                     <b className="block truncate text-[16px] font-bold text-ink-900" dir="auto">{r.name}</b>
                     <span className="block truncate text-[13.5px] text-ink-500">{line(r)}</span>
                   </span>
-                  <span className={cn('shrink-0 text-[13px] font-extrabold', stage === 'in_app' ? 'text-[#16A34A]' : 'text-ink-500')}>{stageText(stage)}{stage === 'in_app' && ' ✓'}</span>
+                  <span className={cn('shrink-0 text-[13px] font-extrabold', stage === 'in_app' ? 'text-[#16A34A]' : 'text-ink-500')}>{stageText(stage)}{stage === 'in_app' && <> <Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /></>}</span>
                 </Row>
               ))}
             </div>
@@ -526,23 +527,18 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
         );
       })}
 
-      {confirm && (
-        <div className="fixed inset-0 z-[300] flex flex-col justify-end bg-black/40" onClick={() => !busy && setConfirm(false)}>
-          <div className="rounded-t-[22px] bg-[#F4F4F8] px-[18px] pb-[max(30px,env(safe-area-inset-bottom))] pt-2" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('confirmAria')}>
-            <span className="mx-auto mb-3 block h-[5px] w-[38px] rounded-full bg-[#C7C7CC]" />
-            <h3 className="mb-3 text-[19px] font-black text-ink-900">{t.rich('confirmTitle', { n: picked.size, num })}</h3>
-            <div className={cn(CARD, 'divide-y divide-[#EFEFF4] overflow-hidden')}>
-              <Row><span className="text-[18px]">✉️</span><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmMailTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmMailSub')}</span></span></Row>
-              <Row><span className="text-[18px]">🔁</span><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmReminderTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmReminderSub')}</span></span></Row>
-              <Row><span className="text-[18px]">📲</span><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmAfterTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmAfterSub')}</span></span></Row>
-            </div>
-            <div className="mt-3 grid gap-2">
-              <PrimaryButton busy={busy} onClick={() => void send()}>{t('send')}</PrimaryButton>
-              <PrimaryButton secondary onClick={() => setConfirm(false)} disabled={busy}>{t('cancel')}</PrimaryButton>
-            </div>
-          </div>
+      <Sheet open={confirm} onOpenChange={(o) => { if (!o && !busy) setConfirm(false); }} className="bg-[#F4F4F8]"
+        title={t.rich('confirmTitle', { n: picked.size, num })}>
+        <div className={cn(CARD, 'divide-y divide-[#EFEFF4] overflow-hidden')}>
+          <Row><Mail aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmMailTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmMailSub')}</span></span></Row>
+          <Row><Repeat aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmReminderTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmReminderSub')}</span></span></Row>
+          <Row><Smartphone aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmAfterTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmAfterSub')}</span></span></Row>
         </div>
-      )}
+        <div className="mt-3 grid gap-2">
+          <PrimaryButton busy={busy} onClick={() => void send()}>{t('send')}</PrimaryButton>
+          <PrimaryButton secondary onClick={() => setConfirm(false)} disabled={busy}>{t('cancel')}</PrimaryButton>
+        </div>
+      </Sheet>
     </FlowScreen>
   );
 }
@@ -565,7 +561,7 @@ export function ImportEntry({ onOpen }: { onOpen: () => void }) {
       <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#F1EAFE] text-[#7C3AED]"><FileSpreadsheet className="h-[18px] w-[18px]" /></span>
       <span className="min-w-0 flex-1">
         <b className="block text-[14.5px] font-extrabold text-ink-700">{t('title')}</b>
-        <small className="block text-2xs text-ink-400">
+        <small className="block text-xs text-ink-400">
           {rows.length
             ? t.rich(stuck ? 'entrySummaryStuck' : 'entrySummary', { waiting, inApp, stuck, num })
             : t('entryEmpty')}

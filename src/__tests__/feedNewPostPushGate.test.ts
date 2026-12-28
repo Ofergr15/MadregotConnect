@@ -47,7 +47,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'role', 'extra_roles', 'is_super_user', 'email', 'is_youth', 'is_test_account', 'approved', 'group_id', 'status'],
-      feed_items: ['id', 'type', 'author_athlete_id', 'body', 'media', 'occurred_at', 'group_id', 'payload', 'visibility', 'deleted_at'],
+      feed_items: ['id', 'type', 'author_athlete_id', 'activity_id', 'body', 'media', 'occurred_at', 'group_id', 'payload', 'visibility', 'deleted_at'],
     },
     defaults: { feed_items: () => ({ id: uid(), payload: null, visibility: 'club', deleted_at: null }) },
     fail: (q) => (h.broken && q.table === 'athletes' ? { code: '57014', message: 'timeout' } : null),

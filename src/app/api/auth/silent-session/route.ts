@@ -1,3 +1,4 @@
+import { errorCode, errorWord } from '@/lib/errors/swallowed';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
       ...(athlete.name ? { name: athlete.name } : {}),
     }, { way: 'remembered_browser', headers: request.headers });
     if (result.error || !result.session) {
-      console.error('silent-session failed:', result.error);
+      console.error('silent-session failed:', errorWord(result.error));
       return NextResponse.json({ error: result.error || 'session_create_failed' }, { status: 500 });
     }
 
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
     if (refreshed) response.cookies.set(DEVICE_COOKIE, refreshed, DEVICE_COOKIE_OPTIONS);
     return response;
   } catch (err) {
-    console.error('silent-session failed:', err);
+    console.error('silent-session failed:', errorCode(err));
     return NextResponse.json({ error: 'silent_session_failed' }, { status: 500 });
   }
 }

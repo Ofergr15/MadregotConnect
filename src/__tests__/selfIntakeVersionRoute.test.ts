@@ -4,15 +4,19 @@ import { createMemoryDb } from './helpers/memory-db';
 /** The trainee's own answers and the coach's call share a row: a save says which answers it was filled over. Invented people only. */
 let mem: ReturnType<typeof createMemoryDb>;
 let viewing = false;
+/** Who asks: the trainee, or their coach. */
+let asCoach = false;
 const told: string[] = [];
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), COACH_ID: 'club' }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (o: { athleteId: string }) => { told.push(o.athleteId); } }));
 vi.mock('@/lib/academy/trainee-coaches', () => ({ coachIdsOf: async () => ['coach-1'] }));
 vi.mock('@/lib/auth/self-or-staff', () => ({
-  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 't1', email: 'trainee@example.com', role: 'runner', roles: ['runner'], isStaff: false, isSuperUser: false, ...(viewing ? { viewingAsBy: 'admin@example.com' } : {}) } }),
+  resolveVerifiedCaller: async () => (asCoach ? { denied: null, caller: { athleteId: 'coach-1', email: 'coach@example.com', role: 'academy_coach', roles: ['academy_coach'], isStaff: true, isSuperUser: false } } : { denied: null, caller: { athleteId: 't1', email: 'trainee@example.com', role: 'runner', roles: ['runner'], isStaff: false, isSuperUser: false, ...(viewing ? { viewingAsBy: 'admin@example.com' } : {}) } }),
 }));
+vi.mock('@/lib/academy/pairing-server', async (orig) => ({ ...(await orig<object>()), visibleTraineeIds: async () => new Set(['t1']) }));
 const { GET, PUT } = await import('@/app/api/academy/characterization/self/route');
+const planInputs = await import('@/app/api/academy/plan-inputs/route');
 
 const TABLE = 'academy_characterizations';
 const T0 = '2026-12-01T08:00:00.123456+00:00', T1 = '2026-12-01T09:00:00+00:00';
@@ -31,10 +35,10 @@ beforeEach(() => {
   told.length = 0;
   mem = createMemoryDb({
     schema: {
-      athletes: ['id', 'name', 'is_academy', 'academy_coach_id', 'coach_id'],
+      athletes: ['id', 'name', 'email', 'is_academy', 'academy_coach_id', 'coach_id'],
       academy_candidates: ['id', 'athlete_id', 'name', 'source', 'accepted_at'],
       athlete_activities: ['athlete_id', 'distance', 'start_time'],
-      [TABLE]: ['id', 'candidate_id', 'available_days', 'weekly_km', 'limitations', 'updated_at', ...Object.keys(PRIVATE)],
+      [TABLE]: ['id', 'candidate_id', 'available_days', 'weekly_km', 'limitations', 'target_race_date', 'updated_at', ...Object.keys(PRIVATE)],
     },
     unique: { [TABLE]: [['candidate_id']] },
   });
@@ -103,6 +107,22 @@ describe('nobody saved meanwhile', () => {
     expect((await put({ ...MINE, updatedAt })).status).toBe(200);
     expect(stored()[0]).toMatchObject({ weekly_km: 20, recorded_by: 'trainee@example.com' });
   });
+});
+
+// The recorder of the form is not always who wrote the note: a screen may say who recorded the form, never who wrote the note.
+it("a trainee changes the note on a form a coach recorded: the coach gets the new words, the recorder's name and the trainee's day", async () => {
+  mem.tables.athletes.push({ id: 'coach-1', name: 'Coach Synthetic', email: 'coach@example.com' });
+  coachSaves();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-05T22:30:00Z') }); // 6.12, 00:30 in Israel
+  try {
+    expect((await put({ ...MINE, limitations: 'left heel', updatedAt: T1 })).status).toBe(200);
+    asCoach = true;
+    const res = await planInputs.GET(new Request('http://localhost/api/academy/plan-inputs?athleteIds=t1'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.inputs.t1).toMatchObject({ limitation: 'left heel', recordedByName: 'Coach', answersUpdatedOn: '2026-12-06' });
+    expect(JSON.stringify(body)).not.toContain('@');
+  } finally { asCoach = false; vi.useRealTimers(); }
 });
 
 it('no version, as the app sends: saved over whatever is there, with the same answer as before', async () => {

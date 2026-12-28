@@ -148,12 +148,12 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   if (planned.length === 0) return { status: 'no-workouts' };
 
   // A race written for them waits beside their academy week, which leaves its day alone once it is
-  // on the watch (push-week.ts): so it goes first.
+  // on the watch, or in the iPhone's queue (push-week.ts, providers/apple.ts): so it goes first.
   let raced = false;
   let raceError: string | null = null;
   const raceMissing = new Set<string>();
   const lefts: Array<LeftBehind | undefined> = [];
-  if (!opts.planId && own.kind === 'academy' && provider !== 'apple') {
+  if (!opts.planId && own.kind === 'academy') {
     for (const r of weeksByHandOf(own.split, athleteId).filter((p) => personalDates(p, week).some((d) => d >= firstOpenDay(opts.today)))) {
       for (const date of personalDates(r, week)) {
         const out = await pushOwnWeek(athleteId, week, { planId: r.id, byRunner: true, date, today: opts.today });

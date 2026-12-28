@@ -11,7 +11,6 @@
   "src/app/api/academy/members/route.ts": 4,
   "src/app/api/academy/registrations/route.ts": 4,
   "src/app/api/academy/stats/route.ts": 3,
-  "src/app/api/academy/summary/route.ts": 2,
   "src/app/api/academy/tests/watch/route.ts": 1,
   "src/app/api/academy/trends/route.ts": 3,
   "src/app/api/activities/analysis/route.ts": 1,
@@ -58,7 +57,7 @@
   "src/app/api/plans/reimport/route.ts": 4,
   "src/app/api/plans/route.ts": 3,
   "src/app/api/program-weeks/route.ts": 1,
-  "src/app/api/public/stats/route.ts": 6,
+  "src/app/api/public/stats/route.ts": 1,
   "src/app/api/strava/disconnect/route.ts": 1,
   "src/app/api/strava/sync-activities/route.ts": 3,
   "src/app/api/surveys/[id]/route.ts": 2

@@ -66,7 +66,7 @@ describe('runs, by the workout', () => {
 
   it('today\'s session folds into one row; mine stays; others\' Strava runs and waiting members do not show', async () => {
     const r = await searchRuns(db as never, '1600', { athleteId: 'me' });
-    expect(r.today).toEqual([expect.objectContaining({ title: '10 × 1600', count: 5 })]);
+    expect(r.today).toEqual([expect.objectContaining({ title: '10 × 1600', count: 5, names: ['A', 'B', 'C', 'D', 'ME'], athleteIds: ['a', 'b', 'c', 'd', 'me'] })]);
     const ids = r.runs.map((x) => x.id);
     expect(ids[0]).toBe('me1');
     expect(ids).toContain('o1');

@@ -31,6 +31,9 @@ import { buildLast7Report, withWellness } from '@/lib/reports/last-7-days';
 import { buildPlanWeek, israelWallNow } from '@/lib/athletes/plan-week';
 import { readWellnessNights } from '@/lib/wellness/read';
 import { privateActivityIds } from '@/lib/feed/private-run';
+import { withoutMarked } from '@/lib/feed/only-me';
+import { marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
+import { errorCode } from '@/lib/errors/swallowed';
 import { publicView, readContext } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +41,7 @@ export const dynamic = 'force-dynamic';
 // PostgREST's db-max-rows: a feed_items answer this long may have been cut short.
 const FEED_PAGE = 1000;
 
-// GET /api/athletes/[id]/stats?weeks=10&runs=5
+/** GET /api/athletes/[id]/stats?weeks=10&runs=5: one athlete's training for the profile: totals, weeks, recent runs and records. For every member of the club. */
 //
 // Everything the unified athlete profile needs about someone's training, in ONE
 // request: all-time totals, the weekly km table, this week's km, the recent-runs
@@ -115,6 +118,7 @@ export async function GET(
     const maskedEarly = searchParams.get('as') === 'member' || !mayActFor(caller, id);
     const hidesPaceRead = maskedEarly ? athleteHidesPace(supabase, id) : Promise.resolve(false);
     hidesPaceRead.catch(() => {});
+    const marksRead = maskedEarly ? readBoardMarks(supabase, {}, [id]) : null; // `only_me_everywhere` (off); never rejects
     // `club_result_approval` (off = null): a teammate gets the public results only. Never rejects.
     const approvalRead = maskedEarly ? readContext(supabase, id) : null;
     const reads = Promise.all([
@@ -172,7 +176,12 @@ export async function GET(
     // Laps are pulled separately and only for the runs long enough to hold a PR
     // segment — see attach-laps.ts for why they don't ride along with the select
     // above, which everything else on this payload is built from.
-    const prRuns = applyPrLaps(filterQualifyingRuns(acts), prLaps);
+    // `only_me_everywhere`: a teammate's records, their history, the year's bests and the runs taken out are worked out without
+    // the runs marked "רק אני" and their copies. Marks not read: only the stated times, and `missing` says so.
+    const marks = await marksRead;
+    const recordsUnread = !!marks && marksUnread(marks);
+    const recordActs = recordsUnread ? [] : withoutMarked(acts, marks?.runs?.get(id));
+    const prRuns = applyPrLaps(filterQualifyingRuns(recordActs), prLaps);
     // Anything this athlete has corrected by hand. Read here as well as in
     // /api/athletes/prs because both routes render the same tiles on the same
     // screen, and a correction visible on one but not the other would be a worse
@@ -202,7 +211,7 @@ export async function GET(
     // (owner decision pending, R21 PROFILE-PACK P1). A failed read lists the runs as before
     // (lib/feed/private-run: a feed_items hiccup must not empty a profile); the hidden stats
     // keep their own fail-closed mask below.
-    const recentWide = buildRecentRuns(acts, runLimit + 10);
+    const recentWide = buildRecentRuns(marks ? recordActs : acts, runLimit + 10);
     const planWeekAll = planWeekBuilt;
     const last7All = buildLast7Report(acts, israelToday());
     const historyAll = computeRecordHistory(prRuns, shown.excluded);
@@ -220,6 +229,11 @@ export async function GET(
       const sets = await Promise.all(chunks.map((c) => privateActivityIds(supabase, c)));
       privateIds = new Set(sets.flatMap((x) => [...x]));
     }
+    // `only_me_everywhere`: a second copy of a marked run is not listed either. Marks not read: no run is, and `missing` says so.
+    if (marks) {
+      const open = new Set(recordActs.map((a) => a.id));
+      for (const a of acts) if (a.id && !open.has(a.id)) privateIds.add(a.id);
+    }
     const isPrivate = (rid: string | null | undefined) => !!rid && privateIds.has(rid);
     const recentRaw = recentWide.filter((r) => !isPrivate(r.id)).slice(0, runLimit);
     const last7Raw = privateIds.size
@@ -232,7 +246,7 @@ export async function GET(
         })()
       : planWeekAll;
     const hiddenById = new Map<string, Set<MaskedStat>>();
-    /** The runs on the weekly cards. The records' own runs are read with them and touch only the records. */
+    // The runs on the weekly cards. The records' own runs are read with them and touch only the records.
     let cardIds: string[] = [];
     if (masked) {
       // Every run whose time reaches this payload in any form: the recent list, the seven
@@ -401,10 +415,11 @@ export async function GET(
       prYear,
       prYearBests: recordsHidden ? Object.fromEntries(Object.keys(prYearBests).map((k) => [k, null])) : prYearBests,
       // The runs taken out, per distance, so the record screen can put them back.
-      prExcluded: recordsHidden ? {} : excludedRunsByBucket(acts, prExclusions),
+      prExcluded: recordsHidden ? {} : excludedRunsByBucket(recordActs, prExclusions),
+      ...(recordsUnread && { missing: ['marks'] }),
     });
   } catch (error) {
-    console.error('Failed to fetch athlete profile stats:', error);
+    console.error('Failed to fetch athlete profile stats:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch athlete profile stats' }, { status: 500 });
   }
 }

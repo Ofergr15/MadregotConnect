@@ -1,8 +1,9 @@
 import { isAcademyOnly } from '@/lib/plans/scope';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { publishedOf, type ClubWeekRow } from '@/lib/plans/published-week';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { youthPlanReader } from '@/lib/plans/scope-server';
+import { ownWeekOnlyFrom } from '@/lib/watch/easy-hold';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -175,7 +176,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ highlight });
   } catch (err: unknown) {
-    console.error('Feed highlight error:', err);
+    console.error('Feed highlight error:', errorCode(err));
     // This card sits on the app's landing page — a failure here must not be the
     // reason the feed shows an error state.
     return NextResponse.json({ highlight: null });
@@ -236,17 +237,18 @@ async function resolveWeekTarget(
     // null = the pack was not read, and then there is no target: another pack's kilometres are not theirs.
     const laneRead = groupNumberForAthlete(supabase, athleteId, weekStart).catch(() => null);
     // Both asked at once; the athlete's own week still wins over the club's.
-    const [own, club, who, youth] = await Promise.all([
+    const [own, club, who, youth, ownFrom] = await Promise.all([
       pick(true), pick(false),
       supabase.from('athletes').select('is_academy, group_id').eq('id', athleteId).maybeSingle(),
       youthPlanReader(athleteId),
+      ownWeekOnlyFrom(supabase, athleteId),
     ]);
     // An academy-only trainee has no club week: their target is their coach's plan or
     // nothing, never the club's (QA 11-18: a new trainee saw "מתוך 113 ק״מ").
     // A youth likewise: their own week or nothing (Y2, lib/plans/scope-server.ts).
     if (!own && who.error && !isSchemaMissing(who.error)) return none;
     // Not known whether they are a youth (null): the same.
-    const plan = youth !== false ? own : own ?? (isAcademyOnly(who.data as never) ? null : club);
+    const plan = youth !== false ? own : own ?? (isAcademyOnly(who.data as never) || (ownFrom !== null && weekStart >= ownFrom) ? null : club);
     if (!plan) return none;
     // The club week is read in the member's own pace lane, like the profile ring.
     const lane = own ? null : ((await laneRead) as Lane | null);

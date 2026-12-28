@@ -6,11 +6,15 @@ import { localesForAthletes, subscriptionsForAthletes } from '@/lib/push';
 import { withSendName } from '@/lib/notifications/send-approval';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
+import { errorCode } from '@/lib/errors/swallowed';
+import { aboutSession, LATE_KIND } from './stands';
+import { callOff, saidAbout, withHeldNote, withOneRecipient, type HeldNote } from '@/lib/notifications/send-approval';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { DAY_SESSION_FOR_ALL } from './flag';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { haveSecond } from './second';
 import { whoOfTheseSees } from './who-sees';
 import { defaultPushCopy, fromRow, latePushCopy, type DaySession, type LateNotice } from './model';
 
@@ -208,6 +212,37 @@ export function daySessionCopy(
   return { title: own?.title || d.title, body: own?.body || d.body };
 }
 
+/** Does the session's own message wait for an approval? Not read = no. */
+export const daySessionMessageWaits = async (date: string): Promise<boolean> => (await daySessionMessage(date)) === 'waits';
+/** Of a session marked as told at `notifiedAt`: does its message still wait, or was it refused, not answered or called off, so that nobody has it? Null = it went, or not read. */
+export const daySessionMessage = (date: string, notifiedAt: string | null = null) => saidAbout(createServerClient(), 'day_session', aboutSession(date), notifiedAt);
+/** The session was deleted or taken down: no question about it goes out any more. True = its own message was one, so nobody has it. Never throws:
+ *  what could not be called off here is checked once more before it is sent (./stands). */
+export async function callOffSession(date: string): Promise<boolean> {
+  try { return (await callOff(createServerClient(), aboutSession(date))).has('day_session'); } catch (err) {
+    console.error('[day-session] the messages that wait were not called off, they are checked again before they go:', date, errorCode(err));
+    return false;
+  }
+}
+
+/** The "coach is late" notice was taken back, or another took its place: its question goes, and the session's own stays as it is. Never throws, as above. */
+export async function callOffLate(date: string): Promise<void> {
+  await callOff(createServerClient(), aboutSession(date), LATE_KIND).catch((err: unknown) => { console.error('[day-session/late] the notice that waits was not called off, it is checked again before it goes:', date, errorCode(err)); });
+}
+
+/** `send` with what became of its message: it goes, it waits for an approval, or it could not be put to the owner and is not sent. To one person it goes at once. */
+export async function tellOfSession<T>(date: string, people: number, note: HeldNote, send: () => Promise<T>): Promise<T> {
+  return withHeldNote(aboutSession(date), note, () => (people === 1 ? withOneRecipient(send) : send()));
+}
+
+/** Nobody has its message and it does not wait. The mark goes, so that publishing again sends it. `at`: that mark only. True = it went. Never throws. */
+export async function unmarkNotified(id: string, at?: string | null): Promise<boolean> {
+  const q = createServerClient().from('day_sessions').update({ notified_at: null }).eq('id', id);
+  const { data, error } = await (at ? q.eq('notified_at', at) : q).select('id').then((r) => r, (err: unknown) => ({ data: null, error: err }));
+  if (error) console.error(`[day-session] ${id}: marked as told, and nobody was`);
+  return !!data?.length;
+}
+
 /** The push + the inbox row, through the club's usual fan-out. Returns devices reached. */
 export async function sendDaySessionPush(s: DaySession, recipients: string[], now: Date = new Date(), own?: { title: string | null; body: string | null }, devices?: Devices): Promise<number> {
   if (!recipients.length) return 0;
@@ -272,6 +307,7 @@ export async function setLate(date: string, late: LateNotice | null): Promise<Da
  * Who hears about the late notice: the RSVPs ONLY — athletes who said "coming"
  * (workout_attendance.attending = true) to that date. Keyed the way attendance is: the
  * Sunday plan week + day of week (migration 029), never the Monday activity week.
+ * Not whose session is the date's second one: the notice is about the first (./second.ts; not read throws).
  */
 export async function lateRecipients(date: string): Promise<string[]> {
   const db = createServerClient();
@@ -283,11 +319,16 @@ export async function lateRecipients(date: string): Promise<string[]> {
     .eq('day_of_week', dow)
     .eq('attending', true);
   if (error) throw error;
-  return [...new Set(((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id))];
+  const coming = [...new Set(((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id))];
+  const second = await haveSecond(db, coming, date);
+  return second.size ? coming.filter((id) => !second.has(id)) : coming;
 }
 
-/** Push + inbox row, kind `day_session_late`. Returns devices reached. */
-export async function sendLatePush(s: DaySession, late: LateNotice, recipients: string[]): Promise<number> {
+/** Push + inbox row, kind `day_session_late`. Returns devices reached. While it waits for an approval it is tied to its session, and `note` says so. */
+export async function sendLatePush(s: DaySession, late: LateNotice, recipients: string[], note: HeldNote = { waits: false, lost: false }): Promise<number> {
+  return withHeldNote(aboutSession(s.date), note, () => pushLate(s, late, recipients));
+}
+async function pushLate(s: DaySession, late: LateNotice, recipients: string[]): Promise<number> {
   if (!recipients.length) return 0;
   const url = '/feed';
   const copy = (locale: NotificationLocale) => latePushCopy(late, s, locale === 'en' ? 'en' : 'he');
