@@ -102,6 +102,40 @@ describe('the week editor of a trainee with no week of their own', () => {
     expect(saved).toMatchObject({ athlete_id: T, week_start: NEXT });
   });
 
+  describe('"copy last week" and a pace update that counts from the week it goes into', () => {
+    const decided = (tempo: number, week_start: string, created_at: string) => ({ athlete_id: T, coach_id: 'coach', kind: 'pace', action: 'apply', basis_test_date: '2026-12-01', week_start, changes: { tempo, easy: tempo }, evidence: null, reason: null, created_at });
+    beforeEach(() => {
+      // 6 km in half an hour: 5:00.
+      db.tables.academy_tests.push({ id: 'x', athlete_id: T, test_date: '2026-12-01', protocol: '30min', duration_sec: 1800, distance_m: 6000, excluded_reason: null, status: 'approved' });
+      db.tables.academy_coach_decisions.push(decided(6, W, '2026-12-20T08:00:00Z'), decided(-10, NEXT, '2026-12-28T08:00:00Z'));
+    });
+    const own = (...workouts: object[]) => db.tables.weekly_plan_versions.push({ id: uid(), week_start: W, athlete_id: T, plan_id: null, version: 1, body: { workouts }, state: 'published', source: null, created_at: '2026-12-20' });
+    const copied = async () => (await S.copyLastWeek(db.client as never, NEXT, 'coach', T))!.body.workouts;
+
+    it('their own week: the update in the paces comes off and that week\'s goes on, once; a pace with none is as it was', async () => {
+      // 5:00 with the first 6 in it, and a pace somebody typed.
+      own({ dayOfWeek: 2, name: 'a', paceAdjust: { tempo: 6, easy: 6 }, steps: [paced(306, 5000, { targetZone: 'threshold' })] }, { dayOfWeek: 4, name: 'b', steps: [paced(306, 5000)] });
+      const [a, b] = await copied();
+      expect([a.steps[0].targetPaceMinPerKm, a.paceAdjust]).toEqual([296, { tempo: -4, easy: -4 }]);
+      expect([b.steps[0].targetPaceMinPerKm, b.paceAdjust]).toEqual([306, undefined]);
+    });
+
+    it('an update that was not read: an error, and nothing is saved', async () => {
+      own({ dayOfWeek: 2, name: 'a', paceAdjust: { tempo: 6 }, steps: [paced(306, 5000)] });
+      fails = (q) => q.table === 'academy_coach_decisions';
+      await expect(copied()).rejects.toBeTruthy();
+      expect(db.tables.weekly_plan_versions).toHaveLength(1);
+    });
+
+    it('from the club\'s week: that week\'s update too, and the club\'s own copy is as it was', async () => {
+      publish(FLAT);
+      const at = (240 * 300) / ref(2, 30), [w] = await copied();
+      near(w.steps[0], at - 4);
+      expect(w.paceAdjust).toEqual({ tempo: -4, easy: -4 });
+      expect((await S.copyLastWeek(db.client as never, NEXT, 'coach'))!.body.workouts[0].steps[0].targetPaceMinPerKm).toBe(240);
+    });
+  });
+
   it.each(['groups', 'academy_tests', 'academy_coach_decisions'])('%s cannot be read: an error, and nothing is saved', async (table) => {
     publish(FLAT);
     fails = (q) => q.table === table;

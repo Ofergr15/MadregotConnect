@@ -66,7 +66,7 @@ describe('leaderboardOptOutIds', () => {
 });
 
 describe('GET /api/activities/[id]/kudos', () => {
-  const call = () => kudosGet(new Request('http://x/api/activities/r1/kudos?athleteId=a'), { params: Promise.resolve({ id: 'r1' }) }).then((r) => r.json());
+  const call = () => kudosGet(new Request('http://x/api/activities/r1/kudos?athleteId=a'), { params: Promise.resolve({ id: 'r1' }) }).then(async (r) => (r.ok ? r.json() : { status: r.status, said: await r.text() }));
   beforeEach(() => {
     // A tiny fake: the route reads the counter and the likes joined to athletes (an embed).
     const likes = [
@@ -87,11 +87,9 @@ describe('GET /api/activities/[id]/kudos', () => {
     };
     db = { ...db, client: fake as never };
   });
-  it('no verified session: the count only, no names', async () => {
-    h.denied = new Response(null, { status: 401 });
-    const body = await call();
-    expect(body).toMatchObject({ count: 2, givenByMe: false, givers: [] });
-    expect(JSON.stringify(body)).not.toMatch(/Eylon|Asaf/);
+  it.each([401, 403])('no session of a member (%i): the refusal, and nothing beside it', async (status) => {
+    h.denied = new Response(null, { status });
+    expect(await call()).toEqual({ status, said: '' });
   });
   it('a signed-in member: names as before', async () => {
     const body = await call();

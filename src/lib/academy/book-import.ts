@@ -33,6 +33,7 @@
 
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { hasAbsolutePaces, type LibraryEntry, type LibraryKind, type LibraryStep } from './library';
+import { applyPaceAdjust } from './coach-tools';
 import { laneWorkouts, type Lane } from './group-lane';
 import { absoluteToLibrary, centrePct, fromLibrarySteps, guessKind, structureKey, structureName, toneOfPct } from './book-steps';
 
@@ -262,7 +263,8 @@ export function buildImport({ plans, thresholds, clubReferenceSec, existing }: B
         continue;
       }
 
-      const converted = absoluteToLibrary(w.steps, reference);
+      // The trainee's pace update is theirs, not the workout's: whoever gets it from the book gets their own.
+      const converted = absoluteToLibrary(applyPaceAdjust(w, reference, {}).steps, reference);
       if (hasAbsolutePaces(converted.steps)) continue;
       const key = importKeyOf(converted.steps);
       const g = groups.get(key) ?? { key, steps: [], reasons: new Set<ImportReason>(), sources: [], hint, saveable: true };

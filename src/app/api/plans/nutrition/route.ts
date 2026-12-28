@@ -36,11 +36,13 @@ export async function GET(request: Request) {
       .eq('coach_id', COACH_ID)
       .eq('type', 'nutrition')
       .order('created_at', { ascending: false })
-      .limit(LIST_LIMIT);
+      // One more than is shown: it says that there are older ones.
+      .limit(LIST_LIMIT + 1);
 
     if (error) throw error;
 
-    return NextResponse.json({ plans: plans || [] });
+    const rows = plans || [];
+    return NextResponse.json({ plans: rows.slice(0, LIST_LIMIT), ...(rows.length > LIST_LIMIT ? { truncated: true } : {}) });
   } catch (error) {
     console.error('Failed to fetch nutrition plans:', errorCode(error));
     return NextResponse.json(

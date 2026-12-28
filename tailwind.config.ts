@@ -232,9 +232,12 @@ const config: Config = {
         // remove a correctness-depends-on-the-parent trap. /10 through /15 keep
         // the plain token; do not "finish" the sweep.
         'accent-red-ink': '#8F2B2B', // 6.03:1 on its own /20 over card, 5.51:1 over page
-        // The three דבוקה tints on the league table, read off the frame's
-        // rgba() row fills. Squad colour still comes from resolveGroup() at
-        // runtime; these are the design's reference values.
+        // Pack 2, the class twins of GROUP_HEX[1] and GROUP_INK_HEX[1] in src/lib/utils.ts (28.12, ticket 164): the app's yellow,
+        // and the ink for text on it or on white. packTwoColour.test.ts holds the two files together.
+        pack: { 2: '#EAB308', '2-ink': '#854D0E' },
+        // The league table's tints, read off the frame's rgba() row fills. Squad colour comes from resolveGroup() at
+        // runtime. `band-2` was pack 2's colour until 28.12; it is only the app's sky blue now (notices, icons, academy
+        // hints), and nothing of a pack may use it.
         band: {
           1: '#1525FF',
           2: '#159AFF',

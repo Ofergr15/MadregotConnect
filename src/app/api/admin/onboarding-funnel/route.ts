@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
     const [board, more] = await Promise.all([loadOnboardingJourney(db, new Date(), auth.user.canApprove === true), lifecycleOn(db, auth.user.athleteId)]);
     return NextResponse.json(more ? await withDecisions(db, board) : board);
   } catch (error) {
-    console.error('[onboarding-funnel] GET failed:', error);
+    console.error('[onboarding-funnel] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load the joiners'), { status: 500 });
   }
 }

@@ -35,7 +35,9 @@ import {
 } from './book-steps';
 import { ZONE_INTENSITY, resolveLibraryWorkout, type LibraryStep } from './library';
 import type { ComplianceColor } from './compliance';
-import { PACE_KINDS, kindShift, paceKindOf, unshiftPace, type PaceAdjust, type PaceKind, type ZoneOverrides } from './pace-kinds';
+import { withoutBandNote } from './day-send';
+import { pacesOf, withoutPaces } from './pace-text';
+import { PACE_KINDS, appliedShift, kindShift, paceKindOf, type PaceAdjust, type PaceKind, type ZoneOverrides } from './pace-kinds';
 
 // ── Kinds ──────────────────────────────────────────────────────────────────────────────
 
@@ -385,13 +387,10 @@ function shiftStep(step: WorkoutStep, thresholdSec: number, target: PaceAdjust, 
   if (out.repeatSteps) out.repeatSteps = out.repeatSteps.map(s => shiftStep(s, thresholdSec, target, applied));
   if (!pacedStep(out)) return out;
   const c = centre(out.targetPaceMinPerKm, out.targetPaceMaxPerKm)!;
-  // Classified on the pace as it stands; an update is at most 15 s/km, so the boundary
-  // between kinds is not crossed by the update itself in any real case.
-  // The same classification the book's screens show a pace with (pace-kinds.ts).
-  // With a pace set by hand that is not so: it can sit in another zone than the one it was set
-  // for, and would be moved as that zone's. So it is classified on the pace before any update.
-  const at = target.zones || applied.zones ? unshiftPace(c, thresholdSec, applied) : c;
-  const by = kindShift(at, thresholdSec, target) - kindShift(at, thresholdSec, applied);
+  // Classified on the pace before any update, by the rule the book's screens show a pace with (pace-kinds.ts).
+  const [fast, slow] = [out.targetPaceMinPerKm ?? out.targetPaceMaxPerKm!, out.targetPaceMaxPerKm ?? out.targetPaceMinPerKm!];
+  const was = appliedShift({ min: fast, max: slow }, thresholdSec, applied, out.targetZone);
+  const by = kindShift(c - was, thresholdSec, target) - was;
   if (!by) return out;
   if (typeof out.targetPaceMinPerKm === 'number') out.targetPaceMinPerKm = clamp(out.targetPaceMinPerKm + by);
   if (typeof out.targetPaceMaxPerKm === 'number') out.targetPaceMaxPerKm = clamp(out.targetPaceMaxPerKm + by);
@@ -693,6 +692,20 @@ function unpace(step: WorkoutStep): WorkoutStep {
   return out;
 }
 
+/**
+ * The name and the note as somebody else may read them: with no pace of the trainee they were written for (the rule of a workout
+ * from a pack, senior-pick `fromClubPaces`), and with no "by the level", which is said again of whom it is true (`markBandPriced`).
+ * `priced`: their steps, with the update in and without. A name that held a pace is replaced by the shape.
+ */
+export function wordsForAnother(said: { name: string; description?: string | null }, priced: WorkoutStep[][], shape: LibraryStep[]): { name: string; note: string | null } {
+  const own = priced.flatMap(pacesOf);
+  const note = withoutBandNote(said.description);
+  const bare = withoutPaces(said.name, own);
+  if (bare === said.name) return { name: said.name, note: (note && withoutPaces(note, own)) || null };
+  const model = fromLibrarySteps(shape);
+  return { name: (model ? structureName(model) : bare) || 'אימון', note: (note && withoutPaces(note, own)) || null };
+}
+
 export interface CopiedWorkout {
   workout: ParsedWorkout;
   changes: StepChange[];
@@ -748,6 +761,10 @@ export function copyWorkout(input: {
     name = changes.length || /^(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)$/.test(workout.name.trim()) ? structureName(progressed.steps) : workout.name;
     distanceM = bookTotals(progressed.steps, target ?? null).distanceM;
   }
+  // To oneself the paces stay in the words.
+  const said = same ? { name, note: withoutBandNote(workout.description) || null } : wordsForAnother({ name, description: workout.description }, [input.workout.steps, workout.steps], steps);
+  name = said.name;
+  const description = said.note;
 
   // Said by the source, words included: a copy may be named by its shape, and the words are lost with the name.
   const optional = isOptionalWorkout(workout) ? { optional: true } : typeof workout.optional === 'boolean' ? { optional: false } : {};
@@ -756,11 +773,11 @@ export function copyWorkout(input: {
     dayOfWeek,
     name,
     ...kept,
-    ...(workout.description ? { description: workout.description } : {}),
+    ...(description ? { description } : {}),
     steps: [],
   };
   if (ref && target) {
-    const resolved = resolveLibraryWorkout({ name, notes: workout.description ?? null, steps }, { thresholdPaceSec: target, dayOfWeek });
+    const resolved = resolveLibraryWorkout({ name, notes: description, steps }, { thresholdPaceSec: target, dayOfWeek });
     if (resolved) {
       const adjusted = applyPaceAdjust({ ...resolved, paceAdjust: undefined }, target, same && !input.sourceThresholdSec ? {} : input.targetAdjust ?? {});
       return { workout: { ...adjusted, ...kept }, changes, paced: true, modelled: !!model, distanceM };
@@ -768,7 +785,7 @@ export function copyWorkout(input: {
   }
   // No paces: the shape only. Resolved against the typical threshold for lengths, then the
   // pace targets are taken off, so the watch gets distances and rests and no alarm.
-  const shaped = resolveLibraryWorkout({ name, notes: workout.description ?? null, steps }, { thresholdPaceSec: ESTIMATE_THRESHOLD_SEC, dayOfWeek });
+  const shaped = resolveLibraryWorkout({ name, notes: description, steps }, { thresholdPaceSec: ESTIMATE_THRESHOLD_SEC, dayOfWeek });
   return {
     workout: { ...base, steps: (shaped?.steps ?? workout.steps).map(unpace) },
     changes,

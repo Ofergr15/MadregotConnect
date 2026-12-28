@@ -793,6 +793,18 @@ describe('POST /api/academy/day-plan', () => {
     return { tue, rep: tue.steps[1].repeatSteps![0] };
   };
 
+  it('the club\'s other days, saved with the first workout, have the update as well', async () => {
+    update({ tempo: 6 });
+    state.weeks.shahar = { planId: null, workouts: [] };
+    tokens.find((t) => t.id === 'shahar')!.group_id = 'pack-1';
+    const day = (dayOfWeek: number) => ({ dayOfWeek, name: `d${dayOfWeek}`, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'pace', targetZone: 'threshold', targetPaceMinPerKm: 266, targetPaceMaxPerKm: 274 }] } as ParsedWorkout);
+    state.senior = [day(2), day(4)];
+    expect((await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } })).status).toBe(200);
+    const all = writes.find((x) => x.table === 'weekly_plans' && x.op === 'insert')!.row.parsed_workouts.workouts as ParsedWorkout[];
+    const thu = all.find((w) => w.dayOfWeek === 4)!;
+    expect([thu.steps[0].targetPaceMinPerKm, thu.steps[0].targetPaceMaxPerKm, thu.paceAdjust]).toEqual([272, 280, { tempo: 6 }]);
+  });
+
   it('sends at the pace update in force: the pace the screen shows is the pace stored, with the marker', async () => {
     update({ reps: -7 });
     await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: '5 × 1 ק״מ', notes: null, steps: toLibrarySteps(model) } });

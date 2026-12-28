@@ -5,16 +5,16 @@ import expected from '@/lib/supabase/expected-schema.json';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 const S = uid(), A = uid();
-let db: ReturnType<typeof createMemoryDb>, broken: boolean;
+let db: ReturnType<typeof createMemoryDb>, broken: boolean, others: boolean;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>()), resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: A, isStaff: true, isSuperUser: false } }) }));
 const { GET } = await import('@/app/api/surveys/[id]/route');
 
 beforeEach(() => {
-  broken = false;
+  broken = others = false;
   db = createMemoryDb({
     schema: Object.fromEntries(Object.entries((expected as unknown as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)])),
-    fail: (q) => (broken && q.table === 'survey_responses' ? { message: 'timeout' } : null),
+    fail: (q) => (q.table === 'survey_responses' && (broken || (others && !!q.columns?.includes('created_at'))) ? { message: 'timeout' } : null),
   });
   for (const [table, rows] of Object.entries({
     surveys: [{ id: S, question_he: 'q', options_he: ['a', 'b'], audience_type: 'all' }],
@@ -25,3 +25,4 @@ beforeEach(() => {
 const ask = () => GET(new NextRequest(`http://x/api/surveys/${S}?athleteId=${A}`), { params: Promise.resolve({ id: S }) });
 it('read: my answer', async () => { expect(await (await ask()).json()).toMatchObject({ myResponses: [1] }); });
 it('not read: an error, not "no answers"', async () => { broken = true; expect((await ask()).status).toBe(500); });
+it('what everybody answered was not read: no results, not 0 for each option, and my answer stays', async () => { others = true; expect(await (await ask()).json()).toMatchObject({ myResponses: [1], results: null }); });

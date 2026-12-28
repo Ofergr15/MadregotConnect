@@ -1,5 +1,7 @@
 'use client';
 
+import { DuplicateNote, NotCompared } from './BookDuplicate';
+import { bookRefusal, notCompared, type BookRefusal } from '@/lib/academy/book-refusal';
 import { useMemo, useState } from 'react';
 import { KIND_REQUIRED_TEXT, kindChosen, kindHint, type KindChoice } from '@/lib/academy/kind-choice';
 import { LIBRARY_KINDS } from '@/lib/academy/library';
@@ -61,6 +63,9 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
   const [results, setResults] = useState<Record<string, SendResult>>({});
   // One reason for all of them, so it is said once above the list and not on every row.
   const [packsUnclear, setPacksUnclear] = useState(false);
+  const [refusal, setRefusal] = useState<BookRefusal | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [savingBook, setSavingBook] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'taken' | 'failed'>('idle');
   const [finished, setFinished] = useState(false);
 
@@ -71,6 +76,26 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
     }
     return draft.name;
   }, [draft, t]);
+
+  const what = JSON.stringify(draftSteps(draft));
+  const saveToBook = async (saveAnyway = false, name = saveName) => {
+    setSavingBook(true);
+    try {
+      const res = await fetch('/api/academy/library', {
+        method: 'POST',
+        headers: await apiHeaders(true),
+        body: JSON.stringify({ name, kind: saveKind, scope: 'mine', notes: draft.notes, steps: draftSteps(draft), ...(saveAnyway ? { saveAnyway } : {}) }),
+      }).catch(() => null);
+      const answer = await res?.json().catch(() => null);
+      const refused = res && !res.ok ? bookRefusal(res.status, answer, { name, what, anyway: saveAnyway }) : null;
+      // No answer, or an error of another kind: the note stays with what was typed in it, to try again.
+      if (refused || res?.ok) setRefusal(refused);
+      setUnread(!!res?.ok && notCompared(answer));
+      setSaveState(res?.ok ? 'saved' : refused ? 'idle' : res?.status === 409 ? 'taken' : 'failed');
+    } finally {
+      setSavingBook(false);
+    }
+  };
 
   const finish = async () => {
     setBusy(true);
@@ -104,12 +129,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
         setPacksUnclear(!!answer && !answer.ok && (answer.body as { code?: string } | null)?.code === 'pace-groups-unclear');
       }
       if (save && saveState !== 'saved' && kindChosen(saveKind)) {
-        const res = await fetch('/api/academy/library', {
-          method: 'POST',
-          headers: await apiHeaders(true),
-          body: JSON.stringify({ name: saveName, kind: saveKind, scope: 'mine', notes: draft.notes, steps: draftSteps(draft) }),
-        }).catch(() => null);
-        setSaveState(res?.ok ? 'saved' : res?.status === 409 ? 'taken' : 'failed');
+        await saveToBook();
       }
       setFinished(true);
     } finally {
@@ -218,7 +238,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
         <span className="min-w-0 flex-1">
           <b className="block text-[17px] font-extrabold text-ink-900">{t('saveToBook')}</b>
           <small className="mt-0.5 block truncate text-[13.5px] text-ink-400">
-            {saveState === 'saved' ? t('savedToBook') : saveState === 'taken' ? t('saveTaken') : saveState === 'failed' ? t('saveFailed') : <>&quot;<bdi>{saveName}</bdi>&quot;</>}
+            {saveState === 'saved' ? t('savedToBook') : saveState === 'taken' ? t('saveTaken') : saveState === 'failed' ? t('saveFailed') : <>&quot;<bdi>{refusal?.sent.name ?? saveName}</bdi>&quot;</>}
           </small>
         </span>
         <button
@@ -233,6 +253,18 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
           <i className={cn('absolute top-1 h-[22px] w-[22px] rounded-full bg-white transition-all', save ? 'left-1' : 'left-[24px]')} />
         </button>
       </div>
+      {refusal && (
+        <DuplicateNote
+          refusal={refusal}
+          name={refusal.sent.name}
+          what={what}
+          busy={savingBook}
+          canRename={false}
+          onAnyway={() => void saveToBook(true, refusal.sent.name)}
+          onOtherName={name => void saveToBook(refusal.sent.anyway, name)}
+        />
+      )}
+      {unread && <NotCompared />}
       {save && saveState !== 'saved' && (
         <div className="space-y-1.5 px-1">
           {kindHint(draft.kind, saveKind) && (

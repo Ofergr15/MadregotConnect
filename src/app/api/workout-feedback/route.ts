@@ -286,6 +286,13 @@ export async function GET(request: Request) {
         read = [...others, ...dayReports].sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''));
       }
       const data = inScope(read, scope, r => r.athlete_id);
+      // The list is full, so there may be older answers that are not in it: the runs they are about, for "who has not answered" and to say so.
+      type AnswerKey = Pick<FeedbackDbRow, 'athlete_id' | 'garmin_activity_id'>;
+      const answeredRuns = () => fetchAllRows<AnswerKey>((from, to) => {
+        const q = supabase.from('workout_feedback').select('id, athlete_id, garmin_activity_id').gte('created_at', since);
+        return (scope ? q.in('athlete_id', [...scope]) : q).order('id').range(from, to) as never;
+      });
+      const full = (feedbackRes.data?.length ?? 0) >= LIST_ROWS;
       const activeAthletes = inScope(activeRes.data as unknown as ActiveAthleteDbRow[] | null, scope, a => a.id);
 
       // Whoever was never let in keeps their row, with no name or picture, for whoever may not see them.
@@ -314,7 +321,7 @@ export async function GET(request: Request) {
         .order('start_time', { ascending: false })
         .order('id')
         .range(from, to) as never);
-      const [sees, actsRes, threads, recentActs] = await Promise.all([
+      const [sees, actsRes, threads, recentActs, everyAnswer] = await Promise.all([
         painAnswerEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id), { cover: true }),
         actIds.length > 0
           ? supabase
@@ -331,6 +338,7 @@ export async function GET(request: Request) {
         // list is about. Not read is a failed answer, after one more try: the apps say
         // "everybody answered" for an empty list, and know a failure only by the status.
         recentRuns().catch(recentRuns),
+        full ? answeredRuns().catch(answeredRuns) : null,
       ]);
 
       const actMap = new Map<number, FeedbackActivityDbRow>();
@@ -375,7 +383,7 @@ export async function GET(request: Request) {
       // rows; the coach only needs to know who to nudge *right now*.)
       const feedbackKey = (athleteId: string, activityId: number | null) => `${athleteId}:${activityId}`;
       const coveredKeys = new Set(
-        (data || []).map(r => feedbackKey(r.athlete_id, r.garmin_activity_id)),
+        [...(data || []), ...(everyAnswer ?? [])].map(r => feedbackKey(r.athlete_id, r.garmin_activity_id)),
       );
       const latestByAthlete = new Map<string, FeedbackActivityDbRow>();
       for (const act of recentActs) {
@@ -411,6 +419,8 @@ export async function GET(request: Request) {
       return NextResponse.json({
         items,
         missing,
+        // Older answers from these days are not in `items`, and `counts` are of the ones that are.
+        ...(everyAnswer && everyAnswer.length > (data || []).length ? { truncated: true } : {}),
         counts: {
           total: items.length,
           pain: items.filter((i) => i.pain === true).length,

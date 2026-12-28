@@ -19,7 +19,7 @@ import {
   loadSeniorSeed,
 } from '@/lib/academy/book-server';
 import {
-  MOST_ON_A_DAY, addToDay, countOn, decideRecipients, hasWorkoutOn, mergeDay, resolveThreshold, sendCandidates, withBandNote, withoutBandNote, type PaceBasis, type SkipReason,
+  MOST_ON_A_DAY, addToDay, countOn, decideRecipients, hasWorkoutOn, mergeDay, resolveThreshold, sendCandidates, withBandNote, type PaceBasis, type SkipReason,
 } from '@/lib/academy/day-send';
 import {
   hasAbsolutePaces, resolveLibraryWorkout, type LibraryStep,
@@ -27,7 +27,7 @@ import {
 import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { sameVersions, versionsOf, withoutMarks } from '@/lib/plan-builder/week-version';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
-import { applyPaceAdjust } from '@/lib/academy/coach-tools';
+import { applyPaceAdjust, wordsForAnother } from '@/lib/academy/coach-tools';
 import { clubFitOn } from '@/lib/academy/club-fit-server';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
@@ -255,12 +255,15 @@ export async function GET(request: Request) {
       // not only auto-detection"): the coach re-opens a SENT day, fixes it and sends again —
       // the send replaces it on the watch (push-week replaces by plan and date) and edits the
       // thread's day card in place. Its paces are the trainee's own, so it is restated against
-      // their own threshold; the coach's name and note are kept, not re-derived.
+      // their own threshold. The name and the note are the coach's, without this trainee's paces: the day can be sent to more, and the steps say the pace.
       existingEdit: (() => {
         const w = myWeek.workouts.find(x => x.dayOfWeek === dayOfWeek);
         if (!w || !mine.sec) return null;
-        const draft = seniorFromWorkout(w as ParsedWorkout, mine.sec);
-        return { ...draft, name: w.name || draft.name, notes: withoutBandNote(w.description ?? null) };
+        // Without their pace update: the screens and the send add it, and to somebody else theirs.
+        const plain = applyPaceAdjust(w as ParsedWorkout, mine.sec, {});
+        const draft = seniorFromWorkout(plain, mine.sec);
+        const { name, note } = wordsForAnother({ name: w.name || draft.name, description: w.description }, [w.steps ?? [], plain.steps ?? []], draft.steps);
+        return { ...draft, name, notes: note };
       })(),
       others,
     });
@@ -445,7 +448,9 @@ export async function POST(request: Request) {
     const unwritten = decisions.flatMap(d => (d.action === 'send' && !weeks[d.id]?.planId ? [d] : []));
     const noClub = await noClubWeekIds(supabase, unwritten.map(d => d.id));
     await Promise.all(unwritten.map(async (d) => {
-      seeds.set(d.id, noClub.has(d.id) ? [] : await loadSeniorSeed(supabase, d.id, weekStart, d.thresholdSec, { orThrow: true, clearPacks: true }));
+      const club = noClub.has(d.id) ? [] : await loadSeniorSeed(supabase, d.id, weekStart, d.thresholdSec, { orThrow: true, clearPacks: true });
+      // With their pace update, as the workout that is sent: the other days are their own week from now on.
+      seeds.set(d.id, club.map((w) => applyPaceAdjust(w, d.thresholdSec, adjusts[d.id] ?? {})));
     }));
     /** What the day has in the plan now, by name: rest is no workout. */
     const plainOf = (w: ParsedWorkout) => JSON.parse(JSON.stringify([w.name, w.steps]));

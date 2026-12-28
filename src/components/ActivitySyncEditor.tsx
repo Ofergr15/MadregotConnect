@@ -74,6 +74,16 @@ function isFeedHiddenField(v: unknown): v is FeedHiddenField {
   return v === 'calories' || v === 'heart_rate' || v === 'pace' || v === 'power';
 }
 
+/** What the run hides now, with what the person changed here on top. A value this page does not draw stays as it is. */
+function withChanges(now: unknown, opened: ReadonlySet<FeedHiddenField>, wanted: ReadonlySet<FeedHiddenField>): FeedHiddenField[] {
+  const out = new Set((Array.isArray(now) ? now : []) as FeedHiddenField[]);
+  for (const { key } of HIDDEN_FIELD_DEFS) {
+    if (wanted.has(key) === opened.has(key)) continue;
+    if (wanted.has(key)) out.add(key); else out.delete(key);
+  }
+  return Array.from(out);
+}
+
 /**
  * Strava-style bottom sheet shown right after a new Garmin/Strava activity
  * syncs, letting the athlete customize how the auto-created feed post looks
@@ -123,6 +133,8 @@ export function ActivitySyncEditor({
   const visibilityChosenRef = useRef(false);
   const chooseVisibility = (v: 'club' | 'private') => { visibilityChosenRef.current = true; setVisibility(v); };
   const [hidden, setHidden] = useState<Set<FeedHiddenField>>(new Set());
+  // As it was when the sheet opened: only what is different from it is the person's own change.
+  const openedHiddenRef = useRef<ReadonlySet<FeedHiddenField>>(new Set());
 
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -139,7 +151,8 @@ export function ActivitySyncEditor({
       setMedia(item.media);
       if (!visibilityChosenRef.current) setVisibility(item.visibility === 'private' ? 'private' : 'club');
       const rawHidden = (item.payload?.hiddenFields as unknown[]) || [];
-      setHidden(new Set(rawHidden.filter(isFeedHiddenField)));
+      openedHiddenRef.current = new Set(rawHidden.filter(isFeedHiddenField));
+      setHidden(new Set(openedHiddenRef.current));
       if (typeof item.payload?.tag === 'string') setTag(item.payload.tag);
       if (item.activity?.activityName) {
         setActivityName(item.activity.activityName);
@@ -226,12 +239,27 @@ export function ActivitySyncEditor({
 
     setSaving(true);
     setSaveError(null);
+    // The list is saved whole, and it can be changed elsewhere while this sheet is open (the app, another tab). Nothing changed here:
+    // it is not sent. Changed: it is read again first, and with no answer nothing is saved, or a stat that was hidden would show.
+    const opened = openedHiddenRef.current;
+    let hiddenFields: FeedHiddenField[] | null = null;
+    if (HIDDEN_FIELD_DEFS.some(({ key }) => hidden.has(key) !== opened.has(key))) {
+      try {
+        const { item } = await fetchFeedItemByActivity(activity.id);
+        if (item.id !== feedItem.id) throw new Error('another item');
+        hiddenFields = withChanges(item.payload?.hiddenFields, opened, hidden);
+      } catch {
+        setSaveError(t('hiddenNotRead'));
+        setSaving(false);
+        return;
+      }
+    }
     try {
       await updateFeedItem(feedItem.id, {
         body: caption,
         ...(visibilityChosenRef.current ? { visibility, visibilityChosen: true as const } : {}),
         media,
-        hiddenFields: Array.from(hidden),
+        ...(hiddenFields ? { hiddenFields } : {}),
         tag: tag.trim() || null,
         ...(nameChanged ? { activityName: finalName } : {}),
       });

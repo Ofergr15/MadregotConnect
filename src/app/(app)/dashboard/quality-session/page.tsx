@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Bell, Camera, Crown, Ruler, Star, Timer, Zap, ZoomIn } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { getViewMode, useIsSuperUser } from '@/lib/impersonation';
-import { GROUP_HEX } from '@/lib/utils';
+import { GROUP_HEX, GROUP_ON_HEX } from '@/lib/utils';
 import { PackShareFlow, type PackChoice } from '@/components/share/PackShareFlow';
 import { ShareSheet } from '@/components/ShareSheet';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
@@ -41,6 +41,8 @@ import './quality-session.css';
 
 const REFRESH_MS = 60_000;
 const COLOR: Record<0 | Pack, string> = { 0: '#8E8E93', 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2] };
+/** What is written on it. */
+const onColor = (p: 0 | Pack) => (p ? GROUP_ON_HEX[p - 1] : '#ffffff');
 const ltr = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
 /** The page's words, with the names of packs and of a run's parts. */
 function useWords() {
@@ -456,7 +458,7 @@ function Scatter({ seen, pack, zoom, setZoom, sel, onPick }: {
           const p = at(s);
           return (
             <button key={s.runner.run.id} className={`dot ${sel === s.runner.run.id ? 'on' : ''} ${isOut(p) ? 'out' : ''}`}
-              style={{ ['--c' as string]: COLOR[s.runner.run.pack], left: pct(p.x), bottom: pct(p.y) }}
+              style={{ ['--c' as string]: COLOR[s.runner.run.pack], ['--on' as string]: onColor(s.runner.run.pack), left: pct(p.x), bottom: pct(p.y) }}
               onClick={() => onPick(s.runner.run.id)} aria-label={s.runner.run.name}>
               {initials(s.runner.run.name)}
             </button>
@@ -544,7 +546,7 @@ function Detail({ s, pack, onBack, onShare, opening }: {
     <>
       <button className="back" onClick={onBack}>› {packName(pack)}</button>
       <div className="hd">
-        <div className="av" style={{ background: COLOR[pack] }}>{initials(run.name)}</div>
+        <div className="av" style={{ background: COLOR[pack], color: onColor(pack) }}>{initials(run.name)}</div>
         <div>
           <b dir="ltr">{run.name}</b>
           <div className="sub">{packName(pack)} · {tr.rich('finishedAt', { time: run.end, bdi: ltr })}</div>

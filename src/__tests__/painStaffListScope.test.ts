@@ -115,6 +115,14 @@ describe('GET /api/pain-reports?staff=1 — scope before the cap, no N+1 (T112)'
     expect(items.some((r) => r.athleteId === COACH)).toBe(false);
   });
 
+  it('more than 200 are open: the newest 200, and it says that there are more', async () => {
+    caller = staff(ADMIN, ['admin']);
+    const read = async () => (await GET(new Request('http://x/api/pain-reports?staff=1', { headers: { authorization: 'Bearer t' } }))).json();
+    expect(await read()).toMatchObject({ truncated: true, items: { length: 200 } });
+    caller = staff(COACH, ['coach']);
+    expect(await read()).not.toHaveProperty('truncated');
+  });
+
   it('runs a constant number of queries, not one per report', async () => {
     caller = staff(COACH, ['coach']);
     await list();

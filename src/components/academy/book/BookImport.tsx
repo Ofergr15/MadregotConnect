@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { fromLibrarySteps, profileBar } from '@/lib/academy/book-steps';
 import type { ImportCandidate, ImportStatus } from '@/lib/academy/book-import';
 import { Sheet } from '@/components/ui';
+import { NotBroughtList, useNotBrought } from './BookDuplicate';
 import { BarButton, CARD, N, PrimaryButton, ProfileBar, RICH } from './ui';
 
 // ── "כל האימונים שכבר באפליקציה ייובאו לכאן" — the review before the import ─────────────
@@ -41,6 +42,8 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
   const [busy, setBusy] = useState(false);
   const [written, setWritten] = useState<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const left = useNotBrought();
+  const clearLeft = useRef(left.clear);
 
   // Which opening an answer belongs to: a save that lands after the sheet was closed and opened again is not this one's.
   const run = useRef(0);
@@ -48,7 +51,7 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
   useEffect(() => {
     if (!open) return;
     run.current += 1;
-    setData(null); setError(false); setPicked(new Set()); setKinds({}); setBusy(false); setWritten(null); setSaveError(null);
+    setData(null); setError(false); setPicked(new Set()); setKinds({}); setBusy(false); setWritten(null); setSaveError(null); clearLeft.current();
     let cancelled = false;
     (async () => {
       try {
@@ -81,13 +84,21 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { if (here()) setSaveError(res.status === 409 ? t('import.nameTaken') : t('import.failed')); return; }
-      if (here()) setWritten(Number(body.written || 0));
+      if (here()) { setWritten(Number(body.written || 0)); left.take(body); }
       onImported?.();
     } catch {
       if (here()) setSaveError(t('import.failed'));
     } finally {
       if (here()) setBusy(false);
     }
+  };
+
+  const saveAnyway = async (key: string) => {
+    const mine = run.current;
+    const more = await left.anyway(key, { keys: [key], kinds: { [key]: kinds[key] } }, () => mine === run.current);
+    if (!more) return;
+    setWritten(n => (n ?? 0) + more);
+    onImported?.();
   };
 
   const toggle = (row: Row) => {
@@ -143,6 +154,7 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
               ))}
             </div>
             {saveError && <p className="text-center text-sm font-bold text-accent-red-ink">{saveError}</p>}
+            {written !== null && <NotBroughtList list={left} onAnyway={key => void saveAnyway(key)} />}
             <div className={CARD}>
               {ordered.map(row => {
                 const model = row.steps ? fromLibrarySteps(row.steps) : null;

@@ -1104,6 +1104,36 @@ and are **not** filtered through `callerVisibility` (youth and test accounts are
 a new per-person field must be staff-only or filtered first. Pinned by `src/__tests__/clubSummaryRoute.test.ts` and
 `clubSummary.test.ts`.
 
+Recorded exposure change, **2026-12-28** (owner decision 28.12; flag `health_declaration`, **default off**, admin-only to switch):
+`GET /api/admin/health-declaration` lists **names and statuses only** (status, signed on, valid until, version): never an answer, nor why
+a form waits. The owner and admins see the club, the academy manager the academy's members, an academy coach their own trainees now.
+Everyone else, a club coach too: 403. Admins and academy coaches get only members known to be 21 or more, and members of the under-21 club
+are in no list at all; `notShown` counts, with no name, whoever is left out for age or a missing birth date. **Answers are opened one
+person at a time** (`GET /api/admin/health-declaration/[athleteId]`, its PDF and signature), always through `mayReadAnswers`
+(`src/lib/health-declaration/rules.ts`), and each opening is recorded before anything is shown. Switch off, or no approved text: 404.
+A new reader goes into `mayReadAnswers`, never into a route. Pinned by `src/__tests__/healthAnswersRoles.test.ts`.
+
+Recorded exposure change, **2026-12-28** (R52; flag `native_pack_evening_map`, club scope, **default off**, also needs `route_area_cut`):
+`GET /api/packs/[id]/evening-map` gives **a member of that pack, or staff**, one map of where the pack ran this evening, and who ran:
+name, photo, whole km. Staff get the same answer as a member. The lines are one mixed list: none says whose it is, and there is no hour,
+pace or id. The areas around starts and ends are left out for everyone. Only viewers and runners known to be 21 or more; runs marked
+"רק אני" are out; under 4 runners there is nothing. Made once, at 21:30, and shown until the next day at 16:00. Switch off: 404; not
+of the pack: 403. Contract `docs/native-contracts/pack-evening-map.md`.
+
+Recorded exposure change, **2026-12-28** (flag `signin_password`, **default off**, admin-only to switch; migration 467): a member known
+to be 21 or more may choose a password. `POST /api/auth/password` and `/api/auth/password/forgot` are public and give **no
+session**: a right password mails the sign-in code, and `/api/auth/email-code` opens the session as before.
+`GET /api/me/password` tells only the signed-in member whether they chose one. With `staff_password_reset` too (default off), an admin
+may mail a member a one-time link, and sees neither the link nor the address. Nobody, staff included, can read a password.
+Switch off: 404. Contract `docs/native-contracts/signin-v2.md`.
+
+Recorded exposure change, **2026-12-28** (R179; flag `join_account_first`, club scope, **default off**, counts only with
+`native_join_flow`): after the mailed code, `POST /api/public/join/verify` also gives a new person a session of **an account that
+waits** (`invited`, `approved = false`). With it they read their **own** request, on any phone (`POST /api/public/join/mine`);
+`requireSession` answers 403 to everything outside `src/lib/auth/approval-gate.ts` until the club approves, pinned by
+`src/__tests__/invitedReachesNoClubContent.test.ts`. No such account is made at the address of a member, of staff, of the academy or of
+somebody who was removed. Switch off: as before. Contract `docs/native-contracts/signin-v2.md`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

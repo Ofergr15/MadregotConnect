@@ -12,7 +12,7 @@ export function toneOfPct(pct: number): 'e' | 't' | 'f' {
   return 'f';
 }
 
-import { zoneCentrePace, zoneOfPace } from './library';
+import { ZONE_INTENSITY, resolveIntensity, zoneCentrePace, zoneOfPace } from './library';
 
 export type PaceKind = 'reps' | 'tempo' | 'easy';
 export const PACE_KINDS: readonly PaceKind[] = ['reps', 'tempo', 'easy'];
@@ -51,6 +51,40 @@ export function kindShift(centreSec: number, thresholdSec: number, adjust: PaceA
   const byZone = zoneShift(centreSec, thresholdSec, adjust.zones);
   if (byZone != null) return byZone;
   return Math.round(adjust[paceKindOf(centreSec, thresholdSec)] ?? 0);
+}
+
+/**
+ * How far `applied` moved a stored band, from where it is now. An update can carry a pace over the line between two kinds
+ * (threshold 4:30, tempo -10: 4:20 is a reps pace), so the kind is not read off the pace as it stands: every move whose
+ * pace before it would really have been moved that way is weighed.
+ *   - one: that one;
+ *   - a band that is the step's own zone before the move: that one;
+ *   - of the moves whose pace before them is in the step's zone: "not moved" if it is one of them, else that move;
+ *   - a zone set by hand can have moved it: that one, so a pace that already has it stays when another update comes;
+ *   - "not moved": a coach's typed pace near the line between two kinds, on a step with no zone, stays as typed;
+ *   - else the nearest to the step's zone, and with no zone the pace as it stands.
+ */
+export function appliedShift(band: { min: number; max: number }, thresholdSec: number, applied: PaceAdjust | null | undefined, zone?: string | null): number {
+  const now = (band.min + band.max) / 2;
+  if (!applied || !(thresholdSec > 0) || !(now > 0)) return 0;
+  const byHand = Object.entries(applied.zones ?? {}).flatMap(([z, set]) => { const mid = zoneCentrePace(thresholdSec, z); return typeof set === 'number' && set > 0 && mid ? [Math.round(set - mid)] : []; });
+  const moves = new Set([0, ...PACE_KINDS.map((k) => Math.round(applied[k] ?? 0)), ...byHand]);
+  const fits = [...moves].filter((by) => now - by > 0 && kindShift(now - by, thresholdSec, applied) === by);
+  if (fits.length === 1) return fits[0]!;
+  const own = zone ? ZONE_INTENSITY[zone] : undefined;
+  const pure = own && resolveIntensity(thresholdSec, own);
+  // A copy to another threshold rounds each end again, so the zone's own band is known by its ends and its middle, not to the second.
+  const isPure = (by: number) => !!pure && Math.abs(band.min - by - pure.min) <= 2 && Math.abs(band.max - by - pure.max) <= 2
+    && Math.abs(now - by - (pure.min + pure.max) / 2) <= 1;
+  const off = (by: number) => (own ? Math.abs((own.fastPct + own.slowPct) / 2 - (thresholdSec / (now - by)) * 100) : 0);
+  const nearest = (of: number[]) => of.reduce<number | undefined>((x, y) => (x === undefined || off(y) < off(x) ? y : x), undefined);
+  const inZone = own ? fits.filter((by) => zoneOfPace(now - by, thresholdSec) === zone) : [];
+  return fits.find(isPure)
+    ?? (inZone.includes(0) ? 0 : nearest(inZone))
+    ?? fits.find((by) => zoneShift(now - by, thresholdSec, applied.zones) === by)
+    ?? fits.find((by) => by === 0)
+    ?? (own ? nearest(fits) : undefined)
+    ?? kindShift(now, thresholdSec, applied);
 }
 
 /**

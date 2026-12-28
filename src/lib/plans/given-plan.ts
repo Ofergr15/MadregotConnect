@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { PLAN_STATUSES } from './plan-status';
@@ -219,7 +220,7 @@ async function asPublished<T extends GivenPlanRow & { athlete_id: string }>(db: 
   type Live = { plan_id: string | null; athlete_id: string; week_start: string; published_at: string | null; body: unknown };
   const live = await fetchAllRows<Live>((from, to) => db.from('weekly_plan_versions').select('id, plan_id, athlete_id, week_start, published_at, body').eq('state', 'published')
     .in('week_start', [...new Set(edited.map((r) => day(r.week_start_date)))]).in('athlete_id', edited.map((r) => r.athlete_id)).order('id').range(from, to))
-    .catch((err) => { console.error('[given-plan] what was published was not read:', (err as { message?: string } | null)?.message); return null; });
+    .catch((err) => { console.error('[given-plan] what was published was not read:', errorCode(err)); return null; });
   const out = new Map(of);
   for (const row of edited) {
     const mine = live?.filter((v) => v.athlete_id === row.athlete_id && day(v.week_start) === day(row.week_start_date));

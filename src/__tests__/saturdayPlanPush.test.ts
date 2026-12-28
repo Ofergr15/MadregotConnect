@@ -8,12 +8,12 @@ import { COACH_ID } from '@/lib/constants';
 type Note = { athleteId: string; kind: string; category: string; url: string; copy: (l: string) => { title: string; body: string } };
 let db: ReturnType<typeof createMemoryDb>;
 let broken: (q: { table: string; op: string; filters: string[] }) => boolean = () => false;
-const h = vi.hoisted(() => ({ notes: [] as unknown[], watch: [] as Array<{ id: string; notify?: boolean }>, youth: { ids: new Set<string>(), failed: false } }));
+const h = vi.hoisted(() => ({ notes: [] as unknown[], watch: [] as Array<{ id: string; notify?: boolean }>, cutAt: Infinity, youth: { ids: new Set<string>(), failed: false } }));
 const notes = () => h.notes as Note[];
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; notify?: boolean }) => { h.watch.push({ id: o.athlete.id, notify: o.notify }); return { status: 'success' }; } }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
-vi.mock('@/lib/push', () => ({ notifyAthlete: async (n: unknown) => { h.notes.push(n); return {}; }, notifyAthletes: async (l: unknown[]) => { h.notes.push(...l); return []; } }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async (n: unknown) => { h.notes.push(n); return {}; }, notifyAthletes: async (l: unknown[]) => { if (h.notes.length >= h.cutAt) throw new Error('cut'); h.notes.push(...l); return []; } }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
 vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
@@ -40,7 +40,7 @@ const runner = (id: string, o: object = {}) => db.tables.athletes.push({ id, nam
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T14:20:00Z') });
-  h.notes.length = 0; h.watch.length = 0; h.youth = { ids: new Set(), failed: false }; broken = () => false;
+  h.notes.length = 0; h.watch.length = 0; h.cutAt = Infinity; h.youth = { ids: new Set(), failed: false }; broken = () => false;
   db = createMemoryDb({
     schema: {
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
@@ -81,6 +81,21 @@ describe('the round hour', () => {
     ['the night of the spring change', '2027-03-25T20:30:00Z', '2027-03-26T04:00:00.000Z'],
     ['the night of the autumn change', '2027-10-30T19:30:00Z', '2027-10-31T05:00:00.000Z'],
   ])('%s', (_n, from, to) => expect(il(from)).toBe(to));
+});
+
+describe('a run that is cut in the middle of a group', () => {
+  it('ten at most are recorded and were not told; the next run tells everybody after them, and nobody twice', async () => {
+    const ids = Array.from({ length: 34 }, (_, i) => `m${i}`);
+    ids.forEach((id) => runner(id));
+    const tell = () => T.tellWeek(db.client, { week: W, who: null, door: 'saturday' }, ids);
+    const recorded = () => db.tables.scheduled_notifications.filter((r) => r.kind === T.TOLD_KIND).length;
+    h.cutAt = 20;
+    await expect(tell()).rejects.toThrow('cut');
+    expect([told().length, recorded()]).toEqual([20, 30]);
+    h.cutAt = Infinity;
+    await tell();
+    expect([told().length, new Set(told()).size, recorded()]).toEqual([24, 24, 34]);
+  });
 });
 
 describe('published with no choice', () => {

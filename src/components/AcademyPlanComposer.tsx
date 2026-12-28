@@ -25,6 +25,8 @@ import { laneForBand, laneWorkouts, lanesDiffer, LANE_MARKS, type Lane } from '@
 import {
   entryHeadline, entryShape, entryVolume, filterLibrary, type LibraryEntry,
 } from '@/lib/academy/library';
+import { DuplicateNote, NotCompared } from '@/components/academy/book/BookDuplicate';
+import { bookRefusal, notCompared, type BookRefusal } from '@/lib/academy/book-refusal';
 import { useBookVocab, type BookVocab } from '@/components/academy/libraryText';
 import {
   bookEntryIds, materialiseWeek, weekGaps, type PlanSlot, type Recipient,
@@ -213,6 +215,9 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, o
   const [error, setError] = useState<string | null>(null);
   // The coach's own list of workouts: a workout that did not get into it, or was not taken off it.
   const [libraryFailed, setLibraryFailed] = useState<'save' | 'delete' | null>(null);
+  const [refused, setRefused] = useState<{ workout: ParsedWorkout; refusal: BookRefusal } | null>(null);
+  const [libraryUnread, setLibraryUnread] = useState(false);
+  const [librarySaving, setLibrarySaving] = useState(false);
   const tb = useTranslations('academyBookList');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const watchNotes = useWatchNotes();
@@ -412,18 +417,31 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, o
   };
 
   // Save a workout to the reusable library (fire-and-forget, refresh list).
-  const saveToLibrary = useCallback(async (w: ParsedWorkout) => {
+  const saveToLibrary = useCallback(async (w: ParsedWorkout, saveAnyway = false) => {
     setLibraryFailed(null);
+    setRefused(null);
+    setLibraryUnread(false);
+    setLibrarySaving(true);
     try {
       const res = await fetch('/api/academy/workouts', {
         method: 'POST',
         headers: await bearerHeaders(),
-        body: JSON.stringify({ name: w.name, workout: w }),
+        body: JSON.stringify({ name: w.name, workout: w, ...(saveAnyway ? { saveAnyway } : {}) }),
       });
-      if (!res.ok) setLibraryFailed('save');
+      const answer = await res.json().catch(() => null);
+      const refusal = res.ok ? null : bookRefusal(res.status, answer, { name: w.name, what: JSON.stringify(w.steps), anyway: saveAnyway });
+      if (refusal) setRefused({ workout: w, refusal });
+      else if (!res.ok) setLibraryFailed('save');
+      setLibraryUnread(res.ok && notCompared(answer));
       fetchLibrary();
-    } catch { setLibraryFailed('save'); /* non-blocking */ }
+    } catch { setLibraryFailed('save'); /* non-blocking */ } finally { setLibrarySaving(false); }
   }, [fetchLibrary]);
+
+  /** The saved workout that is there already, in a line; the list is read again after every save. */
+  const describeSaved = async (id: string) => {
+    const there = library.find(w => w.id === id);
+    return there ? [there.name, sessionLine(there.workout.steps || [], words)].filter(Boolean).join(' · ') : null;
+  };
 
   const deleteLibraryWorkout = async (id: string) => {
     setLibraryFailed(null);
@@ -988,6 +1006,17 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, o
       )}
 
       {libraryFailed === 'save' && <SaveFailed text={tb('saveFailed')} className="px-1" />}
+      {refused && (
+        <DuplicateNote
+          refusal={refused.refusal}
+          name={refused.workout.name}
+          what={JSON.stringify(refused.workout.steps)}
+          busy={librarySaving}
+          onAnyway={() => void saveToLibrary(refused.workout, true)}
+          describe={describeSaved}
+        />
+      )}
+      {libraryUnread && <NotCompared />}
       {error && (
         <div className="flex items-center gap-2 bg-accent-red/10 border border-accent-red/30 text-accent-red-ink rounded-xl px-4 py-3 text-sm">
           <XCircle className="h-4 w-4 shrink-0" /> {error}

@@ -1,4 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { errorCode } from '@/lib/errors/swallowed';
 import { COACH_ID } from '@/lib/constants';
 import { BUCKET_LABEL, clock, parseRecordUrl } from './model';
 import { sessionDayLabel, toSessionPhotos } from '@/lib/quality-session/photos';
@@ -113,6 +115,7 @@ export async function cheerSuggestions(db: Db, now: Date = new Date()): Promise<
 
 export interface RecentItem {
   id: string; kind: 'message' | 'cheer' | 'survey' | 'photos'; text: string; at: string; likes: number; comments: number;
+  /** People who answered the poll. Null = no poll here, or not read. */
   answers: number | null; emoji: string;
   /** Phones the post's push reached, when it was recorded (a message's or a survey's row); null = not known. */
   delivered: number | null;
@@ -136,13 +139,13 @@ export async function recentPublished(db: Db, limit = 6): Promise<RecentItem[]> 
   const delivered = new Map<string, number>();
   await Promise.all([
     // People, not rows: a survey with more than one answer has a row per answer (161).
-    surveyIds.length ? db.from('survey_responses').select('survey_id, athlete_id').in('survey_id', surveyIds).then(({ data: resp }) => {
+    surveyIds.length ? fetchAllRows<{ survey_id: string; athlete_id: string }>((from, to) => db.from('survey_responses').select('survey_id, athlete_id').in('survey_id', surveyIds).order('id').range(from, to)).then((resp) => {
       const who = new Map<string, Set<string>>();
-      for (const r of (resp || []) as Array<{ survey_id: string; athlete_id: string }>) {
+      for (const r of resp) {
         const s = who.get(r.survey_id) ?? new Set<string>(); s.add(r.athlete_id); who.set(r.survey_id, s);
       }
-      for (const [k, v] of who) answers.set(k, v.size);
-    }) : null,
+      for (const id of surveyIds) answers.set(id, who.get(id)?.size ?? 0);
+    }, (err: unknown) => { console.error('[publish] who answered the polls was not read', errorCode(err)); }) : null, // the number stays not known
     // A survey's push is its own scheduled_notifications row (api/admin/surveys); a message's
     // post carries the id of the row that sent it (lib/feed/announce.ts).
     surveyIds.length ? db.from('scheduled_notifications').select('survey_id, sent_count').in('survey_id', surveyIds).then(({ data: n }) => {
@@ -166,7 +169,7 @@ export async function recentPublished(db: Db, limit = 6): Promise<RecentItem[]> 
     const d = sid ? delivered.get(`s:${sid}`) : nid ? delivered.get(`n:${nid}`) : undefined;
     return {
       id: r.id, kind, text: (name || (r.body || '').replace(/@\[([^\]]+)\]\([0-9a-f-]{36}\)/gi, '$1').split('\n')[0]).slice(0, 70),
-      at: r.occurred_at, likes: r.like_count ?? 0, comments: r.comment_count ?? 0, answers: sid ? answers.get(sid) ?? 0 : null, emoji,
+      at: r.occurred_at, likes: r.like_count ?? 0, comments: r.comment_count ?? 0, answers: sid ? answers.get(sid) ?? null : null, emoji,
       delivered: d ?? null,
       ...(photos ? { thumb: r.media?.[0]?.url ?? null, photos: r.media?.length ?? 0 } : {}),
     };

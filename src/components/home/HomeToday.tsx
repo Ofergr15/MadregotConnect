@@ -151,7 +151,7 @@ function Clap({ activityId, athleteId }: { activityId: string; athleteId: string
   const [given, setGiven] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    fetch(`/api/activities/${activityId}/kudos?athleteId=${encodeURIComponent(athleteId)}`)
+    apiHeaders().then((headers) => fetch(`/api/activities/${activityId}/kudos?athleteId=${encodeURIComponent(athleteId)}`, { headers }))
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (d) setGiven(!!d.givenByMe); })
       .catch(() => {});

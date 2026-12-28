@@ -5,7 +5,7 @@ import { loadLeaflet } from '@/lib/leaflet';
 import { BASEMAP_ATTRIBUTION, BASEMAP_MAX_ZOOM, BASEMAP_URL_TEMPLATE } from '@/lib/basemap';
 import { sizedImageUrl } from '@/lib/images/variants';
 import type { RunMeetup } from '@/lib/runs/meetups';
-import { packHex } from './parts';
+import { packHex, packInk, packOn } from './parts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -61,8 +61,8 @@ export function MeetupsMap({ meetups, selected, onSelect, className }: {
         ? `<img src="${esc(sizedImageUrl(m.host.avatarUrl, 24) ?? m.host.avatarUrl)}" alt="" referrerpolicy="no-referrer" style="width:24px;height:24px;border-radius:50%;object-fit:cover" />`
         : `<span style="width:24px;height:24px;border-radius:50%;background:#E6E8FF;color:#1525FF;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:12px">${esc((m.host.name[0] || '?').toUpperCase())}</span>`;
       // A 100×46 box anchored at its bottom centre — the tap area — with the pill inside it.
-      const html = `<div style="width:100px;height:46px;display:flex;align-items:flex-end;justify-content:center"><div dir="rtl" style="display:flex;align-items:center;gap:5px;white-space:nowrap;background:${on ? c : '#fff'};color:${on ? '#fff' : '#111218'};border:2.5px solid ${c};border-radius:99px;padding:2px 8px 2px 2px;box-shadow:0 4px 12px rgba(0,0,0,.22);font:900 13px -apple-system,system-ui,sans-serif;${on ? 'transform:scale(1.12);transform-origin:bottom center;' : ''}">
-        ${face}<span>${esc(m.startTime)}</span><span style="font-size:11px;border-radius:99px;padding:1px 6px;background:${on ? '#fff' : c};color:${on ? c : '#fff'}">${m.going.length}</span></div></div>`;
+      const html = `<div style="width:100px;height:46px;display:flex;align-items:flex-end;justify-content:center"><div dir="rtl" style="display:flex;align-items:center;gap:5px;white-space:nowrap;background:${on ? c : '#fff'};color:${on ? packOn(m.pack) : '#111218'};border:2.5px solid ${c};border-radius:99px;padding:2px 8px 2px 2px;box-shadow:0 4px 12px rgba(0,0,0,.22);font:900 13px -apple-system,system-ui,sans-serif;${on ? 'transform:scale(1.12);transform-origin:bottom center;' : ''}">
+        ${face}<span>${esc(m.startTime)}</span><span style="font-size:11px;border-radius:99px;padding:1px 6px;background:${on ? '#fff' : c};color:${on ? packInk(m.pack) : packOn(m.pack)}">${m.going.length}</span></div></div>`;
       const key = `${m.lat!.toFixed(3)},${m.lng!.toFixed(3)}`;
       const k = atSpot.get(key) ?? 0;
       atSpot.set(key, k + 1);

@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { apiError } from '@/lib/api-error';
 import { isMarked, onlyMeOn, readOnlyMeRuns, withoutMarked, type OnlyMeRun, type OnlyMeRuns, type OnlyMeViewer } from '@/lib/feed/only-me';
@@ -102,7 +103,7 @@ async function openRows(db: Db, snapshot: ClubRecordsSnapshot, athleteId: string
     return await rows;
   } catch (err) {
     kept.delete(key);
-    console.error('Club records: one runner\'s other runs not read:', (err as { message?: string })?.message);
+    console.error('Club records: one runner\'s other runs not read:', errorCode(err));
     return null;
   }
 }

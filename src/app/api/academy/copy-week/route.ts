@@ -4,7 +4,7 @@ import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds, clubVersionOf, loadSeniorSeed, loadTrainees, loadTraineeWeeks } from '@/lib/academy/book-server';
 import {
-  PROGRESSIONS, activeAdjust, copyWeek, targetWeeks, type Progression,
+  PROGRESSIONS, activeAdjust, adjustInWeek, copyWeek, targetWeeks, type Progression,
 } from '@/lib/academy/coach-tools';
 import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, weekAlreadyThere, weekCounts, writeWeek, type WeekWriteResult,
@@ -176,6 +176,8 @@ export async function GET(request: Request) {
         thresholdSec: priced(t, t.id).sec,
         paceBasis: priced(t, t.id).basis,
         adjust: activeAdjust(decisions.rows.filter(d => d.athleteId === t.id), basis[t.id]?.testDate ?? null).adjust,
+        // What the copy writes in each of these weeks: an update counts from its own week.
+        weekAdjusts: Object.fromEntries(weeks.map(w => [w, adjustInWeek(decisions.rows.filter(d => d.athleteId === t.id), basis[t.id]?.testDate ?? null, w)])),
         existing: counts[t.id] ?? {},
         weekVersions: versions[t.id],
         hasGarmin: t.hasGarmin,
@@ -286,7 +288,7 @@ export async function POST(request: Request) {
       const t = byId.get(id);
       if (!t || !goesTo(id)) return leftOut(id, 'not-active');
       const target = priced(id);
-      const adjust = activeAdjust(decisions.rows.filter(d => d.athleteId === id), basis[id]?.testDate ?? null).adjust;
+      const theirs = decisions.rows.filter(d => d.athleteId === id);
       for (let k = 0; k < weeks.length; k++) {
         const weekStart = weeks[k];
         if (Date.now() - startedAt >= STOP_AFTER_MS) {
@@ -297,7 +299,7 @@ export async function POST(request: Request) {
           workouts,
           sourceThresholdSec: priced(sourceId).sec,
           targetThresholdSec: target.sec,
-          targetAdjust: adjust,
+          targetAdjust: adjustInWeek(theirs, basis[id]?.testDate ?? null, weekStart),
           sameTrainee: id === sourceId,
           mode,
           times: mode === 'plus5' || mode === 'plus10' ? k + 1 : 1,
@@ -432,7 +434,7 @@ async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekS
   const target = resolveThreshold(basis[athleteId]?.thresholdSec, trainees[0]?.bandThresholdSec, basis[athleteId]?.source);
   const seed = await loadSeniorSeed(supabase, athleteId, weekStart, target.sec, { orThrow: true, clearPacks: true, club });
   if (!seed.length) return NextResponse.json({ error: 'no-club-week' }, { status: 409 });
-  const adjust = activeAdjust(decisions.rows, basis[athleteId]?.testDate ?? null).adjust;
+  const adjust = adjustInWeek(decisions.rows, basis[athleteId]?.testDate ?? null, weekStart);
   const copied = copyWeek({ workouts: seed, sourceThresholdSec: target.sec, targetThresholdSec: target.sec, targetAdjust: adjust, sameTrainee: false, mode: 'same' });
   const open = new Set(daysFrom(weekStart, israelToday()));
   let into: Target | { unread: string };

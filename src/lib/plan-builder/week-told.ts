@@ -51,8 +51,8 @@ export const PLAN_RULE = 'everybody with a published plan for the week who was n
 export const planWordsHash = (w: { he: PushCopy; en: PushCopy }) => sameHashOf(PLAN_RULE, [w.he.title, w.he.body, w.en.title, w.en.body]);
 export const SATURDAY_HOUR = 18;
 export const saturdayGroupOf = (week: string) => `plan:saturday:${week}`;
-/** People per claim: a run that is cut leaves at most this many recorded and not told. */
-const TELL_BATCH = 25;
+/** People per claim: a run that is cut leaves at most this many recorded and not told. As many as notifyAthletes has on the way at a time. */
+const TELL_BATCH = 10;
 
 /** One switch for the whole club. A failed read is off: every door does what it did before. */
 export const planTellOn = async (db: Db): Promise<boolean> => (await planTellSince(db)) !== null;

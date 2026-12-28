@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { COACH_ID } from '@/lib/constants';
 import { shapePostResults } from '@/lib/content/hub';
@@ -33,12 +34,15 @@ export async function GET(request: Request) {
       surveyId
         ? Promise.all([
           db.from('surveys').select('options_he').eq('id', surveyId).maybeSingle(),
-          db.from('survey_responses').select('option_index, athlete_id').eq('survey_id', surveyId),
+          // Not read is an error, not "nobody answered".
+          fetchAllRows<{ option_index: number; athlete_id: string }>((from, to) => db.from('survey_responses')
+            .select('option_index, athlete_id').eq('survey_id', surveyId).order('id').range(from, to)),
         ])
         : Promise.resolve(null),
       // The same row the hub shows, so the header and the "delivered" number match it.
       recentPublished(db, 60).then((list) => list.find((p) => p.id === id) ?? null).catch(() => null),
     ]);
+    if (survey?.[0].error) throw survey[0].error;
     const results = shapePostResults({
       postedAt: row.occurred_at,
       likerIds: ((likes || []) as Array<{ athlete_id: string }>).map((l) => l.athlete_id),
@@ -47,8 +51,8 @@ export async function GET(request: Request) {
       members: ((people || []) as Array<{ id: string; name: string | null; last_seen_at: string | null }>).map((p) => ({ id: p.id, name: p.name || '', lastSeenAt: p.last_seen_at })),
       survey: survey ? {
         options: ((survey[0].data as { options_he?: string[] } | null)?.options_he) ?? [],
-        responses: ((survey[1].data || []) as Array<{ option_index: number }>).map((r) => r.option_index),
-        voters: new Set(((survey[1].data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id)).size,
+        responses: survey[1].map((r) => r.option_index),
+        voters: new Set(survey[1].map((r) => r.athlete_id)).size,
       } : null,
     });
     return NextResponse.json({

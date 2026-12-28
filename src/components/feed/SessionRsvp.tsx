@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
-import { cn, GROUP_HEX } from '@/lib/utils';
+import { cn, GROUP_HEX, GROUP_INK_HEX, GROUP_ON_HEX } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { packLabel, type Lineup, type LineupFace } from '@/lib/attendance/lineup';
 import { SaveFailed } from '@/components/ui';
@@ -93,6 +93,8 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
         {order.map((i) => {
           const p = data.packs[i];
           const hex = GROUP_HEX[i];
+          const ink = GROUP_INK_HEX[i];
+          const onHex = GROUP_ON_HEX[i];
           const isHome = i === home;
           const chosen = going === i;
           const other = going != null && !chosen;
@@ -101,14 +103,14 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
             <div
               key={i}
               className={cn('rounded-2xl transition-colors', chosen ? 'p-2.5' : isHome && going == null ? 'p-2.5' : 'px-2.5 py-2', other ? 'bg-page/70' : 'bg-page')}
-              style={chosen ? { background: `${hex}14`, boxShadow: `inset 0 0 0 2px ${hex}` } : isHome && going == null ? { boxShadow: `inset 0 0 0 1px ${hex}55`, background: '#fff' } : undefined}
+              style={chosen ? { background: `${hex}14`, boxShadow: `inset 0 0 0 2px ${ink}` } : isHome && going == null ? { boxShadow: `inset 0 0 0 1px ${ink}55`, background: '#fff' } : undefined}
             >
               <div className="flex items-center gap-2.5">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black text-white" style={{ background: other ? '#B4B5BC' : hex }}>{i + 1}</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black" style={other ? { background: '#B4B5BC', color: '#ffffff' } : { background: hex, color: onHex }}>{i + 1}</span>
                 <span className="min-w-0 flex-1">
                   <span className={cn('block text-sm font-bold', other ? 'text-ink-500' : 'text-ink-900')}>
                     {packLabel(i)}
-                    {chosen && <span className="ms-1.5 rounded-pill px-1.5 py-px text-3xs font-extrabold text-white" style={{ background: hex }}>✓ {t('coming')}</span>}
+                    {chosen && <span className="ms-1.5 rounded-pill px-1.5 py-px text-3xs font-extrabold" style={{ background: hex, color: onHex }}>✓ {t('coming')}</span>}
                   </span>
                   {(isHome || chosen) && paces[i] && <span className="block text-2xs text-ink-400">{t('pace')} <bdi dir="ltr">{paces[i]}</bdi></span>}
                 </span>
@@ -120,7 +122,7 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
                     disabled={busy}
                     onClick={() => answer(true, i)}
                     className="h-8 shrink-0 rounded-pill border-[1.5px] bg-card px-3 text-xs font-bold disabled:opacity-50"
-                    style={{ borderColor: other ? '#C7C8CF' : hex, color: other ? '#55565F' : hex }}
+                    style={{ borderColor: other ? '#C7C8CF' : ink, color: other ? '#55565F' : ink }}
                   >
                     {going != null ? t('switch') : t('join')}
                   </button>
@@ -131,12 +133,12 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
                   type="button"
                   disabled={busy}
                   onClick={() => answer(true, i)}
-                  className="mt-2.5 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl text-base font-extrabold text-white shadow-[0_10px_22px_-10px_rgba(0,0,0,0.45)] active:scale-[0.99] disabled:opacity-60"
-                  style={{ background: hex }}
+                  className="mt-2.5 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl text-base font-extrabold shadow-[0_10px_22px_-10px_rgba(0,0,0,0.45)] active:scale-[0.99] disabled:opacity-60"
+                  style={{ background: hex, color: onHex }}
                 >
                   <Check className="h-5 w-5" strokeWidth={3} />
                   {t('comingWith')}
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-sm font-black" style={{ color: hex }}>{i + 1}</span>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-sm font-black" style={{ color: ink }}>{i + 1}</span>
                 </button>
               )}
             </div>

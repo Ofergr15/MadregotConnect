@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { EnablementRow, FeatureKey } from '@/lib/features/flags';
 import { personalDates } from '@/lib/plans/personal-week';
 import { isManualPlan } from '@/lib/plans/scope-server';
@@ -129,7 +130,7 @@ let unreadToldAt = 0;
 function tellUnread(err: unknown): void {
   if (unreadToldAt && Date.now() - unreadToldAt < TOLD_AGAIN_MS) return;
   unreadToldAt = Date.now();
-  console.error('[watch/easy-hold] who is on an easy week is not read, and this server has not seen it in use: workouts go as if nobody is.', (err as Error)?.message);
+  console.error('[watch/easy-hold] who is on an easy week is not read, and this server has not seen it in use: workouts go as if nobody is.', errorCode(err));
 }
 
 /** Is that day the easy week's? */
@@ -173,7 +174,7 @@ export async function easyOutsideWith(db: Db, athleteIds: string[], also: Featur
     const easy = new Map([...marks].filter(([, m]) => m.on).map(([id, m]) => [id, m.heldFrom ? firstWeek(m.heldFrom) : ''] as const));
     return { easy, rows: also && all.length < READ_AT_MOST ? all.filter((r) => r.feature === also) : null };
   } catch (err) {
-    console.error('[watch/easy-hold] who is on an easy week was not read:', (err as Error)?.message);
+    console.error('[watch/easy-hold] who is on an easy week was not read:', errorCode(err));
     return { easy: new Map(), rows: null };
   }
 }
@@ -212,7 +213,7 @@ function tellOutage(err: unknown): void {
   outage.stopped += 1;
   if (outage.toldAt && Date.now() - outage.toldAt < TOLD_AGAIN_MS) return;
   outage.toldAt = Date.now();
-  console.error('[watch/easy-hold] OUTAGE: who is on an easy week is not read, and workouts do not go to the watches. Sends stopped so far:', outage.stopped, (err as Error)?.message);
+  console.error('[watch/easy-hold] OUTAGE: who is on an easy week is not read, and workouts do not go to the watches. Sends stopped so far:', outage.stopped, errorCode(err));
 }
 
 /**

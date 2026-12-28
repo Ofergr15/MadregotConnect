@@ -29,6 +29,7 @@ import { coachLinesOf, cutLine } from '@/lib/notifications/watch-push-copy';
 import { hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
 import { askedDayBody } from '@/lib/plans/bad-day';
 import { previewOn } from '@/lib/watch/send-preview-server';
+import { featureKnown } from '@/lib/features/server';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { firstOpenDay } from '@/lib/watch/local-day';
 import { RAN_UNCLEAR, nothingNewAnswer, ranUnclearText, stayedAnswer, takenOffAnswer } from '@/lib/watch/old-stays';
@@ -53,6 +54,9 @@ const AT_ONCE = 3;
 const DAY_STAYS = 'לא נשלח: מהיום הזה הוצא אימון, ולכן היום נשאר בשעון כמו שהוא. לעדכון צריך לשלוח את היום מחדש מהתכנון, ולסמן שוב מה לא לשלוח.';
 
 const NEWER_DRAFT = 'לא נשלח לאף אחד: לשבוע הזה נשמרה טיוטה שעוד לא פורסמה.';
+
+/** "Update the watches" was asked before the workout was put back in the week: taking it off now would leave them without it. */
+const REMOVED_IS_BACK = 'לא נשלח לאף אחד: התוכנית השתנתה בינתיים, ואימון שצריך היה לרדת מהשעונים שוב נמצא בה. אפשר לפתוח שוב את העדכון ולבדוק מה השתנה.';
 
 /** The club's week is a draft that no runner sees: a day of it on one watch would open all of it to everybody. */
 const DRAFT_NOT_SENT = 'לא נשלח לאף אחד: השבוע עוד טיוטה, והרצים לא רואים אותו. קודם מפרסמים את השבוע, ואחר כך אפשר לשלוח גם יום אחד או לרץ אחד.';
@@ -315,12 +319,30 @@ export async function POST(req: NextRequest) {
       && jobs.some((b) => Array.isArray(b.removedKeys) && b.removedKeys.length > 0) && await previewOn(auth.user.athleteId, supabase);
     const weekNow = cutsDays ? packCopies(storedPlan) : null;
     const lanes = cutsDays ? (await loadGroupSources()).filter((g) => !g.testOnly) : [];
-    const goneDay = (k: string, athleteId: string, groupId: string | null) => {
+    // With `watch_second_workout` too: asked of the session and not of its day, so one of two that was taken out is no choice about
+    // this runner either. null = not read.
+    const secondKnown = cutsDays && auth.user.athleteId ? await featureKnown('watch_second_workout', auth.user.athleteId, supabase).catch(() => null) : false;
+    const second = secondKnown === true;
+    /** Still a workout of their own pack's week, under this key. */
+    const inWeek = (k: string, groupId: string | null) => !!weekNow && packWeekForWatch(weekNow, paceGroupKeyFor(lanes, groupId)).some((w) => hasSteps(w) && w.workoutKey === k);
+    // What the update takes off is what was gone from the week when it was asked. One that is back is not taken off, and nothing of this
+    // send goes. The planner's send names its lines: there a session of the week in `removedKeys` is what this runner is to be without.
+    const someRemoved = (is: (k: string, a: (typeof eligible)[number]) => boolean) => jobs.some((b) => Array.isArray(b.removedKeys)
+      && eligible.some((a) => b.athleteIds.includes(a.id) && b.removedKeys!.some((k) => is(k, a))));
+    const isBack = (k: string, a: (typeof eligible)[number]) => notifyLines === undefined && inWeek(k, a.group_id);
+    if (second && someRemoved(isBack)) return apiError(409, REMOVED_IS_BACK, 'removed_is_back');
+    const goneDay = (k: string, athleteId: string, groupId: string | null, bySession = second) => {
       const day = cutsDays ? /^day-([0-6])-/.exec(k)?.[1] : undefined;
       if (!day || leftOutOfDay(known, athleteId, day)) return undefined;
+      if (bySession) return inWeek(k, groupId) ? undefined : day;
       const mine = weekNow?.[paceGroupKeyFor(lanes, groupId)].workouts ?? []; // their own pack's week
       return mine.some((w) => hasSteps(w) && String(w.dayOfWeek) === day) ? undefined : day;
     };
+    // Not read, and on would do something else than off with what this send takes off: a guess would keep one that was taken out of the week
+    // as the coach's choice about the runner. Nothing goes. Where both do the same, the send goes as with off.
+    if (secondKnown === null && someRemoved((k, a) => isBack(k, a) || goneDay(k, a.id, a.group_id, true) !== goneDay(k, a.id, a.group_id, false))) {
+      return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לקרוא את התוכנית. אפשר לנסות שוב.');
+    }
     const dayStays = new Set<string>();
     const planned = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);

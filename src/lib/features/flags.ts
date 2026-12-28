@@ -1291,7 +1291,9 @@ export const FEATURES = {
    *  runner; admin-only. Off = by its place, as before. */
   watch_ran_by_content: { label: 'שליחה לשעון Garmin: אימון שכבר רצו לא נשלח שוב כשמשתנה הסדר באותו יום', defaultEnabled: false },
   /** Rows 131 and 110: a second workout on a day, on the watch side. Asked for the coach: `mode: "add"` from the day screen beside the workout that is
-   *  there (academy/day-plan), and a day of two of which one never left (academy/dispatch). Asked for the runner: one of two that was
+   *  there (academy/day-plan), a day of two of which one never left (academy/dispatch), and one of two that was taken
+   *  out of the club's week is told in "update the watches" (watch/changes; it takes nothing off by itself), and that update is refused when a workout
+   *  it takes off is back in the week (garmin/push-workouts). Asked for the runner: one of two that was
    *  cancelled leaves the watch, only by the rules of `watch_cancelled_off` and with it on (lib/watch/cancelled-off.ts). Admin-only. Off = as before. */
   watch_second_workout: { label: 'אימון שני באותו יום: הוספה ממסך היום, וטיפול בו בשעון (שרת)', defaultEnabled: false },
   /** R56: a second one-day session on a date, for some of the packs (api/day-session/second, lib/day-session/second.ts). One switch for the whole
@@ -1735,6 +1737,16 @@ export const FEATURES = {
    *  a file, a text, the book, a copy of a week), and a workout from the book or from one typed line goes into the open draft. Nothing is saved,
    *  published or sent by it. App only, no route reads it. Off = the editor as before, and no new request. */
   native_trainee_week_ways: { label: 'עורך השבוע של מתאמן: "איך מתחילים?" בשבוע ריק, ואימון מהספר או משורה אחת, אל הטיוטה (אפליקציה)', defaultEnabled: false },
+  /** R167: one share sheet for what the app already shares: one's own run, one's week, the pack's week as text, an event and a record. It asks where
+   *  to first, and the preview shows what goes out. App only, no route reads it. Off = each share as before. */
+  native_one_share_sheet: { label: 'שיתוף: גיליון אחד לכל מה שהאפליקציה משתפת, קודם לאן ואז תצוגה של מה שיוצא (אפליקציה)', defaultEnabled: false },
+  /** Ticket 162: in the share sheet of one's own run, a stat that the run's post hides says so and leads to a page with the switches of that one
+   *  post. There the runner changes what this run shows the club (PATCH /api/feed/items/[id] `hiddenFields`, as before). Never another's run.
+   *  App only, no route reads it. Needs `native_run_share`. Off = no such page. */
+  native_share_hidden_door: { label: 'שיתוף ריצה: מנתון שמוסתר בפיד לעמוד "מה מוצג בפיד" של אותה ריצה (אפליקציה)', defaultEnabled: false },
+  /** Ticket 163: the workout of a day on the "Pro" page and on the day's page of the full plan is drawn with the same lines, step by step. The same
+   *  answers of the server, only shown whole. App only, no route reads it. Off = both pages as before. */
+  native_plan_detail: { label: 'מקצועי: האימון שלב אחר שלב, באותן שורות כמו בתוכנית המלאה (אפליקציה)', defaultEnabled: false },
   /** A trainee's week page: a row for an open pain report, only for whoever has that report in their own waiting list, and the limitation as a
    *  quiet note with who wrote it and when. App only, no route reads it. Off = no pain row and no read; the limitation is one line, as before. */
   native_trainee_health_rows: { label: 'עמוד השבוע של מתאמן: שורה לדיווח כאב פתוח, והמגבלה כהערה שקטה עם מי רשם ומתי (אפליקציה)', defaultEnabled: false },

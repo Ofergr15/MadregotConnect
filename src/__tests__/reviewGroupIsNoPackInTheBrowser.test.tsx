@@ -68,6 +68,6 @@ describe('the publish screen: the review group is no pack', () => {
     fireEvent.click(r.getByRole('tab', { name: he.publish.audGroup }));
     const chips = [...r.container.querySelectorAll('button[aria-pressed]')].filter((b) => b.querySelector('span[style]'))
       .map((b) => [b.textContent, (b.querySelector('span[style]') as HTMLElement).style.background.toLowerCase()]);
-    expect(chips).toEqual([['דבוקה 1', '#16a34a'], ['דבוקה 2', '#159aff'], ['דבוקה 3', '#ff5315'], [REVIEW, '#bbbbbb']]);
+    expect(chips).toEqual([['דבוקה 1', '#16a34a'], ['דבוקה 2', '#eab308'], ['דבוקה 3', '#ff5315'], [REVIEW, '#bbbbbb']]);
   });
 });

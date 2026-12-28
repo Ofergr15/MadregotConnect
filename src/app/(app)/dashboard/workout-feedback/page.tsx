@@ -82,7 +82,7 @@ function WorkoutFeedback() {
   // tab tabForFeedback picks once the list is here. Picked once: a refresh does not move the coach.
   const focusId = useSearchParams().get('feedback');
   const [picked, setView] = useState<View | null>(focusId ? null : 'waiting');
-  const { data, error, mutate } = useApi<{ items?: FeedbackItem[] }>(`/api/workout-feedback?list=1&days=${WAITING_DAYS}`);
+  const { data, error, mutate } = useApi<{ items?: FeedbackItem[]; truncated?: boolean }>(`/api/workout-feedback?list=1&days=${WAITING_DAYS}`);
   const items = useMemo(() => data?.items || [], [data]);
   if (picked === null && focusId && data) setView(tabForFeedback(items, focusId));
   const view: View = picked ?? 'waiting';
@@ -138,6 +138,7 @@ function WorkoutFeedback() {
           <Check className="h-4 w-4" strokeWidth={3} /> {toast}
         </p>
       )}
+      {view !== 'all' && data?.truncated && <p className="mb-4 text-xs text-ink-400">{tr('truncated')}</p>}
       {view === 'all' ? <AllFeedback focusId={focusId} /> : !data ? (error ? <LoadError onRetry={() => { void mutate(); }} /> : <SkeletonList count={4} />) : view === 'waiting' ? (
         waiting.length === 0
           ? <EmptyState icon={Check} title={tr('noneWaiting')} />
@@ -325,6 +326,8 @@ function AllFeedback({ focusId }: { focusId: string | null }) {
   const { data, error, mutate } = useApi<{
     items?: FeedbackItem[];
     missing?: MissingEntry[];
+    /** Older answers from this range are not in the list. */
+    truncated?: boolean;
     counts?: { total: number; pain: number; painHidden?: boolean; wantsFeedback: number; withComment: number; missing: number };
   }>(`/api/workout-feedback?list=1&days=${days}`, { keepPreviousData: false });
   const items = useMemo(() => data?.items || [], [data]);
@@ -399,6 +402,7 @@ function AllFeedback({ focusId }: { focusId: string | null }) {
             <p className="-mt-2 mb-4 text-xs text-ink-400">{tr('painHidden')}</p>
           )}
 
+          {filter !== 'missing' && data?.truncated && <p className="mb-4 text-xs text-ink-400">{tr('truncated')}</p>}
           {filter === 'missing' ? (
             missing.length === 0 ? (
               <EmptyState icon={Bell} title={tr('allResponded')} />

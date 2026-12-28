@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { strengthForFeed } from '@/lib/activities/strength-feed';
 import { NextResponse } from 'next/server';
-import { errorBody } from '@/lib/api-error';
+import { apiError, errorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem, toRoute } from '@/lib/feed/project';
@@ -22,13 +22,14 @@ import { forgetEveningRun } from '@/lib/evening-map/store';
 export const dynamic = 'force-dynamic';
 
 /**
- * Who sees this post, told to its author only: the editor must show it and not reset it. `visibilityEnforced` beside it while
+ * Who sees this post, told to its author only: the editor must show it and not reset it. `hiddenChangeKnown`: this server takes
+ * `hiddenChange` (PATCH below), so a client reads it here before it sends one. `visibilityEnforced` beside it while
  * `only_me_everywhere` is on (lib/feed/only-me); absent while it is off.
  */
 const withVisibility = async <T extends object>(db: ReturnType<typeof createServerClient>, item: T, row: unknown, viewerId: string | null | undefined) => {
   const r = row as { author_athlete_id?: string | null; visibility?: string };
   if (!viewerId || r.author_athlete_id !== viewerId) return item;
-  return { ...item, visibility: r.visibility, ...((await onlyMeOn(db)) && { visibilityEnforced: true as const }) };
+  return { ...item, visibility: r.visibility, hiddenChangeKnown: true as const, ...((await onlyMeOn(db)) && { visibilityEnforced: true as const }) };
 };
 
 /** The run's whole stored track. */
@@ -53,6 +54,20 @@ type HiddenField = (typeof HIDDEN_FIELDS)[number];
 function isHiddenField(v: unknown): v is HiddenField {
   return typeof v === 'string' && (HIDDEN_FIELDS as readonly string[]).includes(v);
 }
+
+type HiddenChange = { hide: HiddenField[]; show: HiddenField[] };
+/** `hiddenChange` as it was sent: lists of the values above, at least one of them, none both hidden and shown. Null = not that. */
+function readHiddenChange(raw: unknown): HiddenChange | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const { hide = [], show = [] } = raw as { hide?: unknown; show?: unknown };
+  if (!Array.isArray(hide) || !Array.isArray(show) || !hide.every(isHiddenField) || !show.every(isHiddenField)) return null;
+  return hide.length + show.length > 0 && !hide.some((v) => show.includes(v)) ? { hide, show } : null;
+}
+type Payload = Record<string, unknown> | null;
+const storedHidden = (payload: Payload): unknown[] => (Array.isArray(payload?.hiddenFields) ? payload.hiddenFields : []);
+/** The change on the list as it is stored. A value this server does not know stays. */
+const changedHidden = (payload: Payload, { hide, show }: HiddenChange): unknown[] =>
+  [...new Set([...storedHidden(payload).filter((v) => !(show as unknown[]).includes(v)), ...hide])];
 
 const MAX_ACTIVITY_NAME_LENGTH = 80;
 const MAX_TAG_LENGTH = 24;
@@ -158,7 +173,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
  * PATCH /api/feed/items/[id]
  * Body (all optional): { body?: string, visibility?: 'club'|'group'|'private', visibilityChosen?: true,
  *                         media?: [{ path, url, w, h }], hiddenFields?: string[],
- *                         tag?: string | null, activityName?: string }
+ *                         tag?: string | null, activityName?: string,
+ *                         hiddenChange?: { hide?: string[], show?: string[] } }
  *
  * Updates an existing feed_item — e.g. the caption/audience/hidden-stats an
  * athlete sets on their auto-created activity post right after a sync, or an
@@ -167,6 +183,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
  *
  * `visibilityChosen: true` = the member tapped the control. Without it a private post stays private:
  * website tabs from before this rule send 'club' on every save (docs/native-contracts/run-post-visibility.md).
+ *
+ * `hiddenChange` hides and shows these stats on the list as it is stored now, so a list read earlier undoes nothing; `hiddenFields`
+ * replaces the whole list, as before (docs/native-contracts/feed-hidden-change.md). The answer then has the final list beside the item.
  *
  * `hiddenFields`/`tag` merge into `payload` rather than replacing it outright,
  * so other payload keys (badge codes, plan weeks, …) added by other code
@@ -196,6 +215,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     if (existing.author_athlete_id !== auth.user.athleteId) {
       return NextResponse.json({ error: 'Not allowed to edit this item' }, { status: 403 });
+    }
+
+    let change: HiddenChange | null = null;
+    if (payload.hiddenChange !== undefined) {
+      if (payload.hiddenFields !== undefined) return apiError(400, 'Send hiddenFields or hiddenChange, not both', 'hidden_both');
+      change = readHiddenChange(payload.hiddenChange);
+      if (!change) return apiError(400, 'hiddenChange is not valid', 'bad_request');
     }
 
     const update: Record<string, unknown> = {};
@@ -249,6 +275,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         : existingPayload.hiddenFields;
       update.payload = { ...existingPayload, hiddenFields, ...(tag !== undefined ? { tag } : {}) };
     }
+    const changedPayload = (stored: Payload, c: HiddenChange) => ({ ...stored, hiddenFields: changedHidden(stored, c), ...(tag !== undefined ? { tag } : {}) });
+    if (change) update.payload = changedPayload(existing.payload as Payload, change);
 
     // The activity's own name — lives on athlete_activities (Garmin/Strava's
     // source data), not feed_items, so this is a second, separate write
@@ -301,11 +329,28 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ item: await withVisibility(supabase, item, refetched, auth.user.athleteId) });
     }
 
-    const write = () => supabase.from('feed_items').update(update).eq('id', id).select(FEED_SELECT).single();
-    let { data: updated, error } = await write();
-    if (error && isMissingColumn(error, 'visibility_source')) {
+    // With `hiddenChange` only over the payload it was worked out from: no row = somebody wrote it meanwhile.
+    let from = existing.payload as Payload;
+    const write = () => {
+      const q = supabase.from('feed_items').update(update).eq('id', id);
+      if (!change) return q.select(FEED_SELECT).single();
+      return (from === null ? q.is('payload', null) : q.eq('payload', JSON.stringify(from))).is('deleted_at', null).select(FEED_SELECT).maybeSingle();
+    };
+    const save = async () => {
+      const res = await write();
+      if (!res.error || !isMissingColumn(res.error, 'visibility_source')) return res;
       delete update.visibility_source;
-      ({ data: updated, error } = await write());
+      return write();
+    };
+    let { data: updated, error } = await save();
+    if (change && !error && !updated) {
+      const { data: now, error: againError } = await supabase.from('feed_items').select('payload, deleted_at').eq('id', id).maybeSingle();
+      if (againError) throw againError;
+      if (!now || now.deleted_at) return apiError(404, 'Feed item not found');
+      from = now.payload as Payload;
+      update.payload = changedPayload(from, change);
+      ({ data: updated, error } = await save());
+      if (!error && !updated) return apiError(409, 'The post changed meanwhile', 'conflict');
     }
     if (error) throw error;
     // Its line leaves the pack's evening map now, not at the next look.
@@ -321,7 +366,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }),
     );
 
-    return NextResponse.json({ item: await withVisibility(supabase, item, updated, auth.user.athleteId) });
+    return NextResponse.json({
+      item: await withVisibility(supabase, item, updated, auth.user.athleteId),
+      ...(change ? { hiddenFields: storedHidden((updated as unknown as { payload: Payload }).payload) } : {}),
+    });
   } catch (err: unknown) {
     console.error('Feed item update error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

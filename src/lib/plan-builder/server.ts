@@ -349,7 +349,7 @@ export async function readLock(db: Db, week: string, who: Who = null): Promise<L
  * The group's week as this trainee's own start: their pack's version at THEIR pace, as their board and "the whole
  * week from the club" have it (lib/academy/club-week-start). For a trainee week with no version of its own (`fromClub`).
  */
-async function groupSeed(db: Db, week: string, who: string, opts: { liveOnly?: boolean } = {}): Promise<ParsedWeeklyPlan | null> {
+async function groupSeed(db: Db, week: string, who: string, opts: { liveOnly?: boolean; /** The week it is for, when that is not `week`: its pace update. */ into?: string } = {}): Promise<ParsedWeeklyPlan | null> {
   const vs = await storedVersions(db, week, null);
   const v = live(vs) || (opts.liveOnly ? null : draftOf(vs));
   let club: unknown = v ? await packsOf(db, v) : null;
@@ -361,7 +361,7 @@ async function groupSeed(db: Db, week: string, who: string, opts: { liveOnly?: b
   if (!legacyBody(club)) return null;
   // Loaded here: the academy's own writer imports this file.
   const { clubWeekFor } = await import('@/lib/academy/club-week-start');
-  return { workouts: await clubWeekFor(db, who, club) };
+  return { workouts: await clubWeekFor(db, who, club, opts.into ?? week) };
 }
 /** The week with every pack's paces: a web-planner week recorded with pack 1's list alone is read from its plan row. */
 async function packsOf(db: Db, v: VersionRow): Promise<unknown> {
@@ -625,7 +625,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   }
   const own = !!body;
   if (!body && who && await startsEmpty(db, who)) return null;
-  if (!body && who) body = await groupSeed(db, prevWeek, who, { liveOnly: true }) ?? undefined;
+  if (!body && who) body = await groupSeed(db, prevWeek, who, { liveOnly: true, into: week }) ?? undefined;
   if (!who) await assertOneWeek(db, prevWeek);
   if (!body && !who) {
     // Fallback to the legacy table: a week published before the builder existed.
@@ -635,6 +635,8 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   if (!body) return null;
   // A week from before days were checked: its workout with no day comes on one, to be moved.
   if (Array.isArray(body.workouts)) body = { ...body, workouts: settleDays(body.workouts) };
+  // A trainee's own: with the pace update of the week it goes into, not of the one it was written in.
+  if (own && who && Array.isArray(body.workouts)) body = { ...body, workouts: await (await import('@/lib/academy/club-week-start')).ownWeekInto(db, who, body.workouts, week) };
   const copied = shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC);
   const free = await partsFreed(db, week, copied, who);
   const draft = await saveDraft(db, week, free ?? copied, by, who, undefined, true, over, out);

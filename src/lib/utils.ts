@@ -437,12 +437,10 @@ export function dayKeyToDate(dayKey: string): Date {
 
 export type GroupLevel = 'fast' | 'medium' | 'slow';
 
-// The light system's three group hues: green / sky blue / orange. Group 2 is the
-// one that moved — it was yellow, which on the designer's palette has no
-// equivalent that survives on a white card (the closest, band 3, is already
-// group 3's orange, and two squads must never share a colour). Kept at three
-// unmistakably different hues rather than one ramp, because these are identity
-// colours (which squad?), not a severity scale.
+// The light system's three group hues: green / yellow / orange. Group 2 was sky
+// blue here until 28.12 (ticket 164): it is the app's yellow now, so a pack has one
+// colour everywhere. Kept at three unmistakably different hues rather than one ramp,
+// because these are identity colours (which squad?), not a severity scale.
 const groupColorMap = {
   fast: {
     bg: 'bg-accent-600/20',
@@ -455,14 +453,14 @@ const groupColorMap = {
     panel: { bg: 'bg-accent-600/10', border: 'border-accent-600/30', text: 'text-accent-900', badge: 'bg-accent-600/20', dot: 'bg-accent-600' },
   },
   medium: {
-    bg: 'bg-band-2/20',
-    text: 'text-band-2-ink',
-    border: 'border-band-2/30',
-    dot: 'bg-band-2',
-    badge: 'bg-band-2/20 text-band-2-ink border-band-2/30',
-    card: 'border-band-2/40 bg-band-2/10 hover:bg-band-2/20',
-    chip: { bg: 'bg-band-2/15', text: 'text-band-2-ink', border: 'border-band-2/20' },
-    panel: { bg: 'bg-band-2/10', border: 'border-band-2/30', text: 'text-band-2-ink', badge: 'bg-band-2/20', dot: 'bg-band-2' },
+    bg: 'bg-pack-2/20',
+    text: 'text-pack-2-ink',
+    border: 'border-pack-2/30',
+    dot: 'bg-pack-2',
+    badge: 'bg-pack-2/20 text-pack-2-ink border-pack-2/30',
+    card: 'border-pack-2/40 bg-pack-2/10 hover:bg-pack-2/20',
+    chip: { bg: 'bg-pack-2/15', text: 'text-pack-2-ink', border: 'border-pack-2/20' },
+    panel: { bg: 'bg-pack-2/10', border: 'border-pack-2/30', text: 'text-pack-2-ink', badge: 'bg-pack-2/20', dot: 'bg-pack-2' },
   },
   slow: {
     bg: 'bg-band-3/20',
@@ -495,14 +493,20 @@ export function getGroupColors(level?: GroupLevel | null) {
 }
 
 // ── Single source of truth for group identity, name → color/label ────────────
-// Group 1 = green (fast), 2 = sky blue (medium), 3 = orange (slow). Any place
+// Group 1 = green (fast), 2 = yellow (medium), 3 = orange (slow). Any place
 // that needs a group's display name or color MUST use this — do not re-derive
 // inline (that's how two color schemes drifted apart).
 
-// The hex twins of groupColorMap above (accent-600 / band-2 / band-3), for dots
+// The hex twins of groupColorMap above (accent-600 / pack-2 / band-3), for dots
 // and chart series that take an inline color rather than a class. These two lists
 // have to move together.
-export const GROUP_HEX = ['#16a34a', '#159AFF', '#FF5315'] as const; // 1,2,3
+export const GROUP_HEX = ['#16a34a', '#EAB308', '#FF5315'] as const; // 1,2,3
+// Yellow is 1.9:1 on white and white is 1.9:1 on it, so group 2 is never drawn as letters or as a thin line, and never carries
+// white. The app's own answers (ios ThemePalette club2Ink, inkOnColor); groups 1 and 3 stay as they were.
+/** A group's colour as text or as a thin line on a light surface. */
+export const GROUP_INK_HEX = [GROUP_HEX[0], '#854D0E', GROUP_HEX[2]] as const;
+/** What is written on a fill of a group's colour. */
+export const GROUP_ON_HEX = ['#ffffff', '#1D1E26', '#ffffff'] as const;
 const GROUP_LEVELS: GroupLevel[] = ['fast', 'medium', 'slow'];
 
 export interface ResolvedGroup {
@@ -510,6 +514,8 @@ export interface ResolvedGroup {
   displayName: string;  // "Group 1" | original name
   level: GroupLevel;
   hex: string;          // brand hex for dots/inline styles
+  inkHex: string;       // the same as text or a thin line
+  onHex: string;        // text on a fill of `hex`
   colors: ReturnType<typeof getGroupColors>; // Tailwind class set
 }
 
@@ -567,6 +573,8 @@ export function resolveGroup(name?: string | null): ResolvedGroup {
     displayName: index >= 0 ? `Group ${index + 1}` : (name || '').trim(),
     level,
     hex: index >= 0 ? GROUP_HEX[index] : GROUP_NEUTRAL_HEX,
+    inkHex: index >= 0 ? GROUP_INK_HEX[index] : GROUP_NEUTRAL_HEX,
+    onHex: index >= 0 ? GROUP_ON_HEX[index] : '#ffffff',
     colors: index >= 0 ? getGroupColors(level) : defaultGroupColor,
   };
 }

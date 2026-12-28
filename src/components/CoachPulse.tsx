@@ -9,6 +9,7 @@ import { Card, LoadError, SkeletonCard } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { usableAvatarUrl } from '@/lib/avatar-url';
 import { SizedImg } from '@/components/SizedImg';
+import { GROUP_NEUTRAL_HEX } from '@/lib/utils';
 
 interface Attn {
   athleteId: string; name: string; avatarUrl: string | null; squad: string | null; squadColor: string | null;
@@ -98,7 +99,7 @@ export function CoachPulse() {
                     >
                       <bdi className="truncate">{a.name}</bdi>
                     </AthleteLink>
-                    {a.squad && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: a.squadColor || '#159AFF' }} />}
+                    {a.squad && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: a.squadColor || GROUP_NEUTRAL_HEX }} />}
                   </div>
                   <Link
                     href="/dashboard/workout-feedback"

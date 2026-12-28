@@ -274,3 +274,12 @@ describe('names and types', () => {
     expect(TYPES.mp4.fits(b('\0\0\0\x20ftypisom'))).toBe(true); expect(TYPES.mp4.fits(b('\0\0\0\x20ftypavif'))).toBe(false); expect(TYPES.docx.fits(b('PK\x03\x04'))).toBe(true);
   });
 });
+
+describe('what is written when something fails', () => {
+  it('the code of the error, and nothing that it says', async () => {
+    const { trouble } = await import('@/lib/file-library/gate');
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = trouble('admin/files', { code: '57014', message: 'words of a file', details: 'its name' });
+    expect([res.status, said.mock.calls]).toEqual([503, [['admin/files failed:', '57014']]]);
+  });
+});

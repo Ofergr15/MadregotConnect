@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
@@ -36,11 +37,11 @@ export async function DELETE(request: Request, ctx: Ctx) {
     if (del.error) throw del.error;
     if (isPaperPath(row.file_path)) {
       const rm = await g.db.storage.from(CONTENT_FILES_BUCKET).remove([row.file_path]);
-      if (rm.error) console.error('[pro/white-papers/:id] file left behind:', rm.error.message);
+      if (rm.error) console.error('[pro/white-papers/:id] file left behind:', errorCode(rm.error));
     }
     return new NextResponse(null, { status: 204 });
   } catch (err) {
-    console.error('[pro/white-papers/:id] DELETE failed:', err);
+    console.error('[pro/white-papers/:id] DELETE failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to delete the white paper'), { status: 500 });
   }
 }

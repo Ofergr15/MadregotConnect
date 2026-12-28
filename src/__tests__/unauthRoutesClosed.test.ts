@@ -9,7 +9,7 @@ import { NextResponse } from 'next/server';
  *   GET /api/plans/training       → member
  *   GET /api/plans/nutrition      → member
  *   GET /api/academy/workouts     → staff, like its POST/DELETE
- *   GET /api/surveys/[id]         → still session-less by design, but never `created_by` (a staff email)
+ *   GET /api/surveys/[id]         → member, and never `created_by` (a staff email)
  */
 
 const h = vi.hoisted(() => ({
@@ -113,19 +113,17 @@ describe('GET /api/surveys/[id] — never the author\'s email', () => {
   const params = { params: Promise.resolve({ id: 's' }) };
   const get = (q = '') => survey.GET({ nextUrl: new URL(`http://x/api/surveys/s${q}`), headers: new Headers() } as never, params);
 
-  it('anonymous still gets the survey (opened from a push), without created_by', async () => {
+  it('anonymous → 401, and nothing of the survey', async () => {
     const res = await get();
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.survey.question_he).toBe('q');
-    expect(body.survey).not.toHaveProperty('created_by');
-    expect(JSON.stringify(body)).not.toContain('coach@club.example');
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'unauthorized' });
   });
 
   it('a signed-in member gets the same survey, without created_by', async () => {
     member();
     const body = await (await get('?athleteId=a1')).json();
-    expect(body.survey.options_he).toEqual(['a', 'b']);
+    expect(body.survey).toMatchObject({ question_he: 'q', options_he: ['a', 'b'] });
     expect(body.survey).not.toHaveProperty('created_by');
+    expect(JSON.stringify(body)).not.toContain('coach@club.example');
   });
 });

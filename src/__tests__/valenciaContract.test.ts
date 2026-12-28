@@ -181,16 +181,17 @@ describe('GET /api/surveys/open', () => {
 
 describe('GET /api/surveys/[id]', () => {
   const get = (q = '') => surveyOne.GET(new NextRequest(`http://x/api/surveys/s1${q}`), ctx('s1'));
-  // The row minus `created_by` (a staff email, and this route answers without a session) — 2026-12-02.
+  // The row minus `created_by` (a staff email) — 2026-12-02.
   const { created_by: _author, ...SURVEY_OUT } = SURVEY;
   void _author;
   it('without athleteId → { survey (row minus created_by), myResponse:null, myResponses:[], results:null }', async () => {
+    caller = { athleteId: 'me', isStaff: false, isSuperUser: false };
     answer = () => ({ data: SURVEY, error: null });
     expect(await (await get()).json()).toEqual({ survey: SURVEY_OUT, myResponse: null, myResponses: [], results: null });
   });
-  it('athleteId but no session → only { survey, myResponse:null } (myResponses/results ABSENT)', async () => {
+  it('no session → 401, with athleteId or without', async () => {
     answer = () => ({ data: SURVEY, error: null });
-    expect(await (await get('?athleteId=me')).json()).toEqual({ survey: SURVEY_OUT, myResponse: null });
+    for (const q of ['', '?athleteId=me']) expect((await get(q)).status).toBe(401);
   });
   it('signed in as self → my answers plus who picked what, one entry per option', async () => {
     caller = { athleteId: 'me', isStaff: false, isSuperUser: false };
@@ -225,6 +226,7 @@ describe('GET /api/surveys/[id]', () => {
     expect(results[0].people).toEqual([{ id: 'anon-0', name: '' }, { id: 'me', name: '' }]);
   });
   it('missing → 404 { error: "Survey not found" }', async () => {
+    caller = { athleteId: 'me', isStaff: false, isSuperUser: false };
     const res = await get();
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Survey not found' });

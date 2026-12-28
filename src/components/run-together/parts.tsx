@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Gauge, MapPin } from 'lucide-react';
-import { GROUP_HEX, cn } from '@/lib/utils';
+import { GROUP_HEX, GROUP_INK_HEX, GROUP_ON_HEX, cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { BASEMAP_URL_TEMPLATE, fillTileTemplate } from '@/lib/basemap';
 import { toMercator, TILE_SIZE } from '@/lib/activity/tiles';
@@ -14,9 +14,12 @@ import { paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups
 // which pack and who read at a glance (Ofer, 2026-10-19).
 
 export const packHex = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 3 ? GROUP_HEX[pack - 1] : '#9A9BA5');
+/** A pack's colour as text, and what is written on a fill of it. */
+export const packInk = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 3 ? GROUP_INK_HEX[pack - 1] : '#9A9BA5');
+export const packOn = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 3 ? GROUP_ON_HEX[pack - 1] : '#ffffff');
 const PACK_TINT: Record<number, { bg: string; ink: string }> = {
   1: { bg: '#E4F5EA', ink: '#0E6B32' },
-  2: { bg: '#E3F2FF', ink: '#0B5FA8' },
+  2: { bg: `${GROUP_HEX[1]}26`, ink: GROUP_INK_HEX[1] },
   3: { bg: '#FFEDE3', ink: '#B23A0C' },
 };
 export const KIND_TINT: Record<string, { bg: string; ink: string }> = {

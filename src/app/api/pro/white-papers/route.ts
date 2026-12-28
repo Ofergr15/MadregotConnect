@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import sharp from 'sharp';
 import { internalErrorBody } from '@/lib/api-error';
@@ -66,12 +67,12 @@ export async function GET(request: Request) {
       const { data: signed, error: signErr } = await g.db.storage.from(CONTENT_FILES_BUCKET)
         .createSignedUrls(rows.map((r) => r.file_path as string), SIGNED_URL_TTL_SEC);
       // Signing failed: the list still shows, each item with url null. The reason stays in the log.
-      if (signErr) console.error('[pro/white-papers] signing failed:', signErr.message);
+      if (signErr) console.error('[pro/white-papers] signing failed:', errorCode(signErr));
       for (const s of signed || []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
     }
     return NextResponse.json({ available: true, section, publishTo: to, items: rows.map((r) => paperOut(r, urls.get(r.file_path as string) ?? null)) });
   } catch (err) {
-    console.error('[pro/white-papers] GET failed:', err);
+    console.error('[pro/white-papers] GET failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load white papers'), { status: 500 });
   }
 }
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
     const up = await g.db.storage.from(CONTENT_FILES_BUCKET).upload(path, out, { contentType: mime, upsert: false });
     if (up.error) {
       // Before 421 there is no bucket. The storage error names buckets and paths: logged, never sent.
-      console.error('[pro/white-papers] upload rejected:', up.error.message);
+      console.error('[pro/white-papers] upload rejected:', errorCode(up.error));
       return /bucket not found/i.test(up.error.message) ? unavailable() : NextResponse.json(internalErrorBody('Failed to upload the file'), { status: 500 });
     }
     const { data, error } = await g.db.from('content_items').insert({
@@ -136,7 +137,7 @@ export async function POST(request: Request) {
     const { data: signed } = await g.db.storage.from(CONTENT_FILES_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SEC);
     return NextResponse.json({ item: paperOut(data, signed?.signedUrl ?? null) }, { status: 201 });
   } catch (err) {
-    console.error('[pro/white-papers] POST failed:', err);
+    console.error('[pro/white-papers] POST failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the white paper'), { status: 500 });
   }
 }

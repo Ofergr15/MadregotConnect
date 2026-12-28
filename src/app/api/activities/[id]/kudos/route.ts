@@ -40,10 +40,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
     const asked = new URL(request.url).searchParams.get('athleteId');
-    // Who gave kudos (names, avatars) and "did I" are for a signed-in member only (#311, task
-    // 213). Without a verified session: the count, no names, nothing "by me".
+    // For approved members only, as every read of the feed.
     const { denied, caller } = await resolveVerifiedCaller(request);
-    const viewerId = denied ? null : (asked || caller?.athleteId || null);
+    if (denied) return denied;
+    const viewerId = asked || caller.athleteId || null;
     const supabase = createServerClient();
 
     // No feed item means the run predates the feed, so nobody can have reacted
@@ -51,17 +51,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const item = await feedItemForActivity(supabase, id);
     if (!item) return NextResponse.json(EMPTY);
     // ROLE-AUDIT S2: a run marked "רק אני" has no kudos row for anyone but its author and staff
-    // (lib/feed/private-run). Without a session nobody is the author.
-    const asCaller = denied || !caller ? { isSuperUser: false, isStaff: false, athleteId: null } : caller;
-    if (await runPrivateFromCaller(supabase, asCaller, id, item.authorAthleteId)) return NextResponse.json(EMPTY);
-    if (await authorHiddenFrom(supabase, asCaller, item.authorAthleteId)) return NextResponse.json(EMPTY);
+    // (lib/feed/private-run).
+    if (await runPrivateFromCaller(supabase, caller, id, item.authorAthleteId)) return NextResponse.json(EMPTY);
+    if (await authorHiddenFrom(supabase, caller, item.authorAthleteId)) return NextResponse.json(EMPTY);
 
     // The same numbers the feed card shows for this run: one source, lib/feed/interaction-counts
     // (task 257) — the trigger's total minus a test account's kudos this viewer can't see, and an
     // exact "given by me" lookup instead of a search of the capped giver list.
     // Who may be NAMED is decided by the verified caller, never by `?athleteId=`: otherwise a
     // test-account caller (App Review) could ask as a real member and see real givers.
-    const viewer = { athleteId: denied ? null : (caller?.athleteId ?? null), isStaff: !denied && !!caller?.isStaff };
+    const viewer = { athleteId: caller.athleteId ?? null, isStaff: !!caller.isStaff };
     const hidden = await hiddenInteractorsFor(supabase as never, viewer);
     const [{ data: counter }, { data, error }, mine] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', item.id).maybeSingle(),
@@ -85,7 +84,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({
       count: counts ? counts.likes : likers.length,
       givenByMe: mine.has(item.id),
-      givers: denied ? [] : likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
+      givers: likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
     });
   } catch (err: unknown) {
     console.error('GET kudos error:', errorCode(err));

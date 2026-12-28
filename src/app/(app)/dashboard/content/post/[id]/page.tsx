@@ -8,7 +8,7 @@ import { postType, type PostResults, type PublishedPost } from '@/lib/content/hu
 import { Empty, Group, SectionHead, typeVars } from '@/components/content/hub-ui';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
-import { BackNav } from '@/components/ui';
+import { BackNav, LoadError } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // One post's results (mockup content-v4, 3) — this post only, never a total:
@@ -35,8 +35,10 @@ export default function PostResultsPage({ params }: { params: Promise<{ id: stri
   const t = useTranslations('postResults');
   const tType = useTranslations('accessPeople');
   const locale = useLocale();
-  const { data, error } = useApi<{ post: PostInfo; results: PostResults }>(`/api/admin/content/post?id=${encodeURIComponent(id)}`);
-  if (error) return <p className="py-10 text-center text-sm text-ink-400">{t('notFound')}</p>;
+  const { data, error, mutate } = useApi<{ post: PostInfo; results: PostResults }>(`/api/admin/content/post?id=${encodeURIComponent(id)}`);
+  // Not read is not "no such post".
+  if (error && !data && (error as { status?: number }).status !== 404) return <LoadError onRetry={() => { void mutate(); }} />;
+  if (error && !data) return <p className="py-10 text-center text-sm text-ink-400">{t('notFound')}</p>;
   if (!data) return <p className="py-10 text-center text-sm text-ink-400">{t('loading')}</p>;
   const { post, results: r } = data;
   const type = postType(post);

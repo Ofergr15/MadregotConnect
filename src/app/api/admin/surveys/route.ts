@@ -41,12 +41,13 @@ export async function GET(request: Request) {
 
     const surveyIds = surveys.map((s) => s.id);
     // Paged: 50 surveys times the whole club is far past the 1000-row cap, which cut the
-    // counts of whichever surveys fell outside it and reported them as real.
-    const responses = surveyIds.length
+    // counts of whichever surveys fell outside it and reported them as real. Not read: the list still answers, and says so.
+    const read = surveyIds.length
       ? await fetchAllRows<{ survey_id: string; option_index: number; athlete_id: string }>((from, to) => supabase
         .from('survey_responses').select('survey_id, option_index, athlete_id').in('survey_id', surveyIds).order('id').range(from, to))
-        .catch((err: unknown) => { console.error('[api/admin/surveys] responses read failed:', errorCode(err)); return []; })
+        .catch((err: unknown) => { console.error('[api/admin/surveys] responses read failed:', errorCode(err)); return null; })
       : [];
+    const responses = read ?? [];
 
     const countsBySurvey = new Map<string, number[]>();
     // People, not rows: a survey with more than one answer has a row per answer (161).
@@ -64,7 +65,11 @@ export async function GET(request: Request) {
       totalResponses: people.get(s.id)?.size ?? 0,
     }));
 
-    return NextResponse.json({ surveys: withCounts });
+    return NextResponse.json({
+      surveys: withCounts,
+      // `counts` and `totalResponses` are 0 then, as they always were: whoever knows this field shows no number.
+      ...(read ? {} : { answersRead: false }),
+    });
   } catch (err: unknown) {
     console.error('[api/admin/surveys]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });

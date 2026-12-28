@@ -45,7 +45,7 @@ export function FeedScopeButton({ myGroupId }: { myGroupId: string | null }) {
     const list = (groupsData?.groups || [])
       .map((g) => {
         const r = resolveGroup(g.name);
-        return { id: g.id, index: r.index, hex: r.hex, label: r.index >= 0 ? t('filterSquadN', { n: r.index + 1 }) : g.name, goal: g.name.split(' - ')[1] || '' };
+        return { id: g.id, index: r.index, hex: r.hex, ink: r.inkHex, on: r.onHex, label: r.index >= 0 ? t('filterSquadN', { n: r.index + 1 }) : g.name, goal: g.name.split(' - ')[1] || '' };
       })
       .sort((a, b) => (a.index < 0 ? 99 : a.index) - (b.index < 0 ? 99 : b.index));
     // Yours first: it is the one most people want, every day.
@@ -90,8 +90,8 @@ export function FeedScopeButton({ myGroupId }: { myGroupId: string | null }) {
       {active && <Check className="h-4 w-4 text-brand-600" strokeWidth={3} />}
     </button>
   );
-  const disc = (bg: string, content: React.ReactNode) => (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-black text-white" style={{ background: bg }}>{content}</span>
+  const disc = (bg: string, content: React.ReactNode, on = '#ffffff') => (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-black" style={{ background: bg, color: on }}>{content}</span>
   );
 
   return (
@@ -117,7 +117,7 @@ export function FeedScopeButton({ myGroupId }: { myGroupId: string | null }) {
           <img src="/images/logo.png" alt="Madregot" className="h-8 w-8 object-contain" />
         </span>
         <span className="min-w-0 text-start leading-tight">
-          <span className="flex items-center gap-1 text-[17px] font-extrabold tracking-tight text-ink-900" style={current ? { color: current.hex } : undefined}>
+          <span className="flex items-center gap-1 text-[17px] font-extrabold tracking-tight text-ink-900" style={current ? { color: current.ink } : undefined}>
             {label}
             <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} strokeWidth={2.8} />
           </span>
@@ -149,7 +149,7 @@ export function FeedScopeButton({ myGroupId }: { myGroupId: string | null }) {
               t('scopeClub'))}
             {packs.length > 0 && <p className="px-3 pb-1 pt-2.5 text-xs font-bold text-ink-400">{t('scopePacks')}</p>}
             {packs.map((p) => row(p.id, scope.squad === p.id, () => pick(p.id),
-              disc(p.hex, p.index >= 0 ? p.index + 1 : '•'),
+              disc(p.hex, p.index >= 0 ? p.index + 1 : '•', p.on),
               <>{p.label}{p.id === myGroupId && <span className="rounded-pill bg-brand-600/10 px-1.5 py-px text-[10.5px] font-extrabold text-brand-600">{t('scopeYours')}</span>}</>,
               p.goal || undefined))}
             <div className="mx-3 my-1.5 h-px bg-ink-300/40" />

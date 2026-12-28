@@ -19,6 +19,7 @@ Every 4xx/5xx body is
 | code | status | meaning | client action |
 |---|---|---|---|
 | `bad_request` | 400 | invalid input | fix the request; show a generic error |
+| `hidden_both` | 400 | one save of a post has both `hiddenFields` and `hiddenChange` (`feed/items/{id}`): nothing was saved | send one of them |
 | `unauthenticated` | 401 | no bearer token | sign in |
 | `session_invalid` | 401 | expired / unknown session | refresh once, then sign in |
 | `account_inactive` | 401 | the session verifies, but its account was removed / anonymised (no athletes row). Sent by `GET /api/auth/me` only to callers that send `X-Session-Gate: 1` (the native app), and only on proof about the session's own athlete row read by id (`X-Session-Athlete`, bound to the token's `user_metadata.athlete_id`); see `src/lib/auth/account-inactive.ts` | sign out, no refresh; neutral "account not active" on sign-in |
@@ -31,6 +32,7 @@ Every 4xx/5xx body is
 | `conflict` | 409 | state changed under you | reload and retry |
 | `newer_draft` | 409 | a club week is sent again while its newest saved version is a draft; nothing was sent | publish the draft or drop it, then send |
 | `draft_not_sent` | 409 | a club week that no runner was given yet is sent to the watches by anything but the week setup's publishing send; nothing was sent, and the week stays hidden | publish the week, then send |
+| `removed_is_back` | 409 | "update the watches" asks to take off a workout that was put back in the club's week since; nothing was sent or taken off | read `watch/changes` again and ask again |
 | `pack_unknown` | 409 | a workout with a different pace for each pack is sent to a pack that has no number, 1 to 3 (`coach/packs/overview`): nobody got it |
 | `payload_too_large` | 413 | body or file too big | shrink |
 | `rate_limited` | 429 | too many requests | back off |

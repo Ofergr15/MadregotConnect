@@ -232,6 +232,18 @@ describe('POST /api/academy/pace-update with paces the coach set by hand', () =>
     expect(r.sent).toBe(0);
   });
 
+  it('the exact numbers: a step with no zone stored at 3:55 by hand stays at 3:55 when another update is approved', () => {
+    const zones = { interval: 240 };
+    const stored = applyPaceAdjust(week(245)[0], T, { zones });
+    const pace = (w: ParsedWorkout) => { const s = w.steps[1].repeatSteps![0]; return [s.targetPaceMinPerKm, s.targetPaceMaxPerKm]; };
+    expect(stored.steps[1].repeatSteps![0].targetZone).toBeUndefined();
+    expect(pace(stored)).toEqual([233, 237]);
+    const once = applyPaceAdjust(stored, T, { reps: -7, zones });
+    expect(pace(once)).toEqual([233, 237]);
+    // And the next one, from there.
+    expect(pace(applyPaceAdjust(once, T, { reps: -12, zones }))).toEqual([233, 237]);
+  });
+
   it('a week written before the pace was set by hand moves to that pace, not to the suggestion', async () => {
     tools.decisions = byHand({ interval: 240 });
     await approve();

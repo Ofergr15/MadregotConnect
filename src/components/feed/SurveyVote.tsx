@@ -51,7 +51,8 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
   const total = multi ? voters : counts.reduce((a, b) => a + b, 0);
   const mineAll = data.myResponses ?? (data.myResponse !== null ? [data.myResponse] : []);
   const voted = mineAll.length > 0;
-  const showResults = voted || closed;
+  // No results (not read, or not for this reader) is not 0 for each option.
+  const showResults = (voted || closed) && !!data.results;
   // "בחרו כמוך" (mockup polls-proposal, 10-20): who else picked my answer — named only when
   // the poll shows names (an anonymous poll's people come back without them).
   const alike = voted && !multi
@@ -93,7 +94,11 @@ export function SurveyVote({ surveyId, myAthleteId, draft }: { surveyId: string 
         <p className="px-1 text-xs font-semibold text-brand-600" dir="rtl">{t('choseLikeYou', { names: alike.slice(0, 3).join(', ') })}{alike.length > 3 ? <> <bdi dir="ltr">+{alike.length - 3}</bdi></> : null}</p>
       )}
       <div className="flex items-center justify-between px-1 text-xs font-semibold text-ink-400">
-        <span>{draft ? (multi ? t('surveyDraftMulti') : t('surveyDraftSingle')) : t('surveyAnswered', { n: total })}{!draft && multi ? ` · ${t('surveyMultiHint')}` : ''}{closesIn(data.survey.closes_at, t) ? <> · {closesIn(data.survey.closes_at, t)}</> : null}</span>
+        <span>{[
+          draft ? (multi ? t('surveyDraftMulti') : t('surveyDraftSingle')) : data.results ? t('surveyAnswered', { n: total }) : null,
+          !draft && multi ? t('surveyMultiHint') : null,
+          closesIn(data.survey.closes_at, t),
+        ].filter(Boolean).join(' · ')}</span>
         {!draft && surveyId && <Link href={`/dashboard/surveys/${surveyId}`} className="inline-flex min-h-[36px] items-center font-bold text-brand-600">{t('whoAnswered')} ‹</Link>}
       </div>
     </div>

@@ -106,6 +106,30 @@ describe('the newest 300 are the caller\'s own', () => {
     expect((await (await list()).json()).items).toHaveLength(300);
   });
 
+  it('older answers are left out: the list says so, and whoever is among them does not read as not having answered', async () => {
+    answers('other', 320, 1); answers(MINE, 2, 2000);
+    db.tables.workout_feedback.push({ id: 'old', athlete_id: MINE, garmin_activity_id: 1, feel: 3, created_at: ago(3000) }); // about their last run
+    const j = await (await list()).json();
+    expect(j.truncated).toBe(true);
+    expect(j.missing.map((m: { athleteId: string }) => m.athleteId)).toEqual(['other']);
+  });
+
+  it('exactly 300, or fewer: nothing is left out and nothing is said', async () => {
+    answers('other', 300, 1);
+    expect(await (await list()).json()).not.toHaveProperty('truncated');
+    db.tables.workout_feedback.pop();
+    expect(await (await list()).json()).not.toHaveProperty('truncated');
+  });
+
+  it('the older answers were not read: asked again, and then a failure, never a wrong list of who did not answer', async () => {
+    answers('other', 320, 1);
+    const older = (q: { table: string; columns?: string }) => q.table === 'workout_feedback' && q.columns === 'id, athlete_id, garmin_activity_id';
+    fail = (q) => older(q) && ++asked === 1;
+    expect((await list()).status).toBe(200);
+    fail = older;
+    expect((await list()).status).toBe(500);
+  });
+
   it('a coach with no trainees sees nobody', async () => {
     answers('other', 3, 1);
     caller = { ...academyCoach, athleteId: 'nobody' };

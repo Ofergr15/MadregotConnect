@@ -31,9 +31,9 @@ interface LeaderboardData {
 type Metric = 'distance' | 'monthly' | 'streak' | 'runs' | 'events';
 
 // Position-based squad colors — same mapping as the staff Groups page's own
-// local getGroupColors (index 0/1/2 → green/sky blue/orange), duplicated rather
+// local getGroupColors (index 0/1/2 → green/yellow/orange), duplicated rather
 // than imported since that one lives inline in groups/page.tsx, not lib/utils.
-const DOT_COLORS = ['bg-accent-600', 'bg-band-2', 'bg-band-3'];
+const DOT_COLORS = ['bg-accent-600', 'bg-pack-2', 'bg-band-3'];
 
 /**
  * Athlete-facing Leaderboards screen (roadmap #12) — the staff Groups page

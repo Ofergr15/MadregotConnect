@@ -13,6 +13,8 @@
 /** The catalogue. Add codes; never rename or remove one (installed apps switch on them). */
 export const ERROR_CODES = {
   bad_request: 400,
+  // `hiddenFields` and `hiddenChange` in one save of a post (api/feed/items/[id]): nothing was saved.
+  hidden_both: 400,
   unauthenticated: 401,
   session_invalid: 401,
   // The session verifies but its account is gone (removed / anonymised / no athletes row): sign out, no refresh.
@@ -28,6 +30,8 @@ export const ERROR_CODES = {
   newer_draft: 409,
   // A send of a club week nobody was given yet, not by its publishing send (the same route): nothing was sent.
   draft_not_sent: 409,
+  // "Update the watches" would take off a workout that is back in the week (the same route): nothing was sent or taken off.
+  removed_is_back: 409,
   // A workout with a pace for each pack, to a pack that has no number (api/coach/packs/overview): nothing was sent.
   pack_unknown: 409,
   payload_too_large: 413,

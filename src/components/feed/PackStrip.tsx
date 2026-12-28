@@ -31,8 +31,8 @@ export function PackStrip({ groupId }: { groupId: string }) {
   return (
     <Link
       href={`/dashboard/packs/${r.index + 1}`}
-      className="mb-3 flex items-center gap-3 rounded-[22px] px-3.5 py-3 text-white shadow-[0_10px_24px_-12px_rgba(0,0,0,0.45)] active:opacity-90"
-      style={{ background: `linear-gradient(120deg, ${r.hex} 0%, ${r.hex}dd 60%, #0B0C10 160%)` }}
+      className="mb-3 flex items-center gap-3 rounded-[22px] px-3.5 py-3 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.45)] active:opacity-90"
+      style={{ color: r.onHex, background: r.onHex === '#ffffff' ? `linear-gradient(120deg, ${r.hex} 0%, ${r.hex}dd 60%, #0B0C10 160%)` : r.hex }}
       dir="rtl"
     >
       <span className="flex">
@@ -43,7 +43,7 @@ export function PackStrip({ groupId }: { groupId: string }) {
       </span>
       <span className="min-w-0 flex-1">
         <b className="block text-[15px]">{t('stripKm', { km: week.km })}</b>
-        <span className="block text-xs text-white/90">{week.myRank ? t('stripRank', { rank: week.myRank }) : t('stripRan', { ran: week.ran, members: week.members })}</span>
+        <span className="block text-xs opacity-90">{week.myRank ? t('stripRank', { rank: week.myRank }) : t('stripRan', { ran: week.ran, members: week.members })}</span>
       </span>
       <span className="flex h-8 shrink-0 items-center gap-1 rounded-pill bg-white/20 px-3 text-xs font-bold">{t('stripOpen')}<ChevronLeft className="h-3.5 w-3.5 rtl:rotate-0 ltr:rotate-180" /></span>
     </Link>

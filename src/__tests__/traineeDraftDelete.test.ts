@@ -20,7 +20,7 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }))
 vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
 vi.mock('@/lib/ai/parser', () => ({ parseWorkoutPlan: vi.fn(), EmptyParseError: class extends Error {}, ParseTimeoutError: class extends Error {} }));
 // The club's week at the trainee's pace has its own tests: here it is the club's list as written.
-vi.mock('@/lib/academy/club-week-start', () => ({ clubWeekFor: async (_db: unknown, _who: string, club: { workouts: unknown[] }) => club.workouts }));
+vi.mock('@/lib/academy/club-week-start', () => ({ clubWeekFor: async (_db: unknown, _who: string, club: { workouts: unknown[] }) => club.workouts, ownWeekInto: async (_db: unknown, _who: string, workouts: unknown[]) => workouts }));
 const session = vi.hoisted(() => ({ user: null as Record<string, unknown> | null }));
 vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<object>()),

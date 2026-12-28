@@ -11,7 +11,7 @@ import {
   CHAMP_DISTANCES, TOP, fmtRaceTime, isWoman, parseRaceTime, placeOf, relevantSuggestions,
   type Board, type ChampDistance, type ChampScope, type ChampSex, type Ranked, type ResultRow,
 } from '@/lib/champions/table';
-import { cn } from '@/lib/utils';
+import { cn, GROUP_HEX } from '@/lib/utils';
 import { personMatches } from '@/lib/search/match';
 import { hintActivityAthlete } from '@/lib/activity/open-hint';
 
@@ -20,7 +20,8 @@ import { hintActivityAthlete } from '@/lib/activity/open-hint';
 // reader's own place. Men / women / together; this year / all time. Staff add results
 // from the "ניהול" sheet — a watch's race-day run is only a suggestion.
 
-const PACK = ['#FFD600', '#5BC0EB', '#F7797D', '#8E7CFF', '#86efac'];
+// The packs' own colours. They were three others here, and pack 1 was the yellow that is pack 2's.
+const PACK = [...GROUP_HEX, '#8E7CFF', '#86efac'];
 const packColor = (n: number | null) => (n ? PACK[(n - 1) % PACK.length] : '#e5e7eb');
 const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.${iso.slice(2, 4)}`;
 

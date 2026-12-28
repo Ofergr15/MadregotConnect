@@ -218,7 +218,10 @@ Read in the code, not tried on a phone. Neither knows `name_missing`, `already_i
 | import, `keys` and `fill` | 47, 28 | the count from `written`, and `skipped` as "לא נכנסו (שם תפוס או שהשתנו)" | sees how many, not which |
 | composer's templates | 47, 28 | 47: "משהו השתבש.", 28: "לא נשמר. נסו שוב." | tries again, and it never helps |
 
-The website: the book shows the server's English sentence, the composer says that the save failed, the import shows `written` only.
+The website reads the codes at every door that saves (the book's new and edit, "save as new", the send's "save to the book", the composer,
+the import and the fill): `src/lib/academy/book-refusal.ts` and `src/components/academy/book/BookDuplicate.tsx`. It goes by the answer, not
+by the switch, so an answer with no code is shown as before. It says which workout is there and opens it beside what was typed, offers
+"save anyway" only where it can help (not under the same name, not for steps that were changed since), and lists the rows an import left out.
 
 **The rule for opening the switch:** only for people, never for the club, and only for those whose app reads these codes and can send
 `saveAnyway` (neither 47 nor 28; the first build that has it is written here). The website needs the same first for whoever edits the book

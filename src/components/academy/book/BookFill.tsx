@@ -9,6 +9,7 @@ import { LIBRARY_KINDS, isUnclassified, type LibraryEntry, type LibraryKind } fr
 import { KIND_REQUIRED_TEXT } from '@/lib/academy/kind-choice';
 import { ESTIMATE_THRESHOLD_SEC, bookTotals, fromLibrarySteps, profileBar } from '@/lib/academy/book-steps';
 import { classifyFacts, classifyShape, classifyWorkout, type Classified } from '@/lib/academy/book-classify';
+import { NotBroughtList, useNotBrought } from './BookDuplicate';
 import { BarButton, CARD, FlowOverlay, FlowScreen, N, PrimaryButton, ProfileBar, RICH, clockText, kmText, Shape } from './ui';
 
 // ── "למלא את הספר מכל ההיסטוריה" and "סיווג" (Ofer, 2026-10-20) ───────────────────────────
@@ -31,6 +32,7 @@ export function BookFill({ onClose, onFilled }: { onClose: () => void; onFilled?
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [written, setWritten] = useState<number | null>(null);
+  const left = useNotBrought();
 
   useEffect(() => {
     let cancelled = false;
@@ -60,12 +62,20 @@ export function BookFill({ onClose, onFilled }: { onClose: () => void; onFilled?
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { setError(body?.needsMigration ? t('fill.needsMigration') : t('fill.failed')); return; }
       setWritten(Number(body.written || 0));
+      left.take(body);
       onFilled?.();
     } catch {
       setError(t('fill.failed'));
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveAnyway = async (key: string) => {
+    const more = await left.anyway(key, { action: 'fill' });
+    if (!more) return;
+    setWritten(n => (n ?? 0) + more);
+    onFilled?.();
   };
 
   return (
@@ -81,6 +91,7 @@ export function BookFill({ onClose, onFilled }: { onClose: () => void; onFilled?
       >
         {!preview && !error && <p className="py-6 text-center text-sm text-ink-400">{t('import.scanning')}</p>}
         {error && <p className="py-4 text-center text-sm font-bold text-accent-red-ink">{error}</p>}
+        {written !== null && <NotBroughtList list={left} onAnyway={key => void saveAnyway(key)} />}
         {preview && (
           <>
             <div className={cn(CARD, 'px-4 py-4')}>

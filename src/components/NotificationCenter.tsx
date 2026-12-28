@@ -149,6 +149,9 @@ export function NotificationCenter() {
   const [athletes, setAthletes] = useState<Athlete[]>([]);
   const [list, setList] = useState<NotificationRow[]>([]);
   const [surveys, setSurveys] = useState<SurveyRow[]>([]);
+  /** The polls were read and who answered them was not: no numbers. */
+  const [answersUnread, setAnswersUnread] = useState(false);
+  const tLoad = useTranslations('loadError');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -241,6 +244,7 @@ export function NotificationCenter() {
       const res = await fetch('/api/admin/surveys', { headers: await bearerHeaders() });
       const data = await res.json();
       setSurveys(data.surveys || []);
+      setAnswersUnread(data.answersRead === false);
     } catch { /* noop */ }
   }, []);
 
@@ -545,7 +549,7 @@ export function NotificationCenter() {
               return (
                 <div key={s.id} className="bg-page/40 rounded-xl border border-page/30 p-3">
                   <p className="text-sm font-semibold text-ink-700 mb-2" dir="auto">{s.question_he}</p>
-                  <div className="space-y-1.5">
+                  {!answersUnread && <div className="space-y-1.5">
                     {s.options_he.map((opt, i) => (
                       <div key={i} className="flex items-center gap-2">
                         <span className="text-xs text-ink-500 w-20 truncate shrink-0" dir="auto">{opt}</span>
@@ -558,8 +562,8 @@ export function NotificationCenter() {
                         <span className="text-xs text-ink-400 w-6 text-end shrink-0 tabular-nums">{s.counts[i] || 0}</span>
                       </div>
                     ))}
-                  </div>
-                  <p className="text-2xs text-ink-400 mt-2">{t('surveyResponses', { count: s.totalResponses })}</p>
+                  </div>}
+                  <p className="text-2xs text-ink-400 mt-2">{answersUnread ? tLoad('title') : t('surveyResponses', { count: s.totalResponses })}</p>
                 </div>
               );
             })}

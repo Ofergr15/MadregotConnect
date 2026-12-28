@@ -80,11 +80,11 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
     if (!data) return new Map<string, CopiedWorkout[][]>();
     const out = new Map<string, CopiedWorkout[][]>();
     for (const c of chosen) {
-      out.set(c.id, weeks.map((_, k) => copyWeek({
+      out.set(c.id, weeks.map((w, k) => copyWeek({
         workouts: data.source.workouts,
         sourceThresholdSec: data.source.thresholdSec,
         targetThresholdSec: c.thresholdSec,
-        targetAdjust: c.adjust,
+        targetAdjust: c.weekAdjusts?.[w] ?? c.adjust,
         sameTrainee: c.id === data.source.id,
         mode,
         times: mode === 'plus5' || mode === 'plus10' ? k + 1 : 1,

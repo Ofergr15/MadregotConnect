@@ -16,8 +16,11 @@ interface SurveyResult {
 // GET /api/surveys/[id]?athleteId=… — the survey's question/options plus
 // whether this athlete already answered (and what they picked, so the
 // answer screen can show their existing choice instead of re-asking).
+// For approved members only, as every read of the club: 401 is "sign in again", and never "there is no such survey".
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { denied, caller } = await resolveVerifiedCaller(request);
+    if (denied) return denied;
     const { id } = await params;
     const athleteId = request.nextUrl.searchParams.get('athleteId');
 
@@ -26,8 +29,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (error) throw error;
     if (!surveyRow) return NextResponse.json({ error: 'Survey not found' }, { status: 404 });
     // Never the author (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md):
-    // `created_by` holds the creating staff member's EMAIL, and this route answers
-    // callers with no session. No client reads it here; staff get it from admin/content.
+    // `created_by` holds the creating staff member's EMAIL.
+    // No client reads it here; staff get it from admin/content.
     const { created_by: _author, ...survey } = surveyRow;
     void _author;
 
@@ -37,13 +40,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     let results: SurveyResult[] | null = null;
     if (athleteId) {
       // Identity from the verified session, not the `x-user-email` header this
-      // used to trust. A caller with no valid session still gets the survey
-      // itself — the page is opened straight from a push notification, and a
-      // stale session shouldn't make it look like the survey doesn't exist —
-      // they just don't get anybody's answer back. A caller who IS signed in
-      // but is asking about someone else is refused outright.
-      const { denied, caller } = await resolveVerifiedCaller(request);
-      if (denied) return NextResponse.json({ survey, myResponse: null });
+      // used to trust. Asking about someone else is refused outright.
       if (!mayActFor(caller, athleteId)) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
@@ -65,12 +62,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const inAudience = staffView || (!!viewer && surveyAudienceAllows(survey, { ...(viewer as { id: string; group_id: string | null; is_academy: boolean | null }), track: await trackIfAsked(supabase, athleteId, [survey.audience_type]) }));
       // WHO PICKED WHAT (feedback #91: "who is coming tomorrow and in which pack —
       // it'd be nice to see the results and who voted for which pack"). A signed-in
-      // caller only, never the no-session path above — any signed-in member since
+      // caller only — any signed-in member since
       // 2026-10-16 (the super user only before): the survey goes to the whole club
       // and asks who is coming, so the answer is the club's. Active athletes only, so
       // a runner the club hasn't approved yet isn't listed (#77).
       if (inAudience) {
-        const { data: rows } = await supabase
+        const { data: rows, error: rowsError } = await supabase
           .from('survey_responses')
           .select('option_index, created_at, athletes!inner(id, name, status)')
           .eq('survey_id', id)
@@ -85,7 +82,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         const hide = survey.anonymous === true;
         const stand = new Map<string, string>();
         const anonId = (id: string) => { if (!stand.has(id)) stand.set(id, `anon-${stand.size}`); return stand.get(id)!; };
-        results = (survey.options_he as string[]).map((_, i) => ({
+        // Not read: no results, not 0 for each option.
+        results = rowsError ? null : (survey.options_he as string[]).map((_, i) => ({
           optionIndex: i,
           people: (rows || [])
             .filter((r: any) => r.option_index === i && !hiddenTest.has(r.athletes.id))

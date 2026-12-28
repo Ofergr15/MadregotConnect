@@ -31,6 +31,8 @@ import {
   type DraftZone,
 } from '@/lib/academy/library-draft';
 import { useBookVocab } from './libraryText';
+import { DuplicateNote } from './book/BookDuplicate';
+import type { BookRefusal } from '@/lib/academy/book-refusal';
 
 // ── אימון חדש ────────────────────────────────────────────────────────────────
 //
@@ -83,6 +85,8 @@ export function WorkoutEditor({
   canWriteCanon,
   saving,
   error,
+  refusal,
+  onGoTo,
   onSave,
   onArchive,
   onCancel,
@@ -91,7 +95,10 @@ export function WorkoutEditor({
   canWriteCanon: boolean;
   saving?: boolean;
   error?: string | null;
-  onSave: (payload: WorkoutDraftPayload) => void;
+  /** The book has it already, or has its name (item 159). In place of `error`. */
+  refusal?: BookRefusal | null;
+  onGoTo?: (entry: LibraryEntry) => void;
+  onSave: (payload: WorkoutDraftPayload, saveAnyway?: boolean) => void;
   /** Absent on a new workout. Archives, never deletes — see the button's own note. */
   onArchive?: () => void;
   onCancel: () => void;
@@ -152,6 +159,12 @@ export function WorkoutEditor({
 
   const set = (index: number, next: DraftStep) =>
     setDraft(draft.map((s, i) => (i === index ? next : s)));
+
+  const save = (saveAnyway?: boolean) => {
+    if (!kindChosen(kind)) return;
+    const payload = { name: name.trim(), kind, scope, notes: notes.trim() || null, steps };
+    if (saveAnyway) onSave(payload, true); else onSave(payload);
+  };
 
   return (
     <div className="space-y-3 rounded-card bg-card p-3.5" dir="rtl">
@@ -291,6 +304,17 @@ export function WorkoutEditor({
         </div>
       )}
 
+      {refusal && (
+        <DuplicateNote
+          refusal={refusal}
+          name={name}
+          what={JSON.stringify(steps)}
+          blocked={!!problem || !kindChosen(kind)}
+          busy={saving}
+          onAnyway={() => save(true)}
+          onGoTo={onGoTo}
+        />
+      )}
       {error && <Note>{error}</Note>}
       {!error && problem && <Note>{t(HELP[problem])}</Note>}
       {!error && !problem && !kindChosen(kind) && <Note>{KIND_REQUIRED_TEXT}</Note>}
@@ -298,13 +322,7 @@ export function WorkoutEditor({
       <button
         type="button"
         disabled={!!problem || !!saving || !kindChosen(kind)}
-        onClick={() => kindChosen(kind) && onSave({
-          name: name.trim(),
-          kind,
-          scope,
-          notes: notes.trim() || null,
-          steps,
-        })}
+        onClick={() => save()}
         className={cn(
           'min-h-[44px] w-full rounded-card text-sm font-bold',
           !problem && !saving ? 'bg-brand-600 text-white' : 'bg-page text-ink-400',

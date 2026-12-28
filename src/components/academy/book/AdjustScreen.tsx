@@ -1,6 +1,8 @@
 'use client';
 
 import type { PaceAdjust } from '@/lib/academy/pace-kinds';
+import { DuplicateNote, NotCompared } from './BookDuplicate';
+import { bookRefusal, notCompared, type BookRefusal } from '@/lib/academy/book-refusal';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, Heart, Minus, Plus, RotateCcw } from 'lucide-react';
@@ -325,24 +327,31 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
   // No type until the coach picks one (kind-choice.ts): the inferred one is a hint.
   const [kind, setKind] = useState<KindChoice>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
+  const [refusal, setRefusal] = useState<BookRefusal | null>(null);
+  const [unread, setUnread] = useState(false);
   const changed = !!draft.original && JSON.stringify(model) !== JSON.stringify(draft.original);
   if (!changed) return null;
   const trimmed = name.trim();
   const taken = !!trimmed && (data?.entries ?? []).some(e => e.name.trim() === trimmed);
   const start = () => {
     setName(suggestedName(sessionGlance(model, thresholdSec, paceAdjust), draft.name, ta));
-    setKind(null); setState('idle'); setOpen(true);
+    setKind(null); setState('idle'); setRefusal(null); setOpen(true);
   };
   const hint = kindHint(draft.kind, kind);
-  const save = async () => {
+  const what = JSON.stringify(model);
+  const save = async (saveAnyway = false) => {
     if (!trimmed || !kindChosen(kind)) return;
     setState('busy');
-    const body = (scope: 'academy' | 'mine') => JSON.stringify({ name: trimmed, kind: kind as LibraryKind, notes: draft.notes, steps: toLibrarySteps(model), scope });
+    setRefusal(null);
+    const body = (scope: 'academy' | 'mine') => JSON.stringify({ name: trimmed, kind: kind as LibraryKind, notes: draft.notes, steps: toLibrarySteps(model), scope, ...(saveAnyway ? { saveAnyway } : {}) });
     try {
       let res = await fetch('/api/academy/library', { method: 'POST', headers: await apiHeaders(true), body: body('academy') });
       if (res.status === 403) res = await fetch('/api/academy/library', { method: 'POST', headers: await apiHeaders(true), body: body('mine') });
-      setState(res.ok ? 'done' : 'error');
-      if (res.ok) setOpen(false);
+      const answer = await res.json().catch(() => null);
+      const refused = res.ok ? null : bookRefusal(res.status, answer, { name: trimmed, what, anyway: saveAnyway });
+      setRefusal(refused);
+      setState(res.ok ? 'done' : refused ? 'idle' : 'error');
+      if (res.ok) { setUnread(notCompared(answer)); setOpen(false); }
     } catch {
       setState('error');
     }
@@ -353,6 +362,7 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
         className="min-h-[44px] px-1 text-start text-[14.5px] font-bold text-brand-600 disabled:text-ink-400">
         {state === 'done' ? <><Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /> {ta('savedAs', { name: trimmed })}</> : ta('saveAsNew')}
       </button>
+      {state === 'done' && unread && <NotCompared />}
       <Sheet open={open} onOpenChange={setOpen} title={ta('sheetTitle')}>
         <div className="space-y-3 px-4 pb-6" dir="rtl">
           <label className="block">
@@ -379,6 +389,7 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
             </div>
           </div>
           {!kindChosen(kind) && <p className="px-1 text-[13px] font-bold text-[#8A4308]">{KIND_REQUIRED_TEXT}</p>}
+          {refusal && <DuplicateNote refusal={refusal} name={trimmed} what={what} blocked={!trimmed || !kindChosen(kind)} busy={state === 'busy'} onAnyway={() => void save(true)} />}
           {state === 'error' && <p className="px-1 text-[13px] font-bold text-accent-red-ink">{ta('saveFailed')}</p>}
           <PrimaryButton onClick={() => void save()} disabled={!trimmed || !kindChosen(kind) || state === 'busy'} busy={state === 'busy'} className="w-full">{ta('saveToBook')}</PrimaryButton>
         </div>

@@ -196,7 +196,7 @@ function KudosButton({
       setGiven(initialGiven);
       return;
     }
-    fetch(`/api/activities/${activityId}/kudos?athleteId=${encodeURIComponent(athleteId)}`)
+    apiHeaders().then((headers) => fetch(`/api/activities/${activityId}/kudos?athleteId=${encodeURIComponent(athleteId)}`, { headers }))
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setGiven(!!data.givenByMe); })
       .catch(() => {});

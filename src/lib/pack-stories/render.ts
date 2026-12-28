@@ -3,7 +3,7 @@
 // screen, its thumbnails and the exports all draw the same picture.
 
 import { chartRun, fmtPace, slots, type Pack, type PackRun, type PackSession, type StoryState, type Variant, type LogoKind, type LogoColor } from './model';
-import { GROUP_HEX } from '@/lib/utils';
+import { GROUP_HEX, GROUP_ON_HEX } from '@/lib/utils';
 
 export const STORY_W = 1080;
 export const STORY_H = 1920;
@@ -248,7 +248,9 @@ function drawPill(ctx: Ctx, { S, sess }: StoryScene, p: Pack, col: string) {
   ctx.save(); ctx.font = `800 38px ${FONT}`; ctx.direction = 'rtl';
   const pw = ctx.measureText(txt).width + 64;
   ctx.fillStyle = col; rr(ctx, (STORY_W - pw) / 2, 96, pw, 72, 36); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(txt, STORY_W / 2, 146);
+  ctx.fillStyle = GROUP_ON_HEX[p - 1]; ctx.textAlign = 'center';
+  if (GROUP_ON_HEX[p - 1] !== '#ffffff') ctx.shadowBlur = 0;   // the shadow is there for white letters
+  ctx.fillText(txt, STORY_W / 2, 146);
   ctx.restore();
 }
 

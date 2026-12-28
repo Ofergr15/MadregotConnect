@@ -5,7 +5,7 @@
 // /api/coach/volume; group-practice confirmations from /api/attendance?calendar=1.
 
 import { useTranslations } from 'next-intl';
-import { addDaysToDateStr, israelToday, GROUP_HEX } from '@/lib/utils';
+import { addDaysToDateStr, israelToday, GROUP_INK_HEX } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { LoadError } from '@/components/ui';
 import { Columns, CountColumns, Legend, WeekLines } from '@/components/club-numbers/charts';
@@ -15,7 +15,7 @@ import { B, Card, CardHead, Loading, ScreenHeader, usePeople, useVolume } from '
 // Pack A/B/C are groups 1/2/3, so they take the club's group colours (resolveGroup's
 // GROUP_HEX). This used to be its own palette with A orange and C green, the reverse
 // of every other screen.
-export const PACK_COLORS = { A: GROUP_HEX[0], B: GROUP_HEX[1], C: GROUP_HEX[2] };
+export const PACK_COLORS = { A: GROUP_INK_HEX[0], B: GROUP_INK_HEX[1], C: GROUP_INK_HEX[2] };
 const PRACTICES_SHOWN = 12;
 
 export function CoachInsights() {

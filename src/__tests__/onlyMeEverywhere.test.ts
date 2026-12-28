@@ -330,7 +330,7 @@ describe('`visibilityEnforced` in the answer about my own post', () => {
     h.user = member('ben');
     expect(Object.keys(await get())).toEqual(['id', 'payload']);
     turn(false); h.user = member('ann');
-    expect(Object.keys(await get())).toEqual(['id', 'payload', 'visibility']);
-    expect(Object.keys(await patch({ visibility: 'private', visibilityChosen: true }))).toEqual(['id', 'payload', 'visibility']);
+    expect(Object.keys(await get())).toEqual(['id', 'payload', 'visibility', 'hiddenChangeKnown']);
+    expect(Object.keys(await patch({ visibility: 'private', visibilityChosen: true }))).toEqual(['id', 'payload', 'visibility', 'hiddenChangeKnown']);
   });
 });

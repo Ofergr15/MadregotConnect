@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // Server 61 answers 500/503 when a read failed. On these four screens that must not be a skeleton for ever, nor "nothing here":
 // the notifications page, the bell's sheet, the profile's data source, the week in the notification composer. Synthetic data only.
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 
@@ -48,6 +48,8 @@ const { default: NotificationsPage } = await import('@/app/(app)/dashboard/notif
 const { default: ProfilePage } = await import('@/app/(app)/dashboard/profile/page');
 const { Header } = await import('@/components/Header');
 const { NotificationCenter } = await import('@/components/NotificationCenter');
+const { SurveyVote } = await import('@/components/feed/SurveyVote');
+const { default: PostPage } = await import('@/app/(app)/dashboard/content/post/[id]/page');
 
 const failed = { error: Object.assign(new Error('boom'), { status: 500 }) };
 const draw = (ui: ReactNode) => render(<NextIntlClientProvider locale="he" timeZone="Asia/Jerusalem" messages={he}>{ui}</NextIntlClientProvider>);
@@ -133,5 +135,43 @@ describe('the notification composer: the week', () => {
     fireEvent.click(ui.getByRole('button', { name: he.loadError.retry }));
     await waitFor(() => expect(text()).toContain(he.notificationCenter.noPlan));
     expect(text()).not.toContain(he.weekSetup.loadFailed);
+  });
+});
+
+describe('polls whose answers were not read', () => {
+  const polls = (more: object) => vi.stubGlobal('fetch', async (url: string) => Response.json(url === '/api/admin/surveys'
+    ? { surveys: [{ id: 's', question_he: 'Synthetic question', options_he: ['x', 'y'], counts: [0, 0], totalResponses: 0, created_at: '2026-12-01T00:00:00Z' }], ...more } : {}));
+  it('the notification screen keeps the poll and shows no number', async () => {
+    polls({ answersRead: false });
+    draw(<NotificationCenter />);
+    await waitFor(() => expect(text()).toContain('Synthetic question'));
+    expect(text()).not.toContain('0 תשובות');
+  });
+  it('read: the numbers, as before', async () => {
+    polls({});
+    draw(<NotificationCenter />);
+    await waitFor(() => expect(text()).toContain('0 תשובות'));
+  });
+  it('a poll on the feed: my answer, and no 0% beside each option', () => {
+    const poll = { survey: { options_he: ['x', 'y'], closes_at: null }, myResponse: 1, myResponses: [1] };
+    h.byKey['/api/surveys/s?athleteId=a1'] = { data: { ...poll, results: null } };
+    draw(<SurveyVote surveyId="s" myAthleteId="a1" />);
+    expect(text()).toContain('y ✓');
+    expect(text()).not.toContain('0');
+    cleanup();
+    h.byKey['/api/surveys/s?athleteId=a1'] = { data: { ...poll, results: [{ optionIndex: 1, people: [{ id: 'a1' }] }] } };
+    draw(<SurveyVote surveyId="s" myAthleteId="a1" />);
+    expect(text()).toContain('100%');
+  });
+  it('a post: "not read" with a retry, and "no such post" only for that', async () => {
+    const key = '/api/admin/content/post?id=p';
+    const show = async () => { await act(async () => { draw(<Suspense><PostPage params={Promise.resolve({ id: 'p' })} /></Suspense>); }); };
+    h.byKey[key] = failed;
+    await show();
+    expect(text()).toContain(he.loadError.title);
+    cleanup();
+    h.byKey[key] = { error: Object.assign(new Error('gone'), { status: 404 }) };
+    await show();
+    expect(text()).toContain(he.postResults.notFound);
   });
 });

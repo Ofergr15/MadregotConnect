@@ -43,6 +43,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | weekly dashboard `weekTarget`, stats `planKmMax`, one plan week (Q-208/Q-220) | this PR | `q208-week-target.md` | — (additive, no flag) |
 | feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
 | who sees a run's post: `visibilityChosen` (23.12) | #357 | `run-post-visibility.md` | — (needed before `onlyMeEnforced` is turned on; migration 463) |
+| hide or show stats on a post without sending the whole list: `hiddenChange` (28.12) | this PR | `feed-hidden-change.md` | — (additive; `item.hiddenChangeKnown` says that the server takes it) |
 | youth ↔ staff messages, tab הודעות (13.12 C10) | this PR | `youth-messages.md` | `youth_u21` (club scope; migration 415) |
 | notifications: mark all read syncs across devices (owner 13.12 F3, migration 417) | this PR | `notifications-read-sync.md` | `notif_read_sync` |
 | pace band setting (F1 13.12) | #583 | `pace-band.md` | `pace_band_setting` |
@@ -58,5 +59,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | a coach is away, another one covers (item 83, 27.12) | this PR | `academy-coach-cover.md` | `coach_cover` (club scope) |
 | Apple link: `auth/me` `appleLinked` + link 409 `already-linked-self` / `apple-taken` (M-1, 15.12) | this PR | `apple-link.md` | `apple_signin` (link only; `appleLinked` always sent) |
 | a password, "forgot", the staff's link, one account (28.12) | this PR | `signin-v2.md` | `signin_password`, `staff_password_reset`, `join_account_first` |
+| "update the watches": how many workouts stay on the day of one that comes off, `removed[].stays` (28.12) | this PR | `watch-changes.md` | `watch_second_workout` |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

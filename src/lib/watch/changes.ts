@@ -12,6 +12,7 @@ import { personalDeliveryDays } from '@/lib/garmin/push-week';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { personalDates } from '@/lib/plans/personal-week';
 import { clubWeekGetters } from '@/lib/week-setup/watch-batches';
+import { homeOf } from '@/lib/watch/session-day';
 import { readSetting } from '@/lib/week-setup/server';
 import { WATCH_RESULTS_KEY, choseNot, type WatchResultsStore } from '@/lib/week-setup/watch-results';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
@@ -80,8 +81,12 @@ export interface WatchChangeDay {
 }
 /** `was` is missing when the watches never had this workout. Lines both have are left out; the notes only when they differ. */
 export interface ChangeDetail { was?: SentWorkout; now: SentWorkout }
-/** A workout that is on watches and no longer in the week, on a day with no other: the update takes it off (`removedKeys`). */
-export interface RemovedWorkout { key: string; dayOfWeek: number; date: string; athletes: string[]; was: SentWorkout | null }
+/** A workout that is on watches and no longer in the week, on a day with no other, or with `second` one of two: the update takes it off (`removedKeys`). */
+export interface RemovedWorkout {
+  key: string; dayOfWeek: number; date: string; athletes: string[]; was: SentWorkout | null;
+  /** With `second` only: how many workouts stay on their watch that day. 0 = none. Null = not known, or not one number for all of `athletes`. */
+  stays?: number | null;
+}
 export interface WatchChanges {
   days: WatchChangeDay[]; staleAthletes: string[]; removed?: RemovedWorkout[];
   /** Asked for only: how many have anything of it on their watch. 0 = it is on no watch, so nothing there can be behind, and nothing is up to date. */
@@ -185,15 +190,36 @@ class Details {
   }
 }
 
-/** On a watch from today on, and gone from that runner's week together with everything else on its day. */
-function takenOff(latest: Map<string, Row>, people: Athlete[], weekFor: (a: Athlete) => ParsedWorkout[], dateOf: (w: ParsedWorkout) => string, today: string): RemovedWorkout[] {
+/**
+ * A day that still has workouts (`left`), and `row` is on the watch and is none of them by its key: was it taken out? A week that is saved may give
+ * a workout the key another one had, so it is only sure when each that is left is on that watch, on this day, under its own key: exactly as it is
+ * now, or, edited since, under the name it was sent with, which `row` does not have. Anything else is not known, and false.
+ */
+function oneOfTwoGone(row: Row, date: string, left: ParsedWorkout[], a: Athlete, latest: Map<string, Row>, asBuilt: Map<string, ParsedWorkout>): boolean {
+  if (homeOf(row.workout_key) !== new Date(`${date}T12:00:00Z`).getUTCDay()) return false;
+  const profile = (a.groups?.pace_profile || {}) as StoredPaceProfile;
+  const name = readSent(row.workout_data)?.name;
+  return left.every((w) => {
+    const its = w.workoutKey ? latest.get(`${a.id}|${w.workoutKey}`) : undefined;
+    if (!its || isQueued(its) || String(its.workout_date).slice(0, 10) !== date) return false;
+    const built = asBuilt.get(w.workoutKey!);
+    if (holds(w, profile, its.workout_data, false) || (built && holds(built, profile, its.workout_data, false))) return true;
+    const sentAs = readSent(its.workout_data)?.name;
+    return !!sentAs && !!name && sentAs !== name && sentAs === convertToGarminWorkout(w, profile, { paceTarget: false, note: false }).workoutName;
+  });
+}
+
+/** On a watch from today on, and gone from that runner's week together with everything else on its day; with `second`, also one of two (`oneOfTwoGone`). */
+function takenOff(latest: Map<string, Row>, people: Athlete[], weekFor: (a: Athlete) => ParsedWorkout[], dateOf: (w: ParsedWorkout) => string, today: string, second?: { asBuilt: Map<string, ParsedWorkout> }): RemovedWorkout[] {
   const byKey = new Map<string, { one: RemovedWorkout; versions: Set<string> }>();
-  const week = new Map(people.map((a) => [a.id, weekFor(a).filter(hasSteps)]));
+  const week = new Map(people.map((a) => [a.id, { a, workouts: weekFor(a).filter(hasSteps) }]));
   for (const row of latest.values()) {
     const mine = week.get(row.athlete_id);
     const date = String(row.workout_date).slice(0, 10);
     const key = row.workout_key;
-    if (!mine || !key || date < today || isQueued(row) || mine.some((w) => w.workoutKey === key || dateOf(w) === date)) continue;
+    if (!mine || !key || date < today || isQueued(row) || mine.workouts.some((w) => w.workoutKey === key)) continue;
+    const left = mine.workouts.filter((w) => dateOf(w) === date);
+    if (left.length && !(second && oneOfTwoGone(row, date, left, mine.a, latest, second.asBuilt))) continue;
     const was = readSent(row.workout_data);
     const at = byKey.get(`${key}|${date}`)
       ?? { one: { key, dayOfWeek: new Date(`${date}T12:00:00Z`).getUTCDay(), date, athletes: [], was }, versions: new Set<string>() };
@@ -203,6 +229,41 @@ function takenOff(latest: Map<string, Row>, people: Athlete[], weekFor: (a: Athl
   }
   return [...byKey.values()].map(({ one, versions }) => (versions.size === 1 ? one : { ...one, was: null }))
     .sort((x, y) => x.date.localeCompare(y.date));
+}
+
+/**
+ * What stays on the watch on the day of each workout that comes off (`RemovedWorkout.stays`). Counted from what was delivered, so a workout that was
+ * moved to this day for one runner is there too. Not a number: something of this week whose place is not known, one still on its way, or anything
+ * another sender put on that date (their own coach's week, a one-day session), or a delivery of this week that came after `latest` was read.
+ * Its read failing makes the count unknown, never the answer.
+ */
+async function withStays(db: Db, planId: string, removed: RemovedWorkout[], latest: Map<string, Row>, people: Athlete[], weekFor: (a: Athlete) => ParsedWorkout[]): Promise<RemovedWorkout[]> {
+  if (!removed.length) return removed;
+  const ids = [...new Set(removed.flatMap((r) => r.athletes))];
+  const dates = [...new Set(removed.map((r) => r.date))];
+  type Sent = { athlete_id: string; plan_id: string | null; workout_key: string | null; workout_date: string; status: string; created_at: string };
+  const sent = await fetchAllRows<Sent>((from, to) => db.from('workout_deliveries').select('athlete_id, plan_id, workout_key, workout_date, status, created_at')
+    .in('athlete_id', ids).in('workout_date', dates).in('status', ['success', 'pending']).order('id').range(from, to)).catch(() => null);
+  if (!sent) return removed.map((r) => ({ ...r, stays: null }));
+  const day = (who: string, date: string) => `${who}|${date.slice(0, 10)}`;
+  const isNew = (s: Sent) => {
+    const known = latest.get(`${s.athlete_id}|${s.workout_key}`);
+    return !known || s.created_at > known.created_at;
+  };
+  const unsure = new Set(sent.filter((s) => s.plan_id !== planId || s.status !== 'success' || isNew(s)).map((s) => day(s.athlete_id, String(s.workout_date))));
+  const goes = new Set(removed.flatMap((r) => r.athletes.map((who) => `${day(who, r.date)}|${r.key}`)));
+  const keys = new Map(people.map((a) => [a.id, new Set(weekFor(a).filter(hasSteps).map((w) => w.workoutKey))]));
+  const count = new Map<string, number>();
+  for (const row of latest.values()) {
+    const at = day(row.athlete_id, String(row.workout_date));
+    if (goes.has(`${at}|${row.workout_key}`)) continue;
+    if (!row.workout_key || isQueued(row) || !keys.get(row.athlete_id)?.has(row.workout_key)) unsure.add(at);
+    else count.set(at, (count.get(at) ?? 0) + 1);
+  }
+  return removed.map((r) => {
+    const each = new Set(r.athletes.map((who) => day(who, r.date)).map((at) => (unsure.has(at) ? null : count.get(at) ?? 0)));
+    return { ...r, stays: each.size === 1 ? [...each][0] : null };
+  });
 }
 
 function answerOf(all: WatchChangeDay[]): WatchChanges {
@@ -270,6 +331,8 @@ export interface ChangesAsk {
   detail?: boolean;
   /** Compare with these and not with the saved week: an edit that is not published yet. */
   workouts?: ParsedWorkout[];
+  /** With `detail`: one of two workouts on a day that was taken out is in `removed` too (`watch_second_workout`, of whoever asks). */
+  second?: boolean;
 }
 
 /** The club week: which of its days, from today on, are the old version on whose watch. */
@@ -305,7 +368,9 @@ export async function planWatchChanges(planId: string, db: Db = createServerClie
     details?.add(x.key, x.athlete, x.workout, false);
   }
   const answer = answerOf([...byKey.values()]);
-  return details ? { ...details.onto(answer), removed: takenOff(latest, people, weekFor, dateOf, today), holders: people.length } : answer;
+  if (!details) return answer;
+  const removed = takenOff(latest, people, weekFor, dateOf, today, ask.second ? { asBuilt } : undefined);
+  return { ...details.onto(answer), removed: ask.second ? await withStays(db, planId, removed, latest, people, weekFor) : removed, holders: people.length };
 }
 
 /** A one-day session: is it the old version on whose watch. */

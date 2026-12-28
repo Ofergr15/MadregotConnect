@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { areTwins, TWIN_START_MS, type TwinCandidate } from '@/lib/academy/twins';
 import { FEATURES, resolveClubScope } from '@/lib/features/flags';
@@ -71,7 +72,7 @@ export async function readOnlyMeRuns(db: Db, athleteIds?: string[]): Promise<Onl
     }
     return out;
   } catch (err) {
-    console.error('only-me marks not read:', (err as { message?: string })?.message);
+    console.error('only-me marks not read:', errorCode(err));
     return null;
   }
 }
@@ -134,7 +135,7 @@ async function hiddenOf(db: Db, viewer: OnlyMeViewer, runs: OnlyMeCandidate[]): 
     }
     return { ids, unread: false };
   } catch (err) {
-    console.error('only-me copies not read:', (err as { message?: string })?.message);
+    console.error('only-me copies not read:', errorCode(err));
     return all();
   }
 }

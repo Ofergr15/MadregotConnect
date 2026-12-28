@@ -33,7 +33,9 @@ export default function PackPage({ params }: { params: Promise<{ n: string }> })
 
   const group = useMemo(() => (groupsData?.groups || []).find((g) => resolveGroup(g.name).index === index) ?? null, [groupsData, index]);
   const resolved = resolveGroup(group?.name);
-  const hex = resolved.hex;
+  const { hex, inkHex, onHex } = resolved;
+  // The fade to black is for white letters; dark ones need the colour all the way.
+  const far = onHex === '#ffffff' ? '#0B0C10' : hex;
   const members = (group?.athletes || []).filter((a) => a.status === 'active' && a.name);
   const goal = group?.name.split(' - ')[1] || '';
   const week = useMemo(
@@ -51,13 +53,13 @@ export default function PackPage({ params }: { params: Promise<{ n: string }> })
 
   return (
     <div className="mx-auto max-w-xl pb-10" dir="rtl">
-      <div className="relative -mx-4 -mt-2 overflow-hidden px-5 pb-6 pt-5 text-white sm:mx-0 sm:rounded-[28px]" style={{ background: `radial-gradient(120% 90% at 85% 0%, ${hex}ee 0%, ${hex} 45%, #0B0C10 140%)` }}>
-        <button type="button" onClick={() => router.back()} aria-label={t('back')} className="mb-6 flex h-9 w-9 items-center justify-center rounded-full bg-black/20 backdrop-blur">
+      <div className="relative -mx-4 -mt-2 overflow-hidden px-5 pb-6 pt-5 sm:mx-0 sm:rounded-[28px]" style={{ color: onHex, background: `radial-gradient(120% 90% at 85% 0%, ${hex}ee 0%, ${hex} 45%, ${far} 140%)` }}>
+        <button type="button" onClick={() => router.back()} aria-label={t('back')} className="mb-6 flex h-9 w-9 items-center justify-center rounded-full bg-black/20 text-white backdrop-blur">
           <ChevronRight className="h-4 w-4 rtl:rotate-0 ltr:rotate-180" />
         </button>
-        <div className="flex h-16 w-16 items-center justify-center rounded-[20px] bg-white text-[30px] font-black shadow-lg" style={{ color: hex }}>{index + 1}</div>
+        <div className="flex h-16 w-16 items-center justify-center rounded-[20px] bg-white text-[30px] font-black shadow-lg" style={{ color: inkHex }}>{index + 1}</div>
         <h1 className="mt-3 text-[30px] font-black tracking-tight">{tf('filterSquadN', { n: index + 1 })}</h1>
-        <p className="mt-0.5 text-sm text-white/90">{t('membersCount', { count: members.length })}{goal ? ` · ${goal}` : ''}</p>
+        <p className="mt-0.5 text-sm opacity-90">{t('membersCount', { count: members.length })}{goal ? ` · ${goal}` : ''}</p>
       </div>
 
       <div className="mt-3 rounded-[24px] bg-card p-4">
@@ -79,14 +81,14 @@ export default function PackPage({ params }: { params: Promise<{ n: string }> })
           <div key={row.id} className={cn('flex items-center gap-3 rounded-xl px-2 py-2', row.id === me && 'bg-page')} style={row.id === me ? { background: `${hex}14` } : undefined}>
             <span className="w-5 text-center text-sm font-extrabold text-ink-400 tabular-nums">{row.rank}</span>
             <FeedAvatar name={nameOf(row.id) || row.name} url={avatarOf(row.id)} className="h-8 w-8" />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold" style={row.id === me ? { color: hex } : undefined}>{row.id === me ? t('you') : (nameOf(row.id) || row.name)}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold" style={row.id === me ? { color: inkHex } : undefined}>{row.id === me ? t('you') : (nameOf(row.id) || row.name)}</span>
             <span className="text-sm font-extrabold text-ink-900 tabular-nums">{row.distanceKm.toFixed(1)}</span>
           </div>
         ))}
       </div>
 
       <div className="mt-3 rounded-[24px] bg-card p-4">
-        <h2 className="mb-3 flex items-center gap-2 text-[15px] font-extrabold text-ink-900"><Users className="h-4 w-4" style={{ color: hex }} />{t('members')}</h2>
+        <h2 className="mb-3 flex items-center gap-2 text-[15px] font-extrabold text-ink-900"><Users className="h-4 w-4" style={{ color: inkHex }} />{t('members')}</h2>
         <div className="grid grid-cols-5 gap-3">
           {members.map((m) => (
             <div key={m.id} className="flex flex-col items-center gap-1">
@@ -100,8 +102,8 @@ export default function PackPage({ params }: { params: Promise<{ n: string }> })
       <button
         type="button"
         onClick={openFeed}
-        className="mt-4 flex h-14 w-full items-center justify-center rounded-2xl text-base font-extrabold text-white"
-        style={{ background: hex }}
+        className="mt-4 flex h-14 w-full items-center justify-center rounded-2xl text-base font-extrabold"
+        style={{ background: hex, color: onHex }}
       >
         {t('openFeed')}
       </button>

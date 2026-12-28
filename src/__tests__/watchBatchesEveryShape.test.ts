@@ -573,6 +573,169 @@ describe('left out for a runner on purpose stays out, whatever changes after', (
     expect(await told()).toEqual([]);
   });
 
+  describe('one of two workouts taken out of the week (`watch_second_workout`)', () => {
+    const [AM, PM] = ['day-2-part-1-main', 'day-2-part-2-evening'];
+    const both = () => { turnOn(); db.tables.feature_enablements.push({ feature: 'watch_second_workout', scope_type: 'athlete', scope_id: 'coach', enabled: true }); };
+    const removed = async () => (await planWatchChanges(PLAN, undefined, undefined, { detail: true, second: true })).removed!.map((r) => [r.key, [...r.athletes].sort()]);
+    const start = async () => {
+      club({ workouts: [SUN, TUE, TUE_PM, THU] });
+      await sendWeek([P1, P2, P3]);
+      expect(week1().filter((w) => w.dayOfWeek === 2).map((w) => w.workoutKey)).toEqual([AM, PM]);
+    };
+    /** The key of the one that stays is its own: as the builder saves a day it did not renumber. */
+    const am = (o: object = {}) => ({ ...TUE, ...o, partIndex: 1, partKind: 'main', workoutKey: AM });
+    const metres = (id: string) => rowsOf(id, 2)[0].workout_data.workoutSegments[0].workoutSteps[0].endConditionValue;
+
+    it('a later edit of the one that stayed reaches them, and the second put back is missing and then arrives', async () => {
+      both(); await start();
+      save(SUN, am(), THU);
+      expect(await removed()).toEqual([[PM, [P1, P2, P3].sort()]]);
+      expect((await takeOff([P1, P2, P3], [PM])).status).toBe(200);
+      expect(rowsOf(P1, 2).map((r) => r.workout_key)).toEqual([AM]);
+      expect(Object.keys(record().days[P1])).toEqual(['2']);
+      expect(await told()).toEqual([]);
+      save(SUN, am({ steps: edited.steps }), THU);
+      expect(await told()).toEqual([[2, [P1, P2, P3].sort()]]);
+      expect((await updateAll()).status).toBe(200);
+      expect([metres(P1), metres(P2), metres(P3)]).toEqual([900, 900, 900]);
+      save(SUN, edited, TUE_PM, THU);
+      expect(await told()).toEqual([[2, [P1, P2, P3].sort()]]);
+      expect((await updateAll()).status).toBe(200);
+      expect(rowsOf(P1, 2).map((r) => r.workout_key).sort()).toEqual([AM, PM]);
+      expect(await told()).toEqual([]);
+    });
+
+    it('taken off and the other one edited, in one update', async () => {
+      both(); await start();
+      save(SUN, am({ steps: edited.steps }), THU);
+      const mine = week1().filter((w) => w.dayOfWeek === 2);
+      expect((await post({ batches: [{ workouts: mine, athleteIds: [P1], removedKeys: [PM] }], wholeWeek: false, resend: true })).status).toBe(200);
+      expect([on(P1, 2).length, metres(P1)]).toEqual([1, 900]);
+      save(SUN, am(), THU);
+      expect((await updateAll()).status).toBe(200);
+      expect(metres(P1)).toBe(1200);
+    });
+
+    it('whoever was sent the week without one of the two is still to be without', async () => {
+      both();
+      club({ workouts: [SUN, TUE, TUE_PM, THU] });
+      await without([PM]);
+      save(SUN, { ...TUE_PM, partIndex: 2, partKind: 'evening', workoutKey: PM }, THU);
+      expect((await takeOff([P1], [AM])).status).toBe(200);
+      expect(Object.keys(record().days[P1])).toEqual([AM]);
+      save(SUN, TUE, TUE_PM, THU);
+      expect((await told()).some(([, who]) => (who as string[]).includes(P1))).toBe(false);
+    });
+
+    it.each([
+      ['one of two that is back', [SUN, TUE, TUE_PM, THU], [PM]],
+      ['a whole day that is back', [SUN, TUE, TUE_PM, THU], ['day-4-part-1-single']],
+      ['one that is back, among one that is gone', [SUN, TUE, TUE_PM], ['day-4-part-1-single', PM]],
+    ])('an old question: %s: refused with a code, and nothing on any watch changes', async (_n, now, keys) => {
+      both(); await start();
+      save(...now);
+      const was = JSON.stringify([[...g.account], db.tables.workout_deliveries, record()]), calls = g.calls;
+      const res = await takeOff([P1, P2, P3], keys);
+      expect([res.status, (await res.json()).code]).toEqual([409, 'removed_is_back']);
+      expect(g.calls).toBe(calls);
+      expect(JSON.stringify([[...g.account], db.tables.workout_deliveries, record()])).toBe(was);
+    });
+
+    it('by each runner\'s own pack: back for pack 1 alone, it still comes off pack 2', async () => {
+      both(); await start();
+      const all = splitIntoGroups({ workouts: [SUN, TUE, TUE_PM, THU] } as never);
+      const less = (x: { workouts: Array<{ dayOfWeek: number }> }) => ({ workouts: x.workouts.filter((w) => w.dayOfWeek !== 4) });
+      db.tables.weekly_plans.find((p) => p.id === PLAN)!.parsed_workouts = { group1: all.group1, group2: less(all.group2), group3: less(all.group3) };
+      expect((await takeOff([P1, P2], ['day-4-part-1-single'])).status).toBe(409);
+      expect((await takeOff([P2, P3], ['day-4-part-1-single'])).status).toBe(200);
+      expect([on(P1, 4).length, on(P2, 4).length, on(P3, 4).length]).toEqual([1, 0, 0]);
+    });
+
+    it('a rest day in its place is not the workout back', async () => {
+      both(); await start();
+      save(SUN, TUE, TUE_PM, { dayOfWeek: 4, name: 'מנוחה', steps: [] });
+      expect((await takeOff([P1], ['day-4-part-1-single'])).status).toBe(200);
+      expect(on(P1, 4)).toEqual([]);
+    });
+
+    it('the planner takes a workout of the week off one runner: that is its choice, sent and kept as before', async () => {
+      both(); await start();
+      const mine = week1().filter((w) => w.workoutKey === AM);
+      expect((await post({ batches: [{ workouts: mine, athleteIds: [P1], removedKeys: [PM] }], wholeWeek: false, resend: true, notifyLines: {} })).status).toBe(200);
+      expect(on(P1, 2)).toHaveLength(1);
+      expect(Object.keys(record().days[P1]).sort()).toEqual(['2', PM]);
+      expect(await told()).toEqual([]);
+    });
+
+    /** The read of the switch fails, thrown or answered with an error; the one before it (`watch_send_preview`) does not. */
+    const unread = async (how: 'thrown' | 'answered', send: () => Promise<Response>) => {
+      const from = db.client.from;
+      let failed = 0;
+      db.client.from = (t: string) => {
+        const q = from(t);
+        if (t !== 'feature_enablements') return q;
+        const select = q.select.bind(q);
+        q.select = (...a: unknown[]) => {
+          const s = select(...a), within = s.in.bind(s);
+          s.in = (c: string, v: string[]) => {
+            if (!v.includes('watch_second_workout')) return within(c, v);
+            failed++;
+            if (how === 'thrown') throw new Error('timeout');
+            return Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } });
+          };
+          return s;
+        };
+        return q;
+      };
+      try { return { res: await send(), failed }; } finally { db.client.from = from; }
+    };
+    const all = () => JSON.stringify([[...g.account], db.tables.workout_deliveries, record()]);
+
+    it.each(['thrown', 'answered'] as const)('not read (%s), where the answer decides: nothing is sent or taken off, and asked again it goes', async (how) => {
+      both(); await start();
+      for (const [now, keys] of [[[SUN, am(), THU], [PM]], [[SUN, TUE, TUE_PM, THU], [PM]], [[SUN, TUE, TUE_PM, THU], ['day-4-part-1-single']]] as const) {
+        save(...now);
+        const was = all(), calls = g.calls;
+        const { res, failed } = await unread(how, () => takeOff([P1, P2, P3], [...keys]));
+        expect([failed, res.status, (await res.json()).error]).toEqual([1, 503, 'לא נשלח לאף אחד: לא הצלחנו לקרוא את התוכנית. אפשר לנסות שוב.']);
+        expect([g.calls, all()]).toEqual([calls, was]);
+      }
+      save(SUN, am(), THU);
+      expect((await takeOff([P1, P2, P3], [PM])).status).toBe(200);
+      expect(Object.keys(record().days[P1])).toEqual(['2']);
+    });
+
+    it.each(['thrown', 'answered'] as const)('not read (%s), where on and off do the same: it goes', async (how) => {
+      both(); await start();
+      save(SUN, TUE, TUE_PM);
+      const gone = await unread(how, () => takeOff([P1, P2, P3], ['day-4-part-1-single']));
+      expect([gone.failed, gone.res.status, on(P1, 4)]).toEqual([1, 200, []]);
+      save(SUN, edited, TUE_PM);
+      // Nothing comes off: it is not even asked.
+      const edit = await unread(how, () => post({ batches: [{ workouts: week1().filter((w) => w.dayOfWeek === 2), athleteIds: [P1] }], wholeWeek: false, resend: true }));
+      expect([edit.failed, edit.res.status, on(P1, 2).length]).toEqual([0, 200, 2]);
+    });
+
+    it('off: the answers, the watches and the record are those of the commit before', async () => {
+      const answers: unknown[] = [];
+      for (const how of ['none', 'preview'] as const) {
+        db.tables.workout_deliveries = []; db.tables.app_settings = []; db.tables.weekly_plans = []; db.tables.feature_enablements = []; db.tables.athletes = db.tables.athletes.filter((a) => a.id !== 'coach');
+        g.account.clear(); g.next = 1;
+        if (how !== 'none') turnOn();
+        await start();
+        const say = async (keys: string[]) => {
+          const res = await takeOff([P1, P2, P3], keys);
+          answers.push([how, res.status, ((await res.json()).results ?? []).map((r: { status: string }) => r.status), Object.values(record().days).map((d) => Object.keys(d as object).sort()), [P1, P2, P3].map((id) => watchOf(id).map((x) => [x.date, x.name])), (await told()).map(([d, who]) => [d, (who as string[]).length])]);
+        };
+        save(SUN, am(), THU); await say([PM]);
+        save(SUN, am({ steps: edited.steps }), THU); await updateAll(); await say([PM]);
+        save(SUN, TUE, TUE_PM, THU); await say([PM]); await say(['day-4-part-1-single']);
+      }
+      expect((answers as [string, number][]).every((a) => a[1] === 200)).toBe(true);
+      if (process.env.OFF_ANSWER) (await import('node:fs')).writeFileSync(process.env.OFF_ANSWER, JSON.stringify(answers).replaceAll(WEEK, 'W'));
+    });
+  });
+
   it('the last workouts of a week come off the watches too, with nothing to send beside them', async () => {
     club(FLAT);
     await sendWeek([P1]);

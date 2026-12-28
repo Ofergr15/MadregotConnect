@@ -178,8 +178,8 @@ describe('the staff', () => {
       fill(300, 1); let n = 0; fails = (q) => q.table === 'workout_feedback' && q.op === 'select' && ++n === 3;
       expect((await list()).status).toBe(500);
     });
-    it.each([['full, and no day report', 320, 0, 300], ['day reports, and room for all', 200, 99, 299]])('%s: one read, as before', async (_n, n, d, all) => {
-      fill(n, d); db.log.length = 0; expect([(await list()).items.length, reads()]).toEqual([all, 1]);
+    it.each([['full, and no day report: the list in one read, and which runs were answered in another', 320, 0, 300, 2], ['day reports, and room for all: one read, as before', 200, 99, 299, 1]])('%s', async (_n, n, d, all, times) => {
+      fill(n, d); db.log.length = 0; expect([(await list()).items.length, reads()]).toEqual([all, times]);
     });
   });
   it('the words can stand in a query as they are', () => { for (const w of [DID_NOT_RUN, DAY_REPORT_BACK]) expect(w).not.toMatch(/[,.:()"\\\\]/); });

@@ -31,6 +31,16 @@ const CLOCK_BEFORE = /(?:(?<![א-ת])(?:ב|מ|ל|עד|בין|שעה|בשעה|מ�
 /** A length of time, not a pace. A rest that has its own number ("3:20 rest 2:00") does not name the time before it. */
 const LENGTH_AFTER = /^\s*(?:min\s+|דק['׳]?\s*|דקות\s+)?(?:rest|recovery|walk|jog|h\b|hours?\b|מנוחה|התאוששות|הליכה|ג['׳]?וג|עמידה|ש['׳]|שעות)(?!\s*(?:של|of|:)?\s*\d)/i;
 
+/**
+ * "4:30 דק׳", "3 × 4:30": how long, said in minutes or counted. A pace per km that says minutes was taken before this,
+ * and "ב-4:30" is not a length: "5 × 1 ק״מ ב-4:30 דק׳".
+ */
+const MINUTES_AFTER = /^\s*(?:דק['׳]|דקות|דקה|min(?:ute)?s?\b)/i;
+const COUNTED = /\d\s*[×xX*]\s*$/;
+/** Where a pace that said its minutes was, so that the word goes with it. */
+const GONE = '\u0000';
+const GONE_MINUTES = /\u0000\s*(?:דק['׳]|דקות|דקה|min(?:ute)?s?\b)/gi;
+
 /** "3.20" can be a distance, or a date (3 October is 3.10). */
 const DISTANCE_AFTER = /^\s*(?:km\b|k\b|m\b|mi|ק["״'׳]*מ|קילומטר|מ['׳]|מטר|מייל)/i;
 const DATE = /^\d{1,2}\.(?:0[1-9]|1[0-2])$/;
@@ -80,7 +90,9 @@ export function withoutPaces(text: string, own: readonly PaceRange[]): string {
 function cutLine(line: string, own: readonly PaceRange[]): string {
   return line.replace(SAID, '').replace(PACKS, '').replace(AFTER_WORD, '')
     .replace(TIMES_LED, (all: string, lead: string | undefined, at: number, whole: string) => {
-      if (LENGTH_AFTER.test(whole.slice(at + all.length))) return all;
+      const minutes = MINUTES_AFTER.test(whole.slice(at + all.length));
+      const ledByB = !!lead?.startsWith('ב');
+      if (LENGTH_AFTER.test(whole.slice(at + all.length)) || (!ledByB && (minutes || COUNTED.test(whole.slice(0, at))))) return all;
       const times = timesIn(all);
       const fast = Math.min(...times);
       if (Math.max(...times) - fast > 75) return all;
@@ -89,7 +101,7 @@ function cutLine(line: string, own: readonly PaceRange[]): string {
       // Nobody meets at 3:20: from five on it can be a morning.
       const morning = fast >= 300;
       const mine = times.every((t) => own.some(([a, b]) => t >= a && t <= b));
-      if (mine) return morning && CLOCK_BEFORE.test(whole.slice(0, at + (lead?.length ?? 0))) ? all : '';
-      return times.length > 1 && !morning && !dotted ? '' : all;
-    });
+      if (mine) return morning && !minutes && CLOCK_BEFORE.test(whole.slice(0, at + (lead?.length ?? 0))) ? all : minutes ? GONE : '';
+      return times.length > 1 && !morning && !dotted ? (minutes ? GONE : '') : all;
+    }).replace(GONE_MINUTES, '');
 }

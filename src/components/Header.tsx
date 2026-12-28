@@ -6,7 +6,7 @@ import { FeedScopeButton } from '@/components/feed/FeedScopeButton';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { User, LogOut, X, Bug, Bell, Eye, Search as SearchIcon } from 'lucide-react';
-import { cn, memberPackName, resolveGroup } from '@/lib/utils';
+import { cn, GROUP_NEUTRAL_HEX, memberPackName, resolveGroup } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { apiHeaders, useApi } from '@/lib/api';
 import { visibleUnread, readCleared, type HistoryItem } from '@/lib/notifications/history';
@@ -96,7 +96,8 @@ export function Header() {
   const myGroup = availableGroups.find(g => g.id === groupId);
   const resolvedGroup = myGroup ? resolveGroup(myGroup.name) : null;
   const groupName = myGroup ? memberPackName(myGroup.name) || null : null;
-  const groupColor = resolvedGroup?.hex || '#159AFF';
+  const groupColor = resolvedGroup?.hex || GROUP_NEUTRAL_HEX;
+  const groupInk = resolvedGroup?.inkHex || GROUP_NEUTRAL_HEX;
 
   // The bell needs a COUNT to render, not the history. It used to pull the whole
   // 50-row inbox — actor joins, aggregation and the batched row-action lookups —
@@ -383,7 +384,7 @@ export function Header() {
                 <button
                   onClick={() => { if (availableGroups.length > 0) { setShowGroupPicker(true); setShowNotifications(false); } }}
                   className="text-xs font-bold px-2.5 py-1 rounded-lg border cursor-pointer hover:opacity-80 transition-opacity"
-                  style={{ color: groupColor, borderColor: `${groupColor}40`, backgroundColor: `${groupColor}15` }}
+                  style={{ color: groupInk, borderColor: `${groupColor}40`, backgroundColor: `${groupColor}15` }}
                 >
                   {groupName}
                 </button>
@@ -400,7 +401,7 @@ export function Header() {
                           className="w-full min-h-[44px] text-start px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-page/50 transition-colors flex items-center gap-2.5"
                         >
                           <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                          <span style={{ color }}>{displayName}</span>
+                          <span style={{ color: rg.inkHex }}>{displayName}</span>
                         </button>
                       );
                     })}
@@ -685,7 +686,7 @@ export function Header() {
                 <div className="flex items-center gap-2">
                   <span className={cn('text-base font-semibold truncate', 'text-ink-700')}>{userName}</span>
                   {groupName && (
-                    <span className="text-2xs font-bold px-2 py-0.5 rounded-md border flex-shrink-0" style={{ color: groupColor, borderColor: `${groupColor}40`, backgroundColor: `${groupColor}15` }}>
+                    <span className="text-2xs font-bold px-2 py-0.5 rounded-md border flex-shrink-0" style={{ color: groupInk, borderColor: `${groupColor}40`, backgroundColor: `${groupColor}15` }}>
                       {groupName}
                     </span>
                   )}

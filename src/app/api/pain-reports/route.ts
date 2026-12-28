@@ -76,7 +76,9 @@ export async function GET(request: Request) {
       const items = ((data || []) as Array<PainRow & { athletes?: { name?: string; avatar_url?: string } | null }>)
         .filter((r) => visible.has(r.athlete_id) && openFrom(visible.get(r.athlete_id), r.created_at))
         .map((r) => ({ ...shapePain(r), athleteName: r.athletes?.name ?? null, avatarUrl: r.athletes?.avatar_url ?? null, ...(coverTo.has(r.athlete_id) ? { coverTo: coverTo.get(r.athlete_id) } : {}) }));
-      return NextResponse.json({ items });
+      // Older reports of the same runners are not in the list.
+      const all = open.filter((r) => visible.has(r.athlete_id)).length;
+      return NextResponse.json({ items, ...(all > STAFF_LIST_LIMIT ? { truncated: true } : {}) });
     }
 
     const target = searchParams.get('athleteId') || caller.athleteId;

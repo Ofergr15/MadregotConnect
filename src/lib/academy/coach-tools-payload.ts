@@ -131,6 +131,8 @@ export interface CopyWeekCandidate {
   thresholdSec: number | null;
   paceBasis?: 'test' | 'band' | 'coach' | null;
   adjust: PaceAdjust;
+  /** The same in each of `weeks`: an update counts from its own week, and the copy writes this one. */
+  weekAdjusts?: Record<string, PaceAdjust>;
   existing: Record<string, number>;
   /** Which week each of those is now, to send back with the copy (lib/plan-builder/week-version.ts). '' = none. */
   weekVersions?: Record<string, string>;

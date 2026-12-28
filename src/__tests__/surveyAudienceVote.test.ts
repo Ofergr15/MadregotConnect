@@ -22,7 +22,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       surveys: ['id', 'options_he', 'closes_at', 'multi_answer', 'audience_type', 'audience_id'],
-      survey_responses: ['survey_id', 'athlete_id', 'option_index'],
+      survey_responses: ['survey_id', 'athlete_id', 'option_index', 'created_at'],
       athletes: ['id', 'group_id', 'is_academy', 'name', 'status', 'is_test_account'],
     },
   });

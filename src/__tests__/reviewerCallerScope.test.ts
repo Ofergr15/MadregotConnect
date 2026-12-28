@@ -540,7 +540,7 @@ describe('every member-facing route the reviewer can call goes through the gate 
     ['app/api/surveys/[id]/route.ts', /callerVisibility\(supabase, caller\)/],
     ['app/api/records/champions/route.ts', /readRoster\(db, today, \{ keepId: caller\.athleteId, viewer: caller \}\)/],
     ['app/api/records/progress/route.ts', /readRoster\(db, today, \{ viewer: caller \}\)/],
-    ['app/api/activities/[id]/kudos/route.ts', /athleteId: denied \? null : \(caller\?\.athleteId \?\? null\)/],
+    ['app/api/activities/[id]/kudos/route.ts', /const viewer = \{ athleteId: caller\.athleteId \?\? null,/],
     ['app/api/groups/route.ts', /if \(testCaller\) \{/],
   ])('%s', (file, pin) => {
     expect(read(file)).toMatch(pin);

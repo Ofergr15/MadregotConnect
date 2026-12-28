@@ -58,3 +58,13 @@ it('read and empty stays "nobody is waiting"', async () => {
   await show(<Page />);
   expect(text()).toContain('אף אחד לא מחכה לתשובה');
 });
+it('older answers were left out: said on each tab, and not when nothing was', async () => {
+  for (const d of [7, 30, WAITING_DAYS, 90]) h.byKey[KEY + d] = { data: { items: [], truncated: true } };
+  await show(<Page />);
+  expect(text()).toContain(he.feedbackInbox.truncated);
+  await click('הכל');
+  expect(text()).toContain(he.feedbackInbox.truncated);
+  h.byKey[`${KEY}7`] = { data: { items: [] } };
+  await click('7 ימים');
+  expect(text()).not.toContain(he.feedbackInbox.truncated);
+});

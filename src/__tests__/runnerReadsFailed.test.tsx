@@ -139,6 +139,10 @@ describe('screens with a read of their own', () => {
     draw(<P />); await flush();
     expect(text()).toContain(W.title);
     expect(text()).not.toContain(he.surveys.notFound);
+    h.fetch = () => Response.json({}, { status: 401 }); // the session ended: not "no such survey"
+    await retry();
+    expect(text()).toContain(W.title);
+    expect(text()).not.toContain(he.surveys.notFound);
     h.fetch = () => Response.json({}, { status: 404 });
     await retry();
     expect(text()).toContain(he.surveys.notFound);

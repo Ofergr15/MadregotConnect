@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -216,7 +217,7 @@ export async function PATCH(request: Request) {
     if (guarded) return answeredOnce(await changeInBook(db, id, version, workout, who, { saveAnyway: body?.saveAnyway === true }), 200);
     return answered(await updateInBook(db, id, version, workout, { ...who, sameNameOk: body?.sameName === true }));
   } catch (err) {
-    console.error('[workouts/library] update failed:', err);
+    console.error('[workouts/library] update failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the workout'), { status: 500 });
   }
 }

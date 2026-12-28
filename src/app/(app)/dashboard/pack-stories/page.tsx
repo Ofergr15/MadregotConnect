@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { createPortal } from 'react-dom';
 import { useApi } from '@/lib/api';
 import { useIsSuperUser, getViewMode, MAINTENANCE_MODE } from '@/lib/impersonation';
-import { GROUP_HEX } from '@/lib/utils';
+import { GROUP_HEX, GROUP_INK_HEX } from '@/lib/utils';
 import { Sheet as BottomSheet } from '@/components/ui';
 import { ShareSheet } from '@/components/ShareSheet';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
@@ -522,7 +522,7 @@ export default function PackStoriesPage() {
                   <span className="nm" dir="ltr">{r.name}</span>
                   <span className="km"><bdi dir="ltr">{fmtKm(r.dist)}</bdi> {tc('km')}</span>
                   {PACKS.map(n => (
-                    <button key={n} style={{ color: GROUP_HEX[n - 1] }} aria-label={t('toPack', { name: r.name, n })} onClick={() => up(s => { s.assign[r.id] = n; })}>{n}</button>
+                    <button key={n} style={{ color: GROUP_INK_HEX[n - 1] }} aria-label={t('toPack', { name: r.name, n })} onClick={() => up(s => { s.assign[r.id] = n; })}>{n}</button>
                   ))}
                 </div>
               ))}

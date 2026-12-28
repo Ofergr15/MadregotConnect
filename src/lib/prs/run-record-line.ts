@@ -1,3 +1,4 @@
+import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { ClubRecordsSnapshot, ClubSnapshotBreak } from './club-records-store';
 import { isExcluded, readPrExclusions, type PrExclusions } from './exclusions-store';
@@ -145,7 +146,7 @@ export async function readRecordLine(db: Db, p: {
       return shown ? { ...r, previous: { seconds: b.seconds } } : r;
     });
   } catch (err) {
-    console.error('Run record line not read:', (err as { message?: string })?.message);
+    console.error('Run record line not read:', errorCode(err));
     return null;
   }
 }

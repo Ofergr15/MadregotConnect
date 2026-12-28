@@ -7,6 +7,7 @@ import { useApi } from '@/lib/api';
 import { SkeletonList, SegmentedControl, EmptyState, LoadError } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { SizedImg } from '@/components/SizedImg';
+import { GROUP_NEUTRAL_HEX } from '@/lib/utils';
 
 interface Row {
   athleteId: string;
@@ -106,7 +107,7 @@ function VolumeRow({ r, globalMax }: { r: Row; globalMax: number }) {
         <span className="min-w-0">
           <span className="flex items-center gap-1.5">
             <span className="text-sm font-bold text-ink-700 truncate" dir="auto">{r.name}</span>
-            {r.squad && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: r.squadColor || '#159AFF' }} />}
+            {r.squad && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: r.squadColor || GROUP_NEUTRAL_HEX }} />}
           </span>
           <span className="block text-2xs text-ink-400">{t('avgPeak', { avg: r.avgKm, peak: r.peakKm })}</span>
         </span>

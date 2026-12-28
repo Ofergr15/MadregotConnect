@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**690 enablement keys**: 222 server-gated, 15 read only by web UI, 0 read only on the native branch, **453 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**693 enablement keys**: 222 server-gated, 15 read only by web UI, 0 read only on the native branch, **456 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -423,7 +423,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `workout_library` | ספריית אימונים | off |  | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts`, `lib/workouts/library-backfill.ts` | — | server-gated |
 | `workout_library_save` | ספריית אימונים: שמירת אימון לספר מתוך המתכנן | off |  | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts` | — | server-gated |
 | `workout_book_history` | ספר האימונים: כל האימונים מהתוכניות שפורסמו, ועדכון אימון שנשמר ביד | off |  | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts`, `lib/workouts/book-save-new.ts` +1 | — | server-gated |
-| `workout_book_no_duplicates` | ספר האימונים: אותו אימון לא נשמר פעמיים בשמות שונים | off |  admin-only | `lib/workouts/library.ts` | — | `app/api/academy/library/import/route.ts`, `app/api/academy/library/route.ts` +3 | — | server-gated |
+| `workout_book_no_duplicates` | ספר האימונים: אותו אימון לא נשמר פעמיים בשמות שונים | off |  admin-only | `lib/workouts/library.ts` | — | `app/api/academy/library/import/route.ts`, `app/api/academy/library/route.ts` +4 | — | server-gated |
 | `book_club_to_trainee` | ספר האימונים: אימון של המועדון נכנס לשבוע של מתאמן אחד בקצבים שלו | off |  admin-only | `lib/academy/club-fit-server.ts` | — | `app/api/academy/day-plan/club-fit/route.ts`, `app/api/academy/day-plan/route.ts` +1 | — | server-gated |
 | `pack_manage_right` | מי מנהל את הדבוקות של המועדון: הרשאה אחת בשם | off |  admin-only | `lib/groups/pack-manage-right.ts` | — | `app/api/admin/pack-people/route.ts`, `app/api/athletes/route.ts` +3 | — | server-gated |
 | `academy_manages_club_packs` | מי מנהל את הדבוקות של המועדון: גם מנהל האקדמיה, בדבוקות 1-3 | off |  admin-only | `lib/groups/pack-manage-right.ts` | — | `app/api/admin/pack-move/route.ts`, `app/api/admin/pack-people/route.ts` | — | server-gated |
@@ -550,7 +550,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `watch_cancelled_off` | שליחה לשעון Garmin: אימון שבוטל יורד מהשעון (לחשבון אחד בלבד) | off |  admin-only | `lib/watch/cancelled-off.ts` | — | `lib/garmin/push-week.ts` | — | server-gated |
 | `watch_send_after_approval` | שליחה לשעון Garmin: מי שאושר באמצע השבוע מקבל את השבוע מיד | off |  admin-only | `lib/watch/after-approval.ts` | — | — | — | server-gated |
 | `watch_ran_by_content` | שליחה לשעון Garmin: אימון שכבר רצו לא נשלח שוב כשמשתנה הסדר באותו יום | off |  admin-only | `lib/watch/ran-sessions.ts` | — | `lib/garmin/push-week.ts` | — | server-gated |
-| `watch_second_workout` | אימון שני באותו יום: הוספה ממסך היום, וטיפול בו בשעון (שרת) | off |  admin-only | `app/api/academy/day-plan/route.ts`, `app/api/academy/dispatch/route.ts`, `lib/watch/cancelled-off.ts` | — | `lib/academy/unsent-days.ts` | — | server-gated |
+| `watch_second_workout` | אימון שני באותו יום: הוספה ממסך היום, וטיפול בו בשעון (שרת) | off |  admin-only | `app/api/academy/day-plan/route.ts`, `app/api/academy/dispatch/route.ts`, `app/api/garmin/push-workouts/route.ts` +2 | — | `lib/academy/unsent-days.ts`, `lib/watch/changes.ts` | — | server-gated |
 | `day_session_second` | אימון ליום אחד: אימון שני באותו תאריך, לדבוקות אחרות (מוצג, לא נשלח לשעון) | off |  admin-only | `lib/day-session/second.ts` | — | `app/api/day-session/route.ts`, `app/api/day-session/second/route.ts` +7 | — | server-gated |
 | `native_day_session_second` | אימון שני באותו תאריך: המסכים של המאמן באפליקציה (להפעיל יחד עם "אימון ליום אחד: אימון שני באותו תאריך") | off |  admin-only | — | — | — | — | catalog-only |
 | `native_prep_week_dates` | תכנון: מספר השבוע בהכנה והתאריכים שלו (אפליקציה) | off |  admin-only | `lib/plan-builder/prep.ts` | — | `app/api/plan-builder/config/route.ts` | — | server-gated |
@@ -718,6 +718,9 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_trainee_contact_more` | ניהול › אקדמיה: שיחה, חיוג, וואטסאפ והחלפת מאמן בעמוד המתאמן ובחלון של מתאמן אונליין (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_trainee_menu_page` | ניהול › אקדמיה: תפריט שלוש הנקודות של המתאמן בעמוד הראשי במקום בעמוד השבוע (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_trainee_week_ways` | עורך השבוע של מתאמן: "איך מתחילים?" בשבוע ריק, ואימון מהספר או משורה אחת, אל הטיוטה (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_one_share_sheet` | שיתוף: גיליון אחד לכל מה שהאפליקציה משתפת, קודם לאן ואז תצוגה של מה שיוצא (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_share_hidden_door` | שיתוף ריצה: מנתון שמוסתר בפיד לעמוד "מה מוצג בפיד" של אותה ריצה (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_plan_detail` | מקצועי: האימון שלב אחר שלב, באותן שורות כמו בתוכנית המלאה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_trainee_health_rows` | עמוד השבוע של מתאמן: שורה לדיווח כאב פתוח, והמגבלה כהערה שקטה עם מי רשם ומתי (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_messages_by_bell` | ליד הפעמון, בכל לשונית: כפתור הודעות עם מספר ההודעות שלא נקראו, ורשימה אחת של כל השיחות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_watch_send_words` | שליחה לשעונים, במסכי הצוות: מילים אחידות, ועמוד עם מי שקיבלו ומי שלא אחרי שליחת השבוע (אפליקציה) | off |  | — | — | — | — | catalog-only |

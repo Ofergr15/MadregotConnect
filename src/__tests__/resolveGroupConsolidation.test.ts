@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { GROUP_HEX, GROUP_NEUTRAL_HEX, memberPackName, resolveGroup } from '@/lib/utils';
+import { GROUP_HEX, GROUP_INK_HEX, GROUP_NEUTRAL_HEX, memberPackName, resolveGroup } from '@/lib/utils';
 import { packOf as clubPackOf } from '@/lib/club-numbers/compute';
 import { LANE_HEX } from '@/components/attendance/model';
 import { PACK_COLORS } from '@/components/coach-space/Insights';
@@ -25,13 +25,13 @@ describe('call sites routed through resolveGroup', () => {
     expect(clubPackOf({ isAcademy: true, bandNumber: 6, groupName: 'Group 1' } as never)).toBe('דבוקה 6');
   });
 
-  it('attendance lane colours are the group hexes (unchanged values)', () => {
-    expect(LANE_HEX).toEqual({ 1: '#16a34a', 2: '#159AFF', 3: '#FF5315', academy: '#8E7CFF', online: '#B9AEFF' });
+  it('attendance lane colours are the group hexes (pack 2 is yellow, ticket 164)', () => {
+    expect(LANE_HEX).toEqual({ 1: '#16a34a', 2: '#EAB308', 3: '#FF5315', academy: '#8E7CFF', online: '#B9AEFF' });
     expect(LANE_HEX[1]).toBe(resolveGroup('Group 1').hex);
   });
 
-  it('coach insights packs A/B/C share group 1/2/3 colours', () => {
-    expect(PACK_COLORS).toEqual({ A: GROUP_HEX[0], B: GROUP_HEX[1], C: GROUP_HEX[2] });
+  it('coach insights packs A/B/C share group 1/2/3 colours, as lines', () => {
+    expect(PACK_COLORS).toEqual({ A: GROUP_INK_HEX[0], B: GROUP_INK_HEX[1], C: GROUP_INK_HEX[2] });
     expect(PACK_COLORS.A).toBe(resolveGroup('Group A').hex);
   });
 });
@@ -85,7 +85,7 @@ describe('resolveGroup: name → group identity', () => {
   it('gives a known group its canonical name, level, hex and colour set', () => {
     const g = resolveGroup('Group B - SUB 2:35');
     expect(g).toMatchObject({ index: 1, displayName: 'Group 2', level: 'medium', hex: GROUP_HEX[1] });
-    expect(g.colors.chip).toEqual({ bg: 'bg-band-2/15', text: 'text-band-2-ink', border: 'border-band-2/20' });
+    expect(g.colors.chip).toEqual({ bg: 'bg-pack-2/15', text: 'text-pack-2-ink', border: 'border-pack-2/20' });
     expect(resolveGroup('Group 1')).toMatchObject({ level: 'fast', hex: GROUP_HEX[0] });
     expect(resolveGroup('Group 3')).toMatchObject({ level: 'slow', hex: GROUP_HEX[2] });
   });
@@ -107,7 +107,7 @@ describe('resolveGroup: name → group identity', () => {
     expect(g.displayName).toBe('Sprinters');
     expect(g.colors.chip.bg).toBe('bg-ink-300/20');
     expect(resolveGroup('  Sprinters ').displayName).toBe('Sprinters');
-    // The dot (hex) and the chip (classes) agree: both neutral, never group 2's blue.
+    // The dot (hex) and the chip (classes) agree: both neutral, never group 2's colour.
     expect(g.hex).toBe(GROUP_NEUTRAL_HEX);
     expect(GROUP_HEX).not.toContain(GROUP_NEUTRAL_HEX);
     expect(resolveGroup(null).hex).toBe(GROUP_NEUTRAL_HEX);

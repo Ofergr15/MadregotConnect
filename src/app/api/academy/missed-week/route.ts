@@ -5,7 +5,7 @@ import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { loadSeniorSeed, loadTrainees, loadTraineeWeeks } from '@/lib/academy/book-server';
 import { markBandPriced, resolveThreshold } from '@/lib/academy/day-send';
 import { notifyMissedWeek } from '@/lib/academy/loop-notify';
-import { MISSED_OPTIONS, activeAdjust, copyWeek, type MissedOption } from '@/lib/academy/coach-tools';
+import { MISSED_OPTIONS, adjustInWeek, copyWeek, type MissedOption } from '@/lib/academy/coach-tools';
 import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, writeWeek,
 } from '@/lib/academy/coach-tools-server';
@@ -80,7 +80,7 @@ export async function POST(request: Request) {
     // The test, else the band's own pace (day-send.ts) — the rule every academy path prices by.
     const priced = resolveThreshold(b?.thresholdSec, trainees[0]?.bandThresholdSec, b?.source);
     const T = priced.sec;
-    const adjust = activeAdjust(decisions.rows, b?.testDate ?? null).adjust;
+    const adjust = adjustInWeek(decisions.rows, b?.testDate ?? null, targetWeek);
 
     let changed: ParsedWorkout[] | null = null;
     let from: ParsedWorkout[] = [];

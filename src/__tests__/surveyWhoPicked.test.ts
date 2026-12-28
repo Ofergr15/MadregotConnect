@@ -56,7 +56,7 @@ describe('the survey results', () => {
     expect(Array.isArray((await get()).results)).toBe(true);
     h.caller = { isSuperUser: true, isStaff: false, athleteId: 'me' };
     h.denied = new Response(null, { status: 401 });
-    expect((await get()).results).toBeUndefined();
+    expect((await GET(new Request('http://x/api/surveys/s1?athleteId=me') as never, { params: Promise.resolve({ id: 's1' }) })).status).toBe(401);
     h.denied = null;
     expect((await get('')).results).toBeNull();
   });

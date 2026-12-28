@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Eye, GraduationCap, Pencil, ShieldCheck, Users } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { teammateHref } from '@/lib/athletes/profile-link';
-import { cn } from '@/lib/utils';
+import { cn, GROUP_HEX, GROUP_INK_HEX } from '@/lib/utils';
 import { EmptyState, SkeletonList } from '@/components/ui';
 import { MIN_IN_GROUP, type AgeCount } from '@/lib/club-numbers/ages';
 import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
@@ -30,9 +30,11 @@ const TABS = ['overview', 'academy', 'core', 'growth', 'packs', 'insights', 'sta
 type Tab = (typeof TABS)[number];
 type T = ReturnType<typeof useTranslations>;
 
-const BLUE = '#1525FF', NAVY = '#0B5285', VIO = '#6D28D9', GREY = '#9A9CA6', PINK = '#C2185B', GREEN = '#15803d';
+const BLUE = '#1525FF', VIO = '#6D28D9', GREY = '#9A9CA6', PINK = '#C2185B', GREEN = '#15803d';
 const [PACK_1, PACK_2, PACK_3, NO_PACK] = CLUB_PACKS;
-const PACK_COLOR: Record<string, string> = { [PACK_1]: BLUE, [PACK_2]: NAVY, [PACK_3]: VIO, [NO_PACK]: GREY, [ACADEMY_PACK]: PINK };
+const PACK_COLOR: Record<string, string> = { [PACK_1]: BLUE, [PACK_2]: GROUP_HEX[1], [PACK_3]: VIO, [NO_PACK]: GREY, [ACADEMY_PACK]: PINK };
+/** The same as a thin line, and in the legend of one. */
+const PACK_LINE: Record<string, string> = { ...PACK_COLOR, [PACK_2]: GROUP_INK_HEX[1] };
 /** Who the step waits on: the trainee, except the first plan (the coach's). */
 const STEP_OWNER: Record<(typeof ENTRY_STEPS)[number], 'ownerTrainee' | 'ownerCoach'> = { inApp: 'ownerTrainee', watch: 'ownerTrainee', test: 'ownerTrainee', form: 'ownerTrainee', plan: 'ownerCoach' };
 const FUNNEL_STAGES = ['contact', 'form', 'intro_call', 'characterization', 'test', 'first_plan'];
@@ -445,13 +447,13 @@ function Growth({ d }: { d: Data }) {
       </Card>
       <Sub>{tn('packSizes')}</Sub>
       <Card>
-        <WeekLines weeks={w} series={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_COLOR[p], values: g.packsByWeek[p] }))} endLabels={false} />
-        <Legend items={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_COLOR[p] }))} />
+        <WeekLines weeks={w} series={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_LINE[p], values: g.packsByWeek[p] }))} endLabels={false} />
+        <Legend items={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_LINE[p] }))} />
         {CLUB_PACKS.map((p) => {
           const s = g.packsByWeek[p];
           return (
             <Link key={p} href={/\d$/.test(p) ? `/dashboard/packs/${p.slice(-1)}` : '/dashboard/people'} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
-              <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_COLOR[p] }} /><b className="flex-1">{packLabel(tn, p)}</b>
+              <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_LINE[p] }} /><b className="flex-1">{packLabel(tn, p)}</b>
               <span className="text-xs text-ink-400"><B>{s[0]}</B> ← <B>{s.at(-1)}</B></span><span className="w-11 text-end font-extrabold text-[#15803d]"><B>+{(s.at(-1) ?? 0) - (s[0] ?? 0)}</B></span>
             </Link>
           );
@@ -516,8 +518,8 @@ function Packs({ d }: { d: Data }) {
       </Card>
       <Sub>{tn('medianPace')}</Sub>
       <Card>
-        <PaceChart months={p.months} mon={(m) => mon(tn, m)} series={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_COLOR[k], values: p.pace[k] }))} />
-        <Legend items={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_COLOR[k] }))} />
+        <PaceChart months={p.months} mon={(m) => mon(tn, m)} series={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_LINE[k], values: p.pace[k] }))} />
+        <Legend items={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_LINE[k] }))} />
         <Insight tone="y">{tn('paceNote')}</Insight>
       </Card>
       <Sub>{tn('membersPerPack')}</Sub>

@@ -10,6 +10,8 @@ import { WorkoutEditor, type WorkoutDraftPayload } from './WorkoutEditor';
 import { BookImport } from './book/BookImport';
 import { BookClassify, BookFill, unclassifiedOf } from './book/BookFill';
 import { Shape } from './book/ui';
+import { NotCompared } from './book/BookDuplicate';
+import { bookRefusal, notCompared, type BookRefusal } from '@/lib/academy/book-refusal';
 import { classifyShape } from '@/lib/academy/book-classify';
 import { fromLibrarySteps } from '@/lib/academy/book-steps';
 import { SaveFailed } from '@/components/ui';
@@ -388,6 +390,8 @@ export function WorkoutBook() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<BookRefusal | null>(null);
+  const [unread, setUnread] = useState(false);
   const [resetFailed, setResetFailed] = useState(false);
   const [importing, setImporting] = useState(false);
   const [filling, setFilling] = useState(false);
@@ -427,18 +431,24 @@ export function WorkoutBook() {
   const canEdit = (entry: LibraryEntry) =>
     entry.scope === 'academy' ? viewer.isManager : entry.ownerId === viewer.athleteId;
 
-  const save = async (payload: WorkoutDraftPayload) => {
+  const save = async (payload: WorkoutDraftPayload, saveAnyway = false) => {
     setSaving(true);
     setSaveError(null);
+    setRefusal(null);
     try {
       const editingId = editing?.mode === 'edit' ? editing.entry.id : null;
       const res = await fetch('/api/academy/library', {
         method: editingId ? 'PATCH' : 'POST',
         headers: { ...(await apiHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingId ? { id: editingId, action: 'edit', ...payload } : payload),
+        body: JSON.stringify({ ...(editingId ? { id: editingId, action: 'edit' } : {}), ...payload, ...(saveAnyway ? { saveAnyway } : {}) }),
       });
       const data = await res.json();
-      if (!res.ok) { setSaveError(data?.error || tb('saveFailed')); return; }
+      if (!res.ok) {
+        const refused = bookRefusal(res.status, data, { name: payload.name, what: JSON.stringify(payload.steps), anyway: saveAnyway });
+        if (refused) setRefusal(refused); else setSaveError(data?.error || tb('saveFailed'));
+        return;
+      }
+      setUnread(notCompared(data));
       const saved = data.entry as LibraryEntry;
       setEntries(list => {
         const rest = (list || []).filter(e => e.id !== saved.id);
@@ -476,6 +486,18 @@ export function WorkoutBook() {
     }
   };
 
+  /** Opens the editor, or with `null` the list, with nothing left of the save before it. */
+  const startEdit = (next: Editing | null) => {
+    setSaveError(null); setRefusal(null); setUnread(false); setEditing(next);
+  };
+
+  /** From "it is in the book already" to that workout: its editor, or its shelf for whoever may not write to it. */
+  const goTo = (entry: LibraryEntry) => {
+    setEntries(list => [...(list || []).filter(e => e.id !== entry.id), entry]);
+    setScope(entry.scope);
+    startEdit(canEdit(entry) ? { mode: 'edit', entry } : null);
+  };
+
   /**
    * Duplicate. Opens the editor rather than writing a row.
    *
@@ -489,8 +511,7 @@ export function WorkoutBook() {
    * sharing the array would let an edit here rewrite the entry it was copied from.
    */
   const duplicate = (entry: LibraryEntry) => {
-    setSaveError(null);
-    setEditing({ mode: 'new', from: { ...entry, ...duplicateEntry(entry, viewer.athleteId ?? '') } });
+    startEdit({ mode: 'new', from: { ...entry, ...duplicateEntry(entry, viewer.athleteId ?? '') } });
   };
 
   const unclassifiedCount = entries ? unclassifiedOf(entries).length : 0;
@@ -514,9 +535,11 @@ export function WorkoutBook() {
         canWriteCanon={viewer.isManager}
         saving={saving}
         error={saveError}
+        refusal={refusal}
+        onGoTo={goTo}
         onSave={save}
         onArchive={editing.mode === 'edit' ? () => archive(editing.entry) : undefined}
-        onCancel={() => { setSaveError(null); setEditing(null); }}
+        onCancel={() => startEdit(null)}
       />
     );
   }
@@ -581,12 +604,13 @@ export function WorkoutBook() {
           </button>
         </div>
       )}
+      {unread && <div className="mb-3"><NotCompared /></div>}
       <BookList
         entries={entries}
         scope={scope}
         onScope={setScope}
-        onNew={() => { setSaveError(null); setEditing({ mode: 'new' }); }}
-        onEdit={entry => { setSaveError(null); setEditing({ mode: 'edit', entry }); }}
+        onNew={() => startEdit({ mode: 'new' })}
+        onEdit={entry => startEdit({ mode: 'edit', entry })}
         onDuplicate={duplicate}
         canEdit={canEdit}
       />

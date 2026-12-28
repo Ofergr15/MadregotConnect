@@ -3,6 +3,7 @@ import { apiError } from '@/lib/api-error';
 import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { resolveClubScope, type FeatureKey } from '@/lib/features/flags';
 import { readClubEnablementRows } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { NotSetUp, Refused } from './store';
 
@@ -26,7 +27,7 @@ export const answer = (body: object) => NextResponse.json(body, { headers: { 'Ca
 export function trouble(what: string, err: unknown) {
   if (err instanceof NotSetUp) return NextResponse.json({ error: 'Not set up yet', code: 'not_set_up' }, { status: 503 });
   if (err instanceof Refused) return NextResponse.json({ error: err.code, code: err.code }, { status: err.status });
-  console.error(`${what} failed:`, err);
+  console.error(`${what} failed:`, errorCode(err));
   return apiError(503, 'Not available now');
 }
 

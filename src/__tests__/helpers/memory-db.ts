@@ -41,7 +41,13 @@ export interface QueryLog {
 const cell = (r: Row, c: string) => (c.includes('->') ? c.split(/->>?/).reduce<any>((v, k) => v?.[k], r) ?? null : r[c]);
 
 /** A text[] column is compared as PostgREST does it, with the literal `{a,b}`. */
-const same = (x: unknown, v: unknown) => x === v || (Array.isArray(x) && v === `{${x.join(',')}}`);
+/** A jsonb value as Postgres compares it: the order of the keys says nothing. */
+const jsonText = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const sameJson = (x: unknown, v: unknown) => {
+  if (!x || typeof x !== 'object' || typeof v !== 'string' || !v.startsWith('{')) return false;
+  try { return jsonText(x) === jsonText(JSON.parse(v)); } catch { return false; }
+};
+const same = (x: unknown, v: unknown) => x === v || (Array.isArray(x) && v === `{${x.join(',')}}`) || sameJson(x, v);
 
 let seq = 0;
 export const uid = () => {

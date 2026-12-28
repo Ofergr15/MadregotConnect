@@ -6,7 +6,7 @@ import { InlineIcon } from '@/components/ui/InlineIcon';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { COACH_ID } from '@/lib/constants';
-import { cn, GROUP_HEX, GROUP_NEUTRAL_HEX } from '@/lib/utils';
+import { cn, GROUP_HEX, GROUP_INK_HEX, GROUP_NEUTRAL_HEX, GROUP_ON_HEX } from '@/lib/utils';
 import { packIndexOf } from '@/lib/plans/pace-group';
 import { CARD } from '@/components/academy/book/ui';
 import { ConfirmStrip } from '@/components/ui/ConfirmStrip';
@@ -65,8 +65,8 @@ export function Avatar({ name, pack, size = 36, dim }: { name: string; pack: num
   return (
     <span
       aria-hidden
-      className={cn('grid shrink-0 place-items-center rounded-full font-extrabold text-white', dim && 'opacity-40')}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background: GROUP_HEX[pack] }}
+      className={cn('grid shrink-0 place-items-center rounded-full font-extrabold', dim && 'opacity-40')}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background: GROUP_HEX[pack], color: GROUP_ON_HEX[pack] ?? '#ffffff' }}
     >{initials(name)}</span>
   );
 }
@@ -83,10 +83,10 @@ function Stack({ people, max = 8, size = 30 }: { people: RosterPerson[]; max?: n
   );
 }
 
-const Tick = ({ on, color, disabled }: { on: boolean; color?: string; disabled?: boolean }) => (
+const Tick = ({ on, color, mark, disabled }: { on: boolean; color?: string; mark?: string; disabled?: boolean }) => (
   <span
-    className={cn('grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border-2 text-white', on ? 'border-transparent' : disabled ? 'border-dashed border-[#E5E5EB]' : 'border-ink-300')}
-    style={on ? { background: color || '#1525FF' } : undefined}
+    className={cn('grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full border-2', on ? 'border-transparent' : disabled ? 'border-dashed border-[#E5E5EB]' : 'border-ink-300')}
+    style={on ? { background: color || '#1525FF', color: mark || '#ffffff' } : undefined}
   >{on && <Check className="h-3.5 w-3.5" strokeWidth={3} />}</span>
 );
 
@@ -153,7 +153,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
               <div className="mt-4 flex border-t border-[#E5E5EB] pt-3.5">
                 {[0, 1, 2].map((k) => (
                   <div key={k} className="flex-1">
-                    <p className="text-[22px] font-extrabold" style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{withWatch.filter((p) => inPack(p, k)).length}</bdi></p>
+                    <p className="text-[22px] font-extrabold" style={{ color: GROUP_INK_HEX[k] }}><bdi dir="ltr">{withWatch.filter((p) => inPack(p, k)).length}</bdi></p>
                     <p className="text-xs font-bold text-ink-500">{t('pack', { n: k + 1 })}{paces[k] && <> · <bdi dir="ltr">{paces[k]}</bdi></>}</p>
                   </div>
                 ))}
@@ -193,16 +193,16 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                 return (
                   <button key={k} type="button" onClick={() => set({ packs: toggle(v.packs, k) })} aria-pressed={on}
                     className="flex w-full items-center gap-3 border-b border-[#EFEFF4] px-4 py-3.5 text-start last:border-0">
-                    <span className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-[15px] text-xl font-extrabold text-white" style={{ background: GROUP_HEX[k] }}>{k + 1}</span>
+                    <span className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-[15px] text-xl font-extrabold" style={{ background: GROUP_HEX[k], color: GROUP_ON_HEX[k] }}>{k + 1}</span>
                     <span className="min-w-0 flex-1">
                       <b className="block text-[17px] text-ink-900">{t('pack', { n: k + 1 })}</b>
                       <small className="block text-13 text-ink-500">
-                        {paces[k] && <>{t.rich('pack_reps', { pace: paces[k], b: (c) => <b style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{c}</bdi></b> })} · </>}
+                        {paces[k] && <>{t.rich('pack_reps', { pace: paces[k], b: (c) => <b style={{ color: GROUP_INK_HEX[k] }}><bdi dir="ltr">{c}</bdi></b> })} · </>}
                         {t.rich('pack_ready', { ready: ready.length, total: members.length, bdi })}
                       </small>
                       <span className="mt-1.5 block"><Stack people={members} max={6} size={26} /></span>
                     </span>
-                    <Tick on={on} color={GROUP_HEX[k]} />
+                    <Tick on={on} color={GROUP_HEX[k]} mark={GROUP_ON_HEX[k]} />
                   </button>
                 );
               })}
@@ -230,7 +230,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                 })}
               </div>
             )}
-            {[...[0, 1, 2].map((k) => ({ title: t('pack', { n: k + 1 }), color: GROUP_HEX[k] as string, list: shown.filter((p) => inPack(p, k)) })),
+            {[...[0, 1, 2].map((k) => ({ title: t('pack', { n: k + 1 }), color: GROUP_INK_HEX[k] as string, list: shown.filter((p) => inPack(p, k)) })),
               ...[...new Set(shown.filter((p) => !p.outOfPack).flatMap((p) => p.reviewGroup ?? []))].map((name) => ({ title: name, color: GROUP_NEUTRAL_HEX, list: shown.filter((p) => p.reviewGroup === name && !p.outOfPack) })),
             ].map(({ title, color, list }) => {
               if (!list.length) return null;
@@ -428,7 +428,7 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
               <Avatar name={r.name} pack={r.pack} />
               <span className="min-w-0 flex-1">
                 <b className="block truncate text-base font-semibold text-ink-900">{r.name}</b>
-                <small className="block text-13 font-bold" style={{ color: GROUP_HEX[r.pack] }}>{t('pack', { n: r.pack + 1 })}</small>
+                <small className="block text-13 font-bold" style={{ color: GROUP_INK_HEX[r.pack] }}>{t('pack', { n: r.pack + 1 })}</small>
               </span>
               {r.state === 'ok' && r.at && <span className="text-xs text-ink-400"><bdi dir="ltr">{clock(r.at)}</bdi></span>}
               <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', isUnconfirmed(r) ? STATE_TAG.queued : STATE_TAG[r.state])}>{t(isUnconfirmed(r) ? 'tag_unconfirmed' : `tag_${r.state}`)}</span>

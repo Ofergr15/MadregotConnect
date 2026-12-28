@@ -1172,7 +1172,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
-| `/api/watch/changes` | GET,POST | requireContentStaff | dyn |  |
+| `/api/watch/changes` | GET,POST | requireContentStaff | dyn | Not read = off: the answer as it was. |
 | `/api/watch/preview` | POST |  | dyn |  |
 
 ## weather

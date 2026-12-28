@@ -156,10 +156,10 @@ describe.each(BY_ITEM)('%s', (_name, call) => {
 describe('/api/activities/[id]/kudos (the same likes, by the run)', () => {
   const EMPTY = { count: 0, givenByMe: false, givers: [] };
 
-  it("GET: a youth's run reads as one with no kudos, with a session and without", async () => {
+  it("GET: a youth's run reads as one with no kudos; without a session no run is read", async () => {
     expect(await (await readKudos(Y_RUN)).json()).toEqual(EMPTY);
     h.noSession = true;
-    expect(await (await readKudos(Y_RUN)).json()).toEqual(EMPTY);
+    for (const run of [Y_RUN, M_RUN]) expect((await readKudos(run)).status).toBe(401);
   });
 
   it("GET: the youth, the staff, and an adult's run as before", async () => {
