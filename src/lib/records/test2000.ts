@@ -15,6 +15,15 @@ import { benchmarkBests, readRoster } from './server';
 
 type Db = ReturnType<typeof createServerClient>;
 
+/**
+ * A 2000 m result staff rejected that came back (restored, or corrected by its runner). Pending everywhere it leaves the server
+ * (`publicResultStatus`), but kept apart: with the approval rule on it waits for a coach even where the rule asks nobody
+ * (Ofer, 27.12), while a result that was never rejected follows the rule as before. No migration: `status` is free text.
+ */
+export const RECHECK = 'recheck';
+/** The status a reader is shown: RECHECK is a pending result like any other. */
+export const publicResultStatus = <T extends string | null | undefined>(s: T): T | 'pending' => (s === RECHECK ? 'pending' : s);
+
 /** The 2000 m test under `club_result_approval` (off: nothing here changes an answer). */
 
 export const TEST_2000 = '2000m';
@@ -25,6 +34,8 @@ export interface TestGate extends Gate {
   seconds: Map<string, number>;
   /** What the result counts as: approved, pending or rejected. Null: not covered. */
   statusOf: (id: string) => 'approved' | 'pending' | 'rejected' | null;
+  /** The rule holds it (waiting for an admin, or turned down): Ofer's flow decides it. A RECHECK result it doesn't hold is pending for a coach. */
+  heldByRule: (id: string) => boolean;
   /** Result id → whose it is, for those with an account. */
   owner: Map<string, string>;
 }
@@ -33,6 +44,8 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
   const seconds = new Map<string, number>();
   const owner = new Map<string, string>();
   const open: string[] = [];
+  const recheck = new Set<string>();
+  const readAs = new Map<string, { status: string | null; seconds: number | string }>();
   const gate = await gateTable(db, 'test2000', async () => {
     const [tests, outside, former, pending, roster] = await Promise.all([
       fetchAllRows<TestRow>((from, to) => db.from('benchmark_results').select('id, athlete_id, athlete_name, time_seconds, recorded_on, status, created_at')
@@ -40,7 +53,9 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
       clubHiddenIds(db as never, testAccountIds(db as never, { orThrow: true })), formerIds(db), pendingAthleteIds(db as never), readRoster(db, israelToday()),
     ]);
     const people = new Map(roster.map((p) => [p.id, p]));
-    return tests.filter((r) => !r.athlete_id || !outside.has(r.athlete_id)).map((r): TableRow => {
+    // A result staff rejected outside the rule (benchmarks PATCH, status 'rejected') is kept only so it can be undone: it is on
+    // no table and the rule never asks about it, or settling would write it back to approved.
+    return tests.filter((r) => r.status !== 'rejected' && (!r.athlete_id || !outside.has(r.athlete_id))).map((r): TableRow => {
       const s = Number(r.time_seconds);
       const p = r.athlete_id ? people.get(r.athlete_id) : undefined;
       const unvetted = (r.status ?? 'approved') !== 'approved';
@@ -48,7 +63,8 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
       if (!left) {
         seconds.set(r.id, s);
         if (r.athlete_id) owner.set(r.id, r.athlete_id);
-        if (unvetted) open.push(r.id);
+        if (unvetted) { open.push(r.id); readAs.set(r.id, { status: r.status, seconds: r.time_seconds }); }
+        if (r.status === RECHECK) recheck.add(r.id);
       }
       return {
         former: left,
@@ -66,12 +82,22 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
     statusOf: (id) => {
       const why = gate.held.get(testKey(id));
       if (!why && !seconds.has(id)) return null;
+      // Ofer (27.12): a result staff rejected and then got back waits for a coach, also where the rule asks nobody.
+      // An admin's approval of it (the only one it can carry: a reject, restore or correction withdraws the earlier ones) counts.
+      if (!why && recheck.has(id) && !gate.approved.has(testKey(id))) return 'pending';
       return why === 'waiting' ? 'pending' : why ?? 'approved';
     },
+    heldByRule: (id) => gate.held.has(testKey(id)),
     settle: async () => {
       await gate.settle();
-      // Approved by an admin: its own status follows, so it stays approved also when the switch goes off.
-      if (approvedNow.length) await db.from('benchmark_results').update({ status: 'approved' }).in('id', approvedNow).eq('coach_id', COACH_ID).then(({ error }) => { if (error) console.error('[result-approval] test status not written', error.code); });
+      // Approved by an admin: its own status follows, so it stays approved also when the switch goes off. Only the row as
+      // it was read: a reject, a restore or a corrected time that landed since (settle runs later) is not written over.
+      await Promise.all(approvedNow.map((id) => {
+        const was = readAs.get(id)!;
+        let q = db.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID).neq('status', 'rejected').eq('time_seconds', was.seconds);
+        if (was.status) q = q.eq('status', was.status);
+        return q.then(({ error }) => { if (error) console.error('[result-approval] test status not written', error.code); });
+      }));
     },
   };
 }
@@ -85,9 +111,10 @@ export function publicBenchmarkBests(db: Db, o: { readOnly?: boolean; orNull: tr
 export async function publicBenchmarkBests(db: Db, o: { readOnly?: boolean; orNull?: boolean } = {}): Promise<Bests | null> {
   const gate = await gateTest2000(db, { readOnly: o.readOnly });
   if (gate.mode === 'unknown') return o.orNull ? null : [];
-  if (gate.mode === 'off') return benchmarkBests(db);
+  // For others: approved only. The switch off, that is the result's own status; on, the rule's word where it covers it.
+  if (gate.mode === 'off') return benchmarkBests(db, (_id, status) => status === 'approved');
   settleLater(gate);
-  return benchmarkBests(db, (id) => (gate.statusOf(id) ?? 'approved') === 'approved');
+  return benchmarkBests(db, (id, status) => (gate.statusOf(id) ?? status) === 'approved');
 }
 
 /**

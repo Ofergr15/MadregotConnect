@@ -141,3 +141,15 @@ describe('single run', () => {
     expect(repaceOffset(460, 480)).toBe(10);
   });
 });
+
+describe('benchmarkBests leaves a rejected result out', () => {
+  it('a rejected result is no best; a pending one still is (the runner\'s own screen), and no status reads as approved', async () => {
+    const out = await bestsOf({ data: [
+      { ...row(300), status: 'rejected' },
+      { ...row(320), status: 'pending' },
+      { ...row(360), status: 'approved' },
+      { ...row(370) },
+    ], error: null });
+    expect(out).toEqual([{ athleteId: 'a1', seconds: 320, date: '2026-04-01' }]);
+  });
+});
