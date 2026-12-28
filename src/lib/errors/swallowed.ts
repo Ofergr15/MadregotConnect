@@ -41,3 +41,9 @@ export function swallow(where: string): (err: unknown) => undefined {
 export function swallowAs<T>(where: string, fallback: T): (err: unknown) => T {
   return (err) => { noteSwallowed(where, err); return fallback; };
 }
+
+/** Only the code (or the name) of an error: a database error's `details` can hold the values of the row that was written. */
+export function errorCode(err: unknown): string {
+  const o = (err && typeof err === 'object' ? err : {}) as { name?: unknown; code?: unknown };
+  return typeof o.code === 'string' || typeof o.code === 'number' ? String(o.code) || 'unknown' : typeof o.name === 'string' && o.name ? o.name : 'unknown';
+}

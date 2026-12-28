@@ -18,6 +18,8 @@ import { nextRecurrence } from '@/lib/notifications/scheduling';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { notifySurveyNonResponders } from '@/lib/surveys';
 import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { stopsBefore, markSent, startSending, withApproval, withGateOff } from '@/lib/notifications/send-approval';
+import { dropRow, rowStopped, rowVerdict, runSendApprovals } from '@/lib/notifications/send-approval-run';
 import { TimeoutError, withTimeout } from '@/lib/with-timeout';
 
 export const dynamic = 'force-dynamic';
@@ -79,9 +81,15 @@ async function run(request: Request) {
 
   if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
+  // Item 142 (switch send_approval_gate): the owner's approval of group sends. The rows below go by its answer. After the rows that
+  // are due, so with the switch off nothing is read before them; its reads are short, its writes are not.
+  const approvals = await runSendApprovals(createServerClient({ shortReads: true }));
+
   const results: Array<{ id: string; sent: number }> = [];
   // notif_unified_senders (d0112), read once per scan.
   const unified = await unifiedSendersOn();
+
+  const stops = approvals || !(due || []).some((n) => n.kind !== QUIET_DEFERRED_KIND) ? [] : await stopsBefore();
 
   for (const [i, n] of (due || []).entries()) {
     // Not claimed, so it stays scheduled: the next run starts with time to spare.
@@ -92,6 +100,15 @@ async function run(request: Request) {
     }
     let claimed: { status?: string; next_run_at?: string } | null = null;
     try {
+      const said = approvals ? rowVerdict(n, approvals.held, Date.now()) : null;
+      // Stopped by the owner, and the switch turned off before the minute job had taken it off.
+      if (rowStopped(n, stops)) { await dropRow(supabase, n, Date.now()); continue; }
+      if (said?.say === 'wait') continue;
+      if (said?.say === 'drop') { await dropRow(supabase, n, Date.now()); continue; }
+      // From here "stop" comes too late; stopped just now = the next run takes it off.
+      if (said?.held && !(await startSending(supabase, [said.held]))) continue;
+      const passed = <T,>(send: () => Promise<T>): Promise<T> => (said ? withApproval(send) : withGateOff(send));
+      const sentOf = async (sent: number) => { if (said?.held) await markSent(supabase, [said.held], sent); };
       // Claim first. The update only matches while the row still has the next_run_at we
       // read, so whichever run gets here second matches nothing and sends nothing.
       const recurring = n.schedule_type === 'recurring' && n.recur_interval && n.recur_unit;
@@ -150,8 +167,9 @@ async function run(request: Request) {
       // A poll's reminder (lib/survey-reminders): only to the people who still haven't
       // answered, and nothing once the poll has closed.
       if (reminder) {
-        const sent = n.survey_id ? await surveyReminder(n) : 0;
+        const sent = n.survey_id ? await passed(() => surveyReminder(n)) : 0;
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
+        await sentOf(sent);
         results.push({ id: n.id, sent });
         continue;
       }
@@ -176,9 +194,10 @@ async function run(request: Request) {
         ...(n.image_url ? { icon: n.image_url, image: n.image_url } : {}),
       });
       // The claimed row is the record; no dedup (a recurring row legitimately sends the same tag again).
-      const { sent } = unified
-        ? await sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push }, { resolveAudience: people })
-        : await legacyPush.localized(await people(n.audience_type, n.audience_id), push);
+      const { sent } = await passed(async () => (unified
+        ? sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push }, { resolveAudience: people })
+        : legacyPush.localized(await people(n.audience_type, n.audience_id), push)));
+      await sentOf(sent);
       await supabase
         .from('scheduled_notifications')
         .update({ sent_count: (n.sent_count || 0) + sent })

@@ -137,7 +137,7 @@ export async function enqueueAppleWeek(
       athlete_id: athlete.id,
       workout_date: p.date,
       workout_key: p.key,
-      workout_data: p.workout,
+      workout_data: input.unsaid ? { ...p.workout, unsaid: true } : p.workout,
       status: 'pending',
       provider: 'apple',
       provider_plan_id: randomUUID(),

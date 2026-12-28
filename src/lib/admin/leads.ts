@@ -19,7 +19,7 @@
 // Pure: the route does the reads (src/__tests__/adminLeads.test.ts).
 // ═════════════════════════════════════════════════════════════════════════════
 
-import { NOT_SHOWN } from '@/lib/onboarding/phone-link-step';
+import { isShownStep } from '@/lib/onboarding/shown-steps';
 import { entryStage, realEmail } from '@/lib/admin/entry-queue';
 import { placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 
@@ -260,7 +260,7 @@ export interface TimelineItem {
   byId?: string | null;
 }
 
-export interface OnboardingEventRow { athlete_id: string | null; signup_request_id: string | null; step: string; created_at: string }
+export interface OnboardingEventRow { athlete_id: string | null; signup_request_id: string | null; step: string; meta?: unknown; created_at: string }
 export interface TouchRow { lead_ref: string; kind: string; by_id: string | null; at: string; note: string | null }
 
 /**
@@ -271,7 +271,7 @@ export function leadTimeline(lead: Lead, rows: { emails: EmailLogRow[]; events: 
   const out: TimelineItem[] = [];
   for (const r of rows.emails) if (emailBelongs(lead, r)) out.push({ kind: 'email', at: r.created_at, key: r.template, subject: r.subject, status: r.status });
   for (const e of rows.events) {
-    if (NOT_SHOWN.has(e.step)) continue;
+    if (!isShownStep(e)) continue;
     if ((lead.athleteId && e.athlete_id === lead.athleteId) || (e.signup_request_id && lead.signupIds.includes(e.signup_request_id))) {
       out.push({ kind: 'event', at: e.created_at, key: e.step });
     }

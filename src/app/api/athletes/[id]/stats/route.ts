@@ -232,16 +232,24 @@ export async function GET(
         })()
       : planWeekAll;
     const hiddenById = new Map<string, Set<MaskedStat>>();
+    /** The runs on the weekly cards. The records' own runs are read with them and touch only the records. */
+    let cardIds: string[] = [];
     if (masked) {
       // Every run whose time reaches this payload in any form: the recent list, the seven
       // days, the weekly table's window (its pace column) and the plan week's day runs —
       // a run hidden on one card must not have its pace derivable from another (Q24-2).
       const tableFrom = weekTable[0]?.weekStart ?? '';
-      const ids = [...new Set([
+      cardIds = [...new Set([
         ...recentRaw.map((r) => r.id),
         ...last7Raw.days.flatMap((d) => d.activities.map((a) => a.id)),
         ...acts.filter((a) => a.start_time.slice(0, 10) >= tableFrom).map((a) => a.id),
         ...[...planWeekRaw.dayRuns, ...planWeekRaw.lastDayRuns].flat().map((r) => r.id),
+      ].filter((x): x is string => !!x))];
+      const ids = [...new Set([
+        ...cardIds,
+        ...prs.map((p) => p.activityId),
+        ...Object.values(historyAll).flat().map((h) => h.activityId),
+        ...prRuns.filter((r) => r.start_time.slice(0, 4) === prYear).map((r) => r.id),
       ].filter((x): x is string => !!x))];
       if (ids.length) {
         const all = () => { for (const i of ids) hiddenById.set(i, new Set(MASKED_STATS)); };
@@ -284,7 +292,7 @@ export async function GET(
     // time goes too (km ÷ time IS the pace), and it drops out of every pace aggregate.
     // Its km stays in every km total.
     const paceHidden = (rid: string | null | undefined) => masked && isHidden(rid, 'pace');
-    const anyPaceHidden = masked && acts.some((a) => paceHidden(a.id));
+    const anyPaceHidden = cardIds.some(paceHidden);
     const recentRuns = recentRaw.map((r) =>
       paceHidden(r.id) ? { ...r, paceSecPerKm: null, durationSec: null, paceHidden: true } : r,
     );
@@ -304,7 +312,7 @@ export async function GET(
           return { ...planWeekRaw, dayRuns, lastDayRuns: strip(planWeekRaw.lastDayRuns), seconds };
         })()
       : planWeekRaw;
-    const caloriesHidden = masked && acts.some((a) => isHidden(a.id, 'calories'));
+    const caloriesHidden = cardIds.some((i) => isHidden(i, 'calories'));
     const reportActs = caloriesHidden
       ? acts.map((a) => (isHidden(a.id, 'calories') ? { ...a, calories: null } : a))
       : acts;
@@ -330,16 +338,15 @@ export async function GET(
       ...(anyPaceHidden ? { paceHidden: true } : {}),
     };
     const prHistory = Object.fromEntries(
-      prs.map((p) => [p.key, p.seconds == null ? [] : (historyAll[p.key] || []).filter((h) => !isPrivate(h.activityId))]),
+      prs.map((p) => [p.key, p.seconds == null || paceHidden(p.activityId) ? [] : (historyAll[p.key] || []).filter((h) => !isPrivate(h.activityId) && !paceHidden(h.activityId))]),
     );
-    const prsListed = privateIds.size
-      ? prs.map((p) => (isPrivate(p.activityId) ? { ...p, activityId: null, activityName: null } : p))
-      : prs;
+    // Pace hidden on the run that holds a record: the record goes as it does for a runner who hides pace everywhere.
+    const prsListed = prs.map((p) => (paceHidden(p.activityId) ? maskRecordTime(p) : isPrivate(p.activityId) ? { ...p, activityId: null, activityName: null } : p));
     // A runner who hides pace (default_hidden_fields ∋ 'pace') hides their record times
     // from teammates and from their own `?as=member` preview: a record is pace at a
     // coarser grain (2026-11-23). Fails closed — lib/records/pace-privacy.ts.
     const recordsHidden = masked && await hidesPaceRead;
-    const prYearBests = yearBests(prRuns, prYear, shown.excluded);
+    const prYearBests = yearBests(prRuns.filter((r) => !paceHidden(r.id)), prYear, shown.excluded);
 
     return NextResponse.json({
       ...buildAllTimeTotals(acts),

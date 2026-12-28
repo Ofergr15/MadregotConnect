@@ -15,6 +15,7 @@ let holdReads = 0;
 let held: Array<() => void> = [];
 /** Which reads fail, by table and columns. */
 let broken: (table: string, columns: string) => boolean = () => false;
+let brokenCode = '57014';
 /** Runs right after the grant was claimed: what somebody else does in that moment. */
 let onClaim: () => void = () => {};
 /** Giving the grant back fails in the database. */
@@ -25,7 +26,7 @@ function query(table: string) {
   let patch: Row | null = null;
   let columns = '';
   const run = (): { data: Row[] | null; error: { code: string; message: string } | null } => {
-    if (!patch && broken(table, columns)) return { data: null, error: { code: '57014', message: 'timeout' } };
+    if (!patch && broken(table, columns)) return { data: null, error: { code: brokenCode, message: 'timeout' } };
     const hit = (tables[table] || []).filter((r) => filters.every((f) => f(r)));
     if (patch && giveBackFails && patch.status_grant_used_at === null) {
       return { data: null, error: { code: '57014', message: 'timeout on runner@example.test' } };
@@ -72,6 +73,8 @@ vi.mock('@/lib/auth/member-session', () => ({ mintMemberSession: (...a: unknown[
 const { POST } = await import('@/app/api/public/signup/status/route');
 const { __resetRateLimit, hashStatusSecret, newStatusSecret } = await import('@/lib/onboarding/signup-status');
 
+const { hashOfEmail } = await import('@/lib/join-flow/tokens');
+
 const ID = '11111111-2222-3333-4444-555555555555';
 const OTHER_ID = '99999999-2222-3333-4444-555555555555';
 const SECRET = newStatusSecret();
@@ -88,10 +91,12 @@ beforeEach(() => {
   // Minutes after the approval: the grant ends GRANT_DAYS later (joinLinkFollowUp.test.ts).
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-21T08:05:00Z') });
   __resetRateLimit();
+  vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
   updates = [];
   holdReads = 0;
   held = [];
   broken = () => false;
+  brokenCode = '57014';
   onClaim = () => {};
   giveBackFails = false;
   reported.mockClear();
@@ -100,6 +105,7 @@ beforeEach(() => {
     signup_requests: [{
       id: ID, status: 'approved', created_at: '2026-11-21T07:41:00Z', status_secret_hash: hashStatusSecret(SECRET),
       status_grant_used_at: null, notify_opt_in_at: null, athlete_id: 'a1', group_id: null, approved_by: null, approved_at: '2026-11-21T08:00:00Z',
+      intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('runner@example.test') } },
     }],
     athletes: [{ id: 'a1', email: 'runner@example.test', name: 'Noa Barak', group_id: null, status: 'invited', approved: true, created_at: '2026-11-21T08:00:01Z' }],
     groups: [],
@@ -301,6 +307,24 @@ describe('no session for a row or an address that carries staff rights: the form
     expect((await ask({ id: ID, secret: SECRET })).status).toBe(200);
   });
 
+  it('before migration 158 no address could be proven: approved alone, and nothing is claimed', async () => {
+    broken = (t, c) => t === 'signup_requests' && c === 'intake';
+    brokenCode = '42703';
+    const res = await ask({ id: ID, secret: SECRET });
+    expect([res.status, updates]).toEqual([200, []]);
+    expect(await res.json()).not.toHaveProperty('session');
+  });
+
+  it('an address that Apple proved in the old form gets the session, Hide My Email too; the same request moved to another address does not', async () => {
+    const { provenByApple, withJoiner } = await import('@/lib/join-flow/joiner');
+    const relay = 'x1y2@privaterelay.appleid.com';
+    tables.athletes[0].email = relay;
+    request().intake = withJoiner({ heardFrom: 'friend' }, provenByApple('typed@example.test'));
+    expect(await (await ask({ id: ID, secret: SECRET })).json()).not.toHaveProperty('session');
+    request().intake = withJoiner({ heardFrom: 'friend' }, provenByApple(relay));
+    expect((await (await ask({ id: ID, secret: SECRET })).json()).session).toEqual(MINTED.body);
+  });
+
   it('an ordinary new member, exactly as before: the same answer and the same writes, on the first poll', async () => {
     tables.coaches = [{ id: 'c1', email: 'coach@example.test' }];
     const res = await ask({ id: ID, secret: SECRET });
@@ -419,6 +443,8 @@ describe('giving the grant back', () => {
 
 it.each<[string, () => void]>([
   ['a staff right on the row', () => { tables.athletes[0].is_approver = true; }],
+  ['a request with no proof of its address', () => { request().intake = { goal: '10k' }; }],
+  ['a request with no answers at all', () => { request().intake = null; }],
   ['an address the new form did not prove', () => { request().intake = { joiner: { birthDate: null, guardianPhone: null, proven: 'another address' } }; }],
 ])('%s is found before the claim: no session, and nothing is claimed', async (_n, give) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});

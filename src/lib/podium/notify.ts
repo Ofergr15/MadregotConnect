@@ -1,3 +1,5 @@
+import { ASK_AHEAD_MS, askTimed, asksAhead, sendApprovalOn, isStopped, stopsBefore } from '@/lib/notifications/send-approval';
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { notifyStaff } from '@/lib/notifications/staff';
@@ -42,15 +44,20 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
       if (n) fired.push(`podiumOpen → ${n}`);
     }
     const remindAt = new Date(round.locksAt).getTime() - REMIND_HOURS * 3600_000;
-    if (state === 'open' && now.getTime() >= remindAt && !r.notified_remind_at && (await stamp('notified_remind_at'))) {
+    // Item 142: with the owner's approval on, asked an hour ahead, and stamped only once it was answered.
+    const say = state === 'open' && !r.notified_remind_at && now.getTime() >= remindAt - ASK_AHEAD_MS
+      ? await askReminder(db, round, remindAt, now.getTime()) : null;
+    if (say !== 'wait' && state === 'open' && now.getTime() >= remindAt && !r.notified_remind_at && (await stamp('notified_remind_at'))) {
+      if (say === 'drop') { fired.push('podiumRemind → not approved'); continue; }
       const [core, orders] = await Promise.all([audienceOf(db, round), loadOrders(db, round.id)]);
       const sent = new Set(orders.filter((o) => o.submittedAt).map((o) => o.athleteId));
       const drafts = new Set(orders.filter((o) => !o.submittedAt && itemCount(o.items) > 0).map((o) => o.athleteId));
       const due = core.filter((a) => !sent.has(a.id));
-      await notifyAthletes(due.map((a): NotifyAthleteOptions => ({
+      const send = () => notifyAthletes(due.map((a): NotifyAthleteOptions => ({
         athleteId: a.id, kind: 'podium_reminder', url: PODIUM_URL, tag: `podium-remind-${round.id}`, category: 'news',
         copy: (locale) => podiumReminderCopy(locale, { round: round.title, until: when(round.locksAt, locale), hasDraft: drafts.has(a.id) }),
       })));
+      if (say) await say(send, () => null); else await send();
       fired.push(`podiumRemind → ${due.length}`);
     }
     if (state === 'locked' && !r.notified_lock_at && (await stamp('notified_lock_at'))) {
@@ -68,6 +75,22 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
     }
   }
   return fired;
+}
+
+/** The owner's answer about "closes tomorrow": both of its wordings are one question. An early look that can't be made waits for the next run. */
+async function askReminder(db: Db, round: PodiumRound, remindAt: number, now: number): ReturnType<typeof askTimed> {
+  if (now < remindAt && !(await asksAhead())) return 'wait';
+  try {
+    if (!(await sendApprovalOn())) return isStopped(await stopsBefore(now), `podium-remind:${round.id}`) ? 'drop' : null;
+    const [core, orders] = await Promise.all([audienceOf(db, round), loadOrders(db, round.id)]);
+    const sent = new Set(orders.filter((o) => o.submittedAt).map((o) => o.athleteId));
+    const drafts = new Set(orders.filter((o) => !o.submittedAt && itemCount(o.items) > 0).map((o) => o.athleteId));
+    const words = (l: NotificationLocale, hasDraft: boolean) => podiumReminderCopy(l, { round: round.title, until: when(round.locksAt, l), hasDraft });
+    return await askTimed(db, {
+      group: `podium-remind:${round.id}`, kind: 'podium_reminder', dueAt: remindAt, rule: 'not ordered',
+      texts: [false, true].map((d) => ({ ...words('he', d), titleEn: words('en', d).title, bodyEn: words('en', d).body, ids: core.filter((a) => !sent.has(a.id) && drafts.has(a.id) === d).map((a) => a.id) })),
+    }, now);
+  } catch (err) { console.error('[podium] the reminder waits, its approval was not read:', errorCode(err)); return 'wait'; }
 }
 
 /**

@@ -1,5 +1,5 @@
 import { addDaysToDateStr } from '@/lib/utils';
-import { DEFAULT_PUBLISH_HOUR_IL, DEFAULT_PUBLISH_WEEKDAY } from './constants';
+import { DEADLINE_PUBLISH, DEFAULT_PUBLISH_HOUR_IL, DEFAULT_PUBLISH_WEEKDAY } from './constants';
 
 function israelHour(d: Date): { date: string; hour: number } {
   const p = new Intl.DateTimeFormat('en-CA', {
@@ -20,9 +20,10 @@ export function israelWallToUtc(date: string, hour: number): string {
   throw new Error(`no Israel ${hour}:00 on ${date}`);
 }
 
-/** Default scheduled publish for a plan week (Sunday): DEFAULT_PUBLISH_WEEKDAY of the week before. */
-export function defaultPublishAt(weekStart: string): string {
-  return israelWallToUtc(addDaysToDateStr(weekStart, DEFAULT_PUBLISH_WEEKDAY - 7), DEFAULT_PUBLISH_HOUR_IL);
+/** Default scheduled publish for a plan week (Sunday): DEFAULT_PUBLISH_WEEKDAY of the week before. `deadline`: the switch `coach_plan_deadline` is on. */
+export function defaultPublishAt(weekStart: string, deadline = false): string {
+  const at = deadline ? DEADLINE_PUBLISH : { weekday: DEFAULT_PUBLISH_WEEKDAY, hour: DEFAULT_PUBLISH_HOUR_IL };
+  return israelWallToUtc(addDaysToDateStr(weekStart, at.weekday - 7), at.hour);
 }
 
 /** Copy last week: same steps; paces shifted by `shiftSec` (0 = untouched). */

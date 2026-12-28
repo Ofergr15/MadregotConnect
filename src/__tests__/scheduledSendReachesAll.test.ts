@@ -25,6 +25,9 @@ vi.mock('@/lib/garmin/push-week', () => ({
 
 const { defaultOpts, publishVersion, pushSummary, retryPush, runScheduledPlanPublishes, unpublish } = await import('@/lib/plan-builder/server');
 const { notifyAthletes } = await import('@/lib/push');
+// The clock's publish brings these two in when it runs. Read from the disk that takes real time, and here a run of 300 made-up
+// seconds is over in none of it: the first runs would end before the publish began.
+await Promise.all([import('@/lib/plan-builder/timed-approval'), import('@/lib/plan-builder/timed-may')]);
 const { TICK_SEND_BUDGET_SEC, NOW_SEND_BUDGET_SEC } = await import('@/lib/plan-builder/constants');
 
 const RUNNERS = Array.from({ length: 40 }, (_, i) => `r${String(i).padStart(2, '0')}`);

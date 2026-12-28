@@ -18,6 +18,7 @@ import { quietDecision, readQuietHours } from '@/lib/notifications/quiet-hours';
 import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 
@@ -294,9 +295,10 @@ async function sendExact(
   const started = payload.onStart ? [payload.onStart] as const : [] as const;
   let r: { sent: number; byAthlete: Record<string, number> } = { sent: 0, byAthlete: {} };
   if (!(payload.skipEmptyPush && devices.length === 0)) {
-    r = payload.transport === 'single'
-      ? await d.sendPushDetailed(devices, build(DEFAULT_NOTIFICATION_LOCALE), ...started)
-      : await d.sendPushLocalized(devices, build, ...started);
+    // Item 142: known by the sender's kind, for a payload that names none.
+    r = await withSendName(kind, () => (payload.transport === 'single'
+      ? d.sendPushDetailed(devices, build(DEFAULT_NOTIFICATION_LOCALE), ...started)
+      : d.sendPushLocalized(devices, build, ...started)));
   }
   if (payload.inbox) {
     const rows = typeof payload.inbox.rows === 'function' ? await payload.inbox.rows() : payload.inbox.rows;

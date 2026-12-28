@@ -8,6 +8,7 @@ import { selfDeleteAccount, type SelfRow } from '@/lib/account/self-delete';
 import { softRemove } from '@/lib/admin/purge-athlete';
 import { linkAppleToAthlete, matchAppleIdentity } from '@/lib/auth/apple-signin';
 import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
+import { hashOfEmail } from '@/lib/join-flow/tokens';
 import { COACH_ID } from '@/lib/constants';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -15,7 +16,7 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 const NEW = '33333333-3333-4333-8333-333333333333';
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'name', 'email', 'phone', 'role', 'status', 'removed_at', 'approved', 'coach_id', 'group_id', 'is_academy', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'academy_intake', 'apple_sub', 'is_super_user', 'extra_roles'],
-  signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'apple_sub'],
+  signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'apple_sub', 'intake'],
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'], coaches: ['id', 'email'], app_settings: ['key', 'value', 'updated_at'],
 };
@@ -39,7 +40,7 @@ function seed(schema = SCHEMA) {
 }
 const remove = (everything = true, resume = false) => selfDeleteAccount(c(), { ...row(ME) } as unknown as SelfRow, 'dana@example.test', { everything, resume });
 
-beforeEach(() => { vi.restoreAllMocks(); for (const k of ['log', 'warn', 'error'] as const) vi.spyOn(console, k).mockImplementation(() => {}); seed(); });
+beforeEach(() => { vi.restoreAllMocks(); vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); for (const k of ['log', 'warn', 'error'] as const) vi.spyOn(console, k).mockImplementation(() => {}); seed(); });
 
 describe('the same Apple ID after a deletion', () => {
   it('is blanked on the member\'s own rows only', async () => {
@@ -53,7 +54,7 @@ describe('the same Apple ID after a deletion', () => {
     await remove();
     expect(await signIn('sub-dana')).toBe('not-linked');
     db.tables.athletes.push({ id: NEW, name: 'Dana', email: 'dana@example.test', role: 'runner', status: 'active', approved: true, apple_sub: null });
-    db.tables.signup_requests.push({ id: 'q3', email: 'dana@example.test', status: 'approved', athlete_id: NEW, apple_sub: 'sub-dana' });
+    db.tables.signup_requests.push({ id: 'q3', email: 'dana@example.test', status: 'approved', athlete_id: NEW, apple_sub: 'sub-dana', intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('dana@example.test') } } });
     expect(await carryAppleSubToAthlete(c(), 'q3', NEW)).toBe('linked');
     expect(await matchAppleIdentity(c(), claims('sub-dana'))).toMatchObject({ kind: 'member', member: { id: NEW }, via: 'sub' });
     expect(row(ME)).toMatchObject({ apple_sub: null, status: 'removed' });

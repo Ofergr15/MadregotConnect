@@ -654,6 +654,7 @@ const READERS = [
   'app/api/onboarding/heard/route.ts',
   'app/api/public/signup/status/route.ts',
   'lib/account/leftovers.ts',
+  'lib/auth/apple-signup.ts',
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',
   'lib/join-flow/requests.ts', 'lib/lifecycle/sources.ts',

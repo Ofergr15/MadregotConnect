@@ -16,7 +16,7 @@ const SCHEMA = {
     'group_id', 'onboarding_status', 'coach_id', 'is_academy', 'academy_intake'],
   onboarding_events: ['id', 'step', 'athlete_id'],
   groups: ['id', 'name', 'coach_id'],
-  signup_requests: ['id', 'status', 'created_at', 'status_secret_hash', 'status_grant_used_at', 'notify_opt_in_at', 'athlete_id', 'group_id', 'approved_by', 'approved_at'],
+  signup_requests: ['id', 'status', 'created_at', 'status_secret_hash', 'status_grant_used_at', 'notify_opt_in_at', 'athlete_id', 'group_id', 'approved_by', 'approved_at', 'intake'],
   academy_candidates: ['id', 'email', 'invited_at', 'source', 'intake', 'invite_token', 'athlete_id', 'accepted_at'],
 };
 let db = createMemoryDb({ schema: SCHEMA });
@@ -37,6 +37,7 @@ const { POST: statusRoute } = await import('@/app/api/public/signup/status/route
 const { POST: academyRoute } = await import('@/app/api/academy/register/route');
 const { GRANT_DAYS, __resetRateLimit, hashStatusSecret, newStatusSecret } = await import('@/lib/onboarding/signup-status');
 const { inviteTokenSpent } = await import('@/lib/auth/invite-token');
+const { hashOfEmail } = await import('@/lib/join-flow/tokens');
 const SECRET = newStatusSecret();
 
 const me = () => db.tables.athletes.find((a) => a.id === ID)!;
@@ -50,15 +51,16 @@ const at = (ms: number) => vi.setSystemTime(Date.parse(APPROVED) + ms);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(APPROVED) + 60_000 });
   __resetRateLimit();
+  vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
   vi.clearAllMocks();
   db = createMemoryDb({ schema: SCHEMA, unique: { athletes: [['email']] }, defaults: { athletes: () => ({ id: uid() }) } });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe('the approval grant', () => {
   beforeEach(() => {
-    db.tables.signup_requests.push({ id: REQ, status: 'approved', created_at: APPROVED, status_secret_hash: hashStatusSecret(SECRET), status_grant_used_at: null, notify_opt_in_at: null, athlete_id: ID, group_id: null, approved_by: null, approved_at: APPROVED });
+    db.tables.signup_requests.push({ id: REQ, status: 'approved', created_at: APPROVED, status_secret_hash: hashStatusSecret(SECRET), status_grant_used_at: null, notify_opt_in_at: null, athlete_id: ID, group_id: null, approved_by: null, approved_at: APPROVED, intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('noa@example.test') } } });
   });
 
   it('the applicant who comes back within the days lands signed in, and is marked so at once', async () => {
