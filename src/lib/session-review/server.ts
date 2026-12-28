@@ -17,7 +17,7 @@ import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import {
   FEATURE_KEY, PROMPT_KIND, PUSH_FROM_MIN, PUSH_UNTIL_MIN, QUESTIONS_TABLE, TABLE, WEEK_PROMPT_KIND,
   WEEK_PUSH_FROM_MIN, WEEK_PUSH_UNTIL_MIN, isReviewSession, isSaturday, isSunday, ledgerTag, participantIds,
-  garminRpe, questionsFor, reviewUrl, summarize, weekStartingBefore,
+  garminRpe, questionsFor, reviewUrl, staffVisible, summarize, weekStartingBefore,
   type AttendanceSignals, type RpeRun, type ExtraAnswers, type ReviewKind, type ReviewQuestion, type ReviewSummary,
   type StoredQuestion, type StoredReview,
 } from './model';
@@ -226,7 +226,8 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
   }
   const one = async (kind: ReviewKind, date: string, workout: string | null) => {
     const mine = rows.filter((r) => r.kind === kind && String(r.review_date).slice(0, 10) === date);
-    const answered = new Set(mine.flatMap((r) => Object.keys(r.answers ?? {})));
+    // Only what staff may read decides which retired questions still show: a hidden answer must not.
+    const answered = new Set(staffVisible(mine).flatMap((r) => Object.keys(r.answers ?? {})));
     // Those the review reaches: with the switch on for them, as the push and the form go.
     const count = await whoCanReview(db, kind, date, today, true)
       .then((p) => (flagRows ? [...p.ids].filter((id) => { const f = p.facts.get(id); return !!f && resolveFeature(FEATURE_KEY, flagRows, f).enabled; }).length : null), () => null);

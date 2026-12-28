@@ -351,13 +351,22 @@ export function toStaffReview(r: StoredReview, names: Map<string, string>): Staf
 
 const mean = (xs: number[]) => (xs.length ? Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 10) / 10 : null);
 
+/**
+ * The answers staff may read of one review: every named one, and the anonymous ones only once there
+ * are ANONYMOUS_MIN of them. Everything staff see of a review (list, counts, which questions were
+ * answered) is built from this and nothing else.
+ */
+export function staffVisible(rows: StoredReview[]): StoredReview[] {
+  const anonymous = rows.filter((r) => r.anonymous);
+  return [...rows.filter((r) => !r.anonymous), ...(anonymous.length >= ANONYMOUS_MIN ? anonymous : [])];
+}
+
 export function summarize(
   kind: ReviewKind, date: string, workout: string | null, participants: number | null,
   rows: StoredReview[], names: Map<string, string>, questions: ReviewQuestion[] = [],
 ): ReviewSummary {
-  const anonymous = rows.filter((r) => r.anonymous);
   // Fewer than ANONYMOUS_MIN without a name: none of them reaches staff, in any figure.
-  const shown = [...rows.filter((r) => !r.anonymous), ...(anonymous.length >= ANONYMOUS_MIN ? anonymous : [])];
+  const shown = staffVisible(rows);
   const rpeCounts = RPE_VALUES.map(() => 0);
   for (const r of shown) if (r.rpe >= 1 && r.rpe <= 10) rpeCounts[r.rpe - 1] += 1;
   const staff = shown.map((r) => toStaffReview(r, names));

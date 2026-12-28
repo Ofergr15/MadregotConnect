@@ -81,6 +81,8 @@ function ReviewForm() {
   const isWeek = data.kind === 'week';
   const closed = !data.open;
   const disabled = closed || readOnly || saving;
+  // Saved with a name: staff have read it as theirs, so it stays named (the server refuses the change).
+  const lockedNamed = !!data.review && !data.review.anonymous;
   const ready = rpe != null;
   const submit = async () => {
     if (!ready || disabled) return;
@@ -164,9 +166,9 @@ function ReviewForm() {
       <div className={cn(card, 'flex items-center justify-between gap-3')}>
         <div>
           <p className="text-sm font-extrabold text-ink-900">{t('anonymous')}</p>
-          <p className="text-xs text-ink-500">{t('anonymousHint', { min: ANONYMOUS_MIN })}</p>
+          <p className="text-xs text-ink-500">{lockedNamed ? t('anonymousLocked') : t('anonymousHint', { min: ANONYMOUS_MIN })}</p>
         </div>
-        <Switch checked={anonymous} onChange={setAnonymous} disabled={disabled} ariaLabel={t('anonymous')} />
+        <Switch checked={anonymous} onChange={setAnonymous} disabled={disabled || lockedNamed} ariaLabel={t('anonymous')} />
       </div>
 
       {closed && <p className="text-center text-sm font-bold text-ink-500">{t('closed')}</p>}

@@ -290,9 +290,24 @@ describe('POST /api/session-review', () => {
 
   it('lets someone change an answer they already gave', async () => {
     participants.mockReturnValue(new Set());
-    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: {}, anonymous: false, created_at: 'x', updated_at: null });
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: {}, anonymous: true, created_at: 'x', updated_at: null });
     const { POST } = await import('@/app/api/session-review/route');
     expect((await POST(req('/api/session-review', 'POST', body()))).status).toBe(200);
+  });
+
+  it('keeps an answer saved with a name named: sending it again without one is 409, adding the name is fine', async () => {
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: {}, anonymous: false, created_at: 'x', updated_at: null });
+    const { POST } = await import('@/app/api/session-review/route');
+    const res = await POST(req('/api/session-review', 'POST', body()));
+    expect(res.status).toBe(409);
+    expect((await res.json()).reason).toBe('named_already');
+    expect(saved).toEqual([]);
+    expect((await POST(req('/api/session-review', 'POST', { ...body(), anonymous: false }))).status).toBe(200);
+    expect((await POST(req('/api/session-review', 'POST', { date: today, rpe: 5 }))).status).toBe(200);
+    expect(saved.map((s) => (s as { anonymous: boolean }).anonymous)).toEqual([false, false]);
+
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: {}, anonymous: true, created_at: 'x', updated_at: null });
+    expect((await POST(req('/api/session-review', 'POST', { ...body(), anonymous: false }))).status).toBe(200);
   });
 
   it('is 404 with the switch off, 409 once closed, 404 on a day with no session, 403 in view-as', async () => {
@@ -317,7 +332,7 @@ describe('POST /api/session-review', () => {
   });
 
   it('saves an update that still carries the answer to a question taken down, and keeps that answer', async () => {
-    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: { gone: 0 }, anonymous: false, created_at: 'x', updated_at: null });
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: { gone: 0 }, anonymous: true, created_at: 'x', updated_at: null });
     activeQs.mockReturnValue([question()]);
     const { POST } = await import('@/app/api/session-review/route');
     expect((await POST(req('/api/session-review', 'POST', { ...body(), answers: { gone: 0, q1: 1 } }))).status).toBe(200);

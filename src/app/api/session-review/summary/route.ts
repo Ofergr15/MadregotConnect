@@ -21,7 +21,8 @@ const MAX_DAYS = 56;
  * 200 → { sessions: ReviewSummary[], weeks: ReviewSummary[] }, newest first (lib/session-review/model.ts):
  *   { kind, date, endDate, workout, participants, answered, averageRpe, rpeCounts,
  *     questions: [{ id, question, options, counts, texts }], reviews: [{ name, athleteId, rpe, comment, answers, at }] }
- *   An anonymous answer has name and athleteId null — for every caller, the owner included.
+ *   An anonymous answer has name, athleteId and at null — for every caller, the owner included — and
+ *   reaches no figure (list, counts, average, questions) until the review has ANONYMOUS_MIN (4) of them.
  */
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);

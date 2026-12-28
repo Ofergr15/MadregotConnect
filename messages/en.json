@@ -14128,6 +14128,7 @@
     "commentPlaceholder": "What worked, what didn't",
     "anonymous": "Send without my name",
     "anonymousHint": "The coaches see answers sent without a name only once at least {min} people send theirs that way, and never who sent them",
+    "anonymousLocked": "You sent it with your name, so it stays with your name",
     "send": "Send",
     "update": "Update",
     "thanks": "Thanks! Your feedback is saved",

@@ -55,6 +55,21 @@ describe('summariesBetween', () => {
     await expect(summariesBetween(db as never, TUE, TUE, TUE)).rejects.toBeTruthy();
   });
 
+  it('a question taken down shows only when an answer staff may read replied to it', async () => {
+    const { summariesBetween } = await import('@/lib/session-review/server');
+    const gone = { id: 'gone', kind: 'session', review_date: null, question: 'Old?', options: ['Yes', 'No'], active: false, created_at: '2026-12-01T08:00:00Z' };
+    const row = (id: string, anonymous: boolean, answers: Record<string, number>) => ({ ...reviewRows[0], athlete_id: id, anonymous, answers });
+    // Three without a name are hidden, so the question only they answered must not show either.
+    const hidden = [row('n1', false, {}), row('x1', true, { gone: 0 }), row('x2', true, {}), row('x3', true, {})];
+    let out = await summariesBetween(fakeDb(hidden, undefined, { session_review_questions: [gone], athletes: [{ id: 'n1', name: 'Dana' }] }).db as never, TUE, TUE, TUE);
+    expect(out.sessions[0].questions.map((q) => q.id)).toEqual([]);
+    expect(out.sessions[0].answered).toBe(1);
+    // A fourth brings them in, and the question with them.
+    out = await summariesBetween(fakeDb([...hidden, row('x4', true, {})], undefined, { session_review_questions: [gone], athletes: [{ id: 'n1', name: 'Dana' }] }).db as never, TUE, TUE, TUE);
+    expect(out.sessions[0].questions.map((q) => q.id)).toEqual(['gone']);
+    expect(out.sessions[0].answered).toBe(5);
+  });
+
   it('counts as asked only those the switch is on for', async () => {
     const { summariesBetween } = await import('@/lib/session-review/server');
     presence.marks = { a1: { present: true }, a2: { present: true } };

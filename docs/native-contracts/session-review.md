@@ -52,7 +52,10 @@ option's index. Any other key, or an answer to an id that is no question, is `40
 taken down since is dropped, and a stored answer to it stays as it was. `comment` and `anonymous` left out
 of an update keep what was stored (a new review is named, with no note); send `"comment": ""` to clear the note.
 The same for `answers`: a stored answer stays unless the body names that question; send `""` to clear a text answer.
-Errors: `403 { reason: "not_participant" }`, `409 { reason: "closed" }`, `404 { reason: "no_session" }`,
+An answer saved with a name stays named: sending it again with `anonymous: true` is `409 { reason: "named_already" }`
+(staff have already read it as that runner's). A form should turn the switch off for a named answer and say so.
+An anonymous answer may be changed to named.
+Errors: `403 { reason: "not_participant" }`, `409 { reason: "closed" }`, `409 { reason: "named_already" }`, `404 { reason: "no_session" }`,
 `403 { code: "view_as_read_only" }`, `400`.
 
 ## GET /api/session-review/summary[?from&to] — staff only

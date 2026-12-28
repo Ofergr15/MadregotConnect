@@ -85,7 +85,9 @@ export async function GET(request: Request) {
  *
  * Writes or changes the caller's own review. 403 `not_participant` when they could not review it
  * (and have no answer to change), 409 `closed` outside its window, 404 `no_session` when the date
- * is no quality session or long run, 403 `view_as_read_only` while viewing as someone.
+ * is no quality session or long run, 403 `view_as_read_only` while viewing as someone, 409
+ * `named_already` when an answer saved with a name is sent again without one (staff have read it
+ * with the name).
  */
 export async function POST(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -126,6 +128,11 @@ export async function POST(request: Request) {
     const sent = value.answers && typeof value.answers === 'object' && !Array.isArray(value.answers)
       ? Object.fromEntries(Object.entries(value.answers).filter(([id]) => !offReview.has(id)))
       : value.answers;
+    // Once saved with a name, staff have read it as theirs: making it anonymous now would only hide it
+    // and bring the same words back without a name later. The other way (adding the name) is the runner's to give.
+    if (existing && !existing.anonymous && value.anonymous === true) {
+      return NextResponse.json(errorBody(409, 'An answer sent with your name stays with your name', 'conflict', { reason: 'named_already' }), { status: 409, headers: PRIVATE });
+    }
     const named = new Set(sent && typeof sent === 'object' && !Array.isArray(sent) ? Object.keys(sent) : []);
     const answers = parseAnswers(sent, questions);
     if (!answers.ok) return NextResponse.json(errorBody(400, answers.error), { status: 400, headers: PRIVATE });
