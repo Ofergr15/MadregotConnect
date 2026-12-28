@@ -22,8 +22,8 @@ const make = () => createMemoryDb({
     athletes: ['id', 'email', 'name', 'group_id', 'status', 'approved', 'role', 'is_academy'],
   },
   defaults: {
-    onboarding_events: () => ({ id: uuid(), created_at: new Date(Date.now() + (seq++ % 1000)).toISOString() }),
-    login_codes: () => ({ id: uuid(), attempts: 0, created_at: new Date(Date.now() + (seq++ % 1000)).toISOString() }),
+    onboarding_events: () => ({ id: uuid(), created_at: new Date(Date.now() + seq++).toISOString() }),
+    login_codes: () => ({ id: uuid(), attempts: 0, created_at: new Date(Date.now() + seq++).toISOString() }),
   },
 });
 let db = make();
@@ -35,6 +35,7 @@ vi.mock('@/lib/email', () => ({
   notifyLoginCode: async ({ code }: { code: string }) => { mailed.codes.push(code); return { ok: true }; },
   notifyAccountClosed: async () => { mailed.closed++; return { ok: true }; },
 }));
+vi.mock('next/server', async (orig) => ({ ...(await orig<Any>()), after: (f: () => unknown) => { void f(); } }));
 vi.mock('@/lib/auth/member-session', () => ({ mintMemberSession: async () => ({ ok: true, body: { ok: true, athleteId: 'a1' } }) }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
 vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -54,6 +55,7 @@ let now = Date.parse('2026-12-28T08:00:00Z');
 const later = (ms: number) => { now += ms; vi.setSystemTime(now); };
 
 beforeEach(() => {
+  seq = 0;
   db = make();
   db.tables.athletes.push({ id: 'a1', email: A, name: 'Owner', group_id: null, status: 'active', approved: true, role: 'runner', is_academy: false });
   mailed.codes = [];
@@ -411,5 +413,27 @@ describe('a set of codes, the sign-up flow on, and a code gone before it was mai
     let res: Response;
     try { res = await call({ action: 'verify', email: A, code, device: OWNER_DEVICE }, '198.51.100.7'); } finally { (db.client as Any).from = real; }
     expect([res!.status, (await res!.json()).code]).toEqual([429, undefined]);
+  });
+});
+
+describe('the sign-up flow\'s request for a code', () => {
+  it('answers a member\'s address and anybody else\'s alike, also once the ceiling over every route is reached', async () => {
+    flags.flow = false;
+    const { POST: joinCode } = await import('@/app/api/public/join/code/route');
+    const { DAY_LIMITS } = await import('@/lib/auth/day-limits');
+    const other = 'nobody@example.com';
+    for (let n = 0; n < DAY_LIMITS.send.ceiling; n++) {
+      later(16 * 60_000);
+      for (const email of [A, other]) await call({ action: 'send', email, device: `fill-device-${n}-0123456789abcdef` }, `10.50.${n}.1`);
+    }
+    const before = mailed.codes.length;
+    later(16 * 60_000);
+    const ask = (email: string) => joinCode(new Request('http://x/api/public/join/code', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.51.0.1' }, body: JSON.stringify({ email }) }));
+    const member = await ask(A);
+    const stranger = await ask(other);
+    expect([member.status, await member.json()]).toEqual([stranger.status, await stranger.json()]);
+    expect(member.status).toBe(200);
+    // Past the member's ceiling no code goes to the member's address.
+    expect(mailed.codes.length - before).toBeLessThanOrEqual(1);
   });
 });

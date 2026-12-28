@@ -16,12 +16,15 @@ const handle = joinRoute('public/join/code', async (db, body, request) => {
   if (!plainAddress(email)) return refuse('invalid-email', 400);
   if (!(await mayAsk(db, email, clientIp(request.headers)))) return refuse('too-many', 429);
   // The day's mails, per address and network (lib/auth/day-limits), counted before anything is known of the address.
-  if (!(await withinDay(db, 'send', 'join', email, clientIp(request.headers), { signedInBefore: signedInHereBefore(request, email) }))) {
-    return answer({ error: 'too-many', code: 'day_limit' }, 429);
+  // The ceiling over every route counts what the sign-in route mailed, which only a member's address has: when only it
+  // says no, the answer stays the one every address gets, and nothing is mailed.
+  const why = { ceiling: false };
+  if (!(await withinDay(db, 'send', 'join', email, clientIp(request.headers), { signedInBefore: signedInHereBefore(request, email), why }))) {
+    if (!why.ceiling) return answer({ error: 'too-many', code: 'day_limit' }, 429);
   }
   // The code belongs to the device that asked (`device`, lib/auth/code-binding).
   const device = deviceKey(body.device);
-  after(() => mailCode(db, email, device));
+  if (!why.ceiling) after(() => mailCode(db, email, device));
   return answer({ ok: true, expiresInSeconds: CODE_TTL_MS / 1000, resendAfterSeconds: 30 });
 });
 

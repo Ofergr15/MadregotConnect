@@ -114,7 +114,7 @@ async function quarterFull(supabase: Db, email: string, key: string | null): Pro
 /**
  * Writes a code row, then keeps it only if it is among this device's first MAX_SENDS of the quarter hour, so many
  * requests at once cannot all pass the count read before them (a row timed just before another but saved just after
- * the other's read can add one). 'over' (the row is gone) when it is not. A failed read back keeps the row, as the
+ * the others' reads can add a few). 'over' (the row is gone) when it is not. A failed read back keeps the row, as the
  * count before the write would have.
  */
 async function keptInQuarter(supabase: Db, email: string, key: string | null, row: Record<string, unknown>): Promise<{ kept: string } | 'over' | { error: { code?: string } }> {
@@ -146,7 +146,8 @@ async function dropCode(supabase: Db, id: string): Promise<void> {
 interface Uncounted { held: boolean }
 /** Mails: this row among the address's first MAX_SENDS of the quarter hour, every device's together. */
 const sendsWhenUncounted = (supabase: Db, email: string, id: string, said: Uncounted) => async () => {
-  const at = (await quarterRows(supabase, email, null, true)).findIndex((r) => String(r.id) === id);
+  // Not readable either: no mail, as for tries.
+  const at = (await quarterRows(supabase, email, null, true).catch(() => [])).findIndex((r) => String(r.id) === id);
   const ok = at >= 0 && at < MAX_SENDS;
   if (!ok) said.held = true;
   return ok;

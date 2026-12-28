@@ -9,17 +9,18 @@ import { keyed, networkOf, STEP_DAY_SEND, STEP_DAY_TRY } from '@/lib/join-flow/l
  * - once the address has had `perAddress` a day from all networks together, a network within its `perNetwork` still
  *   gets `afterwards` an hour (enough for the owner to ask for a code and type it).
  * - over all networks and routes together, an address gets at most `ceiling` a day (a rolling 24 hours), however many
- *   networks ask (a row timed just before another but saved just after the other's read can add one); a browser that has
+ *   networks ask (rows timed just before others but saved just after the others' reads can add a few); a browser that has
  *   signed in to the address before (its server-signed device cookie names it) is not held by this one, so a crowd of
  *   other networks cannot keep the owner out of an address they have used before.
  * Requests the limit lets through count; a request it refuses leaves no row. A request let through is marked as such
  * once decided and is never decided again, so what the address has since doesn't change what it counted. Requests are
  * taken in the order they were made (time, then id): of many at once from one network, as many go on as the limits
- * allow (a row timed just before another but saved just after the other's read can add one). The quarter-hour limits of
+ * allow (rows timed just before others but saved just after the others' reads can add a few). The quarter-hour limits of
  * each route still come first. Counted in onboarding_events with keyed hashes (no address or network is stored).
  * The rows are deleted after two days (LIMIT_STEPS, lib/join-flow/erase). Mails are counted per route (`route`), so
- * what one route counts says nothing in another; tries are one count for every route, since they all check the
- * same codes.
+ * what one route counts per network and per address says nothing in another; tries are one count for every route,
+ * since they all check the same codes. The ceiling is one count over every route: a route that must answer every
+ * address alike asks `why` and keeps its usual answer when only the ceiling said no.
  */
 export const DAY_LIMITS = {
   send: { perNetwork: 10, perAddress: 20, afterwards: 2, ceiling: 30 },
@@ -105,12 +106,12 @@ async function addressAllBefore(db: SupabaseClient, step: string, addr: string, 
 
 /**
  * May one more code be mailed (`send`), or one more be typed (`try`), for this address from this network today?
- * Not countable (no key, a failed read or write): `whenUncounted` decides (the sign-in route bounds the address's quarter
- * hour over every device then), else yes. Logged either way.
+ * Not countable (no key, a failed read or write): `whenUncounted` decides (the sign-in routes bound the address's
+ * quarter hour over every device then), else yes. Logged either way. `why.ceiling` is set when only the ceiling said no.
  * Called after the route's quarter-hour limits, so a request they refuse uses nothing of the day.
  */
 export async function withinDay(db: SupabaseClient, kind: DayKind, route: string, email: string, ip: string,
-  opts: { signedInBefore?: boolean; whenUncounted?: () => Promise<boolean> } = {}): Promise<boolean> {
+  opts: { signedInBefore?: boolean; whenUncounted?: () => Promise<boolean>; why?: { ceiling: boolean } } = {}): Promise<boolean> {
   const step = kind === 'send' ? STEP_DAY_SEND : STEP_DAY_TRY;
   const lim = DAY_LIMITS[kind];
   const scope = kind === 'try' ? 'code' : route;
@@ -135,7 +136,9 @@ export async function withinDay(db: SupabaseClient, kind: DayKind, route: string
       // row made at the very same moment as this one is counted by neither, so such a tie can pass the total only.
       const others = Math.max(0, before - rows.filter((r) => r.ok && r.created_at < row.created_at).length);
       const underCeiling = opts.signedInBefore || all + 1 <= lim.ceiling;
-      if (underCeiling && letThrough(rows, lim, others, mine).has(mine)) {
+      const byRows = letThrough(rows, lim, others, mine).has(mine);
+      if (byRows && !underCeiling && opts.why) opts.why.ceiling = true;
+      if (underCeiling && byRows) {
         // Marked once decided, so it is never decided again. Not marked (a failed write): it still counts for its own
         // network once SETTLED_MS have passed, and not for the address.
         const { error: markError } = await db.from('onboarding_events').update({ meta: { ...meta, ok: LET_THROUGH } }).eq('id', mine);
