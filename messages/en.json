@@ -14176,6 +14176,7 @@
     "tooManyQuestions": "This review already has 3 questions. Remove one to add another",
     "rpeFromWatch": "What you entered on your watch after the run. You can change it",
     "rpeFromWatchWeek": "Based on what you entered on your watch this week. You can change it",
+    "rpeAnonymousPick": "Without your name, the effort isn't taken from your watch, since the club can see what's on it. Pick it yourself",
     "unnamedMember": "No name on their profile",
     "anonymousRule": "Answers sent without a name show here once at least {min} people answer that way, with no name and no time"
   }

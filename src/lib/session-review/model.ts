@@ -60,6 +60,19 @@ export const MAX_QUESTIONS = 3;
  * answers and in an order that says nothing about when they came.
  */
 export const ANONYMOUS_MIN = 4;
+
+/**
+ * The RPE when the runner flips "without my name". A watch's RPE can be read elsewhere in the club, so
+ * an anonymous answer never starts from it: switching on clears an RPE still taken from the watch (the
+ * runner picks one), and switching off with nothing picked brings the watch's back. A picked RPE stays.
+ */
+export function rpeForAnonymous(
+  anonymous: boolean, current: { rpe: number | null; fromWatch: boolean }, watchRpe: number | null,
+): { rpe: number | null; fromWatch: boolean } {
+  if (anonymous) return current.fromWatch ? { rpe: null, fromWatch: false } : current;
+  if (current.rpe == null && watchRpe != null) return { rpe: watchRpe, fromWatch: true };
+  return current;
+}
 export const QUESTION_MAX = 200;
 export const OPTION_MAX = 60;
 export const MIN_OPTIONS = 2;

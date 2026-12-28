@@ -14,7 +14,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useViewAsReadOnly } from '@/lib/view-as-person';
 import {
-  ANONYMOUS_MIN, COMMENT_MAX, RPE_VALUES, TEXT_ANSWER_MAX, type ExtraAnswers, type ReviewKind, type ReviewQuestion,
+  ANONYMOUS_MIN, COMMENT_MAX, rpeForAnonymous, RPE_VALUES, TEXT_ANSWER_MAX, type ExtraAnswers, type ReviewKind, type ReviewQuestion,
 } from '@/lib/session-review/model';
 
 interface ReviewData {
@@ -81,6 +81,12 @@ function ReviewForm() {
   const isWeek = data.kind === 'week';
   const closed = !data.open;
   const disabled = closed || readOnly || saving;
+  const chooseAnonymous = (on: boolean) => {
+    setAnonymous(on);
+    const next = rpeForAnonymous(on, { rpe, fromWatch }, data.review ? null : data.garminRpe);
+    setRpe(next.rpe);
+    setFromWatch(next.fromWatch);
+  };
   // Saved with a name: staff have read it as theirs, so it stays named (the server refuses the change).
   const lockedNamed = !!data.review && !data.review.anonymous;
   const ready = rpe != null;
@@ -131,6 +137,7 @@ function ReviewForm() {
         </div>
         <p className="mt-1.5 text-center text-sm font-bold text-ink-900">{rpe != null ? t(`rpe${rpe}`) : t('rpeHint')}</p>
         {fromWatch && <p className="mt-0.5 text-center text-xs text-ink-500">{isWeek ? t('rpeFromWatchWeek') : t('rpeFromWatch')}</p>}
+        {anonymous && rpe == null && data.garminRpe != null && <p className="mt-0.5 text-center text-xs text-ink-500">{t('rpeAnonymousPick')}</p>}
       </div>
 
 
@@ -168,7 +175,7 @@ function ReviewForm() {
           <p className="text-sm font-extrabold text-ink-900">{t('anonymous')}</p>
           <p className="text-xs text-ink-500">{lockedNamed ? t('anonymousLocked') : t('anonymousHint', { min: ANONYMOUS_MIN })}</p>
         </div>
-        <Switch checked={anonymous} onChange={setAnonymous} disabled={disabled || lockedNamed} ariaLabel={t('anonymous')} />
+        <Switch checked={anonymous} onChange={chooseAnonymous} disabled={disabled || lockedNamed} ariaLabel={t('anonymous')} />
       </div>
 
       {closed && <p className="text-center text-sm font-bold text-ink-500">{t('closed')}</p>}

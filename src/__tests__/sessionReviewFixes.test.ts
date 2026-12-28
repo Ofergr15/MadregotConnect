@@ -38,3 +38,14 @@ describe('garminRpe', () => {
     expect(garminRpe('week', '2026-12-13', [run(70, '2026-12-14'), run(7, '2026-12-15')], () => true)).toBe(7);
   });
 });
+
+describe('rpeForAnonymous', () => {
+  it('an anonymous answer never starts from the watch: on clears it, off brings it back, a picked RPE stays', async () => {
+    const { rpeForAnonymous } = await import('@/lib/session-review/model');
+    expect(rpeForAnonymous(true, { rpe: 7, fromWatch: true }, 7)).toEqual({ rpe: null, fromWatch: false });
+    expect(rpeForAnonymous(false, { rpe: null, fromWatch: false }, 7)).toEqual({ rpe: 7, fromWatch: true });
+    expect(rpeForAnonymous(true, { rpe: 5, fromWatch: false }, 7)).toEqual({ rpe: 5, fromWatch: false });
+    expect(rpeForAnonymous(false, { rpe: 5, fromWatch: false }, 7)).toEqual({ rpe: 5, fromWatch: false });
+    expect(rpeForAnonymous(false, { rpe: null, fromWatch: false }, null)).toEqual({ rpe: null, fromWatch: false });
+  });
+});
