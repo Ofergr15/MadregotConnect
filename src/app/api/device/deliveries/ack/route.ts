@@ -47,12 +47,14 @@ export async function POST(request: Request) {
     // the watch, so "on your watch" is now true. Best-effort, after the ack.
     if (result.scheduled > 0 && Array.isArray(body.scheduled)) {
       try {
-        const { data } = await auth.supabase
+        const { data: rows } = await auth.supabase
           .from('workout_deliveries')
-          .select('workout_date, plan_id')
+          .select('workout_date, plan_id, workout_data')
           .in('id', (body.scheduled as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 50))
           .eq('athlete_id', auth.device.athleteId)
           .eq('status', 'success');
+        // Of a group send whose message is left unsaid (item 142): nothing is said of it here, and nobody is recorded as told.
+        const data = (rows || []).filter((r: { workout_data?: { unsaid?: boolean } | null }) => !r.workout_data?.unsaid);
         const dows = [...new Set((data || []).map((r: { workout_date: string }) => new Date(`${r.workout_date}T12:00:00Z`).getUTCDay()))];
         if (dows.length) {
           // The phone may confirm days of two weeks at once: the week of the first.

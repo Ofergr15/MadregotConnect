@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft, Plus, UserPlus, Layers, Sun, MessageSquare, Image as ImageIcon, Route, MessageCircle, Bug } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
+import { PlanDeadlineCard } from '@/components/plan-deadline/PlanDeadlineCard';
 import { WeekColumns, Spark } from '@/components/club-numbers/charts';
 import type { ClubNumbers } from '@/lib/club-numbers/compute';
 import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
@@ -106,6 +107,8 @@ export function NewsHome() {
           </>
         )}
       </div>
+
+      <div className="mt-4 empty:mt-0"><PlanDeadlineCard enabled /></div>
 
       {anyNeed && (
         <>

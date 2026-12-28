@@ -11,6 +11,7 @@ import { GARMIN_RETURN, isPlausibleGarminTicket } from '@/lib/data-sources/nativ
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { failureAccountedFor } from '@/lib/sentry/report-route-error';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
+import { brakeSeconds, keyFileCode, noteGarminConnectedInApp, noteGarminTryFailed } from '@/lib/garmin/connect-tries';
 
 // The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
 export const maxDuration = 300;
@@ -34,7 +35,8 @@ export const dynamic = 'force-dynamic';
  * one Sentry event per member per hour, by athlete id.
  *
  * On a 429: `retryAfter` is what the app counts down, as before, and `garminRetryAfterSec` is Garmin's own figure when it
- * gave one (apps that don't know it ignore it). While our brake holds, Garmin is not asked at all.
+ * gave one (apps that don't know it ignore it). `askedGarmin`: did Garmin itself say it. While our brake holds Garmin is not asked
+ * at all: false, with `retryAfterSec` (1 to 60) left of the brake, and nothing is kept on the member as a try Garmin refused.
  */
 export async function POST(request: Request) {
   const auth = await requireAthleteOrPending(request);
@@ -49,8 +51,8 @@ export async function POST(request: Request) {
   const db = createServerClient();
   const braked = garminBrakeRemaining();
   if (braked > 0) {
-    await noteFailure(db, athleteId, 'rate_limited', { step: 'connect_refused', status: 429, path: 'brake' });
-    return busy(Math.ceil(braked / 1000), null);
+    await noteGarminTryFailed(athleteId, 'app', { code: 'rate_limited', askedGarmin: false });
+    return busy(Math.ceil(braked / 1000), null, false);
   }
 
   let tokens: unknown;
@@ -61,19 +63,26 @@ export async function POST(request: Request) {
     const at = error as { garminStep?: GarminAuthStep; garminPath?: string } | null;
     // The consumer key is not on Garmin's host: without it Garmin was never asked.
     const asked = at?.garminStep !== 'oauth_consumer';
-    await noteFailure(db, athleteId, asked ? connectFailureCode(status, saysTicketSpent(error)) : 'no_answer',
-      { step: at?.garminStep ?? 'oauth_preauthorized', status, path: at?.garminPath ?? '' });
-    return exchangeFailed(status, garminRetryAfterSec(error));
+    const code = asked ? connectFailureCode(status, saysTicketSpent(error)) : 'no_answer';
+    await noteGarminTryFailed(athleteId, 'app', { code: asked ? code : keyFileCode(status), askedGarmin: asked });
+    // A limit on the key's file is no try of theirs that failed: reported, and nothing kept on the member.
+    if (!asked && status === 429) reportGarminAuthFailure('oauth_consumer', status, at?.garminPath ?? '', null, false, false);
+    else await noteFailure(db, athleteId, code, { step: at?.garminStep ?? 'oauth_preauthorized', status, path: at?.garminPath ?? '' });
+    return exchangeFailed(status, garminRetryAfterSec(error), asked);
   }
 
+  let stored = false;
   try {
     const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso', body?.timeZone);
     // Removed during the exchange: the refusal the gate above gives.
     if (saved === 'removed') return accountNotActiveResponse();
+    stored = true;
+    await noteGarminConnectedInApp(athleteId);
     const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {
     console.error('garmin native sso: store failed', error?.code);
+    if (!stored) await noteGarminTryFailed(athleteId, 'app', { code: 'save_failed', askedGarmin: true });
     await noteFailure(db, athleteId, 'save_failed', { step: 'connect_save', status: 500, path: String(error?.code ?? error?.name ?? 'unknown') });
     return NextResponse.json({ error: 'save_failed', code: 'save_failed' }, { status: 500 });
   }
@@ -95,7 +104,7 @@ async function noteFailure(
   db: Db, athleteId: string, code: ConnectFailureCode, at: { step: GarminAuthStep; status: number | undefined; path: string },
 ): Promise<void> {
   const { alert } = await recordConnectFailure(db, 'garmin', athleteId, code);
-  // Never trips the brake: Garmin's own 429 tripped it inside the exchange, and our refusal must not extend it.
+  // Never trips the brake again: Garmin's own 429 tripped it inside the exchange.
   if (alert) reportGarminAuthFailure(at.step, at.status, at.path, athleteId, false, false);
 }
 
@@ -106,17 +115,18 @@ function saysTicketSpent(error: unknown): boolean {
   return /ticket/i.test(text) && /expired|not recogni[sz]ed|invalid[_ ]?ticket|already (been )?used/i.test(text);
 }
 
-function busy(retryAfter: number, garminSays: number | null): Response {
+function busy(retryAfter: number, garminSays: number | null, askedGarmin: boolean): Response {
   return NextResponse.json(
-    { error: 'garmin_busy', code: 'garmin_busy', retryAfter, ...(garminSays == null ? {} : { garminRetryAfterSec: garminSays }) },
+    { error: 'garmin_busy', code: 'garmin_busy', retryAfter, askedGarmin,
+      ...(askedGarmin ? {} : { retryAfterSec: brakeSeconds(retryAfter * 1000) }), ...(garminSays == null ? {} : { garminRetryAfterSec: garminSays }) },
     { status: 429 },
   );
 }
 
 /** Garmin's refusal, as the app can show it. */
-function exchangeFailed(status: number | undefined, garminSays: number | null): Response {
+function exchangeFailed(status: number | undefined, garminSays: number | null, asked: boolean): Response {
   console.error('garmin native sso: exchange failed', status);
-  if (status === 429) return busy(BRAKE_MS / 1000, garminSays);
+  if (status === 429) return busy(BRAKE_MS / 1000, garminSays, asked);
   // A 4xx is Garmin's answer about this ticket. None, or a 5xx: Garmin did not really answer.
   if (status != null && status >= 400 && status < 500) {
     return NextResponse.json({ error: 'garmin_rejected', code: 'garmin_rejected' }, { status: 401 });

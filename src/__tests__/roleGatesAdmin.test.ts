@@ -34,6 +34,10 @@ vi.mock('next/cache', async (orig) => ({
   revalidatePath: () => {},
 }));
 
+// Loaded here once: on a busy machine it takes seconds, and they are not to come out of the first test's five.
+await import('@/app/api/admin/approve/route');
+await import('@/app/api/admin/club-week/cleanup/route');
+
 // No request leaves the process: mail, push, Garmin and Strava all answer an empty 200.
 beforeAll(() => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));

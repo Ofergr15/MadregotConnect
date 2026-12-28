@@ -30,6 +30,7 @@ import { duplicateInstalls, siblingGhosts, type SubDevice, type SubHealth } from
 import { isDevSurface } from '@/lib/dev-api-allowlist';
 import { DRY_RUN_MARK, isDeadStatus, pushDryRunTransport } from '@/lib/push-dry-run';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { heldAs, holdParts, withSendName, type HeldPart } from '@/lib/notifications/send-approval';
 
 /**
  * Given the maintenance allowlist (lowercased emails) and the athlete rows for
@@ -145,6 +146,8 @@ export interface PushPayload {
    *  lib/feedback/pain-alert-management.ts). Its value is the runner it is about, for the check at the re-send. Not
    *  `actorAthleteId`: that one also asks whether the actor may notify anybody. */
   holdOverQuiet?: string;
+  /** Item 142, `send_approval` only: which question this is. The phone puts the approve and stop buttons on it (lib/apns.ts). */
+  approval?: { id: string; version: string };
 }
 
 // The scope an action button on this payload is allowed to act within, or null
@@ -591,6 +594,14 @@ export async function sendPushDetailed(
     console.warn(`[push] dev surface — suppressed "${payload.title}" for ${subs.length} subscription(s)`);
     return empty;
   }
+  // Item 142: a send to a group waits for the owner's yes (lib/notifications/send-approval). Throws when that is not known: nobody got anything.
+  const waitsAs = await heldAs([payload.kind, payload.quietKind, payload.category]);
+  if (waitsAs) {
+    const ids = [...new Set(subs.map((s) => s.athlete_id).filter(Boolean))];
+    await holdParts(waitsAs, payload.url, [{ t: 'push', ids, payload: { ...payload } }], [{ title: payload.title, body: payload.body, ids }]);
+    onStart?.();
+    return empty;
+  }
   // This push's own number, the same on every device (lib/push-deliveries, migration 171): each
   // device's row says whether the push service took it, and the phone stamps it when shown.
   const nid = randomUUID();
@@ -736,7 +747,9 @@ export async function sendPushDetailed(
         // The server's own, not the browser's (undefined = left out). Apple's payload names its fields one by one (lib/apns.ts).
         holdOverQuiet: undefined,
         orCategory: undefined,
+        approval: undefined,
         nid,
+        ...(payload.approval ? { approvalId: payload.approval.id, version: payload.approval.version } : {}),
         badge,
         athleteId: s.athlete_id,
         ...(actionToken ? { actionToken } : {}),
@@ -1204,7 +1217,8 @@ export async function notifyTeammatesOfActivity(activity: {
   // (inside sendPushToSubscriptions) adds +1 per recipient for "the notification
   // being delivered right now", assuming its row isn't in the DB yet. Persisting
   // first would double-count it and inflate every follower's app-icon badge by 1.
-  const { sent, byAthlete } = await sendPushLocalized(subs, (locale) => ({
+  // Item 142: named, because the payload names no kind: about one thing one person did, so it never waits.
+  const { sent, byAthlete } = await withSendName('kudos_activity', () => sendPushLocalized(subs, (locale) => ({
     title: copyFor(locale).pushTitle,
     body: copyFor(locale).pushBody,
     url,
@@ -1221,7 +1235,7 @@ export async function notifyTeammatesOfActivity(activity: {
     // runner's photo because a native app can attach one — a PWA cannot.
     // Kept because Chrome/Android does honour both.
     ...(athlete.avatar_url ? { icon: athlete.avatar_url, image: athlete.avatar_url } : {}),
-  }));
+  })));
 
   // Persist one row per follower (not just push) so this shows up in each
   // follower's Notification Center history afterward, same as any other
@@ -1286,6 +1300,22 @@ export async function persistNotifications(
    */
   opts?: { staffAlert?: boolean },
 ): Promise<boolean | void> {
+  if (rows.length === 0) return true;
+  // Item 142: the inbox row of a group send waits with its push.
+  try {
+    for (const kind of new Set(rows.map((r) => r.kind))) {
+      const waitsAs = await heldAs([kind]);
+      if (!waitsAs) continue;
+      const mine = rows.filter((r) => r.kind === kind);
+      for (const url of new Set(mine.map((r) => r.url))) {
+        const some = mine.filter((r) => r.url === url);
+        const texts = new Map<string, { title: string; body: string; ids: string[] }>();
+        for (const r of some) { const k = `${r.title}\n${r.body}`; const t = texts.get(k) ?? { title: r.title, body: r.body, ids: [] }; t.ids.push(r.athleteId); texts.set(k, t); }
+        await holdParts(waitsAs, url, [{ t: 'inbox', rows: some, ...(opts?.staffAlert ? { staffAlert: true } : {}) }], [...texts.values()]);
+      }
+      rows = rows.filter((r) => r.kind !== kind);
+    }
+  } catch (err) { noteSwallowed('push.persistNotifications', err); return false; }
   if (rows.length === 0) return true;
   if (!opts?.staffAlert) rows = await withoutPendingActorRows(rows);
   if (rows.length === 0) return true;
@@ -1354,6 +1384,8 @@ interface NotifyAthleteBase {
   /** d0112: what this is about + its dedup key, written on the inbox row (migration 400). Set by sendNotification. */
   objectId?: string | null;
   dedupKey?: string | null;
+  /** Item 142: a send to a group although its kind is not one (a staff message in a pack's chat). */
+  groupSend?: boolean;
 }
 
 /**
@@ -1383,6 +1415,8 @@ export interface NotifyResult {
   unsure?: true;
   /** No device took it and the inbox row could not be written: this person knows nothing. */
   lost?: true;
+  /** Item 142: it waits for the owner's approval. Not a failure: no push and no inbox row yet. */
+  held?: true;
 }
 
 /** How many notifyAthlete calls one fan-out runs at once (same cap as feed/notify.ts). */
@@ -1402,17 +1436,55 @@ export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<Prom
   const neutral = list.some((o) => o.pushCopy) && await pushNeutralTextOn();
   const withLocale = list.map((o) => (o.copy && !o.locale
     ? { ...o, locale: locales.get(o.athleteId) ?? DEFAULT_NOTIFICATION_LOCALE } : o));
+  const waits = await holdTogether(withLocale);
   // A sliding pool, not waves of 10: one slow phone holds only its own slot.
   const out: PromiseSettledResult<NotifyResult>[] = new Array(withLocale.length);
   let next = 0;
   const worker = async () => {
     while (next < withLocale.length) {
       const i = next++;
-      try { out[i] = { status: 'fulfilled', value: await notifyAthlete(withLocale[i], neutral) }; }
+      try { out[i] = { status: 'fulfilled', value: waits[i] ?? await notifyAthlete(withLocale[i], neutral) }; }
       catch (reason) { out[i] = { status: 'rejected', reason }; }
     }
   };
   await Promise.all(Array.from({ length: Math.min(NOTIFY_FANOUT_CONCURRENCY, withLocale.length) }, worker));
+  return out;
+}
+
+function heldOne(opts: NotifyAthleteOptions): { part: HeldPart; text: Parameters<typeof holdParts>[3][number] } {
+  const { copy, pushCopy, title: _t, body: _b, locale: _l, groupSend: _g, ...o } = opts;
+  const words = (l: NotificationLocale) => (copy ? copy(l) : { title: opts.title as string, body: opts.body as string });
+  const he = words('he'), en = words('en');
+  const other = (l: NotificationLocale, w: { title: string; body: string }) => { const p = pushCopy?.(l); return p && (p.title !== w.title || p.body !== w.body) ? { title: p.title, body: p.body } : undefined; };
+  return {
+    part: { t: 'one', o, he, en, ...(pushCopy ? { phe: pushCopy('he'), pen: pushCopy('en') } : {}) },
+    text: { ...he, titleEn: en.title, bodyEn: en.body, lock: other('he', he), lockEn: other('en', en), ids: [opts.athleteId] },
+  };
+}
+
+/** Item 142: of a fan-out, those that wait for the owner's approval, written down together. The answer has a place for each; undefined = send it. */
+async function holdTogether(list: NotifyAthleteOptions[]): Promise<Array<NotifyResult | undefined>> {
+  const out: Array<NotifyResult | undefined> = new Array(list.length).fill(undefined);
+  const names = new Map<string, Promise<string | null>>();
+  const groups = new Map<string, { name: string; url: string; at: number[]; held: Array<ReturnType<typeof heldOne>> }>();
+  const one = async (o: NotifyAthleteOptions, i: number) => {
+    const as = `${o.kind} ${!!o.groupSend}`;
+    if (!names.has(as)) names.set(as, heldAs([o.kind], o.groupSend));
+    const name = await names.get(as);
+    if (!name) return;
+    if (await suppressedForActor(o.actorAthleteId, o.athleteId)) { out[i] = { subscriptions: 0, delivered: 0 }; return; }
+    const held = heldOne(o), key = `${name} ${o.url}`, g = groups.get(key) ?? { name, url: o.url, at: [], held: [] };
+    g.at.push(i); g.held.push(held); groups.set(key, g);
+  };
+  for (let i = 0; i < list.length; i += NOTIFY_FANOUT_CONCURRENCY) {
+    // One that fails here is left to notifyAthlete, which says so for that one person.
+    await Promise.allSettled(list.slice(i, i + NOTIFY_FANOUT_CONCURRENCY).map((o, n) => one(o, i + n)));
+  }
+  for (const g of groups.values()) {
+    const r: NotifyResult = await holdParts(g.name, g.url, g.held.map((x) => x.part), g.held.map((x) => x.text)).then(
+      () => ({ subscriptions: 0, delivered: 0, held: true as const }), (err) => { noteSwallowed('push.notifyAthletes.approval', err); return { subscriptions: 0, delivered: 0, lost: true as const }; });
+    for (const i of g.at) out[i] = r;
+  }
   return out;
 }
 
@@ -1422,6 +1494,11 @@ export async function notifyAthlete(opts: NotifyAthleteOptions, neutral?: boolea
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
   // A pending (not-yet-approved) actor, likewise (#481/#482 follow-up).
   if (await suppressedForActor(opts.actorAthleteId, opts.athleteId)) return { subscriptions: 0, delivered: 0 };
+  // Item 142: written down for the owner's approval instead of sent. Not written down = nobody knows of it.
+  try {
+    const waitsAs = await heldAs([opts.kind], opts.groupSend);
+    if (waitsAs) { const h = heldOne(opts); await holdParts(waitsAs, opts.url, [h.part], [h.text]); return { subscriptions: 0, delivered: 0, held: true }; }
+  } catch (err) { noteSwallowed('push.notifyAthlete.approval', err); return { subscriptions: 0, delivered: 0, lost: true }; }
   // The recipient's language, resolved once and used for both the push and the
   // history row — they must agree, or opening the app would undo the setting.
   const { title, body } = opts.copy

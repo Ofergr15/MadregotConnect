@@ -86,6 +86,8 @@ import { overrideFor, withOverrideCopy, type OverrideStore } from '@/lib/week-se
 import { loadOverrides } from '@/lib/week-setup/server';
 import { isNoPractice } from '@/lib/practice/club-day';
 import { whoOfTheseSees } from '@/lib/day-session/who-sees';
+import { askTimed, asksAhead, sendApprovalOn } from '@/lib/notifications/send-approval';
+import { israelWallToUtc } from '@/lib/plan-builder/schedule';
 import { sendDuePolls } from '@/lib/week-setup/planned-polls-server';
 import { isSummaryTick, writePackWeekSummaries } from '@/lib/packs/week-summary-server';
 import { isSendDay as isWeekSummarySendDay, runWeekSummaryPushes, type WeekSummaryRun } from '@/lib/week-summary/sender';
@@ -171,6 +173,9 @@ async function run(request: Request) {
   const eveningBefore = cfg.eveningBefore || { enabled: true, hour: 18 };
 
   const fired: string[] = [];
+  // Item 142 (switch send_approval_gate, off = this one read): what goes to a group at a known hour is put before the owner an hour ahead.
+  const gated = await asksAhead();
+  const slotOf = (h: number) => { const dueAt = Date.parse(israelWallToUtc(israelToday(now), h)); return { dueAt, until: dueAt + 3_600_000 }; };
 
   // Pace-group changes a member asked for from their profile, due today (#96,
   // migration 125). Every tick rather than at one hour, so a missed tick only
@@ -418,10 +423,13 @@ async function run(request: Request) {
       const oweEvening = async () => { if (eveningBefore.enabled && eveningDue) await noteOwed(eveningTag); };
 
       // Stage 1 — day before, at dayBefore.hour, to ALL.
-      if (dayBefore.enabled && weekday === dayBeforeWeekday && morningDue) {
+      const morningSoon = gated && !unread && gate !== 'skipped' && hour === morningHour - 1;
+      if (dayBefore.enabled && weekday === dayBeforeWeekday && (morningDue || morningSoon)) {
         const tag = morningTag;
         const go = await mayRun(tag, unread);
-        if (go && ovMorning?.off) {
+        if (go && !morningDue && (ovMorning?.off || (await noPractice()))) {
+          // Nothing to ask about.
+        } else if (go && ovMorning?.off) {
           await markFired(tag, 0);
           fired.push(`${tag} → off this week`);
         } else if (go && (await noPractice())) {
@@ -444,8 +452,7 @@ async function run(request: Request) {
             // Not read in its last run of the hour either: it is still owed, inside its window, or the staff are told. Every later
             // run asks again what was chosen and what went out (`caughtUp`, `mayRun`, `sendOnce`). Only written: a second note is
             // refused by its key, one that fails is logged, and the database may be stalled right now.
-            await noteOwed(tag);
-            await oweEvening();
+            if (morningDue) { await noteOwed(tag); await oweEvening(); }
             return;
           }
           const unified = await unifiedSendersOn();
@@ -484,10 +491,25 @@ async function run(request: Request) {
               url,
             }));
           };
+          let say: Awaited<ReturnType<typeof askTimed>>;
+          try {
+            say = await askTimed(supabase, {
+              group: tag, kind: 'training_before', ...slotOf(morningHour), rule: [ovMorning?.audience ?? 'all', 'has the practice'],
+              texts: [{ ...build('he'), titleEn: build('en').title, bodyEn: build('en').body, ids: [...new Set(subs.map((s) => s.athlete_id))] }],
+            }, now.getTime());
+          } catch (err) {
+            cron.fail(`approval not read: ${tag}`, err);
+            fired.push(`${tag} → waits, not read`);
+            if (morningDue) { await noteOwed(tag); await oweEvening(); }
+            return;
+          }
+          if (say === 'wait') { fired.push(`${tag} → waits for approval`); return; }
+          if (say === 'drop') { await markFired(tag, 0); fired.push(`${tag} → not approved`); return; }
+          const approved = say;
           // notif_unified_senders (d0112): the same push, then the same rows with the same per-athlete counts.
-          const sent = await sendOnce(tag, async (started) => {
+          const send = async (started: () => void) => {
             // A club poll is for everybody: with somebody left out of this push it goes by itself after its hour, so they hear of it too.
-            joined = someLeftOut ? [] : await claimJoinedPolls(supabase, now).catch(() => []);
+            joined = someLeftOut || approved ? [] : await claimJoinedPolls(supabase, now).catch(() => []);
             let left = false;
             const onStart = () => { left = true; started(); };
             try {
@@ -500,7 +522,9 @@ async function run(request: Request) {
               if (joined.length && !left) await supabase.from('scheduled_notifications').update({ status: 'scheduled', last_sent_at: null }).in('id', joined.map((j) => j.id));
               throw err;
             }
-          }).catch(async (err) => { await noteOwed(tag); await oweEvening(); throw err; });
+          };
+          const sent = await sendOnce(tag, async (started) => (approved ? (await approved(() => send(started), (n) => n)) ?? 0 : send(started)))
+            .catch(async (err) => { await noteOwed(tag); await oweEvening(); throw err; });
           // Not written, or another run has it. Both are owed then; one that went out is in the ledger, and is not sent again.
           if (sent === null) { await noteOwed(tag); await oweEvening(); return; }
           if (joined.length) await supabase.from('scheduled_notifications').update({ sent_count: sent }).in('id', joined.map((j) => j.id));
@@ -509,11 +533,14 @@ async function run(request: Request) {
       }
 
       // Stage 2 — evening before, at eveningBefore.hour, to RSVP NON-responders.
-      if (eveningBefore.enabled && weekday === dayBeforeWeekday && eveningDue) {
+      const eveningSoon = gated && !unread && gate !== 'skipped' && hour === eveningHour - 1;
+      if (eveningBefore.enabled && weekday === dayBeforeWeekday && (eveningDue || eveningSoon)) {
         part = 'evening before';
         const tag = eveningTag;
         const go = await mayRun(tag, unread);
-        if (go && ovEvening?.off) {
+        if (go && !eveningDue && (ovEvening?.off || (await noPractice()))) {
+          // Nothing to ask about.
+        } else if (go && ovEvening?.off) {
           await markFired(tag, 0);
           fired.push(`${tag} → off this week`);
         } else if (go && (await noPractice())) {
@@ -531,7 +558,7 @@ async function run(request: Request) {
           // Who answered, or who is in the club or the group, was not read: the next run asks again. Sent now, it would
           // reach those who answered already, or be marked as sent to nobody.
           // It is noted as owed, as the day-before push is: who answered in the meantime is asked again before it goes.
-          const waits = async (what: string, err: unknown) => { cron.fail(`${what}: ${tag}`, err); fired.push(`${tag} → waits, not read`); await noteOwed(tag); };
+          const waits = async (what: string, err: unknown) => { cron.fail(`${what}: ${tag}`, err); fired.push(`${tag} → waits, not read`); if (eveningDue) await noteOwed(tag); };
           if (answeredError) { await waits('answers not read', answeredError); return; }
           const answeredRows = answered || [];
           const answeredIds = new Set(answeredRows.map((r: { athlete_id: string }) => r.athlete_id));
@@ -552,7 +579,9 @@ async function run(request: Request) {
           try { subs = await subscriptionsForAthletes(nonResponders, { orThrow: true }); } catch (err) { await waits('devices not read', err); return; }
           const unified = await unifiedSendersOn();
           const url = `/dashboard?rsvp=${teamDayWeekStart}:${teamDay}`;
-          const build = (locale: NotificationLocale) => withOverrideCopy(trainingEveningBeforeCopy(locale, { day: teamDay, goingCount }), ovEvening);
+          // Item 142: how many are coming changes until the hour, so an approved message goes without the number: word for word what was approved.
+          let plain = false;
+          const build = (locale: NotificationLocale) => withOverrideCopy(trainingEveningBeforeCopy(locale, { day: teamDay, goingCount: plain ? 0 : goingCount }), ovEvening);
           const push = (locale: NotificationLocale) => ({
             ...build(locale), url, tag,
             category: 'workouts' as const,
@@ -574,12 +603,32 @@ async function run(request: Request) {
               url,
             }));
           };
-          const sent = await sendOnce(tag, async (started) => {
+          let say: Awaited<ReturnType<typeof askTimed>>;
+          try {
+            plain = await sendApprovalOn();
+            say = await askTimed(supabase, {
+              group: tag, kind: 'training_before', anyText: true, ...slotOf(eveningHour), rule: [ovEvening?.audience ?? 'all', 'has the practice', 'did not answer'],
+              texts: [{
+                ...build('he'), titleEn: build('en').title, bodyEn: build('en').body, ids: nonResponders,
+              }],
+            }, now.getTime());
+          } catch (err) {
+            cron.fail(`approval not read: ${tag}`, err);
+            fired.push(`${tag} → waits, not read`);
+            if (eveningDue) { await noteOwed(tag); }
+            return;
+          }
+          if (say === 'wait') { fired.push(`${tag} → waits for approval`); return; }
+          if (say === 'drop') { await markFired(tag, 0); fired.push(`${tag} → not approved`); return; }
+          const approved = say;
+          const send = async (started: () => void) => {
             if (unified) return (await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows }, onStart: started })).sent;
             const { sent, byAthlete } = await legacyPush.localized(subs, push, started);
             await legacyPush.persist(await inboxRows(), byAthlete);
             return sent;
-          }).catch(async (err) => { await noteOwed(tag); throw err; });
+          };
+          const sent = await sendOnce(tag, async (started) => (approved ? (await approved(() => send(started), (n) => n)) ?? 0 : send(started)))
+            .catch(async (err) => { await noteOwed(tag); throw err; });
           if (sent === null) await noteOwed(tag);
           else fired.push(`${tag} → ${sent}`);
         }
@@ -628,14 +677,20 @@ async function run(request: Request) {
         try { hasTraining = await clubWeekReady(supabase, upcomingWeek); } catch (err) { unread = err ?? new Error('club week not read'); }
       }
 
+      // "No plan this week" was said (switch coach_plan_deadline): nobody is asked for the workouts. The nutrition file is asked for as ever.
+      const noPlan = !unread && !hasTraining && await (await import('@/lib/plan-builder/deadline-server')).noPlanSaid(supabase, upcomingWeek);
+
       if (unread) {
         // Not read is not "both are missing": the coaches would be asked for plans that are there. The next run looks again.
         cron.fail(`program week not read: ${tag}`, unread);
         fired.push(`${tag} → waits, not read`);
+      } else if (noPlan && hasNutrition) {
+        await markFired(tag, 0);
+        fired.push(`${tag} → no plan this week`);
       } else if (!hasTraining || !hasNutrition) {
         // Build a "what's missing" body: training ✅/❌ · nutrition ✅/❌.
         const parts = [
-          `אימונים ${hasTraining ? '✅' : '❌'}`,
+          ...(noPlan ? [] : [`אימונים ${hasTraining ? '✅' : '❌'}`]),
           `תזונה ${hasNutrition ? '✅' : '❌'}`,
         ];
         // Upcoming week's date (DD.MM), so the nag names the actual week instead
@@ -687,14 +742,26 @@ async function run(request: Request) {
   });
 
   // R6-07: no reminder about an event that was cancelled. Not read: nobody is reminded and nothing is marked, the next run does it.
-  const cancelled = hour !== 9 ? null : await cancelledEvents(supabase)
+  const eventsHour = hour === 9 || (gated && hour === 8);
+  const cancelled = !eventsHour ? null : await cancelledEvents(supabase)
     .catch((err: unknown) => { cron.fail('event reminders: cancelled events not read', err); return null; });
 
   // Daily 09:00 IL: remind athletes REGISTERED for an event happening
   // tomorrow (races, camps, lectures, social events, etc. from the Calendar —
   // migration 055). One push per event per athlete, idempotent per
   // (event, date) via the same ledger. Cancelled registrations are excluded.
-  if (hour === 9) await stage('event reminders', async () => {
+  /** A reminder about an event: with the owner's approval on, asked at 08:00 and sent at 09:00. */
+  const sendEvent = async (tag: string, kind: string, rule: string, push: (l: NotificationLocale) => { title: string; body: string }, ids: string[], send: (started: () => void) => Promise<number>) => {
+    const say = await askTimed(supabase, {
+      group: tag, kind, ...slotOf(9), rule, texts: [{ title: push('he').title, body: push('he').body, titleEn: push('en').title, bodyEn: push('en').body, ids }],
+    }, now.getTime());
+    if (say === 'wait') { fired.push(`${tag} → waits for approval`); return; }
+    if (say === 'drop') { await markFired(tag, 0); fired.push(`${tag} → not approved`); return; }
+    if (hour !== 9) return;
+    const sent = await sendOnce(tag, async (started) => (say ? (await say(() => send(started), (n) => n)) ?? 0 : send(started)));
+    if (sent !== null) fired.push(`${tag} → ${sent}`);
+  };
+  if (eventsHour) await stage('event reminders', async () => {
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
@@ -717,7 +784,7 @@ async function run(request: Request) {
     for (const ev of registered && devices ? pending : []) await stage(`event reminder: ${ev.id}`, async () => {
       const tag = tagOf(ev);
       const athleteIds = new Set(registered!.get(ev.id) ?? []);
-      if (athleteIds.size === 0) { await markFired(tag, 0); return; }
+      if (athleteIds.size === 0) { if (hour === 9) await markFired(tag, 0); return; }
 
       const subs = await ownDevices(tag, athleteIds, devices!);
       if (!subs) return;
@@ -728,10 +795,9 @@ async function run(request: Request) {
         category: 'events' as const,
       });
       const unified = await unifiedSendersOn();
-      const sent = await sendOnce(tag, async (started) => (unified
+      await sendEvent(tag, 'event_tomorrow', 'registered', push, [...athleteIds], async (started) => (unified
         ? await sendNotification('event_tomorrow', { devices: subs }, { push, onStart: started })
         : await legacyPush.localized(subs, push, started)).sent);
-      if (sent !== null) fired.push(`${tag} → ${sent}`);
     });
   });
 
@@ -741,7 +807,7 @@ async function run(request: Request) {
   // this one's a last call for people who aren't). Optional field — most
   // events have no separate deadline from the event date itself, so this
   // is a no-op for them.
-  if (hour === 9) await stage('registration deadlines', async () => {
+  if (eventsHour) await stage('registration deadlines', async () => {
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
@@ -768,7 +834,7 @@ async function run(request: Request) {
       .catch((err: unknown) => { cron.fail('registration deadline: devices not read', err); return null; });
     for (const { ev, notRegisteredIds } of devices ? audiences : []) await stage(`registration deadline: ${ev.id}`, async () => {
       const tag = tagOf(ev);
-      if (notRegisteredIds.size === 0) { await markFired(tag, 0); return; }
+      if (notRegisteredIds.size === 0) { if (hour === 9) await markFired(tag, 0); return; }
 
       const subs = await ownDevices(tag, notRegisteredIds, devices!);
       if (!subs) return;
@@ -779,10 +845,9 @@ async function run(request: Request) {
         category: 'events' as const,
       });
       const unified = await unifiedSendersOn();
-      const sent = await sendOnce(tag, async (started) => (unified
+      await sendEvent(tag, 'event_registration_closing', 'did not answer', push, [...notRegisteredIds], async (started) => (unified
         ? await sendNotification('event_registration_closing', { devices: subs }, { push, onStart: started })
         : await legacyPush.localized(subs, push, started)).sent);
-      if (sent !== null) fired.push(`${tag} → ${sent}`);
     });
   });
 
@@ -1553,6 +1618,14 @@ async function run(request: Request) {
     fired.push(...(await runPlanTelling(supabase, now, { until: startedAt + TICK_SEND_BUDGET_SEC * 1000, onFail: (what, err) => cron.fail(what, err) })));
   } catch (err) {
     cron.fail('plan telling', err);
+  }
+
+  // Item 145 (switch coach_plan_deadline, off = one read, on Friday 12:00-12:59 only): the coaches who still owe the coming week.
+  try {
+    const { runPlanDeadlinePush } = await import('@/lib/plan-builder/deadline-server');
+    fired.push(...(await runPlanDeadlinePush(supabase, now, { already, sendOnce, markFired }, (what, err) => cron.fail(what, err))));
+  } catch (err) {
+    cron.fail('plan deadline', err);
   }
 
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own

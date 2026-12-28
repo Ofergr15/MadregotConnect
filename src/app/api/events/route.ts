@@ -5,6 +5,7 @@ import { requireSession, authError } from '@/lib/auth-session';
 import { EVENT_KINDS, isCourseGpxUrl, isEventKind } from '@/lib/events';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -215,7 +216,7 @@ export async function POST(request: Request) {
       } else {
         const subs = await resolveAudience('all', null);
         if (subs.length > 0) {
-          await legacyPush.localized(subs, push);
+          await withSendName('event_new', () => legacyPush.localized(subs, push));
         }
       }
     } catch {

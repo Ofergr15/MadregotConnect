@@ -50,6 +50,7 @@ import { CelebrationStories } from '@/components/feed/CelebrationStories';
 import { PinnedFrame } from '@/components/feed/PinnedPosts';
 import { RunTogetherStrip } from '@/components/run-together/FeedStrip';
 import { StaffSessionPhotos } from '@/components/feed/StaffSessionPhotos';
+import { PlanDeadlineCard } from '@/components/plan-deadline/PlanDeadlineCard';
 import { useQualitySessionAccess } from '@/lib/quality-session/use-access';
 import { ClubUpdatesCard } from '@/components/club-updates/ClubUpdatesCard';
 import { toCelebration } from '@/lib/feed/celebration';
@@ -774,6 +775,9 @@ export default function FeedPage() {
           <QualitySessionRow />
         </QuietBoundary>
       </div>
+
+      {/* ═══ THE COMING WEEK'S PLAN, FOR STAFF ═══ Friday and Saturday, until it is in (switch coach_plan_deadline). */}
+      <PlanDeadlineCard enabled={isStaff} />
 
       {/* ═══ THE SESSION'S PHOTOS, FOR STAFF ═══ from 07:00 on a quality day: the folder,
           what the quarter-hourly check found, and the editor's publish (StaffSessionPhotos). */}

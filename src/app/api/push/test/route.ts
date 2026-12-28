@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { subscriptionsForAthletes } from '@/lib/push';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
     // notif_unified_senders (d0112): still no category, so no switch can mute the test.
     const { sent } = (await unifiedSendersOn())
       ? await sendNotification('push_test', { devices: subs }, { push })
-      : await legacyPush.localized(subs, push);
+      : await withSendName('push_test', () => legacyPush.localized(subs, push));
 
     // Wait for the devices to report back. A receipt is a full round trip —
     // push service → phone → service worker → our API — so it needs a real

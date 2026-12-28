@@ -63,6 +63,8 @@ const NEVER_PERSIST = [
   // The leads screen: applicants' names, contact details and staff notes, read on a
   // shared iPad. Staff-only on the server; must never rest on the device.
   /\/api\/admin\/leads/,
+  // Messages to groups that were not sent yet, and who decided about them: the owner's alone.
+  /\/api\/admin\/send-approvals/,
   /\/api\/pain-reports/, /\/api\/workout-feedback/, /\/api\/feedback-prompts/, /\/api\/packs\/[^/]+\/pain-answers/];
 
 export function neverPersisted(key: string): boolean {

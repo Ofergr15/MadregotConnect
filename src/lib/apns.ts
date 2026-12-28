@@ -80,6 +80,7 @@ export interface ApnsSource {
   tag?: string;
   kind?: string;
   category?: string;
+  approval?: { id: string; version: string };
 }
 
 /**
@@ -96,9 +97,12 @@ export function buildApnsPayload(
     sound: 'default',
   };
   if (p.tag) aps['thread-id'] = p.tag;
+  // Item 142: the phone draws the approve and stop buttons of this category.
+  if (p.approval) aps.category = 'SEND_APPROVAL';
   return {
     aps,
     ...(p.url ? { url: p.url } : {}),
+    ...(p.approval ? { approvalId: p.approval.id, version: p.approval.version } : {}),
     nid: extra.nid,
     athleteId: extra.athleteId,
     // Always present (Q-108): the app tags Sentry with nid + kind on every push.

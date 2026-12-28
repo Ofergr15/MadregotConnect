@@ -20,6 +20,8 @@ import { useLeaveWarning } from '@/lib/plans/leave-warning';
 import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
 import { oldPlannerFor } from '@/lib/web-admin/planner-door';
 import { HOUR_PASSED } from '@/lib/publish/passed-hour';
+import { hourChoices, startHour, type Hour } from '@/lib/plan-builder/hour-choice';
+import { israelWallToUtc } from '@/lib/plan-builder/schedule';
 import { ADMIN_BASE } from './nav';
 import { OldDraftNote, WeekSource } from './WeekSource';
 
@@ -66,6 +68,8 @@ async function call(path: string, init?: RequestInit) {
 
 const ilTime = (iso: string) => new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+const ilDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('he-IL', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'numeric' });
+
 /** When the message goes out, in Israel: its hour, and whether that is a later day than today (none goes out at night). */
 function tellTime(iso: string): { at: string; tomorrow: boolean } {
   const at = new Date(iso);
@@ -99,6 +103,9 @@ export function WeekEditor() {
   // Item 153: with nothing chosen the week goes up now and the runners are told at the next round hour. Off or not read = as before.
   const hourTell = useFeature('saturday_plan_push');
   const [tellNow, setTellNow] = useState(false);
+  // Item 145: the day and hour the week goes out at, seen and chosen here. Off or not read = the one fixed hour, as before.
+  const picksHour = useFeature('coach_plan_deadline');
+  const [hour, setHour] = useState<Hour | null>(null);
   // Question 86: the table in place of the old planner. The club's week only: a trainee's own was never in that page.
   const replacesOld = useFeature('web_plan_table') && !athleteId;
   const [reading, setReading] = useState(false);
@@ -155,7 +162,7 @@ export function WeekEditor() {
     adopt(r.json as unknown as WeekState);
   }, [base, qs, adopt, errText]);
 
-  useEffect(() => { setData(null); setMsg(null); setConflict(null); setReview(null); theirs.current = null; askedOn.current = null; readFrom.current = null; takenDown.current = null; void load(); }, [load]);
+  useEffect(() => { setData(null); setMsg(null); setConflict(null); setReview(null); setHour(null); theirs.current = null; askedOn.current = null; readFrom.current = null; takenDown.current = null; void load(); }, [load]);
 
   // Soft edit lock: take it, heartbeat every 30 s, give it back on leave (plan-builder lock route).
   useEffect(() => {
@@ -285,7 +292,8 @@ export function WeekEditor() {
       }
       const workouts = rowsToWorkouts(rows, original);
       const from = readFrom.current;
-      const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts }, draftVersion: madeOn(seen), publishedId: madeBeside(seen) }) });
+      const wasTimed = picksHour && seen?.draft?.state === 'scheduled' && !seen.draft.late;
+      const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts }, ...(wasTimed ? { keepTiming: true } : {}), draftVersion: madeOn(seen), publishedId: madeBeside(seen) }) });
       if (r.ok && from?.week === week && isPdf(from.file)) void storeWeekTrainingPdf(from.file, week);
       if (now.current.open !== base + qs) return false;
       if (r.status === 409 && r.json?.code === 'draft_changed') {
@@ -302,7 +310,9 @@ export function WeekEditor() {
       notStored.current = false;
       // Typed since: it stays in the table, as not saved, on the draft this save made. A publish that waited stops here.
       if (!more()) await load(more);
-      setMsg({ kind: 'ok', text: t('saved') });
+      setMsg(!wasTimed ? { kind: 'ok', text: t('saved') }
+        : saved?.state === 'scheduled' && saved.publish_at ? { kind: 'ok', text: t('savedTimed', { at: ilTime(saved.publish_at) }) }
+        : { kind: 'err', text: t('savedNotTimed') });
       return !more();
     } finally { setBusy(null); }
   };
@@ -332,7 +342,8 @@ export function WeekEditor() {
   };
 
   const copyLast = async (anyway = false) => {
-    if ((anyway ? dirty : rows.length || data?.draft) && !window.confirm(t('copyConfirm'))) return;
+    const timed = picksHour && data?.draft?.state === 'scheduled' && !data.draft.late && data.draft.publish_at ? `\n${t('copyTimed', { at: ilTime(data.draft.publish_at) })}` : '';
+    if ((anyway ? dirty : rows.length || data?.draft) && !window.confirm(`${t('copyConfirm')}${timed}`)) return;
     const more = sinceNow();
     setBusy('copy');
     try {
@@ -416,6 +427,7 @@ export function WeekEditor() {
     if (mode === 'now' && !window.confirm(late ? `${late.words}\n${ask}` : ask)) { if (late) setMsg({ kind: 'err', text: late.words }); return; }
     const saves = dirty && !late;
     if (saves && !(await save())) return;
+    const publishAt = mode === 'scheduled' && picksHour ? israelWallToUtc(chosen.day, chosen.hour) : null;
     setBusy('publish');
     try {
       // The draft that was looked at, or the one that was just saved. What somebody saved after it does not go out unseen.
@@ -430,7 +442,7 @@ export function WeekEditor() {
       const more = late?.more ?? sinceNow();
       // The body the native builder sends: mode only; notify / push / overwriteWatch take the
       // server defaults (lib/plan-builder/server.ts defaultOpts) so both doors publish alike.
-      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(mode === 'scheduled' ? { now: false } : {}), ...(atHour ? { announce: 'hour' } : {}), ...(seen ? { draftVersion: madeOn(seen), publishedId: madeBeside(seen) } : {}) }) });
+      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(mode === 'scheduled' ? { now: false } : {}), ...(publishAt ? { publishAt } : {}), ...(atHour ? { announce: 'hour' } : {}), ...(seen ? { draftVersion: madeOn(seen), publishedId: madeBeside(seen) } : {}) }) });
       if (now.current.open !== base + qs) return;
       if (r.status === 409 && r.json?.code === 'draft_changed') { await refused(mode); return; }
       if (r.json?.code === HOUR_PASSED.code) {
@@ -465,6 +477,10 @@ export function WeekEditor() {
     router.push(`${ADMIN_BASE}/workouts?${p.toString()}`);
   });
 
+  // As it is timed now, then Saturday 18:00, and after that the next round hour.
+  const chosen: Hour = hour ?? startHour(week, data?.draft?.state === 'scheduled' && !data.draft.late ? data.draft.publish_at : null);
+  const choices = picksHour ? hourChoices(chosen.day) : null;
+
   const status = useMemo(() => {
     if (!data) return '';
     const d = data.draft;
@@ -477,6 +493,7 @@ export function WeekEditor() {
 
   const cell = 'w-full rounded-tile border border-transparent bg-transparent px-2 py-1.5 text-sm text-ink-900 focus:border-brand focus:bg-card focus:outline-none disabled:text-ink-500';
   const bad = 'border-accent-red';
+  const pick = 'min-h-9 rounded-tile border border-ink-300 bg-card px-2 text-sm text-ink-900';
 
   return (
     <div className="mx-auto max-w-[1400px]" onPaste={onPaste}>
@@ -511,8 +528,26 @@ export function WeekEditor() {
               {replacesOld && data.published && <Button variant="secondary" size="sm" disabled={readOnly || !!busy || dirty} onClick={() => void takeDown()}>{t('takeDown')}</Button>}
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={() => void copyLast()}>{t('copyLast')}</Button>
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy || !dirty} onClick={() => void save()}>{busy === 'save' ? t('saving') : t('save')}</Button>
-              <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('scheduled')}>{t('publishScheduled')}</Button>
-              <Button size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('now')}>{t('publishNow')}</Button>
+              {choices ? (
+                <>
+                  <span className="flex items-center gap-2 text-sm text-ink-900">
+                    {t('outAtLabel')}
+                    <select aria-label={t('outDay')} className={pick} disabled={readOnly || !!busy} value={chosen.day} onChange={(e) => setHour({ day: e.target.value, hour: hourChoices(e.target.value).hours.includes(chosen.hour) ? chosen.hour : hourChoices(e.target.value).hours[0] })}>
+                      {choices.days.map((d) => <option key={d} value={d}>{ilDay(d)}</option>)}
+                    </select>
+                    <select aria-label={t('outHour')} className={pick} disabled={readOnly || !!busy} value={chosen.hour} onChange={(e) => setHour({ day: chosen.day, hour: Number(e.target.value) })}>
+                      {choices.hours.map((x) => <option key={x} value={x}>{`${String(x).padStart(2, '0')}:00`}</option>)}
+                    </select>
+                  </span>
+                  <Button size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('scheduled')}>{t('timeIt')}</Button>
+                  <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('now')}>{t('publishNowShort')}</Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('scheduled')}>{t('publishScheduled')}</Button>
+                  <Button size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('now')}>{t('publishNow')}</Button>
+                </>
+              )}
             </div>
             {hourTell && !data.published && (
               <label className="flex min-h-11 w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-ink-900">

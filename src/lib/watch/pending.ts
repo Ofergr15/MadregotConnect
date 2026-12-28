@@ -38,7 +38,7 @@ interface Row {
   provider_plan_id: string | null;
   workout_date: string;
   workout_key: string | null;
-  workout_data: WatchWorkoutV1 | null;
+  workout_data: (WatchWorkoutV1 & { unsaid?: boolean }) | null;
   status: 'pending' | 'success';
 }
 
@@ -107,12 +107,15 @@ export async function pendingWorkouts(db: Db, athleteId: string, now = new Date(
       date: r.workout_date,
       scheduledAt: scheduledTime(r.workout_date, r.workout_data, r.workout_key),
       status: r.status,
-      workout: r.workout_data!,
+      workout: asSent(r.workout_data!),
     })),
     remove: (holds ? [] : gone)
       .map((r) => ({ deliveryId: r.id, planId: r.provider_plan_id!, date: r.workout_date })),
   };
 }
+
+/** Our own mark on the row (types.ts `unsaid`) is not for the phone. */
+const asSent = ({ unsaid: _ours, ...workout }: WatchWorkoutV1 & { unsaid?: boolean }): WatchWorkoutV1 => workout;
 
 const MAX_ACK = 50;
 

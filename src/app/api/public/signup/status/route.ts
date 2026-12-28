@@ -11,7 +11,7 @@ import { groupDisplayName, resolveGroup } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
-import { addressProven, readJoiner } from '@/lib/join-flow/joiner';
+import { addressProven } from '@/lib/join-flow/joiner';
 import { assignmentFor, type Assignment } from '@/lib/join/assignment';
 import { firstNames, publicStatusFor, rateLimited, sessionGrantAllowed, SHARED_ADDRESS_LIMIT, statusSecretMatches } from '@/lib/onboarding/signup-status';
 
@@ -44,8 +44,9 @@ export const dynamic = 'force-dynamic';
  * The secret proves who SENT the form, not who owns the address on it: anybody can register
  * another person's. So the grant is also gone once that member has signed in by any door
  * (inviteTokenSpent), and GRANT_DAYS after the approval. `approved` then comes without a
- * `session`, and the app opens the code sign-in with the address filled in. What is still open is
- * the first session itself, until the address is proved: the full fix is a mailed code before it.
+ * `session`, and the app opens the code sign-in with the address filled in. The first session itself
+ * comes only to an address that was proven by a mailed code or by Apple (lib/join-flow/joiner); a
+ * request from the form that proves none gets `approved` alone, and the code sign-in proves it.
  */
 type Db = ReturnType<typeof createServerClient>;
 
@@ -92,15 +93,15 @@ async function assignmentOf(supabase: Db, id: string): Promise<Assignment | null
 }
 
 /**
- * A request from the new form enters only while its address is the one that was proven (lib/join-flow).
- * Any other request: true, as before. Throws when it cannot be read.
+ * Is the member's address the one this request proved? A request with no proof: no. Before migration 158 there is no place for one:
+ * no as well. Throws when it cannot be read.
  */
-async function provenIfNewForm(supabase: Db, id: string, memberEmail: string): Promise<boolean> {
+async function addressWasProven(supabase: Db, id: string, memberEmail: string): Promise<boolean> {
   const { data, error } = await supabase.from('signup_requests').select('intake').eq('id', id).maybeSingle();
-  if (error && (error.code === '42703' || error.code === 'PGRST204')) return true;
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) return false;
   if (error) throw error;
   const intake = (data as { intake?: unknown } | null)?.intake;
-  return !readJoiner(intake) || addressProven(intake, memberEmail);
+  return addressProven(intake, memberEmail);
 }
 
 /** Did the row get a staff right or another address since it was read? Throws when that cannot be read. A row that is gone counts. */
@@ -198,7 +199,7 @@ export async function POST(request: Request) {
         if (more) console.warn('[signup/status] no session: the row or its address carries staff rights', { athleteId: member.id });
         // The same for the two other things that decide it: already signed in, and the proven address.
         const open = granted && !more
-          ? await (async () => !(await inviteTokenSpent(supabase, member.id)) && await provenIfNewForm(supabase, id, member.email))()
+          ? await (async () => !(await inviteTokenSpent(supabase, member.id)) && await addressWasProven(supabase, id, member.email))()
             .catch((err: unknown) => rightsNotRead(err, member.id, 'sign-in or address'))
           : false;
         if (open === null) return askAgain();

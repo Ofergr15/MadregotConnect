@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createRateLimiter } from '@/lib/academy/intake';
 import type { LockDb } from '@/lib/cron/lock';
 import { hasStar } from '@/lib/signup';
-import { readJoiner } from '@/lib/join-flow/joiner';
+import { isTodaysForm, readJoiner, withJoiner } from '@/lib/join-flow/joiner';
 import { hashStatusSecret, statusSecretMatches } from '@/lib/onboarding/signup-status';
 
 /**
@@ -67,7 +67,11 @@ export async function correctPendingRequest(db: SupabaseClient, key: { id?: unkn
 
   // A request from the new form (lib/join-flow), also while that is switched off: its address was proven by
   // a code and changes only with another code, and its answers hold what this form does not know.
-  if (readJoiner(row.intake)) {
+  const joiner = readJoiner(row.intake);
+  if (joiner && isTodaysForm(joiner)) {
+    // Apple proved the address it was sent with. Another address is as good as before, and that proof does not speak for it.
+    if (patch.intake) patch = { ...patch, intake: withJoiner(patch.intake, joiner) };
+  } else if (joiner) {
     if (patch.email !== row.email) return 'proof-needed';
     const { intake: _kept, ...rest } = patch;
     patch = rest;
