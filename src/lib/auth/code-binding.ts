@@ -5,8 +5,11 @@ import { keyed } from '@/lib/join-flow/limits';
 /**
  * A sign-in code belongs to the device that asked for it. The app makes a random key once and sends it with the
  * request for a code and with every try (`device` in the body). The code's row is marked with a keyed tag of that
- * key, and only a try with the same key may compare against it, use up one of its tries or count towards its quarter
- * hour. A request without a key (an older app) asks for and tries only codes without one, as before.
+ * key, and only a try with the same key may use up one of its tries or count towards its quarter hour. A try is made
+ * only while the device has a live code of its own, and is charged to that code; it is compared with the device's own
+ * codes and with the address's newest one, so the newest mail works on the device that asked for it and on one that
+ * asked earlier (the app and the browser each asking, say). A request without a key (an older app) is one device:
+ * the codes without a key, as before.
  *
  * Stored in login_codes.code_hash, ahead of the code's own HMAC, so no column is added: `b1.<tag>.<hmac>`. A row
  * without the prefix is a code without a key. The key itself is never stored, only the tag.
@@ -28,15 +31,21 @@ export function boundHash(email: string, hash: string, key: string | null): stri
   return key ? `${BOUND}${tagOf(email, key)}.${hash}` : hash;
 }
 
-/** Whether a request with this key (or none) may use the code stored as `stored`. */
-export function sameDevice(email: string, stored: string, key: string | null): boolean {
-  if (!stored.startsWith(BOUND)) return key === null;
-  return key !== null && stored.startsWith(`${BOUND}${tagOf(email, key)}.`);
+/** Whether a code stored as `stored` was asked for by the device with this key (or by one without a key). The tag is
+ * made once per call, not once per row. */
+export function deviceOf(email: string, key: string | null): (stored: string) => boolean {
+  if (key === null) return (stored) => !stored.startsWith(BOUND);
+  const prefix = `${BOUND}${tagOf(email, key)}.`;
+  return (stored) => stored.startsWith(prefix);
 }
 
-/** The typed code against a stored one, for a request with this key (or none). */
-export function deviceCodeMatches(email: string, code: string, stored: string, key: string | null): boolean {
-  if (!sameDevice(email, stored, key)) return false;
+/** Whether a request with this key (or none) asked for the code stored as `stored`. */
+export function sameDevice(email: string, stored: string, key: string | null): boolean {
+  return deviceOf(email, key)(stored);
+}
+
+/** The typed code against a stored one, whichever device asked for it. */
+export function storedCodeMatches(email: string, code: string, stored: string): boolean {
   const hash = stored.startsWith(BOUND) ? stored.slice(stored.indexOf('.', BOUND.length) + 1) : stored;
   return codeMatches(email, code, hash);
 }

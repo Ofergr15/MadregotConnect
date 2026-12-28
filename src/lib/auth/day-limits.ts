@@ -8,7 +8,8 @@ import { keyed, networkOf, STEP_DAY_SEND, STEP_DAY_TRY } from '@/lib/join-flow/l
  * - one network gets at most `perNetwork` a day at one address;
  * - once the address has had `perAddress` a day from all networks together, a network within its `perNetwork` still
  *   gets `afterwards` an hour (enough for the owner to ask for a code and type it).
- * - over all networks together, an address gets at most `ceiling` a day, however many networks ask; a browser that has
+ * - over all networks and routes together, an address gets at most `ceiling` a day (a rolling 24 hours), however many
+ *   networks ask (a row timed just before another but saved just after the other's read can add one); a browser that has
  *   signed in to the address before (its server-signed device cookie names it) is not held by this one, so a crowd of
  *   other networks cannot keep the owner out of an address they have used before.
  * Requests the limit lets through count; a request it refuses leaves no row. A request let through is marked as such
@@ -95,20 +96,21 @@ async function addressBefore(db: SupabaseClient, step: string, to: string, befor
 /** How many of the address's rows of the day were made before `before`, whatever became of them: those still being
  * decided hold a place too, so many requests at once cannot all pass the ceiling. A refused row is deleted, so it stops
  * holding one. */
-async function addressAllBefore(db: SupabaseClient, step: string, to: string, before: string): Promise<number> {
+async function addressAllBefore(db: SupabaseClient, step: string, addr: string, before: string): Promise<number> {
   const { count: n, error } = await db.from('onboarding_events').select('id', { count: 'exact', head: true }).eq('step', step)
-    .eq('meta->>to', to).gte('created_at', since()).lt('created_at', before);
+    .eq('meta->>addr', addr).gte('created_at', since()).lt('created_at', before);
   if (error || typeof n !== 'number') throw error ?? new Error('not counted');
   return n;
 }
 
 /**
  * May one more code be mailed (`send`), or one more be typed (`try`), for this address from this network today?
- * Not countable (no key, a failed read or write) = yes, logged: the quarter-hour limits still hold.
+ * Not countable (no key, a failed read or write): `whenUncounted` decides (the sign-in route bounds the address's quarter
+ * hour over every device then), else yes. Logged either way.
  * Called after the route's quarter-hour limits, so a request they refuse uses nothing of the day.
  */
 export async function withinDay(db: SupabaseClient, kind: DayKind, route: string, email: string, ip: string,
-  opts: { signedInBefore?: boolean } = {}): Promise<boolean> {
+  opts: { signedInBefore?: boolean; whenUncounted?: () => Promise<boolean> } = {}): Promise<boolean> {
   const step = kind === 'send' ? STEP_DAY_SEND : STEP_DAY_TRY;
   const lim = DAY_LIMITS[kind];
   const scope = kind === 'try' ? 'code' : route;
@@ -116,14 +118,16 @@ export async function withinDay(db: SupabaseClient, kind: DayKind, route: string
   try {
     const to = keyed(`code-day-to-v1:${scope}`, email);
     const pair = keyed(`code-day-pair-v1:${scope}`, `${email}|${networkOf(ip)}`);
-    const meta = { to, pair, route: scope };
+    // The ceiling is one count for the address over every route, mails and tries each.
+    const addr = keyed('code-day-addr-v1', email);
+    const meta = { to, pair, route: scope, addr };
     const { data, error } = await db.from('onboarding_events').insert({ step, app_version: APP_VERSION, meta }).select('id, created_at').single();
     if (error) throw error;
     const row = data as { id: string; created_at: string } | null;
     mine = row?.id ? String(row.id) : null;
     if (!mine || !row?.created_at) throw new Error('no row');
     const [rows, before, all] = await Promise.all([pairRows(db, step, pair), addressBefore(db, step, to, row.created_at),
-      opts.signedInBefore ? Promise.resolve(0) : addressAllBefore(db, step, to, row.created_at)]);
+      opts.signedInBefore ? Promise.resolve(0) : addressAllBefore(db, step, addr, row.created_at)]);
     // Read with this row in it. Not among them: more rows of this network than it may have, so it does not go on.
     const ownAt = rows.findIndex((r) => r.id === mine);
     if (ownAt >= 0) {
@@ -144,7 +148,8 @@ export async function withinDay(db: SupabaseClient, kind: DayKind, route: string
   } catch (err) {
     console.error('[sign-in code] the day was not counted', (err as { code?: string } | null)?.code ?? 'failed');
     if (mine) await release(db, mine);
-    return true;
+    // The caller's own bound when the day cannot be counted, so nothing goes unbounded. It failing too: on, as before.
+    return opts.whenUncounted ? opts.whenUncounted().catch(() => true) : true;
   }
 }
 

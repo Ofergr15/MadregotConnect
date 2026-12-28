@@ -26,7 +26,7 @@ const handle = joinRoute('public/join/code', async (db, body, request) => {
 });
 
 /**
- * POST /api/public/join/code { email, device? } — PUBLIC, flag native_join_flow. A code to any address.
+ * POST /api/public/join/code { email, device } (device optional) — PUBLIC, flag native_join_flow. A code to any address.
  * The same answer for every address: who it is is looked up only after the answer (lib/join-flow/codes).
  */
 export async function POST(request: Request) {

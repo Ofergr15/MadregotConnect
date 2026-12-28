@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({
       let patch: Record<string, unknown> | null = null;
       let del = false;
       let wantRows = false;
+      let inserted: Row | null = null;
       const match = (r: Record<string, unknown>) => filters.every(([op, c, v]) =>
         op === 'eq' ? r[c] === v : op === 'lt' ? (r[c] as any) < (v as any) : op === 'gte' ? (r[c] as any) >= (v as any) : (r[c] as any) > (v as any));
       const live = () => (table === 'login_codes' ? rows : []).filter((r) => match(r as any))
@@ -40,6 +41,8 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => { if (patch || del) wantRows = true; return chain; },
         update: (p: Record<string, unknown>) => { patch = p; return chain; },
         delete: () => { del = true; return chain; },
+        insert: (r: Record<string, unknown>) => { const made = { id: `n${rows.length}`, attempts: 0, created_at: new Date().toISOString(), ...r } as Row; rows.push(made); inserted = made; return chain; },
+        single: async () => ({ data: inserted ? { id: inserted.id } : null, error: null }),
         eq: (c: string, v: unknown) => { filters.push(['eq', c, v]); return chain; },
         lt: (c: string, v: unknown) => { filters.push(['lt', c, v]); return chain; },
         gt: (c: string, v: unknown) => { filters.push(['gt', c, v]); return chain; },

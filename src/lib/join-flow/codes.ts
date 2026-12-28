@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { CODE_TTL_MS, MAX_ATTEMPTS, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
-import { boundHash, deviceCodeMatches, sameDevice } from '@/lib/auth/code-binding';
+import { boundHash, deviceOf, storedCodeMatches } from '@/lib/auth/code-binding';
 import { notifyAdminJoinCodeLoad, notifyLoginCode } from '@/lib/email';
 import { CODE_LIMITS, mayMailUnknown, reachedHalf } from './limits';
 import { isKnown } from './person';
@@ -59,7 +59,8 @@ export async function mayTryCode(db: SupabaseClient, email: string, device: stri
   const { data, error } = await db.from('login_codes').select('code_hash, attempts, expires_at').eq('email', email)
     .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
   if (error) throw error;
-  const recent = ((data ?? []) as Array<{ code_hash: string; attempts: number; expires_at: string }>).filter((c) => sameDevice(email, c.code_hash, device));
+  const mine = deviceOf(email, device);
+  const recent = ((data ?? []) as Array<{ code_hash: string; attempts: number; expires_at: string }>).filter((c) => mine(c.code_hash));
   if (GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0) <= 0) {
     console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
     return 'used-up';
@@ -75,8 +76,9 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
   const { data, error } = await db.from('login_codes').select('id, code_hash, attempts, expires_at').eq('email', email)
     .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
   if (error) throw error;
-  const recent = ((data ?? []) as Array<{ id: string; code_hash: string; attempts: number; expires_at: string }>)
-    .filter((c) => sameDevice(email, c.code_hash, device));
+  const all = (data ?? []) as Array<{ id: string; code_hash: string; attempts: number; expires_at: string }>;
+  const mine = deviceOf(email, device);
+  const recent = all.filter((c) => mine(c.code_hash));
   const left = GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0);
   if (left <= 0) {
     console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
@@ -89,7 +91,11 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
     if (chargeError) throw chargeError;
     return !!mine?.length;
   }));
-  const right = live.find((c, i) => charged[i] && deviceCodeMatches(email, code, c.code_hash, device));
+  if (!charged.some(Boolean)) return { answer: 'wrong' };
+  // Charged to this device's own codes only, and compared with those and with the address's newest live code.
+  const newest = all.find((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now());
+  const compared = [...live.filter((_, i) => charged[i]), ...(newest && !mine(newest.code_hash) ? [newest] : [])];
+  const right = compared.find((c) => storedCodeMatches(email, code, c.code_hash));
   return right ? { answer: 'right', id: right.id } : { answer: 'wrong' };
 }
 

@@ -125,6 +125,56 @@ describe('a code and its device, one request at a time', () => {
     expect(res.filter((r) => r.status === 200).length).toBe(3);
     expect(mailed.codes.length).toBe(3);
     expect(db.tables.login_codes.length).toBe(3);
+    // Those refused used nothing of the day: the next quarter hours still get their codes.
+    for (let q = 0; q < 2; q++) {
+      later(16 * 60_000);
+      expect((await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+    }
+  });
+  it('tries from another device with a key of its own use nothing of the owner\'s code either', async () => {
+    flags.flow = false;
+    await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+    const code = mailed.codes.at(-1)!;
+    const other = 'stranger-device-0123456789abcdef';
+    await call({ action: 'send', email: A, device: other }, '203.0.113.9');
+    for (let i = 0; i < 8; i++) await call({ action: 'verify', email: A, code: code === '000000' ? '111111' : '000000', device: other }, '203.0.113.9');
+    expect((await call({ action: 'verify', email: A, code, device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+  });
+  it('the newest mail works on a device that asked earlier, and the try is charged to that device\'s own code', async () => {
+    flags.flow = false;
+    await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+    later(60_000);
+    await call({ action: 'send', email: A }, '198.51.100.7');
+    const newest = mailed.codes.at(-1)!;
+    expect((await call({ action: 'verify', email: A, code: newest, device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+  });
+  it('a device with no code of its own cannot try one, and learns nothing', async () => {
+    flags.flow = false;
+    await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+    const res = await call({ action: 'verify', email: A, code: mailed.codes.at(-1), device: 'empty-device-0123456789abcdef' }, '203.0.113.9');
+    expect([res.status, (await res.json()).error]).toEqual([401, 'expired']);
+  });
+  it('only the device cookie of this address lifts the ceiling, and only a real one', async () => {
+    const { signedInHereBefore } = await import('@/lib/auth/code-binding');
+    const req = (cookie: string) => new Request('http://x', { headers: { cookie } });
+    expect(signedInHereBefore(req(`${DEVICE_COOKIE}=${signDeviceToken(A)}`), A)).toBe(true);
+    expect(signedInHereBefore(req(`a=1; ${DEVICE_COOKIE}=${signDeviceToken('other@example.com')}`), A)).toBe(false);
+    expect(signedInHereBefore(req(`${DEVICE_COOKIE}=${signDeviceToken(A)!.slice(0, -2)}xx`), A)).toBe(false);
+    expect(signedInHereBefore(req(`${DEVICE_COOKIE}=bad; ${DEVICE_COOKIE}=${signDeviceToken(A)}`), A)).toBe(true);
+    expect(signedInHereBefore(req(''), A)).toBe(false);
+  });
+  it('when the day cannot be counted, the address\'s quarter hour holds over every device', async () => {
+    flags.flow = false;
+    const real = db.client.from.bind(db.client);
+    (db.client as Any).from = (t: string) => {
+      if (t === 'onboarding_events') return { insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { code: '57014' } }) }) }), delete: () => ({ eq: async () => ({ error: null }) }) };
+      return real(t);
+    };
+    try {
+      const res = await Promise.all(Array.from({ length: 12 }, (_, i) => call({ action: 'send', email: A, device: `burst-device-${i}-0123456789abcdef` }, `10.8.${i}.1`)));
+      expect(res.filter((r) => r.status === 200).length).toBeLessThanOrEqual(3);
+      expect(mailed.codes.length).toBeLessThanOrEqual(3);
+    } finally { (db.client as Any).from = real; }
   });
   it('the day\'s limit is said apart from the quarter hour\'s', async () => {
     flags.flow = false;

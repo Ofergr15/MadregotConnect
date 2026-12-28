@@ -6,8 +6,10 @@
 - Format: 22 to 128 characters of `A-Z a-z 0-9 _ -` (for example 24 random bytes, base64url). Anything else is
   read as no key.
 - Send the same key with the request for a code and with every try of that code.
-- A code asked for with a key can be used only with the same key. Tries made with another key, or with none, are not
-  compared with it and use none of its tries. A code asked for without a key works as before, only without a key.
+- A try is made only while the device has a live code of its own, and it uses one of that code's tries. It is compared
+  with the device's own codes and with the address's newest code, so the newest mail works on any device that asked
+  for a code too (the app and the browser each asking, say). Tries from another device never use up this device's
+  codes. Requests without a key are one device among themselves, as before.
 - The quarter hour's limit of three codes is counted per key (requests without a key count together).
 - The key is not a secret of the account and signs nobody in. The server keeps only a keyed tag of it.
 
@@ -15,8 +17,10 @@ Answers:
 
 - `429 { error: 'too-many' }`: the quarter hour's limit. The screen can say "in 15 minutes".
 - `429 { error: 'too-many', code: 'day_limit' }`: the day's limit. The screen should say "tomorrow", not "in 15 minutes".
-- Over a day, an address gets a ceiling of mails and tries from all networks together. A browser that has signed in to
-  the address before (the `mc_device` cookie) is not held by the ceiling.
+- Over a day (a rolling 24 hours), an address gets a ceiling of mails and of tries from all networks and routes
+  together. A browser that has signed in to the address before (the `mc_device` cookie) is not held by the ceiling.
+- `/api/public/join/verify` answers every refusal, the day's included, with its one `bad-code` answer.
+- With the neutral answer on (`signin_neutral_answer`), refusals of `verify` read as `expired`, as before.
 
 The web sign-in sheet and the welcome page send the key (`lib/auth/code-device-client`). Released iPhone builds send no
 key and keep today's behaviour; a build that adopts this should keep the key in the Keychain and map `day_limit` to its

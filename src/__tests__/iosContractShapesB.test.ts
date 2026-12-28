@@ -38,11 +38,11 @@ vi.mock('@/lib/supabase/server', () => ({
       const chain: Record<string, unknown> = {
         select: () => chain, update: () => { isUpdate = true; return chain; }, delete: () => { isDelete = true; return chain; },
         upsert: () => chain, insert: () => chain,
-        eq: () => chain, lt: () => chain, in: () => chain, is: () => chain, order: () => chain, limit: () => chain,
+        eq: () => chain, lt: () => chain, gt: () => chain, gte: () => chain, in: () => chain, is: () => chain, order: () => chain, limit: () => chain,
         maybeSingle: () => Promise.resolve(one()),
         single: () => Promise.resolve(one()),
         then: (res: (v: unknown) => unknown) =>
-          Promise.resolve({ data: isDelete && table === 'login_codes' ? [{ ...loginCode }] : isUpdate ? [{ id: table === 'login_codes' ? 'lc1' : ME }] : [], error: null }).then(res),
+          Promise.resolve({ data: table === 'login_codes' && !isUpdate ? [{ ...loginCode }] : isUpdate ? [{ id: table === 'login_codes' ? 'lc1' : ME }] : [], error: null }).then(res),
       };
       return chain;
     },

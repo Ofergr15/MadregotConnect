@@ -53,7 +53,7 @@ const handle = joinRoute('public/join/verify', async (db, body, request) => {
 });
 
 /**
- * POST /api/public/join/verify { email, code, device? } — PUBLIC, flag native_join_flow.
+ * POST /api/public/join/verify { email, code, device } (device optional) — PUBLIC, flag native_join_flow.
  * One error for every wrong code. After the right one, what is true about the address: `member` gets the
  * session that today's email code gives, by the same rule and the same function; nobody else gets one.
  */

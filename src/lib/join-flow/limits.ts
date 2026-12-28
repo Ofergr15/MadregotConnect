@@ -20,8 +20,9 @@ const setting = (name: string, byDefault: number) => {
 export const CODE_LIMITS = {
   addressOnNetworkQuarter: 3,
   addressOnNetworkDay: 10,
-  /** Over all networks. A short window on purpose: a stranger's flood at a member's address ends for the member soon after it ends.
-   *  Small on purpose too: with five tries a code (lib/join-flow/codes) it is what bounds guessing a member's code. */
+  /** Over all networks and devices. A short window on purpose: a stranger's flood at a member's address ends for the member soon
+   *  after it ends. (Guessing is bounded by the tries of each device's own codes and the day's ceiling, lib/auth/day-limits.
+   *  This count is still one per address: counting it per device too is for when an app uses this route.) */
   addressQuarter: 6,
   networkHour: 40,
   get unknownAddressDay() { return setting('JOIN_CODES_NEW_ADDRESS_DAY', 3); },
