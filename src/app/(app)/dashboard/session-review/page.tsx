@@ -4,7 +4,7 @@
 // reviews it, or on Saturday reviews the plan week. Opened from its push (`?kind=week&date=`), or bare
 // for the newest open review.
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2 } from 'lucide-react';
@@ -47,12 +47,15 @@ function ReviewForm() {
   const [anonymous, setAnonymous] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'named' | 'other'>(false);
+  // Read by the prefill below without re-running it: an anonymous answer never takes the watch's RPE.
+  const anonymousRef = useRef(false);
+  anonymousRef.current = anonymous;
 
   useEffect(() => {
     // No answer yet: start from what the runner told their watch; they can change it (Ori 17.12).
     if (!data?.review) {
-      if (data?.garminRpe != null) { setRpe(data.garminRpe); setFromWatch(true); }
+      if (data?.garminRpe != null && !anonymousRef.current) { setRpe(data.garminRpe); setFromWatch(true); }
       return;
     }
     setRpe(data.review.rpe);
@@ -104,11 +107,15 @@ function ReviewForm() {
           answers: Object.fromEntries(Object.entries(answers).filter(([id]) => data.questions.some((q) => q.id === id))),
         }),
       });
-      if (!res.ok) throw new Error(`save failed: ${res.status}`);
+      if (!res.ok) {
+        const reason = res.status === 409 ? ((await res.json().catch(() => null)) as { reason?: string } | null)?.reason : undefined;
+        if (reason === 'named_already') { setAnonymous(false); setFailed('named'); void mutate(); return; }
+        throw new Error(`save failed: ${res.status}`);
+      }
       await mutate();
       setSaved(true);
     } catch {
-      setFailed(true);
+      setFailed('other');
       // The questions may have changed while the form was open.
       void mutate();
     } finally {
@@ -179,7 +186,7 @@ function ReviewForm() {
       </div>
 
       {closed && <p className="text-center text-sm font-bold text-ink-500">{t('closed')}</p>}
-      {failed && <p className="text-center text-sm font-bold text-accent-red">{t('saveFailed')}</p>}
+      {failed && <p className="text-center text-sm font-bold text-accent-red">{failed === 'named' ? t('anonymousLocked') : t('saveFailed')}</p>}
       <Button className="w-full" size="lg" disabled={disabled || !ready} onClick={submit}>
         {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : data.review ? t('update') : t('send')}
       </Button>
