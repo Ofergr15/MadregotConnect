@@ -50,6 +50,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
 | youth photos: no location, closed world (Y3, 14.12) | this PR | `youth-media.md` | — (data-based, `athletes.is_youth`) |
 | own track: `auth/me?setup=1` `academyTrack` `online` / `frontal`; an academy member nobody marked is `frontal`; absent = not read, null = under 21, no label (item 152, 25.12) | this PR | — (this row) | — (own row only) |
+| sign in with Strava: ends on the app, collected with a grant (28.12) | this PR | `strava-signin.md` | `native_strava_signin` |
 | Apple link: `auth/me` `appleLinked` + link 409 `already-linked-self` / `apple-taken` (M-1, 15.12) | this PR | `apple-link.md` | `apple_signin` (link only; `appleLinked` always sent) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

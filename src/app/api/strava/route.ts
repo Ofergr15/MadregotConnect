@@ -5,11 +5,13 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
 import { createServerClient } from '@/lib/supabase/server';
 import { rowGivesMore } from '@/lib/auth/row-powers';
+import { nativeStravaSignInOn, signNativeLoginState } from '@/lib/auth/native-login';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/strava?mode=login[&challenge=<base64url sha256>]
+ * GET /api/strava?mode=login&native=2&challenge=<base64url sha256>   (the iPhone app's sign-in)
  * GET /api/strava?athleteId=<uuid>       (link Strava onto an existing athlete)
  * GET /api/strava?inviteToken=<32 hex>   (the Strava step of /join/{token})
  *
@@ -38,6 +40,10 @@ export const dynamic = 'force-dynamic';
  * `challenge` is how a standalone PWA asks for its session back rather than
  * having it established wherever the OAuth ends up — see lib/auth/login-handoff.
  * Omitting it keeps the old behaviour, which is the right one in a browser tab.
+ *
+ * `native` is the iPhone app (lib/auth/native-login), behind the `native_strava_signin` switch. `2` is an
+ * app that sends the grant it is handed when it collects the login. `1` is an earlier app that can't,
+ * so it is told to update before anybody is sent to Strava for nothing.
  */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -74,7 +80,17 @@ export async function GET(request: Request) {
   } else if (inviteToken) {
     state = joinState(inviteToken);
   } else if (mode === 'login' || (!athleteId && mode !== 'link')) {
-    state = loginState(challenge);
+    const native = searchParams.get('native');
+    if (native) {
+      if (!(await nativeStravaSignInOn(createServerClient()))) return NextResponse.json({ error: 'Not available', code: 'off' }, { status: 404 });
+      if (native !== '2') return NextResponse.json({ error: 'Update the app to sign in with Strava', code: 'update_required' }, { status: 426 });
+      if (!challenge) return NextResponse.json({ error: 'challenge required', code: 'bad_request' }, { status: 400 });
+      const signed = signNativeLoginState(challenge);
+      if (!signed) return NextResponse.json({ error: 'Strava not configured', code: 'not_configured' }, { status: 500 });
+      state = signed;
+    } else {
+      state = loginState(challenge);
+    }
     isLoginMode = true;
   } else if (athleteId) {
     // Self-or-staff: a runner may connect their own Strava (profile page), a

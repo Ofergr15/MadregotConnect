@@ -676,6 +676,14 @@ is the session only (no id in the body is read); refused in view-as, for staff /
 request flow). Pinned by `src/__tests__/accountDeleteRoute.test.ts`. Never widen it to act on
 another member — that is `api/admin/people/delete`.
 
+Recorded exposure change, **2026-12-28** (sign-in; flag `native_strava_signin`, default off): a Strava login the iPhone app
+started ends on `madregot://auth/strava` (`lib/auth/native-login.ts`, contract `docs/native-contracts/strava-signin.md`).
+- That address holds a status word, and after an approval a one-time grant. **Never a session**: `nativeLoginAnswer` keeps only the
+  `reason` of any other answer, so a new early return in the callback cannot leak one.
+- Collecting the login (`claim-login`) needs the app's verifier **and** the grant; never make either enough by itself.
+- The app's mark is inside the signed `state`; no redirect target is read from a request.
+Pinned by `src/__tests__/stravaNativeLogin.test.ts`.
+
 **What a deletion leaves** (22.12): copies of the name, email and phone live in other tables. A new table that stores
 one for a member goes into `COPIES` (`lib/account/leftovers.ts`) and the table in `docs/data-retention.md`. A login is
 deleted only through `lib/admin/logins.ts`, which never removes one another row still signs in with.

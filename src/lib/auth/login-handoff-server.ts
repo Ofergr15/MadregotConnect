@@ -1,5 +1,7 @@
-import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
+import { pickAthleteRow, stravaIdFromAuthEmail, type IdentityRow } from '@/lib/auth/athlete-identity';
+import { livingRows } from '@/lib/auth/closed-row';
 
 /**
  * The server half of handing a Strava login back to the app that started it
@@ -9,6 +11,9 @@ import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
  * login shows it, and the app types it in before it can collect the login. The code
  * never travels anywhere else: only its hash is stored (`grant_hash`, migration 469),
  * and a few wrong tries end the parked login for good (`grant_attempts`).
+ *
+ * A login the iPhone app started is the same, except that nobody types anything: its sign-in sheet
+ * hands the app a long random grant in place of the short code (lib/auth/native-login).
  *
  * Rows that `/api/auth/install-key` parks have no code: the member was already signed
  * in when the row was made, and the verifier is the server's own. `grant_hash` null
@@ -29,9 +34,15 @@ export function newHandoffCode(): string {
   return String(randomInt(0, 10 ** HANDOFF_CODE_LENGTH)).padStart(HANDOFF_CODE_LENGTH, '0');
 }
 
-/** Digits only, exactly HANDOFF_CODE_LENGTH of them after spaces and dashes are dropped. */
+/** What the iPhone app gets in place of a code: 32 random bytes, as 64 hex digits. */
+export function newAppGrant(): string {
+  return randomBytes(32).toString('hex');
+}
+
+/** The app's grant as it is, or a typed code: HANDOFF_CODE_LENGTH digits after spaces and dashes are dropped. */
 export function normalizeHandoffCode(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw;
   const s = raw.replace(/[\s-]/g, '');
   return new RegExp(`^\\d{${HANDOFF_CODE_LENGTH}}$`).test(s) ? s : null;
 }
@@ -48,15 +59,15 @@ function sameHash(a: string, b: string): boolean {
 }
 
 /**
- * Parks a finished Strava login under `challenge` and returns the code the member types
- * in the app, or null when it could not be parked (the caller then signs in right here).
+ * Parks a finished Strava login under `challenge` and returns what collects it: the code a page shows
+ * and the member types, or the grant the iPhone app is handed (`to`). Null when it could not be parked.
  */
-export async function parkStravaLogin(db: Db, challenge: string, authEmail: string, now = Date.now()): Promise<string | null> {
+export async function parkStravaLogin(db: Db, challenge: string, authEmail: string, to: 'page' | 'app' = 'page', now = Date.now()): Promise<string | null> {
   try {
     // Self-cleaning, so no cron has to remember this table exists.
     await db.from('login_handoffs').delete().lt('expires_at', new Date(now).toISOString());
   } catch { /* the insert below still decides */ }
-  const code = newHandoffCode();
+  const code = to === 'app' ? newAppGrant() : newHandoffCode();
   try {
     const { error } = await db.from('login_handoffs').insert({
       challenge,
@@ -173,4 +184,24 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
 
 function claimedRow(data: { auth_email: string; created_at?: string | null; expires_at?: string | null }): ClaimResult {
   return { kind: 'claimed', authEmail: data.auth_email, createdAt: data.created_at ?? null, expiresAt: data.expires_at ?? null };
+}
+
+/**
+ * The athlete a collected login belongs to, chosen as requireSession chooses it. For the session's own
+ * metadata: the iPhone app reads its member's id there. Best effort, null when it can't be told.
+ */
+export async function athleteOfLogin(db: Db, authEmail: string): Promise<string | null> {
+  const email = authEmail.toLowerCase().trim();
+  try {
+    const stravaId = stravaIdFromAuthEmail(email);
+    const base = db.from('athletes').select('id, email, role, status, created_at, strava_athlete_id');
+    // `.or` only for an address of our own shape (digits), so nothing can be smuggled into the filter.
+    const { data, error } = await (stravaId ? base.or(`email.eq.${email},strava_athlete_id.eq.${stravaId}`) : base.eq('email', email));
+    if (error || !Array.isArray(data)) return null;
+    const rows = data as IdentityRow[];
+    const row = stravaId ? pickAthleteRow(rows, stravaId) : rows.find((r) => r.status === 'active') ?? livingRows(rows)[0];
+    return row?.id ?? null;
+  } catch {
+    return null;
+  }
 }
