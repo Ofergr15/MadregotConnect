@@ -53,7 +53,8 @@ describe('drafts are drafts (doc p.1: nothing changes on its own)', () => {
     const s = readFileSync(join(process.cwd(), 'src/lib/academy/week-moments-server.ts'), 'utf8');
     const d = s.slice(s.indexOf('export async function dispatchScheduledMoments'));
     expect(d).toContain(".not('scheduled_at', 'is', null)");
-    expect(d).toContain(".lte('scheduled_at', nowIso)");
+    expect(d).toContain(".lte('scheduled_at', gated ? "); // an hour ahead only to ask the owner (item 142, sendApproval.test.ts)
+    expect(d).toContain(': nowIso).limit(50)');
   });
   it('sending is claimed once (two presses, or a press plus the tick, send once)', () => {
     const s = readFileSync(join(process.cwd(), 'src/lib/academy/week-moments-server.ts'), 'utf8');

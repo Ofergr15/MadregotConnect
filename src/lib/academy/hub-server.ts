@@ -15,7 +15,7 @@ import { coachIdsByTrainee } from './trainee-coaches';
 import { monthKey } from '@/lib/finance/summary';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import {
-  traineePromises, countPromises, oldestUnansweredHours, daysSinceContact, medianReplyHours, planDeadline,
+  traineePromises, countPromises, oldestUnansweredHours, daysSinceContact, medianReplyHours, planDeadline, PLAN_DEADLINE_HOUR,
   type TraineePromises, type PromiseCounts,
 } from './service-promises';
 import { capacityOf, loadState, type LoadState } from './capacity';
@@ -25,6 +25,7 @@ import { readAcademySettings } from './settings-server';
 import { readLastWords, type LastWords } from './last-words-server';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { nextWeekDue } from '@/lib/plan-builder/deadline-hub';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -160,6 +161,9 @@ export async function readHub(opts: {
     readLastWords(ids),
   ]) : [[], [], [], new Map<string, LastWords>()];
 
+  // A trainee's own page says nothing of a week that waits for its hour.
+  const due = opts.view === 'trainee' ? { hour: PLAN_DEADLINE_HOUR, owes: () => true } : await nextWeekDue(supabase, nextWeekStart, now);
+
   const by = <T extends { athlete_id: string }>(rows: T[], id: string) => rows.filter((r) => r.athlete_id === id);
   const trainees: HubTrainee[] = inView.map((a) => {
     const coachIds = links.get(a.id) || [];
@@ -175,9 +179,9 @@ export async function readHub(opts: {
     const away = settled(a as { availability?: unknown; academy_pause_reason?: unknown }, israelToday(now));
     const paused = away.availability === 'paused';
     const hasNextPlan = by(plans, a.id).some((p) => p.week_start_date === nextWeekStart);
-    const input = { athleteId: a.id, coachIds, paused, hasNextPlan, waitingHours: waiting, daysSinceContact: daysSinceContact(last, now) };
+    const input = { athleteId: a.id, coachIds, paused, hasNextPlan: hasNextPlan || !due.owes(a.id), waitingHours: waiting, daysSinceContact: daysSinceContact(last, now) };
     return {
-      ...traineePromises(input, nextWeekStart, now),
+      ...traineePromises(input, nextWeekStart, now, due.hour),
       name: a.name, coachIds, paused, pauseReason: breakOf(a.academy_pause_reason) ? null : a.academy_pause_reason ?? null, ...breakFields(away.break),
       waitingHours: waiting, daysSinceContact: input.daysSinceContact, hasNextPlan,
       painOpen: myReports.some((r) => r.pain && (!lastFeedback || new Date(r.created_at).toISOString() > lastFeedback)),
@@ -188,7 +192,7 @@ export async function readHub(opts: {
   const part = optionalParts(missing);
   const payload: HubPayload = {
     view: opts.view, views: opts.views, weekStart, nextWeekStart,
-    nextWeekDeadline: planDeadline(nextWeekStart).toISOString(),
+    nextWeekDeadline: planDeadline(nextWeekStart, due.hour).toISOString(),
     trainees, counts: countPromises(trainees),
   };
 

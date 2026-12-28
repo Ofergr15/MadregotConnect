@@ -11,6 +11,8 @@
 export const DEFAULT_PUBLISH_MODE: 'scheduled' | 'now' = 'scheduled';
 export const DEFAULT_PUBLISH_WEEKDAY = 5; // 0 = Sunday … 5 = Friday
 export const DEFAULT_PUBLISH_HOUR_IL = 20;
+/** The same while `coach_plan_deadline` is on: entered by Saturday 14:00, out on Saturday at 18:00. */
+export const DEADLINE_PUBLISH = { weekday: 6, hour: 18 } as const;
 
 /** A scheduled publish this late (hours) is not sent by the cron any more: no plan write, no message, no
  *  watch. Someone on the staff publishes it by hand or sets a new time. 12 covers an outage of a whole evening
@@ -52,11 +54,11 @@ export const PUBLISH_DEFERRED_WARN_MIN = 15;
  *  run that is only slow does not finish a week that was given back (publishVersion). */
 export const TIMED_TAKE_SEC = 120;
 
-export function planBuilderConfig() {
+export function planBuilderConfig(deadline = false) {
   return {
     defaultPublishMode: DEFAULT_PUBLISH_MODE,
-    defaultPublishWeekday: DEFAULT_PUBLISH_WEEKDAY,
-    defaultPublishHourIL: DEFAULT_PUBLISH_HOUR_IL,
+    defaultPublishWeekday: deadline ? DEADLINE_PUBLISH.weekday : DEFAULT_PUBLISH_WEEKDAY,
+    defaultPublishHourIL: deadline ? DEADLINE_PUBLISH.hour : DEFAULT_PUBLISH_HOUR_IL,
     flagsBlockPublish: FLAGS_BLOCK_PUBLISH,
     changeNoticeScope: CHANGE_NOTICE_SCOPE,
     defaultOverwriteWatch: DEFAULT_OVERWRITE_WATCH,

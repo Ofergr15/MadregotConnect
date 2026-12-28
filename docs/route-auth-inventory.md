@@ -305,6 +305,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/season/next/open` | POST | requireStaffCaller | verified |
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | verified |
 | `/api/admin/signup-queue` | GET,POST | gate, requireSession | verified |
+| `/api/admin/send-approvals` | GET | ownerOnly, requireSession | verified |
+| `/api/admin/send-approvals/[id]` | POST | ownerOnly, requireSession | verified |
 | `/api/admin/status` | GET | requireStaff | verified |
 | `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | verified |
@@ -631,6 +633,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/photos` | GET | verifyRequest | verified |
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET | staff | verified |
+| `/api/plan-builder/deadline` | GET,PUT | staff | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
 | `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/begin` | POST | gate | verified |

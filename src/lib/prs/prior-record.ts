@@ -32,6 +32,22 @@ export function priorRecordFromSnapshot(
   return prev?.seconds ? { seconds: prev.seconds, date: prev.date ? String(prev.date).slice(0, 10) : null } : null;
 }
 
+/** The run the record of `priorRecordFromSnapshot` was set on. Null for a stated time, or when there is no such record. */
+export function priorRecordRunId(
+  snapshot: Pick<ClubRecordsSnapshot, 'buckets' | 'breaks'> | null,
+  athleteId: string | null,
+  bucketKey: string,
+  activityId: string,
+): string | null {
+  if (!snapshot || !athleteId) return null;
+  const entry = snapshot.buckets.find((b) => b.key === bucketKey)?.entries.find((e) => e.athleteId === athleteId);
+  if (!entry) return null;
+  if (entry.activityId !== activityId) return entry.activityId ?? null;
+  const history = snapshot.breaks?.[bucketKey]?.[athleteId] ?? [];
+  const at = history.findIndex((b) => b.activityId === activityId);
+  return at > 0 ? history[at - 1].activityId ?? null : null;
+}
+
 /**
  * The same for the runner and staff while results wait for approval: `shown` is what the club table says, `own` the runner's full
  * history at this distance when the table leaves something out, `stated` the time they gave by hand (it replaces the best).

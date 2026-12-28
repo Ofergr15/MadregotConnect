@@ -62,11 +62,13 @@ describe('full delete: what the server wrote down when it took a workout off the
     const [gone, stays] = [uid(), uid()];
     for (const id of [gone, stays]) {
       db.tables.athletes.push({ id, email: `${id}@example.test`, role: 'runner', status: 'removed' });
+      for (const step of ['garmin_connect_failed', 'garmin_connected']) db.tables.onboarding_events.push({ id: uid(), step, athlete_id: id, meta: { via: 'app' } });
       db.tables.client_events.push({ id: uid(), kind: 'watch_left_academy', message: 'taking_off', athlete_id: id });
     }
     const client = Object.assign(db.client, { auth: { admin: { listUsers: async () => ({ data: { users: [] }, error: null }) } } });
     const r = await purgeAthlete(client as unknown as SupabaseClient, { id: gone, email: `${gone}@example.test`, strava_athlete_id: null });
-    expect(r).toMatchObject({ ok: true, removed: { client_events: 1 } });
+    expect(r).toMatchObject({ ok: true, removed: { client_events: 1, onboarding_events: 2 } });
+    expect(db.tables.onboarding_events.map((e) => e.athlete_id)).toEqual([stays, stays]);   // their Garmin tries too
     expect(db.tables.client_events.map((e) => e.athlete_id)).toEqual([stays]);
   });
 });
