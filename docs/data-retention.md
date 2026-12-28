@@ -66,6 +66,8 @@ a proposal until the owner decides. `src/__tests__/joinFlow.test.ts` pins it.
   "No automatic chat purge"). `purgeExpiredChats` exists and stays unscheduled.
 - **Activities, plans, feed items, attendance, PRs.** That is the club's history, not logs.
 - **`onboarding_events`, `academy_candidate_events`.** Funnel analytics, small, owner-read. (All but the `join_code_*` rows, above.)
+  One row per try to connect Garmin (`garmin_connected`, `garmin_connect_failed`) is here too: the member, a reason code and the door.
+  It goes with the account.
 - **`cron_runs`** (open PR #236): not on main yet. When it lands, add a rule (suggested 30 days).
 - `cron_tick_locks` already cleans itself (2 days, in `cron/tick`).
 

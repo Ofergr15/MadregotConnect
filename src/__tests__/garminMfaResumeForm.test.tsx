@@ -81,6 +81,16 @@ describe('academy join MFA form: resume after a rate-limited exchange', () => {
     expect(text()).not.toMatch(/no ticket/i);
   });
 
+  it.each([[true, 'notNow'], [false, 'soon']] as const)('a limit is said in the words of the page (Garmin asked: %s)', async (askedGarmin, key) => {
+    await mount();
+    await change(document.querySelector('#ja-garmin-email')!, 'g@x.com');
+    await change(document.querySelector('#ja-garmin-password')!, 'pw');
+    answers.push({ status: 429, body: { error: 'server words', code: 'garmin_busy', askedGarmin } });
+    await submit();
+    expect(text()).toContain(en.garminBusy[key]);
+    expect(text()).not.toMatch(/server words|few minutes/);
+  });
+
   it('without a resume id a wrong code keeps the code path', async () => {
     await toMfaStep();
     await change(document.querySelector('input[autocomplete="one-time-code"]')!, '111111');

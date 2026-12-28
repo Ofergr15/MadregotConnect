@@ -9,9 +9,11 @@ let stored: PlannedPollStore = {};
 const saves: PlannedPollStore[] = [];
 const created: string[] = [];
 let failQuestion: string | null = null;
+/** What staff do right after the list was read, once. */
+let meanwhile: (() => void) | null = null;
 
 vi.mock('@/lib/week-setup/server', () => ({
-  readSetting: async () => structuredClone(stored),
+  readSetting: async () => { const was = structuredClone(stored); meanwhile?.(); meanwhile = null; return was; },
   writeSetting: async (_db: unknown, _key: string, value: PlannedPollStore) => { stored = structuredClone(value); saves.push(structuredClone(value)); },
   logWeek: async () => {},
 }));
@@ -36,7 +38,7 @@ const poll = (id: string, over: Partial<PlannedPoll> = {}): PlannedPoll => ({
   by: 'Coach', byId: null, email: 'coach@example.test', createdAt: '2026-11-28T10:00:00Z', ...over,
 });
 
-beforeEach(() => { stored = {}; saves.length = 0; created.length = 0; failQuestion = null; });
+beforeEach(() => { stored = {}; saves.length = 0; created.length = 0; failQuestion = null; meanwhile = null; });
 
 describe('sendDuePolls', () => {
   it('sends nothing and writes nothing when no poll is due', async () => {
@@ -52,6 +54,16 @@ describe('sendDuePolls', () => {
     expect(saves[0]['2026-11-29'][0].publishedAt).toBe(NOW.toISOString());
     expect(saves[0]['2026-11-29'][0].surveyId).toBeUndefined();
     expect(saves[1]['2026-11-29'][0].surveyId).toBe('s-1');
+  });
+
+  it('a poll added while the approvals are read stays on the list; one taken off or changed is not sent as it was', async () => {
+    stored = { '2026-11-29': [poll('a'), poll('b'), poll('c')] };
+    meanwhile = () => { stored = { '2026-11-29': [poll('a'), poll('c', { question: 'Q new' }), poll('d', { sendAt: '2026-12-02T09:00:00Z' })] }; };
+    expect(await sendDuePolls({} as never, NOW)).toBe(1);
+    expect(created).toEqual(['Q a']);
+    expect(stored['2026-11-29'].map((p) => [p.id, !!p.publishedAt]).sort()).toEqual([['a', true], ['c', false], ['d', false]]);
+    expect(await sendDuePolls({} as never, new Date(NOW.getTime() + 5 * 60_000))).toBe(1);
+    expect(created).toEqual(['Q a', 'Q new']);
   });
 
   it('never sends the same poll on the next tick', async () => {

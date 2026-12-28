@@ -1,3 +1,6 @@
+import { sendApprovalOn } from '@/lib/notifications/send-approval';
+import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
+import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chatExclusions } from './mutes';
 import { planGroupChatPush, type ChatPushEntry, type ChatPushPlan } from './push-plan';
@@ -56,6 +59,19 @@ export function chatPushCopy(
 }
 
 /**
+ * Item 142: a message by the staff in a pack's chat is a send to a group, so its push waits for the owner's approval. The message
+ * itself is in the chat at once. Who wrote it is read only while the switch is on; not read = as staff.
+ */
+async function staffWaits(db: SupabaseClient, authorId: string): Promise<boolean> {
+  try {
+    if (!(await sendApprovalOn())) return false;
+    const { data, error } = await db.from('athletes').select('role, extra_roles').eq('id', authorId).maybeSingle();
+    const a = data as { role?: string | null; extra_roles?: unknown } | null;
+    return !!error || holdsStaffRole(heldRoles(a?.role, a?.extra_roles));
+  } catch { return true; }
+}
+
+/**
  * Push the room about one message the author just sent: the one fan-out for a text message
  * (POST /api/group-chat/messages) and a photo (POST /api/group-chat/photos), so both follow the
  * same plan — mute, block and @mention routing, url, kind, tag — and the same S2 category
@@ -79,6 +95,7 @@ export async function pushGroupChatMessage(
       groupName: (group as { name?: string | null } | null)?.name || '',
       preview: plan.preview || p.emptyPreview || '',
     };
+    const byStaff = await staffWaits(db, p.authorId);
     await Promise.all(plan.send.map(async (entry) => {
       try {
         await notifyAthlete({
@@ -89,6 +106,7 @@ export async function pushGroupChatMessage(
           url: entry.url,
           tag: entry.tag,
           category: entry.category,
+          ...(byStaff && entry.kind === 'group_chat_message' ? { groupSend: true } : {}),
         });
       } catch (e) {
         console.error('group chat notification failed:', e);

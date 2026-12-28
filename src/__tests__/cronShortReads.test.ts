@@ -134,6 +134,19 @@ describe('the notifications job', () => {
     expect(table[0].status).toBe('scheduled');
   });
 
+  it('the approval of group sends (item 142, off): read after the rows that are due, and short', async () => {
+    table = [row('n1')]; answer = club();
+    await scan();
+    const mine = calls.filter((c) => c.table === 'app_settings' && c.query.includes('send_approval'));
+    expect(mine.map((c) => [c.method, c.ms])).toEqual([['GET', SHORT], ['GET', SHORT]]);
+    expect(calls[0].table).toBe('scheduled_notifications');
+    expect(table[0].status).toBe('sent');
+    calls = [];
+    const { readApprovalSwitch } = await vi.importActual<typeof import('@/lib/notifications/send-approval-switch')>('@/lib/notifications/send-approval-switch');
+    expect(await readApprovalSwitch()).toBe(false);
+    expect(calls.map((c) => [c.table, c.ms])).toEqual([['feature_enablements', SHORT]]);
+  });
+
   it.each([['old sender', false], ['new sender', true]])('the people hang for one row (%s): 8 s, that row is given back, the next one goes out, and then the first, each once', async (_n, on) => {
     unified.on = on;
     table = [row('n1'), row('n2')]; answer = club();

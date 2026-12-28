@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   verify: vi.fn(),
   resume: vi.fn(),
   login: vi.fn(),
+  rows: [] as unknown[],
+  down: false,
 }));
 
 vi.mock('@/lib/garmin/auth-mfa', () => ({
@@ -15,9 +17,10 @@ vi.mock('@/lib/garmin/auth-mfa', () => ({
   garminVerifyMfa: h.verify,
   garminResumeMfa: h.resume,
 }));
+vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async (e: { step: string; athleteId: string; meta: unknown }) => { h.rows.push([e.step, e.athleteId, e.meta]); if (h.down) throw new Error('down'); } }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 vi.mock('@/lib/garmin/store-auth', () => ({
-  resolveGarminTarget: async () => ({ target: { id: 'me' } }),
+  resolveGarminTarget: async () => ({ target: { athleteId: 'ath' } }),
   storeGarminAuth: async () => ({ ok: true, watchResent: 0 }),
 }));
 vi.mock('@/lib/auth-session', () => ({
@@ -47,6 +50,7 @@ beforeEach(() => {
   h.verify.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: {}, oauth2: {} } });
   h.resume.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: {}, oauth2: {} } });
   h.login.mockReset();
+  h.rows.length = 0; h.down = false;
 });
 
 describe.each(routes)('%s resume tap', (_name, post) => {
@@ -69,6 +73,22 @@ describe.each(routes)('%s resume tap', (_name, post) => {
     const res = await post({ email: 'a@b.c', resumeSessionId: 'R1' });
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: 'RATE', resumeSessionId: 'R2' });
+  });
+
+  it.each([[true, {}], [false, { retryAfterSec: 1 }]])('a limit says whether Garmin was asked (%s), and is one row', async (askedGarmin, extra) => {
+    h.down = true;   // the row fails too: the answer is the same
+    h.login.mockResolvedValue({ error: 'X', why: { code: 'rate_limited', askedGarmin } });
+    const res = await post({ email: 'a@b.c', password: 'pw' });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'X', code: 'garmin_busy', askedGarmin, ...extra });
+    expect(h.rows).toEqual([['garmin_connect_failed', 'ath', { code: 'rate_limited', via: _name.includes('/me/') ? 'app' : 'website', askedGarmin }]]);
+  });
+  it('a wrong password answers as before, and is one row with no address in it', async () => {
+    h.login.mockResolvedValue({ error: 'WRONG', why: { code: 'refused', askedGarmin: true } });
+    const res = await post({ email: 'a@b.c', password: 'pw' });
+    expect([res.status, await res.json()]).toEqual([401, { error: 'WRONG' }]);
+    expect(h.rows).toHaveLength(1);
+    expect(JSON.stringify(h.rows)).not.toMatch(/a@b|pw|WRONG/);
   });
 
   it('dead resume id: 401 with the server error and no resume id', async () => {
