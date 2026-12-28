@@ -22,9 +22,18 @@ describe('the join routes and the day of an address', () => {
     expect((await verify(post('/api/public/join/verify', { email: A, code: '123456' }))).status).toBe(401);
     expect(code.matched).toBe(1);
     day.ok = false;
-    expect((await verify(post('/api/public/join/verify', { email: A, code: '123456' }))).status).toBe(429);
+    // Past the day: the same answer as a wrong code, for any address.
+    const past = await verify(post('/api/public/join/verify', { email: A, code: '123456' }));
+    expect([past.status, (await past.json()).code]).toEqual([401, 'bad-code']);
     expect(code.matched).toBe(1);
     expect(day.asked).toEqual([['try', 'join'], ['try', 'join']]);
+  });
+  it('a code that is not six digits is a wrong code and uses nothing of the day', async () => {
+    for (const typed of ['12345', 'abc', '', null]) {
+      expect((await verify(post('/api/public/join/verify', { email: A, code: typed }))).status, String(typed)).toBe(401);
+    }
+    expect(day.asked).toEqual([]);
+    expect(code.matched).toBe(0);
   });
   it('a code is mailed only within the day', async () => {
     expect((await ask(post('/api/public/join/code', { email: A }))).status).toBe(200);

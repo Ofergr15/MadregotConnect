@@ -9,15 +9,18 @@ import { standingOf, waitingBody } from '@/lib/join-flow/person';
 import { signProof } from '@/lib/join-flow/tokens';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { normaliseEmail } from '@/lib/signup';
+import { normaliseCode } from '@/lib/auth/email-code';
 
 export const dynamic = 'force-dynamic';
 
 const handle = joinRoute('public/join/verify', async (db, body, request) => {
   const email = normaliseEmail(typeof body.email === 'string' ? body.email : '');
-  // The quarter-hour limits first (a try they refuse is answered as before and uses nothing of the day), then the
-  // day's tries, per address and network (lib/auth/day-limits), for any address alike.
-  if (email && (await mayTryCode(db, email)) !== 'yes') return refuse('bad-code', 401);
-  if (email && !(await withinDay(db, 'try', 'join', email, clientIp(request.headers)))) return refuse('too-many', 429);
+  // A code that isn't six digits is a wrong code and uses nothing. Then the quarter-hour limits (a try they refuse is
+  // answered as before and uses nothing of the day), then the day's tries, per address and network
+  // (lib/auth/day-limits), for any address alike. Every refusal is the one answer this route gives a wrong code.
+  if (!email || normaliseCode(body.code).length !== 6) return refuse('bad-code', 401);
+  if ((await mayTryCode(db, email)) !== 'yes') return refuse('bad-code', 401);
+  if (!(await withinDay(db, 'try', 'join', email, clientIp(request.headers)))) return refuse('bad-code', 401);
   const checked = email ? await matchCode(db, email, body.code) : null;
   if (!email || checked?.answer !== 'right') return refuse('bad-code', 401);
   const standing = await standingOf(db, email);

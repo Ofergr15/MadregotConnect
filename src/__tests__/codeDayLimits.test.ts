@@ -79,6 +79,34 @@ describe('the day of one address', () => {
       expect(got.filter(Boolean).length).toBe(Math.min(lim.perNetwork, lim.perAddress));
     });
   }
+  for (const kind of ['send', 'try'] as const) {
+    const lim = DAY_LIMITS[kind];
+    it(`${kind}: what a network was let through stays counted when the address's day is reached later`, async () => {
+      expect((await times(lim.perNetwork, () => ask(kind, '10.0.0.1'))).every(Boolean)).toBe(true);
+      // Five minutes apart, the last of them an hour ago.
+      db.tables.onboarding_events.forEach((r, i, all) => { r.created_at = new Date(Date.now() - 3_600_000 - (all.length - i) * 5 * 60_000).toISOString(); });
+      for (let i = 0; i < lim.perAddress; i++) await ask(kind, `10.1.${i}.1`);
+      expect(await ask(kind, '10.0.0.1')).toBe(false);
+    });
+    it(`${kind}: rows of other networks still being decided are not counted for the address`, async () => {
+      await ask(kind, '10.3.3.3');
+      const { to } = db.tables.onboarding_events[0].meta;
+      const step = db.tables.onboarding_events[0].step;
+      const now = new Date().toISOString();
+      for (let i = 0; i < 2 * lim.perAddress; i++) db.tables.onboarding_events.push({ id: uuid(), step, app_version: 'x', meta: { to, pair: `deciding-${i}`, route: 'x' }, created_at: now });
+      // The address has one let through, so the owner's network is on the day's rule, not the hourly few.
+      const n = Math.min(lim.perNetwork, lim.afterwards + 3);
+      expect((await times(n, () => ask(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
+    });
+    it(`${kind}: a row of the network that was never marked counts for it once a minute has passed`, async () => {
+      await ask(kind, '10.4.4.4');
+      const mine = db.tables.onboarding_events[0];
+      for (let i = 0; i < lim.perAddress; i++) await ask(kind, `10.1.${i}.1`);
+      const old = new Date(Date.now() - 2 * 3_600_000).toISOString();
+      for (let i = 0; i < lim.perNetwork; i++) db.tables.onboarding_events.push({ id: uuid(), step: mine.step, app_version: 'x', meta: { to: mine.meta.to, pair: mine.meta.pair, route: mine.meta.route }, created_at: old });
+      expect(await ask(kind, '10.4.4.4')).toBe(false);
+    });
+  }
   it('mails are counted per route, tries for every route together', async () => {
     await times(DAY_LIMITS.send.perNetwork, () => ask('send', '10.0.0.1'));
     expect(await ask('send', '10.0.0.1', A, 'join')).toBe(true);
