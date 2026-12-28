@@ -117,3 +117,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 453 | `supabase/migrations/453_session_reviews.sql` | #924 | `session_reviews` (one answer per runner per review), `session_review_questions` (admins' extra questions) | **Not applied.** No order with other files. Paste before switching it on: until then keep the switch off (with it on, the review form, its save and the staff summary fail, and the push stops each tick). Service role only. Verify: `SELECT to_regclass('public.session_reviews');` |
+
+## Strava sign-in from the installed web app (no switch)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 469 | `supabase/migrations/469_login_handoff_code.sql` | Strava sign-in from the installed web app | `login_handoffs.grant_hash`, `login_handoffs.grant_attempts` | **Not applied.** Paste before the release that has the code; safe with the code that is live now. Before it: a Strava sign-in from the installed web app finishes where the login ended and isn't handed back to the app. Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'login_handoffs' AND column_name LIKE 'grant_%';` returns 2 rows |

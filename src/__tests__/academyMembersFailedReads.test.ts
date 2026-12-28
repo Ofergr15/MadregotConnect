@@ -84,6 +84,11 @@ describe('F-11: who is counted', () => {
     expect(b.coaches.find((c) => c.coachId === null)?.trainees).toBe(3);
     expect(b.pending.registrations).toBe(1);
   });
+  it('waiting results count one that staff rejected and that came back (stored as recheck), not a rejected one', async () => {
+    db.tables.benchmark_results.push({ id: 'w', coach_id: COACH_ID, status: 'pending' }, { id: 'back', coach_id: COACH_ID, status: 'recheck' },
+      { id: 'no', coach_id: COACH_ID, status: 'rejected' }, { id: 'yes', coach_id: COACH_ID, status: 'approved' });
+    expect((await body()).pending.results).toBe(2);
+  });
   it('and it is the rule of the summary', async () => {
     const { isRosterTrainee } = await import('@/lib/academy/report');
     expect((await body()).team.members).toBe(db.tables.athletes.filter((a) => isRosterTrainee(a)).length);

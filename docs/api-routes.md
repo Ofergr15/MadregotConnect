@@ -24,7 +24,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/adherence` | GET | requireCallerForAthlete | dyn | GET /api/academy/adherence?weekStart=YYYY-MM-DD&athleteId=xxx Per-academy-athlete compliance for a week: planned vs actual (distance/dura… |
 | `/api/academy/bands` | PATCH,PUT | requireAcademyManager | dyn | Sanity bound on a band's own offset — the same range a trainee's override allows. |
 | `/api/academy/benchmark-zones` | GET | resolveVerifiedCaller | dyn | GET /api/academy/benchmark-zones?athleteId=&time=7:41&prev=7:58 — PROPOSED zones from a 2000 m result. |
-| `/api/academy/benchmarks` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | GET /api/academy/benchmarks?test=&athleteId=&name=&status= status defaults to 'approved' (the club board). |
+| `/api/academy/benchmarks` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | The caller's own row: the only runner a runner may post a result for, under its own name. |
 | `/api/academy/body` | GET | requireCallerForAthlete | dyn | Answers read for the feel row: the newest 4 that carry a feel, with room for blanks. |
 | `/api/academy/candidates` | GET,PATCH,POST | resolveVerifiedCaller | dyn | The intake funnel. |
 | `/api/academy/characterization` | GET,PUT | resolveVerifiedCaller | dyn | The characterization call's answers. |
@@ -330,7 +330,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 |---|---|---|---|---|
 | `/api/auth/apple` | POST | resolveVerifiedCaller | dyn | Per address, for everybody behind it together (one Wi-Fi, one mobile carrier): room for 60 people who each try twice. |
 | `/api/auth/athlete-login` | POST |  |  | Retired. |
-| `/api/auth/claim-login` | POST |  | dyn | POST /api/auth/claim-login { verifier } Collects a Strava login that finished somewhere this browser cannot see — iOS's in-app browser sh… |
+| `/api/auth/claim-login` | POST |  | dyn | POST /api/auth/claim-login { verifier, code? |
 | `/api/auth/claim-member/confirm` | POST |  | dyn | POST /api/auth/claim-member/confirm { token } The other end of the claim link (migration 098): the member clicked it in their own inbox, … |
 | `/api/auth/claim-member` | POST |  | dyn | POST /api/auth/claim-member { email } "אני כבר חבר במדרגות" — the member's own way out of a duplicate, with nobody else involved. |
 | `/api/auth/device-token` | POST |  | dyn |  |

@@ -36,6 +36,8 @@ export function loadPostHog(): Promise<PostHog | null> {
       posthog.init(projectToken, {
         api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
         defaults: '2026-05-30',
+        // The part after # can hold a sign-in code (/auth/handoff): it stays out of every event and recording.
+        disable_capture_url_hashes: true,
         capture_pageview: 'history_change',
         capture_pageleave: true,
         autocapture: true,

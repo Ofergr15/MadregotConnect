@@ -24,7 +24,7 @@ interface RosterRow {
   groups?: { name: string | null } | null;
 }
 
-interface BenchmarkRow { id?: string; athlete_id: string; time_seconds: number | string | null; recorded_on: string | null }
+interface BenchmarkRow { id?: string; athlete_id: string; time_seconds: number | string | null; recorded_on: string | null; status?: string | null }
 
 export interface RosterPerson extends BoardPerson, RecordFacts {
   squadCompare: boolean;
@@ -120,14 +120,16 @@ export async function officialActivityIds(db: Db): Promise<Set<string>> {
  * Best 2000 m benchmark per athlete: every result, also one that waits for an approval. For the runner's own screen; a list for others
  * reads publicBenchmarkBests (test2000.ts). `shown`: only these results.
  */
-export async function benchmarkBests(db: Db, shown?: (id: string) => boolean): Promise<Array<{ athleteId: string; seconds: number; date: string | null }>> {
+export async function benchmarkBests(db: Db, shown?: (id: string, status: string) => boolean): Promise<Array<{ athleteId: string; seconds: number; date: string | null }>> {
   const { data, error } = await db.from('benchmark_results')
-    .select(shown ? 'id, athlete_id, time_seconds, test_name, recorded_on' : 'athlete_id, time_seconds, test_name, recorded_on')
+    .select(shown ? 'id, athlete_id, time_seconds, test_name, recorded_on, status' : 'athlete_id, time_seconds, test_name, recorded_on, status')
     .eq('coach_id', COACH_ID).eq('test_name', '2000m').not('athlete_id', 'is', null);
   if (error) return [];
   const best = new Map<string, { athleteId: string; seconds: number; date: string | null }>();
   for (const r of (data || []) as unknown as BenchmarkRow[]) {
-    if (shown && !shown(String(r.id))) continue;
+    // A rejected result is kept so staff can undo it (benchmarks PATCH), and is nobody's best.
+    if (r.status === 'rejected') continue;
+    if (shown && !shown(String(r.id), r.status ?? 'approved')) continue;
     const s = Number(r.time_seconds);
     if (!Number.isFinite(s) || s <= 0) continue;
     // A typed benchmark faster than the 2000 m world record or slower than a walk is a typo, not
