@@ -9,14 +9,16 @@ import { createMemoryDb } from './helpers/memory-db';
  */
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+let seq = 0;
 const make = () => createMemoryDb({
   schema: { onboarding_events: ['id', 'step', 'app_version', 'meta', 'signup_request_id', 'created_at'] },
-  defaults: { onboarding_events: () => ({ id: uuid() }) },
+  // Rows made one after another carry later times, as the database's clock gives them.
+  defaults: { onboarding_events: () => ({ id: uuid(), created_at: new Date(Date.now() + (seq++)).toISOString() }) },
 });
 let db = make();
 vi.spyOn(console, 'error').mockImplementation(() => {});
 
-const { DAY_LIMITS, withinDay } = await import('@/lib/auth/day-limits');
+const { DAY_LIMITS, letThrough, withinDay } = await import('@/lib/auth/day-limits');
 const { LIMIT_STEPS } = await import('@/lib/join-flow/limits');
 const A = 'owner@example.com';
 const ask = (kind: 'send' | 'try', ip: string, email = A, route = 'email-code') => withinDay(db.client as never, kind, route, email, ip);
@@ -41,7 +43,7 @@ describe('the day of one address', () => {
       await times(lim.perNetwork, () => ask(kind, '10.0.0.1'));
       expect(await ask(kind, '10.0.0.1', 'other@example.com')).toBe(true);
     });
-    it(`${kind}: what the owner's network used earlier that day does not take away their way in`, async () => {
+    it(`${kind}: a network within its ${lim.perNetwork} a day still gets ${lim.afterwards} an hour once the address's day is reached`, async () => {
       expect((await times(lim.afterwards, () => ask(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
       for (const r of db.tables.onboarding_events) r.created_at = new Date(Date.now() - 2 * 3_600_000).toISOString();
       for (let i = 0; i < lim.perAddress; i++) await ask(kind, `10.1.${i}.1`);
@@ -52,14 +54,29 @@ describe('the day of one address', () => {
       const rows = db.tables.onboarding_events.length;
       const burst = await Promise.all(Array.from({ length: 30 }, () => ask(kind, '10.9.9.9')));
       const passed = burst.filter(Boolean).length;
-      expect(passed).toBeLessThanOrEqual(lim.afterwards);
+      expect(passed).toBe(lim.afterwards);
       expect(db.tables.onboarding_events.length).toBe(rows + passed);
       // The owner, on their own network, still gets in.
       expect(await ask(kind, '192.168.5.5')).toBe(true);
     });
+    it(`${kind}: of many at once from one network while the address has 3 places left, exactly what the limits allow go on`, async () => {
+      for (let i = 0; i < lim.perAddress - 3; i++) await ask(kind, `10.1.${i}.1`);
+      const rows = db.tables.onboarding_events.length;
+      const burst = await Promise.all(Array.from({ length: 30 }, () => ask(kind, '10.7.7.7')));
+      // The 3 places, and then the network's hourly few, which those 3 count toward.
+      const allowed = Math.min(lim.perNetwork, Math.max(3, lim.afterwards));
+      expect(burst.filter(Boolean).length).toBe(allowed);
+      expect(db.tables.onboarding_events.length).toBe(rows + allowed);
+    });
+    it(`${kind}: two at once with one place left on a network: one goes on`, async () => {
+      await times(lim.perNetwork - 1, () => ask(kind, '10.0.0.9'));
+      const two = await Promise.all([ask(kind, '10.0.0.9'), ask(kind, '10.0.0.9')]);
+      expect(two.filter(Boolean).length).toBe(1);
+      expect(await ask(kind, '10.0.0.9')).toBe(false);
+    });
     it(`${kind}: many at once from one network stay within ${lim.perNetwork}`, async () => {
       const got = await Promise.all(Array.from({ length: lim.perNetwork * 3 }, () => ask(kind, '10.0.0.9')));
-      expect(got.filter(Boolean).length).toBeLessThanOrEqual(lim.perNetwork);
+      expect(got.filter(Boolean).length).toBe(Math.min(lim.perNetwork, lim.perAddress));
     });
   }
   it('mails are counted per route, tries for every route together', async () => {
@@ -67,6 +84,13 @@ describe('the day of one address', () => {
     expect(await ask('send', '10.0.0.1', A, 'join')).toBe(true);
     await times(DAY_LIMITS.try.perNetwork, () => ask('try', '10.0.0.1'));
     expect(await ask('try', '10.0.0.1', A, 'join')).toBe(false);
+  });
+  it('rows made at the same moment are taken in id order, the same answer for every request that reads them', () => {
+    const at = new Date().toISOString();
+    const rows = ['c', 'a', 'b'].map((id) => ({ id, created_at: at, pair: 'p' }));
+    const lim = { perNetwork: 2, perAddress: 20, afterwards: 2 };
+    expect([...letThrough(rows, lim)]).toEqual(['a', 'b']);
+    expect([...letThrough([...rows].reverse(), lim)]).toEqual(['a', 'b']);
   });
   it('counts only the last day', async () => {
     await times(DAY_LIMITS.try.perNetwork, () => ask('try', '10.0.0.1'));
