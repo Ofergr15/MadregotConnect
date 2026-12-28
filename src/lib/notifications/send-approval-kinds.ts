@@ -35,6 +35,8 @@ export const EXEMPT_KINDS: readonly string[] = [
   // One runner's own training and watch.
   'plan_pushed', 'watch_disconnected', 'watch_evening', 'watch_sync', 'workout_detected', 'activity_sync_editor', 'shoe_limit',
   'connect_source', 'day_session_watch', 'workout_delivery_failed', 'academy_morning', 'pain_followup',
+  // "How was the session / the week", to one runner about their own run (like post_workout_prompt).
+  'session_review_prompt', 'week_review_prompt',
   // One runner's own numbers. The Saturday recap goes out as 'achievements' (cron/tick RECAP_PHONE_KIND).
   'badge', 'record', 'weekly_recap', 'weekly_report', 'week_summary', 'birthday_year', 'annual_story', 'race_official_result_self', 'achievements',
   // Members among themselves.
