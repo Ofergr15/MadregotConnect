@@ -172,8 +172,8 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
   const flowOn = await joinFlow;
   // The quarter-hour limits answer first; a try they refuse uses nothing of the day.
   if (flowOn && (await mayTryCode(supabase as never, email)) === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
-  // The day's tries, per address and network (lib/auth/day-limits), for an address with a live code. With the sign-up
-  // flow off, the attempt claim below comes after this count: a try that loses that claim to another at the same moment
+  // The day's tries, per address and network (lib/auth/day-limits), for an address with a live code. The code's own
+  // try is taken after this count (with the sign-up flow on or off): a try that loses it to another at the same moment
   // has used one of the day's tries too.
   if (!(await withinDay(supabase as never, 'try', 'email-code', email, clientIp(request.headers)))) {
     return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });

@@ -10,8 +10,8 @@ import { keyed, networkOf, STEP_DAY_SEND, STEP_DAY_TRY } from '@/lib/join-flow/l
  *   gets `afterwards` an hour (enough for the owner to ask for a code and type it).
  * Requests the limit lets through count; a request it refuses leaves no row. A request let through is marked as such
  * once decided and is never decided again, so what the address has since doesn't change what it counted. Requests are
- * taken in the order they were made (time, then id): of many at once from one network, exactly as many go on as the
- * limits allow. The quarter-hour limits of
+ * taken in the order they were made (time, then id): of many at once from one network, as many go on as the limits
+ * allow (a row timed just before another but saved just after the other's read can add one). The quarter-hour limits of
  * each route still come first. Counted in onboarding_events with keyed hashes (no address or network is stored).
  * The rows are deleted after two days (LIMIT_STEPS, lib/join-flow/erase). Mails are counted per route (`route`), so
  * what one route counts says nothing in another; tries are one count for every route, since they all check the
