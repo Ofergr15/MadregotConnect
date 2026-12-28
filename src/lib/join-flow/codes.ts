@@ -37,14 +37,14 @@ const GUESSES_A_QUARTER = MAX_ATTEMPTS * CODE_LIMITS.addressQuarter;
 const QUARTER_MS = 15 * 60_000;
 
 /**
- * Is this the code? A try is charged to every live code of the address before anything is compared, only
- * while each count is still the one that was read, and only charged codes are compared. So no code meets
- * more than MAX_ATTEMPTS typed ones, whatever comes at once. Codes that today's sign-in mailed count too, so
- * the charges of the last quarter of an hour are added up as well: at GUESSES_A_QUARTER nothing more is
- * compared until it frees up. The price: five wrong tries end every live code. Only the codes of the device that asks
- * are looked at, counted and charged (lib/auth/code-binding): a try from another device uses nothing of them.
- * That is 'used-up', logged without the address; only today's route says it apart from 'wrong'.
- * An older live code counts, as in today's sign-in. Throws when it cannot read or write.
+ * Is this the code? A try is made only while the device that asks has a live code of its own (lib/auth/code-binding).
+ * It is charged to each of that device's live codes before anything is compared, only while each count is still the
+ * one that was read, and is then compared with those it charged and with the address's newest live code. So no code
+ * of a device meets more than MAX_ATTEMPTS of that device's tries, whatever comes at once; the newest code is also
+ * bounded by the day's tries over every device (lib/auth/day-limits). The charges of this device's last quarter of
+ * an hour are added up as well: at GUESSES_A_QUARTER nothing more is compared until it frees up. The price: five wrong
+ * tries end every live code of that device. That is 'used-up', logged without the address; only today's route says
+ * it apart from 'wrong'. Throws when it cannot read or write.
  */
 export async function checkCode(db: SupabaseClient, email: string, typed: unknown, device: string | null = null): Promise<'right' | 'wrong' | 'used-up'> {
   const { answer } = await matchCode(db, email, typed, device);
@@ -67,6 +67,18 @@ export async function mayTryCode(db: SupabaseClient, email: string, device: stri
     return 'used-up';
   }
   return recent.some((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now()) ? 'yes' : 'no-code';
+}
+
+/**
+ * When the day's tries cannot be counted (lib/auth/day-limits): the comparisons of the last quarter of an hour over
+ * every device of the address, as before the device key, so nothing goes unbounded. Asked after the try took its own
+ * device's try, so the sum includes it. Many at once may all be told no then; each has used only its own device's try.
+ */
+export async function triesBoundedWhenUncounted(db: SupabaseClient, email: string): Promise<boolean> {
+  const { data, error } = await db.from('login_codes').select('attempts').eq('email', email)
+    .gte('created_at', new Date(Date.now() - QUARTER_MS).toISOString()).limit(1000);
+  if (error) throw error;
+  return ((data ?? []) as Array<{ attempts: number }>).reduce((n, c) => n + c.attempts, 0) <= MAX_ATTEMPTS * 3;
 }
 
 /** The same check, with the row of the code that was right. */

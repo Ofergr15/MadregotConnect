@@ -29,7 +29,8 @@ const make = () => createMemoryDb({
 let db = make();
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/neutral-answer', async (orig) => ({ ...(await orig<Any>()), neutralAnswerOn: async () => false }));
-vi.mock('@/lib/join-flow/http', async (orig) => ({ ...(await orig<Any>()), joinFlowOnWithin: async () => flags.flow }));
+vi.mock('@/lib/join-flow/http', async (orig) => ({ ...(await orig<Any>()), joinFlowOnWithin: async () => flags.flow,
+  joinRoute: (_n: string, f: Any) => async (req: Request) => f(db.client, await req.json(), req) }));
 vi.mock('@/lib/email', () => ({
   notifyLoginCode: async ({ code }: { code: string }) => { mailed.codes.push(code); return { ok: true }; },
   notifyAccountClosed: async () => { mailed.closed++; return { ok: true }; },
@@ -284,5 +285,50 @@ describe('the day of tries, and what else holds', () => {
       expect(readFileSync(f, 'utf8'), f).toMatch(/device: codeDeviceKey\(\)/);
       expect(readFileSync(f, 'utf8'), f).toMatch(/'day_limit'/);
     }
+  });
+});
+
+describe('a code is usable from the moment it is mailed', () => {
+  it('a send the day refuses leaves the earlier code usable, even when that send\'s row could not be removed', async () => {
+    flags.flow = false;
+    for (let i = 0; i < 10; i++) { later(16 * 60_000); await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7'); }
+    const tenth = mailed.codes.at(-1)!;
+    const real = db.client.from.bind(db.client);
+    (db.client as Any).from = (t: string) => {
+      const q = real(t);
+      if (t === 'login_codes') q.delete = () => ({ eq: async () => ({ error: { code: '57014' } }) });
+      return q;
+    };
+    try {
+      later(60_000);
+      const refused = await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+      expect((await refused.json()).code).toBe('day_limit');
+    } finally { (db.client as Any).from = real; }
+    later(1_000);
+    expect((await call({ action: 'verify', email: A, code: tenth, device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+  });
+  it('the sign-up flow\'s check is bounded over every device when the day cannot be counted', async () => {
+    flags.flow = true;
+    const { POST: joinVerify } = await import('@/app/api/public/join/verify/route');
+    const devs = Array.from({ length: 6 }, (_, i) => `join-uncounted-${i}-0123456789abcd`);
+    for (const [i, d] of devs.entries()) await call({ action: 'send', email: A, device: d }, `10.40.${i}.1`);
+    const real = db.client.from.bind(db.client);
+    let compared = 0;
+    (db.client as Any).from = (t: string) => {
+      if (t === 'onboarding_events') return { insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { code: '57014' } }) }) }), delete: () => ({ eq: async () => ({ error: null }) }) };
+      return real(t);
+    };
+    const codes = await import('@/lib/auth/code-binding');
+    const spy = vi.spyOn(codes, 'storedCodeMatches');
+    try {
+      for (let round = 0; round < 6; round++) for (const d of devs) {
+        const res = await joinVerify(new Request('http://x/api/public/join/verify', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.40.9.1' }, body: JSON.stringify({ email: A, code: '999999', device: d }) }));
+        expect(res.status).toBe(401);
+      }
+      compared = spy.mock.calls.length;
+    } finally { (db.client as Any).from = real; spy.mockRestore(); }
+    // Each try compares its device's own codes and the newest one: at most two a try, fifteen tries a quarter hour.
+    expect(compared).toBeGreaterThan(0);
+    expect(compared).toBeLessThanOrEqual(30);
   });
 });

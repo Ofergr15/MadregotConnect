@@ -23,6 +23,7 @@ const A = 'owner@example.com';
 const post = (path: string, body: Any) => new Request(`http://x${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const { POST: verify } = await import('@/app/api/public/join/verify/route');
 const { POST: ask } = await import('@/app/api/public/join/code/route');
+process.env.ENCRYPTION_KEY = 'k'.repeat(40);
 beforeEach(() => { passed.device = []; day.ok = true; day.asked = []; code.matched = 0; code.mailed = 0; code.quarter = 'yes'; });
 
 describe('the join routes and the day of an address', () => {

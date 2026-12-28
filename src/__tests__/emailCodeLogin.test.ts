@@ -31,7 +31,7 @@ describe('sign in with a code by email', () => {
   it('caps sends and tries, burns codes on use, and lets an approved invitee in as active', () => {
     const r = read('app/api/auth/email-code/route.ts');
     expect(r).toMatch(/\(await quarterRows\(supabase, email, key\)\)\.length >= MAX_SENDS/);
-    expect(r).toMatch(/row\.attempts >= MAX_ATTEMPTS/);
+    expect(r).toMatch(/r\.attempts < MAX_ATTEMPTS\);/);
     expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\)\s+\.select\(/);
     expect(r).toMatch(/if \(takeError\) \{/);
     expect(r).toMatch(/if \(!spent\) return NextResponse\.json\(\{ error: 'expired' \}, \{ status: 401 \}\);/);

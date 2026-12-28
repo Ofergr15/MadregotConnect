@@ -10,7 +10,7 @@ import { clientIp } from '@/lib/academy/intake';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
-import { matchCode, mayTryCode } from '@/lib/join-flow/codes';
+import { matchCode, mayTryCode, triesBoundedWhenUncounted } from '@/lib/join-flow/codes';
 import { joinFlowOnWithin } from '@/lib/join-flow/http';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
@@ -23,8 +23,8 @@ export const dynamic = 'force-dynamic';
 //                                                  when the mail to a member could not be sent)
 //   { action: 'verify', email, code, device? }  -> { ok, session, athleteId, … } | 401
 //
-// `device`: the app's own random key for this device (lib/auth/code-binding). A code asked for with a key is tried
-// only with the same key, and one asked for without a key only without one. A day's limit answers 429 with
+// `device`: the app's own random key for this device (lib/auth/code-binding). A try is charged only to the codes this
+// device asked for, and compared with those and with the address's newest code. Requests without a key are one device. A day's limit answers 429 with
 // `code: 'day_limit'`; the quarter hour's answers 429 without it.
 //
 // Sign in with a 6-digit code (lib/auth/email-code). Only to an address that is
@@ -151,13 +151,9 @@ const sendsWhenUncounted = (supabase: Db, email: string, id: string, said: Uncou
   if (!ok) said.held = true;
   return ok;
 };
-/** Tries: counted after this try took one of its own code's, so the sum includes it. Many at once may all be told
- * no while the day cannot be counted: each has used only its own device's try. */
+/** Tries (lib/join-flow/codes, triesBoundedWhenUncounted). */
 const triesWhenUncounted = (supabase: Db, email: string, said: Uncounted) => async () => {
-  const { data, error } = await supabase.from('login_codes').select('attempts').eq('email', email)
-    .gte('created_at', new Date(Date.now() - SEND_WINDOW_MS).toISOString()).limit(1000);
-  if (error) throw error;
-  const ok = ((data ?? []) as Array<{ attempts: number }>).reduce((n, c) => n + c.attempts, 0) <= MAX_ATTEMPTS * MAX_SENDS;
+  const ok = await triesBoundedWhenUncounted(supabase as never, email);
   if (!ok) said.held = true;
   return ok;
 };
@@ -267,9 +263,10 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
     .gte('created_at', new Date(Date.now() - CODE_TTL_MS).toISOString())
     .order('created_at', { ascending: false })
     .limit(MAX_RECENT);
+  // The newest live one: a row still being sent (written ended, made live once the day lets it go) is not a code yet.
   const row = ((recent ?? []) as Array<{ id: string; code_hash: string; expires_at: string; attempts: number }>)
-    .find((r) => mine(r.code_hash));
-  if (!row || Date.parse(row.expires_at) < Date.now() || row.attempts >= MAX_ATTEMPTS) {
+    .find((r) => mine(r.code_hash) && Date.parse(r.expires_at) > Date.now() && r.attempts < MAX_ATTEMPTS);
+  if (!row) {
     return NextResponse.json({ error: 'expired' }, { status: 401 });
   }
   const flowOn = await joinFlow;

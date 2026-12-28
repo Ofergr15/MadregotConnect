@@ -19,7 +19,10 @@ const KEY = /^[A-Za-z0-9_-]{22,128}$/;
 
 /** The device key of a request, or null when there is none or it is not one. */
 export function deviceKey(input: unknown): string | null {
-  return typeof input === 'string' && KEY.test(input) ? input : null;
+  if (typeof input !== 'string' || !KEY.test(input)) return null;
+  // Without the server's key no tag can be made: the request is read as one without a key (a preview, say).
+  try { tagOf('', input); } catch { return null; }
+  return input;
 }
 
 function tagOf(email: string, key: string): string {
