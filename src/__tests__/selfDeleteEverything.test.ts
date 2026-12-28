@@ -626,6 +626,27 @@ describe.each([['switched off', {}], ['everything', { everything: true }]])('wha
   });
 });
 
+describe.each([['switched off', {}], ['everything', { everything: true }]])('their session feedback, %s', (_what, opts) => {
+  beforeEach(() => { t().session_reviews.push({ id: 's1', athlete_id: ME, comment: 'legs were heavy' }, { id: 's2', athlete_id: OTHER, comment: 'fine' }); });
+  it('goes, only theirs', async () => {
+    expect(await selfDelete(opts)).toMatchObject({ ok: true, failed: [] });
+    expect(t().session_reviews.map((r) => r.id)).toEqual(['s2']);
+  });
+  it('could not go: it stops with the login alive, and asking again finishes', async () => {
+    fail = (q) => q.table === 'session_reviews' && q.op === 'delete';
+    expect(await selfDelete(opts)).toMatchObject({ ok: false, failed: ['session_reviews: db timeout'] });
+    expect(users).toHaveLength(2);
+    fail = () => false;
+    expect((await selfDelete(opts)).ok).toBe(true);
+    expect(t().session_reviews.map((r) => r.id)).toEqual(['s2']);
+  });
+  it('the table is not there yet: the deletion is completed', async () => {
+    const { session_reviews: _a, ...before } = SCHEMA;
+    void _a; build(before);
+    expect(await selfDelete(opts)).toMatchObject({ ok: true, failed: [] });
+  });
+});
+
 describe('cut off after the login is gone', () => {
   const requests = () => of('account_deletion_requests').map((r) => [r.status, r.reason]);
   it('an open request says so; finishing it closes that one, and there is no second', async () => {
