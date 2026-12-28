@@ -10,8 +10,11 @@ import { realBreaks, recordBreaks } from '@/lib/prs/record-history';
 import { ALL_BUCKETS, readPrExclusions, type PrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
+import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { internalErrorBody } from '@/lib/api-error';
 import { runPrivateFromCaller } from '@/lib/feed/private-run';
+import { readPrOverrides } from '@/lib/prs/overrides-store';
+import { publicView, readContext } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,14 +70,17 @@ export async function GET(
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
 
-    const excluded = await readPrExclusions(supabase, id);
-    const excludedFrom = [...(excluded.get(activityId) ?? [])]
+    const takenOut = await readPrExclusions(supabase, id);
+    const excludedFrom = [...(takenOut.get(activityId) ?? [])]
       .filter(k => k === ALL_BUCKETS || PR_BUCKETS.some(b => b.key === k));
     // A treadmill run never holds a record (pr-buckets.ts), and the page says why.
     const unmeasured = !!run.activity_type && UNMEASURED_RUN_TYPES.includes(run.activity_type);
     if (unmeasured) return NextResponse.json({ unmeasured, records: [], excludedFrom });
 
     const runs = await attachLapsForPrs(supabase, id, filterQualifyingRuns(acts));
+    // `club_result_approval` (off = null): a teammate is told of public results only.
+    const approval = mayActFor(caller, id) ? null : await readContext(supabase, id);
+    const excluded = approval ? publicView(approval, id, { runs, excluded: takenOut, overrides: await readPrOverrides(supabase, id) }).excluded : takenOut;
     const bests = computeDistanceBests(runs, { excluded });
     const records: RunRecord[] = [];
     for (const b of PR_BUCKETS) {
@@ -91,9 +97,12 @@ export async function GET(
         instead: alt?.seconds != null && alt.date ? { seconds: alt.seconds, date: alt.date, activityId: alt.activityId } : null,
       });
     }
+    const mate = !mayActFor(caller, id);
+    const hidesPaceOn = async (runId: string) => (await readHiddenStats(supabase, runId)).has('pace');
+    if (mate) for (const r of records) if (r.instead?.activityId && await hidesPaceOn(r.instead.activityId)) r.instead = null;
     // A teammate of a runner who hides pace gets the distances, never the times
-    // (2026-11-23, lib/records/pace-privacy.ts). Fails closed.
-    if (records.length && !mayActFor(caller, id) && await athleteHidesPace(supabase, id)) {
+    // (2026-11-23, lib/records/pace-privacy.ts). The same for pace hidden on this run alone. Fails closed.
+    if (records.length && mate && (await athleteHidesPace(supabase, id) || await hidesPaceOn(activityId))) {
       return NextResponse.json({
         unmeasured, excludedFrom, paceHidden: true,
         records: records.map((r) => ({ bucket: r.bucket, seconds: null, current: r.current, instead: null, paceHidden: true })),

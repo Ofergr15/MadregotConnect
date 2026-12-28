@@ -17,6 +17,10 @@ import { pullAlbumPhotos, pullDrivePhotos, type PulledMedia } from './album-fetc
 import { MAX_SESSION_PHOTOS, SESSION_PHOTOS_KIND, sessionDayLabel, toSessionPhotos, type SessionPhotosPayload } from './photos';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { withCronLock, type LockDb } from '@/lib/cron/lock';
+import { heldAs, holdParts } from '@/lib/notifications/send-approval';
+import { PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { youthAthleteIds } from '@/lib/youth/world';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
 
 // The quality session's photos, server side (#106). The card itself (publish,
 // find) and the automatic folder: Ofer 2026-10-18 — "the days are picked on the
@@ -182,8 +186,21 @@ export async function cardFor(supabase: Db, date: string) {
  * event has no RSVP), or that staff publish for everybody. A pasted link tells comingMembers only.
  */
 export async function clubMembers(supabase: Db): Promise<string[]> {
-  const { data } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
+  const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
+  if (error) console.error('[session-photos] the members were not read, so nobody is told', error);
   return ((data || []) as Array<{ id: string }>).map((r) => r.id);
+}
+
+/**
+ * Item 142: who gets a row of their own in place of the one row for everyone. Not under 21 and no test account: a row of their own would
+ * show them what they do not see today. Throws when any of it was not read, and then nobody is told.
+ */
+export async function inboxMembers(supabase: Db): Promise<string[]> {
+  const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
+  if (error) throw new PeopleNotRead('the members of the club', error);
+  const [youth, test] = await Promise.all([youthAthleteIds(supabase), testAccountIds(supabase, { orThrow: true })]);
+  if (youth.failed) throw new PeopleNotRead('who is under 21');
+  return ((data || []) as Array<{ id: string }>).map((r) => r.id).filter((id) => !youth.ids.has(id) && !test.has(id));
 }
 
 /** Who marked "coming" that morning. Attendance weeks start on Sunday. */
@@ -735,6 +752,28 @@ async function sessionPhotoIds(entry: FolderEntry): Promise<string[] | null> {
 }
 
 /**
+ * In the app only: one row in everyone's inbox (api/notifications/inbox), or one for each of `ids`; no push. How many were told, -1 = everyone.
+ * Item 142: while the gate is on they wait with the owner's question, a row for each person, as after a push.
+ */
+export async function tellInApp(supabase: Db, p: { ids: string[] | null; /** Who gets a row of their own when everyone waits for the yes; read before anything is published. */ everyone?: string[]; copy: { title: string; body: string }; url: string; by: string | null }): Promise<number> {
+  try {
+    const waitsAs = await heldAs([SESSION_PHOTOS_KIND]);
+    if (waitsAs) {
+      const ids = p.ids ?? p.everyone ?? await inboxMembers(supabase);
+      if (ids.length) await holdParts(waitsAs, p.url, [{ t: 'inbox', rows: ids.map((athleteId) => ({ athleteId, kind: SESSION_PHOTOS_KIND, ...p.copy, url: p.url })) }], [{ ...p.copy, ids }]);
+      return 0;
+    }
+  } catch (err) { noteSwallowed('quality-session.photos.approval', err); return 0; }
+  const rows = p.ids ? p.ids.map((id) => ({ audience_type: 'athlete', audience_id: id })) : [{ audience_type: 'all', audience_id: null }];
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('scheduled_notifications').insert(rows.map((r) => ({
+    kind: SESSION_PHOTOS_KIND, title_he: p.copy.title, body_he: p.copy.body, url: p.url,
+    ...r, schedule_type: 'now', next_run_at: now, status: 'sent', last_sent_at: now, sent_count: 0, created_by: p.by,
+  })));
+  return error ? 0 : p.ids ? p.ids.length : -1;
+}
+
+/**
  * The staff card's "לפרסם" (mockup session-photos-control, 3): pull what is in the folder
  * into the day's card, then tell the club the way the editor chose: a push (which also
  * lands in the in-app inbox), the in-app inbox only, or nothing. `circle` also puts
@@ -772,6 +811,8 @@ export async function approveSessionPhotos(
     if (pulled.ok) media = [...media, ...pulled.media];
     else if (!have) throw new Error(pulled.error);
   }
+  // Not read throws here, before the card is up: staff see it and press again.
+  const everyone = p.notify !== 'push' && p.notify !== 'quiet' && p.audience !== 'attendees' && await heldAs([SESSION_PHOTOS_KIND]) ? await inboxMembers(supabase) : undefined;
   const out = await publishSessionPhotos(supabase, { date: p.date, link: entry.link, media, byAthleteId: p.byAthleteId, notify: false, claim: p.notify !== 'quiet', name: entry.name });
   let told = 0;
   // Told only by the publish that CREATED the card (`!out.updated`), not by the stale read
@@ -792,18 +833,7 @@ export async function approveSessionPhotos(
         } catch (err) { noteSwallowed('quality-session.photos.notify', err); /* one phone must not stop the rest */ }
       }
     } else {
-      // In the app only: one row in everyone's inbox (api/notifications/inbox), no push.
-      const copy = sessionPhotosCopy('he', { workout: workoutName, event: entry.name });
-      const ids = p.audience === 'attendees' ? await attendees(supabase, p.date) : null;
-      const rows = ids
-        ? ids.map((id) => ({ audience_type: 'athlete', audience_id: id }))
-        : [{ audience_type: 'all', audience_id: null }];
-      const now = new Date().toISOString();
-      const { error } = await supabase.from('scheduled_notifications').insert(rows.map((r) => ({
-        kind: 'session_photos', title_he: copy.title, body_he: copy.body, url: `/feed?item=${out.id}`,
-        ...r, schedule_type: 'now', next_run_at: now, status: 'sent', last_sent_at: now, sent_count: 0, created_by: p.byEmail ?? null,
-      })));
-      if (!error) told = ids ? ids.length : -1;
+      told = await tellInApp(supabase, { ids: p.audience === 'attendees' ? await attendees(supabase, p.date) : null, everyone, copy: sessionPhotosCopy('he', { workout: workoutName, event: entry.name }), url: `/feed?item=${out.id}`, by: p.byEmail ?? null });
     }
   }
   if (p.circle) {

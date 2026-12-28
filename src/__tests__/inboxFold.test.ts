@@ -72,6 +72,10 @@ describe('the club tab', () => {
     const rows = clubPostItems(posts, '2026-10-18T00:00:00Z', new Set(['גרסה גדולה במדרגות 🚀']));
     expect(rows.map((r) => r.title)).toEqual(['כל הכבוד Shay Noam על מרתון אמסטרדם ב־2:45:09! 🏁']);
     expect(rows[0].url).toBe('/feed?item=a');
+    // 27.12: the club's week. The website sends /dashboard/feed on to the post; the app opens the row, which holds the numbers.
+    const week = { id: 'w', body: 'השבוע של כל המדרגות: 31 רצים, 1,284 ק״מ ביחד. שבוע טוב! 💙', occurred_at: '2026-10-24T09:00:00Z', post_kind: 'club_week' };
+    expect(clubPostItems([week], '2026-10-18T00:00:00Z', new Set())[0]).toMatchObject({ id: 'post:w', kind: 'club_post', title: week.body, url: '/dashboard/feed?item=w' });
+    expect(clubPostItems([{ ...week, post_kind: 'session_photos' }], '2026-10-18T00:00:00Z', new Set())[0].url).toBe('/feed?item=w');
     expect(plainMentions('@[Shalev Bahalul](ed97)')).toBe('Shalev Bahalul');
   });
   it('shows a broadcast once, not also as a personal copy', () => {

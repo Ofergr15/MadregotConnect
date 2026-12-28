@@ -2,6 +2,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { academyMomentTitle } from '@/lib/notifications/catalog';
 import { traineeIdsOfCoach } from './trainee-coaches';
+import { ASK_AHEAD_MS, askTimed, asksAhead } from '@/lib/notifications/send-approval';
 import { extractWorkouts, plannedForWeek } from './report';
 import { plannedMidpointMetres } from './adherence';
 import { nameOf } from '@/lib/plans/plan-names';
@@ -114,6 +115,7 @@ async function draftContext(db: Db, trainees: string[], weekStart: string) {
 type SendRow = { id: string; kind: MomentKind; author_id: string; body: string; notes: Record<string, string>; sent_at: string | null };
 const SEND_COLS = 'id, kind, author_id, body, notes, sent_at';
 const WAVE = 10;
+const momentBody = (row: Pick<SendRow, 'body' | 'notes'>, a: string) => (row.notes?.[a] ? `${row.notes[a]} · ` : '') + row.body.slice(0, 140);
 
 /**
  * Give a stamped moment to these trainees, ten at a time: first the receipt, then the push. The receipt is how a
@@ -125,7 +127,7 @@ async function deliver(db: Db, row: SendRow, trainees: string[], nowIso: string)
   const { data: coach } = await db.from('athletes').select('name').eq('id', row.author_id).maybeSingle();
   const coachName = (coach as { name?: string } | null)?.name;
   // The title follows each trainee's language; the body is the coach's own words.
-  const body = (a: string) => (row.notes?.[a] ? `${row.notes[a]} · ` : '') + row.body.slice(0, 140);
+  const body = (a: string) => momentBody(row, a);
   const swallow = swallowAs('academy.week-moments.notify', null);
   const out: { sent: number; waiting: number; error?: unknown } = { sent: 0, waiting: 0 };
   for (let i = 0; i < trainees.length; i += WAVE) {
@@ -232,6 +234,21 @@ async function finishCutSends(db: Db, nowIso: string, allowed: (author: string) 
   return sent;
 }
 
+/** The owner's answer about a timed moment, with every trainee's own words in the question. */
+async function askMoment(db: Db, r: SendRow & { scheduled_at: string }, gated: boolean, now: number) {
+  // Not on: only its id and its coach were read, and no text is needed. What the owner stopped while it was on stays stopped.
+  if (!gated) return askTimed(db, { group: `moment:${r.id}`, kind: 'academy_week_moment', dueAt: now, rule: r.author_id, texts: [] }, now);
+  const ids = await traineeIdsOfCoach(db, r.author_id, { orThrow: true });
+  // Nobody to send to: as without the switch.
+  if (!ids.length) return Date.parse(r.scheduled_at) <= now ? null : 'wait' as const;
+  const { data: coach } = await db.from('athletes').select('name').eq('id', r.author_id).maybeSingle();
+  const [title, titleEn] = (['he', 'en'] as const).map((l) => academyMomentTitle(l, { kind: r.kind, coachName: (coach as { name?: string } | null)?.name }));
+  return askTimed(db, {
+    group: `moment:${r.id}`, kind: 'academy_week_moment', dueAt: Date.parse(r.scheduled_at) || now, rule: r.author_id,
+    texts: ids.map((a) => ({ title, titleEn, body: momentBody(r, a), bodyEn: momentBody(r, a), ids: [a] })),
+  }, now);
+}
+
 /** The tick: send what a coach SCHEDULED and whose time has come, and finish a send that was cut. Never sends
  *  anything a coach did not press. */
 export async function dispatchScheduledMoments(db: Db, nowIso: string): Promise<{ sent: number }> {
@@ -243,13 +260,21 @@ export async function dispatchScheduledMoments(db: Db, nowIso: string): Promise<
       return !!flags.get(author);
     };
     let sent = await finishCutSends(db, nowIso, allowed);
-    const { data, error } = await db.from('academy_week_moments').select('id, author_id')
-      .is('sent_at', null).not('scheduled_at', 'is', null).lte('scheduled_at', nowIso).limit(50);
+    // Item 142: with the owner's approval on, asked an hour ahead.
+    const gated = await asksAhead();
+    const { data, error } = await db.from('academy_week_moments').select(gated ? `${SEND_COLS}, scheduled_at` : 'id, author_id')
+      .is('sent_at', null).not('scheduled_at', 'is', null).lte('scheduled_at', gated ? new Date(Date.parse(nowIso) + ASK_AHEAD_MS).toISOString() : nowIso).limit(50);
     if (error) return { sent };
-    for (const r of (data || []) as Array<{ id: string; author_id: string }>) {
+    for (const r of (data || []) as unknown as Array<SendRow & { scheduled_at: string }>) {
       if (!(await allowed(r.author_id))) continue;
       try {
-        const out = await sendMoment(db, r.id, nowIso, true);
+        const say = await askMoment(db, r, gated, Date.parse(nowIso));
+        if (say === 'wait') continue;
+        // Not approved: a saved message again.
+        if (say === 'drop') { await db.from('academy_week_moments').update({ scheduled_at: null, updated_at: nowIso }).eq('id', r.id).is('sent_at', null); continue; }
+        const send = () => sendMoment(db, r.id, nowIso, true);
+        const out = say ? await say(send, () => null) : await send();
+        if (!out) continue;
         sent += out.sent;
         // Nobody to send to: a saved message again, or it would come up on every tick.
         if (out.nobody) await db.from('academy_week_moments').update({ scheduled_at: null, updated_at: nowIso }).eq('id', r.id).is('sent_at', null);

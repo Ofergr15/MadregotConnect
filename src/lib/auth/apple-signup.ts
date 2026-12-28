@@ -1,5 +1,6 @@
 import { appleAudiences, verifyAppleIdentityToken, type VerifyOptions } from '@/lib/auth/apple-identity';
 import { rowGivesMore } from '@/lib/auth/row-powers';
+import { addressProven, provenByApple, withJoiner } from '@/lib/join-flow/joiner';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 /**
@@ -23,11 +24,14 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any };
 
-/** The verified Apple `sub` from a signup body, or null. Never throws. */
+/**
+ * The verified Apple `sub` from a signup body, and the address only when Apple says it is theirs. null = no such token.
+ * 'unread' = Apple's keys could not be read, so nobody knows. Never throws.
+ */
 export async function verifiedSignupAppleSub(
   body: { appleIdentityToken?: unknown; appleNonce?: unknown },
   opts: { audiences?: string[]; keyFor?: VerifyOptions['keyFor']; nowSeconds?: number } = {},
-): Promise<string | null> {
+): Promise<{ sub: string; provenEmail: string | null } | 'unread' | null> {
   if (typeof body.appleIdentityToken !== 'string' || !body.appleIdentityToken) return null;
   const audiences = opts.audiences ?? appleAudiences();
   if (audiences.length === 0) return null;
@@ -41,12 +45,21 @@ export async function verifiedSignupAppleSub(
     });
     if (!r.ok) {
       console.warn('[signup] apple token refused, signing up without it:', r.error);
-      return null;
+      return r.error === 'jwks-unavailable' ? 'unread' : null;
     }
-    return typeof r.claims.sub === 'string' && r.claims.sub ? r.claims.sub : null;
+    const { sub, email, emailVerified } = r.claims;
+    return typeof sub === 'string' && sub ? { sub, provenEmail: emailVerified ? email : null } : null;
   } catch {
     return null;
   }
+}
+
+/** Hide My Email. A code may not reach it, so a request from it is not saved without what Apple said. */
+export const isHiddenAddress = (email: string): boolean => email.endsWith('@privaterelay.appleid.com');
+
+/** The answers of the form with Apple's proof of the address. No key = without the proof; never throws. */
+export function answersWithProof(intake: unknown, email: string): Record<string, unknown> | undefined {
+  try { return withJoiner(intake, provenByApple(email)); } catch { console.error('[signup] no key; the address is not marked as proven'); return undefined; }
 }
 
 /**
@@ -56,11 +69,13 @@ export async function verifiedSignupAppleSub(
  * failed). The owner of the address may take the row over in between (lib/join-flow/requests), which always
  * sets another hash; the sub of whoever typed the address first must not reach the owner's account.
  * Before migration 189 there is no hash and no taking over: by id alone, as ever.
+ * `intake`: the answers with the proof of the address (lib/join-flow/joiner), written in the same step. Without its column, the sub alone.
  */
-export async function stampSignupAppleSub(db: Db, requestId: string, sub: string, secretHash: string): Promise<boolean> {
+export async function stampSignupAppleSub(db: Db, requestId: string, sub: string, secretHash: string, intake?: Record<string, unknown>): Promise<boolean> {
   try {
-    const write = () => db.from('signup_requests').update({ apple_sub: sub }).eq('id', requestId);
+    const write = () => db.from('signup_requests').update({ apple_sub: sub, ...(intake ? { intake } : {}) }).eq('id', requestId);
     let { data, error } = await write().or(`status_secret_hash.is.null,status_secret_hash.eq.${secretHash}`).select('id');
+    if (error && intake && isMissingColumn(error, 'intake')) return await stampSignupAppleSub(db, requestId, sub, secretHash);
     if (error && isMissingColumn(error, 'status_secret_hash')) ({ data, error } = await write().select('id'));
     if (error) {
       if (!isMissingColumn(error, 'apple_sub')) console.error('[signup] failed to store apple sub:', error);
@@ -77,7 +92,8 @@ export type AppleCarryResult = 'linked' | 'none' | 'clash' | 'not-ready' | 'not-
 
 /**
  * At approval: copy the request's apple_sub onto the athlete, only if no other athlete
- * holds it and the athlete has none yet. Never throws — the approval must not fail on it.
+ * holds it and the athlete has none yet, and only when the address of the request was proven: by a mailed code or by Apple.
+ * Otherwise they sign in by code and connect Apple from inside. Never throws — the approval must not fail on it.
  */
 export async function carryAppleSubToAthlete(db: Db, requestId: string, athleteId: string): Promise<AppleCarryResult> {
   try {
@@ -98,6 +114,13 @@ export async function carryAppleSubToAthlete(db: Db, requestId: string, athleteI
     // The address on a request is only typed: it proves nothing about a row with staff rights.
     if (await rowGivesMore(db as never, athleteId, null)) {
       console.warn('[approve] apple sub not linked: the athlete has staff rights', { requestId, athleteId });
+      return 'not-allowed';
+    }
+
+    const asked = await db.from('signup_requests').select('email, intake').eq('id', requestId).maybeSingle();
+    if (asked.error) return isMissingColumn(asked.error, 'intake') ? 'not-allowed' : 'failed';
+    if (!addressProven(asked.data?.intake, asked.data?.email)) {
+      console.info('[approve] apple sub not linked: the address of the request was not proven', { requestId, athleteId });
       return 'not-allowed';
     }
 

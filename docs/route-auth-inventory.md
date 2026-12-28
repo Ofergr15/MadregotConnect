@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-27 (674 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-27 (681 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -135,6 +135,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/migration` | GET | requireAcademyManager | verified |
 | `/api/academy/missed-streak` | GET | requireTraineeAccess | verified |
 | `/api/academy/missed-week` | POST | notifyMissedWeek, requireTraineeAccess, writeWeek | verified |
+| `/api/academy/monitor-only` | GET, PUT | requireTraineeAccess | verified |
 | `/api/academy/month` | GET | requireCallerForAthlete | verified |
 | `/api/academy/my-races` | DELETE,GET,PATCH,POST | gate, resolveVerifiedCaller | verified |
 | `/api/academy/online/goals/[id]` | DELETE,PATCH | onlineGate, mayManageGoals | verified |
@@ -294,6 +295,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/registrations/link` | POST | notifyAthlete, requireSession | verified |
 | `/api/admin/registrations/resend` | POST | requireSession | verified |
 | `/api/admin/registrations` | GET | requireSession | verified |
+| `/api/admin/result-approvals/[id]` | GET | approvalGate | verified |
+| `/api/admin/result-approvals/decide` | POST | approvalGate | verified |
+| `/api/admin/result-approvals` | GET | approvalGate | verified |
 | `/api/admin/roles` | GET,POST,PUT | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/admin/scheduled-composer/[id]` | DELETE,PATCH | composerGate | verified |
 | `/api/admin/scheduled-composer/preview` | POST | composerGate | verified |
@@ -301,6 +305,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/season/next/open` | POST | requireStaffCaller | verified |
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | verified |
 | `/api/admin/signup-queue` | GET,POST | gate, requireSession | verified |
+| `/api/admin/send-approvals` | GET | ownerOnly, requireSession | verified |
+| `/api/admin/send-approvals/[id]` | POST | ownerOnly, requireSession | verified |
 | `/api/admin/status` | GET | requireStaff | verified |
 | `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | verified |
@@ -627,6 +633,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/photos` | GET | verifyRequest | verified |
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET | staff | verified |
+| `/api/plan-builder/deadline` | GET,PUT | staff | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
 | `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/begin` | POST | gate | verified |

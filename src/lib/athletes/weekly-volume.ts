@@ -36,7 +36,9 @@ import { activityWeekStart, MONDAY_WEEK, toISODate, type WeekStartDay } from '@/
  * Weeks are Monday-anchored (`activityWeekStart`), so a column here is the same
  * seven days Garmin and Strava report — which is the whole point: this chart is
  * read next to a watch. `currentWeekStart` must therefore come from
- * `getActivityWeekStart`, never from a plan week.
+ * `getActivityWeekStart`, never from a plan week — unless the request said `week=plan`
+ * (lib/week-choice.ts), and then a Sunday `currentWeekStart` and `startDay: SUNDAY_WEEK`
+ * go together: one without the other matches no bucket and reads zero.
  */
 
 export interface WeekBucket {
@@ -79,8 +81,9 @@ export async function fetchWeeklyVolume(
     /**
      * The week boundary to bucket on — one athlete's own preference
      * (migration 119), and only ever passed when the caller is drawing ONE
-     * athlete's own history. Multi-athlete callers (the coach's volume screen)
-     * leave it alone: a chart with a column per member has to use one window.
+     * athlete's own history. Multi-athlete callers never pass a member's preference (a
+     * chart with a column per member has to use one window), only the request's
+     * `week=plan`, which is the same window for everybody on it.
      */
     startDay?: WeekStartDay;
   },

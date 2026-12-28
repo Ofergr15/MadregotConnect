@@ -4,12 +4,15 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
+import { sameHashOf } from '@/lib/notifications/send-approval';
 import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { isPushCategoryMuted } from '@/lib/notifications/prefs';
-import { planChangedCopyFor, planWeekCopy, type PlanAudience } from '@/lib/notifications/catalog';
+import { planChangedCopyFor, planKindSample, planWeekCopy, type PlanAudience } from '@/lib/notifications/catalog';
+import type { PushCopy } from '@/lib/notifications/copy';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutLine } from '@/lib/notifications/watch-push-copy';
 import { planPushedUrl } from '@/lib/academy/member-links';
 import { trackOf } from '@/lib/academy/online';
@@ -36,6 +39,12 @@ type Db = ReturnType<typeof createServerClient>;
 
 export const PLAN_TELL_FEATURE = 'saturday_plan_push' as const;
 export const TOLD_KIND = 'plan_told';
+/** Whom the owner's approval of the week's message is for (item 142): the rule, not the list. */
+export const PLAN_RULE = 'everybody with a published plan for the week who was not told of it';
+/** The approval is of all the words, in both languages. */
+export const planWordsHash = (w: { he: PushCopy; en: PushCopy }) => sameHashOf(PLAN_RULE, [w.he.title, w.he.body, w.en.title, w.en.body]);
+export const SATURDAY_HOUR = 18;
+export const saturdayGroupOf = (week: string) => `plan:saturday:${week}`;
 /** People per claim: a run that is cut leaves at most this many recorded and not told. */
 const TELL_BATCH = 25;
 
@@ -206,7 +215,17 @@ export interface TellWeek {
   renew?: boolean;
   /** Date.now() from which nobody more is taken. Whoever is left was not recorded, so the next run finds them. */
   until?: number;
+  /**
+   * Item 142. `preview`: nothing is recorded or sent, each person's message is handed over instead. `allow`: only these messages go,
+   * and nobody else is recorded. The words of the one are the words of the other: both come from here.
+   */
+  preview?: (m: ToldMessage) => void;
+  allow?: (m: ToldMessage) => boolean;
+  /** Given to both: what the first call read is there for the second, a moment later. */
+  kept?: { people?: Map<string, Person> };
 }
+/** `shown`: the words the owner sees and approves: what goes out, with a mark in place of an online trainee's own days and workouts. */
+export interface ToldMessage { athleteId: string; kind: string; he: PushCopy; en: PushCopy; shown: { he: PushCopy; en: PushCopy } }
 /** `updated`: of `already`, who was sent "updated" now. */
 export interface Told { told: string[]; already: string[]; updated: string[]; failed: boolean }
 
@@ -216,16 +235,45 @@ type Person = { id: string; is_academy?: boolean | null; academy_track?: string 
 export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promise<Told> {
   const out: Told = { told: [], already: [], updated: [], failed: false };
   if (!athleteIds.length) return out;
-  const { data, error } = await selectKnownColumns(
+  const { data, error } = t.kept?.people ? { data: [], error: null } : await selectKnownColumns(
     (cols) => db.from('athletes').select(cols).in('id', athleteIds), 'id, is_academy, academy_track, notification_prefs');
   if (error) {
     console.error('[plan-told] the runners were not read, so nobody is told', t.door, t.week, athleteIds.length, (error as { code?: string }).code ?? '');
     return { ...out, failed: true };
   }
-  const people = new Map(((data ?? []) as unknown as Person[]).map((p) => [p.id, p]));
+  const people = t.kept?.people ?? new Map(((data ?? []) as unknown as Person[]).map((p) => [p.id, p]));
+  if (t.kept) t.kept.people = people;
   const workouts = (t.workouts ?? []).filter(hasSteps);
   const days = workouts.map((w) => w.dayOfWeek);
-  const ids = athleteIds.filter((id) => people.has(id));
+  const base = (id: string) => ({ athleteId: id, url: planPushedUrl(!!t.who, t.week, days), tag: `plan-week-${t.week}` });
+  const audienceOf = (id: string): PlanAudience => { const p = people.get(id)!; return !t.who ? 'pack' : trackOf(p.academy_track); };
+  const first = (id: string): NotifyAthleteOptions & { copy: (l: NotificationLocale) => PushCopy } => {
+    const p = people.get(id)!;
+    const audience = audienceOf(id);
+    // "Tell me when the plan is up" is its own switch: whoever closed the plan messages and asked for this one still gets it.
+    const own = isPushCategoryMuted('program', p.notification_prefs) && p.notification_prefs?.plan_ready === true;
+    return {
+      ...base(id), ...(own ? { kind: 'plan_ready', category: 'plan_ready' } : { kind: 'plan_published', category: 'program' }),
+      copy: (locale) => planWeekCopy(locale, {
+        audience, week: t.week, message: t.message ?? null, prepWeek: t.prepWeek ?? null,
+        workouts: audience === 'online' ? workouts.map((w) => ({ day: w.dayOfWeek, text: workoutLine(w, locale, {}, true) })) : [],
+      }),
+    };
+  };
+  const update = (id: string): NotifyAthleteOptions & { copy: (l: NotificationLocale) => PushCopy } => ({
+    ...base(id), kind: 'plan_changed', category: 'program', copy: (locale) => planChangedCopyFor(locale, { week: t.week, body: t.message ?? null }),
+  });
+  let ids = athleteIds.filter((id) => people.has(id));
+  if (t.preview || t.allow) {
+    const message = (id: string): ToldMessage => {
+      const m = t.renew ? update(id) : first(id), he = m.copy('he'), en = m.copy('en');
+      const own = !t.renew && !t.message && workouts.length > 0 && audienceOf(id) === 'online';
+      const sample = (l: NotificationLocale) => planKindSample(l, 'online', { week: t.week, prepWeek: t.prepWeek ?? null });
+      return { athleteId: id, kind: m.kind, he, en, shown: own ? { he: sample('he'), en: sample('en') } : { he, en } };
+    };
+    if (t.preview) { for (const id of ids) t.preview(message(id)); return out; }
+    ids = ids.filter((id) => t.allow!(message(id)));
+  }
   for (let i = 0; i < ids.length; i += TELL_BATCH) {
     if (t.until !== undefined && Date.now() >= t.until) break;
     const batch = ids.slice(i, i + TELL_BATCH);
@@ -237,25 +285,7 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
     let updated = t.renew ? mine : t.again ? before : [];
     if (!t.renew && t.back && updated.length && !(await claimTold(db, t.week, t.who ? 'own' : 'club', updated, t.door, t.back))) { out.failed = true; updated = []; }
     if (!t.renew) out.updated.push(...updated);
-    const base = (id: string) => ({ athleteId: id, url: planPushedUrl(!!t.who, t.week, days), tag: `plan-week-${t.week}` });
-    await notifyAthletes([
-      ...(t.renew ? [] : mine).map((id): NotifyAthleteOptions => {
-        const p = people.get(id)!;
-        const audience: PlanAudience = !t.who ? 'pack' : trackOf(p.academy_track);
-        // "Tell me when the plan is up" is its own switch: whoever closed the plan messages and asked for this one still gets it.
-        const own = isPushCategoryMuted('program', p.notification_prefs) && p.notification_prefs?.plan_ready === true;
-        return {
-          ...base(id), ...(own ? { kind: 'plan_ready', category: 'plan_ready' } : { kind: 'plan_published', category: 'program' }),
-          copy: (locale) => planWeekCopy(locale, {
-            audience, week: t.week, message: t.message ?? null, prepWeek: t.prepWeek ?? null,
-            workouts: audience === 'online' ? workouts.map((w) => ({ day: w.dayOfWeek, text: workoutLine(w, locale, {}, true) })) : [],
-          }),
-        };
-      }),
-      ...updated.map((id): NotifyAthleteOptions => ({
-        ...base(id), kind: 'plan_changed', category: 'program', copy: (locale) => planChangedCopyFor(locale, { week: t.week, body: t.message ?? null }),
-      })),
-    ]);
+    await notifyAthletes([...(t.renew ? [] : mine).map(first), ...updated.map(update)]);
   }
   return out;
 }

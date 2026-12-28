@@ -16,6 +16,7 @@ import { firstDayToSend, hasSteps, planDayKey } from '@/lib/plans/workout-parsin
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { SEND_RUNNING_ERROR, withSendLock } from '../send-lock';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '../approved';
+import { monitorStop } from '../monitor-only';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '../session-day';
 import { isPackKey, isPartOf, notPackSend, packPartKey } from '../pack-row';
@@ -136,7 +137,7 @@ export async function enqueueAppleWeek(
       athlete_id: athlete.id,
       workout_date: p.date,
       workout_key: p.key,
-      workout_data: p.workout,
+      workout_data: input.unsaid ? { ...p.workout, unsaid: true } : p.workout,
       status: 'pending',
       provider: 'apple',
       provider_plan_id: randomUUID(),
@@ -197,6 +198,8 @@ export const appleProvider: WatchProviderAdapter = {
       if (!(await mayReceiveWorkouts(input.supabase, input.athlete.id))) {
         return { ...base, status: 'failed', error: NOT_APPROVED_ERROR };
       }
+      const stop = await monitorStop(input.supabase, input.athlete.id, input.planId);
+      if (stop) return { ...base, status: 'failed', ...stop };
       // A day that has passed is not queued for the phone (lib/garmin/push-week.ts does the same).
       const ahead = input.plannedWorkouts.filter((w) => workoutDate(input.weekStartDate, w.dayOfWeek) >= firstOpenDay(input.today));
       if (input.plannedWorkouts.length && !ahead.length) return { ...base, status: 'success', nothingSent: true, behind: true };

@@ -152,14 +152,14 @@ describe('b23 source pins', () => {
 
   it('records/weekly: day bars from the activity week, caller from the session, weekOffset', () => {
     const s = src('src/app/api/records/weekly/route.ts');
-    expect(s).toMatch(/getActivityWeekStart\(israelDateAnchor\(\)\), 7 \* weekOffset/);
+    expect(s).toMatch(/currentWeekStartFor\(choice\.startDay\), 7 \* weekOffset/);   // Monday unless `week=plan` (weekPlanRoutes.test.ts)
     expect(s).toMatch(/dayKmOf\(await dayRowsP, weekStart, caller\.athleteId, onBoard\)/);
     expect(s).not.toMatch(/err\.message/);
   });
 
   it('stats: planKm from the displayed plan week (Saturday 20:00 rollover, Q-208), activity week alongside', () => {
     const s = src('src/app/api/athletes/[id]/stats/route.ts');
-    expect(s).toMatch(/const planWeekStart = getDisplayWeekStart\(new Date\(\)\)/);
+    expect(s).toMatch(/const planWeekStart = choice\.plan \? planWeekStartOf\(\) : getDisplayWeekStart\(new Date\(\)\)/);
     expect(s).toMatch(/activityWeekOfPlanWeek\(planWeekStart\)/);
     expect(s).toMatch(/planKm: planTarget \? planTarget\.min : null/);
   });

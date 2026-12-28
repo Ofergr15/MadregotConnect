@@ -3,6 +3,7 @@ import { resolveAudience, subscriptionsForAthletes } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { leaveForScanner } from '@/lib/notifications/leave-for-scanner';
+import { rowSendWaits, sendApprovalOn } from '@/lib/notifications/send-approval';
 import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { COACH_ID } from '@/lib/constants';
@@ -55,7 +56,9 @@ export async function createAndSendSurvey(opts: {
   // Answers are stored by option index, and the poll page shows the English list instead of the
   // Hebrew one: a partly translated list would hide options and record the wrong one.
   const cleanOptionsEn = (opts.optionsEn || []).map((o) => o.trim()).filter(Boolean);
-  const joining = opts.push !== false && !!opts.joinAt && (opts.audienceType || 'all') === 'all';
+  const joining = opts.push !== false && !!opts.joinAt && (opts.audienceType || 'all') === 'all'
+    // Item 142: the owner approves the day-before push and the poll each for itself.
+    && !(await sendApprovalOn().catch(() => true));
 
   const { data: survey, error: surveyError } = await supabase
     .from('surveys')
@@ -126,6 +129,7 @@ export async function createAndSendSurvey(opts: {
   // notif_unified_senders (d0112): the survey's own notification row is the audience record, as before.
   let out: { sent: number; byAthlete?: Record<string, number> };
   try {
+    await rowSendWaits(); // item 142: the scanner asks the owner first, and then sends it
     out = (await unifiedSendersOn())
       ? await sendNotification('survey', { audience: notifRow.audience_type, id: notifRow.audience_id }, { push })
       : await legacyPush.localized(await resolveAudience(notifRow.audience_type, notifRow.audience_id), push);

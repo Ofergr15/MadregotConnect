@@ -193,7 +193,7 @@ export function bucketEffort(
 }
 
 /** Wall-clock order of two start_time strings (Convention A); unparseable sorts last. */
-function startMs(startTime: string | null | undefined): number {
+export function startMs(startTime: string | null | undefined): number {
   if (!startTime) return Number.POSITIVE_INFINITY;
   const s = startTime.trim().replace(' ', 'T');
   const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);

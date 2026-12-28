@@ -1,6 +1,8 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
-import { SurveyExists, createAndSendSurvey, dayBeforePushSoon } from '@/lib/surveys';
+import { SurveyExists, createAndSendSurvey, dayBeforePushSoon, surveyAudienceIds } from '@/lib/surveys';
+import { ASK_AHEAD_MS, askTimed, asksAhead } from '@/lib/notifications/send-approval';
+import { SURVEY_PROMPT_BODY } from '@/lib/notifications/copy';
 import { publishClubPost } from '@/lib/publish/server';
 import { PLANNED_POLLS_KEY, POLL_MAY_BE_OUT, duePolls, upsertPoll, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { logWeek, readSetting, writeSetting } from './server';
@@ -63,9 +65,24 @@ export async function pollWentOut(supabase: Db, p: PlannedPoll): Promise<'same' 
 /** The cron tick's stage: every planned poll whose moment came, out; each marked so it goes once. */
 export async function sendDuePolls(supabase: Db, now: Date = new Date()): Promise<number> {
   const store = await loadPlannedPolls(supabase);
-  const due = duePolls(store, now.toISOString());
+  // Item 142: with the owner's approval on, asked an hour ahead; one that waits stays planned, one that was not approved is not published.
+  const hourAhead = duePolls(store, new Date(now.getTime() + ASK_AHEAD_MS).toISOString());
+  const gated = !!hourAhead.length && await asksAhead();
+  const soon = gated ? hourAhead : duePolls(store, now.toISOString());
+  const said = new Map<string, Awaited<ReturnType<typeof askTimed>>>();
+  if (soon.length) {
+    for (const { poll } of soon) said.set(poll.id, await askTimed(supabase, {
+      group: `poll:${poll.id}`, kind: 'survey', dueAt: Date.parse(poll.sendAt), rule: [poll.audienceType ?? 'all', poll.audienceId ?? null, poll.options],
+      texts: [{ title: poll.question, body: SURVEY_PROMPT_BODY.he, ids: gated ? await surveyAudienceIds(supabase, poll.audienceType || 'all', poll.audienceId, { orThrow: true }) : [] }],
+    }, now.getTime()));
+  }
+  const may = soon.filter(({ poll }) => said.get(poll.id) !== 'wait');
+  if (!may.length) return 0;
+  // Read again: the approval took its time, and the whole list is written. A poll added meanwhile stays; one that was taken off or changed is not sent as it was.
+  let next = await loadPlannedPolls(supabase);
+  const stands = new Map(Object.values(next).flat().map((p) => [p.id, JSON.stringify(p)]));
+  const due = may.filter(({ poll }) => stands.get(poll.id) === JSON.stringify(poll));
   if (!due.length) return 0;
-  let next = store;
   // Marked BEFORE sending: a tick that dies halfway must not send it again five minutes later.
   for (const { week, poll } of due) next = upsertPoll(next, week, { ...poll, publishedAt: now.toISOString() }, israelToday());
   await savePlannedPolls(supabase, next);
@@ -73,7 +90,10 @@ export async function sendDuePolls(supabase: Db, now: Date = new Date()): Promis
   for (const { week, poll } of due) {
     try {
       // Under its own id: a "send now" that went out and could not be written on the list is not sent again here.
-      const surveyId = await publishPoll(supabase, week, poll, poll.id);
+      const say = said.get(poll.id);
+      if (say === 'drop') throw new Error('not approved, not sent');
+      const surveyId = typeof say === 'function' ? await say(() => publishPoll(supabase, week, poll, poll.id), () => null) : await publishPoll(supabase, week, poll, poll.id);
+      if (!surveyId) throw new Error('not approved, not sent');
       next = upsertPoll(next, week, { ...poll, publishedAt: now.toISOString(), surveyId }, israelToday());
       sent++;
     } catch (err) {

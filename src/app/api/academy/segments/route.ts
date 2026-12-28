@@ -507,7 +507,7 @@ async function handleGET(request: Request) {
     // rather than against the whole-run average. This is the fix for the verdict an
     // athlete who ran "2 km easy + 20 km at 4:25 + 8 strides" used to get — 4:33
     // against 4:25, "slower", while the 20 km block was 4:23.
-    const blocks = blocksOnMain(gradePlanBlocks(flat, trace, paceSec), pieces);
+    const blocks = blocksOnMain(gradePlanBlocks(flat, trace, paceSec, true), pieces);
     // Plus the order-free verdict, which is the only one an athlete who ran the
     // session off the watch (no per-step laps) can get. Always returned: when the
     // positional alignment succeeded it's a cheap cross-check, and when it failed

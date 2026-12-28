@@ -1,6 +1,7 @@
 import { israelToday } from '@/lib/utils';
 import type { WatchWorkoutV1 } from './serialize';
 import { UUID_RE } from './http';
+import { monitorOnlyOf } from './monitor-only';
 import type { Db } from './types';
 
 /**
@@ -37,7 +38,7 @@ interface Row {
   provider_plan_id: string | null;
   workout_date: string;
   workout_key: string | null;
-  workout_data: WatchWorkoutV1 | null;
+  workout_data: (WatchWorkoutV1 & { unsaid?: boolean }) | null;
   status: 'pending' | 'success';
 }
 
@@ -90,23 +91,31 @@ export async function pendingWorkouts(db: Db, athleteId: string, now = new Date(
     .sort((a, b) => (a.workout_date === b.workout_date ? partIndexOf(a.workout_key) - partIndexOf(b.workout_key) : a.workout_date < b.workout_date ? -1 : 1))
     .slice(0, MAX_SCHEDULED);
 
+  const gone = ((goneData || []) as Row[]).filter((r) => !!r.provider_plan_id);
+  // Marked "monitoring only" after these were queued: what the phone has stays, and it is given nothing new and told to take nothing
+  // off (what would replace it does not go). All of the queue, also when the club's workouts do not stop. Not read = no answer: the phone asks again.
+  const holds = (gone.length > 0 || live.some((r) => r.status === 'pending')) && (await monitorOnlyOf(db, [athleteId])).has(athleteId);
+  const out = holds ? live.filter((r) => r.status === 'success') : live;
+
   return {
     serverTime: now.toISOString(),
     window: { from, to },
     maxScheduled: MAX_SCHEDULED,
-    workouts: live.map((r) => ({
+    workouts: out.map((r) => ({
       deliveryId: r.id,
       planId: r.provider_plan_id!,
       date: r.workout_date,
       scheduledAt: scheduledTime(r.workout_date, r.workout_data, r.workout_key),
       status: r.status,
-      workout: r.workout_data!,
+      workout: asSent(r.workout_data!),
     })),
-    remove: ((goneData || []) as Row[])
-      .filter((r) => !!r.provider_plan_id)
+    remove: (holds ? [] : gone)
       .map((r) => ({ deliveryId: r.id, planId: r.provider_plan_id!, date: r.workout_date })),
   };
 }
+
+/** Our own mark on the row (types.ts `unsaid`) is not for the phone. */
+const asSent = ({ unsaid: _ours, ...workout }: WatchWorkoutV1 & { unsaid?: boolean }): WatchWorkoutV1 => workout;
 
 const MAX_ACK = 50;
 

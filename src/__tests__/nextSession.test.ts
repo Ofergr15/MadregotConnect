@@ -162,8 +162,8 @@ describe('the feed box', () => {
     expect(card).toMatch(/useApi<WatchState>\('\/api\/my-watch'\)/);
     expect(card.match(/method: 'POST'/g)?.length).toBe(1);
     expect(card).toMatch(/useFeature\('personal_race_workout'\)/);
-    expect(card).toMatch(/watchKnown && sendFromPill && watchState === 'none' &&/);
-    expect(card).toMatch(/watchKnown && !\(sendFromPill && watchState === 'none'\) &&/);
+    expect(card).toMatch(/watchKnown && sendFromPill && watchState === 'none' && !watch\?\.monitorOnly && \(/);
+    expect(card).toMatch(/watchKnown && !\(sendFromPill && watchState === 'none' && !watch\?\.monitorOnly\) && \(/);
   });
 
   it('says nothing about the watch when there is no watch to ask about', () => {

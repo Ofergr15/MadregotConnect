@@ -36,6 +36,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   plan_parse_done: '📅 התוכנית נקראה',
   plan_parse_failed: '📅 התוכנית לא נקראה',
   plan_timed_stopped: '📅 שבוע שתוזמן לא פורסם',
+  plan_deadline: '📅 התוכנית לשבוע הבא עוד לא הוזנה',
   week_setup_done: '📅 השבוע מוכן',
   day_session: '📅 אימון יומי',
   day_session_late: '⏰ איחור לאימון',
@@ -94,6 +95,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   annual_story: '🎉 סיכום שנתי',
   core_welcome: '⭐ הצטרפות לגרעין',
   champions_pending: '🏆 הזמנות פודיום',
+  result_approval: '🏅 תוצאה ממתינה לאישור',
   // Account, packs, money and running the club.
   approval: '🎉 ההרשמה אושרה',
   'account-linked': '✅ חשבון חובר',
@@ -126,6 +128,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   push_approval: '✅ אישור התראות',
   push_health: '📵 בריאות התראות',
   push_test: '🔔 בדיקת התראות',
+  send_approval: '✅ שליחה שמחכה לאישור',
   move_check: '🔔 בדיקת שרת',
   patrick: '🤖 פטריק',
   quiet_deferred: '🌙 התראות מהלילה',

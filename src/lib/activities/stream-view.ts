@@ -47,6 +47,39 @@ export interface StreamKmSplit {
   elevationGain: number;
   elevationLoss: number;
   cadence: number | null;
+  /** Seconds stood still at its start (`stoodSec`), from MIN_STOP_SEC up. They are in `duration` and `pace`; the grading takes them out. */
+  stopSec?: number;
+}
+
+/** A stop worth telling, and the speed (m/s) under which the runner stands. A slow walk is about 1. */
+const MIN_STOP_SEC = 10;
+const STANDING_MPS = 0.5;
+/**
+ * A stop counts only when it begins this near the start of the kilometre: that is the rest before a part, and a red light
+ * further on is not. 50 m and not 0, because the mark is crossed between two samples, and the page takes a part that starts
+ * up to 20 m from the mark as starting on it; the rest is for the GPS.
+ */
+const REST_WITHIN_M = 50;
+/** A silence this long is judged by the ground it covered, as the grading does (academy/execution.ts movingTimeAxis). */
+const GAP_SEC = 5;
+const GAP_STILL_M = 2;
+
+/**
+ * Seconds of the standing that begins at the start of samples `from`..`to`. A gap in the samples that covered ground is a
+ * lost signal, not standing. One that covered none looks just like a paused watch: it counts, as in the grading.
+ */
+function stoodSec(d: number[], t: number[], from: number, to: number): number {
+  let sec = 0;
+  let resting = false;
+  const first = Math.max(1, from);
+  for (let i = first; i < to; i++) {
+    const dt = t[i] - t[i - 1];
+    const moved = Math.abs(d[i] - d[i - 1]);
+    const still = dt >= GAP_SEC ? moved <= GAP_STILL_M : dt > 0 && moved < dt * STANDING_MPS;
+    resting = still && (resting || d[i - 1] - d[first - 1] <= REST_WITHIN_M);
+    if (resting) sec += dt;
+  }
+  return Math.round(sec);
 }
 
 /** A bin slower than this is a stop, a walk to the car, a traffic light — not a pace to draw. */
@@ -159,6 +192,7 @@ export function streamKmSplits(series: ActivityStream): StreamKmSplit[] {
     const duration = Math.round(t[end - 1] - startT);
     if (distance <= 0 || duration <= 0) return;
     const { gain, loss } = climb(series.elev, Math.max(0, start - 1), end);
+    const stopSec = stoodSec(d, t, start, end);
     out.push({
       km,
       distance,
@@ -168,6 +202,7 @@ export function streamKmSplits(series: ActivityStream): StreamKmSplit[] {
       elevationGain: gain,
       elevationLoss: loss,
       cadence: roundInt(mean(series.cad, start, end, true)),
+      ...(stopSec >= MIN_STOP_SEC ? { stopSec } : {}),
     });
   };
   for (let i = 0; i < d.length; i++) {

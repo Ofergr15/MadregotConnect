@@ -198,6 +198,18 @@ describe('activities/stream: the step number of each lap', () => {
     expect((await readStream()).laps[2]).toEqual({ distance: 0, duration: 90, pace: null, hr: null, intensity: 'REST', wktStepIndex: 2 });
   });
 
+  it('the seconds stood still are said of their kilometre to the runner and staff, never to a teammate', async () => {
+    const stops = (body: { kmSplits: Rows }) => body.kmSplits.flatMap((k) => ('stopSec' in k ? [[k.km, k.stopSec]] : []));
+    for (const as of [asRunner, asCoach]) {
+      as();
+      const body = await readStream();
+      expectIosContract('activities.stream', body);
+      expect(stops(body)).toEqual([[4, 90], [5, 90]]);
+    }
+    asTeammate();
+    expect(JSON.stringify(await readStream())).not.toContain('stopSec');
+  });
+
   it('a run with no workout on the watch answers as before', async () => {
     h.run = CASES.noSteps;
     expect(JSON.stringify(await readStream())).not.toContain('wktStepIndex');

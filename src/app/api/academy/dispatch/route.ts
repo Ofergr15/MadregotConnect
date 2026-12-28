@@ -28,6 +28,7 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 import { watchName } from '@/lib/garmin/converter';
 import { notPackSend } from '@/lib/watch/pack-row';
+import { markStops, monitorOnlyOf } from '@/lib/watch/monitor-only';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -254,7 +255,11 @@ export async function GET(request: Request) {
       // A one-day session, or a row from before there were keys, is the whole day's.
       keysOn.set(d.athlete_id, theirs.set(day, (theirs.get(day) ?? new Set<string | null>()).add(d.plan_id ? d.workout_key ?? null : null)));
     }
+    // Marked "monitoring only" (lib/watch/monitor-only.ts): their week is not to go to the watch, so none of it is unsent or failed.
+    // Not read: the screen is as without the marks, and says so.
+    const marked = await monitorOnlyOf(supabase, ids).catch((err) => { console.error('[academy/dispatch] who is marked was not read:', err); return null; });
     const daysOf = (athleteId: string) => {
+      if (marked?.has(athleteId)) return { unsentDays: [], uncheckedDays: [] };
       const own = ownWeeks.get(athleteId);
       if (plansRes.error || (own && undecided.has(athleteId))) return { unsentDays: null, uncheckedDays: [] };
       const none = new Set<string>();
@@ -269,8 +274,9 @@ export async function GET(request: Request) {
       hasGarmin: hasGarminById.get(a.id) ?? false,
       connection: a.connection,
       planWorkouts: plansRes.error ? null : (planWorkouts.get(a.id) ?? 0),
-      sendableWorkouts: plansRes.error ? null : (ownWeeks.get(a.id)?.sendable.length ?? 0),
+      sendableWorkouts: marked?.has(a.id) ? 0 : plansRes.error ? null : (ownWeeks.get(a.id)?.sendable.length ?? 0),
       ...daysOf(a.id),
+      ...(marked?.has(a.id) ? { monitorOnly: true as const } : {}),
     }));
 
     const split = new Map<string, Set<string>>();
@@ -287,10 +293,13 @@ export async function GET(request: Request) {
         }
       }
     }
+    // What reached their watch before the mark stays in the report. The club's own rows only when its workouts stop too.
+    const told = !marked?.size ? deliveries
+      : deliveries.filter((d) => d.status === 'success' || !marked.has(d.athlete_id) || !(markStops('club') || ownPlanIds.has(d.plan_id ?? '')));
     const report = buildDispatchReport({
       athletes,
       // A send that failed early may have no name on record: then the one the week has now.
-      deliveries: second ? deliveries.map(d => ({ ...d, workout_name: d.workout_name || names.get(`${slotKey(d.athlete_id, d.workout_date)}:${d.workout_key}`) })) : deliveries,
+      deliveries: second ? told.map(d => ({ ...d, workout_name: d.workout_name || names.get(`${slotKey(d.athlete_id, d.workout_date)}:${d.workout_key}`) })) : told,
       split,
       activityDays,
       today,
@@ -300,6 +309,7 @@ export async function GET(request: Request) {
       weekStart,
       ...report,
       roster,
+      ...(marked ? {} : { monitorUnread: true }),
       scope: isManager ? 'academy' : 'coach',
       ...(healthUnknown ? { healthUnknown: true } : {}),
     });

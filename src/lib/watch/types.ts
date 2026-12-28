@@ -34,6 +34,8 @@ export interface DeliverWeekInput {
   /** The runner's own date, when their phone said its zone (./local-day). Not given = not known. */
   today?: string;
   notify?: boolean;
+  /** Apple: a group send whose message is left unsaid (item 142). Kept on the rows, so "on your watch" is not said at the ack either. */
+  unsaid?: boolean;
   cleanDayOnce?: boolean;
   /** What the "sent to your watch" push names (lib/notifications/watch-push-copy.ts). */
   pushCopy?: WatchPushContext;

@@ -3,6 +3,7 @@ import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { subscriptionsForAthletes } from '@/lib/push';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -153,7 +154,7 @@ async function run(request: Request) {
         const unified = await unifiedSendersOn();
         sent = await sendOnce(tag, async (started) => (unified
           ? await sendNotification('workout_detected', { devices: subs }, { push, onStart: started })
-          : await legacyPush.localized(subs, push, started)).sent);
+          : await withSendName('workout_detected', () => legacyPush.localized(subs, push, started))).sent);
         if (sent === null) continue; // another pass has it, or it could not be saved
       } else if (!dryRun) {
         // Marked even when there were no subscriptions, so we never re-scan it.

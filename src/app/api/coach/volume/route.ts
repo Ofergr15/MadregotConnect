@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { getActivityWeekStart, israelDateAnchor, resolveGroup } from '@/lib/utils';
+import { resolveGroup } from '@/lib/utils';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
+import { currentWeekStartFor, weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
-// GET /api/coach/volume?weeks=8
+// GET /api/coach/volume?weeks=8[&week=plan → Sunday to Saturday weeks]
 // Team volume overview: every active athlete's recent weekly km, so a coach can
 // spot who's ramping up or dropping off at a glance. Staff-only
 // (coach/admin/academy_coach, or super-user), from the verified session. Returns
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
     const denied = await requireStaff(request);
     if (denied) return denied;
 
+    const choice = weekChoiceOf(request);
     // Active roster (name/squad).
     const { data: athletes, error: rosterError } = await supabase
       .from('athletes')
@@ -42,7 +44,7 @@ export async function GET(request: Request) {
     (athletes || []).forEach((a: any) =>
       meta.set(a.id, { name: a.name || '', avatar: a.avatar_url || null, squad: a.groups?.name || null }));
     const athleteIds = [...meta.keys()];
-    if (athleteIds.length === 0) return NextResponse.json({ weeks: [], athletes: [] });
+    if (athleteIds.length === 0) return NextResponse.json({ weeks: [], athletes: [], ...choice.echo });
 
     // The axis is the `weeks` weeks ending with the one the club is standing in,
     // generated rather than collected from the data: a week nobody ran has to be a
@@ -50,7 +52,8 @@ export async function GET(request: Request) {
     const { weeks: weekAxis, byAthlete } = await fetchWeeklyVolume(supabase, {
       athleteIds,
       weeks,
-      currentWeekStart: getActivityWeekStart(israelDateAnchor()),
+      currentWeekStart: currentWeekStartFor(choice.startDay),
+      startDay: choice.startDay,
     });
 
     const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -83,7 +86,7 @@ export async function GET(request: Request) {
       .filter((a) => a.peakKm > 0)
       .sort((a, b) => b.thisWeekKm - a.thisWeekKm || b.avgKm - a.avgKm);
 
-    return NextResponse.json({ weeks: weekAxis, athletes: out });
+    return NextResponse.json({ weeks: weekAxis, athletes: out, ...choice.echo });
   } catch (err: any) {
     console.error('coach volume error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

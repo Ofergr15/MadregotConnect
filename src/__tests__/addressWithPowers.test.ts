@@ -25,7 +25,7 @@ const SCHEMA = {
   coaches: ['id', 'email', 'name', 'role'],
   push_subscriptions: ['id', 'athlete_id', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'last_success_at'],
   onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'platform', 'standalone', 'app_version', 'channel', 'meta', 'created_at'],
-  signup_requests: ['id', 'apple_sub', 'athlete_id', 'email', 'full_name', 'status', 'created_at'],
+  signup_requests: ['id', 'apple_sub', 'athlete_id', 'email', 'full_name', 'status', 'created_at', 'intake'],
   academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'invite_token', 'invited_at', 'archived_at', 'accepted_at', 'updated_at', 'athlete_id', 'intake'],
   app_settings: ['key', 'value', 'updated_at'],
   athlete_claims: ['id', 'token', 'shell_athlete_id', 'target_athlete_id', 'sent_to', 'created_at', 'expires_at', 'claimed_at'],
@@ -108,6 +108,12 @@ const connectFor = async (athleteId: string, as = COACH) => {
   return { status: r.status, body, state: body.authUrl ? new URL(body.authUrl).searchParams.get('state')! : null };
 };
 const rowOf = (email: string) => db.tables.athletes.find((a) => a.email === email);
+
+// Loaded here once: on a busy machine it takes seconds, and they are not to come out of the first test's five.
+await import('@/app/api/athletes/route');
+await import('@/app/api/academy/members/invite/route');
+await import('@/app/api/strava/callback/route');
+await import('@/app/api/strava/route');
 
 beforeEach(async () => {
   db = createMemoryDb({
@@ -490,10 +496,11 @@ describe('the other ways to put an identity on somebody else\'s row', () => {
     expect(rowOf(t.email as string)!.apple_sub).toBeNull();
   });
 
-  it('Apple: as before for an ordinary member', async () => {
+  it('Apple: an ordinary member, from a request whose address was proven', async () => {
     const { carryAppleSubToAthlete } = await import('@/lib/auth/apple-signup');
+    const { hashOfEmail } = await import('@/lib/join-flow/tokens');
     row({ id: ID(7), name: 'Target', email: 'dana@example.test', apple_sub: null });
-    db.tables.signup_requests.push({ id: 'r1', apple_sub: 'someone', email: 'dana@example.test' });
+    db.tables.signup_requests.push({ id: 'r1', apple_sub: 'someone', email: 'dana@example.test', intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('dana@example.test') } } });
     expect(await carryAppleSubToAthlete(db.client as never, 'r1', ID(7))).toBe('linked');
   });
 

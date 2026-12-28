@@ -3,6 +3,8 @@ import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import qs from 'qs';
 import crypto from 'crypto';
 import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus, safePath, type GarminAuthStep } from './auth-guard';
+import { connectFailureCode } from '@/lib/data-sources/connect-failure';
+import { keyFileCode, type TryFailure } from './connect-tries';
 import { garminAxios, garminCall, type GarminSsoHttp } from '@/lib/outbound/garmin-gateway';
 
 const CSRF_RE = /name="_csrf"\s+value="(.+?)"/;
@@ -104,9 +106,24 @@ export function ssoUrl(location: string): string {
  * Garmin rate-limits the OAuth ticket exchange (connectapi `preauthorized` / `exchange`) with a
  * 429. On the MFA path that lands AFTER the code was accepted, so the member was told the code
  * failed ("אימות הזיהוי הדו-שלבי נכשל. נסו שוב.") and retried with a ticket that was already spent.
- * Say what actually happened instead, and tell them to wait and start over.
+ * Say that it didn't work and that the password is fine. Why Garmin answers so is not known: the words don't claim it (`garminBusy` on the website).
  */
-export const GARMIN_RATE_LIMITED_ERROR = 'Garmin מגבילה כרגע התחברויות. חכו כמה דקות והתחילו את ההתחברות מחדש.';
+export const GARMIN_RATE_LIMITED_ERROR = 'החיבור ל-Garmin לא מצליח כרגע. זה לא קשור לסיסמה שלך. אפשר לנסות שוב בעוד כמה שעות.';
+/** Our own brake: Garmin was not asked. */
+export const GARMIN_BRAKE_ERROR = 'עוד רגע. אפשר לנסות שוב בעוד דקה.';
+const HELD: TryFailure = { code: 'rate_limited', askedGarmin: false };
+const REFUSED: TryFailure = { code: 'refused', askedGarmin: true };
+
+/** Why a thrown step failed. The consumer key is not on Garmin's host: without it Garmin was never asked. */
+function whyFailed(err: unknown): TryFailure {
+  const askedGarmin = (err as { garminStep?: GarminAuthStep } | null)?.garminStep !== 'oauth_consumer';
+  return { code: askedGarmin ? connectFailureCode(errorStatus(err)) : keyFileCode(errorStatus(err)), askedGarmin };
+}
+/** A 429 as an answer: Garmin's own, or one that never reached Garmin. */
+function limited(err: unknown): { error: string; why: TryFailure } {
+  const why = whyFailed(err);
+  return { error: why.askedGarmin ? GARMIN_RATE_LIMITED_ERROR : GARMIN_BRAKE_ERROR, why };
+}
 const RATE_LIMIT_RETRY_MS = 2000;
 
 export function isRateLimited(err: unknown): boolean {
@@ -131,12 +148,13 @@ async function retryOn429<T>(fn: () => Promise<T>, waitMs = RATE_LIMIT_RETRY_MS)
 /**
  * The SSO client answers every status < 500 to the caller (the HTML is what's parsed), so a
  * 4xx there never throws — the interceptor reports it, and a 5xx is reported from the throw.
+ * But for a 429: its page has no form to read, and the member was told to check their details.
  */
 function ssoClient(step: GarminAuthStep): GarminSsoHttp {
   const client = axios.create({
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     maxRedirects: 0,
-    validateStatus: (s) => s < 500,
+    validateStatus: (s) => s < 500 && s !== 429,
   });
   client.interceptors?.response?.use(
     (res) => {
@@ -164,12 +182,13 @@ async function oauthStep<T>(step: GarminAuthStep, url: string, quiet: boolean, f
   }
 }
 
+/** `why` on an error = a try that ended, for the counter (./connect-tries). Absent: nothing was tried (an expired session, half a code). */
 export async function garminLogin(email: string, password: string): Promise<
   | { success: true; tokens: { oauth1: any; oauth2: any } }
   | { mfaRequired: true; sessionId: string }
-  | { error: string }
+  | { error: string; why?: TryFailure }
 > {
-  if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR };
+  if (garminBrakeRemaining() > 0) return { error: GARMIN_BRAKE_ERROR, why: HELD };
   try {
     const client = ssoClient('login_sso');
 
@@ -262,7 +281,7 @@ export async function garminLogin(email: string, password: string): Promise<
 
     // Check for account locked
     if (html.includes('locked') || html.includes('too many')) {
-      return { error: 'החשבון נחסם זמנית. נסו שוב בעוד כמה דקות.' };
+      return { error: 'החשבון נחסם זמנית. נסו שוב בעוד כמה דקות.', why: REFUSED };
     }
 
     // Check for MFA in HTML body (fallback)
@@ -288,10 +307,10 @@ export async function garminLogin(email: string, password: string): Promise<
     const ticketMatch = TICKET_RE.exec(html);
     if (!ticketMatch) {
       if (html.includes('incorrect') || html.includes('Invalid')) {
-        return { error: 'אימייל או סיסמה שגויים.' };
+        return { error: 'אימייל או סיסמה שגויים.', why: REFUSED };
       }
       console.error('Garmin login - no ticket found. Status:', step3.status);
-      return { error: 'ההתחברות נכשלה. בדקו את הפרטים שהזנתם.' };
+      return { error: 'ההתחברות נכשלה. בדקו את הפרטים שהזנתם.', why: REFUSED };
     }
 
     const ticket = ticketMatch[1];
@@ -303,21 +322,21 @@ export async function garminLogin(email: string, password: string): Promise<
     // Name + status only: a library error can carry the request (password, ticket).
     console.error('Garmin login error:', err?.name, err?.response?.status);
     if (!err?.garminReported) reportGarminAuthFailure('login_sso', errorStatus(err), safePath(err?.config?.url));
-    if (isRateLimited(err)) return { error: GARMIN_RATE_LIMITED_ERROR };
-    return { error: 'ההתחברות נכשלה. נסו שוב.' };
+    if (isRateLimited(err)) return limited(err);
+    return { error: 'ההתחברות נכשלה. נסו שוב.', why: whyFailed(err) };
   }
 }
 
 export async function garminVerifyMfa(sessionId: string, code: string): Promise<
   | { success: true; tokens: { oauth1: any; oauth2: any } }
-  | { error: string; resumeSessionId?: string }
+  | { error: string; resumeSessionId?: string; why?: TryFailure }
 > {
   const session = decryptSession(sessionId);
   if (!session) {
     return { error: 'פג תוקף אימות הזיהוי הדו-שלבי. יש להתחיל את ההתחברות מחדש.' };
   }
   // Braked: don't touch Garmin, and hand the same session back so the code isn't burned.
-  if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: sessionId };
+  if (garminBrakeRemaining() > 0) return { error: GARMIN_BRAKE_ERROR, resumeSessionId: sessionId, why: HELD };
 
   // Resume: the code was already accepted; only the exchange is left.
   if (session.ticket) return exchangeOrResume(session.ticket, session);
@@ -376,17 +395,17 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
       console.error('MFA verify - no ticket. Status:', res.status);
       reportGarminAuthFailure('mfa_verify', res.status, 'no-ticket');
       if (html.includes('incorrect') || html.includes('Invalid') || html.includes('invalid')) {
-        return { error: 'קוד אימות שגוי. נסו שוב.' };
+        return { error: 'קוד אימות שגוי. נסו שוב.', why: REFUSED };
       }
-      return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.' };
+      return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.', why: REFUSED };
     }
 
     return exchangeOrResume(ticketMatch[1], session);
   } catch (err: any) {
     if (!err?.garminReported) reportGarminAuthFailure('mfa_verify', errorStatus(err), safePath(err?.config?.url));
     console.error('Garmin MFA verify error:', err?.name, err?.response?.status, err?.config?.url ? new URL(err.config.url).pathname : '');
-    if (isRateLimited(err)) return { error: GARMIN_RATE_LIMITED_ERROR };
-    return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.' };
+    if (isRateLimited(err)) return limited(err);
+    return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.', why: whyFailed(err) };
   }
 }
 
@@ -401,7 +420,7 @@ export const MFA_RESUME_EXPIRED_ERROR = 'פג תוקף ההתחברות. יש ל
 export async function garminResumeMfa(resumeSessionId: string): ReturnType<typeof exchangeOrResume> {
   const session = decryptSession(resumeSessionId);
   if (!session?.ticket) return { error: MFA_RESUME_EXPIRED_ERROR };
-  if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId };
+  if (garminBrakeRemaining() > 0) return { error: GARMIN_BRAKE_ERROR, resumeSessionId, why: HELD };
   return exchangeOrResume(session.ticket, session);
 }
 
@@ -415,7 +434,7 @@ export async function garminResumeMfa(resumeSessionId: string): ReturnType<typeo
 async function exchangeOrResume(
   ticket: string,
   session: MfaSession,
-): Promise<{ success: true; tokens: Awaited<ReturnType<typeof exchangeTicketForTokens>> } | { error: string; resumeSessionId?: string }> {
+): Promise<{ success: true; tokens: Awaited<ReturnType<typeof exchangeTicketForTokens>> } | { error: string; resumeSessionId?: string; why?: TryFailure }> {
   try {
     const tokens = await exchangeTicketForTokens(ticket);
     return { success: true, tokens };
@@ -424,10 +443,10 @@ async function exchangeOrResume(
     console.error('Garmin MFA exchange error:', e?.name, errorStatus(err), safePath(e?.config?.url));
     if (isRateLimited(err)) {
       const { exp, ...rest } = session;
-      return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: encryptSession({ ...rest, ticket }, exp) };
+      return { ...limited(err), resumeSessionId: encryptSession({ ...rest, ticket }, exp) };
     }
-    if (session.ticket) return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.' };
-    return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.' };
+    if (session.ticket) return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.', why: whyFailed(err) };
+    return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.', why: whyFailed(err) };
   }
 }
 

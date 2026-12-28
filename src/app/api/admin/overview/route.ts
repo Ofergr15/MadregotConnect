@@ -8,6 +8,7 @@ import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelDateAnchor, israelToday, toISODate, weekStartOn } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
 import { summariseClubWeek } from '@/lib/admin/club-week';
+import { waitingCount } from '@/lib/result-approval/notify';
 import { fetchAppOpens } from '@/lib/analytics/posthog-server';
 
 export const dynamic = 'force-dynamic';
@@ -93,6 +94,7 @@ export async function GET(request: Request) {
       syncedToday,
       recentRuns,
       appOpens,
+      resultApprovals,
     ] = await Promise.all([
       // Migration 083. Oldest-first ordering doesn't matter for a count.
       supabase.from('signup_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
@@ -165,6 +167,9 @@ export async function GET(request: Request) {
         .catch((err: unknown) => { console.error('[admin/overview] runs read failed:', err); return []; }),
 
       fetchAppOpens(15),
+
+      // Results that wait for an admin (switch club_result_approval, off): the admins' own row, null for everybody else and when off.
+      seesAll ? waitingCount(supabase) : null,
     ]);
 
     const count = (r: { count: number | null; error: { code?: string } | null }) =>
@@ -196,6 +201,7 @@ export async function GET(request: Request) {
       attention: {
         pendingRegistrations: count(registrations),
         openReports: count(reports),
+        resultApprovals,
         unfinishedOnboarding: count(unfinished),
         nextWeekStart,
         nextWeekPublished: (count(nextPlan) ?? 0) > 0,

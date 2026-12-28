@@ -18,7 +18,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { youthWeatherPointWithheld } from '@/lib/youth/no-weather-point';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
-import { runPrivateFromCaller } from '@/lib/feed/private-run';
+import { runPrivateFromCaller, runsToLeaveOut } from '@/lib/feed/private-run';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
@@ -27,7 +27,11 @@ import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-priva
 import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
-import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
+import { runsWithToldTime } from '@/lib/prs/earlier-run';
+import { ownPriorRecord, priorRecordFromSnapshot, priorRecordRunId } from '@/lib/prs/prior-record';
+import { readPrOverrides } from '@/lib/prs/overrides-store';
+import { mayShowAsRecord, ownBreaks, readContext } from '@/lib/result-approval/readers';
+import { approvalMode } from '@/lib/result-approval/store';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -154,8 +158,27 @@ async function handleGET(request: Request) {
     // The records, the similar sessions and the "was this planned hard" read depend on
     // the first wave only, not on each other: one more wave, not three.
     const prsWork = (async () => { if (wanted.length) {
-      const snapshot = await readClubRecords(supabase).catch(() => null);
+      const [snapshot, approvals] = await Promise.all([readClubRecords(supabase).catch(() => null), approvalMode(supabase)]);
       for (const k of wanted) prs[k] = priorRecordFromSnapshot(snapshot, row.athlete_id, k, row.id);
+      // A teammate gets it when they may be told of the run it is from (earlier-run). When not, there is none: an older one is not
+      // the record this run is held against. A stated time has no run.
+      if (row.athlete_id && !selfOrStaff) {
+        const from = new Map(wanted.map((k) => [k, prs[k] ? priorRecordRunId(snapshot, row.athlete_id, k, row.id) : null]));
+        const told = await runsWithToldTime(supabase, caller, row.athlete_id, [...from.values()].flatMap((id) => id ?? []));
+        for (const [k, id] of from) if (id && !told.has(id)) prs[k] = null;
+      }
+      if (approvals === 'off' || (approvals === 'unknown' && snapshot && !snapshot.approvals)) return;
+      // `club_result_approval`: the club table lacks what still waits. The runner and staff compare with their real record; for
+      // anybody else a stretch that may not be shown as a result has no record beside it, so nothing says it broke one.
+      if (selfOrStaff) {
+        const [own, stated] = await Promise.all([ownBreaks(supabase, row.athlete_id), readPrOverrides(supabase, row.athlete_id).catch(() => [])]);
+        for (const k of wanted) prs[k] = ownPriorRecord(prs[k], own[k], stated.find((o) => o.bucketKey === k), row.id);
+        return;
+      }
+      const beats = wanted.filter((k) => prs[k] && efforts.some((e) => e!.key === k && e!.seconds <= prs[k]!.seconds));
+      const ctx = beats.length ? await readContext(supabase, row.athlete_id) : null;
+      const run = { activityId: row.id, startAt: row.start_time, distanceM: row.distance, durationSec: row.duration };
+      if (ctx) for (const k of beats) if (!mayShowAsRecord(ctx, row.athlete_id, k, { ...run, seconds: efforts.find((e) => e!.key === k)!.seconds })) prs[k] = null;
     } })();
 
     const startMs = Date.parse(String(row.start_time).slice(0, 19) + 'Z');
@@ -164,6 +187,9 @@ async function handleGET(request: Request) {
     const linked = (sameDay || []).map((a) => ({ ...a, s: Date.parse(String(a.start_time).slice(0, 19) + 'Z') }))
       .find((a) => (a.distance || 0) <= 6000 && ((a.s >= endMs - 60_000 && a.s - endMs <= 45 * 60_000) || (a.s + (a.duration || 0) * 1000 <= startMs + 60_000 && startMs - (a.s + (a.duration || 0) * 1000) <= 45 * 60_000)));
     const extra = linked ? { id: linked.id, start: String(linked.start_time).slice(11, 16), km: Math.round((linked.distance || 0) / 100) / 10, after: linked.s >= endMs - 60_000 } : null;
+
+    // It has a mark of its own: read by the rule of every list, and not read = left out.
+    const leftOutRead = linked && !selfOrStaff ? runsToLeaveOut(supabase, caller, [{ id: linked.id, athlete_id: row.athlete_id }]) : null;
 
     // Workouts like this one in the last nine weeks: reps within 25% of today's length.
     let similar: Array<{ id: string; date: string; title: string; avgPace: number }> = [];
@@ -224,7 +250,7 @@ async function handleGET(request: Request) {
     const shownWorkout = noHr && noVerdict ? withoutVerdict(noHr) : noHr;
     return NextResponse.json({
       workout: shownWorkout,
-      linked: extra,
+      linked: extra && !(await leftOutRead)?.has(extra.id) ? extra : null,
       similar: hidePace || !selfOrStaff ? [] : similar,
       efforts: hidePace ? [] : efforts, prs: hidePace || recordsHidden ? {} : prs,
       ...(recordsHidden && !hidePace ? { prsPaceHidden: true } : {}),

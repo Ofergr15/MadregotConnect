@@ -61,6 +61,8 @@ export async function GET(req: NextRequest, { params }: P) {
  * `draftVersion`: the `draft.draftVersion` the page read (GET, or its last save), or 'none' when it read no stored draft. When
  * another save stands by now → 409 { error, code: 'draft_changed' }, nothing saved. Not sent or null = saved over whatever
  * draft stands, as before. `publishedId`: the `published.id` the page read, or 'none': a newer week that is out → the same 409. The same week sent again after a lost answer is answered with the draft that is there.
+ * `keepTiming: true` (switch `coach_plan_deadline`): a week that is timed stays timed with what was saved, and the `draft` of the answer says
+ * so (`state: 'scheduled'`). Not sent, or a week that can't go out as it is = the timing is cancelled, as before.
  */
 export async function PUT(req: NextRequest, { params }: P) {
   const { denied, me, who } = await gate(req);
@@ -69,13 +71,13 @@ export async function PUT(req: NextRequest, { params }: P) {
   const bad = badWeek(week);
   if (bad) return bad;
   try {
-    const { body, weekVersion, draftVersion, publishedId } = await req.json();
+    const { body, weekVersion, draftVersion, publishedId, keepTiming } = await req.json();
     if (!Array.isArray(body?.workouts)) return NextResponse.json({ error: 'body.workouts required' }, { status: 400 });
     const db = createServerClient();
     const lock = lockView(await readLock(db, week, who), me);
     if (lock.state === 'other') return NextResponse.json({ error: 'locked', lock }, { status: 409 });
     const draft = await saveDraft(db, week, body, me, who, isWeekVersion(weekVersion) ? weekVersion : undefined, false,
-      typeof draftVersion === 'string' && draftVersion ? draftVersion : undefined, typeof publishedId === 'string' && publishedId ? publishedId : undefined);
+      typeof draftVersion === 'string' && draftVersion ? draftVersion : undefined, typeof publishedId === 'string' && publishedId ? publishedId : undefined, keepTiming === true);
     const seen = who ? draft.source?.seen : undefined;
     return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(seen !== undefined ? { weekVersion: seen } : {}) });
   } catch (e) {
