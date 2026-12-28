@@ -8,7 +8,7 @@ Sign in with Apple is off (App Store 4.8).
 
 ## 1. `GET /api/strava?mode=login&native=2&challenge=<c>`
 
-`c` = base64url(SHA-256(verifier)); the verifier is 43 base64url characters that never leave the app's memory.
+`c` = base64url(SHA-256(verifier)); the verifier is 43 base64url characters, kept only in the app's memory and sent to nobody before step 3.
 
 | status | body | app does |
 |---|---|---|

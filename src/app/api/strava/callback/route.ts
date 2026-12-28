@@ -118,7 +118,10 @@ async function noteLinkFailure(athleteId: string | null, code: ConnectFailureCod
 export async function GET(request: Request) {
   const native = readNativeLoginState(new URL(request.url).searchParams.get('state'));
   if (!native) return answerCallback(request, null);
-  if (native.expired) return NextResponse.redirect(nativeLoginFailed('expired'));
+  if (native.expired) {
+    console.info('[strava/callback] native login state expired');
+    return NextResponse.redirect(nativeLoginFailed('expired'));
+  }
   let location: string | null = null;
   try {
     location = (await answerCallback(request, native.challenge)).headers.get('location');

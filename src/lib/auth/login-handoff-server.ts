@@ -37,7 +37,7 @@ export function newAppGrant(): string {
   return randomBytes(32).toString('hex');
 }
 
-export const isAppGrant = (raw: unknown): raw is string => typeof raw === 'string' && /^[0-9a-f]{64}$/.test(raw);
+export const isAppGrant = (raw: unknown): boolean => typeof raw === 'string' && /^[0-9a-f]{64}$/.test(raw);
 
 /** The app's grant as it is, or a typed code: HANDOFF_CODE_LENGTH digits after spaces and dashes are dropped. */
 export function normalizeHandoffCode(raw: unknown): string | null {
