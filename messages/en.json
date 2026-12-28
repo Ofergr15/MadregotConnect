@@ -3860,6 +3860,8 @@
       "runRow": "{day} <ltr>{date}</ltr> · <ltr>{km}</ltr> km",
       "title": "Fitness · pace at the same heart rate"
     },
+    "photoTooLarge": "This photo is too large. Please pick a smaller one.",
+    "photoFormat": "This photo format can't be used. Please pick a JPEG or PNG photo.",
     "deleteBody": "The request goes to the club staff, who delete the account and its data. Until then everything stays as it is."
   },
   "profileBest": {

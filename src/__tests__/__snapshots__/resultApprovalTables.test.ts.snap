@@ -18,9 +18,9 @@ exports[`switch off > no row, a row that says off, and a missing table give the 
     "{"computedAt":"2026-12-27T09:59:00Z","buckets":[],"athleteCount":5,"tables":{},"b2000":[{"rank":1,"athleteId":"a3","name":"a3","gender":"female","seconds":390,"date":"2026-12-01","official":true,"ageBand":null},{"rank":2,"athleteId":"a1","name":"a1","gender":"male","seconds":400,"date":"2026-12-01","official":true,"ageBand":null},{"rank":3,"athleteId":"a2","name":"a2","gender":"male","seconds":410,"date":"2026-12-01","official":true,"ageBand":null}],"history":{},"ageBands":[],"filters":{"sex":"all","age":"all","racesOnly":false},"recomputed":false}",
   ],
   "stats": [
-    "{"since":"2026-06-01","athletes":0,"totalKm":0,"workouts":0,"totalHours":0,"topResults":[{"name":"a1","timeSeconds":400,"test":"2000m"},{"name":"a2","timeSeconds":410.4,"test":"2000m"}],"testDate":"2026-12-01"}",
-    "{"since":"2026-06-01","athletes":0,"totalKm":0,"workouts":0,"totalHours":0,"topResults":[{"name":"a1","timeSeconds":400,"test":"2000m"},{"name":"a2","timeSeconds":410.4,"test":"2000m"}],"testDate":"2026-12-01"}",
-    "{"since":"2026-06-01","athletes":0,"totalKm":0,"workouts":0,"totalHours":0,"topResults":[{"name":"a1","timeSeconds":400,"test":"2000m"},{"name":"a2","timeSeconds":410.4,"test":"2000m"}],"testDate":"2026-12-01"}",
+    "{"since":"2026-06-01","athletes":0,"totalKm":0,"workouts":0,"totalHours":0,"topResults":[{"name":"","timeSeconds":400,"test":"2000m"},{"name":"","timeSeconds":410.4,"test":"2000m"}],"testDate":"2026-12-01"}",
+    "{"since":"2026-06-01","athletes":0,"totalKm":0,"workouts":0,"totalHours":0,"topResults":[{"name":"","timeSeconds":400,"test":"2000m"},{"name":"","timeSeconds":410.4,"test":"2000m"}],"testDate":"2026-12-01"}",
+    "{"since":"2026-06-01","athletes":0,"totalKm":0,"workouts":0,"totalHours":0,"topResults":[{"name":"","timeSeconds":400,"test":"2000m"},{"name":"","timeSeconds":410.4,"test":"2000m"}],"testDate":"2026-12-01"}",
   ],
 }
 `;
