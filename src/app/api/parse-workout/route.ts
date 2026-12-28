@@ -10,6 +10,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { readWeekFreed } from '@/lib/plan-builder/server';
 import { planWeekStartOf } from '@/lib/utils';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // Image/PDF plans go through Opus 4.8 vision + adaptive thinking, which can take
 // 60–180s on a dense Hebrew table (and up to 2x if the one-shot JSON retry fires).
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
     const known = !asWritten && typeof week === 'string' && isCalendarDate(week) && planWeekStartOf(week) === week;
     return NextResponse.json(known ? (await readWeekFreed(createServerClient(), week, result)).plan : result);
   } catch (error: any) {
-    console.error('Parse workout error:', error);
+    console.error('Parse workout error:', errorCode(error));
 
     const status: number | undefined = error?.status;
     const rawMessage: string = error?.message || '';

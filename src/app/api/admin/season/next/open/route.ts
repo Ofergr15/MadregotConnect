@@ -8,6 +8,7 @@ import { israelToday } from '@/lib/utils';
 import {
   ANSWERS_TABLE, SEASONS_TABLE, featureOff, loadSeasons, mayOpen, seasonOn, toSeason, unavailable, type SeasonRow,
 } from '@/lib/season/change';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     if (error) throw new Error(`open failed: ${error.message}`);
     return NextResponse.json({ season: toSeason(data as SeasonRow) });
   } catch (err: unknown) {
-    console.error('POST /api/admin/season/next/open error:', err);
+    console.error('POST /api/admin/season/next/open error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to open the season'), { status: 500 });
   }
 }

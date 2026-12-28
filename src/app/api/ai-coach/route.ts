@@ -4,6 +4,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { parseAsk } from '@/lib/ai-coach/guard';
 import { defaultCoachModel } from '@/lib/ai-coach/model';
 import { aiCoachGate, askCoach, clearThread, coachErr, readThread } from '@/lib/ai-coach/service';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     return NextResponse.json(await readThread(g.db, g.athleteId, new Date()), { headers: NO_STORE });
   } catch (error) {
     if (isMissingTable(error)) return unavailable();
-    console.error('[ai-coach] GET failed:', error);
+    console.error('[ai-coach] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load the chat'), { status: 500 });
   }
 }
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json(r.body, { status: r.status, headers: { ...NO_STORE, ...(r.headers || {}) } });
   } catch (error) {
     if (isMissingTable(error)) return unavailable();
-    console.error('[ai-coach] POST failed:', error);
+    console.error('[ai-coach] POST failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to answer'), { status: 500 });
   }
 }
@@ -53,7 +54,7 @@ export async function DELETE(request: Request) {
     return new Response(null, { status: 204, headers: NO_STORE });
   } catch (error) {
     if (isMissingTable(error)) return unavailable();
-    console.error('[ai-coach] DELETE failed:', error);
+    console.error('[ai-coach] DELETE failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to clear the chat'), { status: 500 });
   }
 }

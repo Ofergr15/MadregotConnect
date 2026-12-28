@@ -1,0 +1,183 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the feed with the switch off, as before > opens on a page saved by the release before, then takes the fresh one 1`] = `
+{
+  "asked": [
+    "/api/features/me",
+    "/api/feed?limit=20",
+  ],
+  "cards": [
+    "mate-2:map",
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "first": {
+    "cards": [
+      "mate-1:map",
+      "mine-1:map",
+    ],
+    "storage": [
+      "get mc:feedScope",
+      "get mc_feed_page_v1",
+      "get athlete_id",
+      "get coach_email",
+      "get athlete_name",
+      "get athlete_id",
+      "get coach_email",
+      "get athlete_id",
+      "get athlete_name",
+      "get coach_email",
+    ],
+  },
+  "onSaved": [
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "saved": "{"v":"now","shape":1,"id":"me|","at":1798452000000,"items":[{"id":"mate-2","type":"activity","author":{"athleteId":"mate","name":"mate-2","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mate-2","athleteId":"mate","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":33,"lng":34.8},{"lat":33.01,"lng":34.8},{"lat":33.02,"lng":34.8},{"lat":33.03,"lng":34.8},{"lat":33.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}},{"id":"mate-1","type":"activity","author":{"athleteId":"mate","name":"mate-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mate-1","athleteId":"mate","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":32,"lng":34.8},{"lat":32.01,"lng":34.8},{"lat":32.02,"lng":34.8},{"lat":32.03,"lng":34.8},{"lat":32.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}},{"id":"mine-1","type":"activity","author":{"athleteId":"me","name":"mine-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mine-1","athleteId":"me","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":31,"lng":34.8},{"lat":31.01,"lng":34.8},{"lat":31.02,"lng":34.8},{"lat":31.03,"lng":34.8},{"lat":31.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}}],"cursor":"c2"}",
+  "storage": [
+    "get mc:feedScope",
+    "get mc_feed_page_v1",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_name",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_id",
+    "get athlete_name",
+    "get coach_email",
+    "get athlete_id",
+    "get coach_email",
+    "set mc_feed_page_v1",
+  ],
+}
+`;
+
+exports[`the feed with the switch off, as before > opens on a page saved by this release, then takes the fresh one 1`] = `
+{
+  "asked": [
+    "/api/features/me",
+    "/api/feed?limit=20",
+  ],
+  "cards": [
+    "mate-2:map",
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "first": {
+    "cards": [
+      "mate-1:map",
+      "mine-1:map",
+    ],
+    "storage": [
+      "get mc:feedScope",
+      "get mc_feed_page_v1",
+      "get athlete_id",
+      "get coach_email",
+      "get athlete_name",
+      "get athlete_id",
+      "get coach_email",
+      "get athlete_id",
+      "get athlete_name",
+      "get coach_email",
+    ],
+  },
+  "onSaved": [
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "saved": "{"v":"now","shape":1,"id":"me|","at":1798452000000,"items":[{"id":"mate-2","type":"activity","author":{"athleteId":"mate","name":"mate-2","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mate-2","athleteId":"mate","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":33,"lng":34.8},{"lat":33.01,"lng":34.8},{"lat":33.02,"lng":34.8},{"lat":33.03,"lng":34.8},{"lat":33.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}},{"id":"mate-1","type":"activity","author":{"athleteId":"mate","name":"mate-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mate-1","athleteId":"mate","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":32,"lng":34.8},{"lat":32.01,"lng":34.8},{"lat":32.02,"lng":34.8},{"lat":32.03,"lng":34.8},{"lat":32.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}},{"id":"mine-1","type":"activity","author":{"athleteId":"me","name":"mine-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mine-1","athleteId":"me","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":31,"lng":34.8},{"lat":31.01,"lng":34.8},{"lat":31.02,"lng":34.8},{"lat":31.03,"lng":34.8},{"lat":31.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}}],"cursor":"c2"}",
+  "storage": [
+    "get mc:feedScope",
+    "get mc_feed_page_v1",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_name",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_id",
+    "get athlete_name",
+    "get coach_email",
+    "get athlete_id",
+    "get coach_email",
+    "set mc_feed_page_v1",
+  ],
+}
+`;
+
+exports[`the feed with the switch off, as before > opens with nothing saved 1`] = `
+{
+  "asked": [
+    "/api/features/me",
+    "/api/feed?limit=20",
+  ],
+  "cards": [
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "saved": "{"v":"now","shape":1,"id":"me|","at":1798452000000,"items":[{"id":"mate-1","type":"activity","author":{"athleteId":"mate","name":"mate-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mate-1","athleteId":"mate","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":32,"lng":34.8},{"lat":32.01,"lng":34.8},{"lat":32.02,"lng":34.8},{"lat":32.03,"lng":34.8},{"lat":32.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}},{"id":"mine-1","type":"activity","author":{"athleteId":"me","name":"mine-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mine-1","athleteId":"me","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":31,"lng":34.8},{"lat":31.01,"lng":34.8},{"lat":31.02,"lng":34.8},{"lat":31.03,"lng":34.8},{"lat":31.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}}],"cursor":null}",
+  "storage": [
+    "get mc:feedScope",
+    "get mc_feed_page_v1",
+    "get mc_feed_page_v1",
+    "get mc_feed_page_v1",
+    "get athlete_name",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_id",
+    "get athlete_name",
+    "get coach_email",
+    "get athlete_id",
+    "get coach_email",
+    "set mc_feed_page_v1",
+  ],
+}
+`;
+
+exports[`the feed with the switch off, as before > the switches were not read: the saved page stays as it is until the fresh one 1`] = `
+{
+  "asked": [
+    "/api/features/me",
+    "/api/feed?limit=20",
+  ],
+  "cards": [
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "first": [
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "onSaved": [
+    "mate-1:map",
+    "mine-1:map",
+  ],
+  "saved": "{"v":"now","shape":1,"id":"me|","at":1798452000000,"items":[{"id":"mate-1","type":"activity","author":{"athleteId":"mate","name":"mate-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mate-1","athleteId":"mate","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":32,"lng":34.8},{"lat":32.01,"lng":34.8},{"lat":32.02,"lng":34.8},{"lat":32.03,"lng":34.8},{"lat":32.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}},{"id":"mine-1","type":"activity","author":{"athleteId":"me","name":"mine-1","avatarUrl":null,"groupName":null,"isStaff":false},"body":null,"media":[],"payload":null,"occurredAt":"2026-12-28T06:00:00Z","likeCount":0,"commentCount":0,"likedByMe":false,"likePreview":[],"commentPreview":[],"canDelete":false,"activity":{"id":"act-mine-1","athleteId":"me","garminActivityId":null,"activityName":"ריצה","activityType":"running","startTime":"2026-12-28T06:00:00Z","distance":10000,"duration":3000,"movingDuration":null,"averagePace":300,"averageHr":null,"maxHr":null,"calories":null,"elevationGain":null,"locationName":null,"perceivedRpe":null,"perceivedFeel":null,"routePreview":[{"lat":31,"lng":34.8},{"lat":31.01,"lng":34.8},{"lat":31.02,"lng":34.8},{"lat":31.03,"lng":34.8},{"lat":31.04,"lng":34.8}],"hasRoute":true,"paceBands":null,"planVerdict":null}}],"cursor":"c2"}",
+  "storage": [
+    "get mc:feedScope",
+    "get mc_feed_page_v1",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_name",
+    "get athlete_id",
+    "get coach_email",
+    "get athlete_id",
+    "get athlete_name",
+    "get coach_email",
+    "get athlete_id",
+    "get coach_email",
+    "set mc_feed_page_v1",
+  ],
+}
+`;
+
+exports[`the server with the switch off, as before > asks for the switch as often as before, and for nothing else 1`] = `
+{
+  "a member": [
+    "feature_enablements",
+  ],
+  "a member again": [],
+  "own runs only": [],
+  "staff": [],
+  "staff after": [],
+}
+`;

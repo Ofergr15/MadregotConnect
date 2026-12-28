@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET() {
 
     return NextResponse.json({ products });
   } catch (error) {
-    console.error('Failed to fetch store products:', error);
+    console.error('Failed to fetch store products:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch products' }, { status: 500 });
   }
 }

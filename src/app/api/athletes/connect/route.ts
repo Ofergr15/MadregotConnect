@@ -10,6 +10,7 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
+import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { keepsPause } from '@/lib/auth/pause';
 
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     if (inviteToken) {
       const { data: athlete, error: findError } = await supabase
         .from('athletes')
-        .select('id, email, approved, garmin_auth, status, group_id')
+        .select('id, email, name, is_academy, approved, garmin_auth, status, group_id')
         .eq('invite_token', inviteToken)
         .single();
 
@@ -113,6 +114,12 @@ export async function POST(req: NextRequest) {
       if (changesEmail && hasStar(wantedEmail)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email', message: STAR_HE }, { status: 400 });
       // Nor move a row that gives staff rights to another address: a code to that address would open it.
       if (changesEmail && await rowGivesMore(supabase, athlete.id, null)) return emailLockedResponse();
+
+      // The club's roster is in English letters, as on the join form. A name that is there already stays as it is, and the
+      // academy takes a Hebrew one (lib/names/latin formNameProblem).
+      if (name && !athlete.is_academy && nameProblem(name) === 'not-latin' && normalizeDisplayName(name) !== normalizeDisplayName(athlete.name)) {
+        return NextResponse.json({ error: 'name-not-latin', code: 'name-not-latin', message: 'השם באנגלית, כמו ב-Strava — למשל Dana Levi' }, { status: 400 });
+      }
 
       // Connecting a watch does not grant access — only coach approval flips a
       // user to 'active' (/api/admin/approve). Academy join links are issued

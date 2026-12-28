@@ -41,7 +41,8 @@ import { isEitherOfTwo } from '@/lib/plans/run-workout';
 import { loadNoClubWeek, planRowsOrThrow } from '@/lib/plans/club-week';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
-import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
+import type { Lane } from '@/lib/academy/group-lane';
+import { laneWeek, raceKey, staffRaces } from '@/lib/plans/race-days';
 import { pickPlanned, resolveRanLane, retargetToLane, type RanLane } from '@/lib/plan-execution/ran-lane';
 import { readCopyMatches, readRunMatch, saveResolvedLane } from '@/lib/plan-execution/run-match';
 
@@ -235,10 +236,10 @@ async function handleGET(request: Request) {
     noClubRead.catch(() => {});
     sharedRead.catch(() => {});
     actsRead?.catch(() => {});
+    // The runner's own rows with the drafts, for a race that staff wrote is always one (plans/race-days.ts). Every other draft is dropped below.
     const indiv = await supabase
-      .from('weekly_plans').select('parsed_workouts, created_at')
+      .from('weekly_plans').select('week_start_date, athlete_id, status, parsed_workouts, created_at')
       .eq('week_start_date', weekStart).eq('athlete_id', athleteId)
-      .in('status', PLAN_STATUSES)
       .order('created_at', { ascending: false });
     // laneWorkouts reads either stored shape: the pre-split group buckets of
     // older rows, or a unified plan, which it runs through splitIntoGroups so
@@ -260,11 +261,12 @@ async function handleGET(request: Request) {
     // ROLE-AUDIT S15: the day's plan came from the athlete's OWN weekly_plans row (a personal or 1:1
     // trainee plan), not the club week everyone runs.
     // A failed read is an error, never "no week of their own" graded against the club's.
-    const ownRows = planRowsOrThrow(indiv);
+    const ownStored = planRowsOrThrow(indiv);
+    const race = staffRaces(ownStored.map((r) => ({ ...r, athlete_id: athleteId, week_start_date: weekStart }))).get(raceKey(athleteId, weekStart));
+    const ownRows = ownStored.filter((r) => !r.status || (PLAN_STATUSES as readonly string[]).includes(r.status));
     const fromOwnPlan = ownRows.length > 0;
     if (ownRows.length) {
       planBlob = ownRows[0].parsed_workouts;
-      workouts = laneWorkouts(planBlob, lane);
     } else if (!(await noClubRead)(athleteId, weekStart)) {
       let shared = await sharedRead;
       if (isMissingColumn(shared.error, 'athlete_id')) {
@@ -276,8 +278,8 @@ async function handleGET(request: Request) {
       }
       if (shared.error) throw shared.error;
       planBlob = shared.data?.length ? shared.data[0].parsed_workouts : null;
-      workouts = planBlob ? laneWorkouts(planBlob, lane) : [];
     }
+    workouts = laneWeek(planBlob, lane, race);
     const workoutKey = runMatch?.workoutKey ?? null;
     const dayPlanned = isEitherOfTwo(workouts, date.slice(0, 10), workoutKey, fromOwnPlan) ? undefined : pickPlanned(workouts, dayOfWeek, workoutKey);
     if (!dayPlanned) {
@@ -318,7 +320,8 @@ async function handleGET(request: Request) {
     // ROLE-AUDIT S15: bands are "club training content" only when they come from the club week. A
     // personal plan is that person's own, so a teammate (anyone who may not read the verdict) gets
     // no bands from it: `bands: null` is the no-paced-plan state the chart already draws.
-    if (!mayReadVerdict && fromOwnPlan && wantsBands) bandsPayload = { bands: null };
+    // Nor from a race that staff wrote for them.
+    if (!mayReadVerdict && (fromOwnPlan || race?.days.has(planned.dayOfWeek)) && wantsBands) bandsPayload = { bands: null };
     // Everything below this line reads the athlete's activity and its laps, which
     // is work only a verdict needs. A bands-only request stops here — and so does a
     // request for a verdict this caller may not read, which is what keeps the
@@ -453,7 +456,7 @@ async function handleGET(request: Request) {
     // watch steps, the verdict, the chart bands) is graded on it.
     const laneCache = new Map<Lane, ParsedWorkout | undefined>();
     const plannedFor = (l: Lane) => {
-      if (!laneCache.has(l)) laneCache.set(l, planBlob ? pickPlanned(laneWorkouts(planBlob, l), dayOfWeek, workoutKey) : undefined);
+      if (!laneCache.has(l)) laneCache.set(l, pickPlanned(laneWeek(planBlob, l, race), dayOfWeek, workoutKey));
       return laneCache.get(l);
     };
     // The stored match belongs to this run only when the page named it.
@@ -479,7 +482,7 @@ async function handleGET(request: Request) {
     const matchedLane = lane;
     // A workout recorded in pieces: the main part is graded with the figures of all of them (plan-execution/pieces.ts).
     const piecesFor = await piecesRead;
-    const found = piecesFor(pieceRow, laneWorkouts(planBlob, lane).filter((w) => w.dayOfWeek === dayOfWeek));
+    const found = piecesFor(pieceRow, laneWeek(planBlob, lane, race).filter((w) => w.dayOfWeek === dayOfWeek));
     const pieces = found && found.workout.workoutKey === planned.workoutKey && planned.dayOfWeek === dayOfWeek ? found : null;
     const trace = (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(stored?.series) ?? traceFromLaps(laps);
     const laneSource = lane === ranLane.lane ? ranLane.source : 'assigned';

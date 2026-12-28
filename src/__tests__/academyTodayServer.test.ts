@@ -16,6 +16,7 @@ const stream = vi.fn(() => { throw new Error('no Stream in tests'); });
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => stream() }));
 
 const { loadTraineeToday } = await import('@/lib/academy/today-server');
+const { forgetSentDate } = await import('@/lib/academy/sent-date');
 const { clearYouthCache } = await import('@/lib/youth/world');
 
 // Tuesday 13 October 2026, Israel (UTC+3).
@@ -82,7 +83,7 @@ async function member(opts: Partial<Parameters<typeof loadTraineeToday>[2]> = {}
 }
 
 beforeEach(() => {
-  clearYouthCache();
+  clearYouthCache(); forgetSentDate();
   stream.mockClear();
   seed();
 });
@@ -108,6 +109,67 @@ describe('the member gate', () => {
   it('an athlete read that fails outright is an error, not "not a member"', async () => {
     seed({ ...SCHEMA, athletes: ['id'] });
     await expect(read()).rejects.toThrow('trainee record not read');
+  });
+});
+
+describe('when it was sent (`watch_sent_date`, of the trainee)', () => {
+  const FLAGS = { ...SCHEMA, athletes: [...ATHLETE_COLS, 'role'], feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'] };
+  const sentToday = (o: Record<string, unknown> = {}) => {
+    plan(TRAINEE, [easy(2, 'easy', 8000), easy(3, 'next', 6000)]);
+    const planId = db.tables.weekly_plans.at(-1)!.id;
+    for (const [workout_date, at] of [[TODAY, '2026-10-10T22:30:00Z'], [TOMORROW, '2026-10-12T08:00:00Z']]) db.tables.workout_deliveries.push({ athlete_id: TRAINEE, workout_date, status: 'success', plan_id: planId, workout_key: null, created_at: at, ...o });
+  };
+  const cards = async (opts = {}) => { const { payload } = await member(opts); return [payload.card, payload.next].map((c) => c && [c.onWatch, c.sentAt]); };
+
+  it('off, or another one\'s: the answer and the read are as before, with no created_at asked for', async () => {
+    seed(FLAGS); // no created_at on this table: a read that asks for it answers with no deliveries
+    sentToday();
+    db.tables.feature_enablements.push({ feature: 'watch_sent_date', scope_type: 'athlete', scope_id: COACH, enabled: true });
+    expect((await cards())[0]).toEqual([true, undefined]);
+    const said = [await member(), await member({ now: EVENING })].map((m) => m.payload);
+    expect(JSON.stringify(said)).not.toContain('sentAt');
+    if (process.env.OFF_ANSWER) (await import('node:fs')).writeFileSync(`${process.env.OFF_ANSWER}.home`, JSON.stringify([said, db.log.filter((q) => q.table === 'workout_deliveries')]).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id'));
+  });
+
+  it('on: the day\'s card and the next one say when, by our own rows', async () => {
+    seed({ ...FLAGS, workout_deliveries: [...SCHEMA.workout_deliveries, 'created_at'] });
+    sentToday();
+    db.tables.feature_enablements.push({ feature: 'watch_sent_date', scope_type: 'athlete', scope_id: TRAINEE, enabled: true });
+    expect((await cards())[0]).toEqual([true, '2026-10-10T22:30:00.000Z']);
+    expect((await cards({ now: EVENING }))[0]).toEqual([true, '2026-10-12T08:00:00.000Z']);
+  });
+
+  it('the switch is read once a minute, for everybody while nobody has it; a read that failed is off and is asked again', async () => {
+    const asks = () => db.log.filter((q) => q.table === 'feature_enablements' && q.filters.some((f) => JSON.stringify(f).includes('watch_sent_date'))).length;
+    seed({ ...FLAGS, workout_deliveries: [...SCHEMA.workout_deliveries, 'created_at'] });
+    sentToday();
+    await member(); await member();
+    expect(asks()).toBe(1);
+    db.tables.feature_enablements.push({ feature: 'watch_sent_date', scope_type: 'athlete', scope_id: TRAINEE, enabled: true });
+    expect((await cards())[0]).toEqual([true, undefined]);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+    try {
+      expect((await cards())[0]).toEqual([true, '2026-10-10T22:30:00.000Z']);
+      const n = asks();
+      await member();
+      expect(asks()).toBe(n);
+    } finally { vi.useRealTimers(); }
+    forgetSentDate();
+    const whole = db;
+    db = { ...whole, client: failingReads(whole.client, (t) => t === 'feature_enablements') };
+    expect((await cards())[0]).toEqual([true, undefined]);
+    db = whole;
+    expect((await cards())[0]).toEqual([true, '2026-10-10T22:30:00.000Z']);
+  });
+
+  it('on, and it did not arrive or its time is not known: nothing is said', async () => {
+    for (const [o, want] of [[{ status: 'failed' }, [false, undefined]], [{ created_at: null }, [true, undefined]]] as const) {
+      seed({ ...FLAGS, workout_deliveries: [...SCHEMA.workout_deliveries, 'created_at'] });
+      forgetSentDate();
+      sentToday(o);
+      db.tables.feature_enablements.push({ feature: 'watch_sent_date', scope_type: 'athlete', scope_id: TRAINEE, enabled: true });
+      expect((await cards())[0]).toEqual(want);
+    }
   });
 });
 

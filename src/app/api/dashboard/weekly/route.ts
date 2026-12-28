@@ -20,6 +20,7 @@ import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
 import { weekTargetRange } from '@/lib/plans/week-target';
 import type { Lane } from '@/lib/academy/group-lane';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // A coach pushes a new plan roughly once a week (weekly_plans has only 10
 // rows total, live-verified), so a few minutes of staleness is invisible to
@@ -237,7 +238,7 @@ async function handleGET(request: Request) {
     });
   } catch (error) {
     rethrowIfDynamicBailout(error);
-    console.error('Weekly dashboard error:', error);
+    console.error('Weekly dashboard error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch weekly data', code: 'internal' }, { status: 500 });
   }
 }

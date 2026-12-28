@@ -9,6 +9,7 @@ import { ENABLEMENTS_TABLE, ENABLEMENT_AUDIT_TABLE } from '@/lib/features/server
 import { athleteToggleFacts, managedAthletes, toggleCaller } from '@/lib/features/manage-server';
 import { internalErrorBody } from '@/lib/api-error';
 import { EASY_MARK } from '@/lib/watch/easy-hold';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ feat
       migrationPending: auditErr ? isMissingTable(auditErr) : false,
     });
   } catch (error: any) {
-    console.error('[features] GET failed', error);
+    console.error('[features] GET failed', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
@@ -120,7 +121,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
     }
     return NextResponse.json({ ok: true, scopeType, scopeId, enabled, setBy, setAt });
   } catch (error: any) {
-    console.error('[features] PUT failed', error);
+    console.error('[features] PUT failed', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

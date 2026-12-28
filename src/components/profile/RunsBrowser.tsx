@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { BarChart3, CalendarDays, ChevronLeft, ChevronRight, Route } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn, formatActivityDateWith, israelToday } from '@/lib/utils';
-import { SegmentedControl } from '@/components/ui';
+import { PartialNote, SegmentedControl } from '@/components/ui';
 import { formatPace } from '@/components/activity/format';
 import { RouteMinimap } from '@/components/RouteMinimap';
 import { PrBadge, usePrRuns } from '@/components/PrBadge';
@@ -53,17 +53,19 @@ export function RunsBrowser({ athleteId, weeks }: { athleteId: string; weeks: Br
 }
 
 function useRangeRuns(athleteId: string, from: string | null, to: string | null) {
-  const { data, isLoading } = useApi<{ runs: RangeRun[] }>(
+  const { data, error, isLoading, mutate } = useApi<{ runs: RangeRun[] }>(
     from && to ? `/api/athletes/${athleteId}/runs?from=${from}&to=${to}` : null,
+    // Another week or month: never the runs of the one before it under the new heading.
+    { keepPreviousData: false },
   );
-  return { runs: data?.runs ?? [], loading: isLoading && !data };
+  return { runs: data?.runs ?? [], loading: isLoading && !data, retry: error && !data ? () => { void mutate(); } : undefined };
 }
 
 function WeeksView({ athleteId, weeks }: { athleteId: string; weeks: BrowserWeek[] }) {
   const t = useTranslations('profile');
   const [picked, setPicked] = useState<string | null>(null);
   const selected = weeks.find((w) => w.weekStart === picked) ?? weeks[weeks.length - 1] ?? null;
-  const { runs, loading } = useRangeRuns(athleteId, selected?.weekStart ?? null, selected ? addDays(selected.weekStart, 7) : null);
+  const { runs, loading, retry } = useRangeRuns(athleteId, selected?.weekStart ?? null, selected ? addDays(selected.weekStart, 7) : null);
   const peak = Math.max(...weeks.map((w) => w.km), 1);
 
   if (!selected) return <p className="mt-3 text-sm font-light text-ink-400">{t('noKmHistory')}</p>;
@@ -101,7 +103,7 @@ function WeeksView({ athleteId, weeks }: { athleteId: string; weeks: BrowserWeek
         km={selected.km}
         count={selected.runs}
       />
-      <RunRows runs={runs} loading={loading} empty={t('runsNoneInWeek')} />
+      <RunRows runs={runs} loading={loading} retry={retry} empty={t('runsNoneInWeek')} />
     </>
   );
 }
@@ -113,7 +115,7 @@ function CalendarView({ athleteId }: { athleteId: string }) {
   const today = israelToday();
   const [month, setMonth] = useState(() => monthRange(today).from);
   const { from, to } = monthRange(month);
-  const { runs, loading } = useRangeRuns(athleteId, from, to);
+  const { runs, loading, retry } = useRangeRuns(athleteId, from, to);
   const cells = useMemo(() => calendarCells(from, runs), [from, runs]);
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   // The day under the grid: the one tapped, else the latest this month with a run.
@@ -147,7 +149,7 @@ function CalendarView({ athleteId }: { athleteId: string }) {
             {new Date(`${from}T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
           </p>
           <p className="text-xs font-light text-ink-400">
-            <bdi dir="ltr" className="tabular-nums">{monthKm}</bdi> {tc('km')} · {t('runsCount', { count: runs.length })}
+            {loading || retry ? '\u00a0' : <><bdi dir="ltr" className="tabular-nums">{monthKm}</bdi> {tc('km')} · {t('runsCount', { count: runs.length })}</>}
           </p>
         </div>
         <button
@@ -204,7 +206,7 @@ function CalendarView({ athleteId }: { athleteId: string }) {
           count={day.runs.length}
         />
       )}
-      <RunRows runs={day?.runs.slice().reverse() ?? []} loading={loading} empty={t('runsNoneInMonth')} />
+      <RunRows runs={day?.runs.slice().reverse() ?? []} loading={loading} retry={retry} empty={t('runsNoneInMonth')} />
     </>
   );
 }
@@ -222,12 +224,14 @@ function ListHead({ title, km, count }: { title: string; km: number; count: numb
   );
 }
 
-function RunRows({ runs, loading, empty }: { runs: RangeRun[]; loading: boolean; empty: string }) {
+function RunRows({ runs, loading, retry, empty }: { runs: RangeRun[]; loading: boolean; /** Set when the read failed: the row says so and offers it. */ retry?: () => void; empty: string }) {
   const t = useTranslations('profile');
   const tc = useTranslations('common');
+  const tl = useTranslations('loadError');
   const locale = useLocale();
   const prRuns = usePrRuns();
   if (loading) return <p className="py-4 text-center text-sm font-light text-ink-400">…</p>;
+  if (retry) return <PartialNote onRetry={retry} text={tl('title')} />;
   if (runs.length === 0) return <p className="py-3 text-sm font-light text-ink-400">{empty}</p>;
   return (
     <ul className="divide-y divide-page">

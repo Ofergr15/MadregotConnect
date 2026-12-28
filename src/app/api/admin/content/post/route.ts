@@ -5,6 +5,7 @@ import { requireContentLevel } from '@/lib/access/require-content';
 import { COACH_ID } from '@/lib/constants';
 import { shapePostResults } from '@/lib/content/hub';
 import { recentPublished } from '@/lib/publish/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,12 +24,13 @@ export async function GET(request: Request) {
   if (!UUID.test(id)) return NextResponse.json({ error: 'id required' }, { status: 400 });
   const db = createServerClient();
   try {
-    const { data: item } = await db.from('feed_items').select('id, body, payload, media, occurred_at, comment_count, author_athlete_id, type')
+    const { data: item, error: itemErr } = await db.from('feed_items').select('id, body, payload, media, occurred_at, comment_count, author_athlete_id, type')
       .eq('id', id).is('deleted_at', null).maybeSingle();
+    if (itemErr) throw itemErr; // not read is not "no such post"
     const row = item as { id: string; body: string | null; payload: Record<string, unknown> | null; media: Array<{ url?: string }> | null; occurred_at: string; comment_count: number | null; author_athlete_id: string | null; type: string } | null;
     if (!row || row.type !== 'announcement' || row.author_athlete_id) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     const surveyId = typeof row.payload?.surveyId === 'string' ? row.payload.surveyId : null;
-    const [{ data: likes }, { data: people }, survey, summary] = await Promise.all([
+    const [{ data: likes, error: likesErr }, { data: people, error: peopleErr }, survey, summary] = await Promise.all([
       db.from('feed_likes').select('athlete_id').eq('feed_item_id', id),
       db.from('athletes').select('id, name, last_seen_at').eq('coach_id', COACH_ID).eq('status', 'active'),
       surveyId
@@ -42,6 +44,7 @@ export async function GET(request: Request) {
       // The same row the hub shows, so the header and the "delivered" number match it.
       recentPublished(db, 60).then((list) => list.find((p) => p.id === id) ?? null).catch(() => null),
     ]);
+    if (likesErr || peopleErr) throw likesErr || peopleErr;
     if (survey?.[0].error) throw survey[0].error;
     const results = shapePostResults({
       postedAt: row.occurred_at,
@@ -67,7 +70,7 @@ export async function GET(request: Request) {
       results,
     });
   } catch (err) {
-    console.error('[admin/content/post] failed:', err);
+    console.error('[admin/content/post] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

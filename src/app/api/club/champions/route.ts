@@ -9,6 +9,7 @@ import { gateChampions } from '@/lib/champions/approval';
 import { settleLater, tableMode } from '@/lib/result-approval/tables';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { CHAMP_DISTANCES, board, isExternalRunnerId, type ChampScope, type ChampSex } from '@/lib/champions/table';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
   } catch (err: unknown) {
     // readResults rethrows a PostgrestError; it went out as Next's bare 500. The log gets
     // the real error, the caller a fixed body with a code — never Supabase's text (T111).
-    console.error('GET /api/club/champions error:', err);
+    console.error('GET /api/club/champions error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load champions'), { status: 500 });
   }
 }

@@ -29,6 +29,8 @@ export interface YearMoment {
   route: Array<{ lat: number; lng: number }>;
   /** `route` is a shared picture's, already cut on the server (lib/share/picture-route.ts). Empty = no line. */
   routeCut?: true;
+  /** `route` was made for a teammate with the switch `route_area_cut` on. Absent = off, also in a copy the browser saved before. */
+  areaCut?: true;
 }
 
 export interface YearStats {

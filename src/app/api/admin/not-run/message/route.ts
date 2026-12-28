@@ -9,6 +9,7 @@ import {
 import { loadNotRun } from '@/lib/admin/not-run-server';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { nameOr } from '@/lib/notifications/catalog';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
       ...choice.echo,
     });
   } catch (err) {
-    console.error('[api/admin/not-run/message]', err);
+    console.error('[api/admin/not-run/message]', errorCode(err));
     return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

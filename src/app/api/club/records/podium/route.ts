@@ -11,6 +11,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { withoutYouthRecords, youthAthleteIds } from '@/lib/youth/world';
 import { podium } from '@/lib/records/podium';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -69,7 +70,7 @@ export async function GET(request: Request) {
     }));
     return NextResponse.json({ podiums, asOf: snapshot.computedAt ?? null }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('GET /api/club/records/podium failed:', error);
+    console.error('GET /api/club/records/podium failed:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

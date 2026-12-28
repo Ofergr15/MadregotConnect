@@ -167,7 +167,9 @@ async function planScores(db: Db, rows: ActivityRow[], viewerId: string | null, 
   for (let i = 0; i < rows.length; i += CHUNK) {
     const chunk = rows.slice(i, i + CHUNK);
     const lapsRes = await db.from('athlete_activities').select('id, laps').in('id', chunk.map((r) => r.id));
-    const laps = new Map(((lapsRes.error ? [] : lapsRes.data) || []).map((r: { id: string; laps: unknown }) => [r.id, r.laps]));
+    // Without the laps a run would be graded by its average alone: no score instead.
+    if (lapsRes.error) { for (const r of chunk) out.set(r.id, null); continue; }
+    const laps = new Map((lapsRes.data || []).map((r: { id: string; laps: unknown }) => [r.id, r.laps]));
     const verdictRows: VerdictActivityRow[] = chunk.map((r) => ({ ...r, laps: laps.get(r.id) ?? null }));
     const v = await loadFeedPlanVerdicts(db, verdictRows, { athleteId: viewerId, isStaff: true }, undefined, copies).catch(() => new Map());
     for (const r of chunk) out.set(r.id, v.get(r.id)?.score ?? null);

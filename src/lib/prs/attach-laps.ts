@@ -1,6 +1,7 @@
 import { PR_BUCKETS, type RunActivityRow } from './pr-buckets';
 import type { LapLike } from './best-segment';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * Fills in `laps` on the runs that could contain a PR segment.
@@ -70,7 +71,7 @@ export async function loadPrLaps(
     }
     return byId.size ? byId : null;
   } catch (err) {
-    console.warn('PR segments unavailable (laps not loaded):', err);
+    console.warn('PR segments unavailable (laps not loaded):', errorCode(err));
     return null;
   }
 }

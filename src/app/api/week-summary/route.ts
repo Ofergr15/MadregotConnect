@@ -7,6 +7,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { israelToday } from '@/lib/utils';
 import { FEATURE_KEY, UNSUPPORTED_FIELDS, WEEK_RANGES, windowContaining, windowFrom, type WeekRange } from '@/lib/week-summary/model';
 import { loadMeSummary, readClubDefault, readMe, readMine, settingsView } from '@/lib/week-summary/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
       : own;
     return NextResponse.json({ summary, window: w, me, settings, unsupported: UNSUPPORTED_FIELDS }, { headers: PRIVATE });
   } catch (err) {
-    console.error('[week-summary] read failed:', err);
+    console.error('[week-summary] read failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to read the week'), { status: 500, headers: PRIVATE });
   }
 }

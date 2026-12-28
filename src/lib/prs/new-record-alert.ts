@@ -12,7 +12,7 @@ import { readPrExclusions, type PrExclusions } from './exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { areTwins, withoutTwins, type TwinCandidate } from '@/lib/academy/twins';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { noteSwallowed } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { personalRecordCardAllowed } from './record-card-gate';
 import { tellAdmins } from '@/lib/result-approval/notify';
 import { askEarly, publicView, readContext, type PublicView } from '@/lib/result-approval/readers';
@@ -238,7 +238,7 @@ export async function postPersonalRecordCard(
     });
     return !error;
   } catch (err) {
-    console.warn('personal record card skipped:', err);
+    console.warn('personal record card skipped:', errorCode(err));
     return false;
   }
 }

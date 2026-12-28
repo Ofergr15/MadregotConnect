@@ -15,6 +15,11 @@ function legacyClubPack(name: string | null): string {
   return 'בלי דבוקה';
 }
 
+it("reads the names the club's groups have: packs 1, 2, 3, and a group that is no pack", () => {
+  const packs = ['Group A - SUB 2:30', 'Group B - SUB 2:35', 'Group C - SUB 2:45', 'Review Demo'].map((n) => resolveGroup(n).index);
+  expect(packs).toEqual([0, 1, 2, -1]); // counted from 0; -1 = none
+});
+
 describe('call sites routed through resolveGroup', () => {
   const names = ['Group 1', 'Group A - SUB 2:30', 'group b', 'SUB 2:35', 'Group 3', 'sub 2:45', 'Group C', 'Sprinters', '', null, '  Group 2  '];
 

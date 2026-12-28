@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useFeature } from '@/lib/features/use-feature';
 import { cn } from '@/lib/utils';
-import { Spinner } from '@/components/ui';
+import { Spinner, LoadError } from '@/components/ui';
 import { ageLabel } from '@/lib/race-live/viewer';
 import type { PreflightCheck } from '@/lib/race-live/preflight';
 import type { RaceDayStatus } from '@/lib/race-live/status';
@@ -50,7 +50,7 @@ export default function RaceDayStatusPage({ params }: { params: Promise<{ eventI
   }
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(i); }, []);
 
-  if (pre.error && st.error) return <p className="p-6 text-center text-ink-500">{t('loadFailed')}</p>;
+  if (pre.error && st.error && !pre.data && !st.data) return <LoadError title={t('loadFailed')} onRetry={() => { void pre.mutate(); void st.mutate(); }} />;
   if (!pre.data && !st.data) return <div className="flex justify-center py-16"><Spinner /></div>;
 
   const s = st.data;

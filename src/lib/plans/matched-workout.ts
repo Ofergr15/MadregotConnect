@@ -13,6 +13,7 @@ import {
   type MatchMethod,
 } from '@/lib/plans/match-athlete-activities';
 import { droppedCopiesOf } from '@/lib/plan-execution/run-match';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -163,7 +164,7 @@ export async function ensureMatchedWorkout(
       const persisted = await lookup(supabase, activityId, athleteId);
       if (persisted) return persisted;
     } catch (error) {
-      if (!isMissingMatchesTable(error)) console.warn(`Matcher for ${activityId} skipped:`, error);
+      if (!isMissingMatchesTable(error)) console.warn(`Matcher for ${activityId} skipped:`, errorCode(error));
     }
   }
   return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));

@@ -60,7 +60,7 @@ export default function ClaimPage() {
   };
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center p-4" dir="rtl">
+    <div className="min-h-viewport bg-page flex items-center justify-center p-4" dir="rtl">
       <Card className="max-w-md w-full text-center">
         <div className="flex items-center justify-center">
           <img src="/images/logo.png" alt="Madregot" className="h-10 w-10 object-contain brightness-0 invert" />

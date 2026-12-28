@@ -91,7 +91,9 @@ async function onFor(u: User): Promise<FeatureKey[]> {
 describe('T-13 defaults', () => {
   it('the ten approved switches are on, and each has an audience', () => {
     for (const k of ON) expect(FEATURES[k].defaultEnabled, k).toBe(true);
-    expect(Object.keys(DEFAULT_AUDIENCE).sort()).toEqual([...ON].sort());
+    // And the one of item 168 (its own right: packManageRight.test.ts): a runner's app is not told that it is on.
+    expect(Object.keys(DEFAULT_AUDIENCE).sort()).toEqual([...ON, 'academy_manages_club_packs'].sort());
+    expect(defaultReaches('academy_manages_club_packs', { isStaff: false, isSuperUser: false, role: 'runner' })).toBe(false);
   });
 
   it('money, the pain pages and the people page stay off', () => {

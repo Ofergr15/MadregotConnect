@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ChevronLeft, MapPin } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { BackNav, Sheet, SkeletonList } from '@/components/ui';
+import { BackNav, Sheet, SkeletonList, LoadError } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { PodiumCard } from '@/components/podium/PodiumCard';
 
@@ -56,7 +56,7 @@ function Logo({ p, size }: { p: CorePerk; size: number }) {
 
 function CoreScreen() {
   const t = useTranslations('corePerksPage');
-  const { data, error } = useApi<Data>('/api/perks/core');
+  const { data, error, mutate } = useApi<Data>('/api/perks/core');
   const welcome = useSearchParams().get('welcome') === '1';
   const [hello, setHello] = useState(false);
   const [open, setOpen] = useState<CorePerk | null>(null);
@@ -74,7 +74,10 @@ function CoreScreen() {
       <div className="flex h-11 items-center">
         <BackNav label={t('back')} href="/dashboard/profile" className="mb-0" />
       </div>
-      {error && <p className="rounded-[16px] bg-card px-4 py-3 text-sm text-ink-500">{t('coreOnly')}</p>}
+      {/* "Core runners only" is a refusal, not a dropped connection: a core runner offline was told they are not one. */}
+      {error && !data && ([401, 403].includes((error as { status?: number }).status ?? 0)
+        ? <p className="rounded-[16px] bg-card px-4 py-3 text-sm text-ink-500">{t('coreOnly')}</p>
+        : <LoadError onRetry={() => { void mutate(); }} />)}
       {!data && !error && <SkeletonList count={4} />}
       {data && (
         <>

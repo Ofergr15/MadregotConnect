@@ -47,9 +47,14 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
     // Item 142: with the owner's approval on, asked an hour ahead, and stamped only once it was answered.
     const say = state === 'open' && !r.notified_remind_at && now.getTime() >= remindAt - ASK_AHEAD_MS
       ? await askReminder(db, round, remindAt, now.getTime()) : null;
-    if (say !== 'wait' && state === 'open' && now.getTime() >= remindAt && !r.notified_remind_at && (await stamp('notified_remind_at'))) {
-      if (say === 'drop') { fired.push('podiumRemind → not approved'); continue; }
+    if (say !== 'wait' && state === 'open' && now.getTime() >= remindAt && !r.notified_remind_at) {
+      if (say === 'drop') {
+        if (await stamp('notified_remind_at')) fired.push('podiumRemind → not approved');
+        continue;
+      }
+      // Read before it is marked as sent: a read that failed after the mark meant that nobody was ever reminded.
       const [core, orders] = await Promise.all([audienceOf(db, round), loadOrders(db, round.id)]);
+      if (!(await stamp('notified_remind_at'))) continue;
       const sent = new Set(orders.filter((o) => o.submittedAt).map((o) => o.athleteId));
       const drafts = new Set(orders.filter((o) => !o.submittedAt && itemCount(o.items) > 0).map((o) => o.athleteId));
       const due = core.filter((a) => !sent.has(a.id));
@@ -60,8 +65,9 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
       if (say) await say(send, () => null); else await send();
       fired.push(`podiumRemind → ${due.length}`);
     }
-    if (state === 'locked' && !r.notified_lock_at && (await stamp('notified_lock_at'))) {
+    if (state === 'locked' && !r.notified_lock_at) {
       const [orders, products] = await Promise.all([loadOrders(db, round.id), loadProducts(db)]);
+      if (!(await stamp('notified_lock_at'))) continue;
       const sent = orders.filter((o) => o.submittedAt);
       const items = sent.reduce((s, o) => s + itemCount(o.items), 0);
       const total = sent.reduce((s, o) => s + orderTotal(o.items, products), 0);

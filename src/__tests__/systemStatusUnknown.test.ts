@@ -112,6 +112,16 @@ describe('GET /api/admin/overview', () => {
     expect((await get()).system.syncedLast24h).toBe(0);
   });
 
+  it('a failed count of what waits is "not known", never 0; the members not read fail the answer', async () => {
+    answer = (q) => (['signup_requests', 'weekly_plans', 'feedback'].includes(q.table) ? FAILED : base(q));
+    expect((await get()).attention).toMatchObject({ pendingRegistrations: null, openReports: null, nextWeekPublished: null });
+    answer = (q) => (q.table === 'workout_deliveries' && has(q, 'eq', 'status') ? FAILED : base(q));
+    expect((await get()).club.deliverySuccessRate).toBeNull();
+    answer = (q) => (q.table === 'athletes' && !q.head ? FAILED : base(q));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect(await get()).toEqual({ error: 'Failed to build admin overview' });
+  });
+
   it('24-hour delivery: nothing sent and a failed count can be told apart', async () => {
     answer = (q) => (q.table === 'workout_deliveries' && has(q, 'gte', 'created_at') ? { count: 0 } : base(q));
     expect((await get()).club).toMatchObject({ deliverySuccessRate: 90, deliverySuccessRate24h: null, deliveryCount24h: 0 });

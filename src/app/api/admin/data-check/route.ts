@@ -4,6 +4,7 @@ import { requireStaff } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { buildDataCheck, type ProviderState } from '@/lib/admin/data-check';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
       res = await db.from('athletes').select(BASE).eq('id', athleteId).maybeSingle() as typeof res;
     }
     if (res.error) {
-      console.error('[admin/data-check] athlete read failed:', res.error);
+      console.error('[admin/data-check] athlete read failed:', errorCode(res.error));
       return NextResponse.json({ error: 'Failed to read athlete' }, { status: 500 });
     }
     if (!res.data) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
       .lt('start_time', `${addDaysToDateStr(today, 2)}T00:00:00Z`)
       .limit(1000);
     if (acts.error) {
-      console.error('[admin/data-check] activities read failed:', acts.error);
+      console.error('[admin/data-check] activities read failed:', errorCode(acts.error));
       return NextResponse.json({ error: 'Failed to read activities' }, { status: 500 });
     }
     const activityDates = ((acts.data || []) as Array<{ start_time: string }>)
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err) {
-    console.error('[admin/data-check] failed:', err);
+    console.error('[admin/data-check] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to build the data check' }, { status: 500 });
   }
 }

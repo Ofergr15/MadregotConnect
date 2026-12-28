@@ -366,18 +366,22 @@ export interface WeekPoll {
 /**
  * The polls of a week, for "תחילת שבוע": every staff poll open at some point in it
  * (the retired weekly pack polls, created by the cron, are left out), with how many answered.
+ * Throws when it was not read: "no polls" and "0 answered" are answers.
  */
 export async function pollsOfWeek(supabase: Db, weekStart: string, weekEnd: string, now: Date = new Date()): Promise<WeekPoll[]> {
-  const { data } = await supabase.from('surveys').select('id, question_he, closes_at, created_at, created_by, audience_type, audience_id')
+  const { data, error } = await supabase.from('surveys').select('id, question_he, closes_at, created_at, created_by, audience_type, audience_id')
     .lte('created_at', `${weekEnd}T23:59:59+03:00`).or(`closes_at.is.null,closes_at.gte.${weekStart}T00:00:00+03:00`)
     .order('created_at', { ascending: false }).limit(20);
+  if (error) throw error;
   const rows = ((data || []) as Array<{ id: string; question_he: string; closes_at: string | null; created_at: string; created_by: string | null; audience_type: string; audience_id: string | null }>)
     .filter((r) => r.created_by !== 'cron' && (r.closes_at || r.created_at >= `${weekStart}`));
   if (!rows.length) return [];
-  const [{ data: resp }, { data: people }] = await Promise.all([
-    supabase.from('survey_responses').select('survey_id, athlete_id').in('survey_id', rows.map((r) => r.id)),
+  const [{ data: resp, error: respError }, { data: people, error: peopleError }] = await Promise.all([
+    // Twenty polls of a whole club pass the first thousand answers.
+    readAllRows<{ survey_id: string; athlete_id: string }>((from, to) => supabase.from('survey_responses').select('survey_id, athlete_id').in('survey_id', rows.map((r) => r.id)).order('id').range(from, to)),
     supabase.from('athletes').select('id, group_id, is_academy').eq('coach_id', COACH_ID).eq('status', 'active').or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`),
   ]);
+  if (respError || peopleError) throw respError ?? peopleError;
   const who = new Map<string, Set<string>>();
   for (const r of (resp || []) as Array<{ survey_id: string; athlete_id: string }>) {
     const s = who.get(r.survey_id) ?? new Set<string>(); s.add(r.athlete_id); who.set(r.survey_id, s);

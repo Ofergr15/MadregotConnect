@@ -4,13 +4,12 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { inAcademyNow, packMoveRight } from '@/lib/groups/pack-move-right';
-import { mayManageClubPerson } from '@/lib/groups/pack-manage-right';
+import { refuseClubPerson } from '@/lib/groups/pack-manage-right';
 import { afterPackMove, hearsLeftPack, previewWatchEffect } from '@/lib/groups/pack-move';
 import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove, type MoveRpcResult } from '@/lib/groups/pack-move-api';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
-
-const notInAcademy = () => NextResponse.json({ error: 'Only people in the academy can be moved', code: 'not_in_academy' }, { status: 403 });
 
 /**
  * POST /api/admin/pack-move  { athleteId, toGroupId: packId | null, dryRun?: boolean, reason?: string }
@@ -18,7 +17,7 @@ const notInAcademy = () => NextResponse.json({ error: 'Only people in the academ
  * A coach moves one runner to another pack, from today (task 152). An admin or a club coach
  * (role sweep M8, matching iOS CoachPacksModel.swift:20 A / C); an academy manager only for people
  * who are in the academy now (RR-23, 403 `not_in_academy`), read again right before the move, and, while
- * `academy_manages_club_packs` is on, for club people in packs 1-3 (lib/groups/pack-manage-right.ts); an
+ * `academy_manages_club_packs` is on, for club people from one of packs 1-3 to another (lib/groups/pack-manage-right.ts); an
  * academy coach not at all (lib/groups/pack-move-right.ts). Never while viewing as someone. Always answers with the effect summary — what changes on the watch
  * (lib/groups/pack-move.ts previewWatchEffect), whether a Saturday change of the member's
  * own is cancelled, and that the runner is told. `dryRun: true` stops there: nothing written.
@@ -44,8 +43,13 @@ export async function POST(request: Request) {
     ]);
     if (aErr || gErr) throw aErr ?? gErr;
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club', code: 'not_found' }, { status: 404 });
-    const mayClub = () => mayManageClubPerson(db, caller, body.athleteId, body.toGroupId);
-    if (right === 'academy' && !inAcademyNow(athlete) && !(await mayClub())) return notInAcademy();
+    // An academy manager and somebody who is not in the academy: the answer to send, or null = go on.
+    const refuseClub = async (p: Parameters<typeof inAcademyNow>[0]) => {
+      const no = right === 'academy' && !inAcademyNow(p) ? await refuseClubPerson(db, caller, body.athleteId, body.toGroupId, 'Only people in the academy can be moved') : null;
+      return no && NextResponse.json(no.body, { status: no.status });
+    };
+    const refused = await refuseClub(athlete);
+    if (refused) return refused;
     if (athlete.status === 'removed') return NextResponse.json({ error: 'Athlete was removed from the club', code: 'conflict' }, { status: 409 });
     const packs = (groups ?? []) as Array<{ id: string; name: string | null }>;
     if (body.toGroupId && !packs.some((g) => g.id === body.toGroupId)) return NextResponse.json({ error: 'Unknown pack', code: 'bad_request' }, { status: 400 });
@@ -66,7 +70,8 @@ export async function POST(request: Request) {
       // The watch was checked in between: whoever left the academy meanwhile is not moved.
       const { data: now, error: nowErr } = await db.from('athletes').select('status, approved, is_academy').eq('id', body.athleteId).eq('coach_id', COACH_ID).maybeSingle();
       if (nowErr) throw nowErr;
-      if (!inAcademyNow(now) && !(await mayClub())) return notInAcademy();
+      const refusedNow = await refuseClub(now);
+      if (refusedNow) return refusedNow;
     }
     const { data, error } = await db.rpc('move_athlete_group', {
       p_athlete_id: body.athleteId, p_to_group_id: body.toGroupId, p_coach_id: COACH_ID, p_from_date: fromDate,
@@ -86,7 +91,7 @@ export async function POST(request: Request) {
     after(() => afterPackMove(db, move));
     return NextResponse.json({ dryRun: false, moved: true, moveId: result.move_id ?? null, ...summary });
   } catch (err) {
-    console.error('[api/admin/pack-move]', err);
+    console.error('[api/admin/pack-move]', errorCode(err));
     return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

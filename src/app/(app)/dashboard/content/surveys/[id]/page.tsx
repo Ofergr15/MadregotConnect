@@ -3,6 +3,7 @@
 import { use, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { SurveyResultsView, type SurveyResultsData } from '@/components/content/SurveyResults';
 import { useContentLevels } from '@/components/content/use-hub';
@@ -18,7 +19,9 @@ export default function SurveyResultsPage({ params }: { params: Promise<{ id: st
   const [note, setNote] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
 
-  if (error) return <p className="py-10 text-center text-sm text-ink-400">{t((error as { status?: number }).status === 404 ? 'notFound' : 'failed')}</p>;
+  // It is read again every 30 seconds: one failed refresh does not take the results off the screen.
+  if (error && (error as { status?: number }).status === 404) return <p className="py-10 text-center text-sm text-ink-400">{t('notFound')}</p>;
+  if (error && !data) return <LoadError title={t('failed')} onRetry={() => { void mutate(); }} />;
   if (!data) return <p role="status" className="py-10 text-center text-sm text-ink-400">{t('loading')}</p>;
 
   const act = async (action: 'remind' | 'close') => {

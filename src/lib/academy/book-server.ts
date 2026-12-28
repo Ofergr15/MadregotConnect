@@ -7,9 +7,11 @@
  * better than one that does not load.
  */
 
+import { withPacedFor } from './paced-for';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { resolveGroup } from '@/lib/utils';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { givenPlans, takenBackIds, type GivenPlanRow } from '@/lib/plans/given-plan';
@@ -43,12 +45,12 @@ export async function loadThresholdSources(supabase: Supabase, athleteIds: strin
   if (!athleteIds.length) return out;
   // Migration 108's `status` first, then the shape before it. Typed loosely because the two
   // selects differ by exactly that column.
-  const read = (columns: string) => supabase
+  const read = (columns: string) => readAllRows<Record<string, unknown>>((from, to) => supabase
     .from('academy_tests')
     .select(columns)
     .in('athlete_id', athleteIds)
     .in('protocol', [...PRICING_PROTOCOLS])
-    .order('test_date', { ascending: false });
+    .order('test_date', { ascending: false }).order('id').range(from, to));
   let { data, error }: { data: any[] | null; error: unknown } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason, status');
   if (error && isMissingColumn(error)) {
     ({ data, error } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason'));
@@ -330,7 +332,8 @@ export function seniorSeedWorkouts(
   const basis = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, lane, laneRefs: refs, thresholdSec });
   return forNoTest(club, extractWorkouts(club, lane), lane, thresholdSec)
     .filter((w) => w && typeof w.dayOfWeek === 'number')
-    .map((w) => ({ ...w, steps: restateSteps(w.steps, basis.scale) }));
+    // At their own pace only when the packs' are known: otherwise the paces are still the club's.
+    .map((w) => withPacedFor({ ...w, steps: restateSteps(w.steps, basis.scale) }, refs ? thresholdSec : null));
 }
 
 export interface RosterTrainee {

@@ -40,12 +40,13 @@ export async function POST(request: Request) {
     if (text.length > MAX_LEN) return NextResponse.json({ error: `text is limited to ${MAX_LEN} characters` }, { status: 400 });
 
     const db = createServerClient();
-    const [{ data: target }, { data: sender }] = await Promise.all([
+    const [{ data: target, error: targetErr }, { data: sender }] = await Promise.all([
       db.from('athletes').select('id, role, is_academy').eq('id', athleteId).maybeSingle(),
       caller.athleteId
         ? db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
+    if (targetErr) throw targetErr; // not read is not "no such athlete"
     if (!target) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     const senderName: string | null = (sender as any)?.name ?? null;
 

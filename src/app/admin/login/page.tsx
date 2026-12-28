@@ -87,7 +87,7 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center p-4">
+    <div className="min-h-viewport bg-page flex items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <div className="flex items-center justify-center gap-3 mb-6">
           <Shield className="h-6 w-6 text-brand-600" />

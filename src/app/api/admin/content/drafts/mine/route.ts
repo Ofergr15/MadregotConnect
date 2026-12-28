@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { clearReturned, returnedTo } from '@/lib/access/drafts';
 import { featureKnown } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
       returned: list.map(({ id, kind, path, body, title, at, returnedAt, reason }) => ({ id, kind, path, body, title, at, returnedAt, reason })),
     });
   } catch (err) {
-    console.error('[content/drafts/mine] not read:', err);
+    console.error('[content/drafts/mine] not read:', errorCode(err));
     return NextResponse.json({ error: 'Unavailable', code: 'unavailable' }, { status: 503 });
   }
 }
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     await clearReturned(o.db, o.me, b.id);
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[content/drafts/mine] not saved:', err);
+    console.error('[content/drafts/mine] not saved:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save', code: 'internal' }, { status: 500 });
   }
 }

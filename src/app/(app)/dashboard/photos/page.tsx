@@ -18,6 +18,7 @@ import { useTranslations } from 'next-intl';
 import { NAMES_KEY, PhotosLoading } from '@/components/photos/PhotosLoading';
 import { ArrowRight, ImageOff, Search, X, MoreHorizontal, Play } from 'lucide-react';
 import { preloadApi, useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { sessionDayLabel } from '@/lib/quality-session/photos';
 import { MediaViewer, type MediaItem } from '@/components/photos/MediaViewer';
@@ -482,7 +483,7 @@ function PhotosHome() {
       </label>
       {totals.videos > 0 && <MediaSeg value={media} onChange={setMedia} photos={totals.photos} videos={totals.videos} />}
 
-      {error && <p className="px-4 py-10 text-center text-sm text-ink-400">{t('loadFailed')}</p>}
+      {error && !data && <LoadError title={t('loadFailed')} onRetry={() => { void reloadBrowse(); }} />}
       {data && !data.configured && <p className="px-4 py-10 text-center text-sm text-ink-400">{t('notConfigured')}</p>}
       {data?.configured && folders.length === 0 && (
         <div className="mx-4 mt-6 rounded-[24px] bg-card px-6 py-10 text-center">

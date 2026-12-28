@@ -48,6 +48,8 @@ interface WeekState {
   push: Push | null;
   /** The message goes out only after an approval, or that was not read. Not there = it goes with the week. */
   messageApproval?: MessageApproval;
+  /** For how many it is not known whether the message about this week reached them. */
+  messageNotKnown?: number;
 }
 type Publish = 'scheduled' | 'now';
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
@@ -596,6 +598,7 @@ export function WeekEditor() {
                 </>
               )}
             </div>
+            {!!data.messageNotKnown && <p className="w-full text-end text-xs text-ink-700">{t('messageNotKnown', { count: data.messageNotKnown })}</p>}
             {data.messageApproval === 'needed' && (dirty || data.draft) && <p className="w-full text-end text-xs text-ink-700">{t('outHeld')}</p>}
             {hourTell && !data.published && (
               <label className="flex min-h-11 w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-ink-900">

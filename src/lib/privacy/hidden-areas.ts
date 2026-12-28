@@ -35,7 +35,8 @@ const SWITCH_TTL_MS = 60_000;
 const KEY_MIN = 32;
 const KM_PER_DEG = 111.32;
 
-export interface RouteAreas { of(runId: string): HiddenHere }
+/** `on`: the switch was on when these were read, so an answer made with them can say so (GET /api/feed `routesCut`). Absent = off, or not asked. */
+export interface RouteAreas { of(runId: string): HiddenHere; on?: true }
 export const AREAS_OFF: RouteAreas = { of: () => 'off' };
 
 export interface AreaRun {
@@ -76,6 +77,11 @@ export async function areaCutOn(db: SupabaseClient): Promise<boolean> {
   return areaKey() ? switchOn(db) : false;
 }
 
+/** The switch as this process read it within its minute, without a read. */
+function lastReadOn(): boolean {
+  return !!switchCache?.on && Date.now() - switchCache.at < SWITCH_TTL_MS && !!areaKey();
+}
+
 async function switchOn(db: SupabaseClient): Promise<boolean> {
   if (switchCache && Date.now() - switchCache.at < SWITCH_TTL_MS) return switchCache.on;
   const { rows, failed } = await readClubEnablementRows(['route_area_cut'], db);
@@ -92,10 +98,11 @@ export async function loadRouteAreas(
   runs: AreaRun[],
 ): Promise<RouteAreas> {
   const others = runs.filter((r) => !seesFullRoute(viewer, r.athleteId));
-  if (!others.length) return AREAS_OFF;
+  // Nothing to leave out for this viewer, so the switch is not read for it. When this process has just read it anyway, it is said.
+  if (!others.length) return lastReadOn() ? { ...AREAS_OFF, on: true } : AREAS_OFF;
   const key = areaKey();
   if (!key || !(await areaCutOn(db))) return AREAS_OFF;
-  return areasOf(db, key, others);
+  return { ...(await areasOf(db, key, others)), on: true };
 }
 
 /**

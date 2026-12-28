@@ -8,6 +8,7 @@ import {
   upsertStreamUsersFromAthletes,
 } from '@/lib/stream/server';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +88,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    console.error('GET /api/dev/run-chat-participants error:', error);
+    console.error('GET /api/dev/run-chat-participants error:', errorCode(error));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

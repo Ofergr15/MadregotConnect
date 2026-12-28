@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { PartialNote } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { TrendWeek } from '@/lib/academy/trends';
 
@@ -38,7 +39,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
   const t = useTranslations('academyTrendChart');
   const [metric, setMetric] = useState<Metric>('trainees');
   const [hover, setHover] = useState<number | null>(null);
-  const { data, error } = useApi<{ weeks: TrendWeek[] }>(`/api/academy/trends?weeks=12${coachScope ? '&scope=coach' : ''}`);
+  const { data, error, mutate } = useApi<{ weeks: TrendWeek[] }>(`/api/academy/trends?weeks=12${coachScope ? '&scope=coach' : ''}`);
   const weeks = data?.weeks ?? [];
   const tab = TABS.find((x) => x.key === metric)!;
   const n = weeks.length;
@@ -91,8 +92,8 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
         )}
       </div>
 
-      {error ? (
-        <p className="py-8 text-center text-xs text-ink-400">{t('loadFailed')}</p>
+      {error && !data ? (
+        <PartialNote text={t('loadFailed')} onRetry={() => { void mutate(); }} />
       ) : !data ? (
         <div className="my-1 h-[84px] animate-pulse rounded-lg bg-page/70" />
       ) : (

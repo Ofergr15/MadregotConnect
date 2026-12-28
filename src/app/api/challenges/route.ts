@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { computeChallengeProgress, type ChallengeRow } from '@/lib/challenges/engine';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -117,7 +118,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ challenges });
   } catch (err) {
-    console.error('Challenges error:', err);
+    console.error('Challenges error:', errorCode(err));
     const message = err instanceof Error ? err.message : 'Failed to fetch challenges';
     return NextResponse.json({ error: message }, { status: 500 });
   }

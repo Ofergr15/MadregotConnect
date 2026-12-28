@@ -16,8 +16,8 @@ const written: Array<{ athleteId: string; weekStart: string; workouts: ParsedWor
 const told = vi.fn(async (_o: { athleteId: string }) => {}), decided = vi.fn(async () => true);
 const club = [w(2, 'club2'), w(4, 'club4')];
 
-type Query = { select: () => Query; eq: () => Query; in: () => Query; order: () => Promise<unknown> };
-const query: Query = { select: () => query, eq: () => query, in: () => query, order: async () => (rowsFail ? { data: null, error: { code: '57014', message: 'timeout' } } : {
+type Query = { select: () => Query; eq: () => Query; in: () => Query; order: () => Query; range: () => Promise<unknown> };
+const query: Query = { select: () => query, eq: () => query, in: () => query, order: () => query, range: async () => (rowsFail ? { data: null, error: { code: '57014', message: 'timeout' } } : {
   data: Object.entries(stored).flatMap(([k, v]) => { const [athlete_id, week_start_date] = k.split('|'); return v instanceof Error ? [] : [{ athlete_id, week_start_date, parsed_workouts: { workouts: v }, created_at: '2026-10-01' }]; }), error: null,
 }) };
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => query }) }));

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { SkeletonCard, SegmentedControl } from '@/components/ui';
+import { PartialNote, SkeletonCard, SegmentedControl } from '@/components/ui';
 
 type Granularity = 'week' | 'month' | 'year';
 
@@ -39,13 +39,16 @@ const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep
 // /prs and /summary.
 export function VolumeHistory({ athleteId }: { athleteId: string }) {
   const t = useTranslations('volumeHistory');
+  const tl = useTranslations('loadError');
   const [granularity, setGranularity] = useState<Granularity>('week');
   const periods = granularity === 'week' ? 12 : granularity === 'month' ? 12 : 6;
   const query = granularity === 'week'
     ? `weeks=${periods}`
     : `granularity=${granularity}&periods=${periods}`;
-  const { data } = useApi<Data>(
+  const { data, error, mutate } = useApi<Data>(
     athleteId ? `/api/athletes/volume-history?athleteId=${encodeURIComponent(athleteId)}&${query}` : null,
+    // Months are not weeks: the last tab's bars never stand under the new tab's name.
+    { keepPreviousData: false },
   );
 
   const series = data?.series || [];
@@ -117,7 +120,9 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
         className="mb-3"
       />
 
-      {!data ? (
+      {error && !data ? (
+        <PartialNote onRetry={() => { void mutate(); }} text={tl('title')} />
+      ) : !data ? (
         <SkeletonCard className="h-40" />
       ) : ran.length === 0 ? (
         <p className="text-sm text-ink-400 text-center py-8">{t('empty')}</p>

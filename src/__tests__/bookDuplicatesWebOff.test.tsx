@@ -27,6 +27,11 @@ describe.each(Object.keys(DOORS) as Door[])('%s', (door) => {
     world.answer = answer;
     await DOORS[door]();
     expect(world.sent.length).toBeGreaterThan(0);
-    expect({ sent: world.sent, page: page() }).toMatchSnapshot();
+    // An edit also says what the workout was when it was opened (server 40, no switch). Everything else is as in the snapshot.
+    const sent = world.sent.map(({ body: { was, ...body }, ...rest }) => {
+      expect(was).toEqual(door === 'edit' ? { name: MINE.name, kind: MINE.kind, notes: MINE.notes, steps: MINE.steps } : undefined);
+      return { ...rest, body };
+    });
+    expect({ sent, page: page() }).toMatchSnapshot();
   });
 });

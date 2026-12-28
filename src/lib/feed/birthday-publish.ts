@@ -8,6 +8,7 @@ import { birthdayBody, birthdayPostAllowed } from '@/lib/feed/birthday';
 import { readStorySettings, storyGateMany } from '@/lib/stories/gate';
 import { effectiveFor, readInstances, type Effective, type StoryInstance } from '@/lib/stories/instances';
 import { israelDateOf } from '@/lib/reports/last-7-days';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // Server-only half of lib/feed/birthday.ts (that one is bundled for the client too):
 // the 06:00 public birthday post, behind THE STORIES GATE (birthdayPostAllowed).
@@ -70,7 +71,7 @@ export async function publishBirthdayPosts(supabase: SupabaseClient, today: stri
     }
     return n;
   } catch (err) {
-    console.warn('publishBirthdayPosts failed:', err);
+    console.warn('publishBirthdayPosts failed:', errorCode(err));
     return 0;
   }
 }

@@ -31,13 +31,20 @@ export async function GET(request: Request) {
   const g = await gate(request);
   if ('denied' in g) return g.denied;
   const db = createServerClient();
-  const [grants, log, supers, byEmail] = await Promise.all([
-    readGrants(db), readLog(db),
-    db.from('athletes').select('id').eq('is_super_user', true),
-    db.from('athletes').select('id').eq('email', SUPER_USER_EMAIL),
-  ]);
-  const ids = [...((supers.data || []) as { id: string }[]), ...((byEmail.data || []) as { id: string }[])].map((a) => a.id);
-  return NextResponse.json({ grants, log: log.slice(0, 100), supers: [...new Set(ids)] });
+  try {
+    const [grants, log, supers, byEmail] = await Promise.all([
+      readGrants(db, { orThrow: true }), readLog(db),
+      db.from('athletes').select('id').eq('is_super_user', true),
+      db.from('athletes').select('id').eq('email', SUPER_USER_EMAIL),
+    ]);
+    // Who may do what is never answered with "nobody" because it was not read.
+    if (supers.error || byEmail.error) throw supers.error || byEmail.error;
+    const ids = [...((supers.data || []) as { id: string }[]), ...((byEmail.data || []) as { id: string }[])].map((a) => a.id);
+    return NextResponse.json({ grants, log: log.slice(0, 100), supers: [...new Set(ids)] });
+  } catch (err) {
+    console.error('[admin/access] not read:', errorCode(err));
+    return NextResponse.json({ error: 'Failed to load', code: 'internal' }, { status: 500 });
+  }
 }
 
 export async function PUT(request: Request) {

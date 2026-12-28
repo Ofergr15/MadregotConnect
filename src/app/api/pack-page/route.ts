@@ -15,6 +15,7 @@ import { readRoster } from '@/lib/records/server';
 import { isOnTimeTable } from '@/lib/records/board';
 import { packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { PACK_PAGE_FEATURE, findPackBySlug, memberPb, packSlug, weekDays, type DaySessionLite } from '@/lib/packs/pack-page';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +101,7 @@ export async function GET(request: Request) {
       ...(marksUnread(marks) && { missing: ['marks'] }), // other members' `pb` was not read
     });
   } catch (err: unknown) {
-    console.error('GET /api/pack-page error:', err);
+    console.error('GET /api/pack-page error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the pack page'), { status: 500 });
   }
 }

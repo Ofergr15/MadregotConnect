@@ -77,11 +77,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'That is the same account.' }, { status: 400 });
     }
 
-    const { data: target } = await supabase
+    const { data: target, error: notRead } = await supabase
       .from('athletes')
       .select('id, name, email')
       .eq('id', athleteId)
       .maybeSingle();
+    if (notRead) throw notRead;
     if (!target) return NextResponse.json({ error: 'That member no longer exists.' }, { status: 404 });
     if (isSyntheticAuthEmail(target.email)) {
       // Merging one shell into another loses the roster row instead of restoring

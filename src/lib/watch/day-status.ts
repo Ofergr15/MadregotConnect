@@ -17,6 +17,7 @@
 //            the only proof it was really on the watch.
 // ═════════════════════════════════════════════════════════════════════════════
 
+import { israelToday } from '@/lib/utils';
 import { movedFrom } from './session-day';
 
 export interface DeliveryRow { workout_date: string; created_at: string; device_confirmed_at?: string | null; plan_id?: string | null; workout_key?: string | null }
@@ -67,6 +68,13 @@ export function watchDayState(day: WatchDay | undefined): WatchDayState {
   if (!day) return 'none';
   if (day.ran) return 'ran';
   return day.updatedAt ? 'updated' : 'sent';
+}
+
+/** "28.12", the day in Israel it was sent, for "נשלח לגרמין ב־28.12" (`watch_sent_date`); null = no time was given, and the words are without it. */
+export function sentDay(iso: string | null | undefined): string | null {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return null;
+  const [, m, d] = israelToday(new Date(iso)).split('-');
+  return `${Number(d)}.${Number(m)}`;
 }
 
 /** "20:43" in Israel time, for "עודכן ב־20:43". */

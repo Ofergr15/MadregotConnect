@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { AlertTriangle, Bell, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
-import { BackNav, Card, EmptyState, Sheet, SkeletonList, Switch } from '@/components/ui';
+import { BackNav, Card, EmptyState, Sheet, SkeletonList, Switch, LoadError } from '@/components/ui';
 import { ViewChipFace } from '@/components/RoleSwitcher';
 import { rolesChangedTo, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import { rolesChangedText } from '@/components/access/PeopleTab';
@@ -224,8 +224,8 @@ export default function RolesPage() {
         <SkeletonList count={6} />
       ) : forbidden ? (
         <EmptyState icon={Lock} title={t('adminOnly')} />
-      ) : error ? (
-        <EmptyState icon={AlertTriangle} title={t('loadFailed')} />
+      ) : error && !data ? (
+        <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />
       ) : !shown.length ? (
         <EmptyState icon={Search} title={t(query.trim() ? 'nobodyFound' : 'nobodyHere')} />
       ) : (

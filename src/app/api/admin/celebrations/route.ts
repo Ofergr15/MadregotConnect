@@ -9,6 +9,7 @@ import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelDayOf } from '@/lib/content/hub';
 import { BIRTHDAY_DAYS_KEY, readBirthdayDays } from '@/lib/feed/celebration-days';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,7 +102,7 @@ export async function GET(request: Request) {
     const items = [...club, ...feed, ...surveys, ...scheduled].sort((a, b) => Number(b.active) - Number(a.active) || b.day.localeCompare(a.day));
     return NextResponse.json({ today, items, birthdayDays: readBirthdayDays(await settings(db, BIRTHDAY_DAYS_KEY)) });
   } catch (err) {
-    console.error('[admin/celebrations] GET failed:', err);
+    console.error('[admin/celebrations] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -134,7 +135,7 @@ export async function PATCH(request: Request) {
     if (error) throw error;
     return NextResponse.json({ ok: true, until });
   } catch (err) {
-    console.error('[admin/celebrations] PATCH failed:', err);
+    console.error('[admin/celebrations] PATCH failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

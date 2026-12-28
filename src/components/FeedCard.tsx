@@ -690,7 +690,8 @@ function ActivityCard({
             // Full width, edge to edge, and a low strip (390:120): the feed is for
             // seeing many runs per scroll (Ofer, 2026-10-17), the full map is a tap away.
             <div className="-mx-3.5 overflow-hidden">
-              <RouteMinimap points={act.routePreview} paces={act.paceBands} hd={act.routeHd} width={390} height={120} flush />
+              {act.routeHeld ? <div aria-hidden className="w-full bg-[#DFDFDF]" style={{ aspectRatio: '390 / 120' }} />
+                : <RouteMinimap points={act.routePreview} paces={act.paceBands} hd={act.routeHd} width={390} height={120} flush />}
             </div>
           )}
         </div>
@@ -768,7 +769,8 @@ function QuietActivityCard({
           </div>
           {hasRoute && (
             <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-tile">
-              <RouteMinimap points={act.routePreview!} paces={act.paceBands} width={72} height={72} flush />
+              {act.routeHeld ? <div aria-hidden className="h-full w-full bg-[#DFDFDF]" />
+                : <RouteMinimap points={act.routePreview!} paces={act.paceBands} width={72} height={72} flush />}
             </div>
           )}
         </div>

@@ -24,7 +24,7 @@ function fakeDb(o: { roster: Res; tests?: Res[]; coaches?: Res }) {
   let athletesCall = 0, testsCall = 0;
   const chain = (res: () => Res) => {
     const c: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'in', 'order']) c[m] = () => c;
+    for (const m of ['select', 'eq', 'in', 'order', 'range']) c[m] = () => c;
     c.then = (r: (v: unknown) => unknown) => Promise.resolve(res()).then(r);
     return c;
   };

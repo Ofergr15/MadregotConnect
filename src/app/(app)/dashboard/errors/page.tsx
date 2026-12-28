@@ -35,7 +35,7 @@ function DayBars({ byDay, days }: { byDay: number[]; days: string[] }) {
 export default function ServerErrorsPage() {
   const t = useTranslations('serverErrors');
   const { data } = useApi<ErrorsResponse>('/api/admin/errors?days=7', { refreshInterval: 120_000 });
-  const { data: status } = useApi<Pick<StatusReport, 'stravaNotifications'>>('/api/admin/status');
+  const { data: status } = useApi<Pick<StatusReport, 'stravaNotifications' | 'queues'>>('/api/admin/status');
   const groups = data?.groups ?? [];
   const fresh = groups.filter((g) => g.isNew).length;
   return (
@@ -47,6 +47,9 @@ export default function ServerErrorsPage() {
       </div>
       {status?.stravaNotifications?.state === 'silent' && (
         <p role="status" className="mb-3 rounded-[16px] bg-card px-4 py-3 text-[14px] font-bold text-ink-900">{t('stravaSilent')}</p>
+      )}
+      {!!status?.queues?.planPublishLate && (
+        <p role="status" className="mb-3 rounded-[16px] bg-card px-4 py-3 text-[14px] font-bold text-ink-900">{t('planLate', { count: status.queues.planPublishLate })}</p>
       )}
       {/* The errors answer is admins' only, so having it is what shows the check. */}
       {data && <StravaCheck />}

@@ -33,7 +33,7 @@ export default function GarminCallbackPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center p-4">
+    <div className="min-h-viewport bg-page flex items-center justify-center p-4">
       <div className="text-center">
         {/* The page's only heading, and hidden because there is nothing to show:
             this is a popup that posts a ticket back and closes itself inside a

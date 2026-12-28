@@ -5,6 +5,7 @@ import { isFeatureKey, mayToggle } from '@/lib/features/flags';
 import { featureResolution } from '@/lib/features/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { athleteToggleFacts, toggleCaller } from '@/lib/features/manage-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ feat
       mayToggle: mayToggle(toggleCaller(caller), { scopeType: 'athlete', scopeId: id, athlete, feature }),
     });
   } catch (error) {
-    console.error('[features] athlete GET failed', error);
+    console.error('[features] athlete GET failed', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

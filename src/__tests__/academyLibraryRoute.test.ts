@@ -339,6 +339,47 @@ describe('editing', () => {
   });
 });
 
+describe('two edits at once', () => {
+  const was = (e: Row) => ({ name: e.name, kind: e.kind, notes: e.notes, steps: e.steps });
+  const T1 = '2026-09-01T00:00:00.000Z', T2 = '2026-09-02T00:00:00.000Z';
+  const seed = (over: Row = {}) => { const e = entry({ id: 'e1', name: 'old', updated_at: T1, ...over }); db.academy_workout_library = [e]; return e; };
+
+  it('somebody changed it since it was read: conflict, with what stands now, and nothing is written', async () => {
+    const e = seed(), read = was(e);
+    Object.assign(e, { notes: 'theirs', updated_at: T2 });
+    const res = await patch({ id: 'e1', action: 'edit', notes: 'mine', was: read });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'conflict', entry: { id: 'e1', notes: 'theirs' } });
+    expect(db.academy_workout_library[0]).toMatchObject({ notes: 'theirs', updated_at: T2 });
+  });
+
+  it('of two edits over the same reading the second is refused', async () => {
+    const read = was(seed());
+    expect((await patch({ id: 'e1', action: 'edit', notes: 'first', was: read })).status).toBe(200);
+    expect((await patch({ id: 'e1', action: 'edit', notes: 'second', was: read })).status).toBe(409);
+    expect(db.academy_workout_library[0].notes).toBe('first');
+  });
+
+  it('a push that was counted meanwhile is no change', async () => {
+    const e = seed(), read = was(e);
+    Object.assign(e, { use_count: 6, updated_at: T2 });
+    expect((await patch({ id: 'e1', action: 'edit', notes: 'mine', was: read })).status).toBe(200);
+    expect(db.academy_workout_library[0]).toMatchObject({ notes: 'mine', use_count: 6 });
+  });
+
+  it('an app that does not say what it read writes as before', async () => {
+    Object.assign(seed(), { notes: 'theirs', updated_at: T2 });
+    expect((await patch({ id: 'e1', action: 'edit', notes: 'mine' })).status).toBe(200);
+    expect(db.academy_workout_library[0].notes).toBe('mine');
+  });
+
+  it('half a reading is refused', async () => {
+    seed();
+    const res = await patch({ id: 'e1', action: 'edit', notes: 'mine', was: { name: 'old' } });
+    expect([res.status, (await res.json()).code, db.academy_workout_library[0].notes]).toEqual([400, 'bad_request', null]);
+  });
+});
+
 describe('what the academy actually runs rises to the top', () => {
   it('counts a push of six as six', async () => {
     db.academy_workout_library = [entry({ id: 'e1', use_count: 22 })];

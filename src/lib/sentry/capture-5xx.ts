@@ -79,10 +79,10 @@ function safeError(args: unknown[], from: NotedError | undefined): RequestState[
   const raw = args.find((a): a is Error => a instanceof Error);
   if (raw) {
     const { errorName, message } = errorFields(raw);
-    const error = new Error(message);
+    const error = new Error(messageTemplate(message));
     error.name = errorName;
     const network = isNetworkError(raw);
-    error.stack = network ? undefined : raw.stack;
+    error.stack = network || !raw.stack ? undefined : framesUnder(error, raw.stack);
     return { error, synthetic: network || !raw.stack };
   }
   if (from?.err instanceof Error) {

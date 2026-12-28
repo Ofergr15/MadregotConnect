@@ -6,6 +6,7 @@ import { heldRoles } from '@/lib/auth/roles';
 import { viewAsTag, type ViewAsPerson } from '@/lib/auth/view-as';
 import { coachIdsByTrainee } from '@/lib/academy/trainee-coaches';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ people });
   } catch (error) {
-    console.error('GET /api/admin/view-as failed:', error);
+    console.error('GET /api/admin/view-as failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to list people' }, { status: 500 });
   }
 }

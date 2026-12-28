@@ -30,7 +30,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
 | choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |
 | pack leader: who is new, and the welcome (Q11, 25.12) | this PR | `packs-newcomers.md` | `pack_leader_welcome` |
-| who may manage the club's packs, and a pack's goal line (160, 28.12, staff) | this PR | `packs-manage.md` | `pack_manage_right`, `academy_manages_club_packs` |
+| who may manage the club's packs, and a pack's goal line (160, 168, 28.12, staff) | this PR | `packs-manage.md` | `pack_manage_right`, `academy_manages_club_packs` |
 | pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
 | pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |

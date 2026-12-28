@@ -6,7 +6,7 @@ import { ChartColumn, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Minus, L
 import { cn, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { formatPace } from '@/lib/garmin/pace';
 import { useApi } from '@/lib/api';
-import { Spinner, LoadingBlock, EmptyState } from '@/components/ui';
+import { Spinner, LoadError, LoadingBlock, EmptyState } from '@/components/ui';
 import { ExecutionRing } from '@/components/activity/ExecutionRing';
 import { DIRECTION_COLOR, directionKey, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import type { EffortReport } from '@/lib/academy/segments';
@@ -219,10 +219,13 @@ export function AcademyCompliance() {
   const num = (chunks: React.ReactNode) => <Num>{chunks}</Num>;
   const [weekStart, setWeekStart] = useState(() => planWeekStartOf());
   const [expanded, setExpanded] = useState<string | null>(null);
-  const { data: adherence, isLoading } = useApi<{
+  const { data: adherence, error, isLoading, mutate } = useApi<{
     athletes: AthleteAdherence[];
     tolerances?: AdherenceTolerances;
-  }>(scoped(`/api/academy/adherence?weekStart=${weekStart}`));
+  }>(scoped(`/api/academy/adherence?weekStart=${weekStart}`), {
+    // Another week: never last week's rows under this week's dates.
+    keepPreviousData: false,
+  });
 
   // A day with two workouts is two rows here, both counted.
   const data = (adherence?.athletes ?? []).map(a => ({ ...a, week: wholeWeek<WorkoutAdherence, WeekAdherence>(a.week) }));
@@ -275,8 +278,10 @@ export function AcademyCompliance() {
         <ComplianceLegend tolerances={adherence.tolerances} />
       )}
 
-      {isLoading ? (
+      {isLoading && !adherence ? (
         <LoadingBlock />
+      ) : error && !adherence ? (
+        <LoadError onRetry={() => { void mutate(); }} />
       ) : data.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}

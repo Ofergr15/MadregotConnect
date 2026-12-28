@@ -6,6 +6,7 @@ import { canEdit } from '@/lib/week-setup/model';
 import { redactLog, stepsOf } from '@/lib/week-setup/log';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { messageApproval } from '@/lib/plan-builder/message-approval';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       me,
     });
   } catch (error) {
-    console.error('[week-setup] load failed:', error);
+    console.error('[week-setup] load failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the week' }, { status: 500 });
   }
 }

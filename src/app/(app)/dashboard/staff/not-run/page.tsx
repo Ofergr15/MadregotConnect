@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Footprints } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { cn, memberPackName } from '@/lib/utils';
 import { LOGS_WITHIN_DAYS } from '@/lib/academy/no-data';
 import { StaffBack } from '@/components/staff/StaffBack';
@@ -22,7 +23,7 @@ export default function NotRunPage() {
   const t = useTranslations('staffNotRun');
   const th = useTranslations('staffHub');
   const [group, setGroup] = useState('all');
-  const { data, error, isLoading } = useApi<NotRunResult>(`/api/admin/not-run${group === 'all' ? '' : `?group=${encodeURIComponent(group)}`}`);
+  const { data, error, isLoading, mutate } = useApi<NotRunResult>(`/api/admin/not-run${group === 'all' ? '' : `?group=${encodeURIComponent(group)}`}`);
   // The chips come from the unfiltered list, so picking a pack doesn't make the others vanish.
   const { data: everyone } = useApi<NotRunResult>('/api/admin/not-run');
   const split = data && splitNotRun(data);
@@ -37,9 +38,9 @@ export default function NotRunPage() {
       </div>
 
       {error && !data && (
-        <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">
-          {status === 403 || status === 401 ? th('staffOnly') : th('loadFailed')}
-        </p>
+        status === 403 || status === 401
+          ? <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{th('staffOnly')}</p>
+          : <LoadError title={th('loadFailed')} onRetry={() => { void mutate(); }} />
       )}
       {isLoading && !data && <div data-testid="notrun-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
 

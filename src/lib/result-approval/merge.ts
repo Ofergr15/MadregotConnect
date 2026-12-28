@@ -3,6 +3,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { Decision } from './rule';
 import { APPROVALS, DECISION_COLS, toDecision } from './store';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * Two rows of one person became one (lib/auth/merge-athletes). `result_approvals` has no key to `athletes`, on purpose (migration
@@ -18,7 +19,7 @@ export async function moveApprovals(db: SupabaseClient, fromId: string, toId: st
   for (let i = 0; i < 2; i += 1) {
     try { await move(db, fromId, toId); return; } catch (err) {
       if (isMissingTable(err)) return;
-      if (i) console.error(`merge: result approvals not moved from ${fromId} to ${toId}:`, err);
+      if (i) console.error(`merge: result approvals not moved from ${fromId} to ${toId}:`, errorCode(err));
     }
   }
 }

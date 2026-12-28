@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useTranslations } from 'next-intl';
 import { parsePace } from '@/lib/pace/format';
 import { Pencil, Target } from 'lucide-react';
-import { Sheet } from '@/components/ui';
+import { Sheet, LoadError } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatPace } from '@/components/activity/format';
@@ -292,7 +292,7 @@ export function TestAnalysisSheet({
           </p>
         )}
         {state === 'error' && (
-          <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadError')}</p>
+          <LoadError title={t('loadError')} onRetry={() => { void load(); }} />
         )}
 
         {state === 'ready' && test && (

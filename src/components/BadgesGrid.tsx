@@ -3,7 +3,7 @@
 import { Award, Lock } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { Card, SkeletonCard } from '@/components/ui';
+import { Card, LoadError, SkeletonCard } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 interface BadgeRow {
@@ -35,7 +35,7 @@ interface BadgesData {
 export function BadgesGrid({ athleteId, peer = false }: { athleteId: string; /** Someone else's: the empty state is about them, not "you". */ peer?: boolean }) {
   const t = useTranslations('profile');
   const locale = useLocale();
-  const { data, isLoading } = useApi<BadgesData>(
+  const { data, error, isLoading, mutate } = useApi<BadgesData>(
     athleteId ? `/api/athletes/badges?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
 
@@ -48,6 +48,9 @@ export function BadgesGrid({ athleteId, peer = false }: { athleteId: string; /**
       </div>
     );
   }
+
+  // Not read is not "no badges yet".
+  if (error && !data) return <LoadError onRetry={() => { void mutate(); }} className="py-8" />;
 
   const badges = data?.badges || [];
   const earnedCount = data?.earnedCount ?? 0;

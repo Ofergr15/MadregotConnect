@@ -5,6 +5,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ ok: true });
   } catch (err: any) {
-    console.error('records/privacy error:', err);
+    console.error('records/privacy error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

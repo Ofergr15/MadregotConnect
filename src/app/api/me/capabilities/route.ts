@@ -8,7 +8,7 @@ import { accessFor, DEFAULT_CONFIG } from '@/lib/club-updates/model';
 import { readConfig } from '@/lib/club-updates/server';
 import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import { packMoveRight } from '@/lib/groups/pack-move-right';
-import { packManageOn, packManageRight } from '@/lib/groups/pack-manage-right';
+import { managesClubPacks, packManageOn, packManageRight } from '@/lib/groups/pack-manage-right';
 import { mayReadInquiries } from '@/lib/admin/inquiries-access';
 
 export const dynamic = 'force-dynamic';
@@ -39,6 +39,7 @@ function noStore(res: Response): Response {
  *   packs.move         POST /api/admin/pack-move          'all' admin or club coach; 'academy' academy manager; 'none'
  *   packs.manage       /api/groups, PUT and POST /api/athletes, GET /api/admin/pack-people: 'all' | 'academy' | 'academy_and_packs' | 'none'
  *                      (lib/groups/pack-manage-right.ts). Only for staff, only while `pack_manage_right` is on; absent = the routes ask for staff.
+ *                      While it is off, 'academy_and_packs' alone: an academy manager whom `academy_manages_club_packs` lets move club people between packs 1-3.
  *   packs.view         GET /api/coach/packs/overview      only for an academy manager, only while that feature is on:
  *                      'numbers' = the numbers-only answer. `view` is absent for everybody else.
  *   inquiries          GET /api/admin/leads, /touch       'none' not on the personal list; 'read'; 'act' = also log a touch
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
     const packsAsNumbers = seesPacksAsNumbers(u) && await coachPacksOn(db);
 
     // Not read = not said: a client then shows what it did before the switch, and the routes answer for themselves.
-    const manage = staff && await packManageOn(db).catch(() => false) ? await packManageRight(db, u) : null;
+    const manage = !staff ? null : await packManageOn(db).catch(() => false) ? await packManageRight(db, u) : await managesClubPacks(db, u) ? 'academy_and_packs' as const : null;
 
     return noStore(NextResponse.json({
       viewingAs: viewing,

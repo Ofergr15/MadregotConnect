@@ -59,7 +59,7 @@ export function watchWorld(more: { schema?: Record<string, string[]>; unique?: R
     activity_plan_matches: ['id', 'weekly_plan_id', 'athlete_id', 'workout_key'],
     feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
     app_settings: ['key', 'value', 'updated_at'],
-    scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
+    scheduled_notifications: ['id', 'kind', 'title_he', 'title_en', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
     day_sessions: ['session_date', 'published_at'],
     plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
   };

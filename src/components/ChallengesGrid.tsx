@@ -3,7 +3,7 @@
 import { CheckCircle2, Trophy, Users } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { Card, EmptyState, SkeletonCard } from '@/components/ui';
+import { Card, EmptyState, LoadError, SkeletonCard } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 interface ChallengeRow {
@@ -36,7 +36,7 @@ interface ChallengesData {
 export function ChallengesGrid({ athleteId }: { athleteId: string }) {
   const t = useTranslations('profile');
   const locale = useLocale();
-  const { data, isLoading } = useApi<ChallengesData>(
+  const { data, error, isLoading, mutate } = useApi<ChallengesData>(
     athleteId ? `/api/challenges?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
 
@@ -49,6 +49,9 @@ export function ChallengesGrid({ athleteId }: { athleteId: string }) {
       </div>
     );
   }
+
+  // Not read is not "no active challenges".
+  if (error && !data) return <LoadError onRetry={() => { void mutate(); }} className="py-8" />;
 
   const challenges = data?.challenges || [];
 

@@ -37,7 +37,7 @@ import { publishedClubWeek } from '@/lib/plans/published-week';
 import { clubWeekOffered } from '@/lib/academy/club-week-copy';
 import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
 import { isManualPlan, noClubWeekIds } from '@/lib/plans/scope-server';
-import { watchDates, watchKeys, type SentRow } from '@/lib/academy/day-cards';
+import { sentColumns, sentField, watchDates, watchKeys, type SentRow, type SentTimes } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -123,16 +123,18 @@ export async function GET(request: Request) {
     const runsSaidOnP = canPlan ? isFeatureEnabled('coach_runs_without_plan', caller.athleteId)
       .then(async on => on && (await monitoredTrainees(supabase, caller, [athleteId])).length > 0)
       .catch(() => false) : false;
+    // "נשלח לגרמין ב־…" (switch `watch_sent_date`), for whoever looks. Any doubt is "off".
+    const sentOnP = isFeatureEnabled('watch_sent_date', caller.athleteId).catch(() => false);
     // When data last arrived, for whoever coaches them and never for the trainee's own read. Any doubt is "off".
     const lastSyncOnP = canPlan ? isFeatureEnabled('coach_trainee_last_sync', caller.athleteId).catch(() => false) : false;
     const [report, deliveries, me, thresholds, loads, { feeds, unread: feedUnread, lastSync }, test, planRows, ownNow, outside] = await Promise.all([
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
-      supabase
+      sentOnP.then((on) => supabase
         .from('workout_deliveries')
-        .select('workout_date, status, plan_id, workout_key, workout_data')
+        .select(sentColumns(on))
         .eq('athlete_id', athleteId)
         .gte('workout_date', weekStart)
-        .lte('workout_date', weekEnd),
+        .lte('workout_date', weekEnd)),
       supabase.from('athletes').select('id, name, academy_coach_id, academy_joined_on, group_id').eq('id', athleteId).maybeSingle()
         .then(res => (res.error && isMissingColumn(res.error)
           ? supabase.from('athletes').select('id, name, academy_coach_id, group_id').eq('id', athleteId).maybeSingle()
@@ -188,6 +190,7 @@ export async function GET(request: Request) {
         .filter(r => !isManualPlan(r) && (!academyOnly || r.athlete_id === athleteId))),
       athleteId, (me.data as { group_id?: string | null } | null)?.group_id ?? null);
     const sent = (deliveries.data || []) as SentRow[];
+    const sentTimes: SentTimes | undefined = (await sentOnP) ? { days: new Map(), keys: new Map() } : undefined;
     const onWatch = watchDates({
       dates: Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i)),
       athleteId,
@@ -195,8 +198,9 @@ export async function GET(request: Request) {
       deliveries: sent,
       weekStartOf: planWeekStartOf,
       today,
+      sent: sentTimes,
     });
-    const sentKeys = watchKeys({ athleteId, planRows: weekPlanRows, deliveries: sent, today });
+    const sentKeys = watchKeys({ athleteId, planRows: weekPlanRows, deliveries: sent, today, sent: sentTimes });
     // The report may still grade a trainee with no week of their own by the club's (club-week-from.ts). None of its rows is
     // drawn here, so a run one of them took is a run beside the plan, as every other. By its id: once, whoever took it.
     const unclaimedRuns = report.athletes[0]?.week.unmatched ?? [];
@@ -318,6 +322,7 @@ export async function GET(request: Request) {
         actualPace: workPaceOfRow(read) ?? (read.pace.comparedMin != null && read.pace.comparedMin === read.pace.plannedMin ? row.pace.actual : null),
         // Each of the day's workouts by its own delivery: a correction of one leaves the other on the watch.
         onWatch: other ? sentKeys.has(`${row.date}|${row.planned.workoutKey}`) : onWatch.has(row.date),
+        ...sentField(other ? sentTimes?.keys.get(`${row.date}|${row.planned.workoutKey}`) : sentTimes?.days.get(row.date)),
         steps,
         note: row.detail?.workout.description ?? null,
         activityId,

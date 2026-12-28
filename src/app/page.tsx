@@ -268,7 +268,7 @@ export default function HomePage() {
       // The "do we already have a session?" frame, so it's part of the cold-open
       // sequence and follows AppSplash's monochrome, not the brand ring the rest
       // of this page's loading states use.
-      <div className="min-h-screen bg-[#f0f0f0] flex items-center justify-center">
+      <div className="min-h-viewport bg-[#f0f0f0] flex items-center justify-center">
         <LoadingBlock tone="ink" />
       </div>
     );
@@ -277,7 +277,7 @@ export default function HomePage() {
   const hasBandData = !!stats && (stats.totalKm > 0 || stats.workouts > 0 || stats.totalHours > 0);
 
   return (
-    <div className="min-h-screen bg-[#f0f0f0] text-ink-900">
+    <div className="min-h-viewport bg-[#f0f0f0] text-ink-900">
       {/* Hero Section */}
       <section className="relative flex flex-col overflow-hidden">
         {/* Decorative brand glow */}

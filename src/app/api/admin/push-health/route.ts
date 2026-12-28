@@ -31,9 +31,11 @@ export async function GET(request: Request) {
     const ids = [...new Set(rows.map((r) => r.athlete_id).filter(Boolean))] as string[];
     const subIds = [...new Set(rows.map((r) => r.subscription_id).filter(Boolean))] as string[];
     const [who, subs] = await Promise.all([
-      ids.length ? db.from('athletes').select('id, name, avatar_url').in('id', ids) : Promise.resolve({ data: [] }),
-      subIds.length ? db.from('push_subscriptions').select('id, user_agent').in('id', subIds) : Promise.resolve({ data: [] }),
+      ids.length ? db.from('athletes').select('id, name, avatar_url').in('id', ids) : Promise.resolve({ data: [], error: null }),
+      subIds.length ? db.from('push_subscriptions').select('id, user_agent').in('id', subIds) : Promise.resolve({ data: [], error: null }),
     ]);
+    // A list with no names is no list: the same answer as when the deliveries were not read.
+    if (who.error || subs.error) return NextResponse.json({ ready: false });
     const name = new Map(((who.data || []) as { id: string; name: string | null; avatar_url: string | null }[]).map((a) => [a.id, a]));
     const ua = new Map(((subs.data || []) as { id: string; user_agent: string | null }[]).map((s) => [s.id, s.user_agent]));
     return NextResponse.json({
@@ -56,7 +58,8 @@ export async function GET(request: Request) {
   const kinds = new Map<string, DeliveryRow[]>();
   for (const r of judged) kinds.set(r.kind ?? 'other', [...(kinds.get(r.kind ?? 'other') ?? []), r]);
   const silent = silentPeople(judged);
-  const { data: names } = silent.length ? await db.from('athletes').select('id, name').in('id', silent.map((s) => s.athleteId)) : { data: [] };
+  const { data: names, error: namesError } = silent.length ? await db.from('athletes').select('id, name').in('id', silent.map((s) => s.athleteId)) : { data: [], error: null };
+  if (namesError) return NextResponse.json({ ready: false });
   const nameOf = new Map(((names || []) as { id: string; name: string | null }[]).map((a) => [a.id, a.name]));
   return NextResponse.json({
     ready: true,

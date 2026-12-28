@@ -3,6 +3,7 @@ import { apiError } from '@/lib/api-error';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { decide, MAX_ITEMS, type Action } from '@/lib/result-approval/admin';
 import { approvalGate, noStore, unavailable } from '@/lib/result-approval/gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
       if (done.code === 'own_result') return NextResponse.json({ error: 'another admin decides about this one', code: 'own_result' }, { status: 403 });
       return apiError(404, 'Not found');
     }
-    after(async () => { await getClubRecords(gate.db).catch((err) => console.error('[result-approval] club table not refreshed:', err)); });
+    after(async () => { await getClubRecords(gate.db).catch((err) => console.error('[result-approval] club table not refreshed:', errorCode(err))); });
     return NextResponse.json({ ok: true, items: done.items }, noStore);
   } catch (err) {
     return unavailable('POST /api/admin/result-approvals/decide', err);

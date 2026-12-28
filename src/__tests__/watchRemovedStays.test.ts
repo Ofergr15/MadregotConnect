@@ -76,10 +76,18 @@ describe('not known, or not one number: null', () => {
   it.each([
     ['their own coach\'s week has something on that date', (): void => { w.delivery('p1', 'own', 4, { workout_key: 'mine' }); }],
     ['a one-day session', (): void => { w.delivery('p1', null, 4, { workout_key: `day:${dateOf(4)}` }); }],
+    ['one that failed after Garmin took it', (): void => { w.delivery('p1', plan, 4, { workout_key: 'x', status: 'failed', garmin_workout_id: 'g-77', error_message: 'not scheduled' }); }],
     ['a send that is on its way', (): void => { w.delivery('p1', plan, 4, { workout_key: 'x', status: 'pending' }); }],
   ])('%s', async (_n, set) => {
     set(); week([friday]);
     expect(await stays()).toEqual({ [key(1)]: null, [key(2)]: null, [key(3)]: null });
+  });
+  it.each([
+    ['one that failed before Garmin took it', { garmin_workout_id: null, error_message: 'refused' }],
+    ['one that was taken off, and the send that replaced it failed', { garmin_workout_id: 'g-78', error_message: 'replaced by a push that then failed' }],
+  ])('%s is not there: the number stands', async (_n, o) => {
+    w.delivery('p1', plan, 4, { workout_key: 'x', status: 'failed', ...o }); week([friday]);
+    expect(await stays()).toEqual({ [key(1)]: 0, [key(2)]: 0, [key(3)]: 0 });
   });
   it('something of another date changes nothing', async () => {
     w.delivery('p1', 'own', 5, { workout_key: 'mine' }); week([friday]);

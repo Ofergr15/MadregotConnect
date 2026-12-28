@@ -502,11 +502,29 @@ describe('loadFeedPlanVerdicts', () => {
     await load([run('a', FAST, 282)]);
     const plans = ops.filter(o => o.table === 'weekly_plans');
     expect(plans).toHaveLength(2);
-    for (const op of plans) {
-      const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial']);
-      expect(statuses).not.toContain('draft');
-    }
+    // The club's: by the query. The runner's own are read with the drafts (a race that staff wrote is always one).
+    const club = plans.filter((op) => op.calls.some(([m]) => m === 'is'));
+    expect(club.length).toBeGreaterThan(0);
+    for (const op of club) expect(op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1]).toEqual(['pushed', 'partial']);
+    const draft = { week_start_date: '2026-09-06', athlete_id: FAST, status: 'draft', parsed_workouts: { workouts: [steadyRun(3)] }, created_at: '2026-09-06T00:00:00Z' };
+    stubClub({ shared: [], indiv: [draft] });
+    expect((await load([run('a', FAST, 282)])).size).toBe(0);
+  });
+
+  it('a race that staff wrote is what the run of its day is graded by, and only for that runner', async () => {
+    const race = { ...steadyRun(3), name: 'race', distanceMinKm: 21, distanceMaxKm: 21, steps: [{ ...steadyRun(3).steps[0], durationValue: 21000 }] };
+    const row = (blob: Record<string, unknown>) => ({ week_start_date: '2026-09-06', athlete_id: FAST, status: 'draft', created_at: '2026-09-06T00:00:00Z', parsed_workouts: { manual: true, workouts: [race], ...blob } });
+    const both = [run('mine', FAST, 282, { distance: 21000, duration: 5922, moving_duration: 5922 }), run('other', SLOW, 322)];
+    stubClub({ indiv: [row({ personalDays: [3] })] });
+    const out = await load(both);
+    expect(out.get('mine')).toMatchObject({ score: 100, direction: 'on_target' });
+    expect(out.get('other')).toMatchObject({ score: 100 });
+    // One that does not say its day is a draft like any other.
+    stubClub({ indiv: [row({})] });
+    expect((await load(both)).get('mine')).toMatchObject({ direction: 'too_long' });
+    // With no club week at all, the race alone.
+    stubClub({ shared: [], indiv: [row({ personalDays: [3] })] });
+    expect((await load(both)).get('mine')).toMatchObject({ score: 100 });
   });
 
   it("scopes the plan reads to the page's athletes", async () => {
@@ -968,7 +986,7 @@ describe('which lane, which slot, which runs', () => {
     try {
       stubWith({ weekly_plans: boom });
       await expect(load([run('act', FAST, 282)])).resolves.toEqual(new Map());
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('badge omitted'), expect.any(Error));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('badge omitted'), expect.stringMatching(/^\w+$/));
     } finally {
       log.mockRestore();
     }

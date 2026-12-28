@@ -10,7 +10,8 @@ import { packRequestDeclinedCopy } from '@/lib/notifications/copy';
 import { openToNewMessage } from '@/lib/notifications/new-message';
 import { notifyAthlete } from '@/lib/push';
 import { inAcademyNow, packMoveRight, type PackMoveRight } from '@/lib/groups/pack-move-right';
-import { mayManageClubPerson, type ManageCaller } from '@/lib/groups/pack-manage-right';
+import { refuseClubPerson, type ManageCaller } from '@/lib/groups/pack-manage-right';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
     .order('created_at', { ascending: true });
   if (error) {
     if (error.code === '42P01' || error.code === 'PGRST205') return NextResponse.json({ requests: [], notReady: true, approveNotifies: true });
-    console.error('[api/admin/group-change-requests]', error);
+    console.error('[api/admin/group-change-requests]', errorCode(error));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
   return NextResponse.json({
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(...(body.decision === 'approve' ? await approve(supabase, id, decidedBy, right, gate.caller) : await decline(supabase, id, decidedBy)));
   } catch (error) {
-    console.error('[api/admin/group-change-requests]', error);
+    console.error('[api/admin/group-change-requests]', errorCode(error));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
@@ -105,7 +106,7 @@ async function tellDeclined(supabase: Db, athleteId: string, decidedBy: string |
       url: '/dashboard/profile?tab=group', tag: 'pack-request-declined',
     });
   } catch (err) {
-    console.error('[api/admin/group-change-requests] the runner was not told of the answer', err);
+    console.error('[api/admin/group-change-requests] the runner was not told of the answer', errorCode(err));
   }
 }
 
@@ -130,13 +131,15 @@ async function approve(supabase: Db, id: string, decidedBy: string | null, right
   if (pack.error || member.error) throw pack.error ?? member.error;
   if (!pack.data) return conflict('pack-gone');
   if (!member.data || member.data.status === 'removed' || member.data.status === 'inactive') return conflict('member-gone');
-  if (right === 'academy' && !inAcademyNow(member.data) && !(await mayManageClubPerson(supabase, caller, athleteId, toGroupId))) return [{ error: 'Only people in the academy can be moved', code: 'not_in_academy' }, { status: 403 }];
+  const clubPack = right === 'academy' && !inAcademyNow(member.data);
+  const refused = clubPack ? await refuseClubPerson(supabase, caller, athleteId, toGroupId, 'Only people in the academy can be moved') : null;
+  if (refused) return [refused.body, { status: refused.status }];
 
   // From the pack they are in now, which a move by hand may have changed since they asked.
   // Already in the pack they asked for: nothing moves, and a Saturday change is still cancelled.
   const { row, error, moved } = await writePackMove(supabase, {
     athleteId, toGroupId, byAthleteId: decidedBy, columns: 'id',
-    onlyFrom: (member.data.group_id as string | null) ?? null,
+    ...(clubPack ? { audited: { email: caller.email || null } } : { onlyFrom: (member.data.group_id as string | null) ?? null }),
     skipWatch: member.data.approved === false,
   });
   if (error) throw error;

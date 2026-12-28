@@ -5,7 +5,7 @@ import { loadAppleAthleteIds } from '@/lib/watch/providers/apple';
 import { NextResponse } from 'next/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { fetchAllRows, readAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { isPlanOutside, planOutsideFrom } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
@@ -292,7 +292,7 @@ export async function GET(request: Request) {
       supabase.from('benchmark_results').select('id', { count: 'exact', head: true })
         .eq('coach_id', COACH_ID).eq('status', 'pending'),
       supabase.from('weekly_plans').select('athlete_id, manual:parsed_workouts->manual').in('athlete_id', memberIds).eq('week_start_date', weekStart),
-      supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds),
+      readAllRows<{ athlete_id: string; status: string | null }>((from, to) => supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds).order('id').range(from, to)),
       planOutsideFrom(supabase, memberIds),
     ]);
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had

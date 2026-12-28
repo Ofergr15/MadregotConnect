@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, UserCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { cn, israelToday } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
 import { AthleteLink } from '@/components/AthleteLink';
@@ -70,7 +71,9 @@ export default function AttendanceDayPage() {
       </div>
 
       {error && !data && (
-        <p role="alert" className="mt-3 rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{status === 403 || status === 401 ? th('staffOnly') : th('loadFailed')}</p>
+        status === 403 || status === 401
+          ? <p role="alert" className="mt-3 rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{th('staffOnly')}</p>
+          : <LoadError title={th('loadFailed')} onRetry={() => { void mutate(); }} />
       )}
       {!data && !error && <div className="mt-3 h-40 animate-pulse rounded-[16px] bg-card" />}
 

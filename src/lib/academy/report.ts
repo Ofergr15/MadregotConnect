@@ -1,3 +1,4 @@
+import { withoutPacedFor } from './paced-for';
 import { isRunRow } from '@/lib/activities/sport';
 import { isRosterTrainee } from './roster-trainee';
 import { keptCopies, matchesOfKept } from './twins';
@@ -549,7 +550,7 @@ export async function computeAcademyWeekAdherence(opts: {
           ...w,
           execution: null,
           workPace: null,
-          ...(opts.keepDetail && raw ? { detail: { workout: raw, laps: [], verdict: null, efforts: null } } : {}),
+          ...(opts.keepDetail && raw ? { detail: { workout: withoutPacedFor(raw), laps: [], verdict: null, efforts: null } } : {}),
         };
       }
       const own = lapsByActivity.get(w.actual.id) || [], row = rowById.get(w.actual.id), pieces = piecesByRun.get(w.actual.id);
@@ -582,7 +583,7 @@ export async function computeAcademyWeekAdherence(opts: {
         ...w,
         execution: toExecutionSummary(verdict),
         workPace: workPaceOf(verdict, efforts),
-        ...(opts.keepDetail ? { detail: { workout: raw, laps, verdict, efforts } } : {}),
+        ...(opts.keepDetail ? { detail: { workout: withoutPacedFor(raw), laps, verdict, efforts } } : {}),
       };
     });
 

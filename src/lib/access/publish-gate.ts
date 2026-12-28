@@ -49,7 +49,7 @@ export async function publishGate(request: Request, kind: ContentKind, path: Dra
   try {
     draft = await addDraft(db, { kind, path, body, byId: user.athleteId ?? null, byName });
   } catch (err) {
-    console.error('[publish-gate] draft not kept:', err);
+    console.error('[publish-gate] draft not kept:', errorCode(err));
     return { denied: NextResponse.json({ error: 'Save failed' }, { status: 500 }) };
   }
   try {

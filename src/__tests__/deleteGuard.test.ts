@@ -67,12 +67,12 @@ describe('foreign keys that refuse a delete', () => {
 });
 
 describe('deleteTargetRefusal', () => {
-  it('a member: allowed; an admin in any form: only a super user; yourself: never', () => {
+  it('a member: allowed; an admin in any form: nobody, the role goes first; yourself: never', () => {
     const admin = { athleteId: 'a', isSuperUser: false }; const owner = { athleteId: 'o', isSuperUser: true };
     expect(deleteTargetRefusal(admin, 't', { role: 'coach', extra_roles: ['academy_coach'], is_super_user: false })).toBeNull();
     for (const t of [{ role: 'admin' }, { role: 'runner', extra_roles: ['admin'] }, { role: 'runner', is_super_user: true }]) {
       expect(deleteTargetRefusal(admin, 't', t)?.code).toBe('protected');
-      expect(deleteTargetRefusal(owner, 't', t)).toBeNull();
+      expect(deleteTargetRefusal(owner, 't', t)?.code).toBe('protected');
     }
     expect(deleteTargetRefusal(owner, 'o', { role: 'runner' })?.code).toBe('yourself');
   });

@@ -46,7 +46,8 @@ export async function currentRound(db: Db, viewer: Viewer): Promise<PodiumRound 
 }
 
 export async function loadRound(db: Db, id: string): Promise<PodiumRound | null> {
-  const { data } = await db.from('podium_rounds').select('*').eq('id', id).maybeSingle();
+  const { data, error } = await db.from('podium_rounds').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
   return data ? toRound(data) : null;
 }
 
@@ -168,9 +169,10 @@ export async function createGroupOrder(db: Db, round: PodiumRound, label: string
 
 export interface Member { id: string; name: string; avatarUrl: string | null; isCore: boolean; isStaff: boolean }
 
-/** Every member who could be in a round's audience (removed ones out). */
+/** Every member who could be in a round's audience (removed ones out). A failed read throws: "nobody" is who a reminder would go to. */
 export async function members(db: Db): Promise<Member[]> {
-  const { data } = await db.from('athletes').select('id, name, avatar_url, role, is_core_runner, is_super_user, status');
+  const { data, error } = await db.from('athletes').select('id, name, avatar_url, role, is_core_runner, is_super_user, status');
+  if (error) throw error;
   return ((data ?? []) as any[])
     .filter((a) => a.status !== 'removed')
     .map((a) => ({ id: a.id, name: a.name ?? '', avatarUrl: a.avatar_url ?? null, isCore: isCoreRunner(a), isStaff: isStaffRole(a.role) || a.is_super_user === true }));

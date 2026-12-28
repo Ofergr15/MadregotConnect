@@ -62,7 +62,7 @@ beforeEach(() => {
       athletes: ['id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'academy_track', 'academy_intake', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
-      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
+      scheduled_notifications: ['id', 'kind', 'title_he', 'title_en', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
       workout_deliveries: ['id', 'plan_id'], activity_plan_matches: ['weekly_plan_id', 'workout_key'], app_settings: ['key', 'value', 'updated_at'],
     },
     unique: { scheduled_notifications: [['id']], app_settings: [['key']] },

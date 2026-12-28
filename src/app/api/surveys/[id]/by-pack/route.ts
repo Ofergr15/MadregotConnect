@@ -8,6 +8,7 @@ import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { internalErrorBody } from '@/lib/api-error';
 import { surveyAudienceIds } from '@/lib/surveys';
 import { SURVEY_BY_PACK_FEATURE, surveyByPack } from '@/lib/survey-by-pack';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +74,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
     return NextResponse.json({ surveyId: survey.id, options, anonymous: survey.anonymous === true, ...result, seenAvailable: false });
   } catch (err) {
-    console.error('[api/surveys/id/by-pack] failed:', err);
+    console.error('[api/surveys/id/by-pack] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the survey by pack'), { status: 500 });
   }
 }

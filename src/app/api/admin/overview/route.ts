@@ -11,6 +11,7 @@ import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
 import { summariseClubWeek } from '@/lib/admin/club-week';
 import { waitingCount } from '@/lib/result-approval/notify';
 import { fetchAppOpens } from '@/lib/analytics/posthog-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -46,11 +47,6 @@ export const revalidate = 0;
  * not `.neq`, because `neq` drops rows whose role is NULL.
  */
 const NOT_ADMIN = 'role.is.null,role.neq.admin';
-
-/** '42P01' = undefined_table, '42703' = undefined_column. Both mean "not migrated yet". */
-function notMigrated(code?: string) {
-  return code === '42P01' || code === '42703' || code === 'PGRST204';
-}
 
 export async function GET(request: Request) {
   try {
@@ -167,7 +163,7 @@ export async function GET(request: Request) {
         .gte('start_time', fifteenDaysAgo)
         .order('id')
         .range(from, to))
-        .catch((err: unknown) => { console.error('[admin/overview] runs read failed:', err); return []; }),
+        .catch((err: unknown) => { console.error('[admin/overview] runs read failed:', errorCode(err)); return []; }),
 
       fetchAppOpens(15),
 
@@ -178,11 +174,12 @@ export async function GET(request: Request) {
       feedbackLeftOut(supabase, caller),
     ]);
 
-    const count = (r: { count: number | null; error: { code?: string } | null }) =>
-      r.error ? (notMigrated(r.error.code) ? null : 0) : (r.count ?? 0);
-
-    // For the system statuses a failed count is "not known" (null), never a 0 that reads as an answer.
+    // A failed count is "not known" (null), never a 0 that reads as an answer. A table that is not there yet is null too.
+    const count = (r: { count: number | null; error: unknown }) => (r.error ? null : (r.count ?? 0));
     const known = (r: { count: number | null; error: unknown }) => (r.error ? null : r.count);
+
+    // Every number of the week and the member count divide by this list.
+    if (athletes.error) throw athletes.error;
 
     const memberIds = ((athletes.data || []) as { id: string }[]).map(r => r.id);
     const week = summariseClubWeek({
@@ -196,8 +193,8 @@ export async function GET(request: Request) {
     });
 
     const openReports = count(reports);
-    const total = count(deliveriesTotal) ?? 0;
-    const ok = count(deliveriesOk) ?? 0;
+    const total = count(deliveriesTotal);
+    const ok = count(deliveriesOk);
     const dayTotal = known(deliveriesDay);
     const dayOk = known(deliveriesDayOk);
 
@@ -211,12 +208,13 @@ export async function GET(request: Request) {
         resultApprovals,
         unfinishedOnboarding: count(unfinished),
         nextWeekStart,
-        nextWeekPublished: (count(nextPlan) ?? 0) > 0,
+        // Null = not read. The app then says neither.
+        nextWeekPublished: nextPlan.error ? null : (nextPlan.count ?? 0) > 0,
       },
       club: {
         athleteCount: memberIds.length,
         groupCount: count(groups) ?? 0,
-        deliverySuccessRate: total > 0 ? Math.round((ok / total) * 100) : null,
+        deliverySuccessRate: total && ok != null ? Math.round((ok / total) * 100) : null,
         // Null = nothing sent in the last 24 hours (deliveryCount24h 0) or not known (deliveryCount24h null).
         deliverySuccessRate24h: dayTotal && dayOk != null ? Math.round((dayOk / dayTotal) * 100) : null,
         deliveryCount24h: dayOk == null ? null : dayTotal,
@@ -233,7 +231,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    console.error('Failed to build admin overview:', error);
+    console.error('Failed to build admin overview:', errorCode(error));
     return NextResponse.json({ error: 'Failed to build admin overview' }, { status: 500 });
   }
 }

@@ -8,7 +8,7 @@ import { Bell, ChevronRight, Download, Footprints, Gift, Hourglass, Link2, Eye, 
 import { useApi, apiHeaders } from '@/lib/api';
 import { textMatches } from '@/lib/search/match';
 import { cn } from '@/lib/utils';
-import { Sheet, SkeletonCard, SegmentedControl } from '@/components/ui';
+import { LoadError, Sheet, SkeletonCard, SegmentedControl } from '@/components/ui';
 import {
   AUDIENCES, DEFAULT_BUDGET, budgetOf, englishName, hebrewName, itemCount, orderTotal, overBy, roundTotals,
   type Approval, type Audience, type PodiumProduct, type PodiumRound, type RoundState,
@@ -48,7 +48,7 @@ function PodiumAdmin() {
   const params = useSearchParams();
   const [roundId, setRoundId] = useState<string | null>(null);
   const key = `/api/admin/podium${roundId ? `?round=${roundId}` : ''}`;
-  const { data, mutate, isLoading } = useApi<Resp>(key);
+  const { data, error, mutate, isLoading } = useApi<Resp>(key);
   const { ask, confirmUi } = useConfirm();
   const td = useTranslations('podiumAdmin');
   const tc = useTranslations('common');
@@ -101,6 +101,8 @@ function PodiumAdmin() {
   };
 
   if (isLoading && !data) return <div className="space-y-3 pt-12">{Array.from({ length: 4 }, (_, i) => <SkeletonCard key={i} className="h-24" />)}</div>;
+  // Not read is not "no round": without this the page offered to open a new round over one that exists.
+  if (error && !data) return <LoadError onRetry={() => { void mutate(); }} />;
   if (data?.error) return <p className="pt-16 text-center text-sm text-ink-500">{data.message ?? tr('unavailable')}</p>;
 
   return (

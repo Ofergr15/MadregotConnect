@@ -7,6 +7,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { SPONSORS_FEATURE, SPONSORS_TABLE, parsePlacement, toSponsors, type SponsorRow } from '@/lib/sponsors/sponsors';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,12 +41,12 @@ export async function GET(request: Request) {
     const { data, error } = await q;
     if (error) {
       if (isMissingTable(error)) return NextResponse.json({ sponsors: [] });
-      console.error('GET /api/sponsors read failed:', error);
+      console.error('GET /api/sponsors read failed:', errorCode(error));
       return NextResponse.json(internalErrorBody('Failed to load sponsors'), { status: 500 });
     }
     return NextResponse.json({ sponsors: toSponsors((data || []) as SponsorRow[], israelToday()) });
   } catch (err: unknown) {
-    console.error('GET /api/sponsors error:', err);
+    console.error('GET /api/sponsors error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load sponsors'), { status: 500 });
   }
 }

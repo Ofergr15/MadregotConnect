@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Copy, Download } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { EmptyState, Sheet, SkeletonList } from '@/components/ui';
+import { EmptyState, Sheet, SkeletonList, LoadError } from '@/components/ui';
 import type { PartnerOrderRow, PartnerSummary } from '@/lib/partner-orders/summary';
 import { niceStep } from './charts';
 
@@ -141,10 +141,10 @@ function OrderSheet({ order, onClose }: { order: PartnerOrderRow | null; onClose
 export function Partners() {
   const t = useTranslations('clubPartners');
   const locale = useLocale();
-  const { data, error, isLoading } = useApi<PartnerSummary>('/api/admin/partner-orders');
+  const { data, error, isLoading, mutate } = useApi<PartnerSummary>('/api/admin/partner-orders');
   const [open, setOpen] = useState<PartnerOrderRow | null>(null);
   const [pickedMonth, setPickedMonth] = useState<number | null>(null);
-  if (error) return <EmptyState title={t('loadFailed')} />;
+  if (error && !data) return <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />;
   if (isLoading || !data) return <div className="p-4"><SkeletonList count={4} /></div>;
   if (!data.count) return <EmptyState title={t('emptyTitle')} description={t('emptyBody')} />;
   const cur = data.months.at(-1);

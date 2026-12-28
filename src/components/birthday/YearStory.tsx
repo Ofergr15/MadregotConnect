@@ -14,6 +14,7 @@ import { storyVariant } from '@/lib/birthday-year/variant';
 import { sharePictureRoute, shareHiddenSet, yearSlideShareable, type ShareHidden } from '@/lib/share/mask';
 import { useFreshHidden, type FreshHidden } from '@/lib/share/fresh-hidden';
 import { useFeatureKnown } from '@/lib/features/use-feature';
+import { lastAreaCut } from '@/lib/feed/feed-cache';
 import { useViewAsReadOnly } from '@/lib/view-as-person';
 import './year-story.css';
 
@@ -121,6 +122,9 @@ export function YearStory({ story, onClose, annual = false, preview = false }: {
   const areaCut = useFeatureKnown('route_area_cut');
   const noLine = fresh?.failed ? areaCut !== false : !!fresh && areaCut === true && fresh.line === undefined;
   const line = noLine ? null : fresh?.line;
+  // A teammate's story may play from a copy the browser saved: a line in it that was made with the switch off is drawn
+  // only while the switch is off, by the last answer that was read when there is none now. The fresh answer brings the line as it is now.
+  const oldLine = !!myId && !mine && (areaCut ?? lastAreaCut()) && !story.stats?.moment?.areaCut && !story.stats?.moment?.routeCut;
   const hidden = useMemo(() => fresh?.hidden ?? shareHiddenSet(story.shareHidden), [fresh, story.shareHidden]);
   const viewingAs = useViewAsReadOnly();
   const askHidden = useFreshHidden(viewingAs ? null
@@ -217,7 +221,7 @@ export function YearStory({ story, onClose, annual = false, preview = false }: {
     if (m) {
       // No line left (switch route_area_cut): the slide without one.
       const path = (pts: typeof m.route | null) => (pts && pts.length > 1 ? routePath(pts, 300, 220) : null);
-      const drawn = path(m.route);
+      const drawn = path(oldLine ? null : m.route);
       const sent = path(line !== undefined ? line : m.routeCut ? m.route : sharePictureRoute(m.route));
       out.push({ key: 'moment', dur: 6500, node: (_live, still) => { const r = still ? sent : drawn; return (<>
         <Bg src={photo('moment')} kind={hasMine ? 'photo' : 'duo'} pos="70% 25%" />
@@ -313,7 +317,7 @@ export function YearStory({ story, onClose, annual = false, preview = false }: {
     out.push(...head, ...mid, ...tail);
     out.push({ key: 'summary', dur: 20000, node: (_live, still) => <Poster story={story} times={!(still && hidden.has('pace'))} canShare={!viewingAs} wish={annual ? tx('annualWish', { year: calendarYear }) : tx('posterWish')} photo={photo('poster')} onShareThis={() => void shareOneRef.current()} onShareAll={() => void shareAll()} busy={busy} busyAll={busyAll} onVideo={canVideo ? () => void videoRef.current() : undefined} busyVideo={!!video} /> });
     return out;
-  }, [story, s, config, name, photo, busy, busyAll, canVideo, video, mine, who, she, variant, tx, annual, hidden, line, viewingAs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [story, s, config, name, photo, busy, busyAll, canVideo, video, mine, who, she, variant, tx, annual, hidden, line, oldLine, viewingAs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mayShare = (i: number, now = hidden) => !viewingAs && !!slides[i] && yearSlideShareable(slides[i].key, now);
   /** The slides that may go out, by their place in the row. */

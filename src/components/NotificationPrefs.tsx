@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Calendar, MessageSquare, MessagesSquare, Flame, ClipboardList, Users, Megaphone, PartyPopper, BellRing, Send, RefreshCw, Globe, ShieldCheck, Share, ExternalLink, BellOff, Images, ChartColumn } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
-import { Switch } from '@/components/ui';
+import { LoadError, Switch } from '@/components/ui';
 import { StoryPrefsSection } from '@/components/stories/StoryPrefsSection';
 import { isInAppBrowser, isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
 import { pushEnvironment, type PushEnvironment } from '@/lib/push-environment';
@@ -83,7 +83,7 @@ const ROWS: { key: Category; icon: typeof Calendar; bg: string; staffOnly?: bool
 export function NotificationPrefs({ athleteId }: { athleteId: string }) {
   const t = useTranslations('notificationPrefs');
   const tInstall = useTranslations('install');
-  const { data, mutate } = useApi<{ prefs: Prefs; isStaff?: boolean; morningReminder?: MorningReminderValue }>(
+  const { data, error: loadError, mutate } = useApi<{ prefs: Prefs; isStaff?: boolean; morningReminder?: MorningReminderValue }>(
     athleteId ? `/api/athletes/notification-prefs?athleteId=${encodeURIComponent(athleteId)}` : null,
     // Disabled specifically here: this is what actually caused the "toggle it
     // off and it turns back on" bug — a revalidateOnFocus refetch racing a
@@ -338,6 +338,8 @@ export function NotificationPrefs({ athleteId }: { athleteId: string }) {
     }
   };
 
+  // A failed read left this page blank, with no way to turn notifications on or change the language.
+  if (athleteId && !prefs && loadError) return <LoadError onRetry={() => { void mutate(); }} />;
   if (!athleteId || !prefs) return null;
 
   return (

@@ -255,7 +255,8 @@ async function handleGET(request: Request) {
     const last = raw[raw.length - 1] as { occurred_at: string; id: string } | undefined;
     const nextCursor = hasMore && last ? encodeFeedCursor(last) : null;
 
-    return NextResponse.json({ items, nextCursor });
+    // `routesCut`: made with `route_area_cut` on. The browser keeps it with the page it saves (lib/feed/feed-cache.ts). Off: not sent.
+    return NextResponse.json({ items, nextCursor, ...(ctx.routeAreas?.on ? { routesCut: true } : {}) });
   } catch (err: unknown) {
     console.error('Feed fetch error:', errorCode(err));
     // Fixed body: the raw error (a PostgREST message, a column name) never reaches the client.

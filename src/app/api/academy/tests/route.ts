@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isMissingTable, withoutColumns } from '@/lib/supabase/schema-drift';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { israelToday } from '@/lib/utils';
 import { settleInvitationForTest } from '@/lib/academy/settle-invitation-server';
 import { scheduleReprice } from '@/lib/academy/reprice-server';
@@ -204,19 +205,19 @@ export async function GET(request: Request) {
     // point of the fallback is that the second one is the first minus three columns.
     let data: TestDbRow[] | null = null;
     let error: unknown = null;
-    ({ data, error } = await supabase
+    ({ data, error } = await readAllRows<TestDbRow>((from, to) => supabase
       .from('academy_tests')
       .select(TEST_COLUMNS_WITH_STATUS)
       .in('athlete_id', ids)
       .eq('protocol', protocol)
-      .order('test_date', { ascending: true }));
+      .order('test_date', { ascending: true }).order('id').range(from, to)));
     if (error && isMissingColumn(error)) {
-      ({ data, error } = await supabase
+      ({ data, error } = await readAllRows<TestDbRow>((from, to) => supabase
         .from('academy_tests')
         .select(TEST_COLUMNS)
         .in('athlete_id', ids)
         .eq('protocol', protocol)
-        .order('test_date', { ascending: true }));
+        .order('test_date', { ascending: true }).order('id').range(from, to)));
     }
 
     if (error) {
@@ -627,7 +628,9 @@ async function savePast(
 
 /** What somebody else decided: an approved test is still there, a rejected one was deleted. */
 async function decisionOnRecord(supabase: ReturnType<typeof createServerClient>, testId: string): Promise<'approved' | 'rejected'> {
-  const { data } = await supabase.from('academy_tests').select('id').eq('id', testId).maybeSingle();
+  const { data, error } = await supabase.from('academy_tests').select('id').eq('id', testId).maybeSingle();
+  // Not read is not "rejected": whoever asked to reject would be told that it was.
+  if (error) throw error;
   return data ? 'approved' : 'rejected';
 }
 

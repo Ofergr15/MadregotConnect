@@ -4,6 +4,7 @@ import { composerGate } from '@/lib/scheduled-composer/gate';
 import { nextOccurrences, readComposer, repeatLabelHe } from '@/lib/scheduled-composer/model';
 import { pushReach } from '@/lib/push';
 import { surveyAudienceIds } from '@/lib/surveys';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
       audience: ids.length, pushDevices, push: item.push, importance: item.importance,
     });
   } catch (err) {
-    console.error('[api/admin/scheduled-composer/preview]', err);
+    console.error('[api/admin/scheduled-composer/preview]', errorCode(err));
     return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

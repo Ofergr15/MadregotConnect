@@ -4,7 +4,7 @@ import { activityLocalDateStr, planWeekStartOf } from '@/lib/utils';
 import { assessWorkout, buildPlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { paceBandOn, paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
+import type { Lane } from '@/lib/academy/group-lane';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
 import { readCopyMatches, readRunMatches, saveResolvedLane, type RunMatch } from '@/lib/plan-execution/run-match';
@@ -17,6 +17,7 @@ import { lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '
 import { satelliteIds } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { laneWeek, raceKey, staffRaces, type StaffRace } from '@/lib/plans/race-days';
 import { isEitherOfTwo } from '@/lib/plans/run-workout';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { flattenPlannedSteps, type EffortReport, type EffortRequirement } from '@/lib/academy/segments';
@@ -31,6 +32,7 @@ import { workoutDistanceMeters } from '@/lib/workout-distance';
 import { writtenKmRange } from '@/lib/plans/plan-range';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 import { loadNoClubWeek, planRowsOrThrow } from '@/lib/plans/club-week';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -390,9 +392,8 @@ export async function loadFeedPlanVerdicts(
       // The pack each runner was in ON the run's day, not today's (migration 145).
       loadPackLanes(supabase, athleteIds),
       supabase
-        .from('weekly_plans').select('week_start_date, athlete_id, parsed_workouts, created_at')
+        .from('weekly_plans').select('week_start_date, athlete_id, status, parsed_workouts, created_at')
         .in('week_start_date', weeks).in('athlete_id', athleteIds)
-        .in('status', PLAN_STATUSES)
         .order('created_at', { ascending: false }),
       supabase
         .from('weekly_plans').select('week_start_date, parsed_workouts, created_at')
@@ -431,7 +432,11 @@ export async function loadFeedPlanVerdicts(
     // duplicate plans for one week resolve the same way the segments route does.
     const indivByKey = new Map<string, unknown>();
     // Failed is not "no week of their own": the club's would be graded in its place. No badge this time.
-    for (const p of planRowsOrThrow(indivRes)) {
+    // Read with the drafts, for a race that staff wrote is always one (plans/race-days.ts). Every other draft is dropped.
+    const ownRows = planRowsOrThrow(indivRes);
+    const races = staffRaces(ownRows);
+    for (const p of ownRows) {
+      if (p.status && !(PLAN_STATUSES as readonly string[]).includes(p.status)) continue;
       const key = `${p.athlete_id}|${p.week_start_date}`;
       if (!indivByKey.has(key)) indivByKey.set(key, p.parsed_workouts);
     }
@@ -439,17 +444,17 @@ export async function loadFeedPlanVerdicts(
     for (const p of sharedRes.data || []) {
       if (!sharedByWeek.has(p.week_start_date)) sharedByWeek.set(p.week_start_date, p.parsed_workouts);
     }
-    if (indivByKey.size === 0 && sharedByWeek.size === 0) return out;
+    if (indivByKey.size === 0 && sharedByWeek.size === 0 && races.size === 0) return out;
 
     // laneWorkouts runs splitIntoGroups, which is not free, so cache per
     // (plan, lane) rather than per activity — a club page is one plan and three
     // lanes, not twenty plans.
-    const laneCache = new Map<string, ReturnType<typeof laneWorkouts>>();
-    const workoutsFor = (parsed: unknown, cacheKey: string, lane: Lane) => {
+    const laneCache = new Map<string, ParsedWorkout[]>();
+    const workoutsFor = (parsed: unknown, cacheKey: string, lane: Lane, race?: StaffRace) => {
       const key = `${cacheKey}|${lane}`;
       let cached = laneCache.get(key);
       if (!cached) {
-        cached = laneWorkouts(parsed, lane);
+        cached = laneWeek(parsed, lane, race);
         laneCache.set(key, cached);
       }
       return cached;
@@ -464,13 +469,14 @@ export async function loadFeedPlanVerdicts(
       // The athlete's own plan wins over the club-wide one, as everywhere else.
       const indiv = indivByKey.get(`${row.athlete_id}|${weekStart}`);
       const parsed = indiv ?? (noClub(row.athlete_id, weekStart) ? undefined : sharedByWeek.get(weekStart));
-      if (!parsed) continue;
-      const cacheKey = indiv ? `i:${row.athlete_id}:${weekStart}` : `s:${weekStart}`;
+      const race = races.get(raceKey(row.athlete_id, weekStart));
+      if (!parsed && !race) continue;
+      const cacheKey = race ? `r:${row.athlete_id}:${weekStart}` : indiv ? `i:${row.athlete_id}:${weekStart}` : `s:${weekStart}`;
       const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
       const own = runMatches.own.get(row.id);
       const saturday = late.get(row.id);
       const match = saturday?.match ?? own ?? runMatches.copied.get(row.id);
-      const plannedFor = (l: Lane) => pickPlanned(workoutsFor(parsed, cacheKey, l), dayOfWeek, match?.workoutKey);
+      const plannedFor = (l: Lane) => pickPlanned(workoutsFor(parsed, cacheKey, l, race), dayOfWeek, match?.workoutKey);
       const laps = normalizeStoredLaps(row.laps);
       const workout = executed.get(row.id);
       // The pack this run was run with (ran-lane.ts) — the same resolution the run
@@ -491,10 +497,10 @@ export async function loadFeedPlanVerdicts(
       const laneSource = lane === ran.lane ? ran.source : 'assigned';
       laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, saturday && saturday.on !== row.id ? null : own)); // the lane is written on a run's own match only
       const planned = plannedFor(lane);
-      if (!planned || isEitherOfTwo(workoutsFor(parsed, cacheKey, lane), date, match?.workoutKey, !!indiv)) continue;
+      if (!planned || isEitherOfTwo(workoutsFor(parsed, cacheKey, lane, race), date, match?.workoutKey, !!indiv)) continue;
       const tolerances = tolerancesFor(row.athlete_id);
       // A workout recorded in pieces: the main part is graded with the figures of all of them.
-      const found = piecesFor(row, workoutsFor(parsed, cacheKey, lane).filter(w => w.dayOfWeek === dayOfWeek));
+      const found = piecesFor(row, workoutsFor(parsed, cacheKey, lane, race).filter(w => w.dayOfWeek === dayOfWeek));
       const pieces = found?.workout === planned ? found : null;
 
       const graded = assessWorkout(
@@ -571,7 +577,7 @@ export async function loadFeedPlanVerdicts(
       // which it was and why.
       if (verdict.status !== 'graded') continue;
       if (asRunPage && pageShowsNoScore({
-        planned, dayPlans: workoutsFor(parsed, cacheKey, lane).filter(w => w.dayOfWeek === dayOfWeek), dayOfWeek,
+        planned, dayPlans: workoutsFor(parsed, cacheKey, lane, race).filter(w => w.dayOfWeek === dayOfWeek), dayOfWeek,
         watched, paceBandMin: verdict.paceBandMin, scopeSource: paceScope?.source,
       })) continue;
       // The run's page says no score here, so neither does the card. The plan's facts stay: which workout it was, and how
@@ -591,7 +597,7 @@ export async function loadFeedPlanVerdicts(
     }
     await Promise.allSettled(laneWrites);
   } catch (err) {
-    console.error('Feed plan verdicts failed (badge omitted):', err);
+    console.error('Feed plan verdicts failed (badge omitted):', errorCode(err));
   }
   return out;
 }

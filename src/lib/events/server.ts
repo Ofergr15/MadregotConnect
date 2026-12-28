@@ -1,5 +1,6 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 import { effectiveStatus, isMissingSchema, type EventBlock } from './lifecycle';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -65,7 +66,7 @@ export async function replaceBlocks(supabase: Db, eventId: string, blocks: Event
   if (written.length && !left.error && left.data.length === old.length) {
     const back = await supabase.from('event_blocks').delete().in('id', written);
     // The next save takes off whatever is there.
-    if (back.error) console.error(`[events] the blocks of ${eventId} are there twice`, back.error);
+    if (back.error) console.error(`[events] the blocks of ${eventId} are there twice`, errorCode(back.error));
   }
   throw del.error;
 }

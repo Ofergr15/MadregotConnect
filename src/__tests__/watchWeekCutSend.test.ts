@@ -55,6 +55,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe('the message of a send', () => {
+  it.each([[true, 1], [false, 0]])('whoever sends says it may go: %s', async (may, times) => {
+    const planId = w.plan(null, [4], 'מועדון');
+    const r = await pushWeekToAthlete({ supabase: w.client as never, athlete: w.tables.athletes[0] as never, plannedWorkouts: [w.workout(4, 'חצי')] as never, weekStartDate: WEEK, planId, paceTarget: false, mayTell: async () => may } as never);
+    expect([r.status, notifyAthlete.mock.calls.length]).toEqual(['success', times]);
+  });
+});
+
 describe('the limit', () => {
   it('no send can still be running then: every route ends before, and the lock of a dead one has ended too', () => {
     const files = execFileSync('grep', ['-rlE', 'maxDuration = [0-9]+', 'src/app/api', '--include=route.ts'], { encoding: 'utf8' }).trim().split('\n');

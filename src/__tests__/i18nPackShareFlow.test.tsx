@@ -114,7 +114,7 @@ describe('PackShareFlow i18n', () => {
   it('says in Hebrew which run could not be opened', async () => {
     h.fail = true;
     await mount('he');
-    expect(text()).toMatch(/לא הצלחתי לפתוח את הריצה של Pack \d · Quality/);
+    expect(text()).toMatch(/לא הצלחנו לפתוח את הריצה של Pack \d · Quality/);
     expect(button('סגירה')).toBeTruthy();
   });
 

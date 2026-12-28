@@ -5,6 +5,7 @@ import { broadcastInboxOn, sendNotification } from '@/lib/notifications/send';
 import { newPerkCopy } from '@/lib/notifications/copy';
 import { corePerkAudience } from '@/lib/perks/core-audience';
 import { coreOnlyNotYet } from '@/lib/perks/core-only';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ perk: data });
   } catch (error) {
-    console.error('Failed to create perk:', error);
+    console.error('Failed to create perk:', errorCode(error));
     return NextResponse.json({ error: 'Failed to create perk' }, { status: 500 });
   }
 }

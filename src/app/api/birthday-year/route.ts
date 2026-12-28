@@ -14,6 +14,7 @@ import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { readYearShareHidden } from '@/lib/share/mask-server';
 import { pictureMoment } from '@/lib/share/picture-route';
 import { publicYear } from '@/lib/result-approval/readers';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
       const runId = story.stats.moment.activityId;
       const [youth, areas] = await Promise.all([youthAthleteIds(supabase), loadRouteAreas(supabase, viewer, [{ id: runId, athleteId }])]);
       const shown = routeForViewer(story.stats.moment.route, viewer, athleteId, youth, areas.of(runId));
-      const moment = shown ? { ...story.stats.moment, route: shown } : null;
+      const moment = shown ? { ...story.stats.moment, route: shown, ...(areas.on && !seesFullRoute(viewer, athleteId) ? { areaCut: true as const } : {}) } : null;
       // The runner and staff share its slides as pictures: with the switch on, the line is the picture's (lib/share/picture-route.ts).
       // A copy: the year's numbers are kept in memory (lib/birthday-year/server.ts), and one reader's line must not become the next one's.
       story.stats = { ...story.stats, moment: moment && seesFullRoute(viewer, athleteId) ? await pictureMoment(supabase, athleteId, moment) : moment };
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
     const forShare = isAdmin || caller.athleteId === athleteId ? { shareHidden: await readYearShareHidden(supabase, athleteId, story.stats) } : {};
     return NextResponse.json({ story: { ...story, ...forShare }, preview: access.preview, tester: access.tester, headline, viewingAs: !!caller.viewingAsBy });
   } catch (err) {
-    console.error('birthday-year read failed:', err);
+    console.error('birthday-year read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read the year' }, { status: 500 });
   }
 }

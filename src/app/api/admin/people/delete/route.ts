@@ -25,12 +25,12 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => ({}))) as { athleteId?: string; mode?: string; confirmName?: string };
   if (!b.athleteId || (b.mode !== 'soft' && b.mode !== 'full')) return NextResponse.json({ error: 'athleteId and mode required' }, { status: 400 });
   const db = createServerClient();
-  const { data: a } = await db.from('athletes').select('id, name, email, role, extra_roles, is_super_user, strava_athlete_id').eq('id', b.athleteId).maybeSingle();
+  const { data: a, error: notRead } = await db.from('athletes').select('id, name, email, role, extra_roles, is_super_user, strava_athlete_id').eq('id', b.athleteId).maybeSingle();
+  if (notRead) return NextResponse.json({ error: 'not read, try again', code: 'internal' }, { status: 500 });
   const row = a as { id: string; name: string | null; email: string | null; role: string | null; extra_roles?: unknown; is_super_user: boolean | null; strava_athlete_id: number | null } | null;
   if (!row) return NextResponse.json({ error: 'not found' }, { status: 404 });
   if (row.role === 'admin' || row.is_super_user || isProtectedEmail(row.email)) return NextResponse.json({ error: 'protected' }, { status: 400 });
-  // …nor admin by an extra role, for anyone but a super user (the same rule as the other two delete routes).
-  // The line above stays: a primary-role admin or a super user is refused here even to a super user.
+  // …nor admin by an extra role, nor yourself (the same rule as the other two delete routes).
   const refusal = deleteTargetRefusal(caller, row.id, row);
   if (refusal) return NextResponse.json({ error: refusal.code }, { status: 400 });
 

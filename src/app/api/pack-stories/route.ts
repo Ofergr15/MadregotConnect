@@ -11,6 +11,7 @@ import { isMarked, readOnlyMeRuns } from '@/lib/feed/only-me';
 import { maskPackRun, shareHiddenSet } from '@/lib/share/mask';
 import { readRunsHidden } from '@/lib/share/mask-server';
 import { loadPictureLine } from '@/lib/share/picture-route';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
     const hidden = await readRunsHidden(supabase, session.runs.map((r) => r.id));
     return NextResponse.json({ ...session, ...(line ? { routeCut: true } : {}), runs: session.runs.map((r) => maskPackRun(r, hidden.get(r.id) ?? shareHiddenSet([]))) });
   } catch (err) {
-    console.error('[pack-stories] GET failed:', err);
+    console.error('[pack-stories] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load the session' }, { status: 500 });
   }
 }

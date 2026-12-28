@@ -28,13 +28,16 @@ export async function anotherAdmin(db: Db, athleteId: string): Promise<boolean> 
  * `putBack` returns the role, only while the row still holds what this save wrote, and says whether it is back.
  * Not read: it goes back too, and this throws, as when it can't be read before the save. Not back is said in any case.
  */
-export async function keepLastAdmin(db: Db, athleteId: string, putBack: () => Promise<boolean>): Promise<'saved' | 'put_back' | 'not_put_back'> {
+export const keepLastAdmin = (db: Db, athleteId: string, putBack: () => Promise<boolean>) => keepLast(() => anotherAdmin(db, athleteId), athleteId, putBack);
+
+/** The rule itself, for whatever question says that somebody is left. */
+export async function keepLast(isLeft: () => Promise<boolean>, athleteId: string, putBack: () => Promise<boolean>): Promise<'saved' | 'put_back' | 'not_put_back'> {
   let left = false;
   let unread: unknown = null;
-  try { left = await anotherAdmin(db, athleteId); } catch (err) { unread = err ?? new Error('the admins were not read'); }
+  try { left = await isLeft(); } catch (err) { unread = err ?? new Error('the admins were not read'); }
   if (left) return 'saved';
   const back = await putBack();
-  if (!back) console.error('[admin] the last admin role was taken off and NOT put back:', athleteId, unread ?? '');
+  if (!back) console.error('[admin] the last one who runs the club was taken off and NOT put back:', athleteId, unread ?? '');
   if (unread && back) throw unread;
   return back ? 'put_back' : 'not_put_back';
 }

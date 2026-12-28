@@ -53,6 +53,6 @@ export async function POST(request: Request) {
       .gte('created_at', new Date(Date.now() - DEDUPE_MS).toISOString());
     if (!error && (count ?? 0) > 0) return NextResponse.json({ ok: true, deduped: true });
   }
-  await recordOnbEvent({ step, athleteId, device, platform: body?.platform ?? null, standalone: body?.standalone ?? null, channel: eventChannel(body?.channel), meta });
+  await recordOnbEvent({ step, athleteId, device, platform: body?.platform ?? null, standalone: body?.standalone ?? null, channel: eventChannel(body?.channel, ua), meta });
   return NextResponse.json({ ok: true });
 }

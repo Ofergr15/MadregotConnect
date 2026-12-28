@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { readAllRows } from '@/lib/supabase/paginate';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { postType } from '@/lib/content/hub';
 import { israelDateAnchor, israelToday, weekStartOn } from '@/lib/utils';
@@ -7,6 +9,7 @@ import { challengePhase } from '@/lib/admin/content';
 import notesJson from '@/content/release-notes.json';
 import { recentPublished } from '@/lib/publish/server';
 import { clubMembers } from '@/lib/quality-session/photos-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -82,12 +85,18 @@ export async function GET(request: Request) {
       clubMembers(supabase).catch(() => [] as string[]),
     ]);
 
+    // Not read is an error: "no challenges", "no events" and "0 badges" are answers.
+    const failed = [challenges, badgesActive, awardedThisWeek, events, sent].find((r) => r.error && !isSchemaMissing(r.error))?.error;
+    if (failed) throw failed;
+
     const rows = (challenges.data || []) as ChallengeRow[];
     const badgeIds = rows.map(c => c.badge_id).filter((id): id is string => !!id);
     const earned = new Map<string, number>();
     if (badgeIds.length) {
-      const { data } = await supabase.from('athlete_badges').select('badge_id').in('badge_id', badgeIds);
-      for (const r of (data || []) as { badge_id: string }[]) earned.set(r.badge_id, (earned.get(r.badge_id) ?? 0) + 1);
+      // Thirty challenges of a whole club pass the first thousand rows.
+      const { data, error } = await readAllRows<{ badge_id: string }>((from, to) => supabase.from('athlete_badges').select('badge_id').in('badge_id', badgeIds).order('id').range(from, to));
+      if (error) throw error;
+      for (const r of data || []) earned.set(r.badge_id, (earned.get(r.badge_id) ?? 0) + 1);
     }
 
     const latestNote = (notesJson as { title: string; date: string }[])[0] ?? null;
@@ -122,7 +131,7 @@ export async function GET(request: Request) {
       members: members.length,
     });
   } catch (error) {
-    console.error('Failed to build content summary:', error);
+    console.error('Failed to build content summary:', errorCode(error));
     return NextResponse.json({ error: 'Failed to build content summary' }, { status: 500 });
   }
 }

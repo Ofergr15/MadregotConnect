@@ -26,7 +26,7 @@ beforeEach(() => {
       activity_plan_matches: ['weekly_plan_id', 'workout_key'],
       day_sessions: ['session_date', 'title', 'start_time', 'quality', 'nutrition'],
       program_weeks: ['week_number', 'week_start_date', 'training_pdf_url', 'nutrition_pdf_url'],
-      scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type', 'audience_id', 'schedule_type'],
+      scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'title_en', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type', 'audience_id', 'schedule_type'],
       athletes: ['id', 'name', 'role', 'extra_roles', 'is_super_user'],
       groups: ['id', 'name', 'coach_id', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled'],

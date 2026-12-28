@@ -72,6 +72,8 @@ export interface FeedActivity {
   routeFull?: Array<{ lat: number; lng: number }> | null;
   /** The lines here are a shared picture's, already cut on the server (lib/share/picture-route.ts): none = the picture has none. */
   routeCut?: true;
+  /** In the browser only, on a saved page (lib/feed/feed-cache.ts): the map's place stays empty until `route_area_cut` is read again. */
+  routeHeld?: true;
   hasRoute: boolean;
   /**
    * Average pace per kilometre, seconds/km, for the thumbnail's pace heat map.

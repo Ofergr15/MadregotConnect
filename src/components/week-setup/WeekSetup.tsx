@@ -14,7 +14,7 @@ import { skipNotificationWeek } from '@/lib/week-setup/skip-notification';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
-import { Sheet, Switch, SkeletonList, EmptyState } from '@/components/ui';
+import { Sheet, Switch, SkeletonList, LoadError } from '@/components/ui';
 import { SECTIONS, addDays, alsoPublishes, canEdit, customEdit, israelHourToIso, missLabel, toggled, watchesLabel, watchesUnknown, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
 import { resendTo } from '@/lib/week-setup/watch-results';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
@@ -98,7 +98,8 @@ export function WeekSetup() {
     return ok;
   };
 
-  if (error) return <EmptyState title={t('loadFailed')} />;
+  // A failed refresh keeps the week on screen, with whatever is being typed in it. Another week's answer is not this week.
+  if (error && !isLoading && (!data || data.weekStart !== picked)) return <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />;
   if (isLoading || !data) return <div className="p-4"><SkeletonList count={5} /></div>;
 
   const me = data.me;

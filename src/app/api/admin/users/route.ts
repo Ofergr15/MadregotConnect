@@ -6,6 +6,9 @@ import { anotherAdmin, keepLastAdmin, LAST_ADMIN } from '@/lib/admin/last-admin'
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
+import { holdsAdmin } from '@/lib/admin/member-status';
+import { appendLog } from '@/lib/access/grants';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
 import { readMaintenance } from '@/lib/maintenance';
@@ -17,9 +20,12 @@ import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
 import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const ROLE_HE: Record<string, string> = { admin: 'מנהל', coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה', runner: 'חבר מועדון', core_runner: 'גרעין', viewer: 'צפייה' };
 
 type UserRole = 'admin' | 'coach' | 'runner' | 'core_runner' | 'viewer';
 
@@ -144,12 +150,24 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ users: dashLast(view, users, (u) => u.id), maintenance: maintenance.on });
   } catch (error) {
-    console.error('Failed to fetch users:', error);
+    console.error('Failed to fetch users:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch users' },
       { status: 500 }
     );
   }
+}
+
+/** Into the permissions log, as the roles screen writes it: ids and the change. It never fails a save. */
+async function logRole(supabase: ReturnType<typeof createServerClient>, caller: { athleteId: string | null }, athleteId: string, was: string | null, role: string, takesAdmin: boolean) {
+  try {
+    const { data } = await supabase.from('athletes').select('id, name').in('id', [athleteId, ...(caller.athleteId ? [caller.athleteId] : [])]);
+    const name = (id: string | null) => ((data ?? []) as Array<{ id: string; name: string | null }>).find((r) => r.id === id)?.name ?? null;
+    await appendLog(supabase, {
+      by: caller.athleteId, byName: name(caller.athleteId), athleteId, name: name(athleteId),
+      what: `${ROLE_HE[was ?? 'runner'] ?? was} ← ${ROLE_HE[role]}${takesAdmin && was !== 'admin' ? ` · − ${ROLE_HE.admin}` : ''}`,
+    });
+  } catch (err) { noteSwallowed('admin.users.log', err); }
 }
 
 export async function PUT(request: Request) {
@@ -177,7 +195,7 @@ export async function PUT(request: Request) {
 
     const { data: athlete, error: findError } = await supabase
       .from('athletes')
-      .select('id, role')
+      .select('id, role, extra_roles')
       .eq('email', email)
       .maybeSingle();
 
@@ -192,7 +210,9 @@ export async function PUT(request: Request) {
 
     // Only the designated granter may create or remove admins. This blocks both
     // promoting someone TO admin and demoting an existing admin FROM anyone else.
-    const touchesAdmin = role === 'admin' || athlete.role === 'admin';
+    // Admin beside another role is admin too: changing only `role` would leave it, and say that it is gone.
+    const wasAdmin = holdsAdmin(athlete);
+    const touchesAdmin = role === 'admin' || wasAdmin;
     if (touchesAdmin && !canGrantAdmin(caller.email)) {
       return NextResponse.json(
         { error: 'Only the club admin account can grant or remove the admin role.' },
@@ -201,23 +221,26 @@ export async function PUT(request: Request) {
     }
 
     // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles.
-    if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
+    if (athlete.id === caller.athleteId && wasAdmin && role !== 'admin') {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
     }
-    const takesAdmin = athlete.role === 'admin' && role !== 'admin';
+    const takesAdmin = wasAdmin && role !== 'admin';
     if (takesAdmin && !(await anotherAdmin(supabase, athlete.id))) {
       return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
+    // Off as the role and off beside it, in the same write. Their other roles stay.
+    const held = Array.isArray(athlete.extra_roles) ? (athlete.extra_roles as string[]) : [];
+    const besides = takesAdmin && held.includes('admin') ? held.filter((r) => r !== 'admin') : null;
     const { error: updateError } = await supabase
       .from('athletes')
-      .update({ role })
+      .update(besides ? { role, extra_roles: besides } : { role })
       .eq('id', athlete.id);
 
     if (updateError) throw updateError;
     if (takesAdmin) {
       const putBack = async () => {
-        const write = () => supabase.from('athletes').update({ role: 'admin' }).eq('id', athlete.id).eq('role', role).select('id');
+        const write = () => supabase.from('athletes').update(besides ? { role: athlete.role, extra_roles: held } : { role: athlete.role }).eq('id', athlete.id).eq('role', role).select('id');
         let res = await write();
         if (res.error) res = await write();
         // No row: it does not hold what this save wrote any more, so nothing was put back.
@@ -228,12 +251,14 @@ export async function PUT(request: Request) {
       if (end === 'not_put_back') throw new Error('the admin role was not put back');
     }
 
+    if (athlete.role !== role || besides) await logRole(supabase, caller, athlete.id, athlete.role, role, takesAdmin);
+
     // As in /api/admin/roles: a Strava nobody can vouch for is said, never blocked.
     const gained = ['admin', 'coach'].includes(role) && athlete.role !== role;
     const check = gained && await stravaToCheck(supabase, athlete.id) ? { stravaToCheck: true } : {};
     return NextResponse.json({ ...check, success: true, user: { email, role } });
   } catch (error) {
-    console.error('Failed to update user role:', error);
+    console.error('Failed to update user role:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to update user role' },
       { status: 500 }
@@ -270,7 +295,7 @@ export async function DELETE(request: Request) {
     if (athlete.role === 'admin') {
       return NextResponse.json({ error: ADMIN_TARGET, code: 'protected' }, { status: 403 });
     }
-    // …nor one who is admin by an extra role or the super-user flag (a super user may), nor yourself.
+    // …nor one who is admin by an extra role or the super-user flag, nor yourself.
     const refusal = deleteTargetRefusal(caller, id, athlete);
     if (refusal) return NextResponse.json(refusal, { status: 403 });
 
@@ -326,7 +351,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true, ...(youth.erased ? { youthForms: youth.erased } : {}) });
   } catch (error) {
-    console.error('Failed to delete user:', error);
+    console.error('Failed to delete user:', errorCode(error));
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });
     return NextResponse.json({ error: 'Failed to delete user' }, { status: 500 });
   }

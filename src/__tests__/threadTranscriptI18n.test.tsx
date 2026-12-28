@@ -45,7 +45,7 @@ describe('ThreadTranscript copy', () => {
     expect(c.textContent).toContain('נשלח');
     expect(c.querySelector('textarea')?.getAttribute('placeholder')).toBe('הודעה');
     expect(c.querySelector('textarea')?.getAttribute('aria-label')).toBe('הודעה חדשה');
-    expect(c.querySelector('button[aria-label="שלח"]')).not.toBeNull();
+    expect(c.querySelector('button[aria-label="שליחה"]')).not.toBeNull();
     const empty = show('he', thread([]));
     expect(empty.textContent).toContain('עוד לא נכתב כאן כלום. אפשר לפתוח.');
   });

@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ planId, weekStartDate, push: push.status, error: 'error' in push ? push.error : undefined, onGarmin });
   } catch (e) {
     if (e instanceof PersonalWeekUnclear || e instanceof PersonalWeekBusy) return apiError(409, e.message);
-    console.error('[staff/personal-workout]', e);
+    console.error('[staff/personal-workout]', errorCode(e));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

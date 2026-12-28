@@ -48,7 +48,7 @@ import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC,
 import { shiftPaces } from './schedule';
 import { carryMark, lacksMark } from '@/lib/plans/carry-mark';
 import { hasDayWithoutNumbers, keepSavedKeys, lostNumbers } from '@/lib/plans/keep-keys';
-import { claimTold, firstTelling, nextRoundHour, onlyMarks, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
+import { claimTold, firstTelling, mayTellOfVersion, nextRoundHour, onlyMarks, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
 import { hourPeople } from './week-told-clock';
 import { errorCode, noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
@@ -484,6 +484,8 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
   // Another week's workouts bring their own marks; a page that doesn't know the mark must not take it off.
   if (!copied && lacksMark(clean.workouts)) for (const was of await onTheScreen(db, week, who, vs)) clean = carryMark(was, clean);
   if (!copied && hasDayWithoutNumbers(clean)) clean = await keptKeys(db, week, who, clean, vs);
+  // A pace that was typed or imported holds today's update already. Loaded here: the academy's own writer imports this file.
+  if (who && !copied) clean = await (await import('@/lib/academy/typed-paces')).withTypedPaces(db, who, week, clean, () => onTheScreen(db, week, who, vs));
   // The marks and numbers a save gets depend on what is saved already, so the same save sent again can come out another way. Such a
   // draft also keeps the hash of what was sent, beside the hash of the body that came of it: it counts only while that body stands.
   const rev = bodyRev(clean);
@@ -1581,7 +1583,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
           : await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: weekOf(a), weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!v.athlete_id && await paceAlertsFor(a, db as any), cleanDayOnce: true, sayHeld: true, from: 'plan-builder',
             // What was cancelled goes once, by a coach's publish or press. The clock's retry only says that it is still there.
             cancelled: opts.onlyLive ? 'say' : 'take',
-            ...(quiet ? { notify: false } : {}),
+            ...(quiet ? { notify: false } : {}), mayTell: () => mayTellOfVersion(db, v.id, a.id, !!opts.onlyLive),
             repeatable: () => isFeatureEnabled('plan_push_down_retry', a.id, db), neverBeside: !!opts.down?.has(a.id) || !!opts.half?.has(a.id),
             ...(since ? { since } : {}), ...(unchanged?.size ? { unchanged } : {}) });
         since = r.began ?? since;
@@ -1789,7 +1791,7 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
   // No early return: a tick with nothing due to publish must still run the expired retries below.
   for (const v of (error ? [] : (data as VersionRow[] | null) ?? [])) {
     if (isLatePublish(v, now)) {
-      try { await onLate?.(v); } catch (e) { console.error('[plan-builder] late publish not reported', v.id, e); }
+      try { await onLate?.(v); } catch (e) { console.error('[plan-builder] late publish not reported', v.id, errorCode(e)); }
       continue;
     }
     // No time left: a run cut between 'published' and the lines leaves a week no tick finds again. The next one takes it.
@@ -1823,7 +1825,7 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
       if (!(await publishAsAnswered(db, v, now.getTime(), () => publishVersion(db, v, defaultOpts(v.publish_opts ?? {}), null, null, until)))) { fired.push('planPublishDeferred'); continue; }
       fired.push(`planPublish ${v.week_start}${v.athlete_id ? ` athlete ${v.athlete_id}` : ''} v${v.version}`);
     } catch (e) {
-      console.error('[plan-builder] scheduled publish failed', v.id, e);
+      console.error('[plan-builder] scheduled publish failed', v.id, errorCode(e));
       // Who changed the day is not known here. It is a draft by now, so no later run meets it.
       if (e instanceof WeekChanged) await (await stoppedTimed(db, v, null))?.();
     }
@@ -2060,7 +2062,7 @@ async function recordPublishedVersion(db: Db, who: Who, week: string, body: Pars
       return cancelled;
     }
   } catch (e) {
-    if (!(e instanceof MigrationPending)) console.error('[plan-builder] version record failed', kind, who, week, e);
+    if (!(e instanceof MigrationPending)) console.error('[plan-builder] version record failed', kind, who, week, errorCode(e));
   }
   return cancelled;
 }
@@ -2088,7 +2090,7 @@ export async function recordLegacyPlanWrite(db: Db, w: { weekStart: string; athl
     const body = one === 'differ' ? legacyBody(w.parsed) : one;
     if (!body || !Array.isArray(body.workouts)) return false;
     return await recordPublishedVersion(db, w.athleteId || null, String(w.weekStart).slice(0, 10), body, w.planId, w.by ?? null, w.kind, w.keepSchedule, w.startedAt, w.quiet);
-  } catch (e) { console.error('[plan-builder] legacy record failed', e); return false; }
+  } catch (e) { console.error('[plan-builder] legacy record failed', errorCode(e)); return false; }
 }
 
 /** Delivery status of a trainee's weekly_plans row after a push (`pushed` / `partial` / …). */
@@ -2097,7 +2099,7 @@ export async function setIndividualPlanStatus(db: Db, planId: string, status: st
   // Only while the week is up: a send that finishes after the coach took the week back does not put it up again.
   // PLAN_STATUSES, not SENT_STATUSES: 'published' is no value of the column's enum, and Postgres refuses the whole update.
   const { error } = await db.from('weekly_plans').update({ status }).eq('id', planId).in('status', [...PLAN_STATUSES]);
-  if (error) console.error('[plan-builder] the status of a sent week was not written', error);
+  if (error) console.error('[plan-builder] the status of a sent week was not written', errorCode(error));
 }
 
 /**

@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { checkAnswer, json, readJsonBody, requirePatrickOwner } from '@/lib/patrick/core';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
     if (insErr) return json({ error: 'Failed to save', details: insErr.message }, 500);
     return json({ ok: true, message: msg });
   } catch (error: unknown) {
-    console.error('patrick/answer', error);
+    console.error('patrick/answer', errorCode(error));
     return json({ error: 'Failed to save' }, 500);
   }
 }

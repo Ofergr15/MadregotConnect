@@ -13,6 +13,7 @@ import { refuseTrackApproval } from '@/lib/academy/track-audience-gate';
 import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
 import { HOUR_PASSED, SAVED_UNSURE, withoutHour } from '@/lib/publish/passed-hour';
 import { featureKnown } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
     if (action === 'approve') taken = await claimDraft(db, id, b?.again === true, now);
     else ({ taken, returned } = await refuse(db, id, g.user.athleteId, reason));
   } catch (err) {
-    console.error('[content/drafts] not taken:', err);
+    console.error('[content/drafts] not taken:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
   if (taken === 'gone') return NextResponse.json({ error: 'Already handled' }, { status: 404 });
@@ -104,7 +105,7 @@ export async function POST(request: Request) {
   let result: unknown = null;
   if (action === 'approve') {
     // A mark that cannot be changed stays, and a marked draft is not published again by itself.
-    const settle = (end: 'out' | 'back' | 'unclear') => settleDraft(db, draft, end).catch((err) => console.error(`[content/drafts] ${draft.id} left marked, it was "${end}":`, err));
+    const settle = (end: 'out' | 'back' | 'unclear') => settleDraft(db, draft, end).catch((err) => console.error(`[content/drafts] ${draft.id} left marked, it was "${end}":`, errorCode(err)));
     if (draft.path === '/api/admin/surveys') {
       const refused = await refuseTrackApproval(db, g.user, (draft.body as { audience_type?: unknown } | null)?.audience_type);
       // Asked for again = an earlier try may be out: this refusal doesn't make that sure.
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
     try {
       res = await ROUTES[draft.path](asApproval(new Request(new URL(draft.path, request.url), { method: 'POST', headers, body: JSON.stringify(body) })));
       result = await res.json().catch(() => null);
-    } catch (err) { console.error('[content/drafts] publish threw:', err); }
+    } catch (err) { console.error('[content/drafts] publish threw:', errorCode(err)); }
     if (!res || res.status >= 500) {
       // The post may be up with its push failed, or some of the packs reached: only a person can tell.
       await settle('unclear');
@@ -141,7 +142,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Publish failed', result }, { status: 502 });
     }
     await settle('out');
-    await dropReturned(db, draft.id).catch((err) => console.error(`[content/drafts] ${draft.id} published, a returned copy may be left:`, err));
+    await dropReturned(db, draft.id).catch((err) => console.error(`[content/drafts] ${draft.id} published, a returned copy may be left:`, errorCode(err)));
   }
   if (draft.byId) {
     await notifyAthlete({

@@ -5,6 +5,7 @@ import { UUID_RE, isMissingTable, listTopics, listUpdates, project, sendUpdatePu
 import { updateWaits } from '@/lib/club-updates/waits';
 import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { FEED_MS, MAX_CHARS, UNDO_MS, visibleLength } from '@/lib/club-updates/model';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
       topic: t.topics[0] ?? null,
     });
   } catch (err) {
-    console.error('[club-updates] read failed:', err);
+    console.error('[club-updates] read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read updates' }, { status: 500 });
   }
 }
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
   invalidateShared(SHARED_TAGS.clubUpdates);
   if (error) {
     if (isMissingTable(error)) return NextResponse.json({ error: 'migration 154 not applied' }, { status: 503 });
-    console.error('[club-updates] insert failed:', error);
+    console.error('[club-updates] insert failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
   const row = data as UpdateRow;

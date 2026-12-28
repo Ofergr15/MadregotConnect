@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, type ReactNode } from 'react';
+import { sentDay } from '@/lib/watch/day-status';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction, type ComplianceColor } from '@/lib/academy/compliance';
@@ -148,6 +149,8 @@ export function WeekRowV2({ w, board, isNext, onOpen }: {
   const reps = !!model && model[mainStepIndex(model)]?.kind === 'reps';
   const m = (chunks: ReactNode) => <N>{chunks}</N>;
 
+  const sentOn = sentDay(w.sentAt);
+  const onWatchWords = sentOn ? t('onWatchOn', { date: sentOn }) : t('onWatch');
   let status: ReactNode = null;
   if (w.excuse && !ran) status = <Tag tone="n" className="shrink-0">{t(`excuse.${w.excuse}`)}</Tag>;
   else if (c.color === 'green') status = <small className="shrink-0 text-[12.5px] font-extrabold text-[#0E7A3C]">{t('onPlan')}</small>;
@@ -161,7 +164,7 @@ export function WeekRowV2({ w, board, isNext, onOpen }: {
       </small>
     );
   } else if (c.color === 'grey' && isToday) status = <Tag tone="b" className="shrink-0">{t('today')}</Tag>;
-  else if (c.color === 'grey' && w.onWatch && !board.monitorOnly) status = <small className="shrink-0 text-[12.5px] text-ink-400">{t('onWatch')}</small>;
+  else if (c.color === 'grey' && w.onWatch && !board.monitorOnly) status = <small className="shrink-0 text-[12.5px] text-ink-400">{onWatchWords}</small>;
 
   // One line: what was run (or, on an off-plan run, the trainee's own word for why), or
   // what is planned; then ⌚ for today's session already on the watch; then ⚡.
@@ -185,7 +188,7 @@ export function WeekRowV2({ w, board, isNext, onOpen }: {
       );
     }
   }
-  if (!ran && isToday && w.onWatch && !board.monitorOnly) parts.push(<span key="watch">{t('onWatch')}</span>);
+  if (!ran && isToday && w.onWatch && !board.monitorOnly) parts.push(<span key="watch">{onWatchWords}</span>);
   // An excused session (optional, before joining, no data) carries no planned ⚡.
   const load = ran ? w.load : c.color === 'grey' && !w.excuse ? w.plannedLoad : null;
   if (load != null) parts.push(<span key="load">{t.rich('load', { m, load })}</span>);

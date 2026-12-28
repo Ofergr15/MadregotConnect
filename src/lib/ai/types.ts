@@ -83,6 +83,8 @@ export interface ParsedWorkout {
    * the difference and never twice. Absent = the paces are exactly as resolved from the test.
    */
   paceAdjust?: Partial<Record<'reps' | 'tempo' | 'easy', number>>;
+  /** The trainee's threshold these paces were worked out from, and a mark of the paces it is about (lib/academy/paced-for.ts). Absent = not known. */
+  pacedFor?: { thresholdSec?: number; of?: string; moved?: Array<[number | null, number | null, number]> };
   /**
    * Set only on a one-day session merged into the week for display (lib/day-session/week-merge.ts):
    * the coach typed it for one date with no weekly plan. Never stored on a plan.

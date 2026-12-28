@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { israelDayOf, shortDay, surveyDateLine, validDay } from '@/lib/content/hub';
 import { Chips, DateTile, Empty, Group, PlusButton, SectionHead, TypePage } from '@/components/content/hub-ui';
 import { useHubContent } from '@/components/content/use-hub';
@@ -23,7 +24,7 @@ interface SurveyRow {
 
 export default function ContentSurveysPage() {
   const t = useTranslations('contentHub');
-  const { data, error } = useApi<{ today: string; surveys: SurveyRow[] }>('/api/admin/content/surveys');
+  const { data, error, mutate } = useApi<{ today: string; surveys: SurveyRow[] }>('/api/admin/content/surveys');
   const days = useTranslations('common').raw('dayNamesShort') as string[];
   const { data: hub } = useHubContent();
   const members = hub?.members ?? 0;
@@ -33,7 +34,7 @@ export default function ContentSurveysPage() {
   return (
     <TypePage type="surveys" action={<PlusButton label={t('surveyNew')} href="/dashboard/content/publish?type=survey" />}>
       <SectionHead>{t('onAir')}</SectionHead>
-      {error ? <Group><Empty>{t('surveysFailed')}</Empty></Group>
+      {error && !data ? <LoadError title={t('surveysFailed')} onRetry={() => { void mutate(); }} />
         : !data ? <Group><Empty>{t('loading')}</Empty></Group>
         : open.length === 0 ? <Group><Empty>{t('surveysNone')}</Empty></Group>
         : open.map((s) => <OpenSurvey key={s.id} s={s} members={members} today={data.today} dateLine={surveyDateLine(s, t, days)} />)}

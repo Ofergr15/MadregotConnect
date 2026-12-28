@@ -9,12 +9,14 @@
  * and later copies do not know about the update. `stored: false` says so to the client.
  */
 
+import { withoutPacedFor } from '@/lib/academy/paced-for';
 import { dayReportOf } from '@/lib/feedback/day-report';
 import { setIndividualPlanStatus, writeIndividualWeek } from '@/lib/plan-builder/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete, type PushWeekInput } from '@/lib/garmin/push-week';
@@ -70,12 +72,12 @@ export interface TestBasis {
 export async function loadTestBasis(supabase: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<Record<string, TestBasis | null>> {
   const out: Record<string, TestBasis | null> = Object.fromEntries(athleteIds.map(id => [id, null]));
   if (!athleteIds.length) return out;
-  const read = (columns: string) => supabase
+  const read = (columns: string) => readAllRows<Record<string, unknown>>((from, to) => supabase
     .from('academy_tests')
     .select(columns)
     .in('athlete_id', athleteIds)
     .in('protocol', [...PRICING_PROTOCOLS])
-    .order('test_date', { ascending: false });
+    .order('test_date', { ascending: false }).order('id').range(from, to));
   let { data, error }: { data: any[] | null; error: unknown } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason, status');
   if (error && isMissingColumn(error)) {
     ({ data, error } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason'));
@@ -329,14 +331,14 @@ export async function loadNotes(supabase: Db, athleteIds: string[], sinceIso: st
   const out: Record<string, TraineeNote[]> = Object.fromEntries(athleteIds.map(id => [id, []]));
   if (!athleteIds.length) return out;
   const [fb, msgs] = await Promise.all([
-    supabase.from('workout_feedback')
+    readAllRows<Record<string, unknown>>((from, to) => supabase.from('workout_feedback')
       .select('id, athlete_id, garmin_activity_id, comment, pain, pain_detail, created_at')
       .in('athlete_id', athleteIds)
-      .gte('created_at', sinceIso),
-    supabase.from('workout_feedback_messages')
+      .gte('created_at', sinceIso).order('id').range(from, to)),
+    readAllRows<Record<string, unknown>>((from, to) => supabase.from('workout_feedback_messages')
       .select('sender_athlete_id, body, created_at')
       .in('sender_athlete_id', athleteIds)
-      .gte('created_at', sinceIso),
+      .gte('created_at', sinceIso).order('id').range(from, to)),
   ]);
   for (const { error } of [fb, msgs]) if (error && !isSchemaMissing(error)) throw error;
   for (const r of (fb.error ? [] : fb.data || []) as any[]) {
@@ -465,7 +467,9 @@ export async function weekAlreadyThere(supabase: Db, w: { athleteId: string; wee
     const row = ((plans ?? []) as Array<{ id: string; status: string | null; parsed_workouts: unknown }>).find(r => !isManualPlan(r)); // a race of their own is a row too
     if (error || !row || !['pushed', 'partial'].includes(String(row.status))) return null;
     const { workouts } = normalizeParsedWorkouts({ workouts: w.workouts });
-    if (bodyRev(workouts) !== bodyRev((row.parsed_workouts as { workouts?: unknown } | null)?.workouts ?? [])) return null;
+    const held = (row.parsed_workouts as { workouts?: unknown } | null)?.workouts;
+    // A week from before `pacedFor` holds the same workouts: it is not sent again for that.
+    if (bodyRev(workouts.map(withoutPacedFor)) !== bodyRev(Array.isArray(held) ? held.map(withoutPacedFor) : held ?? [])) return null;
     const toSend = workouts.filter(x => w.pushDays.includes(x.dayOfWeek) && x.steps?.length);
     if (!toSend.length) return 'saved';
     const { data: athlete, error: unread } = await supabase.from('athletes').select('garmin_auth, is_academy, groups!group_id(pace_profile)').eq('id', w.athleteId).maybeSingle();
@@ -596,13 +600,13 @@ export async function reresolveFuturePlans(supabase: Db, input: {
 export async function weekCounts(supabase: Db, athleteIds: string[], weeks: string[], versions?: Record<string, Record<string, string>>): Promise<Record<string, Record<string, number>>> {
   const out: Record<string, Record<string, number>> = Object.fromEntries(athleteIds.map(id => [id, {}]));
   if (!athleteIds.length || !weeks.length) return out;
-  const { data, error } = await supabase
+  const { data, error } = await readAllRows<GivenPlanRow>((from, to) => supabase
     .from('weekly_plans')
     .select('id, athlete_id, week_start_date, status, parsed_workouts, created_at')
     .eq('coach_id', COACH_ID)
     .in('athlete_id', athleteIds)
     .in('week_start_date', weeks)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false }).order('id').range(from, to));
   if (error && !isSchemaMissing(error)) throw error;
   if (versions) for (const id of athleteIds) versions[id] = Object.fromEntries(weeks.map(w => [w, '']));
   const back = await takenBackIds(supabase, ((data || []) as GivenPlanRow[]).filter(r => r.status === 'draft' && !isManualPlan(r)));

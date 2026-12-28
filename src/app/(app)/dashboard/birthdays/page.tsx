@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
-import { BackNav, SkeletonList } from '@/components/ui';
+import { BackNav, SkeletonList, LoadError } from '@/components/ui';
 import { FeatureSettings, StateCard, type StoriesHome } from '@/components/stories/StoryAdmin';
 import { Group, SectionHead } from '@/components/content/hub-ui';
 import { birthdayHref, birthdayReady, dayWord, type DayWords, shortDate } from '@/lib/stories/area';
@@ -32,7 +32,7 @@ export default function BirthdaysPage() {
   const tHome = useTranslations('storiesHome');
   const words: DayWords = { today: tHome('today'), tomorrow: tHome('tomorrow'), days: useTranslations('common').raw('dayNamesShort') as string[] };
   const { data: st, mutate: reSt } = useApi<StoriesHome>('/api/admin/stories');
-  const { data: up, error } = useApi<{ today: string; rows: Up[] }>('/api/admin/stories/upcoming?feature=birthday');
+  const { data: up, error, mutate } = useApi<{ today: string; rows: Up[] }>('/api/admin/stories/upcoming?feature=birthday');
   const { data: prep } = useApi<{ rows: Prep[] }>('/api/admin/birthdays');
 
   const state = st?.settings?.find((s) => s.feature === 'birthday')?.state ?? 'off';
@@ -71,7 +71,7 @@ export default function BirthdaysPage() {
       {st && <StateCard feature="birthday" home={st} onChanged={() => void reSt()} />}
 
       {!up && !error && <div className="mt-4"><SkeletonList count={3} /></div>}
-      {error && <p className="mt-4 text-sm font-bold text-accent-red-ink">{t('loadError')}</p>}
+      {error && !up && <LoadError title={t('loadError')} onRetry={() => { void mutate(); }} />}
 
       {waiting.length > 0 && (<>
         <SectionHead trailing={<span className="rounded-full px-2 text-[11px] font-extrabold text-white" style={{ background: 'var(--c)' }}>{waiting.length}</span>}>{t('waiting')}</SectionHead>

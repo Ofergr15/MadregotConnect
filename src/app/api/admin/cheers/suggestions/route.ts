@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { cheerSuggestions } from '@/lib/publish/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json({ suggestions: await cheerSuggestions(createServerClient()) });
   } catch (err) {
-    console.error('[cheers/suggestions] failed:', err);
+    console.error('[cheers/suggestions] failed:', errorCode(err));
     return NextResponse.json({ suggestions: [] });
   }
 }

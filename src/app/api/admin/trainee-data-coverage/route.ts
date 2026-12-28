@@ -26,6 +26,7 @@ import {
 import type { TraineeToday } from '@/lib/academy/trainee-today';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 export const maxDuration = 60;
@@ -268,7 +269,7 @@ export async function GET(request: Request) {
           }),
         };
       } catch (err) {
-        console.error('[trainee-data-coverage] one trainee failed:', id, err);
+        console.error('[trainee-data-coverage] one trainee failed:', id, errorCode(err));
         return { ...data, screens: [{ screen: '*', item: 'error', state: 'missing', code: 'error', he: `שגיאה בבניית המסכים: ${err instanceof Error ? err.message : String(err)}` }] };
       }
     });
@@ -279,7 +280,7 @@ export async function GET(request: Request) {
       ? textResponse(`${lastSweepLine(lastWellnessSweep)}\n\n${coverageText(rows, out)}`)
       : NextResponse.json(out);
   } catch (error: unknown) {
-    console.error('trainee-data-coverage error:', error);
+    console.error('trainee-data-coverage error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to build the coverage check' }, { status: 500 });
   }
 }

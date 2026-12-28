@@ -1,35 +1,37 @@
-# Managing the club's packs (item 160)
+# Managing the club's packs (items 160 and 168)
 
-Two switches, both off, both for admins only to turn. No migration. With both off every answer is what it was.
+Two switches that do not need each other, both for admins only to turn. No migration. With both off every answer is what it was before item 160.
 
 | Switch | What it does |
 |---|---|
-| `pack_manage_right` | The older pack writes ask one right, `packs.manage`, instead of "is staff". The club's row alone counts. |
-| `academy_manages_club_packs` | Adds packs 1-3 to an academy manager's right. Works only with `pack_manage_right` on. May be turned on for one person. **It widens a role: it waits for the owner's own yes.** |
+| `pack_manage_right` (off) | The older pack writes ask one right, `packs.manage`, instead of "is staff". The club's row alone counts. |
+| `academy_manages_club_packs` (**on**, item 168) | An academy manager also moves club people from one of packs 1-3 to another. An off row closes it, for the club or for one person; a switch that cannot be read is closed. Nobody else gets or loses anything by it. |
 
 ## The right
 
-`GET /api/me/capabilities` → `packs.manage`, for staff, only while `pack_manage_right` is on. Absent = the switch is off: show what you showed before.
+`GET /api/me/capabilities` → `packs.manage`, for staff, only while `pack_manage_right` is on. While it is off there is one value alone, `academy_and_packs`, for the academy manager who has it. Absent: show what you showed before.
 
 | Value | Who | May |
 |---|---|---|
 | `all` | admin, club coach | everything, as today |
 | `academy` | academy manager, academy coach | the pack and the status of academy people. Never a pack itself |
-| `academy_and_packs` | academy manager with the second switch | also: see, move, add and take out club people in packs 1-3; write those packs' goal line |
+| `academy_and_packs` | academy manager with the second switch | also: see club people in packs 1-3 and move them from one of these packs to another; those packs' goal line only while `pack_manage_right` is on |
 | `none` | anybody while viewing as someone | nothing |
 
 An academy person is somebody in the academy now, or an applicant whose academy form waits.
 
-`packs.move` (POST /api/admin/pack-move) did not change its values. With `academy_and_packs` that route, and approving a request to move, also accept club people in packs 1-3.
+`packs.move` (POST /api/admin/pack-move) did not change its values. With `academy_and_packs` that route, and approving a request to move, also accept club people who move from one of packs 1-3 to another.
 
 ## Where it is asked
+
+The table is for `pack_manage_right` on. While it is off, these routes ask for any staff as they always did, with one exception: a **club person's pack** changed by an academy manager who has `academy_manages_club_packs` follows the last column (`PUT /api/athletes`, `update-group`).
 
 | Route | `academy` | `academy_and_packs` |
 |---|---|---|
 | `POST /api/groups`, `DELETE /api/groups` | 403 | 403 |
 | `PUT /api/groups` | 403 | `description` alone, packs 1-3 |
 | `POST /api/athletes` (an invitation, the public link) | 403 | 403 |
-| `PUT /api/athletes` `groupId`, `pendingGroupId` | academy people | also club people, from and to packs 1-3 or no pack |
+| `PUT /api/athletes` `groupId`, `pendingGroupId` | academy people | also club people, from one of packs 1-3 to another; taking back a change that waits for Saturday |
 | `PUT /api/athletes` `status` | academy people | academy people |
 | `PUT /api/athletes` `isAcademy` | academy people (so: out of it) | academy people |
 | One's own pack | not asked, as today | not asked, as today |
@@ -38,19 +40,21 @@ An academy person is somebody in the academy now, or an applicant whose academy 
 A club person is put into the academy by an admin or a club coach on this route. No screen of the website or the app sends `isAcademy` here. The academy's own way in, `POST /api/academy/members/bulk` `add`, is not part of this right and did not change: whoever is brought in there is an academy person from then on.
 
 When an academy manager moves a **club** person:
+- there is an audit row in `athlete_group_moves` (who, whom, from, to, when), written with the move by the database function `move_athlete_group`: both or neither. A change for Saturday is a row with that day and `reason` 'scheduled', and taking it back is one with 'scheduled change cancelled'. No row, no change: 500 (409 `migration-326` on pack-move).
+- two at once: one after the other, each recorded from the pack it really found.
 - the answers of `PUT /api/athletes` and `update-group` have no `email` key (no answer had a phone). For an academy person, and for an admin or a club coach, the answer is as before.
 - `update-group` writes the pack alone: a pause stays, and `weekStartDay` is not read. For everybody else it may make the person active, as before.
 
-Refusals are 403 with a `code`: `packs_manage_required`, `not_in_academy` (a club person), `not_found` (nobody by that id in the club). Nothing is written.
+Refusals are 403 with a `code`: `between_packs_only` (out of every pack, or somebody who is in none; it depends on the pack alone), `packs_manage_required`, `not_in_academy` (a club person), `not_found` (nobody by that id in the club). Nothing is written.
 If the switch cannot be read, a write by the academy's staff answers 500 and writes nothing. Admins and club coaches are not asked.
 
-Never by the second switch: a new or deleted pack, a pack's name, paces or marathon goal, leaders, the club's week, pain or health of club people, a club person's status, and club people who are not surely 21 or more.
+Never by the second switch: an admin or a super user (by the row, or by an address that carries such powers), taking somebody out of every pack, adding somebody who is in none, a new or deleted pack, a pack's name, paces or marathon goal, leaders, the club's week, pain or health of club people, a club person's status, and club people who are not surely 21 or more.
 
-**Surely 21** (`surelyNotU21`, lib/academy/surely-adult.ts): there is a birth date and it says 21 or more, the youth mark is set to no, and no role is u21. No birth date = not surely, the same as under 21. If the ages cannot be read, the same for every club person. They are not shown, moved, added or taken out by an academy manager, and a request of theirs is not approved by one: 403 with the code any other refusal of that route has. Academy people are not asked about their age, and neither are the actions of an admin or a club coach.
+**Surely 21** (`surelyNotU21`, lib/academy/surely-adult.ts): there is a birth date and it says 21 or more, the youth mark is set to no, and no role is u21. No birth date = not surely, the same as under 21. If the ages cannot be read, the same for every club person. They are not shown to an academy manager here and not moved by one, and a request of theirs is not approved by one: 403 with the code any other refusal of that route has. Academy people are not asked about their age, and neither are the actions of an admin or a club coach.
 
 ## GET /api/admin/pack-people
 
-For `all` and `academy_and_packs`. 404 `not_found` while `pack_manage_right` is off, 403 `packs_manage_required` for the rest.
+For `all` and `academy_and_packs`. 404 `not_found` while `pack_manage_right` is off (but for an academy manager who has the second switch), 403 `packs_manage_required` for the rest.
 
 ```json
 {

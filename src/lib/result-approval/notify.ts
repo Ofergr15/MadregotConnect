@@ -6,6 +6,7 @@ import { notifyStaff } from '@/lib/notifications/staff';
 import { resultApprovalCopy, resultApprovalManyCopy, resultApprovalReminderCopy } from '@/lib/notifications/catalog';
 import { APPROVALS, approvalMode } from './store';
 import type { Decision } from './rule';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** The admins hear that a result waits (kind `result_approval`, behind `club_result_approval`). No time and no place in the text. */
 
@@ -64,7 +65,7 @@ export async function tellAdmins(db: Db, rows: Decision[]): Promise<void> {
       });
     }
   } catch (err) {
-    console.error('[result-approval] admins not told:', err);
+    console.error('[result-approval] admins not told:', errorCode(err));
   }
 }
 

@@ -90,6 +90,8 @@ export interface TodayCard {
   bar: BarSegment[];
   note: string | null;
   onWatch: boolean;
+  /** When it was sent, by our own record (`watch_sent_date`). With `onWatch` only; absent = not said. */
+  sentAt?: string;
   /** ⚡ planned, at the threshold valid that day. Null without a test. */
   expectedLoad: number | null;
   /** Today's run is in. */

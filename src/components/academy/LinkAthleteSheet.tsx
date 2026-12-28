@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, Search, UserCheck, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Sheet, SaveFailed } from '@/components/ui';
+import { LoadError, Sheet, SaveFailed } from '@/components/ui';
 import {
   filterAthletes,
   isFormMadeAccount,
@@ -72,6 +72,7 @@ export function LinkAthleteSheet({
   failed,
   problem,
   loadFailed,
+  onRetryLoad,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -93,6 +94,8 @@ export function LinkAthleteSheet({
   problem?: string | null;
   /** The roster could not be read. A search box over nothing is worse than saying so. */
   loadFailed?: boolean;
+  /** Reads the list again. */
+  onRetryLoad?: () => void;
 }) {
   const t = useTranslations('linkAthleteSheet');
   const [query, setQuery] = useState('');
@@ -155,10 +158,12 @@ export function LinkAthleteSheet({
             {failed && <SaveFailed className="text-center" />}
           </>
         ) : loadFailed ? (
-          <p className="flex items-center gap-1.5 rounded-card bg-page px-3.5 py-3 text-xs text-accent-red-ink" dir="auto">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            {t('loadFailed')}
-          </p>
+          onRetryLoad ? <LoadError title={t('loadFailed')} onRetry={onRetryLoad} /> : (
+            <p className="flex items-center gap-1.5 rounded-card bg-page px-3.5 py-3 text-xs text-accent-red-ink" dir="auto">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {t('loadFailed')}
+            </p>
+          )
         ) : (
           <>
             {fromForm ? (

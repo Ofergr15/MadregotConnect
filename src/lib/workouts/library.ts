@@ -36,6 +36,7 @@ import { resolveClubScope, resolveFeature } from '@/lib/features/flags';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { createServerClient } from '@/lib/supabase/server';
 import { personalWorkout, structureFingerprint } from './library-personal';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -90,7 +91,7 @@ export interface LibraryRow {
 /** Keys that are about one week's copy (its day, its artifacts, its fixes), not the workout. */
 const WEEK_KEYS = new Set([
   'dayOfWeek', 'workoutKey', 'originalKey', 'partIndex', 'dayPlace', 'partCount', 'clipboardImageUrl', 'clipboardText',
-  'autoFixes', 'paceAdjust', 'daySession',
+  'autoFixes', 'paceAdjust', 'pacedFor', 'daySession',
 ]);
 
 /** The workout as the library keeps it: what it is, without where and when it ran. */
@@ -199,7 +200,7 @@ async function writeWorkouts(db: Db, plan: LibrarySave): Promise<void> {
     const { error } = await db.from(WORKOUT_LIBRARY_TABLE).upsert(rows, { onConflict: 'fingerprint' });
     if (error && !isMissingTable(error)) console.warn('[workout-library] save failed:', error.message);
   } catch (err) {
-    console.warn('[workout-library] save failed:', err);
+    console.warn('[workout-library] save failed:', errorCode(err));
   }
 }
 

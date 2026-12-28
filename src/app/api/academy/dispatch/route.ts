@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { fetchAllRows, readAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -191,12 +191,13 @@ export async function GET(request: Request) {
     // lib/utils.ts), so a 06:00 Sunday run and the Sunday boundary do not line up
     // in UTC; the day key itself comes from the timestamp's own first ten
     // characters, exactly as `garmin/workout-id-backfill.ts` reads it.
-    const { data: activityRows, error: activityError } = await supabase
+    const { data: activityRows, error: activityError } = await readAllRows<{ athlete_id: string; start_time: string | null }>((from, to) => supabase
       .from('athlete_activities')
       .select('athlete_id, start_time').or(RUNS_ONLY_OR)
       .in('athlete_id', ids)
       .gte('start_time', `${weekStart}T00:00:00`)
-      .lt('start_time', `${addDaysToDateStr(end, 1)}T00:00:00`);
+      .lt('start_time', `${addDaysToDateStr(end, 1)}T00:00:00`)
+      .order('id').range(from, to));
     if (activityError) {
       return NextResponse.json({ error: 'Failed to read the activities' }, { status: 500 });
     }

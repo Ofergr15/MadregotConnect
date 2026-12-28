@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Inbox } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { cn, memberPackName } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
 import { waitingRows, type ManagerHome } from '@/lib/admin/waiting-view';
@@ -19,7 +20,7 @@ import { waitingRows, type ManagerHome } from '@/lib/admin/waiting-view';
 export default function WaitingPage() {
   const t = useTranslations('staffWaiting');
   const th = useTranslations('staffHub');
-  const { data, error, isLoading } = useApi<ManagerHome>('/api/admin/manager-home', { refreshInterval: 60_000 });
+  const { data, error, isLoading, mutate } = useApi<ManagerHome>('/api/admin/manager-home', { refreshInterval: 60_000 });
   const status = (error as { status?: number } | undefined)?.status;
   return (
     <div className="pb-10" dir="rtl">
@@ -31,9 +32,9 @@ export default function WaitingPage() {
 
       {isLoading && !data && <div data-testid="waiting-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
       {error && !data && (
-        <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">
-          {status === 403 || status === 401 ? th('managersOnly') : th('loadFailed')}
-        </p>
+        status === 403 || status === 401
+          ? <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{th('managersOnly')}</p>
+          : <LoadError title={th('loadFailed')} onRetry={() => { void mutate(); }} />
       )}
 
       {data && (

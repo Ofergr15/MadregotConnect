@@ -251,12 +251,14 @@ export function GroupRunCard({
             of a solo card's thumbnail. It draws the longest route in the group —
             the only pick that never crops part of what happened. */}
         <div className="mt-3">
-          <RouteMinimap
-            points={map.routePreview!}
-            paces={map.paceBands}
-            width={392}
-            height={208}
-          />
+          {map.routeHeld ? <div aria-hidden className="w-full rounded-xl bg-[#DFDFDF]" style={{ aspectRatio: '392 / 208' }} /> : (
+            <RouteMinimap
+              points={map.routePreview!}
+              paces={map.paceBands}
+              width={392}
+              height={208}
+            />
+          )}
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-400">

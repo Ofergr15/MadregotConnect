@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { json, patrickWorkerGate } from '@/lib/patrick/core';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,7 @@ async function claim(request: Request, mark: boolean) {
     if (upErr) return json({ error: 'Failed to claim', details: upErr.message }, 500);
     return json({ messages: claimed ?? [] });
   } catch (error: unknown) {
-    console.error('patrick/worker/claim', error);
+    console.error('patrick/worker/claim', errorCode(error));
     return json({ error: 'Failed to claim' }, 500);
   }
 }

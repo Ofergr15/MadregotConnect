@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { nextAnswers } from '@/lib/publish/pin';
 import { surveyAudienceAllows } from '@/lib/survey-audience';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +74,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     return NextResponse.json({ success: true, answers: next });
   } catch (err: unknown) {
-    console.error('[surveys/respond] failed:', err);
+    console.error('[surveys/respond] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to save the answer' }, { status: 500 });
   }
 }

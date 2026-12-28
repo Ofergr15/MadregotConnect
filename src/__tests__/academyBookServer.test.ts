@@ -36,7 +36,7 @@ const failing = (table: string, columns: string) => ({
     real.select = (c: string, ...rest: unknown[]) => {
       if (c !== columns) return select(c, ...rest);
       const q: any = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) };
-      for (const m of ['eq', 'not', 'in', 'order', 'maybeSingle']) q[m] = () => q;
+      for (const m of ['eq', 'not', 'in', 'order', 'range', 'maybeSingle']) q[m] = () => q;
       return q;
     };
     return real;

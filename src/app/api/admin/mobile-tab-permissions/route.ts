@@ -2,6 +2,7 @@ import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ permissions: data || [] });
   } catch (error) {
-    console.error('Failed to fetch mobile tab permissions:', error);
+    console.error('Failed to fetch mobile tab permissions:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch mobile tab permissions' },
       { status: 500 }
@@ -58,7 +59,7 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to update mobile tab permission:', error);
+    console.error('Failed to update mobile tab permission:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to update mobile tab permission' },
       { status: 500 }

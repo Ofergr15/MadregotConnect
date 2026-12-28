@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { academyMomentTitle } from '@/lib/notifications/catalog';
 import { traineeIdsOfCoach } from './trainee-coaches';
@@ -47,7 +48,8 @@ export async function readMoments(db: Db, authorIds: string[], weekStart: string
 export async function receiptCounts(db: Db, momentIds: string[]): Promise<Map<string, { delivered: number; read: number }>> {
   const out = new Map<string, { delivered: number; read: number }>();
   if (!momentIds.length) return out;
-  const { data, error } = await db.from('academy_week_moment_receipts').select('moment_id, read_at').in('moment_id', momentIds);
+  const { data, error } = await readAllRows<{ moment_id: string; read_at: string | null }>((from, to) => db.from('academy_week_moment_receipts').select('moment_id, read_at')
+    .in('moment_id', momentIds).order('moment_id').order('athlete_id').range(from, to));
   // Not read is not "reached nobody".
   if (error && !missing(error)) throw error;
   for (const r of (data || []) as Array<{ moment_id: string; read_at: string | null }>) {

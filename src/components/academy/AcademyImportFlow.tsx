@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Check, ChevronRight, FileSpreadsheet, Mail, Repeat, Smartphone } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { Sheet, LoadError } from '@/components/ui';
 import { readWorkbook } from '@/lib/xlsx/read';
 import { coachForNick, coachNicks, parseAcademyWorkbook, type ParsedImport } from '@/lib/academy/sheet-import';
 import type { BoardRow, CommitResult, ImportBand, ImportCoach, PreviewNeed } from '@/lib/academy/sheet-import-server';
@@ -69,7 +69,7 @@ export function AcademyImportFlow({ onClose }: { onClose: () => void }) {
       {current === 'board' && board && <BoardScreen board={board} saved={saved} onClose={onClose} onUpload={() => setScreen('upload')} reload={async () => { await mutate(); }} />}
       {current === null && (
         <FlowScreen title={t('title')} leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back')}</BarButton>}>
-          {boardError ? <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{t('loadFailed')}</p>
+          {boardError ? <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />
             : <div className="h-[140px] animate-pulse rounded-[22px] bg-white/70" aria-busy="true" />}
         </FlowScreen>
       )}

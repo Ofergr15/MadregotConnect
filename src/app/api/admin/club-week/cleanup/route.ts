@@ -5,6 +5,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { cleanClubWeekStrays } from '@/lib/plans/club-week-cleanup';
 import { apiError } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // Each removal is a serial Garmin call, capped per run (lib/plans/club-week-cleanup).
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(outcome);
   } catch (error) {
-    console.error('[admin/club-week/cleanup]', error instanceof Error ? error.message : error);
+    console.error('[admin/club-week/cleanup]', errorCode(error));
     return apiError(500, 'Cleanup failed');
   }
 }

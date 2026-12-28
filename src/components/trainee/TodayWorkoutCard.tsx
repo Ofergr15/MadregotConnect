@@ -1,5 +1,6 @@
 'use client';
 
+import { sentDay } from '@/lib/watch/day-status';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import type { TodayCard } from '@/lib/academy/trainee-today';
@@ -47,11 +48,12 @@ export function TodayWorkoutCard({ card, when, coachName, test, needsTestLine = 
   const t = useTranslations('trainee.home');
   const tb = useTranslations('workoutBook');
   const day = tb(`day.${weekdayOf(card.date)}`);
+  const sentOn = sentDay(card.sentAt);
   return (
     <section className={cn('rounded-[22px] border-2 border-brand-600 bg-white px-4 py-[15px]', SHADOW)}>
       <div className="flex items-baseline justify-between gap-2">
         <Tag tone="b">{t('dayTag', { when, day })}</Tag>
-        {card.done ? <Tag tone="g">{t('doneTag')}</Tag> : card.onWatch ? <Tag tone="g">{t('onWatch')}</Tag> : null}
+        {card.done ? <Tag tone="g">{t('doneTag')}</Tag> : card.onWatch ? <Tag tone="g">{sentOn ? t('onWatchOn', { date: sentOn }) : t('onWatch')}</Tag> : null}
       </div>
       <h2 className="mt-1.5 text-[28px] font-black leading-[1.15] text-ink-900"><StructureText text={card.title} /></h2>
       <p className="mt-[3px] text-[14.5px] text-ink-500"><Sub card={card} /></p>
@@ -93,7 +95,7 @@ export function RestCard({ date, when, next, prevKind, test, needsTestLine = tru
           <p className="mt-0.5 text-[17px] font-black text-ink-900"><StructureText text={next.title} /></p>
           <p className="text-[13px] leading-normal text-ink-500">
             <Sub card={next} compact />
-            {next.onWatch && <> · {t('onWatch')}</>}
+            {next.onWatch && <> · {sentDay(next.sentAt) ? t('onWatchOn', { date: sentDay(next.sentAt)! }) : t('onWatch')}</>}
           </p>
           {next.paceBasis === 'none' && needsTestLine && <NeedsTest test={test} className="mt-1" />}
           {next.bar.length > 0 && <ProfileBar segments={next.bar} height={16} className="mt-[7px]" palette="trainee" />}

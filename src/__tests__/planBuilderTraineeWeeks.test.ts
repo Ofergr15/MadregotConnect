@@ -41,6 +41,7 @@ function from(table: string) {
   let payload: Row | null = null;
   let order: { c: string; asc: boolean } | null = null;
   let limit: number | null = null;
+  let skip = 0;
   const touch = (c: string) => cols.push(c);
   const q: any = {
     select: () => q,
@@ -51,6 +52,7 @@ function from(table: string) {
     not: (c: string, _o: string, v: string) => { const s = v.replace(/[()]/g, '').split(','); filters.push((r) => !s.includes(r[c])); return q; },
     order: (c: string, o?: { ascending?: boolean }) => { order = { c, asc: o?.ascending !== false }; return q; },
     limit: (n: number) => { limit = n; return q; },
+    range: (a: number, b: number) => { skip = a; limit = b - a + 1; return q; },
     insert: (r: Row) => { op = 'insert'; payload = r; return q; },
     update: (r: Row) => { op = 'update'; payload = r; return q; },
     upsert: (r: Row) => { op = 'upsert'; payload = r; return q; },
@@ -80,7 +82,7 @@ function from(table: string) {
     else {
       out = t.filter(match);
       if (order) { const { c, asc } = order; out = [...out].sort((a, b) => (a[c] > b[c] ? 1 : -1) * (asc ? 1 : -1)); }
-      if (limit != null) out = out.slice(0, limit);
+      if (limit != null) out = out.slice(skip, skip + limit);
     }
     if (mode === 'many') return { data: out, error: null };
     if (mode === 'single' && out.length !== 1) return { data: null, error: { message: `single: ${out.length} rows` } };

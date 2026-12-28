@@ -12,6 +12,7 @@ import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { internalErrorBody } from '@/lib/api-error';
 import { withoutYouthRecords, youthAthleteIds } from '@/lib/youth/world';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 // The cold path is the full-history walk in computeClubRecordsSnapshot — thirty
@@ -131,7 +132,7 @@ export async function GET(request: Request) {
     void _raw;
     return NextResponse.json({ ...rest, buckets, tables, b2000, history, ageBands, filters: { sex, age, racesOnly }, recomputed });
   } catch (err: any) {
-    console.error('Club records error:', err);
+    console.error('Club records error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to compute club records'), { status: 500 });
   }
 }

@@ -91,6 +91,26 @@ describe('switch off', () => {
   });
 });
 
+describe('it was to wait, and the switch went off before it left', () => {
+  const week = (first = false) => notifyAthletes([{ athleteId: 'p1', kind: 'plan_published', url: '/p', tells: { marks: [{ week: '2027-01-03', whose: 'club' }], ...(first ? { first: true } : {}) }, copy: () => ({ title: 'a', body: 'b' }) }] as never);
+  const records = () => db.tables.scheduled_notifications.filter((r) => r.kind === 'plan_told');
+  it('the record is there before the phone rings, so a stop in between tells nobody twice', async () => {
+    flag(false);
+    const before: unknown[] = [];
+    setPushDryRun((d) => { before.push(...records().map((r) => r.title_en)); phones.push(d.subscriptionId.replace('d-', '')); return { ok: true }; });
+    await week(true);
+    expect([before, got(), records().map((r) => r.title_en)]).toEqual([['sending:club'], ['p1'], [null]]);
+    expect((await week(true))[0]).toMatchObject({ value: { suppressed: true } });
+    expect(got()).toEqual(['p1']);
+  });
+  it('not recorded = it does not go', async () => {
+    flag(false);
+    fails = (q) => q.table === 'scheduled_notifications' && q.op === 'upsert';
+    expect((await week())[0]).toMatchObject({ value: { lost: true } });
+    expect(got()).toEqual([]);
+  });
+});
+
 describe('a send with no time of its own (a new event)', () => {
   it('waits, is asked about once with its text and its people, and goes once after "approve"', async () => {
     const r = await event(['p1', 'p2', 'p3']);
@@ -171,6 +191,16 @@ describe('a send with no time of its own (a new event)', () => {
     await run(6);
     expect(new Set(got()).size).toBe(30);
     expect(got()).toHaveLength(30);
+    // The first 25 were being sent when it was cut: whether it reached them is not known, and the list says so.
+    expect((await items())[0]).toMatchObject({ state: 'sent', notKnown: 25 });
+  });
+
+  it('a run that was not cut has nobody "not known"', async () => {
+    await event(['p1', 'p2']); await run(1);
+    await say((await items())[0], 'approve'); await run(2);
+    const [i] = await items();
+    expect(i.state).toBe('sent');
+    expect(i).not.toHaveProperty('notKnown');
   });
 
   it('the push and the inbox of one broadcast are one question', async () => {

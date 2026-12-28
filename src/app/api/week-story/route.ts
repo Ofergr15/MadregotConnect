@@ -14,6 +14,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
 import { readJsonObject } from '@/lib/api/parse-body';
 import { readShareHidden } from '@/lib/share/mask-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
     const shareHidden = await readShareHidden(db, athleteId, { from: addDays(story.window.weekStart, -7), to: addDays(story.window.weekEnd, 1) });
     return NextResponse.json({ story: { ...story, shareHidden } });
   } catch (err) {
-    console.error('week-story read failed:', err);
+    console.error('week-story read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read the week' }, { status: 500 });
   }
 }
@@ -104,7 +105,7 @@ async function summary(athleteId: string, admin: boolean, atRaw: string | null, 
   try {
     return NextResponse.json({ summary: await loadWeekSummary(createServerClient(), athleteId, w), ...choice.echo });
   } catch (err) {
-    console.error('week-summary read failed:', err);
+    console.error('week-summary read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read the week' }, { status: 500 });
   }
 }

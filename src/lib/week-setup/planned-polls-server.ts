@@ -7,7 +7,7 @@ import { publishClubPost } from '@/lib/publish/server';
 import { PLANNED_POLLS_KEY, POLL_MAY_BE_OUT, duePolls, upsertPoll, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { changeSetting } from '@/lib/app-setting';
 import { logWeek, readSetting } from './server';
-import { swallowAs } from '@/lib/errors/swallowed';
+import { errorCode, swallowAs } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -104,7 +104,7 @@ export async function sendDuePolls(supabase: Db, now: Date = new Date()): Promis
         ended.push({ week, poll: { ...poll, publishedAt: now.toISOString(), surveyId: poll.id } });
         continue;
       }
-      console.error('[week-setup] planned poll failed', poll.id, err);
+      console.error('[week-setup] planned poll failed', poll.id, errorCode(err));
       ended.push({ week, poll: { ...poll, publishedAt: now.toISOString(), error: err instanceof SurveyExists ? POLL_MAY_BE_OUT : String((err as Error)?.message || err).slice(0, 140) } });
     }
   }

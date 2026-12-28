@@ -4,6 +4,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { BAND_PACE_NOTE, bandThresholdSec, decideRecipients, hasWorkoutOn, mergeDay, withBandNote } from '@/lib/academy/day-send';
 import { effortFromPace, effortFromZone, toLibrarySteps, type BookStep } from '@/lib/academy/book-steps';
 import { resolveLibraryWorkout } from '@/lib/academy/library';
+import { withPacedFor } from '@/lib/academy/paced-for';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { mainPace } from '@/components/academy/book/DayPlanner';
@@ -94,7 +95,7 @@ const state = {
 };
 const erring = (error: { code: string }) => {
   const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error }).then(ok) };
-  for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit']) q[m] = () => q;
+  for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit', 'range']) q[m] = () => q;
   q.maybeSingle = async () => ({ data: null, error });
   return { from: () => q };
 };
@@ -183,7 +184,7 @@ function query(table: string) {
   let row: Row = {};
   let id: unknown;
   const q: any = {
-    select: () => q, in: () => q, eq: (_c: string, v: unknown) => { id = v; return q; }, is: () => q, order: () => q,
+    select: () => q, in: () => q, eq: (_c: string, v: unknown) => { id = v; return q; }, is: () => q, order: () => q, range: () => q,
     insert: (r: Row) => { op = 'insert'; row = r; return q; },
     update: (r: Row) => { op = 'update'; row = r; return q; },
     single: async () => {
@@ -829,14 +830,14 @@ describe('POST /api/academy/day-plan', () => {
     expect(tue.paceAdjust).toBeUndefined();
   });
 
-  it('without 141 the week written is byte-identical to the book without the coach tools', async () => {
+  it('without 141 the week written is byte-identical to the book without the coach tools, and says what it was priced from', async () => {
     tables.decisions = { data: null, error: { code: '42P01', message: 'relation "academy_coach_decisions" does not exist' } };
     tables.tests = [{ athlete_id: 'shahar', test_date: '2026-09-01', duration_sec: 1800, distance_m: 6667, excluded_reason: null, status: 'approved' }];
     const steps = toLibrarySteps(model);
     await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: '5 × 1 ק״מ', notes: null, steps } });
     const w = writes.find(x => x.table === 'weekly_plans' && x.op === 'update' && x.id === 'plan-s')!;
     const expected = normalizeParsedWorkouts({
-      workouts: mergeDay(state.weeks.shahar.workouts, resolveLibraryWorkout({ name: '5 × 1 ק״מ', notes: null, steps }, { thresholdPaceSec: 270, dayOfWeek: 2 })!),
+      workouts: mergeDay(state.weeks.shahar.workouts, withPacedFor(resolveLibraryWorkout({ name: '5 × 1 ק״מ', notes: null, steps }, { thresholdPaceSec: 270, dayOfWeek: 2 })!, 270)),
     });
     expect(JSON.stringify(w.row.parsed_workouts)).toBe(JSON.stringify(expected));
   });
@@ -921,7 +922,7 @@ describe('POST /api/academy/day-plan', () => {
       const [sent] = normalizeParsedWorkouts({ workouts: [seen.preview] }).workouts;
       expect(tuesday().steps).toEqual(sent.steps);
       // And the relative steps, put in the week as a workout of the academy's book, come to the same.
-      expect(applyPaceAdjust(resolveLibraryWorkout(seen.workout, { thresholdPaceSec: 270, dayOfWeek: 2 })!, 270, seen.preview.paceAdjust ?? {})).toEqual(seen.preview);
+      expect(applyPaceAdjust(withPacedFor(resolveLibraryWorkout(seen.workout, { thresholdPaceSec: 270, dayOfWeek: 2 })!, 270), 270, seen.preview.paceAdjust ?? {})).toEqual(seen.preview);
       switches = [];
     });
 

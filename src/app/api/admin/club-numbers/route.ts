@@ -7,6 +7,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { hasAgeCounts, withAgeGroups, withoutAgeCounts } from '@/lib/club-numbers/ages';
 import { runsOnceOn } from '@/lib/club/runs-once';
 import { FRESH_MS, ageGroupsSwitch, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotIsCurrent, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -45,14 +46,14 @@ export async function GET(request: Request) {
   const out = (body: object) => (groups === 'off' ? withoutAgeCounts(body) : withAgeGroups(body));
   try {
     if (snap && !fresh && snapshotIsCurrent(snap) && (groups !== 'on' || hasAgeCounts(snap.body))) {
-      if (Date.now() - snap.at > FRESH_MS) after(async () => { try { await writeSnapshot(supabase, await load(supabase), key); } catch (e) { console.error('[club-numbers] refresh failed:', e); } });
+      if (Date.now() - snap.at > FRESH_MS) after(async () => { try { await writeSnapshot(supabase, await load(supabase), key); } catch (e) { console.error('[club-numbers] refresh failed:', errorCode(e)); } });
       return NextResponse.json({ ...out(snap.body as object), access, asOf: new Date(snap.at).toISOString() });
     }
     const body = await load(supabase);
     await writeSnapshot(supabase, body, key);
     return NextResponse.json({ ...out(body), access, asOf: new Date().toISOString() });
   } catch (error) {
-    console.error('[club-numbers] load failed:', error);
+    console.error('[club-numbers] load failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

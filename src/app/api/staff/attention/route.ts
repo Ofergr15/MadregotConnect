@@ -31,6 +31,7 @@ import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { WAITING_DAYS, isWaiting } from '@/lib/feedback/waiting';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,7 +99,7 @@ export async function GET(request: Request) {
       { headers: { 'Cache-Control': reach.from.size ? 'private, no-store' : 'private, max-age=60' } },
     );
   } catch (error) {
-    console.error('staff attention error:', error);
+    console.error('staff attention error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

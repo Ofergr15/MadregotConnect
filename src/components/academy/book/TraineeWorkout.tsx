@@ -4,6 +4,7 @@ import { TraineeReport } from '@/components/academy/WorkoutFeedback';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
+import { sentDay } from '@/lib/watch/day-status';
 import { ChevronLeft, ChevronRight, MessageCircle, Target, Watch } from 'lucide-react';
 import { InlineIcon } from '@/components/ui/InlineIcon';
 import { useApi } from '@/lib/api';
@@ -53,6 +54,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange, traineeV2 = 
 }) {
   const t = useTranslations('workoutBook');
   const tw = useTranslations('trainee.workout');
+  const sentOn = sentDay(workout.sentAt);
   const locale = useLocale();
   const [sheet, setSheet] = useState(false);
   const [loadOpen, setLoadOpen] = useState(false);
@@ -245,7 +247,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange, traineeV2 = 
             <div className="flex min-h-[56px] items-center gap-3 px-[18px] py-2">
               <Watch className="mx-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />
               <span className="min-w-0 flex-1">
-                <b className="block text-[16px] font-extrabold text-ink-900">{workout.onWatch ? tw('sentTitle') : tw('notSentTitle')}</b>
+                <b className="block text-[16px] font-extrabold text-ink-900">{workout.onWatch ? (sentOn ? tw('sentTitleOn', { date: sentOn }) : tw('sentTitle')) : tw('notSentTitle')}</b>
                 <small className="mt-0.5 block text-[13.5px] text-ink-400">
                   {workout.onWatch
                     ? tw.rich('sentSub', { ...RICH, m: (c) => <bdi dir="ltr">{c}</bdi>, name: workout.name, bdi: () => <StructureText text={workout.name} /> })
@@ -257,7 +259,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange, traineeV2 = 
           ) : (
             <div className="flex min-h-[64px] items-center gap-3 px-[18px] py-3">
               <span className="min-w-0 flex-1">
-                <b className="block text-[17px] font-extrabold text-ink-900"><InlineIcon icon={Watch} /> {workout.onWatch ? t('onWatchTitle') : t('notOnWatchTitle')}</b>
+                <b className="block text-[17px] font-extrabold text-ink-900"><InlineIcon icon={Watch} /> {workout.onWatch ? (sentOn ? t('onWatchShortOn', { date: sentOn }) : t('onWatchTitle')) : t('notOnWatchTitle')}</b>
                 <small className="mt-0.5 block text-[13.5px] text-ink-400">{workout.onWatch ? t('onWatchSub') : t('notOnWatchSub')}</small>
               </span>
               {workout.onWatch && <span className="font-black text-[#0E7A3C]" aria-hidden>✓</span>}

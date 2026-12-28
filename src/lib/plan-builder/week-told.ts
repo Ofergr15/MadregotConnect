@@ -6,7 +6,7 @@ import { resolveClubScope } from '@/lib/features/flags';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { PeopleNotRead } from '@/lib/notifications/people-not-read';
 import { heldAs, openParts, sameHashOf, sendApprovalOn } from '@/lib/notifications/send-approval';
-import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
+import { notifyAthletes, type NotifyAthleteOptions, type NotifyResult } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
@@ -21,6 +21,7 @@ import { TRACK_RULE_COLS, trackByRule, trackFromFormOn, type TrackRow } from '@/
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { storedWeekVersion } from '@/lib/plans/week-guard';
+import { errorCode } from '@/lib/errors/swallowed';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { prepWeekFor } from './prep';
@@ -75,15 +76,20 @@ export function toldId(week: string, athleteId: string, whose: Whose, back = 0):
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/** Records these runners as told of this week. Answers who was NOT told before; null = not known, so nobody may be told. */
-export async function claimTold(db: Db, week: string, whose: Whose, athleteIds: string[], door: string, back = 0): Promise<string[] | null> {
+/** On a record whose message is on its way (`title_en`). Taken off once the send answered; left there = the server stopped in between, and nobody knows whether it reached them. */
+const onItsWay = (whose: Whose) => `sending:${whose}`;
+/** A send that is not heard of for this long was cut: the function's own limit is 60 s. */
+const CUT_MS = 3 * 60_000;
+
+/** Records these runners as told of this week. Answers who was NOT told before; null = not known, so nobody may be told. `going`: the message goes out next, and `wentOut` follows it. */
+export async function claimTold(db: Db, week: string, whose: Whose, athleteIds: string[], door: string, back = 0, going = false): Promise<string[] | null> {
   const byId = new Map(athleteIds.map((id) => [toldId(week, id, whose, back), id]));
   if (!byId.size) return [];
   const at = new Date().toISOString();
   try {
     const { data, error } = await db.from('scheduled_notifications').upsert([...byId].map(([id, athleteId]) => ({
       id, kind: TOLD_KIND, title_he: 'plan told', body_he: door, url: `#ledger:plan-told:${week.slice(0, 10)}`,
-      audience_type: 'athlete', audience_id: athleteId, schedule_type: 'now', status: 'cancelled', last_sent_at: at, sent_count: 0,
+      audience_type: 'athlete', audience_id: athleteId, schedule_type: 'now', status: 'cancelled', last_sent_at: at, sent_count: 0, ...(going ? { title_en: onItsWay(whose) } : {}),
     })), { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (error) throw error;
     return ((data ?? []) as Array<{ id: string }>).flatMap((r) => byId.get(r.id) ?? []);
@@ -91,6 +97,32 @@ export async function claimTold(db: Db, week: string, whose: Whose, athleteIds: 
     console.error('[plan-told] not recorded, so nobody is told', door, week, byId.size, (e as { code?: string })?.code ?? (e as Error)?.name);
     return null;
   }
+}
+
+/** The send answered, and the message is on a phone or in the inbox. */
+export const isOut = (r: PromiseSettledResult<{ lost?: boolean }> | undefined): boolean => r?.status !== 'rejected' && !r?.value?.lost;
+/** Their message went out: the records say so. Never throws, and nothing is sent by it: a mark that stays only says "not known". */
+export async function wentOut(db: Db, all: Array<{ athleteId: string; marks: ToldMark[] }>): Promise<void> {
+  const ids = [...new Set(all.flatMap((x) => x.marks.map((m) => toldId(m.week, x.athleteId, m.whose, m.back ?? 0))))];
+  if (!ids.length) return;
+  try {
+    const { error } = await db.from('scheduled_notifications').update({ title_en: null }).in('id', ids).in('title_en', [onItsWay('club'), onItsWay('own')]);
+    if (error) throw error;
+  } catch (e) { console.warn('[plan-told] sent, still marked as on its way', ids.length, errorCode(e)); }
+}
+
+/**
+ * For how many it is not known whether the message about this week reached them: the server stopped in the middle of sending. They stay recorded
+ * as told, so nothing goes to them again by itself. Records from before the mark was there are not counted. 0 = none, or it could not be read. Never throws.
+ */
+export async function notKnownOfWeek(db: Db, week: string, who: string | null, now = Date.now()): Promise<number> {
+  try {
+    const q = db.from('scheduled_notifications').select('audience_id').eq('kind', TOLD_KIND).eq('url', `#ledger:plan-told:${week.slice(0, 10)}`)
+      .eq('title_en', onItsWay(who ? 'own' : 'club')).lt('last_sent_at', new Date(now - CUT_MS).toISOString());
+    const { data, error } = await (who ? q.eq('audience_id', who) : q);
+    if (error) throw error;
+    return new Set(((data ?? []) as Array<{ audience_id: string }>).map((r) => r.audience_id)).size;
+  } catch (e) { console.warn('[plan-told] whose message was cut was not read', week, errorCode(e)); return 0; }
 }
 
 /** With the gate off nothing new waits: what could not be read then holds nobody back. */
@@ -136,7 +168,7 @@ export async function claimApproved(db: Db, heldId: string, list: NotifyAthleteO
   for (const n of list) for (const m of n.tells?.marks ?? []) { const g = by.get(keyOf(m)) ?? { m, ids: new Set<string>() }; g.ids.add(n.athleteId); by.set(keyOf(m), g); }
   const mine = new Map<string, Set<string>>();
   for (const [key, { m, ids }] of by) {
-    const now = await claimTold(db, m.week, m.whose, [...ids], door, m.back ?? 0);
+    const now = await claimTold(db, m.week, m.whose, [...ids], door, m.back ?? 0, true);
     if (!now) throw new PeopleNotRead('who was told of the week');
     const rest = [...ids].filter((id) => !now.includes(id)).map((id) => [toldId(m.week, id, m.whose, m.back ?? 0), id] as const);
     // Recorded by an earlier try of this very release, which sent nothing.
@@ -146,6 +178,37 @@ export async function claimApproved(db: Db, heldId: string, list: NotifyAthleteO
     mine.set(key, new Set([...now, ...rest.flatMap(([x, id]) => (again.has(x) ? [id] : []))]));
   }
   return list.filter((n) => !n.tells?.first || n.tells.marks.some((m) => mine.get(keyOf(m))!.has(n.athleteId)));
+}
+
+/** One message that carries whose record it is and goes out unasked: the record first, then the message. Not recorded = it does not go. */
+export async function recordedFirst(db: Db, o: Pick<NotifyAthleteOptions, 'athleteId' | 'tells'>, send: () => Promise<NotifyResult>): Promise<NotifyResult> {
+  const marks = o.tells?.marks ?? [];
+  let mine = 0;
+  for (const m of marks) {
+    const now = await claimTold(db, m.week, m.whose, [o.athleteId], 'gate-off', m.back ?? 0, true);
+    if (!now) return { subscriptions: 0, delivered: 0, lost: true };
+    mine += now.length;
+  }
+  if (o.tells?.first && !mine) return { subscriptions: 0, delivered: 0, suppressed: true };
+  const r = await send();
+  if (!r.lost) await wentOut(db, [{ athleteId: o.athleteId, marks }]);
+  return r;
+}
+
+/**
+ * May the watch message of this version be said? Recorded before it is, so when a send is cut right after it, the clock's next try (`clock`) does not
+ * say it again. A person's own press says it again, as before. Not recorded, twice over = it is not said: nobody could tell later. Never throws.
+ */
+export async function mayTellOfVersion(db: Db, versionId: string, athleteId: string, clock: boolean): Promise<boolean> {
+  const h = createHash('sha256').update(`watch-told:${versionId}:${athleteId}`).digest('hex');
+  const write = async () => db.from('scheduled_notifications').upsert([{
+    id: `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`, kind: TOLD_KIND, title_he: 'watch told', body_he: 'watch', url: `#ledger:watch-told:${versionId}`,
+    audience_type: 'athlete', audience_id: athleteId, schedule_type: 'now', status: 'cancelled', last_sent_at: new Date().toISOString(), sent_count: 0,
+  }], { onConflict: 'id', ignoreDuplicates: true }).select('id').then((r) => r, (error: unknown) => ({ data: null, error }));
+  let r = await write();
+  if (r.error) r = await write();
+  if (r.error) { console.error('[plan-told] not recorded that the watch message goes out, so it is not said', versionId, errorCode(r.error)); return false; }
+  return !clock || !!r.data?.length;
 }
 
 /** After a send that was expected to wait: whoever it reached all the same is recorded. Answers who could not be put to the owner. */
@@ -345,7 +408,7 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
     const batch = ids.slice(i, i + TELL_BATCH);
     const mine = waits
       ? await toldOfWeek(db, t.week, whose, batch, t.renew ? t.back : 0).then((has) => batch.filter((id) => !has.has(id)), () => null)
-      : await claimTold(db, t.week, whose, batch, t.door, t.renew ? t.back : 0);
+      : await claimTold(db, t.week, whose, batch, t.door, t.renew ? t.back : 0, true);
     if (!mine) { out.failed = true; continue; }
     const before = batch.filter((id) => !mine.includes(id));
     out.told.push(...mine);
@@ -354,7 +417,12 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
     if (!waits && !t.renew && t.back && updated.length && !(await claimTold(db, t.week, whose, updated, t.door, t.back))) { out.failed = true; updated = []; }
     if (!t.renew) out.updated.push(...updated);
     const news = (t.renew ? [] : mine).map(first), changed = updated.map(update);
-    if (!waits) { await notifyAthletes([...news, ...changed]); continue; }
+    if (!waits) {
+      const list = [...news, ...changed], results = await notifyAthletes(list);
+      const reached = new Set(list.flatMap((n, k) => (isOut(results?.[k]) ? [n.athleteId] : [])));
+      await wentOut(db, mine.filter((id) => reached.has(id)).map((athleteId) => ({ athleteId, marks: [mark(t.renew ? t.back : 0)] })));
+      continue;
+    }
     const lost = new Set(await recordGone(db, [
       ...news.map((n) => ({ ...n, tells: { marks: [mark()], first: true as const } })),
       ...changed.map((n) => ({ ...n, tells: t.renew ? { marks: [mark(t.back)], first: true as const } : { marks: [mark(), ...(t.back ? [mark(t.back)] : [])] } })),

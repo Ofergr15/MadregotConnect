@@ -1,6 +1,7 @@
 import { driveWriter } from '@/lib/google-drive/writer';
 import { refreshLibraryFolders } from './drive-browse';
 import { FOLDER_KINDS, writeTags, type FolderKind } from './folder-kind';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // Staff edits to a photo folder (the long press's "לצוות" items, and the folder's kind and
 // tags chosen when it is made). Written onto the Drive folder's appProperties, the place
@@ -32,5 +33,5 @@ export async function setFolderMeta(folderId: string, patch: FolderMetaPatch): P
   await drive.files.update({ fileId: folderId, requestBody: { appProperties: appProperties as Record<string, string> }, supportsAllDrives: true, fields: 'id' });
   // At once (the admin is looking at the change): the folders' own records again over the
   // stored listing — one Drive call, never the full walk (lib/photos/drive-browse).
-  await refreshLibraryFolders().catch((err) => console.warn('[photos] listing refresh failed', err));
+  await refreshLibraryFolders().catch((err) => console.warn('[photos] listing refresh failed', errorCode(err)));
 }

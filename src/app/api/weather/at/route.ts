@@ -3,6 +3,7 @@ import { requireMember } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { inRange, parseQuery, weatherAt } from '@/lib/weather/at';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * GET /api/weather/at?lat&lon&time=YYYY-MM-DDTHH:MM — weather at a session's start.
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
     if (!inRange(q.date, israelToday())) return NextResponse.json({ weather: null });
     return NextResponse.json({ weather: await weatherAt(q.lat, q.lon, q.date, q.hour) });
   } catch (error: any) {
-    console.error('weather/at error:', error);
+    console.error('weather/at error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read weather'), { status: 500 });
   }
 }

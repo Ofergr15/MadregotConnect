@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,7 +76,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return NextResponse.json({ challenge });
   } catch (error) {
-    console.error('Failed to update challenge:', error);
+    console.error('Failed to update challenge:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update challenge' }, { status: 500 });
   }
 }
@@ -121,7 +122,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to delete challenge:', error);
+    console.error('Failed to delete challenge:', errorCode(error));
     return NextResponse.json({ error: 'Failed to delete challenge' }, { status: 500 });
   }
 }

@@ -28,7 +28,8 @@ the workout stays closed, as today. The switch is asked for the coach, club or p
   It holds percents: turn it into seconds once, before it goes into the draft. `preview` is never saved.
 - `preview`: `{ dayOfWeek, name, description?, steps, paceAdjust? }`, the same in the trainee's own paces (`targetPaceMinPerKm`, `targetPaceMaxPerKm`, seconds), with
   their pace update in it. Only to be shown. The day's send of the same workout gives the same paces.
-- `paceBasis`: `test` (30-minute test), `coach` (a baseline the coach set) or `band` (the level's own pace; then the first line of `preview.description` says so).
+- `paceBasis`: `test` (30-minute test), `coach` (a baseline the coach set) or `band` (the level's own pace; then the first line of `workout.notes`, and of
+  `preview.description`, says so, as in the day's send).
 - `workout.review`: what to look at before adding. `time-in-note` = a time stayed in the name or the note; `pace-from-note` = the pace was read from a note;
   `length-from-note`, `open-length` = the same for a length.
 - `name` changes when it held the pack's pace. The note loses that pace and keeps every other time.

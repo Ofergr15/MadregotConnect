@@ -6,6 +6,7 @@ import { errorBody, internalErrorBody } from '@/lib/api-error';
 import { readJsonObject } from '@/lib/api/parse-body';
 import { effectiveSettings, FEATURE_KEY, mergeStored, parseSettingsBody } from '@/lib/week-summary/model';
 import { readClubDefault, writeClubDefault } from '@/lib/week-summary/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
     const stored = await readClubDefault(createServerClient());
     return NextResponse.json({ club: effectiveSettings(stored, null), stored });
   } catch (err) {
-    console.error('[admin/week-summary-default] read failed:', err);
+    console.error('[admin/week-summary-default] read failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -49,7 +50,7 @@ export async function PUT(request: Request) {
     await writeClubDefault(db, next);
     return NextResponse.json({ club: effectiveSettings(next, null), stored: next });
   } catch (err) {
-    console.error('[admin/week-summary-default] write failed:', err);
+    console.error('[admin/week-summary-default] write failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

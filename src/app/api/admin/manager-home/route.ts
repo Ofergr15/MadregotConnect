@@ -12,6 +12,7 @@ import { countedMembers } from '@/lib/packs/counted';
 import { waitingCounts, weekByGroup } from '@/lib/admin/manager-week';
 import { WAITING_DAYS } from '@/lib/feedback/waiting';
 import { PAIN_URGENT_HOURS, REQUEST_URGENT_HOURS, mayReadManagerHome, urgentItems, urgentPain, urgentRequests, type PendingRequest } from '@/lib/admin/urgent';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -116,7 +117,7 @@ export async function GET(request: Request) {
       ...choice.echo,
     });
   } catch (error) {
-    console.error('manager-home error:', error);
+    console.error('manager-home error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

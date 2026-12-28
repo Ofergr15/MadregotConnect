@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { slugify } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -209,7 +210,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ challenge, badge });
   } catch (error) {
-    console.error('Failed to create challenge:', error);
+    console.error('Failed to create challenge:', errorCode(error));
     // The one failure an admin can actually act on: the table this writes into
     // does not exist yet. `message` is what the form shows, so it names the
     // migration instead of "Failed to create challenge".

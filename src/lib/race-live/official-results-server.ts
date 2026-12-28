@@ -31,6 +31,7 @@ import {
   roundDue, searchBody, valenciaSearchUrl, type NotDue, type OurRunner, type RoundState, type SkipReason,
 } from './official-results';
 import { postFinisherCard, storeSplits } from './server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type Db = SupabaseClient;
 
@@ -295,7 +296,7 @@ export async function runOfficialResults(db: Db, deps: OfficialDeps = {}): Promi
     }
     if (dirty) await saveState(db, all);
   } catch (e) {
-    console.warn('[race-official] pass failed', e);
+    console.warn('[race-official] pass failed', errorCode(e));
   }
   return out;
 }

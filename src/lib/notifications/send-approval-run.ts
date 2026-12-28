@@ -11,7 +11,7 @@ import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { isPeopleNotRead } from '@/lib/notifications/people-not-read';
 import { nextRecurrence } from '@/lib/notifications/scheduling';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
-import { claimApproved, recordedBy } from '@/lib/plan-builder/week-told';
+import { claimApproved, isOut, recordedBy, wentOut } from '@/lib/plan-builder/week-told';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
 import { stillSo } from '@/lib/notifications/send-approval-still';
 import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
@@ -168,7 +168,7 @@ function saidBefore(parts: HeldPart[]): Set<number> {
 
 /**
  * Sends an approved captured send, part by part. How far it got is written BEFORE each group of 25, so a run that is cut is finished
- * by the next one and nobody gets it twice; whoever was in the group that was cut does not get it.
+ * by the next one and nobody gets it twice; whoever was in the group that was cut is not sent to again, and is counted as "not known" (`notKnown`).
  */
 async function release(db: Db, row: HeldRow, until: number): Promise<void> {
   if (!(await sessionStands(db, row.held))) {
@@ -177,18 +177,22 @@ async function release(db: Db, row: HeldRow, until: number): Promise<void> {
     return;
   }
   const { parts } = await readBodies(db, row.held.bodies ?? []), again = saidBefore(parts);
-  let at: HeldRow | null = await saveHeld(db, row, { state: 'sending', sendingAt: new Date().toISOString() });
+  // It stopped in the middle of a group, and part of it may have gone.
+  const cutFrom = row.held.state === 'sending' ? row.held.from : undefined;
+  const cut = cutFrom === undefined ? [] : parts.slice(cutFrom, row.held.done ?? 0).flatMap((p, n) => (p.t === 'one' ? (again.has(cutFrom + n) ? [] : [p.o.athleteId]) : p.t === 'push' ? p.ids : []));
+  const notKnown = (row.held.notKnown ?? 0) + new Set(cut).size;
+  let at: HeldRow | null = await saveHeld(db, row, { from: undefined, ...(notKnown ? { notKnown } : {}), state: 'sending', sendingAt: new Date().toISOString() });
   if (!at) return; // stopped, or another run has it
   const byAthlete: Record<string, number> = {};
   const add = (more: Record<string, number>) => { for (const [id, n] of Object.entries(more)) byAthlete[id] = (byAthlete[id] ?? 0) + n; };
   let sent = at.held.sent ?? 0;
   for (let i = at.held.done ?? 0; i < parts.length;) {
-    if (Date.now() >= until) return; // it stays "sending"; the next run goes on once CUT_MS passed
+    if (Date.now() >= until) { if (at.held.from !== undefined) await saveHeld(db, at, { from: undefined }).catch(() => null); return; } // it stays "sending"; the next run goes on once CUT_MS passed
     const p = parts[i];
     let next = i + 1;
     if (p.t === 'one') while (next < parts.length && next - i < CHUNK && parts[next].t === 'one') next++;
     const before = at;
-    at = await saveHeld(db, at, { done: next, sent, sendingAt: new Date().toISOString() });
+    at = await saveHeld(db, at, { done: next, from: i, sent, sendingAt: new Date().toISOString() });
     if (!at) return;
     try {
       await withApproval(async () => {
@@ -198,7 +202,9 @@ async function release(db: Db, row: HeldRow, until: number): Promise<void> {
           const so = await stillSo(db, list);
           // But whom an earlier try of this release recorded hears it: they count as told, and nobody else would tell them.
           const mine = await recordedBy(db, row.held.id, list.filter((_, n) => !so[n]));
-          for (const r of await notifyAthletes(await claimApproved(db, row.held.id, list.filter((x, n) => so[n] || mine.has(x))))) if (r.status === 'fulfilled') sent += r.value.delivered ?? 0;
+          const go = await claimApproved(db, row.held.id, list.filter((x, n) => so[n] || mine.has(x))), results = await notifyAthletes(go);
+          for (const r of results) if (r.status === 'fulfilled') sent += r.value.delivered ?? 0;
+          await wentOut(db, go.flatMap((n, k) => (n.tells && isOut(results[k]) ? [{ athleteId: n.athleteId, marks: n.tells.marks }] : [])));
         } else if (p.t === 'push') {
           const r = await sendPushDetailed(await subscriptionsForAthletes(p.ids, { orThrow: true }), p.payload as unknown as PushPayload);
           sent += r.sent; add(r.byAthlete);
@@ -207,11 +213,11 @@ async function release(db: Db, row: HeldRow, until: number): Promise<void> {
     } catch (err) {
       console.error('[send-approval] a part of an approved send failed:', at.held.id, errorCode(err));
       // Nobody of it was sent to: the next run has it again.
-      if (isPeopleNotRead(err)) { await saveHeld(db, at, { done: before.held.done ?? 0 }); return; }
+      if (isPeopleNotRead(err)) { await saveHeld(db, at, { done: before.held.done ?? 0, from: undefined }); return; }
     }
     i = next;
   }
-  await saveHeld(db, at, { state: 'sent', sentAt: new Date().toISOString(), sent });
+  await saveHeld(db, at, { from: undefined, state: 'sent', sentAt: new Date().toISOString(), sent });
 }
 
 /** What is kept to be sent. Only the keys: there are none on an ordinary minute. */
@@ -318,6 +324,8 @@ export interface SendApprovalItem {
   dueAt: string | null; answerBy: string;
   audience: { total: number; roles: Array<{ key: 'runner' | 'academy' | 'staff'; count: number }> };
   decidedAt: string | null; sentAt: string | null; sentCount: number | null;
+  /** The server stopped in the middle of sending: for this many it is not known whether it reached them, and they are not sent to again. Not there = none. */
+  notKnown?: number;
   /** Did the question reach a phone of the owner's. `reason`: why it was not sent (`not_read`: whether it needs an approval could not be read, for too long). */
   asked: boolean; reason: 'no_answer' | 'not_asked' | 'not_read' | 'replaced' | 'unfinished' | null; decidedBy: string | null; kind: string;
   /** The total is what is known now: the people are picked when it is sent, by the rule that was approved. False = a fixed list. */
@@ -331,7 +339,7 @@ export function itemOf(h: Held, now = Date.now()): SendApprovalItem {
     // A captured send has no time of its own: it goes once approved.
     dueAt: h.source === 'captured' ? null : h.dueAt, answerBy: h.answerBy,
     audience: { total: h.people, roles: (['runner', 'academy', 'staff'] as const).flatMap((key) => (h.roles[key] ? [{ key, count: h.roles[key]! }] : [])) },
-    decidedAt: h.decidedAt, sentAt: h.sentAt, sentCount: h.sent,
+    decidedAt: h.decidedAt, sentAt: h.sentAt, sentCount: h.sent, ...(h.notKnown ? { notKnown: h.notKnown } : {}),
     asked: !!h.askedAt, reason: h.state === 'changed' ? 'replaced' : h.state === 'cut' ? 'unfinished' : expired ? (h.askedAt ? 'no_answer' : h.unread ? 'not_read' : 'not_asked') : null,
     decidedBy: h.decidedBy, kind: h.kind, countMayGrow: (h.source !== 'captured' || !!h.mayGrow) && (state === 'waiting' || state === 'approved'),
   };

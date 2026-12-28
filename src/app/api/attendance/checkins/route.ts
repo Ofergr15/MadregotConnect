@@ -41,7 +41,9 @@ export async function GET(request: Request) {
   const names = new Map<string, string>();
   let view = OPEN;
   if (ids.length) {
-    const { data } = await db.from('athletes').select('id, name, approved').in('id', ids);
+    const { data, error } = await db.from('athletes').select('id, name, approved').in('id', ids);
+    // Without it every row stands with no name, and nobody is known to wait for approval.
+    if (error) return NextResponse.json({ error: 'Failed to load check-ins', code: 'internal' }, { status: 500 });
     const people = (data || []) as Array<{ id: string; name: string | null; approved: boolean | null }>;
     if (people.some((a) => a.approved === false)) view = await waitingView(db, caller);
     for (const a of people) names.set(a.id, view(a.id) === 'open' ? a.name || '' : HIDDEN_NAME);

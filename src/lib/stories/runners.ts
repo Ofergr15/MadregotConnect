@@ -8,6 +8,7 @@ import { annualPeriod, recentBirthday } from './schedule';
 import type { BirthdayStory, YearRowsPool } from '@/lib/birthday-year/server';
 import { addDaysIso, yearWindow } from '@/lib/birthday-year/stats';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * The cron side of the birthday and annual stories (called from /api/cron/tick on every
@@ -84,7 +85,7 @@ async function runFor(
       const from = spans.reduce((m, w) => (w.from < m ? w.from : m), spans[0].from);
       const to = spans.reduce((m, w) => (w.to > m ? w.to : m), spans[0].to);
       pool = await deps.preload(db, due.map((c) => c.id), from, to).catch((err) => {
-        console.error(`story ${feature} preload failed:`, err);
+        console.error(`story ${feature} preload failed:`, errorCode(err));
         return null;
       });
     }
@@ -127,7 +128,7 @@ async function runFor(
       } else await tell();
       sent++;
     } catch (err) {
-      console.error(`story ${feature} push ${c.id} failed:`, err);
+      console.error(`story ${feature} push ${c.id} failed:`, errorCode(err));
     }
   }
   return sent;

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { traineeBand } from '@/lib/pace-band/routes';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   try {
     return await traineeBand(createServerClient(), caller, (await params).id, await request.json().catch(() => null));
   } catch (error) {
-    console.error('PUT /api/pace-band/trainee/[id] error:', error);
+    console.error('PUT /api/pace-band/trainee/[id] error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save the trainee pace band'), { status: 500 });
   }
 }

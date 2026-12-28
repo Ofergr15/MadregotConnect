@@ -30,6 +30,8 @@ export interface WeekBoardWorkout extends PlannedRangeFields {
   plannedPaceMax?: number | null;
   /** Delivered to Garmin (a `workout_deliveries` success for that date). */
   onWatch: boolean;
+  /** When it was sent, by our own record (`watch_sent_date`). With `onWatch` only; absent = not said. */
+  sentAt?: string;
   /** The planned steps at this trainee's own paces — what their watch was given. */
   steps: WorkoutStep[];
   note: string | null;

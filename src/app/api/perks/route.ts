@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ perks });
   } catch (error) {
-    console.error('Failed to fetch perks:', error);
+    console.error('Failed to fetch perks:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch perks' }, { status: 500 });
   }
 }

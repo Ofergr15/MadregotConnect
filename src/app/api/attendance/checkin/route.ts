@@ -46,7 +46,8 @@ export async function POST(request: Request) {
   if (m.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'forbidden' }, { status: 403 });
   const db = createServerClient();
   const date = israelToday();
-  const { data: athlete } = await db.from('athletes').select('group_id, status').eq('id', m.athleteId).maybeSingle();
+  const { data: athlete, error: notRead } = await db.from('athletes').select('group_id, status').eq('id', m.athleteId).maybeSingle();
+  if (notRead) return NextResponse.json({ error: 'not saved, try again', code: 'internal' }, { status: 500 });
   const a = athlete as { group_id?: string | null; status?: string | null } | null;
   if (!a || (a.status && a.status !== 'active')) return NextResponse.json({ error: 'active members only', code: 'forbidden' }, { status: 403 });
   // ignoreDuplicates: a second tap keeps the first check-in time.

@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { rowsAtAddress } from '@/lib/db/exact-address';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyRegistrationApproved, notifyUserApproved } from '@/lib/email';
+import { appApprovalMail } from '@/lib/onboarding/app-mail';
 import { notifyAthlete } from '@/lib/push';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { ONBOARDING_V2_FOR_ALL } from '@/lib/install/flag';
@@ -169,6 +170,7 @@ export async function syncApprovedJoiner(input: {
     const mail = await notifyRegistrationApproved({
       email, token, groupName, athleteId: athlete.id, signupRequestId: ids[0] ?? null,
       v2: ONBOARDING_V2_FOR_ALL || input.approverIsSuperUser,
+      app: await appApprovalMail(db as never, ids[0], athlete.id),
     });
     out.emailed = mail.ok;
     out.emailReason = mail.ok ? null : 'failed';

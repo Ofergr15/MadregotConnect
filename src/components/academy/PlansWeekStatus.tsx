@@ -8,7 +8,7 @@ import { useApi, apiHeaders } from '@/lib/api';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
-import { SaveFailed } from '@/components/ui';
+import { SaveFailed, LoadError } from '@/components/ui';
 import type { DispatchReport } from '@/lib/academy/dispatch';
 import {
   buildPlanWeekStatus,
@@ -258,7 +258,8 @@ export function PlansWeekStatus({
   const members = membersProp ?? membersData?.members;
   const t = useTranslations('plansWeekStatus');
 
-  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadError')}</p>;
+  // A failed refresh keeps the list, and the resend that may be running in it.
+  if (error && !data) return <LoadError title={t('loadError')} onRetry={() => { void mutate(); }} />;
   // The answer of another week is not this week's list: its buttons would be about people and days nobody sees.
   if (!data || (data.weekStart && data.weekStart !== weekStart)) return <div className="h-[132px] animate-pulse rounded-card bg-card/60" aria-busy />;
   return (

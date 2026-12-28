@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Clock, MessageCircle, MoonStar } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { SeatAvatar } from './ThreadTranscript';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
@@ -182,6 +183,7 @@ export function ThreadInbox({ onOpen }: { onOpen?: (athleteId: string) => void }
   const t = useTranslations('threadInbox');
   const [inbox, setInbox] = useState<ChatPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -197,9 +199,9 @@ export function ThreadInbox({ onOpen }: { onOpen?: (athleteId: string) => void }
       }
     })();
     return () => { cancelled = true; };
-  }, [t]); // `t` is stable per locale, so this still fetches once.
+  }, [t, attempt]); // `t` is stable per locale, so this fetches once, and again on "try again".
 
-  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error}</p>;
+  if (error) return <LoadError title={t('loadError')} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />;
   if (!inbox) return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
   // Since 10-20 the Messenger-shaped list (ChatList); InboxList stays for the audit preview.
   return <ChatList data={inbox} onOpen={onOpen} />;

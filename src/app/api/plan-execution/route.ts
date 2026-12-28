@@ -4,6 +4,7 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveExecutionSummaries, resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
 import { paceBandOn, paceBandTolerancesFor, paceBandTolerancesForActivities } from '@/lib/pace-band/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,7 +105,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ summaries });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to grade execution';
-    console.error('Plan execution error:', error);
+    console.error('Plan execution error:', errorCode(error));
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -6,7 +6,7 @@ import { ShoppingBag, ShoppingCart, X, Plus, Minus, Trash2, CheckCircle2, Packag
 import { useTranslations, useLocale } from 'next-intl';
 import { useApi, apiHeaders } from '@/lib/api';
 import { useAthleteId } from '@/lib/use-athlete-id';
-import { Card, Button, EmptyState, SkeletonCard, SegmentedControl, Sheet } from '@/components/ui';
+import { Card, Button, EmptyState, LoadError, SkeletonCard, SegmentedControl, Sheet } from '@/components/ui';
 import { PodiumCard } from '@/components/podium/PodiumCard';
 import { STORE_OPEN } from '@/lib/nav-items';
 
@@ -99,8 +99,8 @@ function ClubStore() {
     localStorage.setItem(cartKey(athleteId), JSON.stringify(cart));
   }, [athleteId, cart]);
 
-  const { data: productsData, isLoading: productsLoading } = useApi<{ products: Product[] }>('/api/store/products');
-  const { data: ordersData, isLoading: ordersLoading, mutate: mutateOrders } = useApi<{ orders: Order[] }>(
+  const { data: productsData, error: productsError, isLoading: productsLoading, mutate: mutateProducts } = useApi<{ products: Product[] }>('/api/store/products');
+  const { data: ordersData, error: ordersError, isLoading: ordersLoading, mutate: mutateOrders } = useApi<{ orders: Order[] }>(
     tab === 'orders' && athleteId ? `/api/store/orders?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
 
@@ -248,6 +248,8 @@ function ClubStore() {
           <div className="grid grid-cols-2 gap-3">
             {Array.from({ length: 4 }, (_, i) => <SkeletonCard key={i} className="h-44" />)}
           </div>
+        ) : productsError && !productsData ? (
+          <LoadError onRetry={() => { void mutateProducts(); }} />
         ) : products.length === 0 ? (
           <EmptyState icon={ShoppingBag} title={t('noProducts')} className="py-10" />
         ) : (
@@ -277,6 +279,8 @@ function ClubStore() {
       {tab === 'orders' && (
         ordersLoading && !ordersData ? (
           <div className="space-y-2">{Array.from({ length: 3 }, (_, i) => <SkeletonCard key={i} className="h-20" />)}</div>
+        ) : ordersError && !ordersData ? (
+          <LoadError onRetry={() => { void mutateOrders(); }} />
         ) : (ordersData?.orders.length || 0) === 0 ? (
           <EmptyState icon={Package} title={t('noOrders')} className="py-10" />
         ) : (

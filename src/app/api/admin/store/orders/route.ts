@@ -34,11 +34,13 @@ export async function GET(request: Request) {
   const [athletesRes, itemsRes] = await Promise.all([
     athleteIds.length
       ? supabase.from('athletes').select('id, name, avatar_url').in('id', athleteIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     orderIds.length
       ? supabase.from('store_order_items').select('order_id, product_name_he, size, quantity, unit_price').in('order_id', orderIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
   ]);
+  // An order without its lines looks like an empty order: not read is an error.
+  if (athletesRes.error || itemsRes.error) return NextResponse.json({ error: 'Failed to fetch orders', code: 'internal' }, { status: 500 });
 
   const athleteById = new Map(
     ((athletesRes.data || []) as Array<{ id: string; name: string; avatar_url: string | null }>).map((a) => [a.id, a]),

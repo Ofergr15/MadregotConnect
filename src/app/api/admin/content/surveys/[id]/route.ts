@@ -10,6 +10,7 @@ import { cancelSurveyReminders, notifySurveyNonResponders, surveyAudienceIds } f
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { surveyByGroup } from '@/lib/survey-by-group';
 import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -136,7 +137,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       })),
     });
   } catch (err) {
-    console.error('[admin/content/surveys/id] failed:', err);
+    console.error('[admin/content/surveys/id] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -177,7 +178,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (err) {
-    console.error('[admin/content/surveys/id] action failed:', err);
+    console.error('[admin/content/surveys/id] action failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

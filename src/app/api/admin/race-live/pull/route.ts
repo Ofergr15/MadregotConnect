@@ -5,6 +5,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
 import { raceLiveTick } from '@/lib/race-live/server';
 import { vercelCronFlagOn } from '@/lib/race-live/vercel-cron-gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   try {
     if (!(await vercelCronFlagOn(db))) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
   } catch (error) {
-    console.error('race-live pull: flag read failed', error);
+    console.error('race-live pull: flag read failed', errorCode(error));
     return NextResponse.json({ error: 'flag read failed', code: 'flag_read_failed' }, { status: 500 });
   }
   const parsed = await parseJsonBody(request, PullBody);
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(out);
   } catch (error) {
-    console.error('race-live pull failed', error);
+    console.error('race-live pull failed', errorCode(error));
     const message = error instanceof Error && error.message ? error.message : 'tick failed';
     return NextResponse.json({ error: message, code: 'race_live_tick_failed', errors: [message] }, { status: 500 });
   }

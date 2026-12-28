@@ -397,3 +397,25 @@ describe('every route that takes the link asks whether it is spent', () => {
     expect(src).toMatch(/alreadyJoined\) \{\s*window\.location\.replace\(`\/welcome\?t=/);
   });
 });
+
+// Item 166: a new name on the personal link is written in English, as on the join form. One that is there already may stay.
+describe('the name on the personal link', () => {
+  const HE = 'נועה ברק';
+  it('a new name in Hebrew is not saved, and the answer says how to write it', async () => {
+    person();
+    const r = await connect({ name: HE, email: 'noa@example.test' });
+    expect([r.status, r.json.code]).toEqual([400, 'name-not-latin']);
+    expect(r.json.message).toContain('באנגלית');
+    expect(me()).toMatchObject({ name: 'Noa Barak', status: 'invited' });
+  });
+  it.each([
+    ['another name in English', { name: 'Noa Bar-On' }, {}, 'Noa Bar-On'],
+    ['the Hebrew name that is there already', { name: `${HE} ` }, { name: HE }, `${HE} `],
+    ['a Hebrew name in the academy', { name: HE }, { is_academy: true }, HE],
+    ['no name', {}, {}, 'Noa Barak'],
+  ])('%s: saved as before', async (_n, body, row, kept) => {
+    person(row);
+    expect((await connect(body)).status).toBe(200);
+    expect(me()).toMatchObject({ name: kept, status: 'active' });
+  });
+});

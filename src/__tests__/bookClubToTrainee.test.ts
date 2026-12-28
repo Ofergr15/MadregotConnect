@@ -43,6 +43,12 @@ describe('fitClubWorkout', () => {
     expect(of({ threshold: { sec: 280, source: 'coach' } })).toEqual(['coach', 280, null]);
     expect(of({ threshold: null, trainee: { isAcademy: true, active: true, bandThresholdSec: 300 } })).toEqual(['band', 300, BAND_PACE_NOTE]);
   });
+  it('the workout that is saved says it too, over the note it had', () => {
+    const notes = (over: Partial<ClubFitInput>) => { const f = fitClubWorkout(input(over)); return f.fits ? f.workout.notes ?? null : f.reason; };
+    const own = notes({ threshold: { sec: 280, source: 'coach' } });
+    expect(own ?? '').not.toContain(BAND_PACE_NOTE);
+    expect(notes({ threshold: null, trainee: { isAcademy: true, active: true, bandThresholdSec: 300 } })).toBe(own ? `${BAND_PACE_NOTE}\n${own}` : BAND_PACE_NOTE);
+  });
 });
 
 const access = vi.fn();

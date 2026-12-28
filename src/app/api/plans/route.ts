@@ -1,3 +1,4 @@
+import { withTypedPaces } from '@/lib/academy/typed-paces';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { logWeek, tellWeekAdmins } from '@/lib/week-setup/server';
 import { weekPlanUploadedCopy } from '@/lib/notifications/catalog';
@@ -440,7 +441,11 @@ export async function PUT(req: NextRequest) {
     if (parsed_workouts) updates.parsed_workouts = carryMark(before, await keyed(before));
 
     // onlyWhileSent is written above; what is left is to read the row. onlyWhileDraft is part of the write itself, so it comes after the version's check.
-    const write = async () => onlyWhileSent ? supabase.from('weekly_plans').select().eq('id', plan_id).single()
+    const write = async () => {
+      if (owner && updates.parsed_workouts) updates.parsed_workouts = await withTypedPaces(supabase, owner, week, updates.parsed_workouts, async () => [before]);
+      return put();
+    };
+    const put = async () => onlyWhileSent ? supabase.from('weekly_plans').select().eq('id', plan_id).single()
       : onlyWhileDraft ? supabase.from('weekly_plans').update(updates).eq('id', plan_id).eq('status', 'draft').select().maybeSingle() : supabase
       .from('weekly_plans')
       .update(updates)

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { packMembersBand } from '@/lib/pace-band/extras';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     return await packMembersBand(createServerClient(), caller, (await params).id);
   } catch (error) {
-    console.error('GET /api/pace-band/pack/[id]/members error:', error);
+    console.error('GET /api/pace-band/pack/[id]/members error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read the pack members\' pace bands'), { status: 500 });
   }
 }

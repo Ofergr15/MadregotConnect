@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
+import { sentDay } from '@/lib/watch/day-status';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';
 import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -331,7 +332,7 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, noWatchWord, o
   else if (c.color === 'red') status = <span className="font-extrabold text-accent-red-ink">{t('missed')}</span>;
   else if (c.color === 'grey') {
     const when = w.date === today ? t('today') : w.date === tomorrow ? t('tomorrow') : null;
-    status = noWatchWord ? when : <>{when && <>{when} · </>}{w.onWatch ? <>{t('onWatchShort')} <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /></> : t('notOnWatch')}</>;
+    status = noWatchWord ? when : <>{when && <>{when} · </>}{w.onWatch ? <>{sentDay(w.sentAt) ? t('onWatchShortOn', { date: sentDay(w.sentAt)! }) : t('onWatchShort')} <Check className="inline h-3.5 w-3.5 align-[-2px]" strokeWidth={3} aria-hidden /></> : t('notOnWatch')}</>;
   } else {
     // `offLine` names the end that was missed when the session was written as a range.
     const planned = w.offLine?.planned ?? (c.measure === 'time' ? Math.round((w.plannedSec ?? 0) / 60) : kmText(w.plannedM ?? 0));

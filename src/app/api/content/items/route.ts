@@ -10,6 +10,7 @@ import {
   CONTENT_AUDIENCES, CONTENT_ITEMS_TABLE, CONTENT_KINDS, contentItemsOn, eventRowFor, fromRow,
   mayPublishTo, parseContentInput, toRow, type ContentAudience,
 } from '@/lib/content/items';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({ available: true, items: ((data || []) as Array<Record<string, unknown>>).map(fromRow) });
   } catch (err) {
-    console.error('[content/items] GET failed:', err);
+    console.error('[content/items] GET failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load content items'), { status: 500 });
   }
 }
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
     if (eventId) invalidateShared(SHARED_TAGS.events);
     return NextResponse.json({ item: fromRow(data as Record<string, unknown>) }, { status: 201 });
   } catch (err) {
-    console.error('[content/items] POST failed:', err);
+    console.error('[content/items] POST failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the content item'), { status: 500 });
   }
 }

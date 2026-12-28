@@ -3,6 +3,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { ContentKind } from '@/lib/access/grants';
 import { sendHour } from '@/lib/publish/passed-hour';
 import { storedRow } from './stored-json';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -146,7 +147,7 @@ export async function returnDraft(db: Db, d: Draft, reason: string | null): Prom
     return { list: [kept, ...list].filter((x) => x.byId !== d.byId || ++mine <= MINE_MAX), out: null };
   });
   const takeBack = () => changeList<ReturnedDraft, null>(db, RETURNED_KEY, RETURNED_MAX, (list) => ({ list: list.filter((x) => x.mark !== kept.mark), out: null }))
-    .catch((err) => console.error(`[content/drafts] ${d.id} kept as returned, it was not:`, err));
+    .catch((err) => console.error(`[content/drafts] ${d.id} kept as returned, it was not:`, errorCode(err)));
   try {
     const taken = await rejectDraft(db, d.id);
     if (typeof taken === 'string') await takeBack();

@@ -7,6 +7,7 @@ import { eventCancelledCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { localesForAthletes, notifyAthletes } from '@/lib/push';
 import { isMissingSchema } from './lifecycle';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * R6-07: an event that was cancelled stays, with everything on it, and is marked "בוטל". `events.status` takes only draft,
@@ -52,7 +53,7 @@ export async function cancelledEvents(db: Db): Promise<Map<string, CancelledEven
 /** The same for a list that is only looked at: not read = no marks, never a calendar that does not open. */
 export async function cancelledForShow(read: () => Promise<Map<string, CancelledEvent>>): Promise<Map<string, CancelledEvent>> {
   try { return await read(); } catch (e) {
-    console.error('[events] which events are cancelled was not read', e);
+    console.error('[events] which events are cancelled was not read', errorCode(e));
     return new Map();
   }
 }
@@ -124,6 +125,6 @@ export async function tellCancelled(db: Db, event: { id: string; name: string; d
   }))));
   const done = { ...c, notTold: results.filter((r) => r.status === 'rejected' || r.value.lost).length };
   const { error } = await db.from('app_settings').update({ value: JSON.stringify(done), updated_at: new Date().toISOString() }).eq('key', PREFIX + event.id);
-  if (error) console.error(`[events] ${event.id} is cancelled and its message went out, how it went was not kept`, error);
+  if (error) console.error(`[events] ${event.id} is cancelled and its message went out, how it went was not kept`, errorCode(error));
   return done;
 }

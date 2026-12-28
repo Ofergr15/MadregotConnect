@@ -10,6 +10,7 @@ import { ownBreaks } from '@/lib/result-approval/readers';
 import {
   endingStats, endingWindow, featureOff, loadAnswer, loadPackOf, loadSeasons, pickNext, seasonOn, toSeason,
 } from '@/lib/season/change';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({ season: toSeason(next), me: { pack, answer }, ending, ...(recordsUnread && { missing: ['records'] }) });
   } catch (err: unknown) {
-    console.error('GET /api/season/next error:', err);
+    console.error('GET /api/season/next error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the season'), { status: 500 });
   }
 }

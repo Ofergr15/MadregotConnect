@@ -7,6 +7,7 @@ import { loadOwnForm } from '@/lib/load-sleep/form-server';
 import { loadOwnLoadSleep } from '@/lib/load-sleep/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ ...own, ...(form ? { form } : {}) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[load-sleep] failed:', error);
+    console.error('[load-sleep] failed:', errorCode(error));
     reportRouteError('load-sleep', error);
     return NextResponse.json(internalErrorBody('Failed to load the numbers'), { status: 500 });
   }

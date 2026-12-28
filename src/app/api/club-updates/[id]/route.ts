@@ -4,6 +4,7 @@ import { clubUpdatesCaller, forbidden } from '@/lib/club-updates/access';
 import { pushStillWaits } from '@/lib/club-updates/waits';
 import { loadRow, project } from '@/lib/club-updates/server';
 import { MAX_CHARS, RESTORE_MS, mayEdit, visibleLength } from '@/lib/club-updates/model';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { data, error } = await c.db.from('club_updates').update(patch).eq('id', id).select('*').single();
   invalidateShared(SHARED_TAGS.clubUpdates);
   if (error) {
-    console.error('[club-updates] update failed:', error);
+    console.error('[club-updates] update failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
   const [update] = await project(c.db, [data as typeof row], c.athleteId);

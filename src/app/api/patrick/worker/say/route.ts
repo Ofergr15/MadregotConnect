@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { json, pushOwner, readJsonBody, patrickWorkerGate, SAY_PER_MINUTE, validateOut } from '@/lib/patrick/core';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     await pushOwner(m, (data as { id: number }).id);
     return json({ message: data });
   } catch (error: unknown) {
-    console.error('patrick/worker/say', error);
+    console.error('patrick/worker/say', errorCode(error));
     return json({ error: 'Failed to save' }, 500);
   }
 }

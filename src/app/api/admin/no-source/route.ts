@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { lastAttempts, membersWithoutSource } from '@/lib/data-sources/no-source';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       .sort((a, b) => (admin ? ms(b.lastAttempt?.at) - ms(a.lastAttempt?.at) : 0) || ms(b.joinedAt) - ms(a.joinedAt));
     return NextResponse.json({ count: members.length, members }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
-    console.error('[admin/no-source] read failed:', (err as { code?: string } | null)?.code ?? err);
+    console.error('[admin/no-source] read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read members' }, { status: 500 });
   }
 }

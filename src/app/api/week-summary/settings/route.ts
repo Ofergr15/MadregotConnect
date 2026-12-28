@@ -6,6 +6,7 @@ import { errorBody, internalErrorBody } from '@/lib/api-error';
 import { readJsonObject } from '@/lib/api/parse-body';
 import { FEATURE_KEY, parseSettingsBody } from '@/lib/week-summary/model';
 import { readClubDefault, readMine, settingsView, writeMine } from '@/lib/week-summary/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
     const [club, mine] = await Promise.all([readClubDefault(db), readMine(db, athleteId)]);
     return NextResponse.json(settingsView(club, mine), { headers: PRIVATE });
   } catch (err) {
-    console.error('[week-summary/settings] read failed:', err);
+    console.error('[week-summary/settings] read failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -55,7 +56,7 @@ export async function PUT(request: Request) {
     const mine = await writeMine(db, athleteId, parsed.value);
     return NextResponse.json(settingsView(await readClubDefault(db), mine), { headers: PRIVATE });
   } catch (err) {
-    console.error('[week-summary/settings] write failed:', err);
+    console.error('[week-summary/settings] write failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
@@ -69,7 +70,7 @@ export async function DELETE(request: Request) {
     await writeMine(db, athleteId, null);
     return NextResponse.json(settingsView(await readClubDefault(db), null), { headers: PRIVATE });
   } catch (err) {
-    console.error('[week-summary/settings] reset failed:', err);
+    console.error('[week-summary/settings] reset failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

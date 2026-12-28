@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { CalendarClock, ChevronDown } from 'lucide-react';
 import { formatPace } from '@/components/activity/format';
 import { apiHeaders, useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { TESTS_CHANGED_EVENT } from './TestBoard';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
@@ -377,7 +378,7 @@ export function TestRegistry({
     );
   }
   if (state === 'error' || !registry) {
-    return <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadFailed')}</p>;
+    return <LoadError title={t('loadFailed')} onRetry={() => { setState('loading'); void load(); }} />;
   }
   return (
     <div className="space-y-3">

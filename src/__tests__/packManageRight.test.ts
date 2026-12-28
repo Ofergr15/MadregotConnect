@@ -4,8 +4,8 @@ import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 
 /**
- * Item 160: who may manage the club's packs. The real routes on an in-memory club, by role, with `pack_manage_right` and
- * `academy_manages_club_packs` off and on. The first block runs unchanged on the commit before this change.
+ * Items 160 and 168: who may manage the club's packs. The real routes on an in-memory club, by role, with `pack_manage_right` (off by default)
+ * and `academy_manages_club_packs` (on by default) off and on. The first block runs unchanged on the commit before this change.
  */
 
 type Row = Record<string, any>;
@@ -39,7 +39,12 @@ const ROLES: Record<string, Row> = {
 const ALL = ['admin', 'club coach', 'manager and club coach', 'owner'];
 const ACADEMY = ['academy manager', 'academy coach'];
 const as = (role: string, more: Row = {}) => { h.user = { ...ROLES[role], ...more }; };
-const turn = (feature: string, scope: Row = { scope_type: 'club', scope_id: '*' }) => db.tables.feature_enablements.push({ feature, enabled: true, ...scope });
+const turn = (feature: string, scope: Row = { scope_type: 'club', scope_id: '*' }, enabled = true) => {
+  const rows = db.tables.feature_enablements;
+  const had = rows.find((r) => r.feature === feature && r.scope_type === scope.scope_type && r.scope_id === scope.scope_id);
+  if (had) had.enabled = enabled; else rows.push({ feature, enabled, ...scope });
+};
+const close = (feature: string) => turn(feature, undefined, false);
 
 beforeEach(async () => {
   Object.assign(h, { broken: '', onPreview: null });
@@ -55,8 +60,10 @@ beforeEach(async () => {
       group_change_requests: ['id', 'athlete_id', 'from_group_id', 'to_group_id', 'note', 'status', 'created_at', 'decided_at', 'decided_by'],
       athlete_pack_history: ['athlete_id', 'group_id', 'from_date', 'created_at'],
       app_settings: ['key', 'value'],
+      coaches: ['id', 'email'],
+      athlete_group_moves: ['id', 'athlete_id', 'from_group_id', 'to_group_id', 'from_date', 'moved_by_athlete_id', 'moved_by_email', 'reason', 'cancelled_pending_group_id', 'created_at'],
     },
-    defaults: { athletes: () => ({ id: uid() }), groups: () => ({ id: uid() }) },
+    defaults: { athletes: () => ({ id: uid() }), groups: () => ({ id: uid() }), athlete_group_moves: () => ({ id: uid() }) },
     fail: (q) => (h.broken && (q.table === h.broken || (h.broken === 'ages' && q.columns === 'id, is_youth, role, extra_roles, birth_date')) ? { code: '57014', message: 'canceled' } : null),
   });
   const pack = (gid: string, name: string, n: number) => db.tables.groups.push({ id: gid, coach_id: COACH_ID, name, created_at: `2026-01-0${n}`, pace_profile: { offsetSeconds: n * 10, level: 'medium', marathonGoal: `SUB 2:${n}0` } });
@@ -69,9 +76,18 @@ beforeEach(async () => {
   person(U21, { role: 'u21', birth_date: null }); person(WAITS, { approved: false }); person(APPLICANT, { approved: false, onboarding_status: 'academy_pending' });
   person(GONE, { status: 'removed' }); person(LOOSE, { group_id: null, birth_date: null }); person(ELSEWHERE, { group_id: OTHER });
   person(ME, { group_id: G2, name: 'me', email: 'me@example.test' });
-  db.client.rpc = async (_f: string, a: Row) => { row(a.p_athlete_id).group_id = a.p_to_group_id; return { data: { status: 'moved', from_group_id: G1, to_group_id: a.p_to_group_id, move_id: 'mv' }, error: null }; };
+  // What the function of migration 326 does, as far as these tests look.
+  db.client.rpc = async (_f: string, a: Row) => {
+    if (h.broken === 'move') return { data: null, error: { code: 'PGRST202', message: 'no function' } };
+    const p = row(a.p_athlete_id); const from = p.group_id;
+    if (from === a.p_to_group_id) return { data: { status: 'unchanged', from_group_id: from }, error: null };
+    moves().push({ id: uid(), athlete_id: p.id, from_group_id: from, to_group_id: a.p_to_group_id, from_date: a.p_from_date, moved_by_athlete_id: a.p_by_athlete_id, moved_by_email: a.p_by_email, reason: a.p_reason, cancelled_pending_group_id: p.pending_group_id });
+    Object.assign(p, { group_id: a.p_to_group_id, pending_group_id: null, pending_group_from: null });
+    return { data: { status: 'moved', from_group_id: from, to_group_id: a.p_to_group_id, move_id: 'mv' }, error: null };
+  };
 });
 
+const moves = () => db.tables.athlete_group_moves;
 const row = (pid: string) => db.tables.athletes.find((r) => r.id === pid)!;
 const packRow = (gid: string) => db.tables.groups.find((r) => r.id === gid)!;
 const answer = async (res: Response) => ({ status: res.status, body: await res.json() as Row });
@@ -86,6 +102,7 @@ const people = async () => answer(await (await import('@/app/api/admin/pack-peop
 const put = (body: Row) => ask('athletes', 'PUT', body);
 
 describe('both switches off', () => {
+  beforeEach(() => { close('academy_manages_club_packs'); });
   const steps: Array<[string, string, string, unknown, string?]> = [
     ['new pack', 'groups', 'POST', { name: 'New', description: 'x' }], ['pack edit', 'groups', 'PUT', { id: G1, paceOffsetSeconds: 25, description: 'a line' }],
     ['pack name', 'groups', 'PUT', { id: G2, name: 'Group 2b' }], ['pack out', 'groups', 'DELETE', undefined, `?id=${OTHER}`], ['packs', 'groups', 'GET', undefined],
@@ -107,10 +124,21 @@ describe('both switches off', () => {
     expect(text).not.toMatch(/packs_manage_required|"manage":"|academy_and_packs|a line/);
     expect(createHash('sha256').update(text).digest('hex')).toBe('b7a5df8ad034f04f68986549fc2e87f9b55f0219af09e9e8602915650658a96f');
   }, 60_000); // it loads every route: slow on a busy machine
+
+  it('and so are an academy manager\'s other ways to a pack: the list, a request, a change for Saturday, out of every pack, an admin', async () => {
+    as('academy manager');
+    row(LOOSE).role = 'admin';
+    db.tables.group_change_requests.push({ id: 'r1', athlete_id: MEMBER, from_group_id: G1, to_group_id: G2, status: 'pending' });
+    const out: unknown[] = [await people(), await ask('requests', 'POST', { id: 'r1', decision: 'approve' }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: null })];
+    for (const body of [{ id: MEMBER, pendingGroupId: G3 }, { id: YOUNG, pendingGroupId: G2 }, { id: LOOSE, groupId: G1 }, { id: MEMBER, groupId: null }, { id: ELSEWHERE, groupId: OTHER }]) out.push(await put(body));
+    out.push(await ask('update-group', 'POST', { email: '3@example.test', groupId: G3 }), db.tables.athletes, db.tables.group_change_requests.map((r) => r.status), moves().map((m) => [m.athlete_id, m.from_group_id, m.to_group_id]));
+    const text = JSON.stringify(out).replace(/20\d\d-\d\d-\d\dT[\d:.]+Z/g, 'NOW').replace(/("from"|"fromDate"|"pending_group_from"):"[^"]*"/g, '$1:0');
+    expect(createHash('sha256').update(text).digest('hex')).toBe('f4a3be4071ba383eb940e4552686ec8c78405c42fc3264effaa664d66f89460b');
+  }, 60_000);
 });
 
 describe('pack_manage_right', () => {
-  beforeEach(() => { turn('pack_manage_right'); });
+  beforeEach(() => { turn('pack_manage_right'); close('academy_manages_club_packs'); });
 
   it.each(ALL)('%s: everything as before', async (role) => {
     as(role);
@@ -203,16 +231,9 @@ describe('pack_manage_right', () => {
 describe('academy_manages_club_packs', () => {
   const on = () => { turn('pack_manage_right'); turn('academy_manages_club_packs'); as('academy manager'); row(LOOSE).birth_date = '1980-01-01'; };
 
-  it('does nothing without pack_manage_right', async () => {
-    turn('academy_manages_club_packs'); as('academy manager');
-    expect(await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })).toMatchObject({ status: 403, body: { code: 'not_in_academy' } });
-    expect((await people()).status).toBe(404);
-    expect((await ask('caps', 'GET')).body.packs).toEqual({ move: 'academy' });
-  });
-
-  it('moves, adds and takes out club people in packs 1-3, by either route', async () => {
+  it('moves club people from one of packs 1-3 to another, by either route', async () => {
     on();
-    for (const [pid, to] of [[MEMBER, G2], [MEMBER, null], [LOOSE, G3]] as Array<[string, string | null]>) {
+    for (const [pid, to] of [[MEMBER, G2], [MEMBER, G3]] as Array<[string, string]>) {
       expect((await put({ id: pid, groupId: to })).status).toBe(200);
       expect(row(pid).group_id).toBe(to);
     }
@@ -252,16 +273,16 @@ describe('academy_manages_club_packs', () => {
 
   it('the moved club person\'s address is in no answer to an academy manager; a club coach gets it as before', async () => {
     on();
-    const moves = async () => [
-      await put({ id: MEMBER, groupId: G2 }), await put({ id: MEMBER, groupId: null }), await ask('update-group', 'POST', { email: '1@example.test', groupId: G3 }),
+    const every = async () => [
+      await put({ id: MEMBER, groupId: G2 }), await put({ id: MEMBER, groupId: G1 }), await ask('update-group', 'POST', { email: '1@example.test', groupId: G3 }),
       await put({ id: MEMBER, pendingGroupId: G1 }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G1 }),
     ];
-    const mine = await moves();
+    const mine = await every();
     expect(mine.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
     expect(JSON.stringify(mine)).not.toMatch(/@|tel-1|"email"|"phone"/);
     expect([mine[0].body.athlete, mine[2].body.athlete]).toMatchObject([{ id: MEMBER, name: 'p1', group_id: G2 }, { id: MEMBER, name: 'p1', group_id: G3 }]);
     as('club coach');
-    const coach = await moves();
+    const coach = await every();
     expect([coach[0].body.athlete.email, coach[2].body.athlete.email]).toEqual(['1@example.test', '1@example.test']);
   });
 
@@ -321,7 +342,7 @@ describe('academy_manages_club_packs', () => {
   });
 
   it('an academy coach gets nothing by it; one manager can have it alone; nobody while viewing as someone', async () => {
-    turn('pack_manage_right');
+    turn('pack_manage_right'); close('academy_manages_club_packs');
     turn('academy_manages_club_packs', { scope_type: 'athlete', scope_id: ME });
     as('academy coach');
     expect((await put({ id: MEMBER, groupId: G2 })).status).toBe(403);
@@ -339,6 +360,159 @@ describe('academy_manages_club_packs', () => {
     h.onPreview = () => { row(MEMBER).is_youth = true; };
     expect((await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })).status).toBe(403);
     expect(row(MEMBER).group_id).toBe(G1);
+  });
+});
+
+describe('academy_manages_club_packs by itself, as it comes: no row at all', () => {
+  const CLUB_ADDRESS = 'coach-row@example.test';
+  beforeEach(() => { as('academy manager'); row(LOOSE).birth_date = '1980-01-01'; });
+  const request = (pid: string, to: string) => db.tables.group_change_requests.splice(0, 9, { id: 'r1', athlete_id: pid, from_group_id: row(pid).group_id, to_group_id: to, status: 'pending' });
+  const approve = () => ask('requests', 'POST', { id: 'r1', decision: 'approve' });
+
+  it('an academy manager moves and undoes between packs 1-3 by every route, each with who, whom, from and to, and no address in any answer', async () => {
+    const mark = (from: string, to: string) => ({ athlete_id: MEMBER, from_group_id: from, to_group_id: to, moved_by_athlete_id: ME, moved_by_email: 'me@example.test', from_date: expect.stringMatching(/^20\d\d-/) });
+    const answers = [
+      await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G1 }), // and the undo
+      await put({ id: MEMBER, groupId: G3 }), await ask('update-group', 'POST', { email: '1@example.test', groupId: G2 }),
+    ];
+    request(MEMBER, G1);
+    answers.push(await approve());
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(answers[4].body).toEqual({ ok: true, status: 'approved', moved: true });
+    expect(moves()).toMatchObject([mark(G1, G2), mark(G2, G1), mark(G1, G3), mark(G3, G2), mark(G2, G1)]);
+    expect(JSON.stringify(answers)).not.toMatch(/@|tel-1|birth|"email"|"phone"/);
+    expect((await ask('caps', 'GET')).body.packs).toEqual({ move: 'academy', manage: 'academy_and_packs' });
+    expect((await people()).body).toMatchObject({ right: 'academy_and_packs', noPackNotShown: 0 });
+  });
+
+  it.each(['alone', 'with pack_manage_right'])('not out of every pack, and nobody who is in none into one, by any route: a refusal of its own (%s)', async (how) => {
+    if (how !== 'alone') turn('pack_manage_right');
+    const before = JSON.stringify([row(MEMBER), row(LOOSE)]);
+    request(LOOSE, G2);
+    const said = [
+      await put({ id: MEMBER, groupId: null }), await put({ id: MEMBER, groupId: '' }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: null }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: null, dryRun: true }),
+      await put({ id: LOOSE, groupId: G2 }), await put({ id: LOOSE, pendingGroupId: G2 }), await ask('pack-move', 'POST', { athleteId: LOOSE, toGroupId: G2 }),
+      await ask('update-group', 'POST', { email: '9@example.test', groupId: G2 }), await approve(),
+    ];
+    for (const r of said) expect(r).toMatchObject({ status: 403, body: { code: 'between_packs_only' } });
+    expect(JSON.stringify([row(MEMBER), row(LOOSE)])).toBe(before);
+    expect([moves(), db.tables.group_change_requests[0].status]).toEqual([[], 'pending']);
+    // An academy person: as before, both ways.
+    for (const to of [null, G2]) expect((await ask('pack-move', 'POST', { athleteId: TRAINEE, toGroupId: to })).status).toBe(200);
+  });
+
+  it('a change for Saturday and its undo are recorded once each', async () => {
+    for (const to of [G2, G2, null, null]) expect((await put({ id: MEMBER, pendingGroupId: to })).status).toBe(200);
+    expect(moves()).toMatchObject([
+      { from_group_id: G1, to_group_id: G2, reason: 'scheduled', cancelled_pending_group_id: null, moved_by_athlete_id: ME },
+      { from_group_id: G1, to_group_id: G1, reason: 'scheduled change cancelled', cancelled_pending_group_id: G2, moved_by_athlete_id: ME },
+    ]);
+    // Into the pack they are in: it cancels what waits, as it always did.
+    await put({ id: MEMBER, pendingGroupId: G3 });
+    expect((await put({ id: MEMBER, groupId: G1 })).status).toBe(200);
+    expect(row(MEMBER)).toMatchObject({ group_id: G1, pending_group_id: null, pending_group_from: null });
+    expect(moves()).toHaveLength(4);
+  });
+
+  it('two at once: one after the other, each from the pack it really found; the same one twice is one move', async () => {
+    const both = await Promise.all([put({ id: MEMBER, groupId: G2 }), put({ id: MEMBER, groupId: G3 })]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(moves()).toHaveLength(2);
+    expect(moves()[1].from_group_id).toBe(moves()[0].to_group_id);
+    expect(row(MEMBER).group_id).toBe(moves()[1].to_group_id);
+    moves().length = 0; row(MEMBER).group_id = G1;
+    const same = await Promise.all([1, 2].map(() => ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })));
+    expect(same.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(moves()).toHaveLength(1);
+  });
+
+  it('no audit row, no change: the function that is missing, and the table that refuses', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = JSON.stringify(row(MEMBER));
+    h.broken = 'move';
+    request(MEMBER, G2);
+    expect([(await put({ id: MEMBER, groupId: G2 })).status, (await ask('update-group', 'POST', { email: '1@example.test', groupId: G2 })).status, (await approve()).status,
+      (await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })).status]).toEqual([500, 500, 500, 409]);
+    h.broken = 'athlete_group_moves';
+    expect((await put({ id: MEMBER, pendingGroupId: G2 })).status).toBe(500);
+    expect(JSON.stringify(row(MEMBER))).toBe(before);
+    expect(db.tables.group_change_requests[0].status).toBe('pending');
+    vi.restoreAllMocks();
+  });
+
+  it.each<[string, Row]>([
+    ['an admin', { role: 'admin' }], ['an admin by a second role', { extra_roles: ['admin'] }], ['a super user', { is_super_user: true }], ['the club\'s own address', { email: CLUB_ADDRESS }],
+    ['under 21', { birth_date: '2010-01-01' }], ['with no birth date', { birth_date: null }], ['with the youth mark', { is_youth: true }], ['with the role u21', { extra_roles: ['u21'] }],
+    ['who waits to be let in', { approved: false }], ['in a group that is not pack 1-3', { group_id: OTHER }],
+  ])('not somebody %s, by any route, and nothing says why', async (_w, o) => {
+    db.tables.coaches.push({ id: 'c1', email: CLUB_ADDRESS });
+    Object.assign(row(MEMBER), o);
+    const before = JSON.stringify(row(MEMBER));
+    request(MEMBER, G2);
+    const said = [
+      await put({ id: MEMBER, groupId: G2 }), await put({ id: MEMBER, pendingGroupId: G2 }), await put({ id: MEMBER, pendingGroupId: null }),
+      await ask('update-group', 'POST', { email: row(MEMBER).email, groupId: G2 }), await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 }),
+      await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2, dryRun: true }), await approve(),
+    ];
+    expect(said.map((r) => r.status)).toEqual(said.map(() => 403));
+    expect(new Set(said.map((r) => r.body.code))).toEqual(new Set(['packs_manage_required', 'not_in_academy']));
+    expect(JSON.stringify(said.map((r) => r.body))).not.toMatch(/birth|under|super|youth/i);
+    expect(JSON.stringify(row(MEMBER))).toBe(before);
+    expect(moves()).toEqual([]);
+  });
+
+  it('nobody else gets it: an academy coach, a runner and a manager who views as someone', async () => {
+    for (const [role, more] of [['academy coach', {}], ['runner', {}], ['academy manager', { viewingAsBy: 'boss@example.test' }]] as Array<[string, Row]>) {
+      as(role, more);
+      expect((await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })).status, role).toBe(403);
+      expect((await people()).status, role).toBe(role === 'runner' ? 403 : 404);
+      expect((await ask('caps', 'GET')).body.packs, role).not.toHaveProperty('manage');
+    }
+    as('runner');
+    expect((await put({ id: MEMBER, groupId: G2 })).status).toBe(403);
+    expect([row(MEMBER).group_id, moves()]).toEqual([G1, []]);
+  });
+
+  it('nobody loses anything: an admin, a club coach and an academy coach do what they did', async () => {
+    for (const role of ['admin', 'club coach', 'manager and club coach', 'academy coach']) {
+      as(role);
+      expect((await put({ id: YOUNG, groupId: G2 })).body.athlete, role).toMatchObject({ group_id: G2, email: '3@example.test' });
+      expect((await put({ id: YOUNG, groupId: null })).status, role).toBe(200);
+      expect((await put({ id: MEMBER, status: 'paused' })).status, role).toBe(200);
+      expect((await ask('groups', 'PUT', { id: G1, paceOffsetSeconds: 25 })).status, role).toBe(200);
+    }
+    expect(moves()).toEqual([]);
+  });
+
+  it('a pack\'s goal line is not opened by it: nothing says who changed one', async () => {
+    const before = JSON.stringify(packRow(G1));
+    await ask('groups', 'PUT', { id: G1, description: 'a line' });
+    expect(JSON.stringify(packRow(G1))).toBe(before);
+  });
+
+  it('an academy person is as before; a club person\'s pack never comes with a status or the academy', async () => {
+    expect((await put({ id: TRAINEE, groupId: G2 })).body.athlete).toMatchObject({ group_id: G2, email: '2@example.test' });
+    for (const more of [{ status: 'removed' }, { isAcademy: true }]) expect((await put({ id: MEMBER, groupId: G2, ...more })).status).toBe(403);
+    expect(row(MEMBER)).toMatchObject({ group_id: G1, status: 'active', is_academy: false });
+    as('academy manager', { canApprove: true }); // whoever lets people in chooses their pack
+    expect((await put({ id: WAITS, groupId: G2 })).status).toBe(200);
+  });
+
+  it.each(['the club', 'this person'])('an off row for %s closes it', async (whom) => {
+    turn('academy_manages_club_packs', whom === 'the club' ? undefined : { scope_type: 'athlete', scope_id: ME }, false);
+    expect(await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })).toMatchObject({ status: 403, body: { code: 'not_in_academy' } });
+    expect((await people()).status).toBe(404);
+    expect((await ask('caps', 'GET')).body.packs).toEqual({ move: 'academy' });
+  });
+
+  it('the switch that cannot be read is closed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.broken = 'feature_enablements';
+    request(MEMBER, G2);
+    expect([(await ask('pack-move', 'POST', { athleteId: MEMBER, toGroupId: G2 })).status, (await approve()).status, (await put({ id: MEMBER, groupId: G2 })).status, (await people()).status]).toEqual([403, 403, 500, 500]);
+    expect((await ask('caps', 'GET')).body.packs).toEqual({ move: 'academy' });
+    expect(row(MEMBER).group_id).toBe(G1);
+    vi.restoreAllMocks();
   });
 });
 

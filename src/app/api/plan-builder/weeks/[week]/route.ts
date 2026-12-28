@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { saveDraft, watchSendDays, weekState, readLock } from '@/lib/plan-builder/server';
 import { messageApproval } from '@/lib/plan-builder/message-approval';
+import { notKnownOfWeek } from '@/lib/plan-builder/week-told';
 import { waitingAt } from '@/lib/plan-builder/week-told-clock';
 import { DRAFT_NOT_SAVED, DraftChanged, mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { isWeekVersion } from '@/lib/plan-builder/week-version';
@@ -31,7 +32,8 @@ type P = { params: Promise<{ week: string }> };
  * `countsAllSessions: true` = a trainee's week in which every workout of a day is counted (SECOND_WORKOUT_FROM). Not there = only
  * the first of a day is, on every day of this week or on some.
  * Switch `saturday_plan_push`: `announceAt` = when the message about the published week goes out by itself (ISO), null = none
- * waits. Not there = the switch is off, or it could not be read: the page does not know.
+ * waits. Not there = the switch is off, or it could not be read: the page does not know. `messageNotKnown: n` = the server stopped in the middle of
+ * sending it, and for n people it is not known whether it reached them; it is not sent to them again by itself. Not there = none.
  * Switch `send_approval_gate`: `messageApproval` 'needed' = the message about this week goes out only after an approval, also when the week
  * is timed; 'unread' = the switch was not read, so no message may be promised. Not there = off.
  * Switch `week_watches_all_packs`: `noWatchHasWeek: true` = the club's week is up and was not sent to the watches, so a publish
@@ -57,8 +59,9 @@ export async function GET(req: NextRequest, { params }: P) {
   try {
     const db = createServerClient();
     const [state, announceAt, approval, sendDays] = await Promise.all([weekState(db, week, me, who), waitingAt(db, week, who), messageApproval(!!who), watchSendDays(db, week, who)]);
+    const notKnown = announceAt === undefined ? 0 : await notKnownOfWeek(db, week, who);
     return NextResponse.json({
-      ...state, ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, ...approval, ...(sendDays ? { watchSendDays: sendDays } : {}),
+      ...state, ...(notKnown ? { messageNotKnown: notKnown } : {}), ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, ...approval, ...(sendDays ? { watchSendDays: sendDays } : {}),
       // The version is of the week as it is stored.
       published: openable(state.published), draft: state.draft && openable(withDraftVersion(state.draft)),
       ...(caller.viewingAsBy ? {} : mayDeleteDraft(who, state.draft)), ...(who && tellsWorkoutsApart(week) ? { countsAllSessions: true } : {}),

@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { listPhotoFolders } from '@/lib/photos/drive-browse';
 import { folderSessions, photosStatus } from '@/lib/photos/status';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
       })),
     });
   } catch (err) {
-    console.error('[api/admin/photos-status]', err);
+    console.error('[api/admin/photos-status]', errorCode(err));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

@@ -31,7 +31,7 @@ import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '@/lib/watch/session-day';
 import { isPackKey, notPackSend } from '@/lib/watch/pack-row';
 import { clubAfterAcademy } from '@/lib/watch/left-academy';
-import { newBeforeOld, REPLACED_LATER } from '@/lib/watch/new-first';
+import { newBeforeOld, REPLACED, REPLACED_LATER } from '@/lib/watch/new-first';
 import { shouldTellAthlete } from './delivery-failure';
 
 /**
@@ -120,6 +120,8 @@ export interface PushWeekInput {
    * they are holding the phone that just did it, so telling them is noise.
    */
   notify?: boolean;
+  /** Asked right before that message: may it go? Whoever tries a send again by themselves records here that it is about to be said. */
+  mayTell?: () => Promise<boolean>;
   /** Item 142: the message is handed over here and not sent: the caller puts it to the owner as one, with everybody's. `updated`: it took the place of a workout they had. `coachLines`: the coach's own words for what this runner got. */
   hand?: (message: NotifyAthleteOptions, updated: boolean, coachLines?: CoachLine[]) => void;
   /** What the push names: the coach's lines from the send sheet and the week's quality days. */
@@ -213,8 +215,6 @@ export interface PushWeekInput {
 
 type EarlierCopy = { id: string; garmin_workout_id: string; workout_date: string; workout_key?: string | null; status?: string | null; error_message?: string | null; created_at?: string | null };
 
-/** On the row of a copy that this app took off the account for a send that then failed. */
-const REPLACED = 'replaced by a push that then failed';
 
 /** Is the copy on a day of the runner's calendar, as far as its row says? Any other failed one never got its date, or is off. */
 const standsOnDay = (row: { status?: string | null; error_message?: string | null }) => row.status === 'success' || row.status === 'pending' || (row.status === 'failed' && row.error_message === REPLACED_LATER);
@@ -306,6 +306,7 @@ async function send({
   keepUntilSent = false,
   newFirst: newFirstGiven,
   repeatable,
+  mayTell,
   neverBeside = false,
   mayGo,
   unchanged,
@@ -855,7 +856,7 @@ async function send({
       category: 'program',
     });
     if (hand && running.length) hand(message(), updated, coachLinesOf(running, pushCopy?.lines));
-    else if (notify && running.length && await mayTellOf(supabase, weekStartDate, athlete.id, 'watch', { today: today ?? israelToday(), news: updated, plan: { planId, academy: athlete.is_academy } })) {
+    else if (notify && running.length && await mayTellOf(supabase, weekStartDate, athlete.id, 'watch', { today: today ?? israelToday(), news: updated, plan: { planId, academy: athlete.is_academy } }) && (!mayTell || await mayTell())) {
       try {
         await notifyAthlete(message());
       } catch {

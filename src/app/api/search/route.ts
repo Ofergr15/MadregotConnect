@@ -19,6 +19,7 @@ import { EMPTY_RUNS, searchRuns } from '@/lib/search/runs';
 
 import { runsToLeaveOut } from '@/lib/feed/private-run';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { errorCode } from '@/lib/errors/swallowed';
 export const dynamic = 'force-dynamic';
 
 const MIN_QUERY_LENGTH = 2;
@@ -154,7 +155,7 @@ export async function GET(request: Request) {
     const [members, albums, runs] = await Promise.all([membersP, albumsP, runsP]);
     return NextResponse.json({ members, events, products, perks, albums: (await visRead).scope ? [] : albums, runs });
   } catch (error) {
-    console.error('Search failed:', error);
+    console.error('Search failed:', errorCode(error));
     return NextResponse.json({ error: 'Search failed' }, { status: 500 });
   }
 }

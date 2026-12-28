@@ -5,6 +5,7 @@ import { loadClubSummary } from '@/lib/club/summary';
 import { painEyes } from '@/lib/feedback/pain-server';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     const summary = await loadClubSummary(db, { isStaff, painEyes: (ids) => painEyes(db, caller, ids) }, new Date(), choice.startDay);
     return NextResponse.json({ ...summary, ...choice.echo });
   } catch (err: any) {
-    console.error('GET /api/club/summary error:', err);
+    console.error('GET /api/club/summary error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

@@ -4,22 +4,24 @@
  *
  *   'all'                an admin or a club coach: every pack, every person, new and deleted packs
  *   'academy'            an academy manager or an academy coach: the pack and the status of academy people. Never a pack itself
- *   'academy_and_packs'  an academy manager while `academy_manages_club_packs` is on for them too: also moves, adds and takes out club people in
- *                        packs 1-3, and writes those packs' goal line. Not a new or deleted pack, its name, its paces or its marathon goal, and
- *                        nobody under 21, nor a club person who is not surely 21 (lib/academy/surely-adult.ts)
+ *   'academy_and_packs'  an academy manager while `academy_manages_club_packs` is on for them (item 168: on by default, and it works also while
+ *                        `pack_manage_right` is off): also moves club people from one of packs 1-3 to another. Not out of every pack and not
+ *                        somebody who is in none (OUT_AND_IN below). Not an admin or a super user, nobody under 21, nor a club person who is
+ *                        not surely 21 (lib/academy/surely-adult.ts). The goal line of those packs only while `pack_manage_right` is on: there is no table yet that says who changed it
  *   'none'               everybody else; and nobody while viewing as someone
  *
  * What a person may do for themselves is not asked here. POST /api/admin/pack-move and the requests to move keep their own right
- * (./pack-move-right), and `mayManageClubPerson` below adds to it.
+ * (./pack-move-right), and `refuseClubPerson` below adds to it.
  */
 import { isAdminCaller } from '@/lib/auth/require-admin';
-import { hasRole } from '@/lib/auth/roles';
+import { addressCarriesPowers } from '@/lib/auth/invite-token';
+import { hasRole, heldRoles } from '@/lib/auth/roles';
 import { surelyNotU21 } from '@/lib/academy/surely-adult';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
 import { errorCode } from '@/lib/errors/swallowed';
-import { CLUB_SCOPE_ID, resolveClubScope, type EnablementRow } from '@/lib/features/flags';
-import { ENABLEMENTS_TABLE, isFeatureEnabled } from '@/lib/features/server';
+import { CLUB_SCOPE_ID, resolveClubScope, resolveFeature, type EnablementRow } from '@/lib/features/flags';
+import { ENABLEMENTS_TABLE, athleteFacts, readEnablementRows } from '@/lib/features/server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { createServerClient } from '@/lib/supabase/server';
 import { resolveGroup } from '@/lib/utils';
@@ -27,7 +29,7 @@ import { packLaneOf, type PackRow } from './pack-lane';
 
 type Db = ReturnType<typeof createServerClient>;
 export type PackManageRight = 'all' | 'academy' | 'academy_and_packs' | 'none';
-export interface ManageCaller { athleteId?: string | null; isSuperUser?: boolean; role?: string | null; roles?: string[] | null; viewingAsBy?: string | null }
+export interface ManageCaller { athleteId?: string | null; isSuperUser?: boolean; role?: string | null; roles?: string[] | null; viewingAsBy?: string | null; canApprove?: boolean; email?: string | null }
 /** null = go on. */
 export type Refusal = { status: number; body: { error: string; code: string } } | null;
 
@@ -42,11 +44,26 @@ export async function packManageOn(db: Db): Promise<boolean> {
 
 const managesAll = (c: ManageCaller): boolean => isAdminCaller(c) || hasRole(c, 'coach');
 
+/**
+ * Is this an academy manager whom `academy_manages_club_packs` lets into packs 1-3? null = the switch was not read. On by default, so "not read"
+ * must be told from "no row": whoever opens something by it takes null for no.
+ */
+export async function managesClubPacks(db: Db, c: ManageCaller): Promise<boolean | null> {
+  if (c.viewingAsBy || !c.athleteId || managesAll(c) || !hasRole(c, 'academy_manager')) return false;
+  let unread = false;
+  const [{ rows, failed }, facts] = await Promise.all([
+    readEnablementRows(['academy_manages_club_packs'], db),
+    athleteFacts(c.athleteId, db, () => { unread = true; }).catch(() => { unread = true; return null; }),
+  ]);
+  if (failed || unread) return null;
+  return !!rows && !!facts && resolveFeature('academy_manages_club_packs', rows, facts).enabled;
+}
+
 /** The right itself, for when `pack_manage_right` is on. */
 export async function packManageRight(db: Db, c: ManageCaller): Promise<PackManageRight> {
   if (c.viewingAsBy) return 'none';
   if (managesAll(c)) return 'all';
-  if (hasRole(c, 'academy_manager') && await isFeatureEnabled('academy_manages_club_packs', c.athleteId, db)) return 'academy_and_packs';
+  if (await managesClubPacks(db, c)) return 'academy_and_packs';
   return hasRole(c, 'academy_manager') || hasRole(c, 'academy_coach') ? 'academy' : 'none';
 }
 
@@ -68,10 +85,11 @@ export async function refusePackEdit(db: Db, c: ManageCaller, packId: string, fi
 
 interface Person {
   id: string; status: string | null; approved: boolean | null; is_academy: boolean | null; onboarding_status: string | null; group_id: string | null;
+  role: string | null; extra_roles?: unknown; is_super_user?: boolean | null; email: string | null;
 }
 
 async function readPerson(db: Db, id: string): Promise<Person | null> {
-  const { data, error } = await db.from('athletes').select('id, status, approved, is_academy, onboarding_status, group_id')
+  const { data, error } = await db.from('athletes').select('id, status, approved, is_academy, onboarding_status, group_id, role, extra_roles, is_super_user, email')
     .eq('id', id).eq('coach_id', COACH_ID).maybeSingle();
   if (error) throw error;
   return data as unknown as Person | null;
@@ -110,36 +128,58 @@ export async function clubPacks(db: Db): Promise<Array<PackRow & { n: 1 | 2 | 3 
   }).sort((a, b) => a.n - b.n);
 }
 
+/** An admin or a super user, by the row or by the address: never the academy's to move. */
+const runsTheClub = async (db: Db, p: Person): Promise<boolean> =>
+  p.is_super_user === true || heldRoles(p.role, p.extra_roles).includes('admin') || addressCarriesPowers(db, p.email);
+
+/** The owner's answer (item 168) is a move between packs 1-3. Out of every pack, and somebody who is in none into one, wait for their own answer. */
+const OUT_AND_IN: boolean = false;
+const BETWEEN_PACKS = () => no('Only a move from one of packs 1-3 to another: not out of every pack, and not somebody who is in none', 'between_packs_only');
+
+/** `cancels` = a change that waits for Saturday is taken back, and they stay in the pack they are in. */
+const refuseClubMove = async (db: Db, p: Person, toGroupId: string | null, cancels = false): Promise<Refusal> => {
+  // First, and by the pack alone: it says nothing about the person.
+  if (!OUT_AND_IN && (p.group_id === null || (toGroupId === null && !cancels))) return BETWEEN_PACKS();
+  return await clubPersonMoves(db, p, toGroupId) ? null : NOT_ALLOWED();
+};
+
 const clubPersonMoves = async (db: Db, p: Person, toGroupId: string | null): Promise<boolean> => {
-  if (!isMember(p) || !(await surelyAdults(db, [p.id])).has(p.id)) return false;
+  if (!isMember(p) || await runsTheClub(db, p) || !(await surelyAdults(db, [p.id])).has(p.id)) return false;
   const ids = new Set((await clubPacks(db)).map((g) => g.id));
   return (p.group_id === null || ids.has(p.group_id)) && (toGroupId === null || ids.has(toGroupId));
 };
 
 /**
- * May this academy manager move this club person, from or to packs 1-3 or no pack? Both switches. For the two routes that have a right of
- * their own (POST /api/admin/pack-move, approving a request to move), which ask it only where they would refuse.
+ * May this academy manager move this club person between packs 1-3? null = yes. For the two routes that have a right of
+ * their own (POST /api/admin/pack-move, approving a request to move), which ask it only where they would refuse, in their own words: `otherwise`.
  */
-export async function mayManageClubPerson(db: Db, c: ManageCaller, athleteId: string, toGroupId: string | null): Promise<boolean> {
-  // Not read = as without the switch, which is a refusal.
-  if (!hasRole(c, 'academy_manager') || !(await packManageOn(db).catch(() => false)) || await packManageRight(db, c) !== 'academy_and_packs') return false;
-  const p = await readPerson(db, athleteId);
-  return !!p && clubPersonMoves(db, p, toGroupId);
+export async function refuseClubPerson(db: Db, c: ManageCaller, athleteId: string, toGroupId: string | null, otherwise: string): Promise<Refusal> {
+  // Not read = a refusal.
+  const p = await managesClubPacks(db, c) ? await readPerson(db, athleteId) : null;
+  const refused = p ? await refuseClubMove(db, p, toGroupId) : NOT_ALLOWED();
+  return refused?.body.code === 'packs_manage_required' ? no(otherwise, 'not_in_academy') : refused;
 }
 
+interface PersonAsk { toGroupId?: string | null; cancels?: boolean; status?: boolean; academy?: boolean }
+
 /**
- * A write on somebody's row by the staff. `toGroupId` undefined = the pack is not touched, null = out of their pack; `status` = active, paused,
- * removed; `academy` = in or out of the academy. Asked after the route's own staff gate.
+ * A write on somebody's row by the staff. `toGroupId` undefined = the pack is not touched, null = out of their pack (with
+ * `cancels`: a change that waits for Saturday is taken back); `status` = active, paused, removed; `academy` = in or out of the academy. Asked after the route's own staff gate.
  *
- * `clubPack` = allowed only by `academy_manages_club_packs`: the pack is all that may change, and the answer carries no address.
+ * `clubPack` = allowed only by `academy_manages_club_packs`: the pack is all that may change, it is written with its audit row
+ * (writePackMove `audited`), and the answer carries no address.
+ *
+ * While `pack_manage_right` is off the staff's older writes are open as they were, with one exception: what an academy manager does to a CLUB
+ * person's pack while `academy_manages_club_packs` is on follows that switch's rules here too, or it would be a way around them.
  */
 export async function personEdit(
-  db: Db, c: ManageCaller, athleteId: string, ask: { toGroupId?: string | null; status?: boolean; academy?: boolean },
+  db: Db, c: ManageCaller, athleteId: string, ask: PersonAsk,
 ): Promise<{ refused: Refusal; clubPack: boolean }> {
   const answer = (refused: Refusal, clubPack = false) => ({ refused, clubPack });
   // Somebody's own pack is their own business, as for every member.
   const pack = ask.toGroupId !== undefined && c.athleteId !== athleteId;
-  if ((!pack && !ask.status && !ask.academy) || managesAll(c) || !(await packManageOn(db))) return answer(null);
+  if ((!pack && !ask.status && !ask.academy) || managesAll(c)) return answer(null);
+  if (!(await packManageOn(db))) return pack ? clubPackEdit(db, c, athleteId, ask) : answer(null);
   const right = await packManageRight(db, c);
   if (right === 'none') return answer(NOT_ALLOWED());
   const p = await readPerson(db, athleteId);
@@ -148,7 +188,22 @@ export async function personEdit(
   if (ask.status || (pack && right !== 'academy_and_packs')) return answer(NOT_ACADEMY());
   // Else: first into the academy, and then everything the academy may do to its own.
   if (ask.academy) return answer(NOT_ALLOWED());
-  return await clubPersonMoves(db, p, ask.toGroupId ?? null) ? answer(null, true) : answer(NOT_ALLOWED());
+  const refused = await refuseClubMove(db, p, ask.toGroupId ?? null, ask.cancels);
+  return answer(refused, !refused);
+}
+
+async function clubPackEdit(
+  db: Db, c: ManageCaller, athleteId: string, ask: PersonAsk,
+): Promise<{ refused: Refusal; clubPack: boolean }> {
+  const on = await managesClubPacks(db, c);
+  if (on === null) throw new Error('academy_manages_club_packs was not read');
+  const p = on ? await readPerson(db, athleteId) : null;
+  // Off, nobody by that id (the write says so), or somebody of the academy: as before.
+  if (!p || isAcademyPerson(p)) return { refused: null, clubPack: false };
+  // The pack of somebody who waits is chosen while they are let in: that is the approver's own right, not this one.
+  if (p.approved === false && c.canApprove) return { refused: null, clubPack: false };
+  const refused = ask.status || ask.academy ? NOT_ALLOWED() : await refuseClubMove(db, p, ask.toGroupId ?? null, ask.cancels);
+  return { refused, clubPack: !refused };
 }
 
 /** The goal line of a pack: one line, as an academy pack's (PATCH /api/academy/bands). */

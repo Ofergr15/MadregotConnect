@@ -2,6 +2,7 @@
 
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { SETUP_GATE_FOR_ALL } from '@/lib/setup/flag';
+import { nameProblem } from '@/lib/names/latin';
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -83,6 +84,8 @@ export default function JoinPage() {
   const failText = (body: { code?: string; message?: string; error?: string } | null, fallback: string) =>
     (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : garminBusy(body) || body?.message || body?.error || fallback);
   const [name, setName] = useState('');
+  /** The name on the account: it may stay as it is, a new one is written in English. */
+  const [nameOnFile, setNameOnFile] = useState('');
   const [email, setEmail] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
   const [groups, setGroups] = useState<Group[]>([]);
@@ -184,7 +187,7 @@ export default function JoinPage() {
           return;
         }
         if (me) {
-          if (me.name) setName(me.name);
+          if (me.name) { setName(me.name); setNameOnFile(me.name); }
           if (me.email) setEmail(me.email);
           if (me.groupId) setSelectedGroup(me.groupId);
           setGarminConnected(!!me.garminConnected);
@@ -341,6 +344,11 @@ export default function JoinPage() {
     e?.preventDefault();
     if (groups.length > 0 && !selectedGroup && !academy) {
       setError(t('selectPaceGroupError'));
+      setEditing(true);
+      return;
+    }
+    if (!academy && name.trim() !== nameOnFile.trim() && nameProblem(name) === 'not-latin') {
+      setError(t('flow.errNameLatin'));
       setEditing(true);
       return;
     }

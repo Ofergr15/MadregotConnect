@@ -44,7 +44,7 @@ export interface SuggestionBasis {
 }
 
 /** Fields that belong to one week's copy of a workout, never carried into a new week. */
-const COPY_KEYS = new Set(['workoutKey', 'originalKey', 'clipboardImageUrl', 'clipboardText', 'autoFixes', 'paceAdjust', 'daySession']);
+const COPY_KEYS = new Set(['workoutKey', 'originalKey', 'clipboardImageUrl', 'clipboardText', 'autoFixes', 'paceAdjust', 'pacedFor', 'daySession']);
 
 export function draftWorkout(w: ParsedWorkout): Record<string, unknown> {
   return Object.fromEntries(Object.entries(w).filter(([k, v]) => !COPY_KEYS.has(k) && v !== undefined));

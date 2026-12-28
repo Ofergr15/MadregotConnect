@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readGroupFilter } from '@/lib/admin/not-run';
 import { loadNotRun } from '@/lib/admin/not-run-server';
 import { weekChoiceOf } from '@/lib/week-choice';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
     const choice = weekChoiceOf(request);
     return NextResponse.json({ ...(await loadNotRun(createServerClient(), filter, new Date(), choice.startDay)), ...choice.echo });
   } catch (err) {
-    console.error('[api/admin/not-run]', err);
+    console.error('[api/admin/not-run]', errorCode(err));
     return NextResponse.json({ error: 'Failed to load', code: 'internal' }, { status: 500 });
   }
 }

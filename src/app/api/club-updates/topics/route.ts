@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { clubUpdatesCaller } from '@/lib/club-updates/access';
 import { UUID_RE, listTopics } from '@/lib/club-updates/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const { topics, missing } = await listTopics(c.db, eventId !== null ? { eventId } : {});
     return NextResponse.json({ enabled: c.cfg.enabled, missing, topics });
   } catch (err) {
-    console.error('[club-updates] topics read failed:', err);
+    console.error('[club-updates] topics read failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read topics' }, { status: 500 });
   }
 }

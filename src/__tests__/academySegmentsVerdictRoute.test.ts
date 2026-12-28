@@ -132,6 +132,14 @@ function stub(activities: unknown[] = [theRun, theOtherRun]) {
   };
 }
 
+/** A row of the runner's own, beside the club's week. */
+function ownRow(over: Record<string, unknown>) {
+  const base = respond;
+  respond = (op) => (op.table === 'weekly_plans' && op.calls.some(([m, a]) => m === 'eq' && a[0] === 'athlete_id')
+    ? { data: [{ week_start_date: '2026-09-06', athlete_id: ATHLETE, created_at: '2026-09-06T00:00:00Z', ...over }], error: null }
+    : base(op));
+}
+
 const call = (query: string) =>
   GET(new Request(`https://x/api/academy/segments?${query}`));
 
@@ -354,11 +362,30 @@ describe('GET /api/academy/segments?verdict=1', () => {
     await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1`);
     const plans = ops.filter(o => o.table === 'weekly_plans');
     expect(plans.length).toBeGreaterThan(0);
-    for (const op of plans) {
-      const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial']);
-      expect(statuses).not.toContain('draft');
-    }
+    // The club's: by the query. The runner's own are read with the drafts (a race that staff wrote is always one).
+    const club = plans.filter((op) => op.calls.some(([m]) => m === 'is'));
+    expect(club.length).toBeGreaterThan(0);
+    for (const op of club) expect(op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1]).toEqual(['pushed', 'partial']);
+    ownRow({ status: 'draft', parsed_workouts: { workouts: [{ ...intervals, name: 'draft' }] } });
+    expect((await (await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1`)).json()).workoutName).toBe('6x400');
+  });
+
+  it('a race that staff wrote is the day\'s workout, and a teammate does not see it', async () => {
+    const workouts = [{ ...intervals, name: 'race' }];
+    ownRow({ status: 'draft', parsed_workouts: { manual: true, personalDays: [3], workouts } });
+    const read = async () => (await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1`)).json();
+    expect((await read()).workoutName).toBe('race');
+    const run = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
+    expect(run.verdict).toMatchObject({ workoutName: 'race' });
+    mayActFor.mockReturnValue(false);
+    expect(await read()).toEqual({ bands: null });
+    // Another day of theirs, and a race that does not say its day: the club's week, as before.
+    stub();
+    ownRow({ status: 'draft', parsed_workouts: { manual: true, personalDays: [5], workouts: [{ ...intervals, dayOfWeek: 5, name: 'race' }] } });
+    expect((await read()).workoutName).toBe('6x400');
+    stub();
+    ownRow({ status: 'draft', parsed_workouts: { manual: true, workouts } });
+    expect((await read()).workoutName).toBe('6x400');
   });
 
   /**

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Search } from 'lucide-react';
 import { cn, memberPackName } from '@/lib/utils';
 import { useApi } from '@/lib/api';
-import { Card } from '@/components/ui';
+import { Card, LoadError } from '@/components/ui';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { initialsOf } from '@/components/FeedAvatar';
 import type { ViewAsPerson, ViewAsTag } from '@/lib/auth/view-as';
@@ -33,7 +33,7 @@ function toViewed(p: ViewAsPerson): ViewedPerson {
 
 export function ViewAsPersonPicker({ open }: { open: boolean }) {
   const t = useTranslations('viewAs');
-  const { data, error } = useApi<{ people: ViewAsPerson[] }>(open ? '/api/admin/view-as' : null);
+  const { data, error, mutate } = useApi<{ people: ViewAsPerson[] }>(open ? '/api/admin/view-as' : null);
   const [query, setQuery] = useState('');
   const current = getViewedPerson()?.id ?? null;
   const people = useMemo(() => data?.people ?? [], [data]);
@@ -84,8 +84,8 @@ export function ViewAsPersonPicker({ open }: { open: boolean }) {
         />
       </label>
 
-      {error ? (
-        <p className="py-6 text-center text-sm text-ink-400">{t('loadFailed')}</p>
+      {error && !data ? (
+        <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />
       ) : !data ? (
         <div className="h-40 animate-pulse rounded-card bg-card/60" />
       ) : (

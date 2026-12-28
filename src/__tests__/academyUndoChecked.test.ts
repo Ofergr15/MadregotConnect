@@ -45,6 +45,18 @@ beforeEach(() => {
   db = fresh();
 });
 
+// The move writes nothing into anybody's week, and neither does the undo: whose week they read follows `is_academy` alone.
+it('the week after an undo is the club\'s again, also when their coach already sent them one', async () => {
+  const { ownPlanRowsCount, withoutOwnRows } = await import('@/lib/plans/scope-server');
+  const rows = [{ id: 'club', athlete_id: null }, { id: 'coach', athlete_id: 'plain' }, { id: 'race', athlete_id: 'plain', parsed_workouts: { manual: true } }];
+  const theirs = async () => withoutOwnRows(rows, await ownPlanRowsCount('plain')).map((r) => r.id);
+  expect(await theirs()).toEqual(['club', 'race']);
+  await post({ action: 'add', existing: true, coachIds: ['dana'] });
+  expect(await theirs()).toEqual(['club', 'coach', 'race']);
+  expect(await undo()).toMatchObject({ ok: true });
+  expect(await theirs()).toEqual(['club', 'race']);
+});
+
 describe('a move with a coach: the undo stops halfway', () => {
   it.each([
     ['academy_trainee_coaches.delete', [1, 1, 1]],

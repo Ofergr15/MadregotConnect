@@ -1,6 +1,7 @@
 'use client';
 
 import { fetchFeed, FEED_PAGE_SIZE } from '@/lib/feed-client';
+import { hasUncutMaps, type FeedPage } from '@/lib/feed/feed-cache';
 import type { FeedItem } from '@/lib/feed/project';
 import type { FeedKind } from '@/lib/feed/scope-store';
 
@@ -18,19 +19,30 @@ export const KIND_TYPES: Record<FeedKind, readonly string[]> = {
   social: ['post', 'achievement', 'announcement', 'new_plan'],
 };
 
-export interface CachedPage { items: FeedItem[]; cursor: string | null; at: number }
+export interface CachedPage extends FeedPage { at: number }
 
 const pages = new Map<string, CachedPage>();
 const pending = new Map<string, Promise<CachedPage>>();
 
 export const scopeKey = (kind: FeedKind, squad: string | null) => `${kind}|${squad ?? ''}`;
 
-export function cachedScope(kind: FeedKind, squad: string | null): CachedPage | null {
-  return pages.get(scopeKey(kind, squad)) ?? null;
+// A page arrived made with `route_area_cut` on: the switch went on during this visit, or was on. From then on a page
+// kept from before it is not shown again.
+let cutSeen = false;
+
+/** A page of this visit that may not be shown any more. */
+export function outdated(page: FeedPage): boolean {
+  return cutSeen && hasUncutMaps(page);
 }
 
-export function rememberScope(kind: FeedKind, squad: string | null, items: FeedItem[], cursor: string | null): void {
-  pages.set(scopeKey(kind, squad), { items, cursor, at: Date.now() });
+export function cachedScope(kind: FeedKind, squad: string | null): CachedPage | null {
+  const page = pages.get(scopeKey(kind, squad));
+  return page && !outdated(page) ? page : null;
+}
+
+export function rememberScope(kind: FeedKind, squad: string | null, items: FeedItem[], cursor: string | null, routesCut?: true): void {
+  if (routesCut) cutSeen = true;
+  pages.set(scopeKey(kind, squad), { items, cursor, at: Date.now(), ...(routesCut ? { routesCut } : {}) });
 }
 
 /** Fetch (or join the fetch already running) for one filter's first page. */
@@ -39,8 +51,9 @@ export function loadScope(kind: FeedKind, squad: string | null): Promise<CachedP
   const running = pending.get(key);
   if (running) return running;
   const p = fetchFeed(null, FEED_PAGE_SIZE, KIND_TYPES[kind], squad)
-    .then(({ items, nextCursor }) => {
-      const page = { items, cursor: nextCursor, at: Date.now() };
+    .then(({ items, nextCursor, routesCut }) => {
+      if (routesCut) cutSeen = true;
+      const page: CachedPage = { items, cursor: nextCursor, at: Date.now(), ...(routesCut ? { routesCut } : {}) };
       pages.set(key, page);
       return page;
     })

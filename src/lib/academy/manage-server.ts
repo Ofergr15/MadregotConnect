@@ -763,6 +763,8 @@ async function readMoveOfToday(
  * An open history row of today (`trail`) goes last: it is how a second press knows that this undo stopped halfway,
  * and finishes it. With no such row nothing could tell that afterwards, so a failure puts everything back as it
  * was (the trainee, their coaches, the card), and the second press starts over.
+ * Their week needs no write, as in the move: whose week they read, and are sent, follows `is_academy` (plans/scope-server
+ * ownPlanRowsCount). An easy week in the club, which the move ended (easyWeekEnds), does not come back: staff start it again.
  */
 async function undoMoveOf(
   supabase: Db, row: { id: string; is_academy?: boolean | null; academy_joined_on?: string | null; academy_coach_id?: string | null },

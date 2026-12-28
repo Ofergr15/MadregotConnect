@@ -154,6 +154,11 @@ describe('the owner’s approvals on the website', () => {
     const done = screen.getAllByTestId('decided').map((e) => e.textContent!);
     for (const [i, s] of ['תצא היום ב־18:00, ל־212', 'ברשימה היו 212 אנשים. הגיעה ל־203 מכשירים', 'אי אפשר לעצור', 'נעצרה ב־11:40', 'לא אושרה בזמן', 'לא היה אפשר לבקש אישור בזמן', 'לא נשלחה. לא היה אפשר לקרוא את ההגדרה'].entries()) expect(done[i]).toContain(s);
   });
+  it('says for how many it is not known, and only then', () => {
+    show([item({ id: 'k1', dueAt: null, state: 'sent', sentAt: '2027-01-02T10:00:00.000Z', sentCount: 203, notKnown: 10 }), item({ id: 'k2', dueAt: null, state: 'sent', sentAt: '2027-01-02T10:00:00.000Z', sentCount: 203 })]);
+    const [cut, whole] = screen.getAllByTestId('decided').map((e) => e.textContent!);
+    expect(cut).toContain('לגבי 10 אנשים לא ידוע אם ההודעה הגיעה'); expect(whole).not.toContain('לא ידוע אם ההודעה הגיעה');
+  });
   it('shows every text that goes out', () => {
     show([item({ titleEn: 'The week', bodyEn: 'It starts on 3.1', lockScreen: 'יש הודעה', lockScreenEn: 'A message' })]);
     const text = screen.getByTestId('approval').textContent!;

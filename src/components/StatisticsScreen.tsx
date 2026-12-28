@@ -3,7 +3,7 @@
 import { Flame } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { BigStat, SkeletonCard } from '@/components/ui';
+import { BigStat, PartialNote, SkeletonCard } from '@/components/ui';
 import { ProfileBest } from '@/components/ProfileBest';
 import { PersonalRecords } from '@/components/PersonalRecords';
 import { RaceHistory } from '@/components/RaceHistory';
@@ -29,7 +29,7 @@ interface SummaryData {
  */
 export function StatisticsScreen({ athleteId, athleteName }: { athleteId: string; athleteName: string }) {
   const t = useTranslations('statisticsScreen');
-  const { data } = useApi<SummaryData>(
+  const { data, error, mutate } = useApi<SummaryData>(
     athleteId ? `/api/athletes/summary?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
 
@@ -39,7 +39,9 @@ export function StatisticsScreen({ athleteId, athleteName }: { athleteId: string
   return (
     <div className="space-y-4">
       {/* All-time hero numbers */}
-      {!data ? (
+      {error && !data ? (
+        <PartialNote onRetry={() => { void mutate(); }} />
+      ) : !data ? (
         <SkeletonCard className="h-24" />
       ) : (
         <div className="rounded-card bg-card/80 border border-page/50 p-5">

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { hideWaiting } from '@/lib/admin/not-let-in';
 import { authError, requireSession } from '@/lib/auth-session';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function PATCH(request: Request) {
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('[api/admin/athlete-source]', error);
+    console.error('[api/admin/athlete-source]', errorCode(error));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
@@ -101,7 +102,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ athletes });
   } catch (error: any) {
-    console.error('[api/admin/athlete-source]', error);
+    console.error('[api/admin/athlete-source]', errorCode(error));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

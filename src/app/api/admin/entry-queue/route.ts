@@ -250,7 +250,7 @@ export async function GET(request: Request) {
       return (rows || []) as Array<Record<string, unknown>>;
     })();
     const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
-    const [state, everybody, { data: groups }, subs, { data: left }, authFacts, { orphans: orphanRequests, onRows, joinFlow }] = await Promise.all([
+    const [state, everybody, { data: groups, error: groupsError }, subs, { data: left, error: leftError }, authFacts, { orphans: orphanRequests, onRows, joinFlow }] = await Promise.all([
       readMaintenance(),
       athletesP,
       // Group names and push counts in one round trip each, not one per member.
@@ -268,6 +268,8 @@ export async function GET(request: Request) {
       // The applicants who have no athlete row yet — see the note at the response.
       readOrphanRequests(supabase, emailsP, caller.canApprove === true),
     ]);
+    // Not read is an error: a card would say "no pack", or that the person left no address.
+    if (groupsError || (leftError && !isSchemaMissing(leftError))) throw groupsError || leftError;
     // Removed before they were ever let in: only for whoever can put them back (behind a switch). Not known = not shown.
     const early = (a: Record<string, unknown>) => a.approved === false && isRemoved(a as { status?: string | null });
     const view = !everybody.some(early) ? OPEN : await waitingView(supabase, caller)

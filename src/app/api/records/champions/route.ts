@@ -12,6 +12,7 @@ import { currentWeekStartFor, weekChoiceOf } from '@/lib/week-choice';
 import { clubRecordHistory, monthlyChampions } from '@/lib/records/board';
 import { readRoster } from '@/lib/records/server';
 import { recordsGate } from '@/lib/records/gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ enabled: true, month, ...champions, ...choice.echo });
   } catch (err: unknown) {
     // The log gets the real error; the caller a fixed message, never Supabase's text (T111).
-    console.error('records/champions error:', err);
+    console.error('records/champions error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to compute champions'), { status: 500 });
   }
 }

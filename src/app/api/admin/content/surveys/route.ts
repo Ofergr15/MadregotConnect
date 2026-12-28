@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { israelToday } from '@/lib/utils';
 import { israelDayOf } from '@/lib/content/hub';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
       }),
     });
   } catch (err) {
-    console.error('[admin/content/surveys] failed:', err);
+    console.error('[admin/content/surveys] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

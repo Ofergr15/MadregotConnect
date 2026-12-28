@@ -96,10 +96,10 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads
 
 // academy_monitoring_v1 (lib/academy/monitoring.ts): off unless a test turns it on; the pain scope
 // (lib/feedback/pain.ts staffMaySeePain) is the trainee and their coach here.
-let monitoringOn = false, lastSyncOn = false, runsOn = false;
+let monitoringOn = false, lastSyncOn = false, runsOn = false, sentDateOn = false;
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<typeof import('@/lib/features/server')>()),
-  isFeatureEnabled: async (key: string) => (key === 'academy_monitoring_v1' && monitoringOn) || (key === 'coach_trainee_last_sync' && lastSyncOn) || (key === 'coach_runs_without_plan' && runsOn),
+  isFeatureEnabled: async (key: string) => (key === 'academy_monitoring_v1' && monitoringOn) || (key === 'coach_trainee_last_sync' && lastSyncOn) || (key === 'coach_runs_without_plan' && runsOn) || (key === 'watch_sent_date' && sentDateOn),
 }));
 let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
 vi.mock('@/lib/feedback/pain-server', async (orig) => ({
@@ -159,7 +159,7 @@ const as = (athleteId: string, extra: Record<string, unknown> = {}) =>
 beforeEach(() => {
   monitoringOn = false;
   lastSyncOn = false;
-  runsOn = false;
+  runsOn = false; sentDateOn = false;
   failTable = null;
   seed();
   as(TRAINEE);
@@ -353,6 +353,25 @@ describe('the v2 week', () => {
     );
     const body = await (await get()).json();
     expect(body.workouts.map((w: { date: string; onWatch: boolean }) => [w.date, w.onWatch])).toEqual([[SUN, true], [MON, false], [TUE, false], [THU, false]]);
+  });
+
+  it('`watch_sent_date`: when it was sent, by our own row; off, the same answer and the same read', async () => {
+    const OWN = uid();
+    db.tables.weekly_plans.push({ id: OWN, coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'pushed' });
+    const row = (date: string, at: string | undefined, status = 'success') => ({ athlete_id: TRAINEE, workout_date: date, status, plan_id: OWN, workout_key: null, ...(at ? { created_at: at } : {}) });
+    db.tables.workout_deliveries.push(row(SUN, '2026-10-09T10:00:00Z'), row(SUN, '2026-10-10T10:00:00+00:00'), row(MON, undefined), row(TUE, '2026-10-09T10:00:00Z', 'failed'));
+    const off = await (await get()).json(); // this table has no created_at here: asked for, it would be no deliveries at all
+    expect(off.workouts.map((w: { onWatch: boolean }) => w.onWatch)).toEqual([true, true, false, false]);
+    expect(JSON.stringify(off)).not.toContain('sentAt');
+    if (process.env.OFF_ANSWER) (await import('node:fs')).writeFileSync(`${process.env.OFF_ANSWER}.board`, JSON.stringify(off).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id'));
+    sentDateOn = true;
+    const had = SCHEMA.workout_deliveries;
+    SCHEMA.workout_deliveries = [...had, 'created_at'];
+    try {
+      const on = await (await get()).json();
+      expect(on.workouts.map((w: { sentAt?: string }) => w.sentAt)).toEqual(['2026-10-10T10:00:00.000Z', undefined, undefined, undefined]);
+      expect({ ...on, workouts: on.workouts.map(({ sentAt: _at, ...w }: { sentAt?: string }) => w) }).toEqual(off);
+    } finally { SCHEMA.workout_deliveries = had; }
   });
 
   it("their own week was taken back: the club's workout is the shown one, and its delivery counts", async () => {

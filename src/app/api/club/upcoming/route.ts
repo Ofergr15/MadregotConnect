@@ -10,6 +10,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { buildUpcoming } from '@/lib/events/upcoming';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,7 +85,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ...buckets, today });
   } catch (error: unknown) {
     rethrowIfDynamicBailout(error);
-    console.error('Upcoming events error:', error);
+    console.error('Upcoming events error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load upcoming events' }, { status: 500 });
   }
 }

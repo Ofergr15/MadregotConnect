@@ -39,7 +39,7 @@ vi.mock('@/lib/supabase/server', () => ({
           && ('athlete_id' in f ? (p.athlete_id ?? null) === f.athlete_id : true));
       };
       const c: any = {
-        select: () => c, order: () => c, limit: () => c,
+        select: () => c, order: () => c, limit: () => c, range: () => c,
         in: () => c, gte: () => c, lte: () => c,
         eq: (k: string, v: unknown) => { if (k !== 'coach_id') f[k] = v; return c; },
         is: (k: string, v: unknown) => { f[k] = v; return c; },

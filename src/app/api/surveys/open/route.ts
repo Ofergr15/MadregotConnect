@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { surveyAudienceAllows } from '@/lib/survey-audience';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
       polls: mine.filter((s) => !answered.has(s.id)).slice(0, 3).map((s) => ({ id: s.id, question: s.question_he, closesAt: s.closes_at })),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
-    console.error('[surveys/open] failed:', err);
+    console.error('[surveys/open] failed:', errorCode(err));
     return NextResponse.json({ polls: [] });
   }
 }

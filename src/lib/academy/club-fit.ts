@@ -10,6 +10,7 @@
  */
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { applyPaceAdjust, type PaceAdjust } from './coach-tools';
+import { withPacedFor } from './paced-for';
 import { resolveThreshold, withBandNote, type PaceBasis } from './day-send';
 import type { Lane } from './group-lane';
 import { hasAbsolutePaces, resolveLibraryWorkout, type LibraryStep } from './library';
@@ -37,7 +38,7 @@ export type ClubFit =
     lane: Lane;
     thresholdSec: number;
     paceBasis: PaceBasis;
-    /** The workout as the academy's book holds one: percents of the threshold. This is what goes into the trainee's week. */
+    /** The workout as the academy's book holds one: percents of the threshold. This is what goes into the trainee's week, with the note that its paces are by the level. */
     workout: { name: string; notes: string | null; steps: LibraryStep[]; review: string[] };
     /** The same in the trainee's own paces, for the coach to see before it is added. */
     preview: ParsedWorkout;
@@ -56,5 +57,5 @@ export function fitClubWorkout(input: ClubFitInput): ClubFit {
   const notes = basis === 'band' ? withBandNote(fitted.notes) : fitted.notes;
   const plain = resolveLibraryWorkout({ name: fitted.name, notes, steps: fitted.steps }, { thresholdPaceSec: sec, dayOfWeek: input.dayOfWeek });
   if (!plain) return { fits: false, reason: 'no-threshold' };
-  return { fits: true, lane, thresholdSec: sec, paceBasis: basis, workout: fitted, preview: applyPaceAdjust(plain, sec, input.adjust) };
+  return { fits: true, lane, thresholdSec: sec, paceBasis: basis, workout: { ...fitted, notes }, preview: applyPaceAdjust(withPacedFor(plain, sec), sec, input.adjust) };
 }

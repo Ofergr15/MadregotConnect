@@ -8,6 +8,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { STRENGTH_TYPE } from '@/lib/activities/kinds';
 import { activityLocalDateStr, addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { PRO_WEEK_FEATURE, PRO_WEEKS_TABLE, buildProWeek, type ProWeekRow } from '@/lib/pro/week';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json(buildProWeek(weekStart, row, authorName, mine));
   } catch (err: unknown) {
-    console.error('GET /api/pro/week error:', err);
+    console.error('GET /api/pro/week error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the week'), { status: 500 });
   }
 }

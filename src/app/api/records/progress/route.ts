@@ -11,6 +11,7 @@ import { recordsGate } from '@/lib/records/gate';
 import { bestOf, withOverride, type OwnOverride } from '@/lib/records/mine-overrides';
 import { internalErrorBody } from '@/lib/api-error';
 import { ownBreaks } from '@/lib/result-approval/readers';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
       privacy,
     });
   } catch (err: any) {
-    console.error('records/progress error:', err);
+    console.error('records/progress error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to build progress'), { status: 500 });
   }
 }

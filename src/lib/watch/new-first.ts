@@ -5,6 +5,9 @@ import { withTimeout } from '@/lib/with-timeout';
 /** On the row of a one-day session's copy that Garmin would not take off, or did not say is gone (lib/day-session/watch.ts). It has its date. */
 export const REPLACED_LATER = 'replaced by a later send, not confirmed gone';
 
+/** On the row of an earlier copy that is off the watch, when the send that took it off then failed (lib/garmin/push-week.ts). */
+export const REPLACED = 'replaced by a push that then failed';
+
 /** The question comes before every send: a slow answer must not hold one up. */
 const READ_LIMIT_MS = 2000;
 

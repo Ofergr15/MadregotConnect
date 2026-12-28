@@ -12,7 +12,8 @@ import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { toBand } from './bands';
 import { loadPaceUpdateCard } from './coach-tools-server';
 import { loadShownPacks } from './book-server';
-import { dayCards, watchDates, watchKeys, type SentRow } from './day-cards';
+import { dayCards, sentColumns, watchDates, watchKeys, type SentRow, type SentTimes } from './day-cards';
+import { sentDateOn } from './sent-date';
 import { secondWorkouts } from './same-day';
 import { withoutTwins } from './twins';
 import { showsWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
@@ -105,6 +106,8 @@ export async function loadTraineeToday(
   const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase), outsideP])
     .then(([history, youth, outside]) => noClubWeekFor([me], history, youth, { everyWeek: true, outside }));
   noClubRead.catch(() => {});
+  // "נשלח לגרמין ב־…" (switch `watch_sent_date`, asked for the trainee). Not read = off.
+  const sentOnP = sentDateOn(supabase, athleteId);
 
   const [
     coaches, unread, paceUpdate, characterization, bandRes, loads, plansRes, packs,
@@ -127,13 +130,13 @@ export async function loadTraineeToday(
       .in('week_start_date', weekStarts)
       .order('created_at', { ascending: true }),
     loadShownPacks(supabase),
-    supabase
+    sentOnP.then((on) => supabase
       .from('workout_deliveries')
-      .select('workout_date, status, plan_id, workout_key, workout_data')
+      .select(sentColumns(on))
       .eq('athlete_id', athleteId)
       // The whole weeks: one of these days' workouts may stand on another day (day-cards.ts plannedDate).
       .gte('workout_date', weekStarts[0])
-      .lte('workout_date', shiftDate(weekStarts[weekStarts.length - 1], 6)),
+      .lte('workout_date', shiftDate(weekStarts[weekStarts.length - 1], 6))),
     supabase
       .from('athlete_wellness')
       .select('date, sleep_seconds, resting_hr, fetched_at')
@@ -182,6 +185,7 @@ export async function loadTraineeToday(
   const planRows = await plansForRunner(supabase, stored.filter(r => r.athlete_id || !noClub(athleteId, String(r.week_start_date).slice(0, 10))), athleteId, me.group_id ?? null);
   // Only deliveries of the workout the card shows (day-cards.ts watchDates).
   const deliveries = (deliveriesRes.data || []) as SentRow[];
+  const sent: SentTimes | undefined = (await sentOnP) ? { days: new Map(), keys: new Map() } : undefined;
   const onWatch = watchDates({
     dates: days,
     athleteId,
@@ -189,6 +193,7 @@ export async function loadTraineeToday(
     deliveries,
     weekStartOf: planWeekStartOf,
     today,
+    sent,
   });
   const acts = ((actsRes.error ? [] : actsRes.data) || []) as Array<{ id: string; start_time: string; distance: number | null; duration?: number | null; moving_duration?: number | null; source?: string | null; activity_type: string | null; average_hr?: number | null }>;
   const ranOn = (date: string) => acts.some(a => isRunType(a.activity_type) && activityLocalDateStr(a.start_time) === date);
@@ -201,7 +206,7 @@ export async function loadTraineeToday(
     id: a.id, date: activityLocalDateStr(a.start_time), distance: Number(a.distance) || 0, duration: Number(a.duration) || 0,
     movingDuration: a.moving_duration != null ? Number(a.moving_duration) : null, activityType: a.activity_type ?? undefined,
   }));
-  const sentKeys = watchKeys({ athleteId, planRows, deliveries, today });
+  const sentKeys = watchKeys({ athleteId, planRows, deliveries, today, sent });
   const { cards, planWeeks } = dayCards({
     dates: days,
     athleteId,
@@ -218,6 +223,7 @@ export async function loadTraineeToday(
       shown: { startOf: new Map(acts.map(a => [a.id, Date.parse(a.start_time)])), sure: new Set(matches.filter(m => m.match_method && m.match_method !== 'auto').map(m => m.activity_id)) },
     }),
     keyOnWatch: (date, key) => sentKeys.has(`${date}|${key}`),
+    sent,
   });
 
   // ── The invitation ──

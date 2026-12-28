@@ -317,12 +317,12 @@ describe('publishBirthdayPosts — never throws', () => {
   it('a thrown settings read → 0 with a warning', async () => {
     settingsOf.mockRejectedValue(new Error('down'));
     expect(await publishBirthdayPosts(db({}).client, TODAY, NOW)).toBe(0);
-    expect(warn).toHaveBeenCalledWith('publishBirthdayPosts failed:', expect.any(Error));
+    expect(warn).toHaveBeenCalledWith('publishBirthdayPosts failed:', expect.stringMatching(/^\w+$/));
   });
 
   it('a thrown DB call → 0 with a warning', async () => {
     expect(await publishBirthdayPosts(db({ throwOn: 'athletes' }).client, TODAY, NOW)).toBe(0);
-    expect(warn).toHaveBeenCalledWith('publishBirthdayPosts failed:', expect.any(Error));
+    expect(warn).toHaveBeenCalledWith('publishBirthdayPosts failed:', expect.stringMatching(/^\w+$/));
   });
 
   it('a failed hidden-ids lookup → 0', async () => {

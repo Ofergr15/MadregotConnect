@@ -8,6 +8,7 @@ import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { appendMoveLog, baseInfo, onNewProject, readMoveSnapshot, readMoveStatus, writeMoveSnapshot } from '@/lib/move/state';
 import { takeSnapshot } from '@/lib/move/checks';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
     }
   } catch (e) {
-    console.error('[api/admin/move]', e);
+    console.error('[api/admin/move]', errorCode(e));
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

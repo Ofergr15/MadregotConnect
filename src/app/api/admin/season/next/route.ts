@@ -12,6 +12,7 @@ import {
   ANSWERS_TABLE, SEASONS_TABLE, featureOff, loadSeasons, parseDraft, pickNext, seasonOn, toSeason, unavailable,
   type SeasonAnswer, type SeasonRow,
 } from '@/lib/season/change';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,10 +41,11 @@ async function runnersFor(db: Db, seasonId: string, caller: Parameters<typeof hi
 async function checklistFor(db: Db, season: SeasonRow) {
   const w1 = planWeekStartOf(season.starts_on);
   const weeks = [w1, addDaysToDateStr(w1, 7)];
-  const { data } = await db.from('weekly_plans')
+  const { data, error } = await db.from('weekly_plans')
     .select('week_start_date, coach_id, created_at')
     .is('athlete_id', null).in('week_start_date', weeks).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false });
+  if (error) throw error; // "0 of 2 weeks are ready" is an answer
   const plans = (data || []) as Array<{ week_start_date: string; coach_id: string | null }>;
   const planWeeks = new Set(plans.map((p) => p.week_start_date)).size;
   let planBy: string | null = null;
@@ -73,7 +75,7 @@ export async function GET(request: Request) {
     const [checklist, runners] = await Promise.all([checklistFor(db, next), runnersFor(db, next.id, caller)]);
     return NextResponse.json({ season: toSeason(next), checklist, runners });
   } catch (err: unknown) {
-    console.error('GET /api/admin/season/next error:', err);
+    console.error('GET /api/admin/season/next error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the season'), { status: 500 });
   }
 }
@@ -101,7 +103,7 @@ export async function PUT(request: Request) {
     }
     return NextResponse.json({ season: toSeason(data as SeasonRow) }, { status: draft ? 200 : 201 });
   } catch (err: unknown) {
-    console.error('PUT /api/admin/season/next error:', err);
+    console.error('PUT /api/admin/season/next error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the season'), { status: 500 });
   }
 }

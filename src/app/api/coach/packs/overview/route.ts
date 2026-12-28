@@ -105,7 +105,8 @@ export async function POST(request: NextRequest) {
       throw error;
     }
     if (!item) return NextResponse.json({ error: 'Library workout not found', code: 'not_found' }, { status: 404 });
-    const { data: pack } = await db.from('groups').select('id, name').eq('id', packId).eq('coach_id', COACH_ID).maybeSingle();
+    const { data: pack, error: packError } = await db.from('groups').select('id, name').eq('id', packId).eq('coach_id', COACH_ID).maybeSingle();
+    if (packError) throw packError;
     if (!pack) return NextResponse.json({ error: 'Pack not found', code: 'not_found' }, { status: 404 });
     const everyone = (await packMembers(db as never, packId)).map((m) => m.athleteId);
     const athleteIds = Array.isArray(only) ? everyone.filter((id) => only.includes(id)) : everyone;

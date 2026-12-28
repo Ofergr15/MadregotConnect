@@ -100,6 +100,9 @@ describe('watch dispatch copy', () => {
 
   it('falls back to translated copy when the load fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-    expect(await show('en', <WatchDispatch weekStart="2026-12-13" />)).toBe('We could not load the send status');
+    const text = await show('en', <WatchDispatch weekStart="2026-12-13" />);
+    expect(text).toContain('We could not load the send status');
+    expect(text).toContain('Try again');
+    expect(text).not.toMatch(/[\u0590-\u05FF]/);
   });
 });

@@ -37,6 +37,7 @@ import { ZONE_INTENSITY, resolveLibraryWorkout, type LibraryStep } from './libra
 import type { ComplianceColor } from './compliance';
 import { withoutBandNote } from './day-send';
 import { pacesOf, withoutPaces } from './pace-text';
+import { movesOf, pacedForSec, withMoves, withPacedFor, type Moves } from './paced-for';
 import { PACE_KINDS, appliedShift, kindShift, paceKindOf, type PaceAdjust, type PaceKind, type ZoneOverrides } from './pace-kinds';
 
 // ── Kinds ──────────────────────────────────────────────────────────────────────────────
@@ -382,18 +383,34 @@ export function isMissedDecided(decisions: CoachDecision[], athleteId: string, w
 
 const clamp = (sec: number) => Math.min(MAX_PACE_SEC_PER_KM, Math.max(MIN_PACE_SEC_PER_KM, Math.round(sec)));
 
-function shiftStep(step: WorkoutStep, thresholdSec: number, target: PaceAdjust, applied: PaceAdjust): WorkoutStep {
+/** How far `applied` moved this step's pace, by the pace alone (pace-kinds.ts). */
+const readShift = (s: WorkoutStep, thresholdSec: number, applied: PaceAdjust): number =>
+  appliedShift({ min: s.targetPaceMinPerKm ?? s.targetPaceMaxPerKm!, max: s.targetPaceMaxPerKm ?? s.targetPaceMinPerKm! }, thresholdSec, applied, s.targetZone);
+
+/** The same for every step of a workout whose paces hold `applied` and do not say how far it moved them. */
+export function readMoves(steps: WorkoutStep[], thresholdSec: number, applied: PaceAdjust | null | undefined): Moves {
+  const out = new Map<WorkoutStep, number>();
+  const walk = (list: WorkoutStep[]) => list.forEach((s) => { if (pacedStep(s)) out.set(s, readShift(s, thresholdSec, applied ?? {})); if (s.repeatSteps) walk(s.repeatSteps); });
+  walk(steps);
+  return out;
+}
+
+/** `known`: how far `applied` moved each step, where the workout says it. `moved`: gets the same for `target`, by the new step. */
+function shiftStep(step: WorkoutStep, thresholdSec: number, target: PaceAdjust, applied: PaceAdjust, known: Moves | null, moved: Map<WorkoutStep, number>): WorkoutStep {
+  if (!step) return step; // one that cannot be read does not stop the week
   const out: WorkoutStep = { ...step };
-  if (out.repeatSteps) out.repeatSteps = out.repeatSteps.map(s => shiftStep(s, thresholdSec, target, applied));
+  if (out.repeatSteps) out.repeatSteps = out.repeatSteps.map(s => shiftStep(s, thresholdSec, target, applied, known, moved));
   if (!pacedStep(out)) return out;
   const c = centre(out.targetPaceMinPerKm, out.targetPaceMaxPerKm)!;
   // Classified on the pace before any update, by the rule the book's screens show a pace with (pace-kinds.ts).
-  const [fast, slow] = [out.targetPaceMinPerKm ?? out.targetPaceMaxPerKm!, out.targetPaceMaxPerKm ?? out.targetPaceMinPerKm!];
-  const was = appliedShift({ min: fast, max: slow }, thresholdSec, applied, out.targetZone);
+  const was = known?.get(step) ?? readShift(out, thresholdSec, applied);
   const by = kindShift(c - was, thresholdSec, target) - was;
+  moved.set(out, was);
   if (!by) return out;
   if (typeof out.targetPaceMinPerKm === 'number') out.targetPaceMinPerKm = clamp(out.targetPaceMinPerKm + by);
   if (typeof out.targetPaceMaxPerKm === 'number') out.targetPaceMaxPerKm = clamp(out.targetPaceMaxPerKm + by);
+  // What really moved: a pace at the end of the scale moves less.
+  moved.set(out, was + centre(out.targetPaceMinPerKm, out.targetPaceMaxPerKm)! - c);
   if (out.notes) out.notes = shiftPacesInNotes(out.notes, by);
   return out;
 }
@@ -402,8 +419,12 @@ function shiftStep(step: WorkoutStep, thresholdSec: number, target: PaceAdjust, 
  * One planned session at the pace update `target`, from whatever update it already carries
  * (`workout.paceAdjust`). Idempotent: applying the same target twice changes nothing, and a
  * second update shifts only by the difference. No threshold = no kinds = untouched.
+ * `trainee`: their threshold now. The one the workout says it was priced from goes before it (paced-for.ts).
  */
-export function applyPaceAdjust(workout: ParsedWorkout, thresholdSec: number | null, target: PaceAdjust): ParsedWorkout {
+export function applyPaceAdjust(workout: ParsedWorkout, trainee: number | null, target: PaceAdjust): ParsedWorkout {
+  if (!Array.isArray(workout?.steps)) return workout;
+  const from = pacedForSec(workout);
+  const thresholdSec = from ?? trainee;
   if (!thresholdSec || !(thresholdSec > 0)) return workout;
   // The coach's manual zones travel with the kinds (pace-kinds.ts): without them here, a zone
   // set by hand was dropped by `cleanAdjust` and never reached the watch (release audit, 2026-10-20).
@@ -415,10 +436,14 @@ export function applyPaceAdjust(workout: ParsedWorkout, thresholdSec: number | n
   const applied = withZones(workout.paceAdjust);
   const goal = withZones(target);
   if (JSON.stringify(sortedAdjust(applied)) === JSON.stringify(sortedAdjust(goal))) return workout;
-  const out: ParsedWorkout = { ...workout, steps: workout.steps.map(s => shiftStep(s, thresholdSec, goal, applied)) };
+  // With no update on it nothing was moved, whatever it says.
+  const said = movesOf(workout), moved = new Map<WorkoutStep, number>();
+  const known = Object.keys(applied).length ? said : null;
+  const out: ParsedWorkout = { ...workout, steps: workout.steps.map(s => shiftStep(s, thresholdSec, goal, applied, known, moved)) };
   if (Object.keys(goal).length) out.paceAdjust = goal;
   else delete out.paceAdjust;
-  return out;
+  // One pace was changed since: the threshold is not known any more, and of the other steps it still is how far they were moved.
+  return from ? withPacedFor(out, from, moved) : said ? withMoves(out, moved) : out;
 }
 
 /** An adjust with its keys in one order, so two equal ones compare equal. */
@@ -742,11 +767,13 @@ export function copyWorkout(input: {
   const { mode } = input;
   // The source's own pace update comes off first: it is theirs, not the session's. The
   // target's goes on at the end (a copy to oneself puts the same one back).
-  const workout = input.sourceThresholdSec ? applyPaceAdjust(input.workout, input.sourceThresholdSec, {}) : input.workout;
+  // Read against the threshold it says it was priced from, else the source's now. To oneself with no test the paces stay as they are.
+  const source = input.sameTrainee && !input.sourceThresholdSec ? null : pacedForSec(input.workout) ?? input.sourceThresholdSec;
+  const workout = source ? applyPaceAdjust(input.workout, source, {}) : input.workout;
   const dayOfWeek = input.dayOfWeek ?? workout.dayOfWeek;
   const same = !!input.sameTrainee;
-  const ref = input.sourceThresholdSec ?? (same ? ESTIMATE_THRESHOLD_SEC : null);
-  const target = same && !input.sourceThresholdSec ? ESTIMATE_THRESHOLD_SEC : input.targetThresholdSec;
+  const ref = source ?? (same ? ESTIMATE_THRESHOLD_SEC : null);
+  const target = same && !source ? ESTIMATE_THRESHOLD_SEC : input.targetThresholdSec;
 
   const lib: LibraryStep[] = absoluteToLibrary(workout.steps, ref ?? ESTIMATE_THRESHOLD_SEC).steps;
   const model = fromLibrarySteps(lib);
@@ -779,7 +806,11 @@ export function copyWorkout(input: {
   if (ref && target) {
     const resolved = resolveLibraryWorkout({ name, notes: description, steps }, { thresholdPaceSec: target, dayOfWeek });
     if (resolved) {
-      const adjusted = applyPaceAdjust({ ...resolved, paceAdjust: undefined }, target, same && !input.sourceThresholdSec ? {} : input.targetAdjust ?? {});
+      const own = same && !source ? null : target;
+      const fresh = { ...resolved, paceAdjust: undefined };
+      // To oneself from paces that may have been typed: they are the same numbers, and the copy does not say they came from today's threshold.
+      const typed = same && own !== null && pacedForSec(input.workout) === null;
+      const adjusted = applyPaceAdjust(typed ? withMoves(fresh, new Map()) : withPacedFor(fresh, own), target, own ? input.targetAdjust ?? {} : {});
       return { workout: { ...adjusted, ...kept }, changes, paced: true, modelled: !!model, distanceM };
     }
   }
@@ -837,8 +868,9 @@ export function copyWeek(input: Omit<Parameters<typeof copyWorkout>[0], 'workout
   // sessions; each still gets their own paces below.
   const ref = input.sourceThresholdSec ?? ESTIMATE_THRESHOLD_SEC;
   const models = sorted.map(w => {
-    const base = input.sourceThresholdSec ? applyPaceAdjust(w, input.sourceThresholdSec, {}) : w;
-    return fromLibrarySteps(absoluteToLibrary(base.steps, ref).steps);
+    const from = input.sameTrainee && !input.sourceThresholdSec ? null : pacedForSec(w) ?? input.sourceThresholdSec;
+    const base = from ? applyPaceAdjust(w, from, {}) : w;
+    return fromLibrarySteps(absoluteToLibrary(base.steps, from ?? ref).steps);
   });
   const plan = balanceWeek(models, share(input.mode), ref, input.times ?? 1);
   return sorted.map((w, i) => copyWorkout({ ...input, workout: w, progressed: plan[i] }));

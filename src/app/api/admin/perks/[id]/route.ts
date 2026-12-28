@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { coreOnlyNotYet } from '@/lib/perks/core-only';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return NextResponse.json({ perk: data });
   } catch (error) {
-    console.error('Failed to update perk:', error);
+    console.error('Failed to update perk:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update perk' }, { status: 500 });
   }
 }
@@ -74,7 +75,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to delete perk:', error);
+    console.error('Failed to delete perk:', errorCode(error));
     return NextResponse.json({ error: 'Failed to delete perk' }, { status: 500 });
   }
 }

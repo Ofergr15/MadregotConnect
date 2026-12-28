@@ -1134,6 +1134,15 @@ waits** (`invited`, `approved = false`). With it they read their **own** request
 `src/__tests__/invitedReachesNoClubContent.test.ts`. No such account is made at the address of a member, of staff, of the academy or of
 somebody who was removed. Switch off: as before. Contract `docs/native-contracts/signin-v2.md`.
 
+Recorded exposure change, **2026-12-28** (item 167; flag `usage_view`, **default off**, admin-only to switch): `GET /api/admin/usage`
+gives **the super user alone**, from the verified session and never while viewing as somebody, who opened the app and the website: totals
+by pack, role and version, and one line per member with only what an admin's people screen shows already (name, pack, role, last opening,
+last opening of the website in 30 days, notifications on or off); a person's version is in the totals alone. An admin gets 403. It reads only what is stored already and collects nothing: no screens, minutes,
+place, IP, device name, phone number or e-mail address. **Named only when known to be 21 or more** (`surelyNotU21`); the rest are in the
+numbers, and so is whoever has admin as their main role (the people screen leaves them out); the answer says how many of each. The page
+carries `ph-no-capture`. A list past 500 says how many are missing. The answer never rests on the device
+(`src/lib/swr-persist.ts`). Switch off: 404. A new field here is a new exposure. Pinned by `src/__tests__/adminUsage.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

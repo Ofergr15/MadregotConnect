@@ -185,7 +185,10 @@ Also `saveAnyway`, and the same 400 and 409. A saved edit is 200 as before, with
 - The club's answers come in this order: `gone`, `not_yours`, `changed`, `already`, and only then the book. `sameName` is not read.
 - The academy: a manager who edits an entry on another coach's own shelf is compared with the academy's shelf alone. `name_taken` with
   `existing: null` = the shelf has that name, on an entry this person does not see or that was not read.
-- Two edits at the same moment into one workout are not caught; two saves of the very same content on the club shelf are (the table's key).
+- **Two edits into one workout, the academy's shelf** (no switch): `was: { name, kind, notes, steps }`, as `GET` gave them. When somebody changed the
+  workout since, nothing is written: `409 { code: "conflict", entry }`, `entry` = the workout as it is now. A push that was counted meanwhile is no
+  change. Without `was` the later edit wins, as before. (The club's shelf has `version`, and says `changed`.)
+- Two saves of the very same content on the club shelf are (the table's key).
 
 ## The academy's import (`POST /api/academy/library/import`, `{ keys, kinds }` and `{ action: 'fill' }`)
 

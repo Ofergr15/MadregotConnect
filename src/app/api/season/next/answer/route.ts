@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { ANSWERS_TABLE, featureOff, loadPackOf, loadSeasons, parseAnswer, pickNext, seasonOn, unavailable } from '@/lib/season/change';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ me: { pack, answer } });
   } catch (err: unknown) {
-    console.error('POST /api/season/next/answer error:', err);
+    console.error('POST /api/season/next/answer error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the answer'), { status: 500 });
   }
 }

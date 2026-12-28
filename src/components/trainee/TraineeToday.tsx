@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { HomeToday } from '@/components/home/HomeToday';
+import { sentDay } from '@/lib/watch/day-status';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { cn, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
@@ -158,6 +159,7 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
 
   const when = data.focus;
   // Their plan is written outside the system: the cards say nothing of the watch.
+  const onWatchWords = (at?: string) => { const date = sentDay(at); return date ? t('onWatchOn', { date }) : t('onWatch'); };
   const saysWatch = <C extends { onWatch: boolean }>(card: C): C => (data.monitorOnly ? { ...card, onWatch: false } : card);
   const today = israelToday();
   const invite = data.invitation ? slotParts(data.invitation.slot) : null;
@@ -255,7 +257,7 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
               <div key={`${w.date}-${w.name}${w.workoutKey ?? ''}`} className="flex min-h-[40px] items-center gap-2.5 border-b border-page last:border-b-0">
                 <span className="w-9 shrink-0 text-[13px] font-extrabold text-[#7C3AED]">{tb(`day.${WEEKDAY_KEYS[w.dayOfWeek]}`)}</span>
                 <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink-900"><StructureText text={w.name} /></span>
-                {!week?.monitorOnly && <span className="shrink-0 text-[12px] text-ink-400">{w.onWatch ? t('onWatch') : t('notOnWatchYet')}</span>}
+                {!week?.monitorOnly && <span className="shrink-0 text-[12px] text-ink-400">{w.onWatch ? onWatchWords(w.sentAt) : t('notOnWatchYet')}</span>}
               </div>
             ))}
           </section>

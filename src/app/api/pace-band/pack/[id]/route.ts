@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { packBand } from '@/lib/pace-band/routes';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     return await packBand(createServerClient(), caller, (await params).id, 'GET');
   } catch (error) {
-    console.error('GET /api/pace-band/pack/[id] error:', error);
+    console.error('GET /api/pace-band/pack/[id] error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read the pack pace band'), { status: 500 });
   }
 }
@@ -30,7 +31,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   try {
     return await packBand(createServerClient(), caller, (await params).id, 'PUT', await request.json().catch(() => null));
   } catch (error) {
-    console.error('PUT /api/pace-band/pack/[id] error:', error);
+    console.error('PUT /api/pace-band/pack/[id] error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save the pack pace band'), { status: 500 });
   }
 }

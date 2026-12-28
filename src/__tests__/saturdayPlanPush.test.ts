@@ -50,7 +50,7 @@ beforeEach(() => {
       athletes: ['id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'academy_track', 'academy_intake', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
-      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
+      scheduled_notifications: ['id', 'kind', 'title_he', 'title_en', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
       workout_deliveries: ['id', 'plan_id'], activity_plan_matches: ['weekly_plan_id', 'workout_key'], app_settings: ['key', 'value'],
     },
     unique: { scheduled_notifications: [['id']] },
@@ -84,6 +84,13 @@ describe('the round hour', () => {
 });
 
 describe('a run that is cut in the middle of a group', () => {
+  it('a send that ended leaves nobody "not known", also when that could not be asked', async () => {
+    runner('m1');
+    await T.tellWeek(db.client, { week: W, who: null, door: 'saturday' }, ['m1']);
+    expect([told(), await T.notKnownOfWeek(db.client, W, null, Date.now() + 3_600_000)]).toEqual([['m1'], 0]);
+    broken = () => true;
+    expect(await T.notKnownOfWeek(db.client, W, null)).toBe(0);
+  });
   it('ten at most are recorded and were not told; the next run tells everybody after them, and nobody twice', async () => {
     const ids = Array.from({ length: 34 }, (_, i) => `m${i}`);
     ids.forEach((id) => runner(id));
@@ -92,9 +99,21 @@ describe('a run that is cut in the middle of a group', () => {
     h.cutAt = 20;
     await expect(tell()).rejects.toThrow('cut');
     expect([told().length, recorded()]).toEqual([20, 30]);
+    // The ten can be told apart: said, once the send can no longer be running, and never sent again by itself.
+    const now = Date.now();
+    expect(await T.notKnownOfWeek(db.client, W, null, now + 60_000)).toBe(0);
+    expect(await T.notKnownOfWeek(db.client, W, null, now + 4 * 60_000)).toBe(10);
+    expect(await T.notKnownOfWeek(db.client, '2027-01-03', null, now + 4 * 60_000)).toBe(0);
     h.cutAt = Infinity;
     await tell();
     expect([told().length, new Set(told()).size, recorded()]).toEqual([24, 24, 34]);
+    expect(await T.notKnownOfWeek(db.client, W, null, now + 4 * 60_000)).toBe(10);
+    // The page of the week has it.
+    vi.setSystemTime(now + 4 * 60_000);
+    const page = async () => (await weekRoute.GET(new Request('http://x.test') as never, { params: Promise.resolve({ week: W }) })).json();
+    expect((await page()).messageNotKnown).toBe(10);
+    flag(false);
+    expect(await page()).not.toHaveProperty('messageNotKnown');
   });
 });
 

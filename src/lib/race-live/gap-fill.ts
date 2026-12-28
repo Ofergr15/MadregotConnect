@@ -18,6 +18,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PHONE_MAX_DISTANCE_M, phoneEtaSec, type PhonePosition } from './phone';
+import { errorCode } from '@/lib/errors/swallowed';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient;
@@ -99,7 +100,7 @@ export async function fillOfflineGap(
       estimatedGapM: added,
     };
   } catch (err) {
-    console.error('race-live gap fill', err);
+    console.error('race-live gap fill', errorCode(err));
     return none;
   }
 }

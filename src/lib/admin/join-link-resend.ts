@@ -3,6 +3,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { APP_URL } from '@/lib/constants';
 import { ONBOARDING_V2_FOR_ALL, joinLinkV2 } from '@/lib/install/flag';
 import { notifyRegistrationApproved } from '@/lib/email';
+import { appApprovalMail } from '@/lib/onboarding/app-mail';
 import { groupDisplayName } from '@/lib/utils';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
 
@@ -70,6 +71,7 @@ export async function resendJoinLink(
     athleteId: reqRow.athlete_id,
     signupRequestId: id,
     v2,
+    app: await appApprovalMail(supabase as never, id, reqRow.athlete_id),
   });
   return {
     found: true,

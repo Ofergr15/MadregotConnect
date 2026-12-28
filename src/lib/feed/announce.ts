@@ -30,6 +30,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isTrackAudience } from '@/lib/academy/track-audience';
 import { packAudienceColumns, packFeedAudienceOn } from './audience';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** The subset of a `scheduled_notifications` row this needs. */
 export interface AnnouncementSource {
@@ -123,6 +124,6 @@ export async function publishAnnouncement(
     });
     if (error) console.warn(`publishAnnouncement ${n.id} failed:`, error.message);
   } catch (err) {
-    console.warn(`publishAnnouncement ${n.id} failed:`, err);
+    console.warn(`publishAnnouncement ${n.id} failed:`, errorCode(err));
   }
 }

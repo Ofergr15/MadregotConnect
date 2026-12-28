@@ -7,6 +7,7 @@ import { createFolderNow, socialWeek, updateDayFolder } from '@/lib/quality-sess
 import { FolderNotClosedError, openDayFolder, reasonOf } from '@/lib/quality-session/folder-close';
 import { levelsFor, readGrants } from '@/lib/access/grants';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await socialWeek(createServerClient()));
   } catch (err) {
-    console.error('[social/folders] GET failed:', err);
+    console.error('[social/folders] GET failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     await logWeek(createServerClient(), weekOfDate(date), { athleteId: g.auth.user.athleteId, name: g.auth.user.name }, 'quality', 'folder_made', name);
     return NextResponse.json({ folder });
   } catch (err) {
-    console.error('[social/folders] POST failed:', err);
+    console.error('[social/folders] POST failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to create' }, { status: 500 });
   }
 }
@@ -108,7 +109,7 @@ export async function PATCH(request: Request) {
       body?.skipped === true ? 'בלי תיקייה' : typeof body?.name === 'string' ? body.name.slice(0, 60) : undefined);
     return NextResponse.json({ folder });
   } catch (err) {
-    console.error('[social/folders] PATCH failed:', err);
+    console.error('[social/folders] PATCH failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
   }
 }

@@ -48,6 +48,8 @@ export interface DayCardsInput {
   second?: (weekStart: string, plan: { id: string | null; own: boolean; workouts: ParsedWorkout[] }) => SecondWorkouts | null;
   /** Whether this very workout is on the watch, asked for a day's other workouts. */
   keyOnWatch?: (date: string, workoutKey: string | undefined) => boolean;
+  /** When it was sent, asked for a workout that `onWatch` / `keyOnWatch` say is there (`watch_sent_date`). Absent: not said. */
+  sent?: SentTimes;
 }
 
 export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCard>; planWeeks: Record<string, boolean> } {
@@ -109,18 +111,34 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
     const doneBy = (parts: ParsedWorkout[]) => input.doneOn(date) && parts.some(w => !!w.workoutKey && !!week.second?.placed.get(w.workoutKey)?.length);
     const others = (sessions ?? []).filter(parts => !parts.includes(workout));
     cards[date] = {
+      ...sentField(input.onWatch.has(date) ? input.sent?.days.get(date) : undefined),
       ...cardOf(workout, input.onWatch.has(date), sessions && tellsWorkoutsApart(date) ? doneBy(sessions.find(parts => parts.includes(workout)) ?? [workout]) : input.doneOn(date)),
       ...(others.length ? { sameDay: others.map(parts => {
         // The key the week's list opens it by.
         const w = week.second!.others.find(o => o.date === date && parts.includes(o.raw))?.raw ?? mainWorkoutOf(parts) ?? parts[0];
-        return { ...cardOf(w, !!input.keyOnWatch?.(date, w.workoutKey), doneBy(parts)), workoutKey: w.workoutKey, ...(w.optional ? { optional: true as const } : {}) };
+        return { ...cardOf(w, !!input.keyOnWatch?.(date, w.workoutKey), doneBy(parts)), ...sentField(input.keyOnWatch?.(date, w.workoutKey) ? input.sent?.keys.get(`${date}|${w.workoutKey}`) : undefined), workoutKey: w.workoutKey, ...(w.optional ? { optional: true as const } : {}) };
       }) } : {}),
     };
   }
   return { cards, planWeeks };
 }
 
-export interface SentRow { workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null; workout_data?: unknown }
+export interface SentRow { workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null; workout_data?: unknown; created_at?: string | null }
+
+/**
+ * When what counts as "on the watch" was sent, by our own rows: `days` as `watchDates`, `keys` as `watchKeys`. It is all that we know: nothing
+ * asks the runner's Garmin again, so one they took off their calendar still counts. Of two rows, the later.
+ */
+export interface SentTimes { days: Map<string, string>; keys: Map<string, string> }
+/** The columns of `SentRow`; the time only when it is said, so that off reads what it always did. */
+const SENT_COLUMNS = 'workout_date, status, plan_id, workout_key, workout_data';
+export const sentColumns = (withTime: boolean) => (withTime ? `${SENT_COLUMNS}, created_at` : SENT_COLUMNS) as typeof SENT_COLUMNS;
+export const sentField = (at: string | undefined): { sentAt?: string } => (at ? { sentAt: at } : {});
+const noteSent = (times: Map<string, string> | undefined, of: string, d: SentRow) => {
+  const ms = times ? Date.parse(d.created_at ?? '') : NaN;
+  if (Number.isFinite(ms) && !(Date.parse(times!.get(of) ?? '') >= ms)) times!.set(of, new Date(ms).toISOString());
+};
+
 interface SentPlan { id?: string | null; week_start_date: string; athlete_id?: string | null; parsed_workouts?: unknown }
 
 /**
@@ -172,13 +190,15 @@ function plannedDate(plan: SentPlan, d: SentRow): string {
  * Only their OWN weeks are asked, here and not by each screen: only such a week tells a day's workouts apart
  * (same-day.ts), and the club's has the same keys, so what was left of a club send would answer for a workout of theirs.
  */
-export function watchKeys(input: { athleteId: string; planRows: SentPlan[]; deliveries: SentRow[]; today: string }): Set<string> {
+export function watchKeys(input: { athleteId: string; planRows: SentPlan[]; deliveries: SentRow[]; today: string; sent?: SentTimes }): Set<string> {
   const plans = new Map(input.planRows.filter(p => p.athlete_id === input.athleteId).map(p => [String(p.id), p]));
   return new Set(input.deliveries.flatMap((d) => {
     const plan = d.status === 'success' && d.plan_id ? plans.get(String(d.plan_id)) : undefined;
     if (!plan) return [];
     const date = plannedDate(plan, d);
-    return stillAsSent(plan, d, input.today, d.workout_key ?? undefined, date) ? [`${date}|${d.workout_key}`] : [];
+    if (!stillAsSent(plan, d, input.today, d.workout_key ?? undefined, date)) return [];
+    noteSent(input.sent?.keys, `${date}|${d.workout_key}`, d);
+    return [`${date}|${d.workout_key}`];
   }));
 }
 
@@ -199,18 +219,22 @@ export function watchDates(input: {
   deliveries: SentRow[];
   weekStartOf: (date: string) => string;
   today: string;
+  /** Filled with when each was sent. */
+  sent?: SentTimes;
 }): Set<string> {
   const out = new Set<string>();
   for (const date of input.dates) {
     const weekStart = input.weekStartOf(date);
     const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), input.athleteId);
     const personal = !!plan?.athlete_id;
-    const hit = input.deliveries.some((d) => {
+    const fits = (d: SentRow) => {
       if (d.status !== 'success') return false;
       if (d.plan_id) return !!plan?.id && String(d.plan_id) === String(plan.id) && plannedDate(plan, d) === date && stillAsSent(plan, d, input.today, undefined, date);
       return String(d.workout_date).slice(0, 10) === date && !personal && !!d.workout_key?.startsWith('day:');
-    });
-    if (hit) out.add(date);
+    };
+    const hits = input.sent ? input.deliveries.filter(fits) : input.deliveries.some(fits) ? [null] : [];
+    if (hits.length) out.add(date);
+    for (const d of hits) if (d) noteSent(input.sent?.days, date, d);
   }
   return out;
 }

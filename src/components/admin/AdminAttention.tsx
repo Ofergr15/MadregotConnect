@@ -43,7 +43,8 @@ export interface AdminOverview {
     /** Results waiting before they enter a club top 10 (item 135). null / absent = off or not read: no row. */
     resultApprovals?: number | null;
     nextWeekStart: string;
-    nextWeekPublished: boolean;
+    /** Null = not read. */
+    nextWeekPublished: boolean | null;
   };
   club: { athleteCount: number; groupCount: number; deliverySuccessRate: number | null };
   /** The number tiles on the admin home; absent from a server older than 2.41.4. */
@@ -142,7 +143,7 @@ export function AdminAttention({ compact = false }: { compact?: boolean }) {
         />,
       );
     }
-    if (!a.nextWeekPublished) {
+    if (a.nextWeekPublished === false) {
       rows.push(
         <InsetRow
           key="plan"

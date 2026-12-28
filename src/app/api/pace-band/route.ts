@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { getEffectiveBand } from '@/lib/pace-band/routes';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   try {
     return await getEffectiveBand(createServerClient(), caller, new URL(request.url).searchParams.get('athleteId'));
   } catch (error) {
-    console.error('GET /api/pace-band error:', error);
+    console.error('GET /api/pace-band error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read the pace band'), { status: 500 });
   }
 }

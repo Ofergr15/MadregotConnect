@@ -74,7 +74,7 @@ const auth = () => `Basic ${Buffer.from(`${process.env.MUX_TOKEN_ID}:${process.e
 
 async function mux<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, { ...init, headers: { Authorization: auth(), 'Content-Type': 'application/json', ...(init?.headers || {}) } });
-  if (!res.ok) throw new Error(`mux ${path} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`mux ${path} ${res.status}`);
   return (await res.json()).data as T;
 }
 

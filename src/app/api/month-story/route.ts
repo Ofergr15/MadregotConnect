@@ -8,6 +8,7 @@ import { youthAthleteIds } from '@/lib/youth/world';
 import { israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
     if (youth.failed || youth.ids.has(caller.athleteId)) return notFound();
     return NextResponse.json({ story: await loadMonthStory(db, caller.athleteId, month) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[month-story] failed:', error);
+    console.error('[month-story] failed:', errorCode(error));
     reportRouteError('month-story', error);
     return NextResponse.json(internalErrorBody('Failed to load the month'), { status: 500 });
   }

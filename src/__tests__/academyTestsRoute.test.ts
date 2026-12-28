@@ -86,9 +86,13 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
   }
 
   order(column: string, opts?: { ascending?: boolean }) {
-    this.orderBy = { column, ascending: opts?.ascending !== false };
+    // A second order only breaks ties; the sort is stable.
+    this.orderBy ??= { column, ascending: opts?.ascending !== false };
     return this;
   }
+
+  /** A page: every fixture here fits in the first one. */
+  range() { return this; }
 
   update(row: Row) {
     this.patch = row;

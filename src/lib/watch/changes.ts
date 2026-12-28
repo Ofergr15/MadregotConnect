@@ -12,6 +12,7 @@ import { personalDeliveryDays } from '@/lib/garmin/push-week';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { personalDates } from '@/lib/plans/personal-week';
 import { clubWeekGetters } from '@/lib/week-setup/watch-batches';
+import { REPLACED } from '@/lib/watch/new-first';
 import { homeOf } from '@/lib/watch/session-day';
 import { readSetting } from '@/lib/week-setup/server';
 import { WATCH_RESULTS_KEY, choseNot, type WatchResultsStore } from '@/lib/week-setup/watch-results';
@@ -234,17 +235,19 @@ function takenOff(latest: Map<string, Row>, people: Athlete[], weekFor: (a: Athl
 /**
  * What stays on the watch on the day of each workout that comes off (`RemovedWorkout.stays`). Counted from what was delivered, so a workout that was
  * moved to this day for one runner is there too. Not a number: something of this week whose place is not known, one still on its way, or anything
- * another sender put on that date (their own coach's week, a one-day session), or a delivery of this week that came after `latest` was read.
+ * another sender put on that date (their own coach's week, a one-day session), one that failed after Garmin took it (it may be there), or a delivery of this week that came after `latest` was read.
  * Its read failing makes the count unknown, never the answer.
  */
 async function withStays(db: Db, planId: string, removed: RemovedWorkout[], latest: Map<string, Row>, people: Athlete[], weekFor: (a: Athlete) => ParsedWorkout[]): Promise<RemovedWorkout[]> {
   if (!removed.length) return removed;
   const ids = [...new Set(removed.flatMap((r) => r.athletes))];
   const dates = [...new Set(removed.map((r) => r.date))];
-  type Sent = { athlete_id: string; plan_id: string | null; workout_key: string | null; workout_date: string; status: string; created_at: string };
-  const sent = await fetchAllRows<Sent>((from, to) => db.from('workout_deliveries').select('athlete_id, plan_id, workout_key, workout_date, status, created_at')
-    .in('athlete_id', ids).in('workout_date', dates).in('status', ['success', 'pending']).order('id').range(from, to)).catch(() => null);
-  if (!sent) return removed.map((r) => ({ ...r, stays: null }));
+  type Sent = { athlete_id: string; plan_id: string | null; workout_key: string | null; workout_date: string; status: string; created_at: string; garmin_workout_id?: string | null; error_message?: string | null };
+  const all = await fetchAllRows<Sent>((from, to) => db.from('workout_deliveries').select('athlete_id, plan_id, workout_key, workout_date, status, created_at, garmin_workout_id, error_message')
+    .in('athlete_id', ids).in('workout_date', dates).in('status', ['success', 'pending', 'failed']).order('id').range(from, to)).catch(() => null);
+  if (!all) return removed.map((r) => ({ ...r, stays: null }));
+  // A failed one with no id of Garmin's never got there, and a replaced one was taken off.
+  const sent = all.filter((s) => s.status !== 'failed' || (!!s.garmin_workout_id && s.error_message !== REPLACED));
   const day = (who: string, date: string) => `${who}|${date.slice(0, 10)}`;
   const isNew = (s: Sent) => {
     const known = latest.get(`${s.athlete_id}|${s.workout_key}`);

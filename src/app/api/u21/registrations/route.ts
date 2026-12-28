@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { assertU21ServerEnv } from '@/lib/u21/env-guard';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -33,12 +34,12 @@ export async function GET(request: Request) {
     if (error) {
       // Migration 199 not applied yet → an empty list with a hint, not a broken screen.
       if (error.code === '42P01' || error.code === 'PGRST205') return NextResponse.json({ data: [], ready: false });
-      console.error('u21 registrations read failed', error);
+      console.error('u21 registrations read failed', errorCode(error));
       return NextResponse.json({ error: 'Could not load' }, { status: 500 });
     }
     return NextResponse.json({ data: data ?? [], ready: true });
   } catch (error) {
-    console.error('u21 registrations failed', error);
+    console.error('u21 registrations failed', errorCode(error));
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }

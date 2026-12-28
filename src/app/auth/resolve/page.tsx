@@ -263,7 +263,7 @@ export default function AuthResolvePage() {
   }
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center">
+    <div className="min-h-viewport bg-page flex items-center justify-center">
       <div className="text-center px-6" role="status" dir="rtl">
         {/* Hidden because there is nothing to show — this screen always redirects,
             and visually it is one spinner. But it had no heading at all, so a

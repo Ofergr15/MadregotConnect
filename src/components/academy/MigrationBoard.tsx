@@ -10,7 +10,7 @@ import { MIGRATION_STEPS, remindMissed, type MigrationStep } from '@/lib/academy
 import type { MigrationBoardRow } from '@/lib/academy/migration-server';
 import { BarButton, CARD, FlowOverlay, FlowScreen, initials } from './book/ui';
 import { Avatar, sendJson } from './completion/shared';
-import { SaveFailed } from '@/components/ui';
+import { SaveFailed, LoadError } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 // "מעבר האקדמיה" (migration plan, screen A): everybody moving in from the academy that existed
@@ -79,7 +79,7 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
       <FlowScreen title={t('title')} leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back')}</BarButton>}>
         <p className="px-1 text-[13px] leading-relaxed text-ink-400">{t('intro')}</p>
         {!data && !error && <div className="h-[120px] animate-pulse rounded-[22px] bg-white/70" aria-busy="true" />}
-        {error && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{t('loadError')}</p>}
+        {error && !data && <LoadError title={t('loadError')} onRetry={() => { void mutate(); }} />}
 
         {s && (
           <div className="grid grid-cols-3 gap-2">

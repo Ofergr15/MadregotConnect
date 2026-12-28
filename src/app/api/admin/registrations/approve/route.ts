@@ -33,6 +33,7 @@ import { keepsPause } from '@/lib/auth/pause';
 import { isRejectReason, withoutReasonColumns } from '@/lib/signup-decisions';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
+import { appApprovalMail } from '@/lib/onboarding/app-mail';
 import { requestMark } from '@/lib/onboarding/request-mark';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 
@@ -163,12 +164,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: group } = await supabase
+    const { data: group, error: groupNotRead } = await supabase
       .from('groups')
       .select('id, name')
       .eq('id', requestedGroupId)
       .eq('coach_id', COACH_ID)
       .maybeSingle();
+    if (groupNotRead) throw groupNotRead;
 
     // A group id that does not resolve — a stale id, or one belonging to another
     // coach — is a failure, NOT a fallback to "no group". This used to silently
@@ -274,12 +276,14 @@ export async function POST(request: Request) {
     // applicant has neither a name nor a watch, so they stay 'invited' until they
     // finish /join, exactly as before.
     const readAthlete = async (column: 'id' | 'email', value: string) => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('athletes')
         // PRESENCE only (has_strava, migration 165): the OAuth credential is never read.
         .select('id, name, status, group_id, strava_auth:has_strava')
         .eq(column, value)
         .maybeSingle();
+      // Not read is not "no account": a second one would be made for the same person.
+      if (error) throw error;
       return (data || null) as { id: string; name: string | null; status?: string | null; group_id: string | null; strava_auth: boolean | null } | null;
     };
 
@@ -423,6 +427,7 @@ export async function POST(request: Request) {
         athleteId: athleteId || null,
         signupRequestId: id,
         v2,
+        app: await appApprovalMail(supabase as never, id, athleteId),
       });
       emailed = mail.ok;
       emailReason = mail.ok ? null : mail.code === 'email-not-configured' ? mail.code : mail.reason;

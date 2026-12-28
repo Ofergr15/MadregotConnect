@@ -13,7 +13,7 @@ import { composerErrorKey, draftBody, draftFrom, emptyDraft, previewPost, repeat
 import { useFeature } from '@/lib/features/use-feature';
 import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
 import { draftItem, FeedPreview, LockPreview, PreviewStage } from '@/components/publish/PublishPreview';
-import { BackNav } from '@/components/ui';
+import { BackNav, LoadError } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← כלי צוות ← הודעות מתוזמנות (task 253) over /api/admin/scheduled-composer (#267):
@@ -79,9 +79,9 @@ export default function ScheduledPage() {
     return (
       <div className="pb-10" dir="rtl">
         <StaffBack />
-        <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">
-          {status === 409 ? t('err_migration') : status === 403 || status === 401 ? th('staffOnly') : th('loadFailed')}
-        </p>
+        {status === 409 || status === 403 || status === 401 ? (
+          <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{status === 409 ? t('err_migration') : th('staffOnly')}</p>
+        ) : <LoadError title={th('loadFailed')} onRetry={() => { void mutate(); }} />}
       </div>
     );
   }

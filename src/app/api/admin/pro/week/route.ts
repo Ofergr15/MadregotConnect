@@ -5,6 +5,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { PRO_WEEK_FEATURE, PRO_WEEKS_TABLE, parseProWeekInput, toRow } from '@/lib/pro/week';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ export async function PUT(request: Request) {
     }
     return NextResponse.json({ saved: true, weekStart: parsed.value.weekStart });
   } catch (err: unknown) {
-    console.error('PUT /api/admin/pro/week error:', err);
+    console.error('PUT /api/admin/pro/week error:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the week'), { status: 500 });
   }
 }

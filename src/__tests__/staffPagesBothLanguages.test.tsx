@@ -134,7 +134,7 @@ const PAGES: Array<{ name: string; load: () => Promise<{ default: React.Componen
     post: { id: 'p', at: ago(2), kind, text: 'Hello', emoji: '📣', image: null, photos: 0 },
     results: { likes: 5, likers: ['A', 'B', 'C', 'D', 'E'].map((x) => ({ id: x, name: `Runner ${x}` })), delivered: 4, members: 10, answered: 3, votes: kind === 'survey' ? [{ option: 'A', count: 3, leading: true }] : null, notSeen: [{ id: 'z', name: 'Avi', lastSeenAt: ago(3) }, { id: 'y', name: 'Dana', lastSeenAt: null }] } } },
     words: { he: ['כניסה אחרונה לפני 3 ימים'], en: ['Last seen 3 days ago'] } })),
-  { name: 'stories', load: () => import('@/app/(app)/dashboard/stories/page'), data: CONTENT, words: { he: ['סיכום שבועי', '⏸ השהה הכל'], en: ['Weekly summary', 'Only me', '⏸ Pause all'] } },
+  { name: 'stories', load: () => import('@/app/(app)/dashboard/stories/page'), data: CONTENT, words: { he: ['סיכום שבועי', '⏸ להשהות הכל'], en: ['Weekly summary', 'Only me', '⏸ Pause all'] } },
   { name: 'birthdays', load: () => import('@/app/(app)/dashboard/birthdays/page'), data: { ...CONTENT, '/api/admin/birthdays': { rows: [] } }, words: { en: ['Today'] } },
   { name: 'training', load: () => import('@/app/(app)/dashboard/training/page'), data: { '/api/staff/attention': { pain: 0, wantsReply: 2, people: 2, total: 2 } }, words: { he: ['2 מחכים לתשובה'], en: ['2 waiting for a reply'] } },
   { name: 'run together', load: () => import('@/app/(app)/dashboard/run-together/page'), tap: ['newRun'], data: RUNS, words: { he: ['2 ריצות · 2 רצים', 'היום'], en: ['2 runs · 2 runners', 'Today', 'Quality'] } },

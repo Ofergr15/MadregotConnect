@@ -450,10 +450,30 @@ export async function notifyFormAccountClosed(user: { email: string; name?: stri
  */
 export async function notifyRegistrationReceived(user: {
   email: string; name?: string | null; signupRequestId?: string | null; athleteId?: string | null;
-  /** Signed in with Strava already (the waiting screen), so there is no personal link to promise. */
-  via?: 'strava';
+  /** 'strava': signed in already (the waiting screen), so there is no personal link to promise. 'app': sent from the app, which is there already. */
+  via?: 'strava' | 'app';
 }): Promise<SendResult> {
   const first = firstName(user.name);
+  if (user.via === 'app') {
+    return sendEmail({
+      template: 'registration_received',
+      athleteId: user.athleteId ?? null,
+      signupRequestId: user.signupRequestId ?? null,
+      to: user.email,
+      subject: `קיבלנו את הבקשה שלכם${first ? `, ${first}` : ''} 🏃`,
+      // One a request, also when the mail service took it and its answer was lost.
+      ...(user.signupRequestId ? { idempotencyKey: `registration-received-${user.signupRequestId}` } : {}),
+      replyTo: ADMIN_EMAIL,
+      html: renderEmail({
+        eyebrow: 'מועדון הריצה של מדרגות',
+        title: `קיבלנו${first ? `, ${first}` : ''} 🙌`,
+        preheader: 'הבקשה אצלנו. בדרך כלל מאשרים תוך יום.',
+        paragraphs: ['הבקשה שנשלחה מהאפליקציה הגיעה אלינו.'],
+        bodyHtml: renderNextUp('הבא בתור', 'אישור מהצוות', 'בדרך כלל תוך יום. אחרי האישור יגיע מייל, ונכנסים באפליקציה.'),
+        notes: ['אין צורך לעשות שום דבר בינתיים.', 'שאלות? פשוט תשיבו למייל הזה.'],
+      }),
+    });
+  }
   return sendEmail({
     template: 'registration_received',
     athleteId: user.athleteId ?? null,
@@ -515,10 +535,38 @@ export async function notifyRegistrationApproved(user: {
   signupRequestId?: string | null;
   /** Onboarding v2 (lib/install/flag): the journey, the three install steps, a QR for a computer. */
   v2?: boolean;
+  /** The request came from the app (lib/onboarding/app-mail): nothing to install. `apple`: they come in with Apple. */
+  app?: { apple: boolean };
 }): Promise<SendResult> {
   // "ההרשמה שלכם אושרה 🎉 · שובצתם לדבוקה 2" — the pack in Hebrew, and the
   // same structure as notifyUserApproved: the tracker, the next step, one button.
   const placed = placedLine(user.groupName);
+  if (user.app) {
+    return sendEmail({
+      template: 'registration_approved',
+      to: user.email,
+      subject: '✅ ההרשמה אושרה! נכנסים באפליקציה של מדרגות',
+      replyTo: ADMIN_EMAIL,
+      athleteId: user.athleteId ?? null,
+      signupRequestId: user.signupRequestId ?? null,
+      html: renderEmail({
+        eyebrow: 'ההרשמה אושרה',
+        title: 'ההרשמה שלכם אושרה 🎉',
+        preheader: placed ? `${placed} נשאר רק לפתוח את האפליקציה.` : 'נשאר רק לפתוח את האפליקציה.',
+        paragraphs: [placed ? `${placed} ברוכים הבאים למדרגות!` : 'ברוכים הבאים למדרגות!'],
+        bodyHtml: renderNextUp('הבא בתור', 'נכנסים לאפליקציה', 'אותה אפליקציה שממנה נשלחה הבקשה.')
+          + renderSteps([
+            { title: 'פותחים את האפליקציה', sub: 'בטלפון שממנו נשלחה הבקשה' },
+            user.app.apple
+              ? { title: 'נכנסים עם Apple', sub: 'רק אם האפליקציה מבקשת להיכנס' }
+              : { title: 'נכנסים עם קוד במייל', sub: 'לכתובת הזאת, ורק אם האפליקציה מבקשת להיכנס' },
+          ]),
+        // The personal link offers a code only, so whoever comes in with Apple opens the app itself.
+        ...(user.app.apple ? {} : { cta: { label: 'לפתיחת האפליקציה ←', href: `${APP_URL}/join/${user.token}` } }),
+        notes: [...(user.app.apple ? [] : ['הקישור אישי, אל תעבירו אותו לאף אחד.']), 'משהו לא עובד? פשוט תשיבו למייל הזה.'],
+      }),
+    });
+  }
   // The required setup on: one mail whoever approved — details, Strava, then install.
   if (SETUP_GATE_FOR_ALL) {
     return sendEmail({

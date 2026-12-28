@@ -22,9 +22,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
+import { raceIn, raceKey, staffRaces } from '@/lib/plans/race-days';
 import { clubWeekRuleOn, noClubWeekFor } from '@/lib/plans/club-week';
 import { isPlanOutside, planOutsideFrom } from '@/lib/watch/monitor-only';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
@@ -162,12 +164,12 @@ export class LoadReadError extends Error {
 export async function loadTestsFor(supabase: Db, athleteIds: string[], onUnread?: () => void): Promise<Record<string, TestPoint[]>> {
   const out: Record<string, TestPoint[]> = Object.fromEntries(athleteIds.map(id => [id, [] as TestPoint[]]));
   if (!athleteIds.length) return out;
-  const read = (columns: string) => supabase
+  const read = (columns: string) => readAllRows<Record<string, unknown>>((from, to) => supabase
     .from('academy_tests')
     .select(columns)
     .in('athlete_id', athleteIds)
     .in('protocol', [...PRICING_PROTOCOLS])
-    .order('test_date', { ascending: true });
+    .order('test_date', { ascending: true }).order('id').range(from, to));
   let { data, error }: { data: any[] | null; error: unknown } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason, status');
   if (error && isMissingColumn(error)) {
     ({ data, error } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason'));
@@ -690,7 +692,7 @@ export async function sweepActivityLoads(
  * valid today, as the paces are. A club week's steps are in a squad lane's paces, so they
  * are restated to the trainee's first (lib/academy/plan-basis.ts, the week board's rule); packs
  * that are not clear or not read leave such a week out.
- * Optional sessions ("ערב - אופציה") are not counted.
+ * Optional sessions ("ערב - אופציה") are not counted. A race that staff wrote is counted on its day, not the workout under it (plans/race-days.ts).
  */
 export async function plannedLoads(
   supabase: Db,
@@ -731,21 +733,29 @@ export async function plannedLoads(
   const given = await plansForRunner(supabase as never, (plansRes.data as any[])
     .filter(p => !isManualPlan(p) && (p.athlete_id || !noClub(athleteId, String(p.week_start_date).slice(0, 10)))), athleteId, me?.group_id ?? null);
 
+  const races = staffRaces((plansRes.data as any[]).filter(p => p.athlete_id === athleteId).reverse());
+
   for (const weekStart of weekStarts) {
+    const race = races.get(raceKey(athleteId, weekStart));
     const plan = pickPlan(given.filter(p => String(p.week_start_date).slice(0, 10) === weekStart), athleteId);
-    if (!plan) continue;
+    if (!plan && !race) continue;
     // The club's week: each day by the pack of that day, as the runs are graded. Moved in the middle of it: both packs' days.
-    const laneOf = (w: ParsedWorkout) => laneOn(plan.athlete_id ? weekStart : shiftDate(weekStart, w.dayOfWeek));
-    const parts = [...new Set([0, 1, 2, 3, 4, 5, 6].map((d) => laneOn(shiftDate(weekStart, plan.athlete_id ? 0 : d))))].map((lane) => {
+    const laneOf = (w: ParsedWorkout) => laneOn(plan!.athlete_id ? weekStart : shiftDate(weekStart, w.dayOfWeek));
+    const parts = !plan ? [] : [...new Set([0, 1, 2, 3, 4, 5, 6].map((d) => laneOn(shiftDate(weekStart, plan.athlete_id ? 0 : d))))].map((lane) => {
       const workouts: ParsedWorkout[] = extractWorkouts(plan.parsed_workouts, lane);
       const { scale, packsUnclear } = planPaceBasis({
         planAthleteId: plan.athlete_id, parsedWorkouts: plan.parsed_workouts,
         lane, laneRefs: athRes.error ? null : packs.refs, thresholdSec: T,
       });
-      return { workouts: workouts.filter((w) => laneOf(w) === lane), scale, packsUnclear, opts: restateOptions(planEstimateOptions(workouts), scale) };
+      return { workouts: workouts.filter((w) => laneOf(w) === lane && !race?.days.has(w.dayOfWeek)), scale, packsUnclear, opts: restateOptions(planEstimateOptions(workouts), scale) };
     });
     // Nobody knows whose paces the club's week is in: no ⚡ rather than one priced by another pack's.
     if (parts.some((p) => p.packsUnclear)) { if (packs.unread) onUnread?.(); continue; }
+    if (race) {
+      // Written for this runner: at the paces it says.
+      const workouts = raceIn(race, laneOn(weekStart));
+      parts.push({ workouts, scale: 1, packsUnclear: undefined, opts: restateOptions(planEstimateOptions(workouts), 1) });
+    }
     let week = 0;
     for (const { workouts, scale, opts } of parts) for (const w of workouts) {
       if (w.optional) continue;

@@ -7,6 +7,7 @@ import { sendNotification } from '@/lib/notifications/send';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { PEOPLE_NO_CIRCLE, peopleInCircle } from '@/lib/publish/reach';
 import { CLUB_STORIES_KEY, pruneClubStories, readClubStories, untilFor, type ClubStory } from '@/lib/feed/club-stories';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ id: story.id, until: story.until, sent });
   } catch (err) {
-    console.error('[club-stories] failed:', err);
+    console.error('[club-stories] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
 }
@@ -72,7 +73,7 @@ export async function DELETE(request: Request) {
     await save(db, pruneClubStories(list, today));
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('[club-stories] delete failed:', err);
+    console.error('[club-stories] delete failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

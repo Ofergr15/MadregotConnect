@@ -434,8 +434,10 @@ describe.each([
     await refused(403);
   });
 
-  it('a super user may still delete one who is admin by an extra role', async () => {
-    row()!.extra_roles = ['admin'];
+  it.each([['role', { role: 'admin' }], ['extra role', { extra_roles: ['admin'] }], ['super user', { is_super_user: true }]])('an admin (%s) is refused to a super user too: the role goes first, then it works', async (_n2, over) => {
+    Object.assign(row()!, over);
+    await refused(403);
+    Object.assign(row()!, { role: 'runner', extra_roles: [], is_super_user: false });
     expect(await del()).toBe(200);
   });
 
@@ -479,12 +481,12 @@ it('eraseIdentityCopies on an id with nothing is a no-op', async () => {
   expect(await eraseIdentityCopies(c(), '99999999-9999-4999-8999-999999999999')).toEqual({ found: 0, failed: [] });
 });
 
-it('a primary-role admin is refused on /api/admin/users even to a super user, as before; /api/athletes allows it', async () => {
+it('a primary-role admin is refused on both older delete routes even to a super user', async () => {
   row()!.role = 'admin';
   const users2 = await import('@/app/api/admin/users/route');
   expect((await users2.DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status).toBe(403);
   const roster = await import('@/app/api/athletes/route');
-  expect((await roster.DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status).toBe(200);
+  expect((await roster.DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status).toBe(403);
 });
 
 it('a person with a coach record is never deleted: with a roster, with run photos, or with nothing', async () => {
@@ -567,7 +569,7 @@ describe('POST /api/admin/people/delete refuses an admin by an extra role too', 
     const r = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ athleteId: id, mode, confirmName: 'Dana Levi' }) }));
     return [r.status, (await r.json()).error];
   };
-  it.each(['soft', 'full'])('%s: refused to an admin, nothing changed; a super user may', async (mode) => {
+  it.each(['soft', 'full'])('%s: refused to an admin, nothing changed; to a super user too, until the role is off', async (mode) => {
     admin.isSuperUser = false;
     row()!.extra_roles = ['admin'];
     const before = JSON.stringify(t());
@@ -575,6 +577,8 @@ describe('POST /api/admin/people/delete refuses an admin by an extra role too', 
     expect(JSON.stringify(t())).toBe(before);
     expect(logins()).toHaveLength(3);
     admin.isSuperUser = true;
+    expect(await post(mode)).toEqual([400, 'protected']);
+    row()!.extra_roles = [];
     expect((await post(mode))[0]).toBe(200);
   });
   it('a primary-role admin and a super user stay refused even to a super user, and so does yourself', async () => {

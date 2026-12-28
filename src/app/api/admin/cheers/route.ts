@@ -9,6 +9,7 @@ import { sendNotification } from '@/lib/notifications/send';
 import { cheerTitle } from '@/lib/notifications/catalog';
 import { CHEER_REASONS, plainText, type CheerReason } from '@/lib/publish/model';
 import { publishClubPost } from '@/lib/publish/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ feedItemId: id, sent });
   } catch (err) {
-    console.error('[cheers] failed:', err);
+    console.error('[cheers] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
 }

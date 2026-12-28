@@ -11,7 +11,8 @@ import { cn, dayKeyRelation, dayKeyToDate, feedDayKey, resolveGroup } from '@/li
 import { useNavIdentity } from '@/lib/nav-items';
 import { useApi } from '@/lib/api';
 import { markAppReady } from '@/lib/app-ready';
-import { readSavedFeedPage, saveFeedPage } from '@/lib/feed/feed-cache';
+import { useFeatureKnown } from '@/lib/features/use-feature';
+import { noteAreaCut, readSavedFeedPage, releaseMaps, saveFeedPage, type FeedPage as SavedPage } from '@/lib/feed/feed-cache';
 import { fetchFeed, deletePost, fetchFeedItem, fetchFeedItemByActivity, FEED_PAGE_SIZE, takePrimedFeedPage } from '@/lib/feed-client';
 import { feedFocusFromParams } from '@/lib/feed/deep-link';
 import { FAVORITES_SQUAD, MINE_SQUAD } from '@/lib/feed/squad-filter';
@@ -59,7 +60,7 @@ import type { FeedItem } from '@/lib/feed/project';
 import type { FeedComment } from '@/lib/feed/comments';
 import { appScrollTop, scrollAppToTop } from '@/lib/app-scroll';
 import { getFeedScope, isDefaultScope, resetFeedScope, setFeedScope, useFeedScope } from '@/lib/feed/scope-store';
-import { cachedScope, loadScope, rememberScope, scopeKey } from '@/lib/feed/scope-cache';
+import { cachedScope, loadScope, outdated, rememberScope, scopeKey } from '@/lib/feed/scope-cache';
 import { appendFeedPage } from '@/lib/feed/pagination';
 
 const PAGE_SIZE = FEED_PAGE_SIZE;
@@ -119,14 +120,21 @@ function DayHeading({ dayKey }: { dayKey: string }) {
 // that auth model. Purely a seed for initial state: loadInitial() below still
 // runs on every mount and fully replaces it with fresh data, so pagination
 // (loadMore) and optimistic mutations are untouched.
-let lastFeedPage: { items: FeedItem[]; cursor: string | null } | null = null;
+let lastFeedPage: SavedPage | null = null;
+/** It is the copy from the device, not a page loaded in this visit: only that one waits for the switch. */
+let lastFromDevice = false;
 
 // The in-memory page from a moment ago, else the copy saved on the device by the
 // last visit (lib/feed/feed-cache) — what makes a returning open show the feed at
 // once instead of a skeleton under the splash. Safe to read in a state initializer
 // because the (app) layout never renders this page on the server.
-function seedPage() {
-  if (!lastFeedPage) lastFeedPage = readSavedFeedPage();
+// `areaCut`: the switch the saved copy has to agree with; null = not read yet.
+function seedPage(areaCut: boolean | null) {
+  if (lastFeedPage && outdated(lastFeedPage)) lastFeedPage = null;
+  if (!lastFeedPage) {
+    lastFeedPage = readSavedFeedPage(areaCut);
+    lastFromDevice = true;
+  }
   return lastFeedPage;
 }
 
@@ -135,9 +143,11 @@ export default function FeedPage() {
   // The saved page is the unfiltered feed: a member who left the feed on "mine"
   // opens on a skeleton for "mine", not on the club's runs (2026-10-13).
   const openedFiltered = !isDefaultScope(getFeedScope());
-  const [items, setItems] = useState<FeedItem[]>(() => (openedFiltered ? [] : seedPage()?.items ?? []));
-  const [cursor, setCursor] = useState<string | null>(() => (openedFiltered ? null : seedPage()?.cursor ?? null));
-  const [loading, setLoading] = useState(() => openedFiltered || !seedPage());
+  // The answer every switch of this page load comes from (lib/features/use-feature): no request of its own.
+  const areaCut = useFeatureKnown('route_area_cut');
+  const [items, setItems] = useState<FeedItem[]>(() => (openedFiltered ? [] : seedPage(areaCut)?.items ?? []));
+  const [cursor, setCursor] = useState<string | null>(() => (openedFiltered ? null : seedPage(areaCut)?.cursor ?? null));
+  const [loading, setLoading] = useState(() => openedFiltered || !seedPage(areaCut));
   const [loadingMore, setLoadingMore] = useState(false);
   // A failed "load more" stops the auto-load until the member taps retry. Without
   // it the observer re-armed the moment loadingMore went back to false, saw the
@@ -380,16 +390,19 @@ export default function FeedPage() {
 
 
   const loadSeq = useRef(0);
+  /** The load that runs now has ended: with nothing on the screen there is no more to wait for. */
+  const loadEndedRef = useRef(false);
   // Which filter the list on screen belongs to. Starts as the unfiltered feed,
   // because that is what the seeded page above is.
   const shownScopeRef = useRef(scopeKey('all', null));
   const loadInitial = useCallback(async () => {
     const seq = ++loadSeq.current;
+    loadEndedRef.current = false;
     setMoreFailed(false);
     const key = scopeKey(filter, squad);
     const unfiltered = filter === 'all' && !squad;
     const cached = unfiltered
-      ? (lastFeedPage ? { items: lastFeedPage.items, cursor: lastFeedPage.cursor } : null)
+      ? (lastFeedPage && !outdated(lastFeedPage) ? { items: lastFeedPage.items, cursor: lastFeedPage.cursor } : null)
       : cachedScope(filter, squad);
     const scopeChanged = shownScopeRef.current !== key;
     if (scopeChanged) {
@@ -408,8 +421,8 @@ export default function FeedPage() {
       // The shell may already have the unfiltered page in flight
       // (primeFeedFirstPage). If that early request failed, ask again.
       const primed = unfiltered ? takePrimedFeedPage() : null;
-      const { items: page, cursor: nextCursor } = primed
-        ? await primed.then((r) => ({ items: r.items, cursor: r.nextCursor })).catch(() => loadScope(filter, squad))
+      const { items: page, cursor: nextCursor, routesCut } = primed
+        ? await primed.then((r): SavedPage => ({ items: r.items, cursor: r.nextCursor, routesCut: r.routesCut })).catch(() => loadScope(filter, squad))
         : await loadScope(filter, squad);
       // A newer choice was made while this one was on the wire: its answer wins.
       if (seq !== loadSeq.current) return;
@@ -425,18 +438,38 @@ export default function FeedPage() {
         setPendingFresh(null);
       }
       freshLoadedRef.current = true;
-      rememberScope(filter, squad, page, nextCursor);
+      rememberScope(filter, squad, page, nextCursor, routesCut);
       // Only the unfiltered club feed is kept on the device.
       if (unfiltered) {
-        lastFeedPage = { items: page, cursor: nextCursor };
-        saveFeedPage(page, nextCursor);
+        lastFeedPage = { items: page, cursor: nextCursor, routesCut };
+        lastFromDevice = false;
+        saveFeedPage(page, nextCursor, routesCut);
       }
     } catch (err: unknown) {
       if (seq === loadSeq.current) setError((err as Error).message || t('loadError'));
     } finally {
-      if (seq === loadSeq.current) setLoading(false);
+      if (seq === loadSeq.current) { loadEndedRef.current = true; setLoading(false); }
     }
   }, [t, filter, squad]);
+
+  // The switch is known, and the page on the screen is still the saved one: its maps come back, or, when it was made
+  // under the other state, it goes and the fresh page takes its place.
+  useEffect(() => {
+    if (areaCut === null) return;
+    noteAreaCut(areaCut);
+    if (freshLoadedRef.current || !lastFeedPage || !lastFromDevice) return;
+    if (areaCut === !!lastFeedPage.routesCut) {
+      lastFeedPage = { ...lastFeedPage, items: releaseMaps(lastFeedPage.items) };
+      setItems(releaseMaps);
+      return;
+    }
+    lastFeedPage = null;
+    readSavedFeedPage(areaCut); // drops the copy on the device too
+    if (shownScopeRef.current !== scopeKey('all', null)) return;
+    setItems([]);
+    setCursor(null);
+    setLoading(!loadEndedRef.current);
+  }, [areaCut]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !cursor || !freshLoadedRef.current) return;

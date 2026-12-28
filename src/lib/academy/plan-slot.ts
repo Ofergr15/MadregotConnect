@@ -25,6 +25,7 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 import { resolveLibraryWorkout, type LibraryEntry } from './library';
+import { withPacedFor } from './paced-for';
 import { repaceWeek } from './repace';
 import { resolveThreshold, withBandNote } from './day-send';
 
@@ -116,7 +117,7 @@ export function materialiseWeek(
         skipped.push({ dayOfWeek, entryId: slot.entry.id, name: slot.entry.name, reason: 'no-test' });
         continue;
       }
-      workouts.push(resolved);
+      workouts.push(withPacedFor(resolved, priced.sec));
       // A band's pace is not this trainee's own: no pace alarm on it (the safe direction).
       if (priced.basis === 'band') everyPaceIsTheirs = false;
       continue;

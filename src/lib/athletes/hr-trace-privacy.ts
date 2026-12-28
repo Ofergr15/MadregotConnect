@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * The runner-wide switch for the heart-rate trace on the run page (migration 147).
@@ -33,7 +34,7 @@ export async function readHrTraceSetting(supabase: SupabaseClient, athleteId: st
     if (!data) return true;
     return (data as { hr_trace_public?: boolean | null }).hr_trace_public !== false;
   } catch (err) {
-    console.error('hr_trace_public not read:', err);
+    console.error('hr_trace_public not read:', errorCode(err));
     return 'unread';
   }
 }

@@ -6,6 +6,7 @@ import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accou
 import { callerVisibility, isTestAccountCaller } from '@/lib/athletes/test-caller-scope';
 import { unlistedFor } from '@/lib/search/unlisted';
 import { MEMBER_SEARCH_MIN_QUERY, memberHits, memberSearchLimiter, type RosterRow } from '@/lib/members/search';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
     const members = memberHits(rows, q, { hidden, packId: pack, packNames });
     return NextResponse.json({ members });
   } catch (error) {
-    console.error('Member search failed:', error);
+    console.error('Member search failed:', errorCode(error));
     return NextResponse.json({ error: 'Search failed', code: 'internal' }, { status: 500 });
   }
 }

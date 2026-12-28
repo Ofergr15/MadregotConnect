@@ -28,7 +28,7 @@ export async function GET(request: Request) {
   try {
     return await needsYou(request);
   } catch (err) {
-    console.error('[admin/needs-you] failed:', err);
+    console.error('[admin/needs-you] failed:', errorCode(err));
     reportRouteError('admin/needs-you', err);
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }

@@ -11,6 +11,7 @@ import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { clubHiddenIds } from '@/lib/youth/world';
 import { readResults, type ChampionsRead } from './server';
 import { DISTANCE_LONG, TOP, enteredVerb, fmtRaceTime, isMan, isWoman, placeOf, type ResultRow } from './table';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** The champions table under `club_result_approval` (off: the very same rows). */
 
@@ -50,7 +51,7 @@ export async function postChampionCard(db: SupabaseClient, rows: ResultRow[], id
     await publishClubPost(db as never, {
       body: `🏅 ${mentionToken(mine.name, mine.athleteId)} ${enteredVerb(mine.gender)} למקום ${place} באלופי המדרגות · ${DISTANCE_LONG[mine.distance]} · ${fmtRaceTime(mine.seconds)}`,
       payload: { kind: 'celebration', celebrationType: 'achievement', honoreeIds: [mine.athleteId], honoreeId: mine.athleteId, date: today, until, champions: { distance: mine.distance, place, resultId: id } },
-    }).then(() => { posted = true; }).catch((e) => console.warn('champions post failed', e));
+    }).then(() => { posted = true; }).catch((e) => console.warn('champions post failed', errorCode(e)));
   }
   return { place, posted };
 }

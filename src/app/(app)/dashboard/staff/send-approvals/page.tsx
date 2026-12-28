@@ -179,6 +179,7 @@ export default function SendApprovalsPage() {
                 <div className="border-t-[0.5px] border-black/10 py-3 group-first:border-t-0">
                   <p dir="auto" className="text-[15px] font-bold text-ink-900">{i.title}</p>
                   <p className="text-balance text-[14px] tabular-nums text-ink-500">{outcome(i)}</p>
+                  {!!i.notKnown && <p className="text-balance text-[14px] tabular-nums text-ink-900">{t('notKnown', { count: i.notKnown })}</p>}
                   {i.state === 'approved' && (
                     <>
                       <button type="button" disabled={!!busy} onClick={() => void answer(i, 'stop')} className={`${second} mt-2`}>{t('stop')}</button>

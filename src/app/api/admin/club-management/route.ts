@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { buildChart, buildCuts, buildFunnel, buildWaiting } from '@/lib/admin/club-management';
 import { clubManagementParts, loadClubPeople, NotRead, PARTS, type Part } from '@/lib/admin/club-management-server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
-    console.error('Failed to build the club management numbers:', err);
+    console.error('Failed to build the club management numbers:', errorCode(err));
     return NextResponse.json({ error: 'Failed to load' }, { status: err instanceof NotRead ? 503 : 500 });
   }
 }

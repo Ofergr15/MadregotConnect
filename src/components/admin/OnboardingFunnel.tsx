@@ -10,7 +10,7 @@ import { ApproveRefused } from './ApproveRefused';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
-import { Card, Spinner } from '@/components/ui';
+import { Card, Spinner, LoadError } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { laneStages, type JourneyPerson, type LaneStage } from '@/lib/onboarding/journey';
 import { useFeature } from '@/lib/features/use-feature';
@@ -86,7 +86,7 @@ export function OnboardingFunnel() {
     return { club: recount(data.journey.club), academy: recount(data.journey.academy) };
   }, [data, range]);
 
-  if (error) return <p className="mt-10 text-center text-sm text-accent-red">{t('loadError')}</p>;
+  if (error && !data) return <LoadError title={t('loadError')} onRetry={() => { void mutate(); }} />;
   if (!data || !view) return <div className="mt-20 flex justify-center"><Spinner size={28} /></div>;
 
   const lanes = (['club', 'academy'] as const).filter((k) => lane === 'all' || lane === k);

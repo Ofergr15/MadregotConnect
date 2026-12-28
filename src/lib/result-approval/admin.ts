@@ -13,6 +13,7 @@ import { rowLists } from './lists';
 import { groupKeyOf, leftOutIds } from './notify';
 import { placesOf, sexOf, type ApprovalStatus, type ApprovalTable, type Decision } from './rule';
 import { APPROVAL_EVENTS, APPROVALS, DECISION_COLS, toDecision } from './store';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /** What an admin reads and decides (GET / POST /api/admin/result-approvals). The JSON contract: RESULT-APPROVAL-27-12.md, section 4. */
 
@@ -50,7 +51,7 @@ export const listKey = (table: ApprovalTable, bucket: string) => `${table}:${buc
 export async function publicLists(db: Db): Promise<PublicLists> {
   const [snapshot, roster, rows] = await Promise.all([
     readClubRecords(db), readRoster(db, israelToday()),
-    rowLists(db).catch((err): PublicLists => { console.error('[result-approval] champions and test lists not read:', err); return new Map(); }),
+    rowLists(db).catch((err): PublicLists => { console.error('[result-approval] champions and test lists not read:', errorCode(err)); return new Map(); }),
   ]);
   const hidden = new Set(roster.filter((p) => p.optOut || p.hidesPace).map((p) => p.id));
   return new Map([...rows, ...(snapshot?.approvals ? snapshot.buckets : []).map((b) => [listKey('records', b.key),
@@ -224,7 +225,7 @@ export async function decide(db: Db, o: { action: Action; items: Array<{ id: str
   const current = async () => (await toGroups(db, (await readItems(db, ids)).filter((d) => d.status !== 'withdrawn'), o.me)).flatMap((g) => g.items);
   if (data !== 'ok') return { ok: false, code: 'changed', items: await current() };
   // It is saved already: rows that cannot be read now may not turn that into "not saved".
-  return { ok: true, items: await current().catch((err) => { console.error('[result-approval] decided, but the rows were not read:', err); return []; }) };
+  return { ok: true, items: await current().catch((err) => { console.error('[result-approval] decided, but the rows were not read:', errorCode(err)); return []; }) };
 }
 
 /**
@@ -239,7 +240,7 @@ async function afterDecision(db: Db, action: Action, rows: Decision[]): Promise<
     if (stored) await writeClubRecords(db, withoutResults(stored, records));
     await markClubRecordsStale(db);
   } catch (err) {
-    console.error('[result-approval] the club table was not marked:', err);
+    console.error('[result-approval] the club table was not marked:', errorCode(err));
   }
   if (action !== 'approve') return;
   // A run has one card, with every distance of it that was approved here. One run after the other: each looks for its card first.
@@ -252,5 +253,5 @@ async function afterDecision(db: Db, action: Action, rows: Decision[]): Promise<
   }
   for (const run of runs.values()) await postCardOnApproval(db, run);
   const champions = rows.filter((d) => d.table === 'champions').map((d) => d.resultKey);
-  if (champions.length) await postApprovedChampions(db as never, champions).catch((err) => console.error('[result-approval] champions card not posted:', err));
+  if (champions.length) await postApprovedChampions(db as never, champions).catch((err) => console.error('[result-approval] champions card not posted:', errorCode(err)));
 }

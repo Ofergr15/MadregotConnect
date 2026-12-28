@@ -10,6 +10,7 @@ import { removeOwnLogins } from '@/lib/admin/logins';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
 import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
+import { type ClubRunnerRow, keepSomebody, leavesNobody, statusRefusal } from '@/lib/admin/member-status';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { APPROVE_FIRST, DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { HIDDEN_NAME, neverLetIn, OPEN, waitingView } from '@/lib/admin/not-let-in';
@@ -23,7 +24,7 @@ import { athleteWriteError, denyAthleteWrite } from '@/lib/auth/athlete-write-sc
 import { groupChangeDate } from '@/lib/groups/pending-change';
 import { personEdit, refuseClubOnly } from '@/lib/groups/pack-manage-right';
 import { notifyPackScheduled } from '@/lib/groups/pack-move';
-import { writePackMove } from '@/lib/groups/write-pack-move';
+import { auditSaturday, writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { notifyMembershipChange } from '@/lib/academy/membership-notify';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
@@ -334,9 +335,13 @@ export async function PUT(request: Request) {
       const groupId = body.pendingGroupId || null;
       // It goes into the filter below as text.
       if (groupId && !/^[\w-]+$/.test(String(groupId))) return NextResponse.json({ error: 'Unknown pack' }, { status: 400 });
-      const { refused } = await personEdit(supabase, auth.user, id, { toGroupId: groupId });
+      const { refused, clubPack } = await personEdit(supabase, auth.user, id, { toGroupId: groupId, cancels: !groupId });
       if (refused) return NextResponse.json(refused.body, { status: refused.status });
       const from = groupId ? groupChangeDate(israelToday()) : null;
+      if (clubPack) {
+        const unrecorded = await auditSaturday(supabase, { athleteId: id, toGroupId: groupId, from, byAthleteId: auth.user.athleteId, byEmail: auth.user.email || null });
+        if (unrecorded) throw unrecorded;
+      }
       // The same move sent again (a retry, a second tap) writes nothing and tells nobody. It is one UPDATE
       // that matches only while this move is not waiting yet: of two at once, the database lets one match.
       const write = supabase
@@ -390,10 +395,17 @@ export async function PUT(request: Request) {
     }
 
     // The other way back into the club: same rule as the restore button (entry-queue/remove).
-    if (status && status !== 'removed') {
-      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email, approved, role, extra_roles, is_super_user').eq('id', id).maybeSingle();
+    let statusOf: (ClubRunnerRow & { status?: string | null }) | null = null;
+    if (status) {
+      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email, status, approved, role, extra_roles, is_super_user').eq('id', id).maybeSingle();
       if (rowError) throw rowError;
-      if (row && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
+      // Who may change the status of whom, before anything is written.
+      const refusal = row && statusRefusal(auth.user, id, row, status);
+      if (refusal) return NextResponse.json(refusal, { status: 403 });
+      const nobody = row && await leavesNobody(supabase, id, row, status);
+      if (nobody) return NextResponse.json(nobody, { status: 400 });
+      statusOf = row;
+      if (row && status !== 'removed' && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
       // Letting somebody in is an approval (/api/admin/approve), an admin's too: it also mails them and closes the request.
       if (status === 'active' && row && neverLetIn(row)) return NextResponse.json({ error: APPROVE_FIRST, code: 'approve_first' }, { status: 409 });
     }
@@ -455,6 +467,7 @@ export async function PUT(request: Request) {
     const { row: athlete, error } = await writeDated<{ row: Record<string, unknown> | null; error: unknown }>(updates, (values) => groupId !== undefined
       ? writePackMove(supabase, {
           athleteId: id, toGroupId: groupId, byAthleteId: auth.user.athleteId, columns: WRITTEN_COLUMNS, alsoWrite: values,
+          ...(clubPack ? { audited: { email: auth.user.email || null } } : {}),
         })
       : supabase
           .from('athletes')
@@ -468,6 +481,8 @@ export async function PUT(request: Request) {
     if (error) throw error;
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
+    const nobodyLeft = statusOf && await keepSomebody(supabase, auth.user, id, statusOf, status);
+    if (nobodyLeft) return NextResponse.json(nobodyLeft, { status: nobodyLeft.code === 'protected' ? 403 : 400 });
     if (status === 'removed') await endChatSession(id, supabase); // best effort, logged there
 
     await endEasy?.();
@@ -539,7 +554,7 @@ export async function DELETE(request: Request) {
       );
     }
 
-    // An admin is deleted only by a super user, and nobody deletes themselves here (POST /api/account/delete).
+    // An admin or a super user is not deleted (the role goes first), and nobody deletes themselves here (POST /api/account/delete).
     const refusal = deleteTargetRefusal(user, id, target ?? null);
     if (refusal) return NextResponse.json(refusal, { status: 403 });
 

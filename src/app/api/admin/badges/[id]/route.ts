@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return NextResponse.json({ badge: data });
   } catch (error) {
-    console.error('Failed to update badge:', error);
+    console.error('Failed to update badge:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update badge' }, { status: 500 });
   }
 }
@@ -97,7 +98,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Failed to delete badge:', error);
+    console.error('Failed to delete badge:', errorCode(error));
     return NextResponse.json({ error: 'Failed to delete badge' }, { status: 500 });
   }
 }

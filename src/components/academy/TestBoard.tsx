@@ -8,7 +8,7 @@ export const TESTS_CHANGED_EVENT = 'mc:academy-tests-changed';
 import { CalendarCheck2, CalendarPlus, Inbox, MessageSquareQuote } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { ConfirmSheet, Sheet } from '@/components/ui';
+import { ConfirmSheet, Sheet, LoadError } from '@/components/ui';
 import { initialsOf } from './types';
 import { InviteToTestSheet, type InviteTarget } from './InviteToTestSheet';
 import { scoped } from '@/lib/academy/client-scope';
@@ -440,7 +440,7 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
     );
   }
   if (state === 'error' || !board) {
-    return <p className="py-6 text-center text-xs text-accent-red-ink" dir="rtl">{t('loadError')}</p>;
+    return <LoadError title={t('loadError')} onRetry={() => { setState('loading'); void load(); }} />;
   }
 
   /**

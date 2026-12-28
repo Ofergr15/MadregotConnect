@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { aiCoachGate, coachErr, giveConsent } from '@/lib/ai-coach/service';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (isMissingTable(error)) return coachErr(503, 'unavailable', 'The AI coach is not set up yet');
-    console.error('[ai-coach] consent failed:', error);
+    console.error('[ai-coach] consent failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save consent'), { status: 500 });
   }
 }

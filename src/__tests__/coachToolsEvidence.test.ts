@@ -9,7 +9,7 @@ const WEEK = '2026-10-11';
 let beside: object[] = [];
 const from = (t: string) => {
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'in', 'gte', 'lte', 'eq', 'order']) q[m] = () => q;
+  for (const m of ['select', 'in', 'gte', 'lte', 'eq', 'order', 'range']) q[m] = () => q;
   q.then = (ok: (v: unknown) => unknown) => Promise.resolve(t === 'weekly_plans'
     ? { data: [{ id: 'p', athlete_id: 't1', week_start_date: WEEK, status: 'pushed', parsed_workouts: { workouts: [] } }, ...beside], error: null }
     : { data: athlete && !athletesError ? [athlete] : null, error: athletesError }).then(ok);

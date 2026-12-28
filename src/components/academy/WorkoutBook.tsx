@@ -14,7 +14,7 @@ import { NotCompared } from './book/BookDuplicate';
 import { bookRefusal, notCompared, type BookRefusal } from '@/lib/academy/book-refusal';
 import { classifyShape } from '@/lib/academy/book-classify';
 import { fromLibrarySteps } from '@/lib/academy/book-steps';
-import { SaveFailed } from '@/components/ui';
+import { SaveFailed, LoadError, PartialNote } from '@/components/ui';
 import {
   LIBRARY_KINDS,
   duplicateEntry,
@@ -406,6 +406,7 @@ export function WorkoutBook() {
       const data = await res.json();
       if (isCancelled()) return;
       if (!res.ok) { setError(data?.error || tb('loadFailed')); return; }
+      setError(null);
       setNotSetUp(!!data.tableMissing);
       setEntries((data.entries || []) as LibraryEntry[]);
       if (data.viewer) setViewer(data.viewer as Viewer);
@@ -436,13 +437,20 @@ export function WorkoutBook() {
     setSaveError(null);
     setRefusal(null);
     try {
-      const editingId = editing?.mode === 'edit' ? editing.entry.id : null;
+      const read = editing?.mode === 'edit' ? editing.entry : undefined, editingId = read?.id ?? null;
       const res = await fetch('/api/academy/library', {
         method: editingId ? 'PATCH' : 'POST',
         headers: { ...(await apiHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(editingId ? { id: editingId, action: 'edit' } : {}), ...payload, ...(saveAnyway ? { saveAnyway } : {}) }),
+        body: JSON.stringify({ ...(editingId ? { id: editingId, action: 'edit', was: read && { name: read.name, kind: read.kind, notes: read.notes, steps: read.steps } } : {}), ...payload, ...(saveAnyway ? { saveAnyway } : {}) }),
       });
       const data = await res.json();
+      if (res.status === 409 && data?.code === 'conflict') {
+        // Another coach saved it meanwhile. What was typed stays on the page; the list behind it holds the workout as it is now.
+        setSaveError(tb('changedMeanwhile'));
+        const now = data.entry as LibraryEntry | undefined;
+        if (now) setEntries(list => (list || []).map(e => (e.id === now.id ? now : e)));
+        return;
+      }
       if (!res.ok) {
         const refused = bookRefusal(res.status, data, { name: payload.name, what: JSON.stringify(payload.steps), anyway: saveAnyway });
         if (refused) setRefusal(refused); else setSaveError(data?.error || tb('saveFailed'));
@@ -516,7 +524,8 @@ export function WorkoutBook() {
 
   const unclassifiedCount = entries ? unclassifiedOf(entries).length : 0;
 
-  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error}</p>;
+  // A re-read that failed after a save keeps the book on screen.
+  if (error && !entries) return <LoadError title={tb('loadFailed')} onRetry={() => { setError(null); void reload(); }} />;
   // Said plainly rather than as an empty book: migration 109 is pasted in by hand, and a
   // screen that looks merely empty is one nobody thinks to go and apply a migration for.
   if (notSetUp) {
@@ -546,6 +555,7 @@ export function WorkoutBook() {
 
   return (
     <>
+      {error && <PartialNote text={tb('loadFailed')} onRetry={() => { setError(null); void reload(); }} />}
       {/* The manager's one-time door: every workout the app already holds, reviewed, into
           the canon (book v3). Nothing is written until the review screen's button. */}
       {viewer.isManager && (

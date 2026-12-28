@@ -9,12 +9,15 @@
  *              table isn't there yet, just the latest cron/tick heartbeat
  *   errors     last 24 h: client errors, server errors seen by clients, refused pushes, failed emails
  *   stravaNotifications  did any Strava notification arrive in 24 h, while members are connected
- *   queues     overdue scheduled notifications, plan pushes pending/backing off/failed
+ *   queues     overdue scheduled notifications, plan pushes pending/backing off/failed, timed plans that missed their hour
  *
  * Every number is a COUNT (head:true) or one newest timestamp — no rows, names or error text
  * leave the server, same rule as /api/health. Each read is independent: one failing (a table
  * or column from an unapplied migration) turns into `null` for that number, never a 500.
  */
+
+import { LATE_PUBLISH_HOURS } from '@/lib/plan-builder/constants';
+import { israelToday, planWeekStartOf } from '@/lib/utils';
 
 export const STALE_SYNC_MS = 24 * 3_600_000;
 export const WINDOW_MS = 24 * 3_600_000;
@@ -46,7 +49,9 @@ export interface StatusReport {
   stravaNotifications: StravaNotifications;
   crons: { source: 'cron_runs' | 'tick_heartbeat'; lastTickAt: string | null; runs: CronStatus[] };
   errors24h: { clientErrors: number | null; apiErrors: number | null; pushRefused: number | null; emailFailed: number | null };
-  queues: { notificationsOverdue: number | null; planPushPending: number | null; planPushBackoff: number | null; planPushFailed: number | null };
+  queues: { notificationsOverdue: number | null; planPushPending: number | null; planPushBackoff: number | null; planPushFailed: number | null;
+    /** Timed weeks, this one's and later, whose hour passed so long ago that only a person publishes them now (plan-builder isLatePublish). */
+    planPublishLate: number | null };
 }
 
 async function count(q: Q): Promise<number | null> {
@@ -130,7 +135,7 @@ async function stravaNotifications(db: StatusDb, nowMs: number): Promise<StravaN
 export async function collectStatus(db: StatusDb, nowMs = Date.now()): Promise<StatusReport> {
   const since = new Date(nowMs - WINDOW_MS).toISOString();
   const now = new Date(nowMs).toISOString();
-  const [garmin, strava, notifications, cronStatus, clientErrors, apiErrors, pushRefused, emailFailed, notificationsOverdue, planPushPending, planPushBackoff, planPushFailed] = await Promise.all([
+  const [garmin, strava, notifications, cronStatus, clientErrors, apiErrors, pushRefused, emailFailed, notificationsOverdue, planPushPending, planPushBackoff, planPushFailed, planPublishLate] = await Promise.all([
     provider(db, 'garmin', nowMs),
     provider(db, 'strava', nowMs),
     stravaNotifications(db, nowMs),
@@ -145,6 +150,8 @@ export async function collectStatus(db: StatusDb, nowMs = Date.now()): Promise<S
     count(db.from('plan_push_status').select('athlete_id', head).eq('state', 'pending')),
     count(db.from('plan_push_status').select('athlete_id', head).eq('state', 'backoff')),
     count(db.from('plan_push_status').select('athlete_id', head).eq('state', 'failed').gte('updated_at', since)),
+    count(db.from('weekly_plan_versions').select('id', head).eq('state', 'scheduled').lt('publish_at', new Date(nowMs - LATE_PUBLISH_HOURS * 3_600_000).toISOString())
+      .gte('week_start', planWeekStartOf(israelToday(new Date(nowMs))))),
   ]);
   return {
     checkedAt: now,
@@ -152,6 +159,6 @@ export async function collectStatus(db: StatusDb, nowMs = Date.now()): Promise<S
     stravaNotifications: notifications,
     crons: cronStatus,
     errors24h: { clientErrors, apiErrors, pushRefused, emailFailed },
-    queues: { notificationsOverdue, planPushPending, planPushBackoff, planPushFailed },
+    queues: { notificationsOverdue, planPushPending, planPushBackoff, planPushFailed, planPublishLate },
   };
 }

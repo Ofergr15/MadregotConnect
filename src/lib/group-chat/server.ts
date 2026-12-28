@@ -11,6 +11,7 @@ import { chatClosesOn } from '@/lib/stream/closes-switch';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { recentlySynced, rosterUnsure, visibleGroupIds } from './logic';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * The group's channel id. Reuses the b23 pack channel key on purpose: a pack chat that already
@@ -79,7 +80,7 @@ export async function ensureGroupChannel(
   if (members.length) {
     try { await channel.create(); } catch { /* exists */ }
     for (const part of inParts(members)) {
-      try { await channel.addMembers(part); } catch (err) { console.warn('group chat: addMembers failed', err); }
+      try { await channel.addMembers(part); } catch (err) { console.warn('group chat: addMembers failed', errorCode(err)); }
     }
   }
   const removed: string[] = [];
@@ -93,7 +94,7 @@ export async function ensureGroupChannel(
     for (const part of inParts(leaving)) { await channel.removeMembers(part); removed.push(...part); }
   } catch (err) {
     clean = false;
-    console.warn('group chat: removing stale members failed', err);
+    console.warn('group chat: removing stale members failed', errorCode(err));
   }
   // Whoever is out now may belong again in a minute (their birth date is saved): the next open checks the room.
   if (removed.length || !clean) recentlySynced.forget(groupId);
@@ -132,7 +133,7 @@ export async function syncGroupChats(db: SupabaseClient, groupIds: Array<string 
       if (!(await ensureGroupChannel(stream, db, gid, room, opts.createdBy ?? null)).clean) clean = false;
     } catch (err) {
       clean = false;
-      console.warn('group chat: membership sync failed', gid, err);
+      console.warn('group chat: membership sync failed', gid, errorCode(err));
     }
   }
   return clean;

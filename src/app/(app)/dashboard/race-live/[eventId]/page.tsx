@@ -4,7 +4,7 @@ import { use, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Spinner } from '@/components/ui';
+import { Spinner, LoadError } from '@/components/ui';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { formatClock } from '@/lib/race-live/core';
 import { boardPhase, resultsOrder, viewerLine, type ViewerLine, type ViewerRunnerInput } from '@/lib/race-live/viewer';
@@ -48,7 +48,7 @@ export default function RaceLiveViewerPage({ params }: { params: Promise<{ event
   const [now, setNow] = useState(() => Date.now());
   const [frozen, setFrozen] = useState(false);
   // After the race window (+ grace) the results freeze: no more polling (task 82).
-  const { data, error } = useApi<Board>(`/api/race-live/${encodeURIComponent(eventId)}`, { refreshInterval: frozen ? 0 : 30_000 });
+  const { data, error, mutate } = useApi<Board>(`/api/race-live/${encodeURIComponent(eventId)}`, { refreshInterval: frozen ? 0 : 30_000 });
   const online = useBrowserOnline();
   // When the page last got an answer — the offline banner says how old the board on screen is.
   const lastOk = useRef<number | null>(null);
@@ -79,7 +79,7 @@ export default function RaceLiveViewerPage({ params }: { params: Promise<{ event
     </p>
   );
 
-  if (error && !data) return <div className="mx-auto max-w-lg space-y-3 px-4 pt-4">{banner}<p className="p-6 text-center text-ink-500">{t('loadFailed')}</p></div>;
+  if (error && !data) return <div className="mx-auto max-w-lg space-y-3 px-4 pt-4">{banner}<LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} /></div>;
   if (!data) return <div className="flex justify-center py-16"><Spinner /></div>;
   if (!data.enabled) return <p className="p-6 text-center text-ink-500">{t('notOpen')}</p>;
 

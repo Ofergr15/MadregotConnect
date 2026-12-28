@@ -4,6 +4,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { eventExists, sponsorErr, sponsorStaffGate, writeOf } from '@/lib/sponsors/manage-server';
 import { CARD_PLACEMENTS, SPONSORS_TABLE, SPONSOR_STAFF_COLS, isSponsorId, toStaffSponsor, validSponsorWrite, type SponsorStaffRow } from '@/lib/sponsors/sponsors';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (error) throw error;
     return NextResponse.json({ sponsor: toStaffSponsor(data, israelToday()) });
   } catch (error) {
-    console.error('[sponsors/manage/:id] PATCH failed:', error);
+    console.error('[sponsors/manage/:id] PATCH failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save the sponsor'), { status: 500 });
   }
 }
@@ -65,7 +66,7 @@ export async function DELETE(request: Request, ctx: Ctx) {
     if (error) throw error;
     return new Response(null, { status: 204 });
   } catch (error) {
-    console.error('[sponsors/manage/:id] DELETE failed:', error);
+    console.error('[sponsors/manage/:id] DELETE failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to remove the sponsor'), { status: 500 });
   }
 }

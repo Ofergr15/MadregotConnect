@@ -12,6 +12,7 @@ import {
   YOUTH_MESSAGES_FEATURE, YOUTH_MESSAGES_TAB, YOUTH_MESSAGES_TABLE, YOUTH_MESSAGE_COLS, YOUTH_PAGE, YOUTH_PER_HOUR,
   toYouthMessage, type YouthMessage, type YouthMessageRow,
 } from './messages';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * The server side of the U21 youth ↔ staff thread (set 13.12 C10): the gate, the reads, the
@@ -195,7 +196,7 @@ export async function notifyYouthMessage(db: Db, p: { seat: 'youth' | 'staff'; a
   try {
     recipients = await youthMessageRecipients(db, p);
   } catch (e) {
-    console.error('[youth/messages] recipients failed:', e);
+    console.error('[youth/messages] recipients failed:', errorCode(e));
     return 0;
   }
   const toStaff = p.seat === 'youth';
@@ -213,7 +214,7 @@ export async function notifyYouthMessage(db: Db, p: { seat: 'youth' | 'staff'; a
         objectId: p.youthId,
       });
     } catch (e) {
-      console.error('[youth/messages] notify failed:', e);
+      console.error('[youth/messages] notify failed:', errorCode(e));
     }
   }));
   return recipients.length;

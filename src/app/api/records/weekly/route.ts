@@ -9,6 +9,7 @@ import { recordsGate } from '@/lib/records/gate';
 import { dayKmOf, parseWeekOffset, type DayKmRow } from '@/lib/records/day-km';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { fetchPeriodTotals, israelMonthRange, parseBoardGroup, parseBoardPeriod, rosterInGroup } from '@/lib/records/period';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,7 +108,7 @@ export async function GET(request: Request) {
       ...choice.echo,
     });
   } catch (err: any) {
-    console.error('records/weekly error:', err);
+    console.error('records/weekly error:', errorCode(err));
     return NextResponse.json({ error: 'Failed to build the weekly board' }, { status: 500 });
   }
 }

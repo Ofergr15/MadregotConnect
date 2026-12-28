@@ -7,6 +7,7 @@ import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { signupRequestCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
+import { appMailOn } from '@/lib/onboarding/app-mail';
 import { signupChannel } from '@/lib/onboarding/channel';
 import { mayTryAgain } from '@/lib/onboarding/signup-correction';
 import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-status';
@@ -153,7 +154,9 @@ async function tellEverybody(db: SupabaseClient, row: RequestRow, fullName: stri
       copy: (locale) => signupRequestCopy(locale, { name, pending: count ?? 1 }),
     });
   });
-  await quietly(() => notifyRegistrationReceived({ email: row.email, name: fullName, signupRequestId: row.id }));
+  // `signup_received_mail_app`: whoever wrote from the app is not told to install it.
+  const app = channel === 'app_ios' && await appMailOn('signup_received_mail_app', db);
+  await quietly(() => notifyRegistrationReceived({ email: row.email, name: fullName, signupRequestId: row.id, ...(app ? { via: 'app' as const } : {}) }));
 }
 
 /** The request a key opens, or null. Not readable = throws. */

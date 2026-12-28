@@ -3,6 +3,7 @@ import { israelToday } from '@/lib/utils';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { readRoster } from './server';
 import { newClubRecords, clubRecordBody, CLUB_RECORD_KIND, type BucketLike } from './club-record-card';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * Post one card per record that fell between `before` and `after`. Best effort:
@@ -40,7 +41,7 @@ export async function postClubRecordCards(
     }
     return posted;
   } catch (err) {
-    console.warn('club record cards skipped:', err);
+    console.warn('club record cards skipped:', errorCode(err));
     return 0;
   }
 }

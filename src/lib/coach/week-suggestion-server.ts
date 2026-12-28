@@ -16,6 +16,7 @@ import {
   buildSuggestion, completionPct, mergeIntoWeek, parseWorkoutsBody, sessionKeys, suggestionOut,
   type BasisWeek, type SourceShape, type SuggestionRow,
 } from './week-suggestion';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * Week suggestions — the reads and writes behind /api/coach/week-suggestion (staff only).
@@ -72,6 +73,7 @@ export async function loadBasis(db: Db, group: number, target: string): Promise<
     youthAthleteIds(db),
   ]);
   if (plansRes.error) throw new Error(plansRes.error.message);
+  if (groupsRes.error) throw new Error(groupsRes.error.message);
   if (youth.failed) throw new Error('youth read failed');
   const adult = (id: string | null | undefined) => !id || !youth.ids.has(id);
   type PlanRow = { id: string; week_start_date: string; parsed_workouts: unknown; status: string; created_at: string | null };
@@ -85,12 +87,18 @@ export async function loadBasis(db: Db, group: number, target: string): Promise<
     .filter((g) => resolveGroup(g.name).index + 1 === group).map((g) => g.id);
   let members = 0;
   if (packIds.length) {
-    const { data } = await db.from('athletes').select('id, status').eq('coach_id', COACH_ID).in('group_id', packIds);
+    const { data, error } = await db.from('athletes').select('id, status').eq('coach_id', COACH_ID).in('group_id', packIds);
+    if (error) throw new Error(error.message);
     members = ((data || []) as Array<{ id: string; status: string | null }>).filter((a) => (a.status ?? 'active') === 'active' && adult(a.id)).length;
   }
   const planIds = [...newest.values()].map((r) => r.id);
+  const matchesRes = planIds.length
+    ? await db.from('activity_plan_matches').select('weekly_plan_id, workout_key, athlete_id').in('weekly_plan_id', planIds).eq('group_number', group)
+    : { data: [], error: null };
+  // Not read is not "nobody did it": the draft would be made easier for a pack that ran everything.
+  if (matchesRes.error) throw new Error(matchesRes.error.message);
   const matches = planIds.length
-    ? (((await db.from('activity_plan_matches').select('weekly_plan_id, workout_key, athlete_id').in('weekly_plan_id', planIds).eq('group_number', group)).data || []) as Array<{ weekly_plan_id: string; workout_key: string; athlete_id: string | null }>)
+    ? ((matchesRes.data || []) as Array<{ weekly_plan_id: string; workout_key: string; athlete_id: string | null }>)
         .filter((m) => adult(m.athlete_id))
     : [];
   let shape: SourceShape = 'club';
@@ -203,7 +211,7 @@ export async function approveSuggestion(g: Extract<SuggestGate, { denied: null }
     // Nor over a coach's edit from a moment ago: what is written was made from `existing`.
     madeFrom: existing,
   }).catch((error: unknown) => {
-    console.error('week suggestion: writing the week threw:', id, error);
+    console.error('week suggestion: writing the week threw:', id, errorCode(error));
     return { data: null, error: error ?? new Error('save failed'), sent: undefined, changed: undefined };
   });
   if (saved.error || saved.sent) {

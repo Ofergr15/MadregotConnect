@@ -7,6 +7,7 @@ import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { PACE_GROUPS_UNCLEAR, clubPaceGroupOf, clubPaceGroupsClear, type PaceGroupSource } from '@/lib/plans/pace-group';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { readSetting, writeSetting } from '@/lib/week-setup/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * Taking the club week back off the watches of runners who should never have had it.
@@ -247,6 +248,6 @@ async function appendAudit(supabase: Db, entry: CleanupAuditEntry): Promise<void
     const list = await readSetting<CleanupAuditEntry[]>(supabase, CLEANUP_AUDIT_KEY, []);
     await writeSetting(supabase, CLEANUP_AUDIT_KEY, [...(Array.isArray(list) ? list : []), entry].slice(-AUDIT_KEEP));
   } catch (err) {
-    console.warn('[club-week-cleanup] audit not kept', err);
+    console.warn('[club-week-cleanup] audit not kept', errorCode(err));
   }
 }

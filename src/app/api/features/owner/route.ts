@@ -5,6 +5,7 @@ import { CLUB_SCOPE_ID, FEATURES, OFFERED_FEATURE_KEYS, resolveFeature } from '@
 import { ENABLEMENTS_TABLE, athleteFacts } from '@/lib/features/server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { EnablementRow } from '@/lib/features/flags';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ athleteId: me, features, migrationPending: read.error ? true : false }, { headers });
   } catch (error: any) {
-    console.error('[features/owner] GET failed', error);
+    console.error('[features/owner] GET failed', errorCode(error));
     return NextResponse.json({ error: error?.message || 'Failed' }, { status: 500, headers });
   }
 }

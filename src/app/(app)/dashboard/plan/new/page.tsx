@@ -219,6 +219,7 @@ export default function WeeklyPlannerPage() {
   const superUser = useIsSuperUser();
   // "אימון חשוב" per workout. While it is on, the quality days card and chips are not shown: the days follow the marks.
   const markOn = useFeatureState('important_workout_mark');
+  const sentWords = useFeatureState('watch_sent_date') === true;
   const oldDays = superUser && markOn === false;
   const { data: reminders } = useApi<{ config?: { teamDays?: number[] } }>(markOn ? '/api/reminder-config' : null);
   const teamDays = reminders?.config?.teamDays ?? [];
@@ -2130,7 +2131,7 @@ export default function WeeklyPlannerPage() {
                     onClick={() => { setError(null); setTrackOpen(true); setShowPush(true); }}
                     className={cn('flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-xs font-bold', watchFailed ? 'bg-accent-red/10 text-accent-red' : 'bg-accent-600/10 text-accent-900')}
                   >
-                    ⌚ {t('onWatches')} {watchFailed ? '!' : '✓'} <bdi dir="ltr">{watchFull}/{watch.data!.runners.length + (watch.data!.notSent?.length ?? 0)}</bdi>
+                    ⌚ {t(sentWords ? 'onWatchesSent' : 'onWatches')} {watchFailed ? '!' : '✓'} <bdi dir="ltr">{watchFull}/{watch.data!.runners.length + (watch.data!.notSent?.length ?? 0)}</bdi>
                   </button>
                 )}
               </div>
@@ -2184,7 +2185,7 @@ export default function WeeklyPlannerPage() {
                 {watchChanges!.days.length === 1 ? t('watchChangedOne') : t('watchChangedN', { n: new Set(watchChanges!.days.map((d) => d.dayOfWeek)).size })}
               </b>
               <p className="mt-1 text-13 leading-snug text-[#6B5A2E]">
-                {t.rich('watchChangedSub', { days: [...new Set(watchChanges!.days.map((d) => d.dayOfWeek))].map((d) => (tShort.raw('dayNamesShort') as string[])[d]).join(', '), n: watchChanges!.staleAthletes.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
+                {t.rich(sentWords ? 'watchChangedSubSent' : 'watchChangedSub', { days: [...new Set(watchChanges!.days.map((d) => d.dayOfWeek))].map((d) => (tShort.raw('dayNamesShort') as string[])[d]).join(', '), n: watchChanges!.staleAthletes.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
               </p>
               {club.state === 'failed' && <RunnersNotRead text={t('errors.runnersNotRead')} again={t('readRunnersAgain')} onAgain={club.read} />}
               <button type="button" onClick={() => { void updateWatches(); }} disabled={club.loading || club.state !== 'read'}

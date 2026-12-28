@@ -276,6 +276,29 @@ describe('the stories', () => {
     cleanup(); sent.pictures = [];
     expect(count((await share({ route: track }, { story: year({ route: track }) }, UNREAD[0][1])).path)).toBe(sharePictureRoute(track)!.length);
   });
+  it('a teammate\'s year from a saved copy: its line is drawn only when it was made for the switch as it is now', async () => {
+    const { YearStory } = await import('@/components/birthday/YearStory');
+    const line = async (say: Say, moment: object, athleteId = 'mate') => {
+      await switchSays(say);
+      cleanup();
+      render(wrap(<YearStory story={{ ...year({ route: track, ...moment }), athleteId } as BirthdayStory} onClose={() => {}} />));
+      await act(async () => {});
+      return !!document.querySelector('.s-moment .broute');
+    };
+    expect(await line(says(false), {})).toBe(true);
+    expect(await line(says(true), {})).toBe(false);
+    // Not read now: by the last answer that was.
+    expect(await line(UNREAD[0][1], {})).toBe(true);
+    localStorage.setItem('athlete_id', 'me');
+    const { clearSavedFeedPage, noteAreaCut } = await import('@/lib/feed/feed-cache');
+    noteAreaCut(true);
+    expect(await line(UNREAD[0][1], {})).toBe(false);
+    clearSavedFeedPage();
+    localStorage.removeItem('athlete_id');
+    expect(await line(says(true), { areaCut: true })).toBe(true);
+    expect(await line(says(true), { routeCut: true })).toBe(true);
+    expect(await line(says(true), {}, 'me')).toBe(true);
+  });
   it('year, off: the ends alone, as before', async () => {
     const p = await share({ route: track }, { story: year({ route: track }) });
     expect(count(p.path)).toBe(sharePictureRoute(track)!.length);

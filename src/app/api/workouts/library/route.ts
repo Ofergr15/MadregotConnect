@@ -87,7 +87,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json(read);
   } catch (err) {
-    console.error('[workouts/library] failed:', err);
+    console.error('[workouts/library] failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load the workout library'), { status: 500 });
   }
 }
@@ -180,7 +180,7 @@ export async function POST(request: Request) {
     if (done.outcome === 'saved') return NextResponse.json({ saved: true, item: done.item }, { status: 201 });
     return answered(done);
   } catch (err) {
-    console.error('[workouts/library] save failed:', err);
+    console.error('[workouts/library] save failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to save the workout'), { status: 500 });
   }
 }

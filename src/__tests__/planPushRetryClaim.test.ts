@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOW, WEEK, watchWorld } from './helpers/watch-world';
 
 let w: ReturnType<typeof watchWorld>;
-const h = vi.hoisted(() => ({ sent: [] as string[], result: { status: 'success' } as Record<string, unknown>, wait: 0, during: null as null | (() => void) }));
+const h = vi.hoisted(() => ({ sent: [] as string[], result: { status: 'success' } as Record<string, unknown>, wait: 0, during: null as null | (() => void), said: [] as string[], cut: false }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => w.client }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(), notifyAthletes: vi.fn() }));
 vi.mock('@/lib/garmin/push-week', () => ({
-  pushWeekToAthlete: async (o: { athlete: { id: string } }) => { h.sent.push(o.athlete.id); h.during?.(); await new Promise((r) => setTimeout(r, h.wait)); return h.result; },
+  pushWeekToAthlete: async (o: { athlete: { id: string }; mayTell?: () => Promise<boolean> }) => { h.sent.push(o.athlete.id); h.during?.(); if (await o.mayTell?.()) h.said.push(o.athlete.id); if (h.cut) await new Promise(() => {}); await new Promise((r) => setTimeout(r, h.wait)); return h.result; },
 }));
 
 const { retryPush, runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
@@ -20,7 +20,7 @@ const row = (id: string) => w.tables.plan_push_status.find((r) => r.athlete_id =
 const status = (id: string, state: string, o: object = {}) => w.tables.plan_push_status.push({ athlete_id: id, version_id: 'v', state, error_code: null, error: null, attempts: 1, retry_at: null, updated_at: at(-3600), ...o });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'], now: NOW }); w = watchWorld(); h.sent = []; h.wait = 0; h.during = null; h.result = { status: 'success' };
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW }); w = watchWorld(); h.sent = []; h.said = []; h.cut = false; h.wait = 0; h.during = null; h.result = { status: 'success' };
   for (const id of RUNNERS) w.runner(id);
   const plan_id = w.plan(null, [4], 'x');
   w.tables.weekly_plan_versions.push({ id: 'v', plan_id, state: 'published', week_start: WEEK, athlete_id: null, version: 1, body: { workouts: [w.workout(4, 'x')] }, created_at: at(-7200), published_at: at(-7200) });
@@ -53,6 +53,31 @@ describe('two retries at once', () => {
     await retryPush(db(), 'v', ['a']);
     await retryPush(db(), 'v', ['a']);
     expect(h.sent).toEqual(['a', 'a']);
+  });
+});
+
+describe('a send that was cut right after its message', () => {
+  const cutOnce = async () => {
+    status('a', 'failed'); h.cut = true;
+    void retryPush(db(), 'v', ['a']);
+    await vi.waitFor(() => expect(h.said).toEqual(['a']));
+    h.cut = false;
+    vi.setSystemTime(NOW.getTime() + 7 * 60_000);
+  };
+  it('is sent again by the clock, and its message is not', async () => {
+    await cutOnce();
+    await runScheduledPlanPublishes(db(), new Date());
+    expect([h.sent, h.said, row('a').state]).toEqual([['a', 'a'], ['a'], 'sent']);
+  });
+  it('a person who presses again says it again, as before', async () => {
+    await cutOnce();
+    await retryPush(db(), 'v', ['a']);
+    expect(h.said).toEqual(['a', 'a']);
+  });
+  it('one that failed before its message says it when it arrives', async () => {
+    status('a', 'backoff', { retry_at: at(-1) });
+    await runScheduledPlanPublishes(db(), NOW);
+    expect(h.said).toEqual(['a']);
   });
 });
 

@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { clearMaintenanceCache, readMaintenance } from '@/lib/maintenance';
 import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
+import { keepSomebody, runsTheClub, STATUS_PROTECTED } from '@/lib/admin/member-status';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
@@ -56,18 +57,19 @@ export async function POST(request: Request) {
     const restoring = action === 'restore';
     const supabase = createServerClient();
 
-    const { data: athlete } = await supabase
+    const { data: athlete, error: notRead } = await supabase
       .from('athletes')
       .select('id, name, email, role, extra_roles, status, approved, is_super_user')
       .eq('id', athleteId)
       .maybeSingle();
+    if (notRead) throw notRead;
     if (!athlete) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-    // Two rows nobody gets to remove from a phone: an admin, and the caller
+    // Two rows nobody gets to remove from a phone: an admin (as the role or beside it) or a super user, and the caller
     // themselves. Locking yourself out of the screen that grants access is not a
     // recoverable mistake — it needs somebody else, or the SQL editor.
     if (!restoring) {
-      if (athlete.role === 'admin' || athlete.is_super_user) {
+      if (runsTheClub(athlete)) {
         return NextResponse.json({ error: 'Cannot remove an admin' }, { status: 400 });
       }
       if (caller.athleteId && caller.athleteId === athleteId) {
@@ -77,6 +79,11 @@ export async function POST(request: Request) {
       const stop = await releaseBeforeLeaving(supabase, { id: athlete.id, name: athlete.name ?? null }, caller.athleteId);
       if (stop) return NextResponse.json(stop, { status: 500 });
       await endLeaveOnRecord(supabase, athlete.id, caller.athleteId);
+    }
+
+    // Bringing one of those back gives the powers back with it: the same rule as for every status on such a row.
+    if (restoring && runsTheClub(athlete) && !caller.isSuperUser) {
+      return NextResponse.json({ error: STATUS_PROTECTED, code: 'protected' }, { status: 403 });
     }
 
     // A deleted account is not a removed one: the person, their history's name and their login are gone.
@@ -96,6 +103,10 @@ export async function POST(request: Request) {
       },
     );
     if (error) throw error;
+    // Given a role that runs the club between the read and the write: they stay.
+    if (!restoring && written?.length && await keepSomebody(supabase, caller, athleteId, athlete, REMOVED_STATUS)) {
+      return NextResponse.json({ error: 'Cannot remove an admin', code: 'protected' }, { status: 400 });
+    }
     // Out of the club, or back in it: an easy week does not go on from before.
     if (written?.length) await (await easyWeekEnds(supabase, athlete.id, caller.athleteId))();
     if (!restoring) await endChatSession(athleteId, supabase); // best effort, logged there

@@ -71,7 +71,7 @@ describe('TestBoard copy', () => {
     expect(FULL.testingThisWeek).toBe(2);
     const { container } = lists('he', FULL);
     const text = container.textContent ?? '';
-    for (const s of ['2 מתאמנים עם טסט קבוע בשבוע הקרוב.', 'מחכים לך', 'אצל המתאמנים', 'הצע זמנים']) {
+    for (const s of ['2 מתאמנים עם טסט קבוע בשבוע הקרוב.', 'מחכים לך', 'אצל המתאמנים', 'להציע זמנים']) {
       expect(text).toContain(s);
     }
   });

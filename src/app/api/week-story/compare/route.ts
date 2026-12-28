@@ -8,6 +8,7 @@ import { lastClosedWindow } from '@/lib/week-story/summary';
 import { loadWeekCompare } from '@/lib/week-story/compare-server';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { errorBody, internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json({ compare: await loadWeekCompare(createServerClient(), athleteId, weekStart), ...choice.echo }, { headers: PRIVATE });
   } catch (err) {
-    console.error('week-story compare failed:', err);
+    console.error('week-story compare failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to read the week'), { status: 500, headers: PRIVATE });
   }
 }

@@ -102,7 +102,7 @@ const review = async () => {
   await press(t.reviewAndPublishShort + t.reviewAndPublish);
   await waitFor(() => expect(body()).toContain(r.railSummary), { timeout: 20_000 });
   for (let i = 0; i < 7; i += 1) {
-    const next = Array.from(document.querySelectorAll('button')).filter((b) => /^אשר את .* (והמשך|וסיים)$/.test(b.textContent!.trim())).at(-1)!;
+    const next = Array.from(document.querySelectorAll('button')).filter((b) => /^לאשר את .* (ולהמשיך|ולסיים)$/.test(b.textContent!.trim())).at(-1)!;
     fireEvent.click(next); await settle();
   }
 };

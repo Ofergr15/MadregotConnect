@@ -10,6 +10,7 @@ import { signupRequestCopy } from '@/lib/notifications/copy';
 import { groupDisplayName } from '@/lib/utils';
 import { hasStar, isInviteLinkAddress, isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
+import { appMailOn } from '@/lib/onboarding/app-mail';
 import { signupChannel } from '@/lib/onboarding/channel';
 import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
 import { isClosedAccount, mailClosedAccount } from '@/lib/onboarding/known-address-mail';
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
     // how they came, academy interest. Stored apart so a missing column drops only them.
     const intake = cleanIntake(body.intake);
     // Which door the request came through (migration 207): an allowlist, default 'web'.
-    const channel = signupChannel(body.channel);
+    const channel = signupChannel(body.channel, request.headers.get('user-agent'));
 
     // Before the correction below too: it takes an address as well.
     if (!isLikelyEmail(email) || isInviteLinkAddress(email)) {
@@ -376,8 +377,15 @@ export async function POST(request: Request) {
       });
     }
 
-    // The applicant's own "we got it" mail, v2 only: the journey and what comes next.
-    if (!insertError && v2) {
+    // The applicant's own "we got it" mail: from the app in its own words, behind `signup_received_mail_app`; from the web, v2 only,
+    // the journey and what comes next. Only the submission that created the row sends one: a resend ends above, a race has insertError.
+    if (!insertError && channel === 'app_ios' && await appMailOn('signup_received_mail_app', supabase as never)) {
+      try {
+        await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null, via: 'app' });
+      } catch (mailErr) {
+        console.error('Failed to send the registration-received mail:', errorCode(mailErr));
+      }
+    } else if (!insertError && v2) {
       try {
         await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null });
       } catch (mailErr) {

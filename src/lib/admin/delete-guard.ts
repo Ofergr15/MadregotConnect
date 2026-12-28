@@ -1,20 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { heldRoles } from '@/lib/auth/roles';
+import { type ClubRunnerRow, runsTheClub } from './member-status';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
 // What has to be true BEFORE a hard delete touches anything, the login first of all.
 
-export interface DeleteTargetRow { role?: string | null; extra_roles?: unknown; is_super_user?: boolean | null }
-export interface DeleteActor { athleteId?: string | null; isSuperUser?: boolean | null }
+export type DeleteTargetRow = ClubRunnerRow;
+export interface DeleteActor { athleteId?: string | null }
 
 export const SELF_DELETE_HERE = 'אי אפשר למחוק מכאן את החשבון שלך. מחיקת החשבון שלך נמצאת בהגדרות.';
 export const ADMIN_TARGET = 'אי אפשר למחוק חשבון של ניהול המועדון. קודם צריך להסיר את הרשאת הניהול.';
 
-/** Pure: may this caller hard-delete this row? null = nothing here forbids it. Only a super user deletes an admin. */
+/**
+ * Pure: may this caller delete this row? null = nothing here forbids it. A row that runs the club is deleted by nobody, a super user
+ * included: the role is taken off first, on the roles screen, which keeps the last admin and writes it down.
+ */
 export function deleteTargetRefusal(actor: DeleteActor, targetId: string, target: DeleteTargetRow | null): { error: string; code: 'yourself' | 'protected' } | null {
   if (actor.athleteId && actor.athleteId === targetId) return { error: SELF_DELETE_HERE, code: 'yourself' };
-  const isAdmin = !!target && (target.is_super_user === true || heldRoles(target.role, target.extra_roles).includes('admin'));
-  return isAdmin && !actor.isSuperUser ? { error: ADMIN_TARGET, code: 'protected' } : null;
+  return target && runsTheClub(target) ? { error: ADMIN_TARGET, code: 'protected' } : null;
 }
 
 /**

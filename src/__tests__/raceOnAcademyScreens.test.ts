@@ -82,8 +82,8 @@ describe.each([['the race first', '2026-12-09T00:00:00Z'], ['the academy week fi
     expect([...watchDates({ dates, athleteId: ME, planRows, deliveries: [{ workout_date: at(2), status: 'success', plan_id: 'own' }], weekStartOf: () => WEEK, today: at(1) })]).toEqual([at(2)]);
   });
 
-  it('the planned load is of the coach\'s week', async () => {
-    expect(Object.keys((await plannedLoads(db.client, ME, [WEEK], 270)).byDate)).toEqual([at(2)]);
+  it('the planned load is of the coach\'s week and the race on its day (R80-01), never the club\'s days', async () => {
+    expect(Object.keys((await plannedLoads(db.client, ME, [WEEK], 270)).byDate).sort()).toEqual([at(2), at(5)]);
   });
 
 });

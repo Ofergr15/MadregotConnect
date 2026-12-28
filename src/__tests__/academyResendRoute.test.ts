@@ -23,6 +23,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   in(c: string, v: unknown[]) { this.filters.push(r => v.includes(r[c])); return this; }
   order(c: string, o?: { ascending?: boolean }) { if (o?.ascending === false) this.desc = c; return this; }
   limit() { return this; }
+  range() { return this; }
   maybeSingle() { this.single = true; return this; }
   then<R1 = { data: unknown; error: unknown }, R2 = never>(
     ok?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,

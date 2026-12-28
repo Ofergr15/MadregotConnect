@@ -5,6 +5,7 @@ import {
   listThreads, notifyYouthMessage, readThread, recentYouthSends, threadOpenedByYouth, youthErr, youthMessagesGate, youthTarget,
 } from '@/lib/youth/messages-server';
 import { YOUTH_MESSAGES_TABLE, YOUTH_MESSAGE_COLS, parseSendBody, rateLimitRetryAfter, toYouthMessage, type YouthMessageRow } from '@/lib/youth/messages';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ seat: 'staff', athleteId: target.id, name: target.name ?? null, ...t });
   } catch (error) {
     if (isMissingTable(error)) return unavailable();
-    console.error('[youth/messages] GET failed:', error);
+    console.error('[youth/messages] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load messages'), { status: 500 });
   }
 }
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: toYouthMessage(data, names) }, { status: 201 });
   } catch (error) {
     if (isMissingTable(error)) return unavailable();
-    console.error('[youth/messages] POST failed:', error);
+    console.error('[youth/messages] POST failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to send the message'), { status: 500 });
   }
 }

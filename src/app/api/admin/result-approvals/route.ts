@@ -3,6 +3,7 @@ import { apiError } from '@/lib/api-error';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { listApprovals } from '@/lib/result-approval/admin';
 import { approvalGate, noStore, unavailable } from '@/lib/result-approval/gate';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
   try {
     const body = await listApprovals(gate.db, { status, baseline: q.get('baseline') === '1', cursor: q.get('cursor'), me: gate.me });
     // The club table is where results are found: an old one is computed again after this answer, not in front of it.
-    after(async () => { await getClubRecords(gate.db).catch((err) => console.error('[result-approval] club table not refreshed:', err)); });
+    after(async () => { await getClubRecords(gate.db).catch((err) => console.error('[result-approval] club table not refreshed:', errorCode(err))); });
     return NextResponse.json(body, noStore);
   } catch (err) {
     return unavailable('GET /api/admin/result-approvals', err);

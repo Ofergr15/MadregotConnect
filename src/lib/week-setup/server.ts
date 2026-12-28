@@ -22,7 +22,7 @@ import { planDelivered } from '@/lib/watch/delivered';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { WATCH_RESULTS_KEY, summarize, type WatchResultsStore } from './watch-results';
 import { PLANNED_POLLS_KEY, pendingOf, type PlannedPoll, type PlannedPollStore } from './planned-polls';
-import { swallowAs } from '@/lib/errors/swallowed';
+import { errorCode, swallowAs } from '@/lib/errors/swallowed';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { changeSetting } from '@/lib/app-setting';
 
@@ -137,7 +137,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
     readFolderLedger(supabase).catch(() => ({} as Record<string, FolderEntry>)),
     loadOverrides(supabase),
     loadOwners(supabase),
-    pollsOfWeek(supabase, weekStart, weekEnd).catch(() => [] as WeekPoll[]),
+    pollsOfWeek(supabase, weekStart, weekEnd).catch((err: unknown) => { if (isSchemaMissing(err as never)) return [] as WeekPoll[]; throw err; }),
     supabase.from('scheduled_notifications').select('id, title_he, body_he, scheduled_at, next_run_at, last_sent_at, status, audience_type, audience_id, schedule_type')
       .eq('kind', 'custom').in('status', ['scheduled', 'sent'])
       .gte('next_run_at', `${addDays(weekStart, -1)}T21:00:00Z`).lte('next_run_at', `${weekEnd}T21:00:00Z`).limit(50),
@@ -227,7 +227,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   for (const d of days) if (folders[d.date]) folderMap[d.date] = folders[d.date];
   if (Object.values(folderMap).some((f) => f.folderId)) {
     // Not read: the week opens without the "open again" button.
-    const access = await readFolderAccess(supabase).catch((err: unknown) => { console.error('[week-setup] folder access not read:', err); return {} as Awaited<ReturnType<typeof readFolderAccess>>; });
+    const access = await readFolderAccess(supabase).catch((err: unknown) => { console.error('[week-setup] folder access not read:', errorCode(err)); return {} as Awaited<ReturnType<typeof readFolderAccess>>; });
     for (const [date, f] of Object.entries(folderMap)) if (access[date]?.closedAt && access[date].folderId === f.folderId) folderMap[date] = { ...f, closed: true };
   }
 
@@ -289,7 +289,7 @@ export async function logWeek(supabase: Db, weekStart: string, who: { athleteId:
     await changeSetting<LogStore>(supabase, LOG_KEY, {}, (store) => withEntry(store, weekStart, e, israelToday()));
     return true;
   } catch (err) {
-    console.warn('[week-setup] log failed', step, action, err);
+    console.warn('[week-setup] log failed', step, action, errorCode(err));
     return false;
   }
 }

@@ -19,8 +19,9 @@ export async function GET(request: Request) {
   if (c.denied) return c.denied;
   if (!c.access.admin) return forbidden();
   if (c.cfgFailed) return notRead();
-  const { data } = await c.db.from('athletes').select('id, name, avatar_url, role, extra_roles')
+  const { data, error } = await c.db.from('athletes').select('id, name, avatar_url, role, extra_roles')
     .eq('coach_id', COACH_ID).eq('status', 'active').order('name');
+  if (error) return notRead(); // an empty list has nobody to choose, and the writers have no names
   const people = ((data || []) as Array<{ id: string; name: string | null; avatar_url: string | null; role: string | null; extra_roles?: unknown }>)
     .filter((p) => p.role !== CLUB_ACCOUNT_ROLE)
     .map((p) => ({ id: p.id, name: (p.name || '').trim(), avatarUrl: p.avatar_url, role: roleLabel(p.role, p.extra_roles) }));

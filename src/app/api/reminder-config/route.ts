@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { errorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const { data, error } = await supabase.from('app_settings').select('value').eq('key', 'reminder_config').maybeSingle();
     if (error) {
-      console.error('[reminder-config] read failed', error);
+      console.error('[reminder-config] read failed', errorCode(error));
       return NextResponse.json(errorBody(503, READ_FAILED, 'unavailable'), { status: 503 });
     }
     // No row, or a row that does not parse: the club has no config of its own, so DEFAULT
@@ -54,7 +55,7 @@ export async function GET(request: Request) {
     memo = { config: cfg, expires: Date.now() + MEMO_TTL_MS };
     return NextResponse.json({ config: cfg });
   } catch (err) {
-    console.error('[reminder-config] read threw', err);
+    console.error('[reminder-config] read threw', errorCode(err));
     return NextResponse.json(errorBody(503, READ_FAILED, 'unavailable'), { status: 503 });
   }
 }
@@ -114,7 +115,7 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ config });
   } catch (err: unknown) {
-    console.error('[reminder-config] save failed', err);
+    console.error('[reminder-config] save failed', errorCode(err));
     return NextResponse.json(errorBody(500, 'Could not save the reminder config', 'internal'), { status: 500 });
   }
 }

@@ -5,6 +5,7 @@ import { storeOrderCopy } from '@/lib/notifications/copy';
 import { neutralStoreOrderCopy } from '@/lib/notifications/neutral-push';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { readJsonObject } from '@/lib/api/parse-body';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ orders: result });
   } catch (error) {
-    console.error('Failed to fetch orders:', error);
+    console.error('Failed to fetch orders:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch orders' }, { status: 500 });
   }
 }
@@ -205,7 +206,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ orderId: order.id, total, createdAt: order.created_at });
   } catch (error) {
-    console.error('Failed to place order:', error);
+    console.error('Failed to place order:', errorCode(error));
     return NextResponse.json({ error: 'Failed to place order' }, { status: 500 });
   }
 }

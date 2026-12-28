@@ -102,7 +102,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, id: poll.id });
   } catch (err) {
     if (err instanceof ChangedMeanwhile) return NextResponse.json(POLL_UNSURE, { status: 409 });
-    console.error('[week-setup/polls] failed', err);
+    console.error('[week-setup/polls] failed', errorCode(err));
     return NextResponse.json({ error: 'Failed to save the poll' }, { status: 500 });
   }
 }

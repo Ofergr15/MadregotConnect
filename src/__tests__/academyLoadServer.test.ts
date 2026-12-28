@@ -414,6 +414,19 @@ describe('plannedLoads', () => {
     expect(Object.keys(r.byDate)).toEqual(['2026-10-13']);
   });
 
+  it('a race that staff wrote is priced on its day at its own paces, instead of the workout it replaced', async () => {
+    const db = setup();
+    const day = (dayOfWeek: number, metres: number) => ({ dayOfWeek, name: 'x', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: metres, targetType: 'pace', targetPaceMinPerKm: 252 }] });
+    const row = (parsed_workouts: unknown, status: string) => ({ id: uid(), coach_id: COACH_ID, athlete_id: db.athlete, week_start_date: '2026-10-11', parsed_workouts, status, created_at: '2026-10-03' });
+    db.tables.weekly_plans.push(row({ workouts: [day(2, 5000), day(5, 5000)] }, 'partial'));
+    const before = await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252);
+    db.tables.weekly_plans.push(row({ manual: true, personalDays: [5], workouts: [day(3, 9000), day(5, 20000)] }, 'draft'));
+    const after = await plannedLoads(db.client, db.athlete, ['2026-10-11'], 252);
+    expect(Object.keys(after.byDate).sort()).toEqual(['2026-10-13', '2026-10-16']);
+    expect(after.byDate['2026-10-13']).toBeCloseTo(before.byDate['2026-10-13']);
+    expect(after.byDate['2026-10-16'] / before.byDate['2026-10-16']).toBeCloseTo(4);
+  });
+
   it('falls back to the group plan restated to the trainee\'s paces, and is empty without a threshold', async () => {
     const db = setup();
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { group2: week(300) }, status: 'pushed', created_at: '2026-10-01' });

@@ -8,6 +8,7 @@ import { daysByMark } from '@/lib/quality-session/marked-days';
 import { loadPlanDays, loadSpecialDays, planWorkoutLists } from '@/lib/quality-session/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { planWeekStartOf } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * Does the club practise on this date? The team weekdays (reminder_config.teamDays) only say
@@ -90,7 +91,7 @@ export async function noPracticeDates(db: SupabaseClient, dates: string[]): Prom
       });
     }));
   } catch (err) {
-    console.error('[practice] not known whether the club practises:', err);
+    console.error('[practice] not known whether the club practises:', errorCode(err));
     return null;
   }
 }

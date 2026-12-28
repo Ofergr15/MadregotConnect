@@ -24,7 +24,7 @@ import { HandoffFinish } from './HandoffFinish';
  */
 export default function AuthHandoffPage() {
   return (
-    <div className="min-h-screen bg-page flex flex-col items-center justify-center px-6" dir="rtl">
+    <div className="min-h-viewport bg-page flex flex-col items-center justify-center px-6" dir="rtl">
       {/* The ✕ is top-left in the iOS sheet, so the cue points there. */}
       <div className="fixed top-3 start-4 flex items-center gap-2 text-ink-500" aria-hidden="true">
         <span className="text-2xl leading-none">↖</span>

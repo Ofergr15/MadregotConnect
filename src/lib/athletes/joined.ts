@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isRunType } from '@/lib/activities/sport';
 import { israelToday } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export interface JoinDates { approved_at?: string | null; created_at?: string | null }
 
@@ -38,7 +39,7 @@ export function joinedOn(a: JoinDates | null | undefined): string | null {
 export async function loadJoinedOn(db: SupabaseClient, athleteId: string): Promise<string | null> {
   const { data, error } = await db.from('athletes').select('approved_at, created_at').eq('id', athleteId).maybeSingle();
   if (error) {
-    console.error('[joined] the join date was not read:', error);
+    console.error('[joined] the join date was not read:', errorCode(error));
     return null;
   }
   return joinedOn(data as Parameters<typeof joinedOn>[0]);

@@ -34,6 +34,7 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { hasAbsolutePaces, type LibraryEntry, type LibraryKind, type LibraryStep } from './library';
 import { applyPaceAdjust } from './coach-tools';
+import { pacedForSec } from './paced-for';
 import { laneWorkouts, type Lane } from './group-lane';
 import { absoluteToLibrary, centrePct, fromLibrarySteps, guessKind, structureKey, structureName, toneOfPct } from './book-steps';
 
@@ -243,9 +244,10 @@ export function buildImport({ plans, thresholds, clubReferenceSec, existing }: B
 
   for (const row of plans) {
     const origin: ImportOrigin = row.origin ?? (row.athleteId ? 'academy' : 'club');
-    const reference = row.athleteId ? thresholds[row.athleteId] ?? null : clubReferenceSec;
+    const now = row.athleteId ? thresholds[row.athleteId] ?? null : clubReferenceSec;
     for (const w of workoutsOf(row)) {
       if (!hasRealWork(w) || typeof w.dayOfWeek !== 'number') continue;
+      const reference = (row.athleteId ? pacedForSec(w) : null) ?? now;
       const source: ImportSource = {
         planId: row.id, weekStart: row.weekStart, dayOfWeek: w.dayOfWeek, origin,
         athleteId: row.athleteId, title: w.name || '',

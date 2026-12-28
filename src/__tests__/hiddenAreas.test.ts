@@ -299,6 +299,20 @@ describe('the feed', () => {
     const [other] = await page(MATE);
     expect(other.activity).toMatchObject({ routePreview: null, hasRoute: false, distance: 10000 });
   });
+  it('the answer knows it was made with the switch on, and asks for nothing more', async () => {
+    const made = async (viewer: { athleteId: string; isStaff: boolean }) => (await loadRouteAreas(fakeDb(), viewer, [{ id: 'a', athleteId: 'runner' }])).on;
+    // Staff get the whole line: the switch is not read for them, only said when this process has just read it.
+    expect(await made({ athleteId: 'coach', isStaff: true })).toBeUndefined();
+    expect(world.reads).toEqual([]);
+    expect(await made(MATE)).toBe(true);
+    const reads = world.reads.length;
+    expect(await made({ athleteId: 'coach', isStaff: true })).toBe(true);
+    expect(world.reads).toHaveLength(reads);
+    expect((await loadFeedContext(fakeDb(), [item('a', 'runner')], MATE)).routeAreas?.on).toBe(true);
+    clearHiddenAreas();
+    world.on = false;
+    expect(await made(MATE)).toBeUndefined();
+  });
   it('off: exactly the answer of a server without the setting', async () => {
     world.on = false;
     const off = JSON.stringify(await page(MATE));
@@ -311,6 +325,9 @@ describe('the feed', () => {
 });
 
 describe('every route that answers other members passes the areas', () => {
+  it('the feed page says how it was made, for the copy the browser keeps', () => {
+    expect(readFileSync('src/app/api/feed/route.ts', 'utf8')).toContain("...(ctx.routeAreas?.on ? { routesCut: true } : {})");
+  });
   const src = (p: string) => readFileSync(p, 'utf8');
   it.each([
     ['src/app/api/activities/details/route.ts', /routeForViewer\([^;]*hiddenAreas\)/],

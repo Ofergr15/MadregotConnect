@@ -4,6 +4,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { eventExists, sponsorErr, sponsorStaffGate } from '@/lib/sponsors/manage-server';
 import { CARD_PLACEMENTS, SPONSORS_TABLE, SPONSOR_STAFF_COLS, toStaffSponsor, validSponsorWrite, type SponsorStaffRow } from '@/lib/sponsors/sponsors';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
     const today = israelToday();
     return NextResponse.json({ sponsors: ((data || []) as SponsorStaffRow[]).map((r) => toStaffSponsor(r, today)) });
   } catch (error) {
-    console.error('[sponsors/manage] GET failed:', error);
+    console.error('[sponsors/manage] GET failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to load sponsors'), { status: 500 });
   }
 }
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ sponsor: toStaffSponsor(data, israelToday()) }, { status: 201 });
   } catch (error) {
-    console.error('[sponsors/manage] POST failed:', error);
+    console.error('[sponsors/manage] POST failed:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to add the sponsor'), { status: 500 });
   }
 }

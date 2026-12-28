@@ -10,7 +10,7 @@ import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { fromLibrarySteps, profileBar } from '@/lib/academy/book-steps';
 import type { ImportCandidate, ImportStatus } from '@/lib/academy/book-import';
-import { Sheet } from '@/components/ui';
+import { Sheet, LoadError } from '@/components/ui';
 import { NotBroughtList, useNotBrought } from './BookDuplicate';
 import { BarButton, CARD, N, PrimaryButton, ProfileBar, RICH } from './ui';
 
@@ -42,6 +42,7 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
   const [busy, setBusy] = useState(false);
   const [written, setWritten] = useState<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const left = useNotBrought();
   const clearLeft = useRef(left.clear);
 
@@ -66,7 +67,7 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, attempt]);
 
   const rows = useMemo(() => data?.candidates ?? [], [data]);
   const summary = data?.summary ?? { new: 0, existing: 0, review: 0 };
@@ -139,7 +140,7 @@ export function BookImport({ open, onClose, onImported }: { open: boolean; onClo
         </div>
       )}
     >
-        {error && <p className="py-6 text-center text-sm text-accent-red-ink">{t('import.loadFailed')}</p>}
+        {error && <LoadError title={t('import.loadFailed')} onRetry={() => setAttempt((n) => n + 1)} />}
         {!data && !error && <p className="py-6 text-center text-sm text-ink-400">{t('import.scanning')}</p>}
         {data?.tableMissing && <p className="py-6 text-center text-sm text-ink-400">{t('bookNotSetUp')}</p>}
         {data && !data.tableMissing && (

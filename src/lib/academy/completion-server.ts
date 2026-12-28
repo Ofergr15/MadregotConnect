@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { readAllRows } from '@/lib/supabase/paginate';
 import { errorCode } from '@/lib/errors/swallowed';
 import { thresholdPaceSec } from './tests';
 import { buildCompletion, type Completion, type CompletionRow } from './completion';
@@ -94,7 +95,7 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
     return { rows: [], summary: { total: 0, ready: 0, missing: 0, needTest: 0, pending: 0 }, goalsStored: true };
   }
 
-  const readTests = async (cols: string) => db.from('academy_tests').select(cols).in('athlete_id', ids).order('test_date', { ascending: false });
+  const readTests = (cols: string) => readAllRows<Record<string, unknown>>((from, to) => db.from('academy_tests').select(cols).in('athlete_id', ids).order('test_date', { ascending: false }).order('id').range(from, to));
   const [testsRes, coachMap, goals] = await Promise.all([
     (async () => {
       let res: { data: any[] | null; error: unknown } = await readTests(TEST_COLS);

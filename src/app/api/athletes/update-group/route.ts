@@ -147,6 +147,13 @@ export async function POST(req: NextRequest) {
       const moved = await moveOwnPack(supabase, { athleteId: athlete.id, from, to: groupId, alsoWrite });
       if ('refused' in moved) return moved.refused;
       updated = moved.row;
+    } else if (clubPack) {
+      const { row, error: moveError } = await writePackMove(supabase, {
+        athleteId: athlete.id, toGroupId: groupId, byAthleteId: caller.athleteId, columns: COLUMNS, audited: { email: caller.email || null },
+      });
+      if (moveError) return NextResponse.json({ error: 'Failed to update', code: 'internal' }, { status: 500 });
+      if (!row) return accountNotActiveResponse(); // gone since the read
+      updated = row;
     } else {
       // The pack they are in already: not written, so a coach's move meanwhile stands, and so does a change for Saturday.
       if (ownChange) delete updates.group_id;

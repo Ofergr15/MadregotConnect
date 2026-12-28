@@ -28,6 +28,7 @@ import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { sameVersions, versionsOf, withoutMarks } from '@/lib/plan-builder/week-version';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { applyPaceAdjust, wordsForAnother } from '@/lib/academy/coach-tools';
+import { pacedForSec, withPacedFor } from '@/lib/academy/paced-for';
 import { clubFitOn } from '@/lib/academy/club-fit-server';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
@@ -261,7 +262,7 @@ export async function GET(request: Request) {
         if (!w || !mine.sec) return null;
         // Without their pace update: the screens and the send add it, and to somebody else theirs.
         const plain = applyPaceAdjust(w as ParsedWorkout, mine.sec, {});
-        const draft = seniorFromWorkout(plain, mine.sec);
+        const draft = seniorFromWorkout(plain, pacedForSec(plain) ?? mine.sec);
         const { name, note } = wordsForAnother({ name: w.name || draft.name, description: w.description }, [w.steps ?? [], plain.steps ?? []], draft.steps);
         return { ...draft, name, notes: note };
       })(),
@@ -470,7 +471,7 @@ export async function POST(request: Request) {
     const written = (decision: Extract<(typeof decisions)[number], { action: 'send' }>) => {
       const sessionNotes = decision.basis === 'band' ? withBandNote(notes) : notes;
       const plain = resolveLibraryWorkout({ name, notes: sessionNotes, steps: steps! }, { thresholdPaceSec: decision.thresholdSec, dayOfWeek });
-      const resolved = plain ? applyPaceAdjust(plain, decision.thresholdSec, adjusts[decision.id] ?? {}) : null;
+      const resolved = plain ? applyPaceAdjust(withPacedFor(plain, decision.thresholdSec), decision.thresholdSec, adjusts[decision.id] ?? {}) : null;
       if (!resolved) return null;
       const week = weeks[decision.id] ?? { planId: null, workouts: [] };
       const base = week.planId ? week.workouts : seeds.get(decision.id) ?? [];

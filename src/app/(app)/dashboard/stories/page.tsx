@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { BackNav, SkeletonList, Switch, SaveFailed } from '@/components/ui';
+import { BackNav, SkeletonList, Switch, SaveFailed, LoadError } from '@/components/ui';
 import { Group } from '@/components/content/hub-ui';
 import { putStories, type StoriesHome } from '@/components/stories/StoryAdmin';
 import { FEATURE_META, FEATURE_ORDER, STATE_TAG } from '@/lib/stories/area';
@@ -33,7 +33,7 @@ export default function StoriesAdminPage() {
       </div>
       <h1 className="pb-3 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{t('stories')}</h1>
       {!data && !error && <SkeletonList count={3} />}
-      {error && <p className="text-sm font-bold text-accent-red-ink">{t('loadError')}</p>}
+      {error && !data && <LoadError title={t('loadError')} onRetry={() => { void mutate(); }} />}
       {data && (
         <>
           <Group>

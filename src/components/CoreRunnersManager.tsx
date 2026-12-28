@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, ChevronLeft, Search, X } from 'lucide-react';
-import { Card, LoadingBlock } from '@/components/ui';
+import { Card, LoadError, LoadingBlock } from '@/components/ui';
 import { useCoreConfirm } from '@/components/CoreAddConfirm';
 import CoreRunnerBadge from '@/components/CoreRunnerBadge';
 import { AthleteLink } from '@/components/AthleteLink';
@@ -61,7 +61,7 @@ export default function CoreRunnersManager() {
   const { ask: askCore, sheet: coreSheet } = useCoreConfirm();
   const [error, setError] = useState<string | null>(null);
 
-  const { data, isLoading, mutate } = useApi<{ athletes?: CoreAthlete[]; migrated?: boolean }>(
+  const { data, error: loadError, isLoading, mutate } = useApi<{ athletes?: CoreAthlete[]; migrated?: boolean }>(
     '/api/admin/core-runners',
   );
   const { data: groupsData } = useApi<{ groups?: Array<{ id: string; name: string }> }>('/api/groups');
@@ -118,6 +118,8 @@ export default function CoreRunnersManager() {
   };
 
   if (isLoading && athletes.length === 0) return <LoadingBlock tone="ink" />;
+  // Not read is not "0 core runners".
+  if (loadError && !data) return <LoadError onRetry={() => { void mutate(); }} />;
 
   return (
     <div dir="rtl">

@@ -8,6 +8,7 @@ import { canOrderForOthers, readGrants } from '@/lib/access/grants';
 import { tellRunner } from '@/lib/podium/notify';
 import { receiveView } from '@/lib/podium/receive-server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,7 +110,7 @@ export async function GET(request: Request) {
       ...(g.forOthers ? await peopleOf(db, round, allProducts) : {}),
     });
   } catch (err) {
-    console.error('[podium] read failed', err);
+    console.error('[podium] read failed', errorCode(err));
     if (isSchemaMissing(err)) return NextResponse.json({ round: null, staff: g.staff, error: 'not set up' });
     // Not "there is no order": a cart opened empty on that is saved over the real one.
     return NextResponse.json({ error: 'not read', staff: g.staff, message: 'ההזמנה לא נטענה. נסו שוב.' }, { status: 503 });
@@ -133,7 +134,7 @@ export async function PUT(request: Request) {
   };
   // Whose order it is and what is in it, before anything is written: not read = not saved.
   const read = await reads().catch((err: unknown) => {
-    console.error('[podium] read before a save failed', err);
+    console.error('[podium] read before a save failed', errorCode(err));
     return NextResponse.json({ error: 'not read', message: 'לא נשמר. נסו שוב.' }, { status: 503 });
   });
   if (read instanceof Response) return read;

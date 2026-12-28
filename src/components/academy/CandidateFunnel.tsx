@@ -7,7 +7,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { AcademyRegistrations, IntakeAnswers, IntakeTags } from '@/components/AcademyRegistrations';
 import { ageFrom, whatsappNumber } from '@/lib/academy/intake-display';
 import { cn } from '@/lib/utils';
-import { EmptyState, LoadingBlock, SegmentedControl, Sheet, SaveFailed } from '@/components/ui';
+import { EmptyState, LoadingBlock, SegmentedControl, Sheet, SaveFailed, LoadError, PartialNote } from '@/components/ui';
 import {
   buildFunnel,
   candidateTimeline,
@@ -1305,7 +1305,8 @@ export function CandidateFunnel({
    * screen and only when the sheet is actually opened.
    */
   const loadRoster = useCallback(async () => {
-    if (roster || rosterFailed) return;
+    if (roster) return;
+    setRosterFailed(false); // a read that failed once is asked for again, not remembered as failed
     try {
       const res = await fetch('/api/athletes', { headers: await apiHeaders() });
       if (!res.ok) { setRosterFailed(true); return; }
@@ -1330,7 +1331,7 @@ export function CandidateFunnel({
     } catch {
       setRosterFailed(true);
     }
-  }, [roster, rosterFailed]);
+  }, [roster]);
 
   /**
    * Which athlete each candidate already holds, so the sheet can show the unique index rather
@@ -1414,12 +1415,14 @@ export function CandidateFunnel({
     );
   }
 
-  if (error || !board) {
-    return <EmptyState icon={AlertTriangle} title={t('errorTitle')} description={t('loadError')} />;
+  // A re-read that failed keeps the board that was already read, and the card open on it.
+  if (!board) {
+    return <LoadError title={t('errorTitle')} description={t('loadError')} onRetry={() => { setLoading(true); void load(); }} />;
   }
 
   return (
     <>
+      {error && <PartialNote text={t('loadError')} onRetry={() => { void load(); }} />}
       <FunnelBoardView
         board={board}
         onOpen={setOpenId}
@@ -1510,6 +1513,7 @@ export function CandidateFunnel({
           // The roster read failed, as opposed to the roster being empty: a search box over
           // nothing says "no such athlete" to every query, which is a lie.
           loadFailed={rosterFailed}
+          onRetryLoad={() => { void loadRoster(); }}
         />
       )}
       {open && characterization !== undefined && (

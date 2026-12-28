@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { json, requirePatrickOwner, SNAPSHOT_KINDS } from '@/lib/patrick/core';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
     }
     return json(out);
   } catch (error: unknown) {
-    console.error('patrick/state', error);
+    console.error('patrick/state', errorCode(error));
     return json({ error: 'Failed to read state' }, 500);
   }
 }

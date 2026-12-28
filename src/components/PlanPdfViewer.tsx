@@ -483,7 +483,7 @@ export function PlanPdfViewer({ url, title }: Props) {
     return (
       <div className="bg-card/60 rounded-card border border-page/60 overflow-hidden">
         {header}
-        <div className="w-full" style={{ height: '80vh' }}>
+        <div className="w-full" style={{ height: '80dvh' }}>
           <iframe src={url} className="w-full h-full border-0" title={title} />
         </div>
       </div>
@@ -560,7 +560,7 @@ export function PlanPdfViewer({ url, title }: Props) {
         // One finger pans natively — momentum and all — and two fingers are ours.
         // Without `pan-x pan-y` iOS can claim the second finger for a scroll before
         // the handler above ever sees it.
-        style={{ height: '80vh', touchAction: 'pan-x pan-y' }}
+        style={{ height: '80dvh', touchAction: 'pan-x pan-y' }}
       >
         {state === 'loading' ? (
           <div className="flex h-full items-center justify-center">

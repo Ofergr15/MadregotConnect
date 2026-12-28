@@ -6,6 +6,7 @@ import { INQUIRIES_CARD_FEATURE } from '@/lib/admin/inquiries-card';
 import { isLeadRef } from '@/lib/admin/leads';
 import { findInquiry, NotRead } from '@/lib/admin/leads-server';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
         const at = new Date().toISOString();
         const { error } = await db.from('lead_touches').insert({ lead_ref: lead.ref, kind, note: null, at, by_id: caller.athleteId });
         if (error) {
-          console.error('leads touch insert failed', error);
+          console.error('leads touch insert failed', errorCode(error));
           return NextResponse.json({ error: 'Failed to record the touch' }, { status: 500 });
         }
         return NextResponse.json({ touch: { kind, at } });
@@ -62,12 +63,12 @@ export async function POST(request: Request) {
       .select('id, lead_ref, kind, by_id, at, note')
       .single();
     if (error) {
-      console.error('leads touch insert failed', error);
+      console.error('leads touch insert failed', errorCode(error));
       return NextResponse.json({ error: 'Failed to record the touch' }, { status: 500 });
     }
     return NextResponse.json({ touch: data });
   } catch (err) {
-    console.error('Failed to record a lead touch:', err);
+    console.error('Failed to record a lead touch:', errorCode(err));
     return NextResponse.json({ error: 'Failed to record the touch' }, { status: err instanceof NotRead ? 503 : 500 });
   }
 }

@@ -11,6 +11,7 @@ import { loadWeekCompare } from '@/lib/week-story/compare-server';
 import { buildWeekCard } from '@/lib/week-story/ios-card';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { errorBody, internalErrorBody } from '@/lib/api-error';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,14 +56,14 @@ export async function GET(request: Request) {
       loadWeekSummary(db, athleteId, window),
       // The comparison is an extra: if it fails the card still ships, without group/trend.
       loadWeekCompare(db, athleteId, weekStart).catch((err) => {
-        console.error('week card: compare failed:', err);
+        console.error('week card: compare failed:', errorCode(err));
         return null;
       }),
     ]);
     if (!summary) return NextResponse.json({ card: null, ...choice.echo }, { headers: PRIVATE });
     return NextResponse.json({ card: buildWeekCard(summary, compare), ...choice.echo }, { headers: PRIVATE });
   } catch (err) {
-    console.error('GET /api/week-story/card failed:', err);
+    console.error('GET /api/week-story/card failed:', errorCode(err));
     return NextResponse.json(internalErrorBody(), { status: 500, headers: PRIVATE });
   }
 }

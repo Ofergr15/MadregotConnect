@@ -63,6 +63,18 @@ describe('runPodiumPushes', () => {
     expect(await N.runPodiumPushes(db.client, now)).toEqual([]);
   });
 
+  it.each([['the reminder', 'athletes', '2026-11-09T12:00:00Z', 'notified_remind_at'], ['the closing', 'podium_products', '2026-11-10T01:00:00Z', 'notified_lock_at']])(
+    '%s: a read that failed marks nothing as sent, and the next run sends it', async (_n, table, at, mark) => {
+      db.round({ notified_open_ids: ['a1', 'a2', 'a3'], ...(mark === 'notified_lock_at' ? { notified_remind_at: '2026-11-09T00:00:00Z' } : {}) });
+      const failed: any = { then: (ok: (v: unknown) => unknown) => ok({ data: null, error: { code: '57014', message: 'timeout' } }) };
+      for (const m of ['select', 'eq', 'order', 'range']) failed[m] = () => failed;
+      const flaky = { from: (t: string) => (t === table ? failed : (db.client as any).from(t)) } as never;
+      await expect(N.runPodiumPushes(flaky, new Date(at))).rejects.toMatchObject({ code: '57014' });
+      expect([db.tables.podium_rounds[0][mark], pushes.length, staff.length]).toEqual([null, 0, 0]);
+      expect(await N.runPodiumPushes(db.client, new Date(at))).toHaveLength(1);
+      expect(db.tables.podium_rounds[0][mark]).toBeTruthy();
+    });
+
   it('locked: staff get the totals and the over-budget count, once', async () => {
     db.round({ notified_open_ids: ['a1', 'a2', 'a3'], notified_remind_at: '2026-11-09T00:00:00Z', budgets: {} });
     order('a1', true, { p1: 3 }); // 3 × ₪10 = 30

@@ -5,6 +5,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { topErrors, windowDays, type StoredGroupRow } from '@/lib/observability/error-groups';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       .range(from, to));
   } catch (error) {
     if (isMissingTable(error)) return NextResponse.json({ ready: false, days, total: 0, groups: [] });
-    console.error('admin/errors read failed:', error);
+    console.error('admin/errors read failed:', errorCode(error));
     return NextResponse.json({ error: 'Could not read the error groups', code: 'internal' }, { status: 500 });
   }
   const fps = [...new Set(rows.map((r) => r.fingerprint))].slice(0, 300);

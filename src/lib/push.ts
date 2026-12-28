@@ -38,7 +38,7 @@ import { isDevSurface } from '@/lib/dev-api-allowlist';
 import { DRY_RUN_MARK, isDeadStatus, pushDryRunTransport } from '@/lib/push-dry-run';
 import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 import type { Tells } from '@/lib/plan-builder/told-marks';
-import { heldAs, holdParts, withSendName, type HeldPart } from '@/lib/notifications/send-approval';
+import { heldAs, holdParts, isApproved, withSendName, type HeldPart } from '@/lib/notifications/send-approval';
 import type { Still } from '@/lib/notifications/send-approval-still';
 
 /**
@@ -1616,6 +1616,12 @@ export async function notifyAthlete(opts: NotifyAthleteOptions, neutral?: boolea
     const waitsAs = await heldAs([opts.kind], opts.groupSend);
     if (waitsAs) { const h = heldOne(opts); await holdParts(waitsAs, opts.url, [h.part], [h.text]); return { subscriptions: 0, delivered: 0, held: true }; }
   } catch (err) { noteSwallowed('push.notifyAthlete.approval', err); return { subscriptions: 0, delivered: 0, lost: true }; }
+  // It was to wait, and the switch went off meanwhile: whoever counts as told is recorded before it goes, never after, so a stop in between tells nobody twice.
+  if (opts.tells && !isApproved()) return (await import('@/lib/plan-builder/week-told')).recordedFirst(createServerClient(), opts, () => sendToOne(opts, neutral));
+  return sendToOne(opts, neutral);
+}
+
+async function sendToOne(opts: NotifyAthleteOptions, neutral?: boolean): Promise<NotifyResult> {
   // The recipient's language, resolved once and used for both the push and the
   // history row — they must agree, or opening the app would undo the setting.
   const { title, body } = opts.copy

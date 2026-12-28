@@ -87,7 +87,8 @@ export async function callerLevels(supabase: Db, c: Parameters<typeof roleLevels
 }
 
 export async function readLog(supabase: Db): Promise<LogEntry[]> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', LOG_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', LOG_KEY).maybeSingle();
+  if (error && !isSchemaMissing(error)) throw error;
   try { const v = JSON.parse((data as { value?: string } | null)?.value || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 

@@ -9,7 +9,7 @@ import { Eye, GraduationCap, Pencil, ShieldCheck, Users } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { cn, GROUP_HEX, GROUP_INK_HEX } from '@/lib/utils';
-import { EmptyState, SkeletonList } from '@/components/ui';
+import { EmptyState, SkeletonList, LoadError } from '@/components/ui';
 import { MIN_IN_GROUP, type AgeCount } from '@/lib/club-numbers/ages';
 import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
 import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, teamDaysBusier, type ClubNumbers } from '@/lib/club-numbers/compute';
@@ -139,7 +139,8 @@ export function ClubNumbers() {
           <button key={k} type="button" onClick={() => go(k)} className={cn('min-h-[34px] flex-none rounded-full px-3 text-[12.5px] font-bold', tab === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-500')}>{tn(`tab_${k}`)}</button>
         ))}
       </div>
-      {error ? <EmptyState title={(error as { status?: number }).status === 403 ? tn('forbidden') : tn('loadFailed')} />
+      {error && (error as { status?: number }).status === 403 ? <EmptyState title={tn('forbidden')} />
+        : error && !data ? <LoadError title={tn('loadFailed')} onRetry={() => { void mutate(); }} />
         : isLoading || !data ? <div className="p-4"><SkeletonList count={5} /></div>
           : (
             <>

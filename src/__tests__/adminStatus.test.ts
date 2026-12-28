@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { collectStatus, foldCronRuns, type StatusDb } from '@/lib/status/collect';
 
 type Call = { table: string; cols: string; head: boolean; ops: unknown[][] };
@@ -57,7 +58,7 @@ describe('collectStatus', () => {
     expect(r.providers.garmin).toEqual({ lastSyncAt: iso(0.5), connected: 4, staleOver24h: 4, credentialRefused: 4 });
     expect(r.crons).toEqual({ source: 'cron_runs', lastTickAt: iso(0.5), runs: [{ name: 'tick', lastRunAt: iso(0.1), lastOk: true, failuresLast24h: 0 }] });
     expect(r.errors24h).toEqual({ clientErrors: 4, apiErrors: 4, pushRefused: 4, emailFailed: 4 });
-    expect(r.queues).toEqual({ notificationsOverdue: 4, planPushPending: 4, planPushBackoff: 4, planPushFailed: 4 });
+    expect(r.queues).toEqual({ notificationsOverdue: 4, planPushPending: 4, planPushBackoff: 4, planPushFailed: 4, planPublishLate: 4 });
     // Every non-head read is bounded to one row, except the cron_runs window.
     for (const c of calls.filter((x) => !x.head && x.table !== 'cron_runs')) expect(has(c, 'limit', 1)).toBe(true);
   });
@@ -71,6 +72,11 @@ describe('collectStatus', () => {
     const overdue = calls.find((c) => c.table === 'scheduled_notifications')!;
     expect(has(overdue, 'eq', 'status', 'scheduled')).toBe(true);
     expect(has(overdue, 'lte', 'next_run_at', new Date(NOW - 5 * 60_000).toISOString())).toBe(true);
+    // A timed week over 12 hours late waits for a person; one of a week that is over does not.
+    const late = calls.find((c) => c.table === 'weekly_plan_versions')!;
+    expect(has(late, 'eq', 'state', 'scheduled')).toBe(true);
+    expect(has(late, 'lt', 'publish_at', iso(12))).toBe(true);
+    expect(has(late, 'gte', 'week_start', planWeekStartOf(israelToday(new Date(NOW))))).toBe(true);
     const email = calls.find((c) => c.table === 'email_log')!;
     expect(has(email, 'in', 'status', ['refused', 'failed', 'bounced', 'complained'])).toBe(true);
     expect(has(email, 'gte', 'created_at', iso(24))).toBe(true);

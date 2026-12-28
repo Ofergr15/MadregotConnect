@@ -3,7 +3,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
 import { errorCode } from '@/lib/errors/swallowed';
-import { clubPacks, isMember, packManageOn, packManageRight, storedGoalLine, surelyAdults } from '@/lib/groups/pack-manage-right';
+import { clubPacks, isMember, managesClubPacks, packManageOn, packManageRight, storedGoalLine, surelyAdults } from '@/lib/groups/pack-manage-right';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { createServerClient } from '@/lib/supabase/server';
 
@@ -14,7 +14,8 @@ interface Row {
 }
 
 /**
- * GET /api/admin/pack-people: packs 1-3 with their goal line and who is in them, for whoever may manage them. 404 while `pack_manage_right` is off.
+ * GET /api/admin/pack-people: packs 1-3 with their goal line and who is in them, for whoever may manage them. 404 while `pack_manage_right` is off,
+ * except for an academy manager while `academy_manages_club_packs` is on.
  *   → { right: 'all' | 'academy_and_packs', packs: [{ id, n, name, goalLine, people: [{ id, name, isAcademy }] }], noPack: [{ id, name, isAcademy }] }
  *
  * Names alone: no address, phone, birth date, health or runs. Members who were let in and are still here, without test accounts. An academy
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const db = createServerClient();
   try {
-    if (!(await packManageOn(db))) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
+    if (!(await packManageOn(db)) && !(await managesClubPacks(db, caller))) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
     const right = await packManageRight(db, caller);
     if (right !== 'all' && right !== 'academy_and_packs') {
       return NextResponse.json({ error: 'Managing the club\'s packs is not open to this account', code: 'packs_manage_required' }, { status: 403 });

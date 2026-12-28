@@ -5,13 +5,14 @@ import { COACH_ID } from '@/lib/constants';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { israelWallToUtc } from '@/lib/notifications/scheduling';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
 /** A count that was not read is null, never 0. The app leaves its line out for a number that is not there. */
 function readCount(res: { count: number | null; error: unknown }): number | null {
   if (!res.error) return res.count ?? 0;
-  console.error('Dashboard stats: a count was not read', res.error);
+  console.error('Dashboard stats: a count was not read', errorCode(res.error));
   return null;
 }
 
@@ -165,7 +166,7 @@ export async function GET(request: Request) {
       recentActivity: topActivity,
     });
   } catch (error) {
-    console.error('Dashboard stats error:', error);
+    console.error('Dashboard stats error:', errorCode(error));
     return NextResponse.json(
       { error: 'Failed to fetch dashboard stats' },
       { status: 500 }

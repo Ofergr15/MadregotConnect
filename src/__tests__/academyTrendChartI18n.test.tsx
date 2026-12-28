@@ -40,7 +40,7 @@ describe('AcademyTrendChart copy', () => {
 
   it('says the chart failed to load in both languages', () => {
     api.value = { error: new Error('x') };
-    expect(html('he')).toContain('לא הצלחתי לטעון את הגרף');
+    expect(html('he')).toContain('לא הצלחנו לטעון את הגרף');
     expect(html('en')).toContain('t load the chart');
   });
 

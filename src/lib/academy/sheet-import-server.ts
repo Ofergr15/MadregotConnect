@@ -414,7 +414,9 @@ export async function setCardEmail(supabase: Db, cardId: string, raw: string): P
  * `to` is for the caller's own check and is never part of an HTTP answer.
  */
 export async function acceptImported(supabase: Db, cardId: string): Promise<{ accepted: boolean; mailed?: boolean; to?: string | null; reason?: string }> {
-  const { data } = await supabase.from('academy_candidates').select('id, email, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
+  const { data, error } = await supabase.from('academy_candidates').select('id, email, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
+  // Not read is not "not from the file". The caller logs it, and staff approve as usual.
+  if (error) throw error;
   const card = data as { email?: string | null; source: string | null; intake: Record<string, any> | null; accepted_at: string | null; athlete_id: string | null } | null;
   if (!card || card.source !== 'existing' || !isImportedIntake(card.intake)) return { accepted: false, reason: 'not_imported' };
   if (card.accepted_at) return { accepted: false, reason: 'already' };

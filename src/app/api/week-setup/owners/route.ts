@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { normalizeOwners, OWNERS_KEY, SECTIONS, type Owners } from '@/lib/week-setup/model';
 import { ChangedMeanwhile, changeSetting } from '@/lib/app-setting';
 import { writeSetting } from '@/lib/week-setup/server';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ owners });
   } catch (error) {
     if (error instanceof ChangedMeanwhile) return NextResponse.json({ error: 'The owners were changed meanwhile', code: 'owners_changed', owners: error.stands }, { status: 409 });
-    console.error('[week-setup] owners failed:', error);
+    console.error('[week-setup] owners failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

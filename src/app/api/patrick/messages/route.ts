@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { json, requirePatrickOwner } from '@/lib/patrick/core';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     if (error) return json({ error: 'Failed to read messages', details: error.message }, 500);
     return json({ messages: data ?? [] });
   } catch (error: unknown) {
-    console.error('patrick/messages', error);
+    console.error('patrick/messages', errorCode(error));
     return json({ error: 'Failed to read messages' }, 500);
   }
 }

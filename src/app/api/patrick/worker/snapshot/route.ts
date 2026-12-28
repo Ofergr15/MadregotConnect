@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { json, RAW_BODY_MAX, readJsonBody, patrickWorkerGate, SNAPSHOT_KINDS, SNAPSHOT_MAX_BYTES, SNAPSHOTS_KEPT, type SnapshotKind } from '@/lib/patrick/core';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
     if (typeof floor === 'number') await supabase.from('patrick_snapshots').delete().eq('kind', kind).lt('id', floor);
     return json({ ok: true });
   } catch (error: unknown) {
-    console.error('patrick/worker/snapshot', error);
+    console.error('patrick/worker/snapshot', errorCode(error));
     return json({ error: 'Failed to save' }, 500);
   }
 }

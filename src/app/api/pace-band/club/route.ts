@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { clubBand } from '@/lib/pace-band/routes';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   try {
     return await clubBand(createServerClient(), caller, 'GET');
   } catch (error) {
-    console.error('GET /api/pace-band/club error:', error);
+    console.error('GET /api/pace-band/club error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read the club pace band'), { status: 500 });
   }
 }
@@ -30,7 +31,7 @@ export async function PUT(request: Request) {
   try {
     return await clubBand(createServerClient(), caller, 'PUT', await request.json().catch(() => null));
   } catch (error) {
-    console.error('PUT /api/pace-band/club error:', error);
+    console.error('PUT /api/pace-band/club error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to save the club pace band'), { status: 500 });
   }
 }

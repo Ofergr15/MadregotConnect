@@ -12,7 +12,7 @@ import {
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { shelvesSeenBy } from '@/lib/academy/book-shelves';
 import { changeGuarded, hasName, saveGuarded, type Existing, type GuardedChange } from '@/lib/workouts/book-duplicates';
-import { librarySwitchOn } from '@/lib/workouts/library';
+import { librarySwitchOn, stable } from '@/lib/workouts/library';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,12 +83,18 @@ function toEntry(row: any): LibraryEntry {
   };
 }
 
+type Written = { data: Record<string, unknown> | null; error: { code?: string; message?: string } | null };
+
 /** The two refusals of item 159. `existing` null = the shelf's own one-name rule, and whose name it is stays unsaid. */
 const inBook = (existing: Existing) =>
   NextResponse.json({ error: 'This workout is in the book', code: 'already_in_book', existing }, { status: 409 });
 const nameTaken = (existing: Existing | null) => (existing
   ? NextResponse.json({ error: 'Another workout has this name', code: 'name_taken', existing }, { status: 409 })
   : NextResponse.json({ error: 'A workout by that name is already on this shelf', code: 'name_taken', existing: null }, { status: 409 }));
+
+/** What an edit is made over: what the coach reads and writes. A push that is counted is no edit. */
+const contentOf = (e: Pick<LibraryEntry, 'name' | 'kind' | 'notes' | 'steps'>) => stable([e.name, e.kind, e.notes || null, e.steps]);
+const changedMeanwhile = (row: unknown) => NextResponse.json({ error: 'The workout was changed meanwhile', code: 'conflict', entry: toEntry(row) }, { status: 409 });
 
 /** Migration 109 is pasted in by hand, so every handler has to survive its absence. */
 const NOT_SET_UP = { entries: [], tableMissing: true };
@@ -259,6 +265,8 @@ export async function POST(request: Request) {
  * Edit, archive, or record that an entry was pushed.
  *
  *   { id, action: 'edit', name?, kind?, notes?, steps?, saveAnyway? }   → saveAnyway: item 159, as in POST
+ *       and was? = { name, kind, notes, steps } as GET gave them: when somebody changed the workout since, nothing is written → 409
+ *       { code: 'conflict', entry } with the workout as it is now. Not sent = written over whatever stands there, as before.
  *   { id, action: 'classify', kind }   → the history fill's guessed type, chosen (migration 159)
  *   { id, action: 'archive' }
  *   { id, action: 'used', trainees: 6 }
@@ -390,21 +398,36 @@ export async function PATCH(request: Request) {
       patch.steps = checked.steps;
     }
 
-    const write = async (): Promise<{ data: Record<string, unknown> | null; error: { code?: string; message?: string } | null }> => {
-      const first = await supabase
-        .from('academy_workout_library')
-        .update(patch)
-        .eq('id', id)
-        .select(COLUMNS)
-        .single();
+    const was = body?.was;
+    if (was !== undefined && !(was && typeof was === 'object' && Array.isArray(was.steps))) {
+      return NextResponse.json({ error: 'was must be the workout as it was read', code: 'bad_request' }, { status: 400 });
+    }
+    /** The entry as it stands, when somebody changed it since the coach read it. */
+    let newer: unknown = null;
+    const write = async (): Promise<Written> => {
+      if (was === undefined) return writeOver();
+      const read = contentOf({ name: String(was.name ?? ''), kind: was.kind, notes: was.notes ?? null, steps: was.steps });
+      let now: Written = { data: null, error: null };
+      for (let i = 0; i < 4; i++) {
+        now = await withKindColumn<Written['data']>(columns => supabase.from('academy_workout_library').select(`${columns}, updated_at`).eq('id', id).is('archived_at', null).maybeSingle() as never);
+        if (now.error || !now.data) return now.error ? now : { data: null, error: { message: 'the workout is not there any more' } };
+        if (contentOf(toEntry(now.data)) !== read) break;
+        // Written only over the very row that was compared. None = it was changed, or a push was counted, in between: it is looked at again.
+        const done = await writeOver(String(now.data.updated_at));
+        if (done.error || done.data) return done;
+      }
+      newer = now.data;
+      return { data: null, error: { message: 'changed meanwhile' } };
+    };
+    const writeOver = async (stamp?: string): Promise<Written> => {
+      const over = (columns: string) => {
+        const q = supabase.from('academy_workout_library').update(patch).eq('id', id);
+        return (stamp === undefined ? q.select(columns).single() : q.eq('updated_at', stamp).select(columns).maybeSingle()) as unknown as Promise<Written>;
+      };
+      const first = await over(COLUMNS);
       if (!first.error || !isMissingColumn(first.error, 'kind_confirmed')) return first;
       delete patch.kind_confirmed;
-      return await supabase
-        .from('academy_workout_library')
-        .update(patch)
-        .eq('id', id)
-        .select(COLUMNS_BASE)
-        .single();
+      return over(COLUMNS_BASE);
     };
 
     if (guarded && (patch.name !== undefined || patch.steps !== undefined)) {
@@ -424,6 +447,7 @@ export async function PATCH(request: Request) {
           saveAnyway: body?.saveAnyway === true, read: () => shelvesSeenBy(supabase, owner), write,
         })
         : await unread();
+      if (newer) return changedMeanwhile(newer);
       if (done.outcome === 'already_in_book') return inBook(done.existing);
       if (done.outcome === 'name_taken') return nameTaken(done.existing);
       if (done.outcome === 'conflict') return nameTaken(null);
@@ -432,6 +456,7 @@ export async function PATCH(request: Request) {
     }
 
     const { data, error } = await write();
+    if (newer) return changedMeanwhile(newer);
     if (error) {
       if (String((error as any).code) === '23505') {
         return NextResponse.json({ error: 'A workout by that name is already on this shelf' }, { status: 409 });

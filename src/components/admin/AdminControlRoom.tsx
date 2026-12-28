@@ -1,9 +1,10 @@
 'use client';
 
-import { ChevronLeft, Wrench, RefreshCw, BellRing, Database } from 'lucide-react';
+import { ChevronLeft, Wrench, RefreshCw, BellRing, Database, BarChart3 } from 'lucide-react';
 import { useIsSuperUser } from '@/lib/impersonation';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useFeature } from '@/lib/features/use-feature';
 import { cn } from '@/lib/utils';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { AttendanceRoster } from '@/components/AttendanceRoster';
@@ -64,6 +65,7 @@ export function AdminControlRoom({
 }) {
   const t = useTranslations('controlRoom');
   const isSuper = useIsSuperUser();
+  const usageOn = useFeature('usage_view');
   // The דורש טיפול list lives in its own component (AdminAttention) because the
   // admin's TRAINING home shows it too — see that file. SWR shares this request
   // with it, so the numbers here and there can never disagree.
@@ -106,6 +108,9 @@ export function AdminControlRoom({
             sublabel={t('dataCheckHint')}
             href="/dashboard/data-check"
           />
+        )}
+        {isSuper && usageOn && (
+          <InsetRow icon={BarChart3} iconBg="bg-ink-700" label={t('usage')} sublabel={t('usageHint')} href="/dashboard/usage" />
         )}
         {/* Who hears the alerts this screen's top section is made of. It sits
             here rather than under דורש טיפול because it is a setting, not a

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ badges: data || [] });
   } catch (error) {
-    console.error('Failed to fetch badges:', error);
+    console.error('Failed to fetch badges:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch badges' }, { status: 500 });
   }
 }

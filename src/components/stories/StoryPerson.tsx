@@ -119,7 +119,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
     return patch(now ? { ...b, action: 'publish_now' } : b, now ? t('published') : t('saved'));
   };
 
-  if (error) return <p className="p-4 text-sm font-bold text-accent-red-ink" dir="rtl">{t('loadFailed')}</p>;
+  if (error && !p) return <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />;
 
   return (
     <div style={VARS[feature]} className="pb-2" dir="rtl">

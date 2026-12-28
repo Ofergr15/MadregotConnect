@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { traineeLastRuns } from '@/lib/pace-band/extras';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     return await traineeLastRuns(createServerClient(), caller, (await params).id);
   } catch (error) {
-    console.error('GET /api/pace-band/trainee/[id]/last-runs error:', error);
+    console.error('GET /api/pace-band/trainee/[id]/last-runs error:', errorCode(error));
     return NextResponse.json(internalErrorBody('Failed to read the trainee\'s last runs'), { status: 500 });
   }
 }

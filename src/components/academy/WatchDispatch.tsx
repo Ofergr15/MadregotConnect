@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { AlertTriangle, CheckCircle2, Clock, EyeOff, Watch } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
+import { LoadError, PartialNote } from '@/components/ui';
 import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
@@ -472,7 +473,13 @@ export function WatchDispatch({
     return () => { cancelled = true; };
   }, [weekStart, reload]);
 
-  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error.text ?? t('loadFailed')}</p>;
+  // The re-read after a resend keeps the report it already has.
+  if (error && !report) return <LoadError title={t('loadFailed')} description={error.text ?? undefined} onRetry={() => setReload((n) => n + 1)} />;
   if (!report) return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
-  return <DispatchList report={report} weekStart={(report as { weekStart?: string }).weekStart ?? weekStart} onBuild={onBuild} onChanged={() => setReload(n => n + 1)} onSending={onSending} />;
+  return (
+    <>
+      {error && <PartialNote text={t('loadFailed')} onRetry={() => setReload((n) => n + 1)} />}
+      <DispatchList report={report} weekStart={(report as { weekStart?: string }).weekStart ?? weekStart} onBuild={onBuild} onChanged={() => setReload(n => n + 1)} onSending={onSending} />
+    </>
+  );
 }

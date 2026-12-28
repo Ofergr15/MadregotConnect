@@ -8,6 +8,7 @@ import { addDaysToDateStr, israelToday, memberPackName } from '@/lib/utils';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 import { packWeekTotals } from '@/lib/club/pack-goal';
 import { runsToLeaveOut } from '@/lib/feed/private-run';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -114,7 +115,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ runners: todayKm.size, km: Math.round(km), top, pack });
   } catch (err) {
-    console.error('[club/today] failed:', err);
+    console.error('[club/today] failed:', errorCode(err));
     return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
   }
 }

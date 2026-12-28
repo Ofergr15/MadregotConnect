@@ -5,6 +5,7 @@ import { israelToday } from '@/lib/utils';
 import { canEdit, withOverride, type NotifOverride } from '@/lib/week-setup/model';
 import { changeOverrides, loadOwners, logWeek, whoOf } from '@/lib/week-setup/server';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,7 @@ export async function PUT(request: Request) {
       !value ? 'חזרה לברירת המחדל' : value.off ? 'כובתה השבוע' : value.title?.slice(0, 60) || value.body?.slice(0, 60) || (value.hour != null ? `שעה ${value.hour}:00` : undefined));
     return NextResponse.json({ ok: true });
   } catch (error) {
-    console.error('[week-setup] override failed:', error);
+    console.error('[week-setup] override failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }

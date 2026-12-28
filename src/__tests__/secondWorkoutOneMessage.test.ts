@@ -63,7 +63,7 @@ beforeEach(() => {
       activity_plan_matches: ['activity_id', 'workout_key', 'weekly_plan_id'],
       feed_items: ['id', 'activity_id', 'deleted_at'],
       day_sessions: ['session_date', 'start_time', 'place', 'title', 'pack_paces', 'published_at'],
-      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
+      scheduled_notifications: ['id', 'kind', 'title_he', 'title_en', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
       academy_trainee_reports: ['id', 'athlete_id', 'workout_date', 'activity_id', 'rpe', 'effort', 'pain', 'pain_area', 'pain_level', 'note', 'read_at'],
     },
   });

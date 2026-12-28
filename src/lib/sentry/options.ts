@@ -1,4 +1,5 @@
 import type { Breadcrumb, ErrorEvent, EventHint } from '@sentry/nextjs';
+import { withoutQuotes } from '@/lib/observability/message-template';
 import { isOwnHookEvent } from './own-hook';
 
 /**
@@ -50,7 +51,8 @@ export function dropConsoleText(b: Breadcrumb): Breadcrumb | null {
   if (b.category !== 'console') return b;
   if (b.level !== 'warning' && b.level !== 'error') return null;
   // `data.arguments` is the raw objects that were logged; the message already has the line.
-  return { ...b, data: undefined };
+  // A line of ours in JSON was cleaned as it was written (lib/observability/log.ts).
+  return { ...b, data: undefined, ...(b.message && !b.message.startsWith('{"level":') ? { message: withoutQuotes(b.message) } : {}) };
 }
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
@@ -86,7 +88,7 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
   }
   if (event.user) event.user = event.user.id ? { id: event.user.id } : undefined;
   if (event.message) event.message = scrubString(event.message);
-  for (const ex of event.exception?.values ?? []) if (ex.value) ex.value = scrubString(ex.value);
+  for (const ex of event.exception?.values ?? []) if (ex.value) ex.value = withoutQuotes(scrubString(ex.value)); // an error can quote what was typed, or what another service answered
   if (event.breadcrumbs) event.breadcrumbs = event.breadcrumbs.map((b) => ({
     ...b,
     message: b.message ? scrubString(b.message) : b.message,

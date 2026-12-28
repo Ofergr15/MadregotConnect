@@ -7,6 +7,7 @@ import { daysBetweenIso } from '@/lib/birthday-year/stats';
 import { PHOTO_SLOTS, readConfig, sendingOn, storyBirthday, writeConfig, type BirthdayConfig } from '@/lib/birthday-year/server';
 import { readStorySettings } from '@/lib/stories/gate';
 import { requireBirthdayAdmin } from '@/lib/birthday-year/access';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ async function birthdayState(): Promise<string> {
 }
 
 const notRead = (err: unknown) => {
-  console.error('[admin/birthdays] read failed:', err);
+  console.error('[admin/birthdays] read failed:', errorCode(err));
   return NextResponse.json({ error: 'Failed to load the preparations' }, { status: 503 });
 };
 

@@ -108,6 +108,7 @@ async function writeRow(supabase: Db, input: SaveWeekInput, insertRow: Record<st
   const kept = existing ? await withKeys(supabase, input.weekStart, input.athleteId, existing as unknown as { id: string; parsed_workouts?: unknown }, input.parsed) : input.parsed;
   if (kept !== input.parsed) insertRow.parsed_workouts = normalizeParsedWorkouts(kept as never);
   insertRow.parsed_workouts = carryMark((existing as { parsed_workouts?: unknown } | null)?.parsed_workouts, insertRow.parsed_workouts);
+  if (input.athleteId) insertRow.parsed_workouts = await (await import('@/lib/academy/typed-paces')).withTypedPaces(supabase, input.athleteId, input.weekStart, insertRow.parsed_workouts, async () => [(existing as { parsed_workouts?: unknown } | null)?.parsed_workouts]);
   const up = !!input.athleteId && !!input.keepSent && input.status === 'draft'
     && (PLAN_STATUSES as readonly string[]).includes(String((existing as { status?: unknown } | null)?.status));
   const { status, ...words } = insertRow;

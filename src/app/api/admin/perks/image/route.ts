@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
 import { requireSession, authError } from '@/lib/auth-session';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,15 +40,15 @@ export async function POST(request: Request) {
       .from('perk-images')
       .upload(path, buffer, { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
-      console.error('[api/admin/perks/image]', uploadError);
+      console.error('[api/admin/perks/image]', errorCode(uploadError));
       return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
     }
 
     const { data: urlData } = supabase.storage.from('perk-images').getPublicUrl(path);
     return NextResponse.json({ path, url: urlData.publicUrl });
   } catch (err: unknown) {
-    console.error('Perk image upload error:', err);
-    console.error('[api/admin/perks/image]', err);
+    console.error('Perk image upload error:', errorCode(err));
+    console.error('[api/admin/perks/image]', errorCode(err));
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

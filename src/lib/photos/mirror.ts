@@ -2,6 +2,7 @@ import { revalidateTag, unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { FULL, THUMB, driveThumbnails, listAllPhotoIds, listAllVideoIds } from './drive-browse';
 import { pool } from './pool';
+import { errorCode } from '@/lib/errors/swallowed';
 
 /**
  * The club's Drive photos, copied into our own storage so a member's phone never
@@ -178,7 +179,7 @@ export async function mirroredUrls(ids: string[]): Promise<MirroredUrls> {
   try {
     return await signedFor([...new Set(ids)].sort());
   } catch (err) {
-    console.warn('photos mirror: links unavailable', err);
+    console.warn('photos mirror: links unavailable', errorCode(err));
     return { thumb: {}, full: {}, lqip: {} };
   }
 }

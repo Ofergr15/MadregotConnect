@@ -189,7 +189,7 @@ describe('ActivityFeed', () => {
     expect(t).toContain('יום ראשון');
     expect(t).toContain('שיתוף');
     expect(aria('שיתוף בפיד')).not.toBeNull();
-    expect(aria('פתח באמצעות דף מלא')).not.toBeNull();
+    expect(aria('לפתוח בדף מלא')).not.toBeNull();
     expect(aria('שוחח עם המאמן')).not.toBeNull();
     expect(t).toContain('שוחח עם המאמן');
     cleanup();

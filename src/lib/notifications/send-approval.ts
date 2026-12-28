@@ -86,6 +86,10 @@ export interface Held {
   /** Captured: the rows its people and its finished messages are in, in order. Gone when it ends. */
   bodies?: string[];
   done?: number;
+  /** Captured: the group that is being sent now, `from` up to `done`. Still there when a later run takes it up = it was cut in the middle of that group. */
+  from?: number;
+  /** Captured: how many were in groups that were cut. They are not sent to again. */
+  notKnown?: number;
   /** The weeks its plan messages are about, or the date of a one-day session, when their sender said so. */
   about?: string[];
   /** Captured: kept, or left too long, because the switch could not be read. Why it was not sent, when nobody was asked. */
@@ -145,6 +149,8 @@ export const withHeldNote = <T>(about: string, note: HeldNote, fn: () => Promise
 export const withOneRecipient = <T>(fn: () => Promise<T>): Promise<T> => pass.run({ ...pass.getStore(), toOne: true }, fn);
 /** Everything sent inside was approved by the owner. The only thing that opens the gate. */
 export const withApproval = <T>(fn: () => Promise<T>): Promise<T> => pass.run({ approved: true }, fn);
+/** Inside `withApproval`: its sender has written its own records. */
+export const isApproved = (): boolean => !!pass.getStore()?.approved;
 /** The caller read just now that the switch is off: not read again inside, where a read that hangs would come between a claim and its send. */
 export const withGateOff = <T>(fn: () => Promise<T>): Promise<T> => pass.run({ off: true }, fn);
 /** The owner stopped these, or did not answer: whatever is sent to a group inside goes nowhere, and is not asked about again. */

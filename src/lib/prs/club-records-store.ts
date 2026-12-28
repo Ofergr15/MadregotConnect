@@ -20,6 +20,7 @@ import { clubHiddenIds } from '@/lib/youth/world';
 import { recordBreaks, realBreaks } from './record-history';
 import { postClubRecordCards } from '@/lib/records/club-record-card-server';
 import { computeClubRecords, type ClubRecordAthlete, type ClubRecordBucket } from './club-records';
+import { errorCode } from '@/lib/errors/swallowed';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -248,7 +249,7 @@ async function compute(supabase: SupabaseServer, rule: { stored: ClubRecordsSnap
       }
     }
   } catch (err) {
-    console.warn('Club records: segments unavailable (laps not loaded):', err);
+    console.warn('Club records: segments unavailable (laps not loaded):', errorCode(err));
   }
 
   const overridesByAthlete = new Map<string, PrOverride[]>();
@@ -304,7 +305,7 @@ async function compute(supabase: SupabaseServer, rule: { stored: ClubRecordsSnap
     before: async () => { await writeBaseline(supabase, baseline.asks); await writeClubRecords(supabase, own, HELD_KEY); },
     after: async () => {
       // The table is stored and right; who is asked about it can wait for the next computation.
-      try { await settleAsks(supabase, under.asks, decisions); } catch (err) { console.error('[result-approval] not asked yet:', err); }
+      try { await settleAsks(supabase, under.asks, decisions); } catch (err) { console.error('[result-approval] not asked yet:', errorCode(err)); }
     },
   };
 }
@@ -399,7 +400,7 @@ function refreshBehind(supabase: SupabaseServer, seen: ClubRecordsSnapshot, appr
         await fresh.after?.();
       }, { db: supabase as unknown as LockDb });
     } catch (err) {
-      console.error('Club records: the refresh after the answer failed:', err);
+      console.error('Club records: the refresh after the answer failed:', errorCode(err));
     } finally {
       refreshing = false;
     }
@@ -447,7 +448,7 @@ export async function getClubRecords(
     return answer(snapshot, true);
   } catch (err) {
     if (stored) {
-      console.error('Club records recompute failed; serving stale snapshot:', err);
+      console.error('Club records recompute failed; serving stale snapshot:', errorCode(err));
       return answer(stored, false);
     }
     throw err;

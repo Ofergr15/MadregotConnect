@@ -22,6 +22,7 @@ import { NOT_PINNED, PEOPLE_NEED_PUSH, peopleNeedPush, reachAnswer } from '@/lib
 import { HOUR_PASSED, HOUR_PASSED_UNSURE, SAVED_UNSURE, sendHour } from '@/lib/publish/passed-hour';
 import { waitingAlready } from '@/lib/publish/waiting-already';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -170,7 +171,7 @@ export async function POST(request: Request) {
       sentTo.add(to); if (r.sent > 0) took.add(to);
       const marked = await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
       // They have it, so this is not "the publish failed". Without next_run_at the cron never sends the row that kept 'scheduled'.
-      if (marked.error) { unmarked = true; console.error('[publish/message] sent, not marked as sent:', created.id, marked.error); }
+      if (marked.error) { unmarked = true; console.error('[publish/message] sent, not marked as sent:', created.id, errorCode(marked.error)); }
       pending.delete(created.id);
       await publishAnnouncement(db, { ...created, message_id: messageId, pack_only: packPosts });
       went.push(t.audience_id ?? '');
@@ -199,10 +200,10 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     if (err instanceof EarlierTryUnsure) {
-      console.error('[publish/message] an earlier try is not known, nothing sent:', err.message, err.cause ?? '');
+      console.error('[publish/message] an earlier try is not known, nothing sent:', err.message, errorCode(err.cause));
       return NextResponse.json(EARLIER_TRY_UNSURE, { status: 409 });
     }
-    console.error('[publish/message] failed:', err);
+    console.error('[publish/message] failed:', errorCode(err));
     const cutRow = current?.rows.filter((r) => r.to === cut).map((r) => r.id).filter((id) => pending.has(id)) ?? [];
     await dropPending(db, [...pending].filter((id) => !cutRow.includes(id)));
     // The ones left for the scanner went with the pending rows: they did not get it.
@@ -227,7 +228,7 @@ export async function POST(request: Request) {
 async function pinAll(db: ReturnType<typeof createServerClient>, ids: string[], until: string): Promise<boolean> {
   let saved = true;
   for (const id of ids) {
-    try { await pinPost(db, id, until); } catch (err) { saved = false; console.error('[publish/message] published, not pinned:', id, err); }
+    try { await pinPost(db, id, until); } catch (err) { saved = false; console.error('[publish/message] published, not pinned:', id, errorCode(err)); }
   }
   return saved;
 }
@@ -241,5 +242,5 @@ async function pinAll(db: ReturnType<typeof createServerClient>, ids: string[], 
 async function dropPending(db: ReturnType<typeof createServerClient>, ids: string[]) {
   if (ids.length === 0) return;
   const { error } = await db.from('scheduled_notifications').delete().in('id', ids).eq('status', 'scheduled');
-  if (error) console.error('[publish/message] could not drop the failed rows:', ids, error);
+  if (error) console.error('[publish/message] could not drop the failed rows:', ids, errorCode(error));
 }

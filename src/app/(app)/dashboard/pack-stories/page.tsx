@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { useApi } from '@/lib/api';
 import { useIsSuperUser, getViewMode, MAINTENANCE_MODE } from '@/lib/impersonation';
 import { GROUP_HEX, GROUP_INK_HEX } from '@/lib/utils';
-import { Sheet as BottomSheet } from '@/components/ui';
+import { LoadError, Sheet as BottomSheet } from '@/components/ui';
 import { ShareSheet } from '@/components/ShareSheet';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
 import { useFeatureKnown } from '@/lib/features/use-feature';
@@ -69,7 +69,7 @@ export default function PackStoriesPage() {
 
   const [dates] = useState(recentDates);
   const [date, setDate] = useState(dates[0]);
-  const { data: given, error, isLoading, isStale } = useApi<PackSession>(allowed ? `/api/pack-stories?date=${date}` : null);
+  const { data: given, error, isLoading, isStale, mutate } = useApi<PackSession>(allowed ? `/api/pack-stories?date=${date}` : null);
   // An answer from before the switch went on draws no line; the fresh one follows it. While the switch is not known,
   // an uncut answer draws one only when it is the fresh one.
   const areaCut = useFeatureKnown('route_area_cut');
@@ -168,7 +168,7 @@ export default function PackStoriesPage() {
       <div className="psx" dir="rtl">
         {title}
         {days}
-        <div className="empty">{error ? t('loadFailed') : isLoading ? t('loading') : ''}</div>
+        {error ? <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} /> : <div className="empty">{isLoading ? t('loading') : ''}</div>}
       </div>
     );
   }
