@@ -9,7 +9,9 @@ import {
   loginState,
   newVerifier,
   parseLoginState,
+  readPendingCode,
   readPendingVerifier,
+  storePendingCode,
   storePendingVerifier,
 } from '../lib/auth/login-handoff';
 
@@ -198,6 +200,14 @@ describe('the pending verifier in the app partition', () => {
     expect(readPendingVerifier()).toBeNull();
     localStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify({ at: Date.now() }));
     expect(readPendingVerifier()).toBeNull();
+  });
+
+  it('drops the code of an earlier login when a new one starts', () => {
+    storePendingVerifier(newVerifier());
+    storePendingCode('123456');
+    expect(readPendingCode()).toBe('123456');
+    storePendingVerifier(newVerifier());
+    expect(readPendingCode()).toBeNull();
   });
 
   it('clears', () => {
