@@ -14,7 +14,9 @@ describe('one push a day', () => {
     expect(tick).toMatch(/trainingDayBeforeCopy\(locale, \{ day: teamDay \}\)/);
   });
   it('Stage 1 carries the polls waiting to join it, claimed before it sends', () => {
-    expect(tick).toMatch(/sendOnce\(tag, async \(started\) => \{\s*(?:\/\/[^\n]*\n\s*)?joined = someLeftOut \? \[\] : await claimJoinedPolls\(supabase, now\)/);
+    // Item 142: the send has a name of its own, because an approved one goes through the approval. Approved = word for word, so no poll joins it.
+    expect(tick).toMatch(/const send = async \(started: \(\) => void\) => \{\s*(?:\/\/[^\n]*\n\s*)?joined = someLeftOut \|\| approved \? \[\] : await claimJoinedPolls\(supabase, now\)/);
+    expect(tick).toMatch(/sendOnce\(tag, async \(started\) => \(approved \? \(await approved\(\(\) => send\(started\), \(n\) => n\)\) \?\? 0 : send\(started\)\)\)/);
     // Both sends of Stage 1 (notif_unified_senders on: sendNotification; off: the direct call) come after the claim.
     const claim = tick.indexOf('claimJoinedPolls(supabase, now)');
     expect(claim).toBeGreaterThan(-1);

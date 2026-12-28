@@ -13,6 +13,7 @@ import { ApprovalPushOptIn } from '@/components/PushOptIn';
 import { WhatsNewOnboardingCard } from '@/components/whats-new/WhatsNewOnboarding';
 import { cn, MONDAY_WEEK, type WeekStartDay, memberPackName } from '@/lib/utils';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
+import { useGarminBusyText } from '@/lib/garmin/use-busy-text';
 
 // Local input primitive — see src/app/admin/login/page.tsx for why this is
 // duplicated locally instead of promoted to the shared ui/index.tsx.
@@ -52,9 +53,10 @@ function OnboardContent() {
   const t = useTranslations('onboarding');
   const tc = useTranslations('common');
   const tBlocked = useTranslations('blocked');
+  const garminBusy = useGarminBusyText();
   // An account staff closed says so in the member's words; every other failure keeps the server's text.
   const failText = (body: { code?: string; message?: string; error?: string } | null, fallback: string) =>
-    (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : body?.message || body?.error || fallback);
+    (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : garminBusy(body) || body?.message || body?.error || fallback);
   const searchParams = useSearchParams();
   const skipGroup = searchParams.get('skipGroup') === '1';
   const skipGarmin = searchParams.get('skipGarmin') === '1';

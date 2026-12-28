@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
-const h = vi.hoisted(() => ({ sent: [] as Array<{ msg: string; tags: Record<string, string> }>, preauth: [] as unknown[], calls: [] as string[], me: '', afterStrava: null as Error | null }));
+const h = vi.hoisted(() => ({ sent: [] as Array<{ msg: string; tags: Record<string, string> }>, preauth: [] as unknown[], calls: [] as string[], me: '', afterStrava: null as Error | null, key: null as unknown }));
 vi.mock('@sentry/nextjs', () => ({ captureMessage: (msg: string, o: { tags: Record<string, string> }) => { h.sent.push({ msg, tags: o.tags }); } }));
 
 const ME = '00000000-0000-4000-8000-000000000001';
@@ -10,6 +10,7 @@ const OTHER = '00000000-0000-4000-8000-000000000002';
 const db = createMemoryDb({
   schema: {
     app_settings: ['key', 'value', 'updated_at'],
+    onboarding_events: ['id', 'created_at', 'step', 'athlete_id', 'signup_request_id', 'device', 'platform', 'standalone', 'app_version', 'meta'],
     athletes: ['id', 'garmin_auth', 'garmin_auth_failed_at', 'garmin_last_sync_at', 'garmin_connected_at', 'garmin_connected_via', 'strava_auth', 'strava_auth_failed_at',
       'strava_athlete_id', 'strava_enabled', 'strava_connected_at', 'data_source', 'avatar_url'],
   },
@@ -23,6 +24,7 @@ vi.mock('axios', () => ({
   default: {
     get: async (url: string) => {
       h.calls.push(url.split('?')[0]);
+      if (url.includes('oauth_consumer') && h.key) throw h.key;
       if (url.includes('oauth_consumer')) return { data: { consumer_key: 'k', consumer_secret: 's' } };
       const answer = h.preauth.shift();
       if (answer) throw answer;
@@ -38,6 +40,7 @@ import { GET as stravaCallback } from '@/app/api/strava/callback/route';
 import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
 import { BRAKE_MS, garminBrakeRemaining, resetGarminBrake, tripGarminBrake } from '@/lib/garmin/auth-guard';
 import { ALERT_EVERY_MS, connectFailureKey, parseConnectFailure, recordConnectFailure } from '@/lib/data-sources/connect-failure';
+import { tryAnswer } from '@/lib/garmin/connect-tries';
 import { buildDataSourcesPayload } from '@/lib/data-sources/native';
 import { garminReconnect, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 
@@ -46,6 +49,7 @@ const http = (status?: number, headers: Record<string, string> = {}, data = '') 
   Object.assign(new Error('x'), { config: { url: `https://g/p?ticket=${TICKET}` }, ...(status ? { response: { status, headers, data } } : { code: 'ECONNABORTED' }) });
 const preauths = () => h.calls.filter((u) => u.endsWith('/preauthorized')).length;
 const trace = (p: 'garmin' | 'strava' = 'garmin', id = ME) => parseConnectFailure(db.tables.app_settings.find((r) => r.key === connectFailureKey(p, id))?.value);
+const tries = () => db.tables.onboarding_events.map((r) => [r.athlete_id, r.step, r.meta]);
 const me = () => db.tables.athletes.find((a) => a.id === ME)!;
 const connect = async () => {
   const res = await POST(new Request('https://x/t', { method: 'POST', body: JSON.stringify({ ticket: TICKET }) }));
@@ -58,9 +62,9 @@ beforeEach(() => {
   process.env.ENCRYPTION_KEY = 'ab'.repeat(32);
   process.env.STRAVA_CLIENT_ID = 'c'; process.env.STRAVA_CLIENT_SECRET = 's';
   h.sent.length = 0; h.preauth.length = 0; h.calls.length = 0;
-  h.me = ''; h.afterStrava = null;
+  h.me = ''; h.afterStrava = null; h.key = null;
   resetGarminBrake();
-  db.tables.app_settings.length = 0; db.tables.athletes.length = 0;
+  db.tables.app_settings.length = 0; db.tables.athletes.length = 0; db.tables.onboarding_events.length = 0;
   for (const id of [ME, OTHER]) db.tables.athletes.push({ id, garmin_auth: null, garmin_auth_failed_at: null, garmin_last_sync_at: null, strava_auth: null, strava_auth_failed_at: null, strava_athlete_id: null, data_source: null });
   for (const m of ['error', 'info', 'warn'] as const) vi.spyOn(console, m).mockImplementation(() => {});
 });
@@ -94,21 +98,65 @@ describe('Garmin', () => {
 
   it('a 429 is one request, and Retry-After reaches the app beside the field it already reads', async () => {
     h.preauth.push(http(429, { 'retry-after': '900' }));
-    expect(await connect()).toEqual({ status: 429, body: { error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60, garminRetryAfterSec: 900 } });
+    expect(await connect()).toEqual({ status: 429, body: { error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60, askedGarmin: true, garminRetryAfterSec: 900 } });
     expect(preauths()).toBe(1);
   });
   it('without Retry-After the extra field is absent', async () => {
     h.preauth.push(http(429));
-    expect((await connect()).body).toEqual({ error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60 });
+    expect((await connect()).body).toEqual({ error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60, askedGarmin: true });
   });
   it('while the brake holds Garmin is not asked, and the wait is what is left', async () => {
     tripGarminBrake(Date.now() - 20_000);
     const r = await connect();
-    expect(r).toMatchObject({ status: 429, body: { code: 'garmin_busy' } });
+    // `error`, `code` and `retryAfter` are what app 46.25 reads: unchanged.
+    expect(r).toEqual({ status: 429, body: { error: 'garmin_busy', code: 'garmin_busy', retryAfter: r.body.retryAfter, askedGarmin: false, retryAfterSec: r.body.retryAfter } });
     expect(r.body.retryAfter).toBeGreaterThan(30);
     expect(r.body.retryAfter).toBeLessThanOrEqual(40);
     expect(h.calls).toEqual([]);
-    expect(trace()?.code).toBe('rate_limited');
+    expect(trace()).toBeNull();   // ours, not a try of theirs that Garmin refused
+    expect(h.sent).toEqual([]);
+    expect(tries()).toEqual([[ME, 'garmin_connect_failed', { code: 'rate_limited', via: 'app', askedGarmin: false }]]);
+  });
+  it('two members one after the other: Garmin refused the first, and we the second', async () => {
+    h.preauth.push(http(429));
+    expect((await connect()).body).toMatchObject({ askedGarmin: true });
+    h.me = OTHER;
+    const second = (await connect()).body;
+    expect(second).toMatchObject({ code: 'garmin_busy', askedGarmin: false });
+    expect(second.retryAfterSec).toBeGreaterThanOrEqual(1);
+    expect(second.retryAfterSec).toBeLessThanOrEqual(60);
+    expect(preauths()).toBe(1);
+    expect([trace()?.code, trace('garmin', OTHER)]).toEqual(['rate_limited', null]);
+    expect(tries()).toEqual([
+      [ME, 'garmin_connect_failed', { code: 'rate_limited', via: 'app', askedGarmin: true }],
+      [OTHER, 'garmin_connect_failed', { code: 'rate_limited', via: 'app', askedGarmin: false }],
+    ]);
+  });
+  it("the key's file is limited: Garmin was not asked, nothing is kept on the member, and it has its own code", async () => {
+    h.key = http(429);
+    expect(await connect()).toEqual({ status: 429, body: { error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60, askedGarmin: false, retryAfterSec: 60 } });
+    expect(preauths()).toBe(0);
+    expect(trace()).toBeNull();
+    expect(h.sent.map((s) => s.tags)).toEqual([{ garmin_step: 'oauth_consumer', garmin_status: '429', garmin_path: '/oauth_consumer.json' }]);
+    expect(tries()).toEqual([[ME, 'garmin_connect_failed', { code: 'key_file_limited', via: 'app', askedGarmin: false }]]);
+    // The password door says the same.
+    resetGarminBrake();
+    expect(tryAnswer({ code: 'key_file_limited', askedGarmin: false })).toMatchObject({ code: 'garmin_busy', askedGarmin: false });
+  });
+  it('a connect in the app is counted once, by its door', async () => {
+    expect((await connect()).status).toBe(200);
+    expect(tries()).toEqual([[ME, 'garmin_connected', { via: 'app' }]]);
+  });
+  it('a count that cannot be written changes no answer', async () => {
+    const real = db.client.from.bind(db.client);
+    const spy = vi.spyOn(db.client as never as { from: (t: string) => unknown }, 'from')
+      .mockImplementation((t: string) => { if (t === 'onboarding_events') throw new Error('down'); return real(t); });
+    try {
+      h.preauth.push(http(401));
+      expect(await connect()).toEqual({ status: 401, body: { error: 'garmin_rejected', code: 'garmin_rejected' } });
+      expect((await connect()).status).toBe(200);
+      expect(me().garmin_auth).toEqual(expect.any(String));
+    } finally { spy.mockRestore(); }
   });
 
   it.each([['the store works', false], ['the store is down', true]])('people who tap while the brake holds do not extend it (%s)', async (_n, down) => {

@@ -111,6 +111,9 @@ describe('gap 2 — POST /api/public/signup/status is keyed by the secret alone'
   it('approved: the session is handed out ONCE, then status only', async () => {
     Object.assign(tables.signup_requests[0], { status: 'approved', athlete_id: 'a1', approved_by: 'coach1@example.test', approved_at: new Date(Date.now() - 60_000).toISOString() });
     tables.athletes.push({ id: 'a1', email: 'runner@example.test', name: 'Noa Barak', group_id: 'g2', status: 'invited', approved: true, created_at: new Date(Date.now() - 59_000).toISOString() });
+    vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+    const { hashOfEmail } = await import('@/lib/join-flow/tokens');
+    Object.assign(tables.signup_requests[0], { intake: { joiner: { birthDate: null, guardianPhone: null, proven: hashOfEmail('runner@example.test') } } });
     mint.mockResolvedValue({ ok: true, body: { ok: true, athleteId: 'a1', session: { access_token: 't' } } });
     const first = await (await ask({ id: ID, secret: SECRET })).json();
     expect(first.status).toBe('approved');
@@ -120,6 +123,7 @@ describe('gap 2 — POST /api/public/signup/status is keyed by the secret alone'
     const second = await (await ask({ id: ID, secret: SECRET })).json();
     expect(second.session).toBeUndefined();
     expect(mint).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs();
   });
 
   it('a removed member never gets the grant', async () => {

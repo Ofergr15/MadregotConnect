@@ -6,6 +6,7 @@ import { isMissingSchema, publishPatch, type PublishMode } from '@/lib/events/li
 import { replaceBlocks } from '@/lib/events/server';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -86,7 +87,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         } else {
           const subs = await resolveAudience('all', null);
           if (subs.length > 0) {
-            const r = await legacyPush.localized(subs, push);
+            const r = await withSendName('event_new', () => legacyPush.localized(subs, push));
             notified = (r as { sent?: number })?.sent ?? 0;
           }
         }

@@ -3,6 +3,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { localesForAthletes, subscriptionsForAthletes } from '@/lib/push';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -235,7 +236,7 @@ export async function sendDaySessionPush(s: DaySession, recipients: string[], no
   let sent = 0;
   let byAthlete: Record<string, number> = {};
   if (subs.length) {
-    const r = await legacyPush.localized(subs, push);
+    const r = await withSendName('day_session', () => legacyPush.localized(subs, push));
     sent = r.sent;
     byAthlete = r.byAthlete;
   }
@@ -304,7 +305,7 @@ export async function sendLatePush(s: DaySession, late: LateNotice, recipients: 
   let sent = 0;
   let byAthlete: Record<string, number> = {};
   if (subs.length) {
-    const r = await legacyPush.localized(subs, push);
+    const r = await withSendName('day_session_late', () => legacyPush.localized(subs, push));
     sent = r.sent;
     byAthlete = r.byAthlete;
   }

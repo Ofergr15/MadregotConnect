@@ -8,6 +8,7 @@ import { GraduationCap, CheckCircle2, Watch } from 'lucide-react';
 import { Card, Button, LoadingBlock } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
+import { useGarminBusyText } from '@/lib/garmin/use-busy-text';
 
 // Local input primitive — see src/app/admin/login/page.tsx for why this is
 // duplicated locally instead of promoted to the shared ui/index.tsx.
@@ -34,6 +35,7 @@ export default function AcademyJoinPage() {
   const token = params.token as string;
   const t = useTranslations('joinAcademy');
   const to = useTranslations('onboarding');
+  const garminBusy = useGarminBusyText();
 
   const [step, setStep] = useState<'garmin' | 'mfa' | 'connecting' | 'done'>('garmin');
   const [garminEmail, setGarminEmail] = useState('');
@@ -78,7 +80,7 @@ export default function AcademyJoinPage() {
       });
       const data = await res.json();
       if (data.mfaRequired) { setMfaSessionId(data.sessionId); setMfaResumeId(null); setStep('mfa'); return; }
-      if (!res.ok) throw new Error(data.message || data.error || to('failedToConnectGarmin'));
+      if (!res.ok) throw new Error(garminBusy(data) || data.message || data.error || to('failedToConnectGarmin'));
       await saveConnection();
     } catch (err: any) {
       setError(err.message);
@@ -101,11 +103,11 @@ export default function AcademyJoinPage() {
       setMfaResumeId(nextResumeSessionId(data));
       if (resumeNeedsRestart(!!mfaResumeId, res.ok, data)) {
         setMfaCode('');
-        setError(data.message || data.error || to('verificationFailed'));
+        setError(garminBusy(data) || data.message || data.error || to('verificationFailed'));
         setStep('garmin');
         return;
       }
-      if (!res.ok) throw new Error(data.message || data.error || to('verificationFailed'));
+      if (!res.ok) throw new Error(garminBusy(data) || data.message || data.error || to('verificationFailed'));
       await saveConnection();
     } catch (err: any) {
       setError(err.message);

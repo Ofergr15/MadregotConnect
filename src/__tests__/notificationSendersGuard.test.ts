@@ -27,6 +27,8 @@ const CORE = new Set([
   'src/lib/notifications/staff.ts',
   'src/lib/notifications/send.ts',
   'src/lib/notifications/legacy-transport.ts',
+  // Item 142: sends on what the module itself already built and kept (its kind, people and texts are set), and asks the owner.
+  'src/lib/notifications/send-approval-run.ts',
 ]);
 
 /** Direct callers still allowed. Empty: any direct sender fails. */

@@ -5,6 +5,7 @@ import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
+import { rowSendWaits } from '@/lib/notifications/send-approval';
 import { isPeopleNotRead } from '@/lib/notifications/people-not-read';
 import { leaveForScanner } from '@/lib/notifications/leave-for-scanner';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -161,6 +162,7 @@ export async function POST(request: Request) {
       // scheduled_notifications row above stays the broadcast's record (no inbox rows per member, as before).
       let sent: number;
       try {
+        await rowSendWaits(); // item 142: the scanner asks the owner first, and then sends it
         ({ sent } = (await unifiedSendersOn())
           ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
           : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push));
