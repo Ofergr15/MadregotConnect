@@ -40,8 +40,9 @@ const QUARTER_MS = 15 * 60_000;
  * Is this the code? A try is made only while the device that asks has a live code of its own (lib/auth/code-binding).
  * It is charged to each of that device's live codes before anything is compared, only while each count is still the
  * one that was read, and is then compared with those it charged and with the address's newest live code. So no code
- * of a device meets more than MAX_ATTEMPTS of that device's tries, whatever comes at once; the newest code is also
- * bounded by the day's tries over every device (lib/auth/day-limits). The charges of this device's last quarter of
+ * of a device meets more than MAX_ATTEMPTS of that device's tries, whatever comes at once; where the caller passes
+ * `mayCompare` (the sign-in routes), the newest code is also bounded by the day's tries over every device
+ * (lib/auth/day-limits). The charges of this device's last quarter of
  * an hour are added up as well: at GUESSES_A_QUARTER nothing more is compared until it frees up. The price: five wrong
  * tries end every live code of that device. That is 'used-up', logged without the address; only today's route says
  * it apart from 'wrong'. Throws when it cannot read or write.
@@ -70,8 +71,9 @@ export async function mayTryCode(db: SupabaseClient, email: string, device: stri
 }
 
 /**
- * When the day's tries cannot be counted (lib/auth/day-limits): the comparisons of the last quarter of an hour over
- * every device of the address, as before the device key, so nothing goes unbounded. Asked after the try took its own
+ * When the day's tries cannot be counted (lib/auth/day-limits): the charges of the last quarter of an hour over every
+ * device of the address (fifteen, so about fifteen tries, or five with the sign-up flow's check, which charges every
+ * live code of the device a try), as before the device key, so nothing goes unbounded. Asked after the try took its own
  * device's try, so the sum includes it. Many at once may all be told no then; each has used only its own device's try.
  */
 export async function triesBoundedWhenUncounted(db: SupabaseClient, email: string): Promise<boolean> {

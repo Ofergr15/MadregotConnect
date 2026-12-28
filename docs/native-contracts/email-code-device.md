@@ -10,7 +10,8 @@
   with the device's own codes and with the address's newest code, so the newest mail works on any device that asked
   for a code too (the app and the browser each asking, say). Tries from another device never use up this device's
   codes. Requests without a key are one device among themselves, as before.
-- The quarter hour's limit of three codes is counted per key (requests without a key count together).
+- The quarter hour's limit of three codes is counted per key (requests without a key count together) on the sign-in
+  route; the sign-up flow's `join/code` still counts its quarter hour per address.
 - The key is not a secret of the account and signs nobody in. The server keeps only a keyed tag of it.
 
 Answers:

@@ -202,11 +202,14 @@ async function sendCode(supabase: Db, email: string, request: Request, ask: Code
     await dropCode(supabase, kept.kept);
     return said.held ? QUARTER_LIMIT() : DAY_LIMIT();
   }
-  const { error: liveError } = await supabase.from('login_codes').update({ expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() }).eq('id', kept.kept);
+  const { data: made, error: liveError } = await supabase.from('login_codes').update({ expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() })
+    .eq('id', kept.kept).select('id');
   if (liveError) {
     await dropCode(supabase, kept.kept);
     throw liveError;
   }
+  // Gone meanwhile (a sign-in took every code of the address): nothing is mailed, and the screen asks again.
+  if (!made?.length) return NextResponse.json({ error: 'send-failed', code: 'unavailable' }, { status: 502 });
   // Dev backend only (no mail service there): print the code to the local server log.
   // Needs BOTH an explicit flag and a non-production build, so it can never run live.
   if (process.env.DEV_LOGIN_CODE_LOG === '1' && process.env.NODE_ENV !== 'production') {
@@ -227,6 +230,11 @@ async function sendCode(supabase: Db, email: string, request: Request, ask: Code
   }
   return NextResponse.json({ ok: true });
 }
+
+/** A row still being sent: written with no life (expires as it is made), made live once the day lets the mail go. A
+ * closed account's notice is written spent, so it is never one. */
+const beingSent = (r: { expires_at: string; created_at: string; attempts: number }) =>
+  r.attempts < MAX_ATTEMPTS && Date.parse(r.expires_at) - Date.parse(r.created_at) < CODE_TTL_MS / 2;
 
 /** More rows than an address has in the life of a code, its other devices' included (a few per quarter hour each). */
 const MAX_RECENT = 200;
@@ -258,15 +266,16 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
   const mine = deviceOf(email, ask.key);
   const { data: recent } = await supabase
     .from('login_codes')
-    .select('id, code_hash, expires_at, attempts')
+    .select('id, code_hash, expires_at, attempts, created_at')
     .eq('email', email)
     .gte('created_at', new Date(Date.now() - CODE_TTL_MS).toISOString())
     .order('created_at', { ascending: false })
     .limit(MAX_RECENT);
-  // The newest live one: a row still being sent (written ended, made live once the day lets it go) is not a code yet.
-  const row = ((recent ?? []) as Array<{ id: string; code_hash: string; expires_at: string; attempts: number }>)
-    .find((r) => mine(r.code_hash) && Date.parse(r.expires_at) > Date.now() && r.attempts < MAX_ATTEMPTS);
-  if (!row) {
+  // The newest one that is not still being sent (written ended, made live only once the day lets it go). It ended or
+  // spent: no try, as it has always been, so a device's tries stay MAX_ATTEMPTS a set of codes.
+  const row = ((recent ?? []) as Array<{ id: string; code_hash: string; expires_at: string; attempts: number; created_at: string }>)
+    .find((r) => mine(r.code_hash) && !beingSent(r));
+  if (!row || Date.parse(row.expires_at) < Date.now() || row.attempts >= MAX_ATTEMPTS) {
     return NextResponse.json({ error: 'expired' }, { status: 401 });
   }
   const flowOn = await joinFlow;
@@ -307,8 +316,8 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
     // code from the mail that arrived first — which is not always the newest row. Only
     // checking the newest told them a code we had just mailed was wrong. This device's
     // live codes count, and the address's newest live one (the app and the browser may
-    // each have asked); the attempt slot claimed above (on this device's newest row)
-    // still bounds the guesses, and the send window caps a device's live codes at MAX_SENDS.
+    // each have asked); the attempt slot claimed above, always on this device's newest
+    // row, bounds the guesses to MAX_ATTEMPTS a set of codes.
     if (storedCodeMatches(email, code, row.code_hash)) matchedId = row.id;
     else {
       const { data: siblings } = await supabase

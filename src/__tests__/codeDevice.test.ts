@@ -332,3 +332,20 @@ describe('a code is usable from the moment it is mailed', () => {
     expect(compared).toBeLessThanOrEqual(30);
   });
 });
+
+describe('a device\'s tries over a set of codes', () => {
+  it('stay five, whatever older codes the device still has', async () => {
+    flags.flow = false;
+    for (let i = 0; i < 3; i++) { later(60_000); await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7'); }
+    const lefts: number[] = [];
+    let last = '';
+    for (let i = 0; i < 8; i++) {
+      const res = await call({ action: 'verify', email: A, code: '999999', device: OWNER_DEVICE }, '198.51.100.7');
+      const body = await res.json();
+      last = body.error;
+      if (body.error === 'wrong-code') lefts.push(body.left);
+    }
+    expect(lefts).toEqual([4, 3, 2, 1, 0]);
+    expect(last).toBe('expired');
+  });
+});
