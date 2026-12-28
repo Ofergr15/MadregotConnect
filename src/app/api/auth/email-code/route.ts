@@ -91,7 +91,8 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
     if (closed) {
       const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
       const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
-      if ((count ?? 0) < MAX_SENDS) {
+      // The day's mails count here too, and a refused one is skipped without a word: the answer stays { ok: true }.
+      if ((count ?? 0) < MAX_SENDS && (await withinDay(supabase as never, 'send', 'email-code', email, clientIp(request.headers)))) {
         const placeholder = hashCode(email, `closed:${newCode()}:${Date.now()}`);
         if (placeholder) await supabase.from('login_codes').insert({ email, code_hash: placeholder, expires_at: new Date().toISOString(), attempts: MAX_ATTEMPTS });
         const mail = await notifyAccountClosed({ email, name: closed.name, athleteId: closed.id });

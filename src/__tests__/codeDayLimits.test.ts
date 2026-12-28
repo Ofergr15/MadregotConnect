@@ -37,16 +37,37 @@ describe('the day of one address', () => {
       expect((await times(lim.afterwards, () => ask(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
       expect(await ask(kind, '192.168.5.5')).toBe(false);
     });
-    it(`${kind}: another address and another route are counted on their own`, async () => {
+    it(`${kind}: another address is counted on its own`, async () => {
       await times(lim.perNetwork, () => ask(kind, '10.0.0.1'));
       expect(await ask(kind, '10.0.0.1', 'other@example.com')).toBe(true);
-      expect(await ask(kind, '10.0.0.1', A, 'join')).toBe(true);
+    });
+    it(`${kind}: what the owner's network used earlier that day does not take away their way in`, async () => {
+      expect((await times(lim.afterwards, () => ask(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
+      for (const r of db.tables.onboarding_events) r.created_at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+      for (let i = 0; i < lim.perAddress; i++) await ask(kind, `10.1.${i}.1`);
+      expect((await times(lim.afterwards, () => ask(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
+    });
+    it(`${kind}: a refused request is not counted, also many at once`, async () => {
+      for (let i = 0; i < lim.perAddress; i++) await ask(kind, `10.1.${i}.1`);
+      const rows = db.tables.onboarding_events.length;
+      const burst = await Promise.all(Array.from({ length: 30 }, () => ask(kind, '10.9.9.9')));
+      const passed = burst.filter(Boolean).length;
+      expect(passed).toBeLessThanOrEqual(lim.afterwards);
+      expect(db.tables.onboarding_events.length).toBe(rows + passed);
+      // The owner, on their own network, still gets in.
+      expect(await ask(kind, '192.168.5.5')).toBe(true);
     });
     it(`${kind}: many at once from one network stay within ${lim.perNetwork}`, async () => {
       const got = await Promise.all(Array.from({ length: lim.perNetwork * 3 }, () => ask(kind, '10.0.0.9')));
       expect(got.filter(Boolean).length).toBeLessThanOrEqual(lim.perNetwork);
     });
   }
+  it('mails are counted per route, tries for every route together', async () => {
+    await times(DAY_LIMITS.send.perNetwork, () => ask('send', '10.0.0.1'));
+    expect(await ask('send', '10.0.0.1', A, 'join')).toBe(true);
+    await times(DAY_LIMITS.try.perNetwork, () => ask('try', '10.0.0.1'));
+    expect(await ask('try', '10.0.0.1', A, 'join')).toBe(false);
+  });
   it('counts only the last day', async () => {
     await times(DAY_LIMITS.try.perNetwork, () => ask('try', '10.0.0.1'));
     for (const r of db.tables.onboarding_events) r.created_at = new Date(Date.now() - 25 * 3_600_000).toISOString();
