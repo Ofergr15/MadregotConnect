@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { CODE_TTL_MS, MAX_ATTEMPTS, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
-import { boundHash, deviceOf, storedCodeMatches } from '@/lib/auth/code-binding';
+import { beingSent, boundHash, deviceOf, storedCodeMatches } from '@/lib/auth/code-binding';
 import { notifyAdminJoinCodeLoad, notifyLoginCode } from '@/lib/email';
 import { CODE_LIMITS, mayMailUnknown, reachedHalf } from './limits';
 import { isKnown } from './person';
@@ -58,16 +58,18 @@ export async function checkCode(db: SupabaseClient, email: string, typed: unknow
  * of the day. matchCode still decides for itself.
  */
 export async function mayTryCode(db: SupabaseClient, email: string, device: string | null = null): Promise<'yes' | 'no-code' | 'used-up'> {
-  const { data, error } = await db.from('login_codes').select('code_hash, attempts, expires_at').eq('email', email)
+  const { data, error } = await db.from('login_codes').select('code_hash, attempts, expires_at, created_at').eq('email', email)
     .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
   if (error) throw error;
   const mine = deviceOf(email, device);
-  const recent = ((data ?? []) as Array<{ code_hash: string; attempts: number; expires_at: string }>).filter((c) => mine(c.code_hash));
+  const recent = ((data ?? []) as Array<{ code_hash: string; attempts: number; expires_at: string; created_at: string }>).filter((c) => mine(c.code_hash));
   if (GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0) <= 0) {
     console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
     return 'used-up';
   }
-  return recent.some((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now()) ? 'yes' : 'no-code';
+  // The device's newest code decides, as on the sign-in route: once it is spent, the device asks for a new one.
+  const newest = recent.find((c) => !beingSent(c));
+  return newest && newest.attempts < MAX_ATTEMPTS && Date.parse(newest.expires_at) > Date.now() ? 'yes' : 'no-code';
 }
 
 /**

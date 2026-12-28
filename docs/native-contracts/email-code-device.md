@@ -6,7 +6,8 @@
 - Format: 22 to 128 characters of `A-Z a-z 0-9 _ -` (for example 24 random bytes, base64url). Anything else is
   read as no key.
 - Send the same key with the request for a code and with every try of that code.
-- A try is made only while the device has a live code of its own, and it uses one of that code's tries. It is compared
+- A try is made only while the device's newest code is live and has tries left, and it uses one of the device's own
+  tries. After five wrong tries the device asks for a new code, even if an older one is still live. It is compared
   with the device's own codes and with the address's newest code, so the newest mail works on any device that asked
   for a code too (the app and the browser each asking, say). Tries from another device never use up this device's
   codes. Requests without a key are one device among themselves, as before.

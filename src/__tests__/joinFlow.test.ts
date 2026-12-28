@@ -319,15 +319,19 @@ describe('today\'s email code next to the new flow', () => {
       }
       await guess();
       expect(db.tables.login_codes.length).toBeGreaterThan(6);
-      expect(compared.n).toBeGreaterThan(20);
+      // Enough guesses ran to meet the bound (fewer now that only the newest code of a device takes tries).
+      expect(compared.n).toBeGreaterThanOrEqual(10);
       if (batch === 1) {
         // Used up, with a new code that lives: said as it is, and logged without the address.
         const log = vi.mocked(console.warn); log.mockClear();
+        // The quarter's guesses made up to the bound (fewer were typed above, the newest code of a device taking them).
+        const spent = db.tables.login_codes.reduce((n: number, c: { attempts: number }) => n + c.attempts, 0);
+        if (spent < 30) db.tables.login_codes.push({ id: 'spent', email: NOA, code_hash: 'y', attempts: 30 - spent, expires_at: new Date(Date.now() + 600_000).toISOString(), created_at: new Date(Date.now()).toISOString() });
         db.tables.login_codes.push({ id: 'new', email: NOA, code_hash: 'x', attempts: 0, expires_at: new Date(Date.now() + 600_000).toISOString(), created_at: new Date(Date.now() + 1).toISOString() });
         expect(await typed(wrong())).toMatchObject({ status: 429, json: { error: 'too-many' } });
         expect(log.mock.calls).toEqual([['[login-code] the guesses of a quarter of an hour are used up for one address']]);
         expect(await call('verify', { email: NOA, code: wrong() })).toMatchObject({ status: 401, json: { error: 'bad-code' } });
-        db.tables.login_codes.pop();
+        db.tables.login_codes.splice(0, db.tables.login_codes.length, ...db.tables.login_codes.filter((c: { id: string }) => c.id !== 'new' && c.id !== 'spent'));
       }
       expect(compared.n).toBeLessThanOrEqual(30);
       vi.setSystemTime(Date.now() + 16 * 60_000); ip = '10.78.1.1';

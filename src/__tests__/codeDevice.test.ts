@@ -349,3 +349,67 @@ describe('a device\'s tries over a set of codes', () => {
     expect(last).toBe('expired');
   });
 });
+
+describe('a set of codes, the sign-up flow on, and a code gone before it was mailed', () => {
+  it('with the sign-up flow on too, a device\'s tries stay five a set of codes', async () => {
+    flags.flow = true;
+    for (let i = 0; i < 3; i++) { later(60_000); await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7'); }
+    let wrong = 0;
+    let last = '';
+    for (let i = 0; i < 10; i++) {
+      const body = await (await call({ action: 'verify', email: A, code: '999999', device: OWNER_DEVICE }, '198.51.100.7')).json();
+      if (body.error === 'wrong-code') wrong++;
+      last = body.error;
+    }
+    expect(wrong).toBe(5);
+    expect(last).toBe('expired');
+  });
+  it('with the sign-up flow on, a send the day refuses leaves the earlier code usable, even when its row stays', async () => {
+    flags.flow = true;
+    for (let i = 0; i < 10; i++) { later(16 * 60_000); await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7'); }
+    const tenth = mailed.codes.at(-1)!;
+    const real = db.client.from.bind(db.client);
+    (db.client as Any).from = (t: string) => { const q = real(t); if (t === 'login_codes') q.delete = () => ({ eq: async () => ({ error: { code: '57014' } }) }); return q; };
+    try { later(60_000); expect((await (await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7')).json()).code).toBe('day_limit'); }
+    finally { (db.client as Any).from = real; }
+    later(1_000);
+    expect((await call({ action: 'verify', email: A, code: tenth, device: OWNER_DEVICE }, '198.51.100.7')).status).toBe(200);
+  });
+  it('a code gone before it was made live is not mailed, and the screen is asked to try again', async () => {
+    flags.flow = false;
+    const real = db.client.from.bind(db.client);
+    (db.client as Any).from = (t: string) => {
+      const q = real(t);
+      if (t === 'login_codes') { const up = q.update.bind(q); q.update = (v: Any) => { db.tables.login_codes.length = 0; return up(v); }; }
+      return q;
+    };
+    let res: Response;
+    try { res = await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7'); } finally { (db.client as Any).from = real; }
+    expect([res!.status, (await res!.json()).error]).toEqual([502, 'send-failed']);
+    expect(mailed.codes.length).toBe(0);
+  });
+  it('only a row still being sent reads as one: a put-back code, a full-life code and spent rows do not', async () => {
+    const { beingSent } = await import('@/lib/auth/code-binding');
+    const t = Date.parse('2026-12-28T08:00:00Z');
+    const at = (ms: number) => new Date(t + ms).toISOString();
+    expect(beingSent({ created_at: at(0), expires_at: at(-5), attempts: 0 })).toBe(true);
+    expect(beingSent({ created_at: at(0), expires_at: at(600_000), attempts: 2 })).toBe(false);
+    expect(beingSent({ created_at: at(-300_000), expires_at: at(300_000), attempts: 4 })).toBe(false);
+    expect(beingSent({ created_at: at(0), expires_at: at(0), attempts: 5 })).toBe(false);
+  });
+  it('when the day and the bound over every device both cannot be read, nothing is compared', async () => {
+    flags.flow = false;
+    await call({ action: 'send', email: A, device: OWNER_DEVICE }, '198.51.100.7');
+    const code = mailed.codes.at(-1)!;
+    const real = db.client.from.bind(db.client);
+    (db.client as Any).from = (t: string) => {
+      if (t === 'onboarding_events') return { insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { code: '57014' } }) }) }), delete: () => ({ eq: async () => ({ error: null }) }) };
+      const q = real(t);
+      if (t === 'login_codes') { const sel = q.select.bind(q); q.select = (cols: string, ...rest: Any[]) => (cols === 'attempts' ? { eq: () => ({ gte: () => ({ limit: async () => ({ data: null, error: { code: '57014' } }) }) }) } : sel(cols, ...rest)); }
+      return q;
+    };
+    let res: Response;
+    try { res = await call({ action: 'verify', email: A, code, device: OWNER_DEVICE }, '198.51.100.7'); } finally { (db.client as Any).from = real; }
+    expect([res!.status, (await res!.json()).code]).toEqual([429, undefined]);
+  });
+});

@@ -5,7 +5,7 @@ import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
 import { withinDay } from '@/lib/auth/day-limits';
-import { boundHash, deviceKey, deviceOf, signedInHereBefore, storedCodeMatches } from '@/lib/auth/code-binding';
+import { beingSent, boundHash, deviceKey, deviceOf, signedInHereBefore, storedCodeMatches } from '@/lib/auth/code-binding';
 import { clientIp } from '@/lib/academy/intake';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
@@ -153,7 +153,8 @@ const sendsWhenUncounted = (supabase: Db, email: string, id: string, said: Uncou
 };
 /** Tries (lib/join-flow/codes, triesBoundedWhenUncounted). */
 const triesWhenUncounted = (supabase: Db, email: string, said: Uncounted) => async () => {
-  const ok = await triesBoundedWhenUncounted(supabase as never, email);
+  // Not readable either: no comparison, which costs the device one of its own tries.
+  const ok = await triesBoundedWhenUncounted(supabase as never, email).catch(() => false);
   if (!ok) said.held = true;
   return ok;
 };
@@ -230,11 +231,6 @@ async function sendCode(supabase: Db, email: string, request: Request, ask: Code
   }
   return NextResponse.json({ ok: true });
 }
-
-/** A row still being sent: written with no life (expires as it is made), made live once the day lets the mail go. A
- * closed account's notice is written spent, so it is never one. */
-const beingSent = (r: { expires_at: string; created_at: string; attempts: number }) =>
-  r.attempts < MAX_ATTEMPTS && Date.parse(r.expires_at) - Date.parse(r.created_at) < CODE_TTL_MS / 2;
 
 /** More rows than an address has in the life of a code, its other devices' included (a few per quarter hour each). */
 const MAX_RECENT = 200;

@@ -1,4 +1,4 @@
-import { codeMatches } from '@/lib/auth/email-code';
+import { CODE_TTL_MS, MAX_ATTEMPTS, codeMatches } from '@/lib/auth/email-code';
 import { DEVICE_COOKIE, readDeviceToken } from '@/lib/auth/device-token';
 import { keyed } from '@/lib/join-flow/limits';
 
@@ -6,7 +6,8 @@ import { keyed } from '@/lib/join-flow/limits';
  * A sign-in code belongs to the device that asked for it. The app makes a random key once and sends it with the
  * request for a code and with every try (`device` in the body). The code's row is marked with a keyed tag of that
  * key, and only a try with the same key may use up one of its tries or count towards its quarter hour. A try is made
- * only while the device has a live code of its own, and is charged to that code; it is compared with the device's own
+ * only while the device's newest code is live and has tries left (once it is spent, the device asks for a new one),
+ * and is charged to the device's own codes; it is compared with the device's own
  * codes and with the address's newest one, so the newest mail works on the device that asked for it and on one that
  * asked earlier (the app and the browser each asking, say). A request without a key (an older app) is one device:
  * the codes without a key, as before.
@@ -65,4 +66,10 @@ export function signedInHereBefore(request: Request, email: string): boolean {
     if (owner && owner === email.toLowerCase().trim()) return true;
   }
   return false;
+}
+
+/** A row still being sent by the sign-in route: written with no life (it ends as it is made), made live once the day
+ * lets the mail go. Not a code yet. A closed account's notice is written spent, so it is never one. */
+export function beingSent(r: { expires_at: string; created_at: string; attempts: number }): boolean {
+  return r.attempts < MAX_ATTEMPTS && Date.parse(r.expires_at) - Date.parse(r.created_at) < CODE_TTL_MS / 2;
 }
