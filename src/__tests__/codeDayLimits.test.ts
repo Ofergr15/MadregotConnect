@@ -21,7 +21,9 @@ vi.spyOn(console, 'error').mockImplementation(() => {});
 const { DAY_LIMITS, letThrough, withinDay } = await import('@/lib/auth/day-limits');
 const { LIMIT_STEPS } = await import('@/lib/join-flow/limits');
 const A = 'owner@example.com';
-const ask = (kind: 'send' | 'try', ip: string, email = A, route = 'email-code') => withinDay(db.client as never, kind, route, email, ip);
+const ask = (kind: 'send' | 'try', ip: string, email = A, route = 'email-code', signedInBefore = false) => withinDay(db.client as never, kind, route, email, ip, { signedInBefore });
+/** The owner on a browser that has signed in to the address before (its device cookie), which the ceiling does not hold. */
+const owner = (kind: 'send' | 'try', ip: string) => ask(kind, ip, A, 'email-code', true);
 const times = async (n: number, f: () => Promise<boolean>) => { const out: boolean[] = []; for (let i = 0; i < n; i++) out.push(await f()); return out; };
 
 beforeAll(() => { process.env.ENCRYPTION_KEY = 'k'.repeat(40); });
@@ -94,9 +96,10 @@ describe('the day of one address', () => {
       const step = db.tables.onboarding_events[0].step;
       const now = new Date().toISOString();
       for (let i = 0; i < 2 * lim.perAddress; i++) db.tables.onboarding_events.push({ id: uuid(), step, app_version: 'x', meta: { to, pair: `deciding-${i}`, route: 'x' }, created_at: now });
-      // The address has one let through, so the owner's network is on the day's rule, not the hourly few.
+      // The address has one let through, so the owner's network is on the day's rule, not the hourly few. (Rows still
+      // being decided do hold places of the ceiling over all networks, which the owner's signed-in browser is not held by.)
       const n = Math.min(lim.perNetwork, lim.afterwards + 3);
-      expect((await times(n, () => ask(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
+      expect((await times(n, () => owner(kind, '192.168.5.5'))).every(Boolean)).toBe(true);
     });
     it(`${kind}: a row of the network that was never marked counts for it once a minute has passed`, async () => {
       await ask(kind, '10.4.4.4');
@@ -105,6 +108,17 @@ describe('the day of one address', () => {
       const old = new Date(Date.now() - 2 * 3_600_000).toISOString();
       for (let i = 0; i < lim.perNetwork; i++) db.tables.onboarding_events.push({ id: uuid(), step: mine.step, app_version: 'x', meta: { to: mine.meta.to, pair: mine.meta.pair, route: mine.meta.route }, created_at: old });
       expect(await ask(kind, '10.4.4.4')).toBe(false);
+    });
+  }
+  for (const kind of ['send', 'try'] as const) {
+    const lim = DAY_LIMITS[kind];
+    it(`${kind}: over all networks together, an address gets at most ${lim.ceiling} a day, also many at once`, async () => {
+      const burst = await Promise.all(Array.from({ length: 4 * lim.ceiling }, (_, i) => ask(kind, `10.${i % 250}.${Math.floor(i / 250)}.1`)));
+      expect(burst.filter(Boolean).length).toBeLessThanOrEqual(lim.ceiling);
+      expect(burst.filter(Boolean).length).toBeGreaterThan(0);
+      for (let i = 0; i < 3; i++) expect(await ask(kind, `172.16.${i}.1`)).toBe(false);
+      // A browser that has signed in to the address before is not held by the ceiling, only by its own network's day.
+      expect(await owner(kind, '192.168.5.5')).toBe(true);
     });
   }
   it('mails are counted per route, tries for every route together', async () => {
@@ -138,8 +152,8 @@ describe('the day of one address', () => {
     // The address's own rows, made as other networks' rows are: let through, then counted for the address.
     for (let i = 0; i < DAY_LIMITS.try.perAddress; i++) await ask('try', `10.2.${i}.1`);
     for (const r of db.tables.onboarding_events) if (!r.meta?.to) r.meta = { ...db.tables.onboarding_events.find((x) => x.meta?.to)!.meta, pair: `other-${r.id}` };
-    expect((await times(DAY_LIMITS.try.afterwards, () => ask('try', '192.168.5.5'))).every(Boolean)).toBe(true);
-    expect(await ask('try', '192.168.5.5')).toBe(false);
+    expect((await times(DAY_LIMITS.try.afterwards, () => owner('try', '192.168.5.5'))).every(Boolean)).toBe(true);
+    expect(await owner('try', '192.168.5.5')).toBe(false);
   });
   it('a refused row that cannot be taken back at first is taken back on the second try', async () => {
     await times(DAY_LIMITS.send.perNetwork, () => ask('send', '10.0.0.1'));

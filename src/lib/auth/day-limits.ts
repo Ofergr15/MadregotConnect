@@ -8,6 +8,9 @@ import { keyed, networkOf, STEP_DAY_SEND, STEP_DAY_TRY } from '@/lib/join-flow/l
  * - one network gets at most `perNetwork` a day at one address;
  * - once the address has had `perAddress` a day from all networks together, a network within its `perNetwork` still
  *   gets `afterwards` an hour (enough for the owner to ask for a code and type it).
+ * - over all networks together, an address gets at most `ceiling` a day, however many networks ask; a browser that has
+ *   signed in to the address before (its server-signed device cookie names it) is not held by this one, so a crowd of
+ *   other networks cannot keep the owner out of an address they have used before.
  * Requests the limit lets through count; a request it refuses leaves no row. A request let through is marked as such
  * once decided and is never decided again, so what the address has since doesn't change what it counted. Requests are
  * taken in the order they were made (time, then id): of many at once from one network, as many go on as the limits
@@ -18,11 +21,11 @@ import { keyed, networkOf, STEP_DAY_SEND, STEP_DAY_TRY } from '@/lib/join-flow/l
  * same codes.
  */
 export const DAY_LIMITS = {
-  send: { perNetwork: 10, perAddress: 20, afterwards: 2 },
-  try: { perNetwork: 60, perAddress: 60, afterwards: 5 },
+  send: { perNetwork: 10, perAddress: 20, afterwards: 2, ceiling: 30 },
+  try: { perNetwork: 60, perAddress: 60, afterwards: 5, ceiling: 150 },
 } as const;
 export type DayKind = keyof typeof DAY_LIMITS;
-type Limits = { perNetwork: number; perAddress: number; afterwards: number };
+type Limits = { perNetwork: number; perAddress: number; afterwards: number; ceiling?: number };
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 /** More rows than one network can have at one address in a day, those of requests still being decided included. */
@@ -89,12 +92,23 @@ async function addressBefore(db: SupabaseClient, step: string, to: string, befor
   return n;
 }
 
+/** How many of the address's rows of the day were made before `before`, whatever became of them: those still being
+ * decided hold a place too, so many requests at once cannot all pass the ceiling. A refused row is deleted, so it stops
+ * holding one. */
+async function addressAllBefore(db: SupabaseClient, step: string, to: string, before: string): Promise<number> {
+  const { count: n, error } = await db.from('onboarding_events').select('id', { count: 'exact', head: true }).eq('step', step)
+    .eq('meta->>to', to).gte('created_at', since()).lt('created_at', before);
+  if (error || typeof n !== 'number') throw error ?? new Error('not counted');
+  return n;
+}
+
 /**
  * May one more code be mailed (`send`), or one more be typed (`try`), for this address from this network today?
  * Not countable (no key, a failed read or write) = yes, logged: the quarter-hour limits still hold.
  * Called after the route's quarter-hour limits, so a request they refuse uses nothing of the day.
  */
-export async function withinDay(db: SupabaseClient, kind: DayKind, route: string, email: string, ip: string): Promise<boolean> {
+export async function withinDay(db: SupabaseClient, kind: DayKind, route: string, email: string, ip: string,
+  opts: { signedInBefore?: boolean } = {}): Promise<boolean> {
   const step = kind === 'send' ? STEP_DAY_SEND : STEP_DAY_TRY;
   const lim = DAY_LIMITS[kind];
   const scope = kind === 'try' ? 'code' : route;
@@ -108,14 +122,16 @@ export async function withinDay(db: SupabaseClient, kind: DayKind, route: string
     const row = data as { id: string; created_at: string } | null;
     mine = row?.id ? String(row.id) : null;
     if (!mine || !row?.created_at) throw new Error('no row');
-    const [rows, before] = await Promise.all([pairRows(db, step, pair), addressBefore(db, step, to, row.created_at)]);
+    const [rows, before, all] = await Promise.all([pairRows(db, step, pair), addressBefore(db, step, to, row.created_at),
+      opts.signedInBefore ? Promise.resolve(0) : addressAllBefore(db, step, to, row.created_at)]);
     // Read with this row in it. Not among them: more rows of this network than it may have, so it does not go on.
     const ownAt = rows.findIndex((r) => r.id === mine);
     if (ownAt >= 0) {
       // The other networks' rows let through before this one: the address's count less this network's marked ones. A
       // row made at the very same moment as this one is counted by neither, so such a tie can pass the total only.
       const others = Math.max(0, before - rows.filter((r) => r.ok && r.created_at < row.created_at).length);
-      if (letThrough(rows, lim, others, mine).has(mine)) {
+      const underCeiling = opts.signedInBefore || all + 1 <= lim.ceiling;
+      if (underCeiling && letThrough(rows, lim, others, mine).has(mine)) {
         // Marked once decided, so it is never decided again. Not marked (a failed write): it still counts for its own
         // network once SETTLED_MS have passed, and not for the address.
         const { error: markError } = await db.from('onboarding_events').update({ meta: { ...meta, ok: LET_THROUGH } }).eq('id', mine);

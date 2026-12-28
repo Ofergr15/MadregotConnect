@@ -20,18 +20,29 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
+      let made: Record<string, unknown> | null = null;
+      let del = false;
+      const codes = () => inserted.filter((r) => r.table === 'login_codes' && filters.every(([c, v]) => r[c] === v));
       const chain: Record<string, unknown> = {
         select: () => chain,
         eq: (c: string, v: unknown) => { filters.push([c, v]); return chain; },
         gte: () => chain,
-        insert: (row: Record<string, unknown>) => { inserted.push({ table, ...row }); return Promise.resolve({ error: null }); },
+        order: () => chain,
+        limit: () => chain,
+        delete: () => { del = true; return chain; },
+        // A code row is kept only if it is among the first of its quarter hour (read back after the write).
+        insert: (row: Record<string, unknown>) => { made = { table, id: `r${inserted.length}`, created_at: new Date().toISOString(), ...row }; inserted.push(made); return chain; },
+        single: () => Promise.resolve({ data: made ? { id: made.id } : null, error: null }),
         maybeSingle: () => {
           const rows = table === 'athletes' ? athletes : [];
           const hit = rows.find(r => filters.every(([c, v]) => r[c] === v));
           return Promise.resolve({ data: hit ?? null, error: null });
         },
         // The send-window count: select('id', { count, head }) awaited directly.
-        then: (res: (v: unknown) => unknown) => Promise.resolve({ count: 0, data: null, error: null }).then(res),
+        then: (res: (v: unknown) => unknown) => {
+          if (del) { const gone = new Set(codes()); inserted = inserted.filter((r) => !gone.has(r)); return Promise.resolve({ error: null }).then(res); }
+          return Promise.resolve({ count: 0, data: table === 'login_codes' ? codes() : null, error: null }).then(res);
+        },
       };
       return chain;
     },

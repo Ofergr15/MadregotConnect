@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
-import { CODE_TTL_MS, MAX_ATTEMPTS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { CODE_TTL_MS, MAX_ATTEMPTS, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { boundHash, deviceCodeMatches, sameDevice } from '@/lib/auth/code-binding';
 import { notifyAdminJoinCodeLoad, notifyLoginCode } from '@/lib/email';
 import { CODE_LIMITS, mayMailUnknown, reachedHalf } from './limits';
 import { isKnown } from './person';
@@ -10,7 +11,7 @@ import { isKnown } from './person';
  * can tell a known address from an unknown one. Unknown addresses share a total, so a flood of them
  * cannot use up the mail that members' codes need. Never throws; nothing here logs an address.
  */
-export async function mailCode(db: SupabaseClient, email: string): Promise<void> {
+export async function mailCode(db: SupabaseClient, email: string, device: string | null = null): Promise<void> {
   try {
     // Could not look = treated as unknown, which needs a count that works.
     const known = await isKnown(db, email).catch(() => false);
@@ -22,7 +23,7 @@ export async function mailCode(db: SupabaseClient, email: string): Promise<void>
     const code = devFixedCodeFor(email) ?? newCode();
     const hash = hashCode(email, code);
     if (!hash) throw new Error('no key');
-    const { error } = await db.from('login_codes').insert({ email, code_hash: hash, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() });
+    const { error } = await db.from('login_codes').insert({ email, code_hash: boundHash(email, hash, device), expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() });
     if (error) throw error;
     const mail = await notifyLoginCode({ email, code, unknownAddress: !known });
     if (!mail.ok && mail.status !== 'skipped') console.error('[join/code] mail not accepted', mail.code);
@@ -40,12 +41,13 @@ const QUARTER_MS = 15 * 60_000;
  * while each count is still the one that was read, and only charged codes are compared. So no code meets
  * more than MAX_ATTEMPTS typed ones, whatever comes at once. Codes that today's sign-in mailed count too, so
  * the charges of the last quarter of an hour are added up as well: at GUESSES_A_QUARTER nothing more is
- * compared until it frees up. The price: five wrong tries end every live code.
+ * compared until it frees up. The price: five wrong tries end every live code. Only the codes of the device that asks
+ * are looked at, counted and charged (lib/auth/code-binding): a try from another device uses nothing of them.
  * That is 'used-up', logged without the address; only today's route says it apart from 'wrong'.
  * An older live code counts, as in today's sign-in. Throws when it cannot read or write.
  */
-export async function checkCode(db: SupabaseClient, email: string, typed: unknown): Promise<'right' | 'wrong' | 'used-up'> {
-  return (await matchCode(db, email, typed)).answer;
+export async function checkCode(db: SupabaseClient, email: string, typed: unknown, device: string | null = null): Promise<'right' | 'wrong' | 'used-up'> {
+  return (await matchCode(db, email, typed, device)).answer;
 }
 
 /**
@@ -53,11 +55,11 @@ export async function checkCode(db: SupabaseClient, email: string, typed: unknow
  * quarter's guesses are not used up. Asked before the day's count, so what the quarter-hour limits refuse uses nothing
  * of the day. matchCode still decides for itself.
  */
-export async function mayTryCode(db: SupabaseClient, email: string): Promise<'yes' | 'no-code' | 'used-up'> {
-  const { data, error } = await db.from('login_codes').select('attempts, expires_at').eq('email', email)
+export async function mayTryCode(db: SupabaseClient, email: string, device: string | null = null): Promise<'yes' | 'no-code' | 'used-up'> {
+  const { data, error } = await db.from('login_codes').select('code_hash, attempts, expires_at').eq('email', email)
     .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
   if (error) throw error;
-  const recent = (data ?? []) as Array<{ attempts: number; expires_at: string }>;
+  const recent = ((data ?? []) as Array<{ code_hash: string; attempts: number; expires_at: string }>).filter((c) => sameDevice(email, c.code_hash, device));
   if (GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0) <= 0) {
     console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
     return 'used-up';
@@ -66,14 +68,15 @@ export async function mayTryCode(db: SupabaseClient, email: string): Promise<'ye
 }
 
 /** The same check, with the row of the code that was right. */
-export async function matchCode(db: SupabaseClient, email: string, typed: unknown): Promise<{ answer: 'right'; id: string } | { answer: 'wrong' | 'used-up' }> {
+export async function matchCode(db: SupabaseClient, email: string, typed: unknown, device: string | null = null): Promise<{ answer: 'right'; id: string } | { answer: 'wrong' | 'used-up' }> {
   const code = normaliseCode(typed);
   if (code.length !== 6) return { answer: 'wrong' };
   // Every code made in the last quarter of an hour: it expires CODE_TTL_MS after it was made.
   const { data, error } = await db.from('login_codes').select('id, code_hash, attempts, expires_at').eq('email', email)
     .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
   if (error) throw error;
-  const recent = (data ?? []) as Array<{ id: string; code_hash: string; attempts: number; expires_at: string }>;
+  const recent = ((data ?? []) as Array<{ id: string; code_hash: string; attempts: number; expires_at: string }>)
+    .filter((c) => sameDevice(email, c.code_hash, device));
   const left = GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0);
   if (left <= 0) {
     console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
@@ -86,7 +89,7 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
     if (chargeError) throw chargeError;
     return !!mine?.length;
   }));
-  const right = live.find((c, i) => charged[i] && codeMatches(email, code, c.code_hash));
+  const right = live.find((c, i) => charged[i] && deviceCodeMatches(email, code, c.code_hash, device));
   return right ? { answer: 'right', id: right.id } : { answer: 'wrong' };
 }
 

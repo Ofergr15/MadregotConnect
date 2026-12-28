@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { getSupabase } from '@/lib/supabase/client';
 import { useStravaLogin } from '@/lib/auth/use-strava-login';
+import { codeDeviceKey } from '@/lib/auth/code-device-client';
 
 export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const t = useTranslations('emailCodeSheet');
@@ -28,7 +29,7 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
   const strava = useStravaLogin();
 
   const post = (body: object) => fetch('/api/auth/email-code', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, device: codeDeviceKey() }),
   });
 
   const send = async (e?: React.FormEvent) => {
@@ -37,7 +38,7 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
     setBusy(true);
     try {
       const res = await post({ action: 'send', email: email.trim() });
-      if (res.status === 429) throw new Error(t('tooMany'));
+      if (res.status === 429) throw new Error((await res.json().catch(() => ({}))).code === 'day_limit' ? t('tooManyToday') : t('tooMany'));
       if (res.status === 503) throw new Error(t('notActive'));
       if (res.status === 502) throw new Error(t('sendFailed'));
       if (!res.ok) throw new Error(t('badAddress'));
@@ -62,7 +63,7 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
       if (!res.ok) {
         throw new Error(data.error === 'wrong-code'
           ? (data.left ? t('wrongCodeLeft', { left: data.left }) : t('wrongCode'))
-          : t('expired'));
+          : data.code === 'day_limit' ? t('tooManyToday') : t('expired'));
       }
       // The same adoption as every other login on this page (see /api/admin/login).
       if (data.session?.access_token && data.session?.refresh_token) {

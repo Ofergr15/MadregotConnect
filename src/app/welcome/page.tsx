@@ -25,6 +25,7 @@ import { ONBOARDING_V2_KEY } from '@/lib/install/v2';
 import { useIsComputer } from '@/lib/install/use-computer';
 import { isIosDevice, isStandalone } from '@/lib/pwa';
 import { trackOnb } from '@/lib/onboarding/track';
+import { codeDeviceKey } from '@/lib/auth/code-device-client';
 import {
   JOURNEY, JourneyCard, JourneyHero, JourneyScreen, JourneyTracker, PrimaryButton, SecondaryButton,
 } from '@/components/onboarding/journey-ui';
@@ -107,7 +108,7 @@ export default function WelcomePage() {
   const post = (body: object) => fetch('/api/auth/email-code', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(unknown ? { email: typedEmail.trim(), ...body } : { token, ...body }),
+    body: JSON.stringify({ ...(unknown ? { email: typedEmail.trim(), ...body } : { token, ...body }), device: codeDeviceKey() }),
   });
 
   const send = async (e?: React.FormEvent) => {
@@ -115,7 +116,7 @@ export default function WelcomePage() {
     setError(null); setWrong(false); setBusy(true);
     try {
       const res = await post({ action: 'send' });
-      if (res.status === 429) throw new Error('נשלחו כבר כמה קודים. נסו שוב בעוד רבע שעה.');
+      if (res.status === 429) throw new Error((await res.json().catch(() => ({}))).code === 'day_limit' ? tCode('tooManyToday') : tCode('tooMany'));
       if (res.status === 400) throw new Error('הכתובת לא נראית תקינה.');
       if (!res.ok) throw new Error('לא הצלחנו לשלוח. נסו שוב.');
       const said = (await res.json().catch(() => null)) as { neutral?: boolean } | null;
@@ -131,7 +132,7 @@ export default function WelcomePage() {
     try {
       const res = await post({ action: 'verify', code });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error === 'wrong-code' && data.left ? (data.left === 1 ? 'הקוד לא נכון. נשאר ניסיון אחד.' : `הקוד לא נכון. נשארו עוד ${data.left} ניסיונות.`) : 'הקוד לא נכון או שפג תוקפו. אפשר לנסות שוב, או לבקש קוד חדש. כדאי לבדוק שהמייל נכון.');
+      if (!res.ok) throw new Error(data.error === 'wrong-code' && data.left ? (data.left === 1 ? 'הקוד לא נכון. נשאר ניסיון אחד.' : `הקוד לא נכון. נשארו עוד ${data.left} ניסיונות.`) : data.code === 'day_limit' ? tCode('tooManyToday') : 'הקוד לא נכון או שפג תוקפו. אפשר לנסות שוב, או לבקש קוד חדש. כדאי לבדוק שהמייל נכון.');
       if (data.session?.access_token && data.session?.refresh_token) {
         await getSupabase().auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
       }

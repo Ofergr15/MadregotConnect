@@ -3,6 +3,7 @@ import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/aut
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { clientIp } from '@/lib/academy/intake';
 import { withinDay } from '@/lib/auth/day-limits';
+import { deviceKey, signedInHereBefore } from '@/lib/auth/code-binding';
 import { matchCode, mayTryCode, putCodeBack, takeCode } from '@/lib/join-flow/codes';
 import { answer, joinRoute, refuse } from '@/lib/join-flow/http';
 import { standingOf, waitingBody } from '@/lib/join-flow/person';
@@ -18,10 +19,12 @@ const handle = joinRoute('public/join/verify', async (db, body, request) => {
   // A code that isn't six digits is a wrong code and uses nothing. Then the quarter-hour limits (a try they refuse is
   // answered as before and uses nothing of the day), then the day's tries, per address and network
   // (lib/auth/day-limits), for any address alike. Every refusal is the one answer this route gives a wrong code.
+  // Only the codes of the device that asks (`device`, lib/auth/code-binding) are looked at, counted and charged.
+  const device = deviceKey(body.device);
   if (!email || normaliseCode(body.code).length !== 6) return refuse('bad-code', 401);
-  if ((await mayTryCode(db, email)) !== 'yes') return refuse('bad-code', 401);
-  if (!(await withinDay(db, 'try', 'join', email, clientIp(request.headers)))) return refuse('bad-code', 401);
-  const checked = email ? await matchCode(db, email, body.code) : null;
+  if ((await mayTryCode(db, email, device)) !== 'yes') return refuse('bad-code', 401);
+  if (!(await withinDay(db, 'try', 'join', email, clientIp(request.headers), { signedInBefore: signedInHereBefore(request, email) }))) return refuse('bad-code', 401);
+  const checked = email ? await matchCode(db, email, body.code, device) : null;
   if (!email || checked?.answer !== 'right') return refuse('bad-code', 401);
   const standing = await standingOf(db, email);
   const spent = await takeCode(db, email, checked.id);
@@ -50,7 +53,7 @@ const handle = joinRoute('public/join/verify', async (db, body, request) => {
 });
 
 /**
- * POST /api/public/join/verify { email, code } — PUBLIC, flag native_join_flow.
+ * POST /api/public/join/verify { email, code, device? } — PUBLIC, flag native_join_flow.
  * One error for every wrong code. After the right one, what is true about the address: `member` gets the
  * session that today's email code gives, by the same rule and the same function; nobody else gets one.
  */
