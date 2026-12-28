@@ -323,6 +323,13 @@ describe('the top 3 rule, review round 2', () => {
     // 368 is 4th of everyone, but 3rd of what a member sees (350, 360, 370).
     expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 368 })).body.pending).toBe(true);
   });
+  it('a place a youth submitted does not count on a member\'s board either, linked to a member or under a name only', async () => {
+    h.db.athletes.push({ id: 'y1', coach_id: 'club', name: 'Young One', is_youth: true });
+    h.db.benchmark_results.push(top('f1', 350), top('f2', 360), { ...top('fy', 365, 'a1'), submitted_by: 'y1' }, { ...top('fn', 366), submitted_by: 'y1' }, top('f3', 370));
+    h.caller = runner('a2');
+    // 368 is 5th of everyone, but 3rd of what a member sees (350, 360, 370).
+    expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 368 })).body.pending).toBe(true);
+  });
   it('a runner sending another test with a time that is top 3 there: the result stays on its own test, decided by that board', async () => {
     h.db.benchmark_results.push(
       top('f1', 350), top('f2', 360), top('f3', 370),

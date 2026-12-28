@@ -55,16 +55,23 @@ async function wouldRankTop(supabase: Db, caller: VerifiedCaller, test: string, 
   const [{ data: top, error }, vis] = await Promise.all([
     supabase
       .from('benchmark_results')
-      .select('id, athlete_id, time_seconds')
+      .select('id, athlete_id, time_seconds, submitted_by')
       .eq('coach_id', COACH_ID).eq('test_name', test).eq('status', 'approved')
       .order('time_seconds', { ascending: true })
       .limit(500),
     callerVisibility(supabase, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
   ]);
   if (error) throw error;
-  const others = ((top || []) as Array<{ id: string; athlete_id: string | null; time_seconds: number }>)
+  // The board that runner sees: a result follows its runner and whoever submitted it, and one with no account is on
+  // the club board only (not in a closed world, but their own). Counting a result they don't see would let a time into
+  // their top 3 unapproved. With the board's own rule looser than this, the count only asks more often.
+  const me = caller.athleteId;
+  const submitterSeen = (r: { submitted_by: string | null }) => !r.submitted_by || r.submitted_by === me || vis.sees(String(r.submitted_by));
+  const others = ((top || []) as Array<{ id: string; athlete_id: string | null; time_seconds: number; submitted_by: string | null }>)
     .filter((r) => String(r.id) !== exceptId)
-    .filter((r) => (r.athlete_id ? r.athlete_id === caller.athleteId || vis.sees(String(r.athlete_id)) : !vis.scope))
+    .filter((r) => (r.athlete_id
+      ? (r.athlete_id === me || vis.sees(String(r.athlete_id))) && submitterSeen(r)
+      : (!!r.submitted_by && r.submitted_by === me) || (!vis.scope && submitterSeen(r))))
     .slice(0, TOP_N);
   if (others.length < TOP_N) return true;
   return timeSeconds <= Number(others[others.length - 1].time_seconds);
@@ -394,9 +401,13 @@ export async function POST(request: Request) {
       await withdrawRuleDecision(supabase, String(id), caller.athleteId);
     }
     if (id) {
-      const { data, error } = await supabase
-        .from('benchmark_results').update(row).eq('id', id).eq('coach_id', COACH_ID).select().single();
+      // The status read above is the one this edit was decided on: a decision that landed since (a reject, an
+      // approval) stands, and the edit is refused rather than written over it.
+      let upd = supabase.from('benchmark_results').update(row).eq('id', id).eq('coach_id', COACH_ID);
+      if (existing?.status) upd = upd.eq('status', existing.status);
+      const { data, error } = await upd.select().maybeSingle();
       if (error) throw error;
+      if (!data) return NextResponse.json({ error: CHANGED_HE, code: 'changed' }, { status: 400 });
       const now = await afterEntry(supabase, caller, data, before?.seconds.get(String(id)) !== Number(timeSeconds));
       return NextResponse.json({ result: { ...data, status: now ?? publicResultStatus(data.status) }, pending: publicResultStatus(now ?? status) === 'pending' });
     }

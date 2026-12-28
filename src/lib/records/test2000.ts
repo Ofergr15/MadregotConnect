@@ -45,6 +45,7 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
   const owner = new Map<string, string>();
   const open: string[] = [];
   const recheck = new Set<string>();
+  const readAs = new Map<string, { status: string | null; seconds: number | string }>();
   const gate = await gateTable(db, 'test2000', async () => {
     const [tests, outside, former, pending, roster] = await Promise.all([
       fetchAllRows<TestRow>((from, to) => db.from('benchmark_results').select('id, athlete_id, athlete_name, time_seconds, recorded_on, status, created_at')
@@ -62,7 +63,7 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
       if (!left) {
         seconds.set(r.id, s);
         if (r.athlete_id) owner.set(r.id, r.athlete_id);
-        if (unvetted) open.push(r.id);
+        if (unvetted) { open.push(r.id); readAs.set(r.id, { status: r.status, seconds: r.time_seconds }); }
         if (r.status === RECHECK) recheck.add(r.id);
       }
       return {
@@ -89,9 +90,14 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
     heldByRule: (id) => gate.held.has(testKey(id)),
     settle: async () => {
       await gate.settle();
-      // Approved by an admin: its own status follows, so it stays approved also when the switch goes off. Never over a
-      // staff reject that landed after this read (settle runs later): a rejected result stays rejected.
-      if (approvedNow.length) await db.from('benchmark_results').update({ status: 'approved' }).in('id', approvedNow).eq('coach_id', COACH_ID).neq('status', 'rejected').then(({ error }) => { if (error) console.error('[result-approval] test status not written', error.code); });
+      // Approved by an admin: its own status follows, so it stays approved also when the switch goes off. Only the row as
+      // it was read: a reject, a restore or a corrected time that landed since (settle runs later) is not written over.
+      await Promise.all(approvedNow.map((id) => {
+        const was = readAs.get(id)!;
+        let q = db.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID).neq('status', 'rejected').eq('time_seconds', was.seconds);
+        if (was.status) q = q.eq('status', was.status);
+        return q.then(({ error }) => { if (error) console.error('[result-approval] test status not written', error.code); });
+      }));
     },
   };
 }
@@ -105,9 +111,10 @@ export function publicBenchmarkBests(db: Db, o: { readOnly?: boolean; orNull: tr
 export async function publicBenchmarkBests(db: Db, o: { readOnly?: boolean; orNull?: boolean } = {}): Promise<Bests | null> {
   const gate = await gateTest2000(db, { readOnly: o.readOnly });
   if (gate.mode === 'unknown') return o.orNull ? null : [];
-  if (gate.mode === 'off') return benchmarkBests(db);
+  // For others: approved only. The switch off, that is the result's own status; on, the rule's word where it covers it.
+  if (gate.mode === 'off') return benchmarkBests(db, (_id, status) => status === 'approved');
   settleLater(gate);
-  return benchmarkBests(db, (id) => (gate.statusOf(id) ?? 'approved') === 'approved');
+  return benchmarkBests(db, (id, status) => (gate.statusOf(id) ?? status) === 'approved');
 }
 
 /**

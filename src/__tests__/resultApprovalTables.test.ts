@@ -106,7 +106,7 @@ describe('switch off', () => {
       expect(JSON.stringify([h.t.app_settings, h.t.result_approvals, h.t.race_results, h.t.benchmark_results])).toBe(kept);
     }
     for (const list of Object.values(seen)) expect(new Set(list).size).toBe(1);
-    expect(seen).toMatchSnapshot(); // written by the code before the switch existed
+    expect(seen).toMatchSnapshot(); // written by the code before the switch existed; since, the records screen lists approved 2000 m results only
   });
 });
 
@@ -150,9 +150,11 @@ describe('switch on', () => {
     expect(lists.get('champions:10k')!.map((x) => [x.athleteId, x.seconds])).toEqual([['a1', 2400], ['a2', 2500]]);
     expect(lists.get('test2000:b2000')!.map((x) => x.seconds)).toEqual([400, 410]);
   });
-  it('a 2000 m time whose own approval is open is in no list, though the records screen showed it', async () => {
+  it('a 2000 m time whose own approval is open is in no list, with the switch off or on', async () => {
     h.t.benchmark_results.push(test2k('open', 'a1', 390, { status: 'pending' }));
-    expect((await read(reads.records())).text).toContain('390');
+    expect((await read(reads.records())).text).not.toContain('390');
+    for (const s of ['recheck', 'rejected']) { h.t.benchmark_results.find((r) => r.id === 'open')!.status = s; expect((await read(reads.records())).text, s).not.toContain('390'); }
+    h.t.benchmark_results.find((r) => r.id === 'open')!.status = 'pending';
     turn(true);
     for (const k of ['records', 'board', 'stats'] as const) { const r = await read(reads[k]()); expect(r.text, k).not.toContain('390'); expect(r.text, k).toContain('400'); }
     expect(waiting()).toEqual(['test:open']);
@@ -615,6 +617,37 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
       const r = await read(addTest(req('/x', 'POST', { id: 'back', testName: '2000m', athleteName: 's1', timeSeconds: 650 })));
       expect(r.json).toMatchObject({ pending: true, result: { status: 'pending' } });
       as('a1'); expect(await onBoardAs()).not.toContain('back');
+      expect(statusOf('back')).toBe('recheck');
+    });
+    it('a decision that lands while a runner is editing stands: the edit is refused, the result stays rejected', async () => {
+      h.t.benchmark_results.push(test2k('mine', 's1', 600, { status: 'pending', submitted_by: 's1' }));
+      fast();
+      const from = db.from; let flipped = false;
+      (db as Row).from = (t: string) => {
+        const q = from(t);
+        if (t === 'benchmark_results' && !flipped) {
+          const one = q.maybeSingle;
+          q.maybeSingle = async () => { const r = await one(); flipped = true; h.t.benchmark_results.find((x) => x.id === 'mine')!.status = 'rejected'; return r; };
+        }
+        return q;
+      };
+      as('s1');
+      const r = await read(addTest(req('/x', 'POST', { id: 'mine', testName: '2000m', athleteName: 's1', timeSeconds: 590 })));
+      (db as Row).from = from;
+      expect([r.status, r.json.code]).toEqual([400, 'changed']);
+      expect(statusOf('mine')).toBe('rejected');
+    });
+    it('a settle from an earlier read does not approve a result corrected since', async () => {
+      fast(); h.t.benchmark_results.push(test2k('back', 's1', 290, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'back', action: 'restore' })));
+      await read(reads.board());
+      const ask = h.t.result_approvals.find((r) => r.result_key === 'test:back' && r.status === 'waiting')!;
+      await decide(db as never, { action: 'approve', items: [{ id: ask.id, version: ask.version }], note: null, me: 'boss' });
+      h.t.benchmark_results.find((r) => r.id === 'back')!.status = 'recheck';
+      const earlier = await gateTest2000(db as never);
+      Object.assign(h.t.benchmark_results.find((r) => r.id === 'back')!, { time_seconds: 650 });   // corrected meanwhile
+      await earlier.settle();
       expect(statusOf('back')).toBe('recheck');
     });
   });

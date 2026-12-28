@@ -120,7 +120,7 @@ export async function officialActivityIds(db: Db): Promise<Set<string>> {
  * Best 2000 m benchmark per athlete: every result, also one that waits for an approval. For the runner's own screen; a list for others
  * reads publicBenchmarkBests (test2000.ts). `shown`: only these results.
  */
-export async function benchmarkBests(db: Db, shown?: (id: string) => boolean): Promise<Array<{ athleteId: string; seconds: number; date: string | null }>> {
+export async function benchmarkBests(db: Db, shown?: (id: string, status: string) => boolean): Promise<Array<{ athleteId: string; seconds: number; date: string | null }>> {
   const { data, error } = await db.from('benchmark_results')
     .select(shown ? 'id, athlete_id, time_seconds, test_name, recorded_on, status' : 'athlete_id, time_seconds, test_name, recorded_on, status')
     .eq('coach_id', COACH_ID).eq('test_name', '2000m').not('athlete_id', 'is', null);
@@ -129,7 +129,7 @@ export async function benchmarkBests(db: Db, shown?: (id: string) => boolean): P
   for (const r of (data || []) as unknown as BenchmarkRow[]) {
     // A rejected result is kept so staff can undo it (benchmarks PATCH), and is nobody's best.
     if (r.status === 'rejected') continue;
-    if (shown && !shown(String(r.id))) continue;
+    if (shown && !shown(String(r.id), r.status ?? 'approved')) continue;
     const s = Number(r.time_seconds);
     if (!Number.isFinite(s) || s <= 0) continue;
     // A typed benchmark faster than the 2000 m world record or slower than a walk is a typo, not
