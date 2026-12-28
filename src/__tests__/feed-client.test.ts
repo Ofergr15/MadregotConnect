@@ -161,7 +161,7 @@ describe('uploadMedia', () => {
     const drawImage = vi.fn();
     const close = vi.fn();
     const toBlob = vi.fn((cb: (b: Blob | null) => void) => cb(encoded));
-    const canvas = { width: 0, height: 0, getContext: () => (context ? { drawImage } : null), toBlob };
+    const canvas = { width: 0, height: 0, getContext: () => (context ? { drawImage, fillRect: vi.fn(), fillStyle: "" } : null), toBlob };
     const bitmap = { width, height, close };
     vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
     vi.stubGlobal('document', { createElement: () => canvas });

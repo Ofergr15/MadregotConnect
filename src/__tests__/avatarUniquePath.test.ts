@@ -39,10 +39,13 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireCallerForAthlete: async () =
 vi.mock('@/lib/images/variants-server', () => ({ storeVariants: vi.fn(async () => [128, 512]) }));
 
 const { POST } = await import('@/app/api/athletes/avatar/route');
+// A real (tiny) image: the route re-encodes every upload, and three made-up bytes are not one.
+const { default: sharp } = await import('sharp');
+const JPEG = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#f80' } }).jpeg().toBuffer();
 
 function req(name = 'me.JPG') {
   const f = new FormData();
-  f.set('file', new File([new Uint8Array([1, 2, 3])], name, { type: 'image/jpeg' }));
+  f.set('file', new File([new Uint8Array(JPEG)], name, { type: 'image/jpeg' }));
   f.set('athleteId', ME);
   return new Request('http://x/api/athletes/avatar', { method: 'POST', body: f });
 }

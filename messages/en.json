@@ -1784,15 +1784,7 @@
       "retryFailedErr": "Retry failed",
       "pushContinuesOnServer": "The phone lost the connection, but the send carries on at the server. Check the plan's history in a minute.",
       "noProgramFile": "No program file was uploaded for {week} yet. Upload it on the Program page, or create the week from a photo or text.",
-      "importWeekNotRead": "We couldn't check whether a plan is already saved for this week, so nothing was saved. Try again.",
-      "parsingTimedOut": "Parsing timed out. The plan may be too large or complex — try a clearer photo or paste the text.",
-      "fileTooLarge": "The file is too large. Take a new photo, or paste the text.",
-      "failedToParseServer": "Failed to parse plan (server error {status}). Please try again.",
-      "unexpectedResponse": "The server returned an unexpected response. Please try again.",
-      "unexpectedError": "An unexpected error occurred",
-      "parsingTimedOutProgram": "Parsing timed out. The program PDF may be too large — try again.",
-      "failedToSyncServer": "Failed to sync from program (server error {status}).",
-      "failedToSyncProgram": "Failed to sync from program"
+      "importWeekNotRead": "We couldn't check whether a plan is already saved for this week, so nothing was saved. Try again."
     },
     "selectWorkoutTitle": "Select matched workout",
     "restDay": "Rest",
@@ -3860,7 +3852,8 @@
       "runRow": "{day} <ltr>{date}</ltr> · <ltr>{km}</ltr> km",
       "title": "Fitness · pace at the same heart rate"
     },
-    "deleteBody": "The request goes to the club staff, who delete the account and its data. Until then everything stays as it is."
+    "photoTooLarge": "This photo is too large. Please pick a smaller one.",
+    "photoFormat": "This photo format can't be used. Please pick a JPEG or PNG photo."
   },
   "profileBest": {
     "title": "Your Best",
@@ -10559,8 +10552,7 @@
     "title": "Registration log",
     "waitedDays": "{count, plural, =1 {1 day ago} other {{count} days ago}}",
     "waitedHours": "{count} hr ago",
-    "waitedMinutes": "{count} min ago",
-    "approvedIn": "{who} is in — a notification was sent to the app. No link needed."
+    "waitedMinutes": "{count} min ago"
   },
   "hotspot": {
     "newBadge": "New: {title}",
@@ -13859,13 +13851,7 @@
         "changed": "Someone else saved this week since it was opened here.",
         "changedSave": "Someone else saved this week since it was opened here. Save what is in the table in its place?",
         "confirmTimed": "This week is scheduled to publish {at}. The schedule is cancelled when the draft is saved, and has to be set again.",
-        "weekNotRead": "We couldn't check what is saved for this week now, so nothing was done. Try again.",
-        "empty": "No workouts were found in the file.",
-        "tooLarge": "The file is too large. The limit is 3 MB.",
-        "badType": "A PDF, or a JPEG, PNG or WebP photo, can be read.",
-        "credits": "Automatic reading isn't available right now. You can paste from a sheet.",
-        "slow": "The reading took too long and was stopped. Try again.",
-        "failed": "The file was not read. Try again."
+        "weekNotRead": "We couldn't check what is saved for this week now, so nothing was done. Try again."
       },
       "takenDownRows": "The week is down. Its rows stay in the table and are not saved yet: save them as a draft, or publish again.",
       "outAtLabel": "Goes out:",
