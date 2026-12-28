@@ -26,7 +26,7 @@ describe('before a request to delete the account', () => {
 
   it('what the manual step leaves is never said to be removed', () => {
     const { goes, stays } = he.profile.deleteAsk;
-    for (const word of ['נקודות ההתחלה', 'קובצי המסלול', 'שם המקום', 'הקפות, שעשויות לכלול מיקום', 'רישום המיילים', 'התוכניות', 'התגובות', 'הצ׳אטים', 'דיווחים', 'Apple']) {
+    for (const word of ['נקודות ההתחלה', 'קובצי המסלול', 'שם המקום', 'הקפות, שעשויות לכלול מיקום', 'רישום המיילים', 'התוכניות', 'התגובות', 'הצ׳אטים', 'זיהוי הפנים', 'דיווחים', 'Apple']) {
       expect(stays).toContain(word);
       expect(goes).not.toContain(word);
     }

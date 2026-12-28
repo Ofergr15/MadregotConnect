@@ -1,3 +1,4 @@
+import { toOnePerson } from '@/lib/notifications/send-approval';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { claimDraft, defaultOpts, draftFor, publishVersion, publishedFor } from '@/lib/plan-builder/server';
@@ -6,6 +7,7 @@ import { WEEK_BUSY, WeekBusy, WeekChanged, weekChangedBody } from '@/lib/plans/w
 import { defaultPublishAt } from '@/lib/plan-builder/schedule';
 import { planTellOn } from '@/lib/plan-builder/week-told';
 import { DEFAULT_PUBLISH_MODE, NOW_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 
@@ -38,6 +40,7 @@ export const dynamic = 'force-dynamic';
  *   07:00; so does a body with no `mode`, `announce` and `publishAt` at all (the coach chose neither). `announce: 'now'` or none
  *   beside a `mode` = the message goes with the publish. `prepWeek` (1-60): "week X of the preparation", as the coach typed it.
  *   The answer gets `announceAt` (ISO, or null = not waiting), and `notTold: true` when some could not be told now.
+ * Switch `coach_plan_deadline`: the usual hour is Saturday 18:00 and not Friday 20:00.
  * Flags never block (FLAGS_BLOCK_PUBLISH = false).
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ week: string }> }) {
@@ -62,7 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
     const opts = defaultOpts(neither ? { ...b, announce: 'hour' } : b);
     const mode = b.mode ?? (neither ? 'now' : DEFAULT_PUBLISH_MODE);
     if (mode === 'scheduled') {
-      const publishAt = b.publishAt || defaultPublishAt(week);
+      const publishAt = b.publishAt || defaultPublishAt(week, await clubSwitchOn('coach_plan_deadline', db));
       if (Date.parse(publishAt) > Date.now()) {
         const scheduled = { state: 'scheduled' as const, publish_at: publishAt, publish_opts: opts };
         // The week keeps who timed it, for the case that somebody else's change stops it (lib/plan-builder/timed-stopped.ts).
@@ -86,7 +89,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
         return NextResponse.json({ error: HOUR_PASSED.error, code: HOUR_PASSED.code, ...(unread ? {} : { publishAt }) }, { status: 409 });
       }
     }
-    return NextResponse.json({ published: true, ...(await publishVersion(db, draft, opts, me, draftVersion, until)) });
+    const mine = draft, publish = () => publishVersion(db, mine, opts, me, draftVersion, until);
+    return NextResponse.json({ published: true, ...(await (mine.athlete_id ? toOnePerson('own_week', publish) : publish())) });
   } catch (e) {
     if (e instanceof DraftChanged) return NextResponse.json(DRAFT_CHANGED, { status: 409 });
     // 422, not 409: the app reads every 409 here as "another coach is editing".

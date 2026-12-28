@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   candidates: [] as Array<{ id: string; start_time: string }>,
   authCalls: 0,
   hidden: null as null | string[],
+  /** The runs marked "רק אני"; null = the marks could not be read. */
+  marked: [] as null | string[],
 }));
 
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({
@@ -64,6 +66,9 @@ vi.mock('@/lib/supabase/server', () => ({
       const call: Call = { table, select: '', ops: [] };
       h.calls.push(call);
       const result = () => {
+        if (table === 'feed_items' && call.select === 'activity_id, visibility') {
+          return h.marked === null ? { data: null, error: { code: '57014', message: 'timeout' } } : { data: (call.inIds ?? []).map((id) => ({ activity_id: id, visibility: h.marked!.includes(id) ? 'private' : 'club' })), error: null };
+        }
         if (table === 'feed_items' && call.of && call.of !== ACT) return h.hidden === null ? { data: null, error: { code: '57014', message: 'timeout' } } : { data: [{ payload: { hiddenFields: h.hidden } }], error: null };
         if (table !== 'athlete_activities') return { data: [], error: null };
         if (call.select === 'id, start_time') return { data: h.candidates, error: null };
@@ -95,7 +100,7 @@ const record = async () => (await (await GET(new Request(`http://x/api/activitie
 const SHOWN = { seconds: 1100, date: '2026-10-01' };
 const MATE = { athleteId: 'teammate', isStaff: false, isSuperUser: false };
 
-beforeEach(() => { h.calls = []; h.caller = MATE; h.hidden = []; readClubRecords.mockResolvedValue(entry('older')); });
+beforeEach(() => { h.calls = []; h.caller = MATE; h.hidden = []; h.marked = []; readClubRecords.mockResolvedValue(entry('older')); });
 
 describe('activities/analysis: the record beside a run', () => {
   it('nothing hidden on the run it is from: a teammate gets it, as before', async () => { expect(await record()).toEqual(SHOWN); });
@@ -105,14 +110,24 @@ describe('activities/analysis: the record beside a run', () => {
     h.hidden = null;
     expect(await record()).toBeNull();
   });
+  it('the run it is from is marked "רק אני", or its mark was not read: none for a teammate, and no older one instead', async () => {
+    const at = (activityId: string, seconds: number) => ({ date: '2026-09-01', seconds, activityId, activityName: null });
+    readClubRecords.mockResolvedValue({ ...entry(ACT), breaks: { '5k': { [OWNER]: [at('oldest', 1200), at('older', 1150), at(ACT, 1100)] } } });
+    expect(await record()).toEqual({ seconds: 1150, date: '2026-09-01' });
+    for (const marked of [['older'], null]) { h.marked = marked; expect(await record()).toBeNull(); }
+    readClubRecords.mockResolvedValue(entry('older'));
+    for (const marked of [['older'], null]) { h.marked = marked; expect(await record()).toBeNull(); }
+    h.marked = ['another'];
+    expect(await record()).toEqual(SHOWN);
+  });
   it('another detail is hidden: the record stays', async () => { h.hidden = ['heart_rate']; expect(await record()).toEqual(SHOWN); });
   it('a stated time has no run: nothing is read for it', async () => {
     readClubRecords.mockResolvedValue(entry(null));
-    h.hidden = ['pace'];
+    h.hidden = ['pace']; h.marked = null;
     expect(await record()).toEqual(SHOWN);
   });
   it('the runner and staff get it always', async () => {
-    h.hidden = ['pace'];
+    h.hidden = ['pace']; h.marked = ['older'];
     for (const c of [{ ...MATE, athleteId: OWNER }, { ...MATE, athleteId: 'coach', isStaff: true }]) { h.caller = c; expect(await record()).toEqual(SHOWN); }
   });
   it('this run is the record: the run it broke is the one asked about', () => {

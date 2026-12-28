@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { readMaintenance } from '@/lib/maintenance';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
         // notif_unified_senders (d0112): one payload for every device, exactly as before.
         const r = (await unifiedSendersOn())
           ? await sendNotification('move_check', { devices: (data || []) as never }, { push: () => push, transport: 'single' })
-          : await legacyPush.detailed((data || []) as never, push);
+          : await withSendName('move_check', () => legacyPush.detailed((data || []) as never, push));
         return NextResponse.json({ sent: r.sent, devices: (data || []).length });
       }
       default:

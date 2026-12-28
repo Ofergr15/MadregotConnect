@@ -300,6 +300,8 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   plan_parse_failed: 'management',
   // To the coach who timed a trainee's week that did not go out (lib/plan-builder/timed-stopped.ts).
   plan_timed_stopped: 'management',
+  // Friday 12:00, to a coach who still owes the coming week (lib/plan-builder/deadline-server.ts).
+  plan_deadline: 'management',
   week_setup_done: 'management',
   quality_summary: 'management',
   // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
@@ -345,6 +347,7 @@ export const ALWAYS_SENT_KINDS: Readonly<Record<string, 'approval' | 'account' |
   push_health: 'safety',           // to the owner: notifications do not arrive
   patrick: 'tool',                 // to the owner, from the owner's own tool
   push_test: 'tool',               // the "send me a test" button: a muted test would answer the wrong question
+  send_approval: 'tool',           // to the owner: a group send waits for a yes; unheard, it is not sent
   move_check: 'tool',              // the owner's server check
 };
 

@@ -27,6 +27,7 @@ import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-priva
 import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
+import { runsWithToldTime } from '@/lib/prs/earlier-run';
 import { ownPriorRecord, priorRecordFromSnapshot, priorRecordRunId } from '@/lib/prs/prior-record';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { mayShowAsRecord, ownBreaks, readContext } from '@/lib/result-approval/readers';
@@ -159,11 +160,13 @@ async function handleGET(request: Request) {
     const prsWork = (async () => { if (wanted.length) {
       const [snapshot, approvals] = await Promise.all([readClubRecords(supabase).catch(() => null), approvalMode(supabase)]);
       for (const k of wanted) prs[k] = priorRecordFromSnapshot(snapshot, row.athlete_id, k, row.id);
-      // The run that record is from has hidden details of its own: read by the shared rule, and not read = left out.
-      if (!selfOrStaff) await Promise.all(wanted.map(async (k) => {
-        const from = prs[k] ? priorRecordRunId(snapshot, row.athlete_id, k, row.id) : null;
-        if (from && (await readHiddenStats(supabase, from)).has('pace')) prs[k] = null;
-      }));
+      // A teammate gets it when they may be told of the run it is from (earlier-run). When not, there is none: an older one is not
+      // the record this run is held against. A stated time has no run.
+      if (row.athlete_id && !selfOrStaff) {
+        const from = new Map(wanted.map((k) => [k, prs[k] ? priorRecordRunId(snapshot, row.athlete_id, k, row.id) : null]));
+        const told = await runsWithToldTime(supabase, caller, row.athlete_id, [...from.values()].flatMap((id) => id ?? []));
+        for (const [k, id] of from) if (id && !told.has(id)) prs[k] = null;
+      }
       if (approvals === 'off' || (approvals === 'unknown' && snapshot && !snapshot.approvals)) return;
       // `club_result_approval`: the club table lacks what still waits. The runner and staff compare with their real record; for
       // anybody else a stretch that may not be shown as a result has no record beside it, so nothing says it broke one.

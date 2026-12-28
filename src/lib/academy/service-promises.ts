@@ -12,7 +12,7 @@
 
 export const REPLY_SLA_HOURS = 24;
 export const CONTACT_SLA_DAYS = 7;
-/** Hour (Israel wall clock) on the Saturday before the plan week. */
+/** Hour (Israel wall clock) on the Saturday before the plan week. Switch coach_plan_deadline: 14:00 (plan-builder/deadline-hub.ts). */
 export const PLAN_DEADLINE_HOUR = 20;
 
 const HOUR = 3_600_000;
@@ -29,19 +29,19 @@ export function israelOffsetHours(at: Date): number {
 }
 
 /** The deadline for a plan week (`YYYY-MM-DD`, a Sunday): the Saturday before, 20:00 Israel. */
-export function planDeadline(planWeekStart: string): Date {
+export function planDeadline(planWeekStart: string, hour = PLAN_DEADLINE_HOUR): Date {
   const [y, m, d] = planWeekStart.split('-').map(Number);
-  const guess = new Date(Date.UTC(y, m - 1, d - 1, PLAN_DEADLINE_HOUR - 2));
+  const guess = new Date(Date.UTC(y, m - 1, d - 1, hour - 2));
   const off = israelOffsetHours(guess);
-  return new Date(Date.UTC(y, m - 1, d - 1, PLAN_DEADLINE_HOUR - off));
+  return new Date(Date.UTC(y, m - 1, d - 1, hour - off));
 }
 
 export type PlanPromise = 'ready' | 'open' | 'late';
 
 /** Next week's plan: written and pushed → ready; missing before the deadline → open; after → late. */
-export function planPromise(nextPlanWeekStart: string, hasPlan: boolean, now: Date): PlanPromise {
+export function planPromise(nextPlanWeekStart: string, hasPlan: boolean, now: Date, hour = PLAN_DEADLINE_HOUR): PlanPromise {
   if (hasPlan) return 'ready';
-  return now.getTime() > planDeadline(nextPlanWeekStart).getTime() ? 'late' : 'open';
+  return now.getTime() > planDeadline(nextPlanWeekStart, hour).getTime() ? 'late' : 'open';
 }
 
 /**
@@ -100,11 +100,11 @@ export interface TraineePromises {
   contactLate: boolean;
 }
 
-export function traineePromises(t: TraineePromiseInput, nextPlanWeekStart: string, now: Date): TraineePromises {
+export function traineePromises(t: TraineePromiseInput, nextPlanWeekStart: string, now: Date, hour = PLAN_DEADLINE_HOUR): TraineePromises {
   // A paused trainee owes no plan and needs no weekly contact; their feedback still gets answered.
   return {
     athleteId: t.athleteId,
-    plan: t.paused ? 'ready' : planPromise(nextPlanWeekStart, t.hasNextPlan, now),
+    plan: t.paused ? 'ready' : planPromise(nextPlanWeekStart, t.hasNextPlan, now, hour),
     replyLate: replyBroken(t.waitingHours),
     contactLate: !t.paused && contactBroken(t.daysSinceContact),
   };

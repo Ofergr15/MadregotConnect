@@ -3,6 +3,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { pickBilingual } from '@/lib/notifications/copy';
 import { resolveAudience } from '@/lib/push';
+import { withSendName } from '@/lib/notifications/send-approval';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -228,7 +229,7 @@ export async function dispatchDueTestReminders(
         const audienceId = (row.audience_id as string) || null;
         const { sent } = (await unifiedSendersOn())
           ? await sendNotification(kind, { audience: audienceType, id: audienceId }, { push })
-          : await legacyPush.localized(await resolveAudience(audienceType, audienceId), push);
+          : await withSendName(kind, async () => legacyPush.localized(await resolveAudience(audienceType, audienceId), push));
 
         // Marked sent whatever the push count was, INCLUDING zero. A trainee with no push
         // subscription still has an inbox, and re-examining the row on the next tick — every
