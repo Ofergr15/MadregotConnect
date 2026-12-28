@@ -4,8 +4,8 @@ import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { HANDOFF_TTL_MS, challengeFor } from '@/lib/auth/login-handoff';
 import { isClosedLogin } from '@/lib/auth/closed-row';
-import { athleteOfLogin, claimHandoff, normalizeHandoffCode } from '@/lib/auth/login-handoff-server';
-import { PARKED_FRESH_MS } from '@/lib/auth/sign-in-record';
+import { claimHandoff, isAppGrant, normalizeHandoffCode } from '@/lib/auth/login-handoff-server';
+import { PARKED_FRESH_MS, memberAt } from '@/lib/auth/sign-in-record';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,7 +77,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
 
-  const athleteId = await athleteOfLogin(admin, claimed.auth_email);
+  // The iPhone app reads its member's id from the session itself; the website asks for it.
+  const athleteId = isAppGrant(code) ? await memberAt(admin, claimed.auth_email).catch(() => null) : null;
   const session = await createSyntheticSession(admin, claimed.auth_email, athleteId ? { athlete_id: athleteId } : {},
     !justFromStrava(claimed) ? { way: 'parked_login', headers: req.headers } : { way: 'strava_parked', headers: req.headers });
   if (session.error || !session.session) {

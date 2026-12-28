@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**582 enablement keys**: 162 server-gated, 12 read only by web UI, 0 read only on the native branch, **408 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**582 enablement keys**: 163 server-gated, 12 read only by web UI, 0 read only on the native branch, **407 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -244,7 +244,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `coach_late` | מאמן מאחר: הזזת שעת האימון (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `data_check` | בדיקת נתונים לרץ (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `signin_magic` | כניסה במייל: הדבקת קוד וקישור קסם (אפליקציה) | off | yes | — | — | — | — | catalog-only |
-| `native_strava_signin` | כניסה עם Strava (אפליקציה) | off | yes | — | — | — | — | catalog-only |
+| `native_strava_signin` | כניסה עם Strava (אפליקציה) | off | yes | `app/api/strava/route.ts` | — | — | — | server-gated |
 | `native_pack_chat` | צ׳אט קבוצה (אפליקציה) | off |  | `app/api/packs/[id]/moments/[mid]/send/route.ts`, `lib/group-chat/switch.ts` | `app/(app)/chat/[groupId]/page.tsx`, `app/(app)/chat/page.tsx` | `app/api/group-chat/route.ts` | — | server-gated |
 | `native_club_today` | היום במועדון ואירועים קרובים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_pack_standings` | טבלת הדבוקות (אפליקציה) | off |  | — | — | — | — | catalog-only |

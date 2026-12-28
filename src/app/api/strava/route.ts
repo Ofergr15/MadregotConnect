@@ -5,7 +5,8 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
 import { createServerClient } from '@/lib/supabase/server';
 import { rowGivesMore } from '@/lib/auth/row-powers';
-import { nativeStravaSignInOn, signNativeLoginState } from '@/lib/auth/native-login';
+import { signNativeLoginState } from '@/lib/auth/native-login';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
   } else if (mode === 'login' || (!athleteId && mode !== 'link')) {
     const native = searchParams.get('native');
     if (native) {
-      if (!(await nativeStravaSignInOn(createServerClient()))) return NextResponse.json({ error: 'Not available', code: 'off' }, { status: 404 });
+      if (!(await clubSwitchOn('native_strava_signin', createServerClient()))) return NextResponse.json({ error: 'Not available', code: 'off' }, { status: 404 });
       if (native !== '2') return NextResponse.json({ error: 'Update the app to sign in with Strava', code: 'update_required' }, { status: 426 });
       if (!challenge) return NextResponse.json({ error: 'challenge required', code: 'bad_request' }, { status: 400 });
       const signed = signNativeLoginState(challenge);

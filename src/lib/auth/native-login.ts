@@ -1,7 +1,5 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { NATIVE_SCHEME } from '@/lib/data-sources/native';
-import { enablementRows } from '@/lib/features/server';
-import { resolveClubScope } from '@/lib/features/flags';
 
 /**
  * "Sign in with Strava" started by the iPhone app (contract: docs/native-contracts/strava-signin.md).
@@ -21,19 +19,6 @@ const PREFIX = 'nlogin.';
 const LABEL = 'strava-native-login-state-v1';
 export const NATIVE_LOGIN_MAX_AGE_SECONDS = 10 * 60;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: string) => any };
-
-/** The club-wide `native_strava_signin` switch. Fails closed: no table or any error = off. */
-export async function nativeStravaSignInOn(db: Db): Promise<boolean> {
-  try {
-    const rows = await enablementRows('native_strava_signin', db as never);
-    return rows ? resolveClubScope('native_strava_signin', rows) : false;
-  } catch {
-    return false;
-  }
-}
 
 function secret(): string | null {
   const key = process.env.ENCRYPTION_KEY;

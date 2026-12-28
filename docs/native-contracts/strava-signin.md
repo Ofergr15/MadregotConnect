@@ -13,9 +13,9 @@ Sign in with Apple is off (App Store 4.8).
 | status | body | app does |
 |---|---|---|
 | 200 | `{ "authUrl": "https://www.strava.com/…" }` | open it in the sign-in sheet, callback scheme `madregot` |
-| 404 | `code: "off"` | hide the button |
+| 404 | `code: "off"` | "failed"; the button goes when the switches are read again |
 | 426 | `code: "update_required"` | only for `native=1`: an app that does not send the grant in step 3 |
-| 400 / 500 | `bad_request` / `not_configured` | "failed" |
+| 400 / 500 | a bad challenge / the server is not set up (`code` may be missing) | "failed" |
 
 ## 2. The sheet ends on `madregot://auth/strava?…`
 

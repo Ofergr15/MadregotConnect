@@ -1,7 +1,5 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
-import { pickAthleteRow, stravaIdFromAuthEmail, type IdentityRow } from '@/lib/auth/athlete-identity';
-import { livingRows } from '@/lib/auth/closed-row';
 
 /**
  * The server half of handing a Strava login back to the app that started it
@@ -39,10 +37,12 @@ export function newAppGrant(): string {
   return randomBytes(32).toString('hex');
 }
 
+export const isAppGrant = (raw: unknown): raw is string => typeof raw === 'string' && /^[0-9a-f]{64}$/.test(raw);
+
 /** The app's grant as it is, or a typed code: HANDOFF_CODE_LENGTH digits after spaces and dashes are dropped. */
 export function normalizeHandoffCode(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  if (/^[0-9a-f]{64}$/.test(raw)) return raw;
+  if (isAppGrant(raw)) return raw;
   const s = raw.replace(/[\s-]/g, '');
   return new RegExp(`^\\d{${HANDOFF_CODE_LENGTH}}$`).test(s) ? s : null;
 }
@@ -184,24 +184,4 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
 
 function claimedRow(data: { auth_email: string; created_at?: string | null; expires_at?: string | null }): ClaimResult {
   return { kind: 'claimed', authEmail: data.auth_email, createdAt: data.created_at ?? null, expiresAt: data.expires_at ?? null };
-}
-
-/**
- * The athlete a collected login belongs to, chosen as requireSession chooses it. For the session's own
- * metadata: the iPhone app reads its member's id there. Best effort, null when it can't be told.
- */
-export async function athleteOfLogin(db: Db, authEmail: string): Promise<string | null> {
-  const email = authEmail.toLowerCase().trim();
-  try {
-    const stravaId = stravaIdFromAuthEmail(email);
-    const base = db.from('athletes').select('id, email, role, status, created_at, strava_athlete_id');
-    // `.or` only for an address of our own shape (digits), so nothing can be smuggled into the filter.
-    const { data, error } = await (stravaId ? base.or(`email.eq.${email},strava_athlete_id.eq.${stravaId}`) : base.eq('email', email));
-    if (error || !Array.isArray(data)) return null;
-    const rows = data as IdentityRow[];
-    const row = stravaId ? pickAthleteRow(rows, stravaId) : rows.find((r) => r.status === 'active') ?? livingRows(rows)[0];
-    return row?.id ?? null;
-  } catch {
-    return null;
-  }
 }

@@ -28,11 +28,6 @@ vi.mock('@/lib/auth/synthetic-session', () => ({
 }));
 vi.mock('@/lib/signup-queue', () => ({ queuePendingStravaSignup: vi.fn(async () => undefined) }));
 vi.mock('@/lib/onboarding/events', () => ({ deviceFromUa: () => 'test', recordOnbEvent: vi.fn(async () => undefined) }));
-let switchOn = true;
-vi.mock('@/lib/features/server', async (orig) => ({
-  ...(await orig<object>()),
-  enablementRows: async () => [{ scope_type: 'club', scope_id: null, enabled: switchOn }],
-}));
 
 import { challengeFor, newVerifier } from '@/lib/auth/login-handoff';
 import { HANDOFF_CODE_TRIES } from '@/lib/auth/login-handoff-server';
@@ -44,6 +39,11 @@ const member = (over: object) => ({
   id: LINKED, name: 'Ron Linked', email: 'ron@example.test', role: 'runner', status: 'active', approved: true, created_at: '2026-01-01T00:00:00Z',
   strava_auth: null, garmin_auth: 'g', strava_enabled: true, data_source: 'garmin', avatar_url: null, coach_id: 'c', strava_athlete_id: 555, ...over,
 });
+/** The member who signs in, and the switch, on for the club. */
+const seed = () => {
+  db.tables.athletes.push(member({}));
+  db.tables.feature_enablements.push({ feature: 'native_strava_signin', scope_type: 'club', scope_id: '*', enabled: true });
+};
 let strava: () => Response;
 const as = (id: number, firstname: string, lastname: string) => {
   strava = () => new Response(JSON.stringify({ access_token: 'STRAVA-AT', refresh_token: 'STRAVA-RT', expires_at: 9999999999, athlete: { id, firstname, lastname } }));
@@ -51,9 +51,8 @@ const as = (id: number, firstname: string, lastname: string) => {
 
 beforeEach(() => {
   db = world();
-  db.tables.athletes.push(member({}));
+  seed();
   minted.length = 0;
-  switchOn = true;
   as(555, 'Ron', 'Linked');
   for (const [k, v] of Object.entries({
     ENCRYPTION_KEY: 'ab'.repeat(32), STRAVA_CLIENT_ID: 'c', STRAVA_CLIENT_SECRET: 's', NEXT_PUBLIC_SUPABASE_URL: 'http://localhost',
@@ -127,6 +126,18 @@ describe('a login the iPhone app started', () => {
     expect((await claim({ verifier, code: grant })).status).toBe(404);
   });
 
+  it('one approval parks one login: the same state again parks nothing, before or after it was collected', async () => {
+    const { verifier, state } = await begin();
+    const grant = grantIn(await back({ code: 'c', state }));
+    const again = 'madregot://auth/strava?result=error&reason=session_failed';
+    expect(await back({ code: 'c2', state })).toBe(again);
+    expect(db.tables.login_handoffs).toHaveLength(1);
+    expect((await claim({ verifier, code: grant })).status).toBe(200);
+    expect(await back({ code: 'c3', state })).toBe(again);
+    expect((await claim({ verifier, code: grant })).status).toBe(404);
+    expect(minted).toHaveLength(1);
+  });
+
   it('stores only a hash of the grant', async () => {
     const { state } = await begin();
     const grant = grantIn(await back({ code: 'c', state }))!;
@@ -162,7 +173,7 @@ describe('a login that did not work out still ends on the app, with a word and n
 
   it('before migration 469 nothing is parked and no session is made', async () => {
     db = world(['challenge', 'auth_email', 'created_at', 'expires_at', 'claimed_at']);
-    db.tables.athletes.push(member({}));
+    seed();
     const { state } = await begin();
     expect(await back({ code: 'c', state })).toBe('madregot://auth/strava?result=error&reason=session_failed');
     expect(minted).toEqual([]);
@@ -201,7 +212,12 @@ describe('who gets the app address', () => {
     expect((await start('mode=login')).state).toBe('login');
     expect((await start(`mode=login&challenge=${challenge}`)).state).toBe(`login:${challenge}`);
     expect(await back({ code: 'c', state: 'login' })).toMatch(/^https:\/\/www\.madregot\.app\/auth\/resolve#/);
-    expect(await back({ code: 'c', state: `login:${challenge}` })).toMatch(/\/auth\/handoff\?debug=[\w-]+#code=\d{6}$/);
+    const verifier = newVerifier();
+    const page = await back({ code: 'c', state: `login:${await challengeFor(verifier)}` });
+    expect(page).toMatch(/\/auth\/handoff\?debug=[\w-]+#code=\d{6}$/);
+    minted.length = 0;
+    expect((await claim({ verifier, code: page.slice(-6) })).status).toBe(200);
+    expect(minted[0].metadata).toEqual({});
     expect(await back({ error: 'access_denied', state: 'login' })).toMatch(/\/\?strava=error&reason=denied/);
   });
 });
@@ -209,8 +225,10 @@ describe('who gets the app address', () => {
 describe('GET /api/strava for the app', () => {
   const C = 'A'.repeat(43);
   it('is closed while the switch is off, and the website is not', async () => {
-    switchOn = false;
+    db.tables.feature_enablements[0].enabled = false;
     expect(await start(`mode=login&native=2&challenge=${C}`)).toMatchObject({ status: 404, body: { code: 'off' } });
+    db.tables.feature_enablements.length = 0;
+    expect((await start(`mode=login&native=2&challenge=${C}`)).status).toBe(404);
     expect((await start('mode=login')).status).toBe(200);
   });
   it('tells an app that cannot send the grant to update, before anybody goes to Strava', async () => {
