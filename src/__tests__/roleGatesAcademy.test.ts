@@ -42,7 +42,8 @@ const ROWS: GateRow[] = [
   ['PATCH', 'academy/bands', 'manager', 400],
   // Validates the body before the session, so these rows send a well-formed one. The academy
   // roles are refused by refuseOutOfScope: an empty club has no result inside their trainees.
-  ['PATCH', 'academy/benchmarks', 'club', 200, { body: { id: ID, action: 'approve' } }],
+  // Past the gate the empty club has no such result: 400 'changed' (nothing there to approve).
+  ['PATCH', 'academy/benchmarks', 'club', 400, { body: { id: ID, action: 'approve' } }],
   ['DELETE', 'academy/benchmarks', 'club', 200, { query: `id=${ID}` }],
   ['GET', 'academy/candidates', 'manager', 200],
   ['POST', 'academy/candidates', 'manager', 400],

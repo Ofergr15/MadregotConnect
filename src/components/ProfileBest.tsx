@@ -149,7 +149,7 @@ export function ProfileBest({ athleteId, athleteName }: { athleteId: string; ath
               </div>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-ink-700">{r.test_name}</div>
-                <div className="text-xs text-ink-400">{r.rank ? t('rankLabel', { rank: r.rank }) : t('recorded')}{r.notes ? ` · ${r.notes}` : ''}</div>
+                <div className="text-xs text-ink-400">{r.status === 'rejected' ? t('notApproved') : r.rank ? t('rankLabel', { rank: r.rank }) : t('recorded')}{r.notes ? ` · ${r.notes}` : ''}</div>
               </div>
               <div className="text-lg font-black text-ink-700 tabular-nums shrink-0">{formatTime(r.time_seconds)}</div>
             </div>

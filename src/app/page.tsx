@@ -12,6 +12,7 @@ import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { Figure } from '@/components/Figure';
 import { Sheet, Button, LoadingBlock, BigStat } from '@/components/ui';
 import { EmailCodeSheet } from '@/components/auth/EmailCodeSheet';
+import { HandoffCodeEntry } from '@/components/auth/HandoffCodeEntry';
 import { consumeSigninFlag } from '@/lib/auth/login-link';
 import { InstallGuide } from '@/components/install/InstallGuide';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
@@ -50,6 +51,8 @@ export default function HomePage() {
   const th = useTranslations('header');
   const locale = useLocale();
   const [checking, setChecking] = useState(true);
+  // A Strava login parked for this app that needs the code its last page showed.
+  const [handoffVerifier, setHandoffVerifier] = useState<string | null>(null);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   // "No Strava? A code by email" (lib/auth/email-code): the way in for a member without Strava.
   const [showEmailCode, setShowEmailCode] = useState(false);
@@ -119,23 +122,30 @@ export default function HomePage() {
      * mount. A missing or stale verifier makes it a no-op, and a 404 from the
      * route is the ordinary answer when nothing is waiting.
      */
-    const claimPendingLogin = async (): Promise<boolean> => {
-      const { readPendingVerifier, clearPendingVerifier } = await import(
+    const claimPendingLogin = async (): Promise<'signed' | 'none' | 'code'> => {
+      const { readPendingVerifier, readPendingCode, clearPendingVerifier } = await import(
         '@/lib/auth/login-handoff'
       );
       const verifier = readPendingVerifier();
-      if (!verifier) return false;
+      if (!verifier) return 'none';
+      // Kept only when the login finished in this same browser (auth/handoff).
+      const code = readPendingCode();
       try {
         const res = await fetch('/api/auth/claim-login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ verifier }),
+          body: JSON.stringify(code ? { verifier, code } : { verifier }),
         });
-        if (res.status === 404) return false; // still authorising in the sheet
+        if (res.status === 404 || res.status > 500) return 'none'; // still authorising in the sheet, or no answer: asked again later
+        // Parked, and it needs the code the end of the Strava login showed.
+        if (res.status === 409) {
+          if (!cancelled) setHandoffVerifier(verifier);
+          return 'code';
+        }
         const data = await res.json();
         if (!res.ok || !data.session?.access_token) {
           clearPendingVerifier();
-          return false;
+          return 'none';
         }
         // Here is the whole point: setSession writes into the app's own storage,
         // which is the partition the sheet could never reach.
@@ -144,9 +154,9 @@ export default function HomePage() {
           refresh_token: data.session.refresh_token,
         });
         clearPendingVerifier();
-        return !error;
+        return error ? 'none' : 'signed';
       } catch {
-        return false;
+        return 'none';
       }
     };
 
@@ -162,8 +172,13 @@ export default function HomePage() {
           router.replace('/auth/resolve');
           return;
         }
-        if (await claimPendingLogin()) {
+        const claim = await claimPendingLogin();
+        if (claim === 'signed') {
           if (!cancelled) router.replace('/auth/resolve');
+          return;
+        }
+        if (claim === 'code') {
+          if (!cancelled) setChecking(false);
           return;
         }
         if (reauthFailed) {
@@ -259,6 +274,27 @@ export default function HomePage() {
   // newcomer arrives to register, and holding a full-screen install guide in front
   // of someone who hasn't joined yet blocks the "מצטרפים למועדון" button
   // (integration of the 2026-10-10 journey pass).
+  if (!checking && handoffVerifier) {
+    return (
+      <HandoffCodeEntry
+        verifier={handoffVerifier}
+        onSession={async (session) => {
+          const { clearPendingVerifier } = await import('@/lib/auth/login-handoff');
+          const { error } = await getSupabase().auth.setSession(session);
+          clearPendingVerifier();
+          if (error) return false;
+          router.replace('/auth/resolve');
+          return true;
+        }}
+        onClose={async () => {
+          const { clearPendingVerifier } = await import('@/lib/auth/login-handoff');
+          clearPendingVerifier();
+          setHandoffVerifier(null);
+        }}
+      />
+    );
+  }
+
   if (!checking && installFirst && showEmailCode && !browserEscape) {
     return <InstallGuide canPrompt={false} onLater={() => {}} blocking onEscape={() => setBrowserEscape(true)} />;
   }
@@ -477,7 +513,9 @@ export default function HomePage() {
                       <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-page to-ink-300 pt-3 shadow-inner" style={{ height: '96px' }}>
                         <span className="text-lg font-black text-ink-700/90">2</span>
                       </div>
-                      <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[1].name.split(' ')[0]}</span>
+                      {stats.topResults[1].name && (
+                        <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[1].name.split(' ')[0]}</span>
+                      )}
                     </div>
                   )}
                   {/* 1st place */}
@@ -492,7 +530,9 @@ export default function HomePage() {
                       <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-[#FF8A4D] to-[#FF5315] pt-3 shadow-md" style={{ height: '140px' }}>
                         <span className="text-xl font-black text-ink-700">1</span>
                       </div>
-                      <span className="mt-3 max-w-full truncate text-sm sm:text-base font-black text-ink-900" dir="auto">{stats.topResults[0].name.split(' ')[0]}</span>
+                      {stats.topResults[0].name && (
+                        <span className="mt-3 max-w-full truncate text-sm sm:text-base font-black text-ink-900" dir="auto">{stats.topResults[0].name.split(' ')[0]}</span>
+                      )}
                     </div>
                   )}
                   {/* 3rd place */}
@@ -505,7 +545,9 @@ export default function HomePage() {
                       <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-[#C43C0B] to-[#9E3009] pt-3 shadow-inner" style={{ height: '68px' }}>
                         <span className="text-lg font-black text-white/95">3</span>
                       </div>
-                      <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[2].name.split(' ')[0]}</span>
+                      {stats.topResults[2].name && (
+                        <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[2].name.split(' ')[0]}</span>
+                      )}
                     </div>
                   )}
                 </div>

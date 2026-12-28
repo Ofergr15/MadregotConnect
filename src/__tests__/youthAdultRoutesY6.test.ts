@@ -27,10 +27,12 @@ const h = vi.hoisted(() => ({
   testIds: new Set<string>(),
   raceRunners: [] as Array<Record<string, unknown>>,
   snapshot: null as unknown,
+  youthReadFails: false,
 }));
 
 const DANA_U: Caller = { athleteId: DANA, isStaff: false, isSuperUser: false, role: 'runner', email: 'dana@x', canApprove: false, isCoreRunner: false };
 const YOUTH_U: Caller = { athleteId: YAEL, isStaff: false, isSuperUser: false, role: 'u21', email: 'yael@x', canApprove: false, isCoreRunner: false };
+const ROY_U: Caller = { athleteId: ROY, isStaff: false, isSuperUser: false, role: 'runner', email: 'roy@x', canApprove: false, isCoreRunner: false };
 const STAFF_U: Caller = { athleteId: KOBI, isStaff: true, isSuperUser: false, role: 'coach', email: 'kobi@x', canApprove: true, isCoreRunner: false };
 
 // ── A PostgREST stand-in: plain rows, the filters these routes use, thenable ──
@@ -45,7 +47,10 @@ function fakeDb() {
       const self = () => b;
       for (const m of ['order', 'or', 'like', 'ilike', 'returns', 'filter', 'match', 'textSearch', 'overlaps', 'contains']) b[m] = self;
       b.select = (_c?: string, o?: { head?: boolean }) => { head = !!o?.head; return b; };
-      b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
+      b.eq = (k: string, v: unknown) => {
+        if (k === 'is_youth' && h.youthReadFails) return { then: (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(res) } as never;
+        rows = rows.filter((r) => !has(r, k) || r[k] === v); return b;
+      };
       b.neq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] !== v); return b; };
       b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => !has(r, k) || v.includes(r[k])); return b; };
       b.is = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || (v === null ? r[k] == null : r[k] === v)); return b; };
@@ -139,6 +144,7 @@ let people: Row[] = [];
 beforeEach(async () => (await import('@/lib/youth/world')).clearYouthCache());
 beforeEach(() => {
   h.testIds = new Set();
+  h.youthReadFails = false;
   h.user = DANA_U;
   people = [
     athlete(DANA, 'Dana Member', G1),
@@ -288,6 +294,82 @@ describe('Y6: per route, an adult gets no youth row', () => {
     expect(JSON.stringify(await res.json())).not.toContain(YAEL_NAME);
   });
 
+  it('GET /api/academy/benchmarks: a result with no account is on the adult board, not in a youth world', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results.push({ id: 'guest', test_name: '2000m', athlete_name: 'Guest Runner', athlete_id: null, time_seconds: 390, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    const { adult, youth } = await worlds(() => GET(req('/api/academy/benchmarks?test=2000m')));
+    expect(adult).toContain('Guest Runner');
+    expect(youth).not.toContain('Guest Runner');
+    expect(youth, 'the youth still gets their own result (a real answer, not an error)').toContain(YAEL_NAME);
+    expect(await as(STAFF_U, () => GET(req('/api/academy/benchmarks?test=2000m'))), 'staff: as before').toContain('Guest Runner');
+  });
+  it('GET /api/academy/benchmarks: a test-account caller gets no result with no account', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results.push({ id: 'guest', test_name: '2000m', athlete_name: 'Guest Runner', athlete_id: null, time_seconds: 390, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    h.tables.benchmark_results.push({ id: 'dana', test_name: '2000m', athlete_name: 'Dana Member', athlete_id: DANA, time_seconds: 420, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    h.testIds = new Set([DANA]);
+    h.user = DANA_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status).toBe(200);
+    const body = JSON.stringify(await res.json());
+    expect(body).not.toContain('Guest Runner');
+    expect(body, 'its own result is still there').toContain('Dana Member');
+  });
+  it('GET /api/academy/benchmarks: a name-only row submitted by a youth or a test account is not on the adult board', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results.push(
+      { id: 'y-typed', test_name: '2000m', athlete_name: 'Typed By Youth', athlete_id: null, submitted_by: YAEL, time_seconds: 380, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+      { id: 't-typed', test_name: '2000m', athlete_name: 'Typed By Reviewer', athlete_id: null, submitted_by: DANA, time_seconds: 381, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+      { id: 'r-typed', test_name: '2000m', athlete_name: 'Typed By Roy', athlete_id: null, submitted_by: ROY, time_seconds: 382, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+    );
+    h.testIds = new Set([DANA]);
+    h.user = ROY_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status).toBe(200);
+    const adult = JSON.stringify(await res.json());
+    expect(adult).not.toContain('Typed By Youth');
+    expect(adult).not.toContain('Typed By Reviewer');
+    expect(adult, 'an adult\'s own typed row stays').toContain('Typed By Roy');
+    const youth = await as(YOUTH_U, () => GET(req('/api/academy/benchmarks?test=2000m')));
+    expect(youth, 'a youth sees what they submitted themselves').toContain('Typed By Youth');
+    expect(youth).not.toContain('Typed By Roy');
+    expect(youth).not.toContain('Typed By Reviewer');
+    const staff = await as(STAFF_U, () => GET(req('/api/academy/benchmarks?test=2000m')));
+    for (const n of ['Typed By Youth', 'Typed By Reviewer', 'Typed By Roy']) expect(staff, `staff: ${n}`).toContain(n);
+    expect(await as(DANA_U, () => GET(req('/api/academy/benchmarks?test=2000m'))), 'the test account sees what it submitted').toContain('Typed By Reviewer');
+  });
+  it('GET /api/academy/benchmarks: a result a youth submitted under a member\'s name is not on the adult board, and no submitter id leaks', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results = [
+      { id: 'b-roy', test_name: '2000m', athlete_name: REAL, athlete_id: ROY, submitted_by: YAEL, time_seconds: 300, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+      { id: 'b-roy2', test_name: '2000m', athlete_name: REAL, athlete_id: ROY, submitted_by: ROY, time_seconds: 410, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+    ];
+    h.user = DANA_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status).toBe(200);
+    const body = await res.json() as { results: Array<{ id: string; submitted_by: string | null }> };
+    expect(body.results.map((r) => r.id)).toEqual(['b-roy2']);
+    expect(JSON.stringify(body), 'another member\'s id as submitter').not.toContain(`"submitted_by":"${ROY}"`);
+    expect(JSON.stringify(body)).not.toContain(YAEL);
+    const staff = await (async () => { h.user = STAFF_U; return (await GET(req('/api/academy/benchmarks?test=2000m'))).json(); })() as { results: Array<{ id: string; submitted_by: string | null }> };
+    expect(staff.results.find((r) => r.id === 'b-roy')?.submitted_by, 'staff keep the submitter').toBe(YAEL);
+    h.user = ROY_U;
+    const own = await (await GET(req('/api/academy/benchmarks?test=2000m'))).json() as { results: Array<{ id: string; submitted_by: string | null }> };
+    expect(own.results.find((r) => r.id === 'b-roy2')?.submitted_by, 'the submitter keeps their own').toBe(ROY);
+    expect(own.results.map((r) => r.id), 'nor on the board of the member it was linked to').toEqual(['b-roy2']);
+    // The other way: an adult links a result to a youth; the youth does not get an adult-written row.
+    h.tables.benchmark_results.push({ id: 'b-yael', test_name: '2000m', athlete_name: YAEL_NAME, athlete_id: YAEL, submitted_by: ROY, time_seconds: 420, notes: 'from roy', recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    expect(await as(YOUTH_U, () => GET(req('/api/academy/benchmarks?test=2000m')))).not.toContain('from roy');
+  });
+  it('GET /api/academy/benchmarks: a failed youth read with nothing cached hides a result with no account (fails closed)', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results.push({ id: 'guest', test_name: '2000m', athlete_name: 'Guest Runner', athlete_id: null, time_seconds: 390, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    h.youthReadFails = true;
+    h.user = DANA_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status, 'the board still answers').toBe(200);
+    expect(JSON.stringify(await res.json())).not.toContain('Guest Runner');
+  });
   it('GET /api/academy/benchmarks: the club board has no youth row and no gap in the ranks', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');
     h.user = DANA_U;
@@ -296,10 +378,12 @@ describe('Y6: per route, an adult gets no youth row', () => {
     await worlds(() => GET(req('/api/academy/benchmarks')));
   });
 
-  it('GET /api/public/stats: no youth name on the public page', async () => {
+  it('GET /api/public/stats: no youth result and no name on the public page', async () => {
     const { GET } = await import('@/app/api/public/stats/route');
-    const s = JSON.stringify(await (await GET()).json());
-    expect(s).toContain(REAL);
+    const body = await (await GET()).json();
+    const s = JSON.stringify(body);
+    expect(body.topResults.map((r: { timeSeconds: number }) => r.timeSeconds)).toEqual([400]);
+    expect(s).not.toContain(REAL);
     expect(s).not.toContain(NOA_NAME);
     expect(s).not.toContain(YAEL_NAME);
   });

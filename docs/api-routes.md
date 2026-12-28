@@ -330,7 +330,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 |---|---|---|---|---|
 | `/api/auth/apple` | POST | resolveVerifiedCaller | dyn | Per address, for everybody behind it together (one Wi-Fi, one mobile carrier): room for 60 people who each try twice. |
 | `/api/auth/athlete-login` | POST |  |  | Retired. |
-| `/api/auth/claim-login` | POST |  | dyn | POST /api/auth/claim-login { verifier } Collects a Strava login that finished somewhere this browser cannot see — iOS's in-app browser sh… |
+| `/api/auth/claim-login` | POST |  | dyn | POST /api/auth/claim-login { verifier, code? |
 | `/api/auth/claim-member/confirm` | POST |  | dyn | POST /api/auth/claim-member/confirm { token } The other end of the claim link (migration 098): the member clicked it in their own inbox, … |
 | `/api/auth/claim-member` | POST |  | dyn | POST /api/auth/claim-member { email } "אני כבר חבר במדרגות" — the member's own way out of a duplicate, with nobody else involved. |
 | `/api/auth/device-token` | POST |  | dyn |  |

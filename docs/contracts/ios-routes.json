@@ -7508,7 +7508,7 @@
     "auth.claim-login": {
       "method": "POST",
       "path": "/api/auth/claim-login",
-      "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer.",
+      "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer. 409 code_required = send the code shown at the end of the login; 403 wrong_code { attemptsLeft }; 503 unavailable = ask again.",
       "response": {
         "type": "object",
         "required": [

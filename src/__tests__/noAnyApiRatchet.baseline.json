@@ -1,6 +1,6 @@
 {
   "src/app/api/academy/activity-load/route.ts": 1,
-  "src/app/api/academy/benchmarks/route.ts": 5,
+  "src/app/api/academy/benchmarks/route.ts": 4,
   "src/app/api/academy/body/route.ts": 2,
   "src/app/api/academy/day-plan/route.ts": 2,
   "src/app/api/academy/dispatch/resend/route.ts": 1,
@@ -58,7 +58,7 @@
   "src/app/api/plans/reimport/route.ts": 4,
   "src/app/api/plans/route.ts": 3,
   "src/app/api/program-weeks/route.ts": 1,
-  "src/app/api/public/stats/route.ts": 6,
+  "src/app/api/public/stats/route.ts": 1,
   "src/app/api/strava/disconnect/route.ts": 1,
   "src/app/api/strava/sync-activities/route.ts": 3,
   "src/app/api/surveys/[id]/route.ts": 2

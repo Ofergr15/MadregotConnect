@@ -32,7 +32,8 @@ import { ownLinkToKeep } from '@/lib/strava/whose';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
 import { rightsNow, rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
-import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
+import { parseLoginState } from '@/lib/auth/login-handoff';
+import { parkStravaLogin } from '@/lib/auth/login-handoff-server';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { askStravaStays, whileSame, type StravaAsked } from '@/lib/account/email-added';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
@@ -799,21 +800,18 @@ export async function GET(request: Request) {
     // partition. No session is created here at all — one login, one session, so
     // there is no second refresh token to rotate this one out from under the app.
     if (challenge) {
-      // Self-cleaning, so no cron has to remember this table exists.
-      await admin.from('login_handoffs').delete().lt('expires_at', new Date().toISOString());
-      const { error: handoffErr } = await admin.from('login_handoffs').insert({
-        challenge,
-        auth_email: email,
-        expires_at: new Date(Date.now() + HANDOFF_TTL_MS).toISOString(),
-      });
-      if (!handoffErr) {
+      // The page that ends the login shows a code, and the app types it in before it can
+      // collect the login (lib/auth/login-handoff-server). It travels in the fragment, so
+      // it never reaches a server log.
+      const handoffCode = await parkStravaLogin(admin, challenge, email);
+      if (handoffCode) {
         console.info(`[auth-debug:${debugId}] callback:handoff_parked`);
-        return NextResponse.redirect(`${origin}/auth/handoff?debug=${debugId}`);
+        return NextResponse.redirect(`${origin}/auth/handoff?debug=${debugId}#code=${handoffCode}`);
       }
-      // Migration 082 not applied yet, or the insert genuinely failed. Fall
+      // Migration 082 or 469 not applied yet, or the insert genuinely failed. Fall
       // through to establishing the session right here — which is the behaviour
       // this branch improves on, not a broken state.
-      console.error(`[auth-debug:${debugId}] callback:handoff_failed`, handoffErr);
+      console.error(`[auth-debug:${debugId}] callback:handoff_failed`);
     }
 
     const authResult = await createSyntheticSession(admin, email, {
