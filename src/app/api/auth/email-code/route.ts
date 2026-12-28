@@ -266,6 +266,7 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
     .eq('email', email)
     .gte('created_at', new Date(Date.now() - CODE_TTL_MS).toISOString())
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(MAX_RECENT);
   // The newest one that is not still being sent (written ended, made live only once the day lets it go). It ended or
   // spent: no try, as it has always been, so a device's tries stay MAX_ATTEMPTS a set of codes.
@@ -323,6 +324,7 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
         .gt('expires_at', new Date().toISOString())
         .lt('attempts', MAX_ATTEMPTS)
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .limit(MAX_RECENT);
       const live = (siblings ?? []) as Array<{ id: string; code_hash: string }>;
       const newest = live[0] && !mine(live[0].code_hash) ? [live[0]] : [];

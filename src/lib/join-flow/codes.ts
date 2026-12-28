@@ -59,7 +59,7 @@ export async function checkCode(db: SupabaseClient, email: string, typed: unknow
  */
 export async function mayTryCode(db: SupabaseClient, email: string, device: string | null = null): Promise<'yes' | 'no-code' | 'used-up'> {
   const { data, error } = await db.from('login_codes').select('code_hash, attempts, expires_at, created_at').eq('email', email)
-    .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
+    .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
   if (error) throw error;
   const mine = deviceOf(email, device);
   const recent = ((data ?? []) as Array<{ code_hash: string; attempts: number; expires_at: string; created_at: string }>).filter((c) => mine(c.code_hash));
@@ -74,8 +74,9 @@ export async function mayTryCode(db: SupabaseClient, email: string, device: stri
 
 /**
  * When the day's tries cannot be counted (lib/auth/day-limits): the charges of the last quarter of an hour over every
- * device of the address (fifteen, so about fifteen tries, or five with the sign-up flow's check, which charges every
- * live code of the device a try), as before the device key, so nothing goes unbounded. Asked after the try took its own
+ * device of the address (fifteen, so about fifteen tries, or fewer with the sign-up flow's check, which charges every
+ * live code of the device a try; spent rows such as a closed account's notice count too), as before the device key, so
+ * nothing goes unbounded. It errs towards refusing. Asked after the try took its own
  * device's try, so the sum includes it. Many at once may all be told no then; each has used only its own device's try.
  */
 export async function triesBoundedWhenUncounted(db: SupabaseClient, email: string): Promise<boolean> {
@@ -91,10 +92,10 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
   const code = normaliseCode(typed);
   if (code.length !== 6) return { answer: 'wrong' };
   // Every code made in the last quarter of an hour: it expires CODE_TTL_MS after it was made.
-  const { data, error } = await db.from('login_codes').select('id, code_hash, attempts, expires_at').eq('email', email)
-    .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
+  const { data, error } = await db.from('login_codes').select('id, code_hash, attempts, expires_at, created_at').eq('email', email)
+    .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
   if (error) throw error;
-  const all = (data ?? []) as Array<{ id: string; code_hash: string; attempts: number; expires_at: string }>;
+  const all = (data ?? []) as Array<{ id: string; code_hash: string; attempts: number; expires_at: string; created_at: string }>;
   const mine = deviceOf(email, device);
   const recent = all.filter((c) => mine(c.code_hash));
   const left = GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0);
@@ -109,7 +110,9 @@ export async function matchCode(db: SupabaseClient, email: string, typed: unknow
     if (chargeError) throw chargeError;
     return !!mine?.length;
   }));
-  if (!charged.some(Boolean)) return { answer: 'wrong' };
+  // Compared only when this try took a try of the device's newest code, as the sign-in route reads it.
+  const newestOwn = live.indexOf(recent.find((c) => !beingSent(c)) as (typeof live)[number]);
+  if (newestOwn < 0 || !charged[newestOwn]) return { answer: 'wrong' };
   // Asked only of a try that took one of this device's own tries (the day's count, lib/auth/day-limits). No = 'held'.
   if (mayCompare && !(await mayCompare())) return { answer: 'held' };
   // Charged to this device's own codes only, and compared with those and with the address's newest live code.
