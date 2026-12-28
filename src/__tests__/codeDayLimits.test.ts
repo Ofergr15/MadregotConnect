@@ -87,10 +87,34 @@ describe('the day of one address', () => {
   });
   it('rows made at the same moment are taken in id order, the same answer for every request that reads them', () => {
     const at = new Date().toISOString();
-    const rows = ['c', 'a', 'b'].map((id) => ({ id, created_at: at, pair: 'p' }));
+    const rows = ['c', 'a', 'b'].map((id) => ({ id, created_at: at }));
     const lim = { perNetwork: 2, perAddress: 20, afterwards: 2 };
-    expect([...letThrough(rows, lim)]).toEqual(['a', 'b']);
-    expect([...letThrough([...rows].reverse(), lim)]).toEqual(['a', 'b']);
+    expect([...letThrough(rows, lim, 0)]).toEqual(['a', 'b']);
+    expect([...letThrough([...rows].reverse(), lim, 0)]).toEqual(['a', 'b']);
+  });
+  it('with more than a thousand rows on the address from other networks, the owner still gets in on their own', async () => {
+    const day = new Date(Date.now() - 60_000).toISOString();
+    for (let i = 0; i < 1500; i++) db.tables.onboarding_events.push({ id: uuid(), step: 'code_day_try', app_version: 'x', meta: {}, created_at: day });
+    // The address's own rows, made as other networks' rows are: let through, then counted for the address.
+    for (let i = 0; i < DAY_LIMITS.try.perAddress; i++) await ask('try', `10.2.${i}.1`);
+    for (const r of db.tables.onboarding_events) if (!r.meta?.to) r.meta = { ...db.tables.onboarding_events.find((x) => x.meta?.to)!.meta, pair: `other-${r.id}` };
+    expect((await times(DAY_LIMITS.try.afterwards, () => ask('try', '192.168.5.5'))).every(Boolean)).toBe(true);
+    expect(await ask('try', '192.168.5.5')).toBe(false);
+  });
+  it('a refused row that cannot be taken back at first is taken back on the second try', async () => {
+    await times(DAY_LIMITS.send.perNetwork, () => ask('send', '10.0.0.1'));
+    const rows = db.tables.onboarding_events.length;
+    const real = db.client.from.bind(db.client);
+    let failed = false;
+    (db.client as Any).from = (t: string) => {
+      const q = real(t);
+      const del = q.delete.bind(q);
+      q.delete = () => { if (!failed) { failed = true; return { eq: async () => ({ error: { code: '57014' } }) }; } return del(); };
+      return q;
+    };
+    try { expect(await ask('send', '10.0.0.1')).toBe(false); } finally { (db.client as Any).from = real; }
+    expect(failed).toBe(true);
+    expect(db.tables.onboarding_events.length).toBe(rows);
   });
   it('counts only the last day', async () => {
     await times(DAY_LIMITS.try.perNetwork, () => ask('try', '10.0.0.1'));

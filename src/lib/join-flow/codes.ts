@@ -48,6 +48,23 @@ export async function checkCode(db: SupabaseClient, email: string, typed: unknow
   return (await matchCode(db, email, typed)).answer;
 }
 
+/**
+ * Whether a code of the address may still be tried in this quarter of an hour, read only: a live code is there and the
+ * quarter's guesses are not used up. Asked before the day's count, so what the quarter-hour limits refuse uses nothing
+ * of the day. matchCode still decides for itself.
+ */
+export async function mayTryCode(db: SupabaseClient, email: string): Promise<'yes' | 'no-code' | 'used-up'> {
+  const { data, error } = await db.from('login_codes').select('attempts, expires_at').eq('email', email)
+    .gt('expires_at', new Date(Date.now() - QUARTER_MS + CODE_TTL_MS).toISOString()).order('created_at', { ascending: false }).limit(1000);
+  if (error) throw error;
+  const recent = (data ?? []) as Array<{ attempts: number; expires_at: string }>;
+  if (GUESSES_A_QUARTER - recent.reduce((n, c) => n + c.attempts, 0) <= 0) {
+    console.warn('[login-code] the guesses of a quarter of an hour are used up for one address');
+    return 'used-up';
+  }
+  return recent.some((c) => c.attempts < MAX_ATTEMPTS && Date.parse(c.expires_at) > Date.now()) ? 'yes' : 'no-code';
+}
+
 /** The same check, with the row of the code that was right. */
 export async function matchCode(db: SupabaseClient, email: string, typed: unknown): Promise<{ answer: 'right'; id: string } | { answer: 'wrong' | 'used-up' }> {
   const code = normaliseCode(typed);

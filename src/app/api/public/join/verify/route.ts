@@ -3,7 +3,7 @@ import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/aut
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { clientIp } from '@/lib/academy/intake';
 import { withinDay } from '@/lib/auth/day-limits';
-import { matchCode, putCodeBack, takeCode } from '@/lib/join-flow/codes';
+import { matchCode, mayTryCode, putCodeBack, takeCode } from '@/lib/join-flow/codes';
 import { answer, joinRoute, refuse } from '@/lib/join-flow/http';
 import { standingOf, waitingBody } from '@/lib/join-flow/person';
 import { signProof } from '@/lib/join-flow/tokens';
@@ -14,7 +14,9 @@ export const dynamic = 'force-dynamic';
 
 const handle = joinRoute('public/join/verify', async (db, body, request) => {
   const email = normaliseEmail(typeof body.email === 'string' ? body.email : '');
-  // The day's tries, per address and network (lib/auth/day-limits), for any address alike.
+  // The quarter-hour limits first (a try they refuse is answered as before and uses nothing of the day), then the
+  // day's tries, per address and network (lib/auth/day-limits), for any address alike.
+  if (email && (await mayTryCode(db, email)) !== 'yes') return refuse('bad-code', 401);
   if (email && !(await withinDay(db, 'try', 'join', email, clientIp(request.headers)))) return refuse('too-many', 429);
   const checked = email ? await matchCode(db, email, body.code) : null;
   if (!email || checked?.answer !== 'right') return refuse('bad-code', 401);

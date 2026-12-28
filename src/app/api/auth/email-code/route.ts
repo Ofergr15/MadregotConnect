@@ -9,7 +9,7 @@ import { clientIp } from '@/lib/academy/intake';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
-import { matchCode } from '@/lib/join-flow/codes';
+import { matchCode, mayTryCode } from '@/lib/join-flow/codes';
 import { joinFlowOnWithin } from '@/lib/join-flow/http';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
@@ -157,10 +157,6 @@ async function putCodeBack(supabase: Db, code: SpentCode): Promise<void> {
 async function verifyCode(supabase: Db, email: string, typed: unknown, request: Request): Promise<Response> {
   const code = normaliseCode(typed);
   if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
-  // The day's tries, per address and network (lib/auth/day-limits), for any address alike.
-  if (!(await withinDay(supabase as never, 'try', 'email-code', email, clientIp(request.headers)))) {
-    return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
-  }
   // Read next to the code, not before it, and given up on after a moment: then it is as if off.
   const joinFlow = joinFlowOnWithin(supabase as never, 300);
   const { data: row } = await supabase
@@ -173,10 +169,17 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
   if (!row || Date.parse(row.expires_at) < Date.now() || row.attempts >= MAX_ATTEMPTS) {
     return NextResponse.json({ error: 'expired' }, { status: 401 });
   }
+  const flowOn = await joinFlow;
+  // The quarter-hour limits answer first; a try they refuse uses nothing of the day.
+  if (flowOn && (await mayTryCode(supabase as never, email)) === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
+  // The day's tries, per address and network (lib/auth/day-limits), for any address alike.
+  if (!(await withinDay(supabase as never, 'try', 'email-code', email, clientIp(request.headers)))) {
+    return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
+  }
   // While the new sign-up flow is on, more codes of one address can live at once: a wrong try is charged to
   // all of them, with one total over both routes (lib/join-flow/codes). Off: as it always was.
   let matchedId: string | null = null;
-  if (await joinFlow) {
+  if (flowOn) {
     const checked = await matchCode(supabase as never, email, code);
     if (checked.answer === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
     if (checked.answer === 'right') matchedId = checked.id;
