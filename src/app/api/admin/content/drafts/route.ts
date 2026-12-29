@@ -131,8 +131,8 @@ export async function POST(request: Request) {
       // This approver may not publish such a thing themselves, or that was not read. An earlier try may still be out.
       const no = why?.code === MAY_NOT_APPROVE.code ? MAY_NOT_APPROVE : why?.code === APPROVER_NOT_READ.code ? APPROVER_NOT_READ : null;
       if (no) { await settle(b?.again === true ? 'unclear' : 'back'); return NextResponse.json(no, { status: no === MAY_NOT_APPROVE ? 403 : 409 }); }
-      // Refused before anything went out: it waits as before.
-      await settle('back');
+      // Refused before anything went out: it waits as before, and one that an earlier try may have sent stays in doubt.
+      await settle(b?.again === true ? 'unclear' : 'back');
       // A draft that may not go out as it is (kept before 22.12): the reason, in words.
       if (why?.code === PEOPLE_NEED_PUSH.code) return NextResponse.json({ error: why.error, code: why.code, result }, { status: 400 });
       // The hour passed between the mark and the send.
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
   if (draft.byId) {
     await notifyAthlete({
       athleteId: draft.byId, kind: 'content_draft', url: '/dashboard/content', tag: `draft:${draft.id}:done`,
-      copy: (locale) => draftDecisionCopy(locale, { approved: action === 'approve', title: draft.title }),
+      copy: (locale) => draftDecisionCopy(locale, { approved: action === 'approve', title: draft.title, unclear: action === 'reject' && !!draft.publishing }),
     }).catch(() => null);
   }
   return NextResponse.json({ ok: true, result, ...(returned ? { returned } : {}) });

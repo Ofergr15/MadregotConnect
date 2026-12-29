@@ -44,7 +44,8 @@ import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import type { Lane } from '@/lib/academy/group-lane';
 import { laneWeek, raceKey, staffRaces } from '@/lib/plans/race-days';
 import { pickPlanned, resolveRanLane, retargetToLane, type RanLane } from '@/lib/plan-execution/ran-lane';
-import { readCopyMatches, readRunMatch, saveResolvedLane } from '@/lib/plan-execution/run-match';
+import { keptRecordings, readCopyMatches, readRunMatch, saveResolvedLane } from '@/lib/plan-execution/run-match';
+import { readSession, withWorkRan, workRan } from '@/lib/plan-execution/session-laps';
 
 /** The athlete_activities columns this route selects (`executed_workout` only on the first try). */
 interface SegmentActRow {
@@ -90,7 +91,7 @@ async function handleGET(request: Request) {
     // 2026-10-17: the plan overlay a whole round trip late), the run names them here:
     // the same row and the same local-date rule the page used to apply itself.
     // Every check below then runs on that athlete exactly as if they'd been passed.
-    const byActivity = searchParams.get('activityId');
+    let byActivity = searchParams.get('activityId');
     // Named by the run: the run's details answer 404 for a pending runner (#77), and
     // the page then never asked for this. Same rule here, decided once the caller
     // is known; the read itself overlaps the session check.
@@ -168,6 +169,12 @@ async function handleGET(request: Request) {
     }
 
     const supabase = createServerClient();
+    const rules = (await scoreRules(supabase))(date.slice(0, 10));
+    // Under `score_one_truth` a failed read fails the request, as the packs and the match do: never another score, and no lane written.
+    const sure = { orThrow: !!rules.oneTruth };
+    // `score_one_truth`: a copy the grids drop has the score of the recording they keep (plan-execution/run-match.ts).
+    if (byActivity && rules.oneTruth) byActivity = (await keptRecordings(supabase, [{ id: byActivity, athlete_id: athleteId, start_time: `${date.slice(0, 10)}T12:00:00Z` }], sure)).get(byActivity) ?? byActivity;
+    const runId = byActivity;
     // Saturday's workout done on Sunday is of the week before (plan-execution/day-late.ts).
     const saturday = byActivity ? (await lateGrades(supabase, await dayLateSince(supabase), [{ id: byActivity, athlete_id: athleteId, start_time: `${date}T12:00:00Z` }])).get(byActivity) : undefined;
     const weekStart = saturday?.week ?? planWeekStartOf(date);
@@ -178,8 +185,8 @@ async function handleGET(request: Request) {
     // With `pace_band_setting` on, the pace part is this runner's band (lib/pace-band) — and the
     // `tolerances` this route returns carry it, which is what the app draws the band with.
     const gradedAthlete = athleteId;
-    const settingsPromise = loadAcademySettings()
-      .then(async (st) => ({ ...st, tolerances: (await paceBandTolerancesFor(supabase, st.tolerances, [gradedAthlete]))(gradedAthlete) }));
+    const settingsPromise = loadAcademySettings(sure)
+      .then(async (st) => ({ ...st, tolerances: (await paceBandTolerancesFor(supabase, st.tolerances, [gradedAthlete], undefined, sure))(gradedAthlete) }));
     settingsPromise.catch(() => {});
 
     // Which of the three pace lanes this athlete runs. It has to be resolved
@@ -197,14 +204,15 @@ async function handleGET(request: Request) {
     // The run's stored plan match, when the page names the run: which plan slot it was
     // attributed to (a run that did tomorrow's session today is graded against
     // tomorrow's), and the pack the runner said they ran with. Null before 221.
-    const sinceRead = emitVerdict || !wantsBands ? piecesSince(supabase) : Promise.resolve(null);
-    const matchRead = byActivity ? readRunMatch(supabase, byActivity) : Promise.resolve(null);
+    const sinceRead = emitVerdict || !wantsBands ? piecesSince(supabase, sure) : Promise.resolve(null);
+    const matchRead = runId ? readRunMatch(supabase, runId) : Promise.resolve(null);
     // With none of its own: the one on its dropped copy, as the grids count it (run-match.ts).
     const runDay = `${date.slice(0, 10)}T12:00:00Z`;
-    const copyMatchRead = matchRead.then(async (own) => (own || !byActivity ? null
-      : (await readCopyMatches(supabase, [{ id: byActivity, athlete_id: gradedAthlete, start_time: runDay }])).get(byActivity) ?? null));
+    const copyMatchRead = matchRead.then(async (own) => (own || !runId ? null
+      : (await readCopyMatches(supabase, [{ id: runId, athlete_id: gradedAthlete, start_time: runDay }], sure)).get(runId) ?? null));
     matchRead.catch(() => {});
     copyMatchRead.catch(() => {});
+    sinceRead.catch(() => {});
 
     // 1) Planned workout for that day — the athlete's individual plan wins (newest,
     //    tolerating duplicates), else the coach-wide shared plan (athlete_id NULL).
@@ -232,7 +240,7 @@ async function handleGET(request: Request) {
         .eq('athlete_id', athleteId).gte('start_time', `${date}T00:00:00Z`).lte('start_time', `${date}T23:59:59Z`))
       : null;
     // Whether the club's week is this runner's at all (an academy trainee with no pack, a youth: it is not).
-    const noClubRead = loadNoClubWeek(supabase, [athleteId]);
+    const noClubRead = loadNoClubWeek(supabase, [athleteId], sure);
     noClubRead.catch(() => {});
     sharedRead.catch(() => {});
     actsRead?.catch(() => {});
@@ -345,7 +353,9 @@ async function handleGET(request: Request) {
       .lte('start_time', `${date}T23:59:59Z`);
     let actsRes = await (actsRead ?? dayRange(selectActs(`${activityColumns}, executed_workout`)));
     if (actsRes.error) {
+      if (sure.orThrow && !isMissingColumn(actsRes.error)) throw actsRes.error;
       actsRes = await dayRange(selectActs(activityColumns));
+      if (sure.orThrow && actsRes.error) throw actsRes.error;
     }
     const acts = actsRes.data as SegmentActRow[] | null;
     const dayActs = (acts || []).filter((a) => activityLocalDateStr(a.start_time) === date);
@@ -356,7 +366,7 @@ async function handleGET(request: Request) {
       (a) => !a.activity_type || PR_RUN_TYPES.includes(a.activity_type));
     // A named activity wins: the detail page is asking about the run on screen,
     // and "closest to planned distance" would happily grade the other one.
-    const pinnedId = searchParams.get('activityId');
+    const pinnedId = runId;
     // Pick the activity closest to planned distance (mirrors adherence matching).
     const plannedDist = (planned.distanceMinKm || 0) * 1000;
     const activity = pinnedId
@@ -384,9 +394,9 @@ async function handleGET(request: Request) {
     // What the grading reads besides the laps depends on the run and the day alone, so it goes out now,
     // beside the lap fetch, instead of one after another behind it. Awaited where it is used.
     const pieceRow = { id: activity.id, athlete_id: athleteId, start_time: activity.start_time };
-    const streamRead = loadActivityStream(supabase, activity.id);
-    const attendedRead = loadAttendedLanes(supabase, [athleteId], [date.slice(0, 10)]);
-    const piecesRead = sinceRead.then((since) => loadPieces(supabase, [pieceRow], since));
+    const streamRead = loadActivityStream(supabase, activity.id, sure);
+    const attendedRead = loadAttendedLanes(supabase, [athleteId], [date.slice(0, 10)], sure);
+    const piecesRead = sinceRead.then((since) => loadPieces(supabase, [pieceRow], since, sure));
     void Promise.allSettled([streamRead, attendedRead, piecesRead]);
 
     // 3) Ensure laps — fetch on-demand from Garmin if not cached.
@@ -406,8 +416,9 @@ async function handleGET(request: Request) {
     // stamp and the refetch would be pure cost on every plain run anyone opens.
     const wantsStamps = activity.garmin_workout_id != null && !isStamped(laps);
     if (laps.length === 0 || wantsStamps || (activity.garmin_workout_id && !executedWorkout)) {
-      const { data: ath } = await supabase
+      const { data: ath, error: athError } = await supabase
         .from('athletes').select('garmin_auth').eq('id', athleteId).maybeSingle();
+      if (athError && sure.orThrow) throw athError;
       if (ath?.garmin_auth) {
         try {
           const client = new GarminClient(ath.garmin_auth as GarminAuth | string);
@@ -484,7 +495,6 @@ async function handleGET(request: Request) {
     const piecesFor = await piecesRead;
     const found = piecesFor(pieceRow, laneWeek(planBlob, lane, race).filter((w) => w.dayOfWeek === dayOfWeek));
     const pieces = found && found.workout.workoutKey === planned.workoutKey && planned.dayOfWeek === dayOfWeek ? found : null;
-    const trace = (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(stored?.series) ?? traceFromLaps(laps);
     const laneSource = lane === ranLane.lane ? ranLane.source : 'assigned';
     // Saved for the feed ring and the bands-only chart to read back (227, one verdict).
     if (!caller.viewingAsBy) await saveResolvedLane(supabase, activity.id, { lane, source: laneSource }, byActivity === activity.id && (!saturday || saturday.on === activity.id) ? storedMatch : null);
@@ -498,16 +508,20 @@ async function handleGET(request: Request) {
     // one, so the ~all-pace plans the club writes today pay nothing for it.
     let hrAnchorBpm: number | null = null;
     if (flat.some(s => s.hrTarget?.kind === 'pct')) {
-      const { data: hrRow } = await supabase
+      const { data: hrRow, error: hrError } = await supabase
         .from('athletes').select('max_hr_bpm').eq('id', athleteId).maybeSingle();
+      if (hrError && sure.orThrow) throw hrError;
       hrAnchorBpm = (hrRow as { max_hr_bpm?: number | null } | null)?.max_hr_bpm ?? null;
     }
     // Graded by the steps actually run, as /api/plan-execution grades it (resolve.ts
     // stepLaps): raw 1 km auto-laps under a stuck open step scored a 14 + 7 + 7 at 52%.
     const ranLaps = stepLaps({ laps, executed_workout: executedWorkout }, laps as never) as StoredLap[];
-    const allLaps = lapsTogether(ranLaps, pieces);
-    const rules = (await scoreRules(supabase))(date);
-    const report = matchLapsToSteps(flat, allLaps, { paceSec, hrBpm: tolerances.hrBpm, hrAnchorBpm, workOnly: rules.workOnly });
+    const joined = lapsTogether(ranLaps, pieces);
+    // `score_one_truth`: laps that are clearly not the plan's steps one by one (plan-execution/session-laps.ts).
+    const read = rules.oneTruth && ranLaps === laps ? readSession(flat, joined) : null;
+    const allLaps = read?.laps ?? joined;
+    const trace = (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(stored?.series) ?? traceFromLaps(read?.laps ?? laps);
+    const report = matchLapsToSteps(flat, allLaps, { ...(read ? { lapFor: read.lapFor } : {}), paceSec, hrBpm: tolerances.hrBpm, hrAnchorBpm, workOnly: rules.workOnly });
     // Block-aligned pace: each planned block graded over its own stretch of the run
     // rather than against the whole-run average. This is the fix for the verdict an
     // athlete who ran "2 km easy + 20 km at 4:25 + 8 strides" used to get — 4:33
@@ -575,8 +589,8 @@ async function handleGET(request: Request) {
 
       return NextResponse.json({
         ...bandsPayload,
-        verdict: scoreRun({
-          activityId: activity.id,
+        verdict: withWorkRan(scoreRun({
+          activityId: namedRun ?? activity.id,
           athleteId,
           adherence: { ...graded, pace },
           segments: report,
@@ -588,7 +602,7 @@ async function handleGET(request: Request) {
           wholeRunPace: pieces ? Number(activity.average_pace) || null : graded.pace.actual,
           matchedLane,
           laneSource,
-        }, { planned, rules, laps: allLaps, watched, blocks }),
+        }, { planned, rules, laps: allLaps, lapFor: read?.lapFor, watched, blocks }), workRan(flat, read)),
         // The distance graded is of all the pieces, not of this recording.
         ...togetherFacts(pieces),
         // Beside the verdict, not inside it: the verdict is the one scored answer

@@ -98,3 +98,25 @@ describe('a part that was not read is named', () => {
     expect(await board()).not.toHaveProperty('notRead');
   });
 });
+
+describe('another address asked for in the form after the accept', () => {
+  const ask = (note: string | null) => { db.tables.academy_candidate_events = [
+    { id: 'v1', candidate_id: 'c1', stage: 'form', occurred_at: AT, note: 'x' }, { id: 'v2', candidate_id: 'c1', stage: 'asked_address', occurred_at: AT, note }]; };
+  beforeEach(() => { Object.assign(db.tables.academy_candidates[0], { email: 'noa@example.com' }); db.tables.athletes[1].email = 'noa@example.com'; });
+
+  it('is on the card and is not one of its steps', async () => {
+    ask('new@example.com');
+    const body = await board();
+    expect(body.candidates[0]).toMatchObject({ email: 'noa@example.com', askedEmail: { email: 'new@example.com', at: AT } });
+    expect(body.events.map((e: { stage: string }) => e.stage)).toEqual(['form']);
+  });
+
+  it("goes once it is the card's or the account's address, or was erased", async () => {
+    ask('noa@example.com');
+    expect((await board()).candidates[0]).not.toHaveProperty('askedEmail');
+    ask(null);
+    expect((await board()).candidates[0]).not.toHaveProperty('askedEmail');
+    ask('new@example.com'); db.tables.athletes[1].email = 'New@example.com';
+    expect((await board()).candidates[0]).not.toHaveProperty('askedEmail');
+  });
+});

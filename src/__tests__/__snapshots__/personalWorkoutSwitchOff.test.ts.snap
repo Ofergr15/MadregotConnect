@@ -1,0 +1,14 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a week by hand from before: every day goes as it is stored 1`] = `
+[
+  "{"workoutName":"club","description":"Added by Madregot app","sportType":{"sportTypeId":1,"sportTypeKey":"running"},"workoutSegments":[{"segmentOrder":1,"sportType":{"sportTypeId":1,"sportTypeKey":"running"},"workoutSteps":[{"type":"ExecutableStepDTO","stepId":1,"stepOrder":1,"childStepId":null,"stepType":{"stepTypeId":3,"stepTypeKey":"interval"},"endCondition":{"conditionTypeId":3,"conditionTypeKey":"distance"},"targetType":{"workoutTargetTypeId":1,"workoutTargetTypeKey":"no.target"},"endConditionValue":5000,"description":"3:50 (4:00) ((4:10))"}]}]}",
+  "{"workoutName":"race","description":"Added by Madregot app","sportType":{"sportTypeId":1,"sportTypeKey":"running"},"workoutSegments":[{"segmentOrder":1,"sportType":{"sportTypeId":1,"sportTypeKey":"running"},"workoutSteps":[{"type":"ExecutableStepDTO","stepId":1,"stepOrder":1,"childStepId":null,"stepType":{"stepTypeId":3,"stepTypeKey":"interval"},"endCondition":{"conditionTypeId":3,"conditionTypeKey":"distance"},"targetType":{"workoutTargetTypeId":1,"workoutTargetTypeKey":"no.target"},"endConditionValue":5000,"description":"3:50 (4:00) ((4:10))"}]}]}",
+]
+`;
+
+exports[`a week by hand from before: every day goes as it is stored 2`] = `
+[
+  "{"workoutName":"club","description":"Added by Madregot app","sportType":{"sportTypeId":1,"sportTypeKey":"running"},"workoutSegments":[{"segmentOrder":1,"sportType":{"sportTypeId":1,"sportTypeKey":"running"},"workoutSteps":[{"type":"ExecutableStepDTO","stepId":1,"stepOrder":1,"childStepId":null,"stepType":{"stepTypeId":3,"stepTypeKey":"interval"},"endCondition":{"conditionTypeId":3,"conditionTypeKey":"distance"},"targetType":{"workoutTargetTypeId":1,"workoutTargetTypeKey":"no.target"},"endConditionValue":5000,"description":"3:50 (4:00) ((4:10))"}]}]}",
+]
+`;

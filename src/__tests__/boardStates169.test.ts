@@ -161,6 +161,45 @@ describe('whose paces', () => {
   });
 });
 
+describe('a workout staff wrote for one runner, in the club\'s week', () => {
+  const NOTE = '3:50 (4:00) ((4:10))';
+  const race = { ...easy(4, 'מבחן אישי'), workoutKey: 'personal-2026-12-31', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target', notes: NOTE }] };
+  it.each([['g1', 1, 240], ['g2', 2, 260], ['g3', 3, 300]])('pack %s: the club\'s other days are their pack\'s, and the workout is as written', async (group_id, lane, sec) => {
+    plan('c', WEEK, 'pushed'); me({ group_id });
+    await savePersonalWorkout(db.client as never, ME, '2026-12-31', race as never);
+    const b = await board();
+    expect(b).toMatchObject({ lane, ownPlan: true });
+    expect(pace(b)).toBe(sec);
+    expect(JSON.stringify(b.sessions)).toContain(NOTE);
+  });
+  it('no pack: every pack\'s pace, and none called theirs', async () => {
+    plan('c', WEEK, 'pushed'); me({ group_id: null });
+    await savePersonalWorkout(db.client as never, ME, '2026-12-31', race as never);
+    const b = await board();
+    expect([b.lane, pace(b), ...packs(b)]).toEqual([null, 240, 260, 300]);
+  });
+  it('one written before (the row does not say so): the answer is as it was', async () => {
+    plan('c', WEEK, 'pushed');
+    db.tables.weekly_plans.push({ ...db.tables.weekly_plans[0], id: 'old', athlete_id: ME, status: 'draft', parsed_workouts: { workouts: [race], manual: true, personalDays: [4] } } as never);
+    const b = await board();
+    expect([b.lane, b.ownPlan, pace(b)]).toEqual([3, false, 300]);
+    expect(JSON.stringify([b.sessions, await home()])).not.toContain('מבחן אישי');
+  });
+  it('home has it too, and nobody else reads it: another member and the pack page have the club\'s week', async () => {
+    plan('c', WEEK, 'pushed');
+    await savePersonalWorkout(db.client as never, ME, '2026-12-31', race as never);
+    expect(JSON.stringify(await home())).toContain('מבחן אישי');
+    db.tables.athletes.push({ ...db.tables.athletes[0], id: OTHER } as never);
+    h.caller = { ...h.caller, athleteId: OTHER };
+    for (const b of [await board(), await home(), await board(`&athlete=${ME}`), await board(`&athleteId=${ME}`), await board('&lane=3')]) expect(JSON.stringify(b)).not.toContain('מבחן אישי');
+  });
+  it('an academy trainee with no pack: the club\'s days that are stored beside it are not shown', async () => {
+    plan('c', WEEK, 'pushed'); me({ is_academy: true, group_id: null });
+    await savePersonalWorkout(db.client as never, ME, '2026-12-31', race as never);
+    expect(await board()).toMatchObject({ hasPlan: false });
+  });
+});
+
 describe('a write that has to be seen at once', () => {
   const race = () => savePersonalWorkout(db.client as never, ME, '2026-12-31', { ...easy(4, 'מבחן אישי'), workoutKey: 'personal-2026-12-31' } as never);
   it('a workout for one runner, new and changed: the saved copies of the plans are dropped', async () => {

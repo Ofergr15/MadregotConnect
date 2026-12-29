@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     // People, not rows: a survey with more than one answer has a row per answer (160).
     const voters = new Map<string, Set<string>>();
     if (ids.length) {
-      const [resp, { data: notes }, { data: feed }] = await Promise.all([
+      const [resp, notesRead, feedRead] = await Promise.all([
         // Paged: 20 surveys times the whole club passes the 1000-row cap, and the votes past it vanished.
         // Not read is an error, not "nobody answered".
         fetchAllRows<{ survey_id: string; option_index: number; athlete_id: string }>((from, to) => db.from('survey_responses')
@@ -39,6 +39,9 @@ export async function GET(request: Request) {
         db.from('scheduled_notifications').select('survey_id, sent_count').in('survey_id', ids),
         db.from('feed_items').select('id, payload').eq('type', 'announcement').is('deleted_at', null).in('payload->>surveyId', ids),
       ]);
+      // Nor is a push that was not read one that did not go, or a post that was not read one that is not there (as in [id]/route.ts).
+      for (const { error: unread } of [notesRead, feedRead]) if (unread) throw unread;
+      const [notes, feed] = [notesRead.data, feedRead.data];
       for (const r of resp) {
         const list = votes.get(r.survey_id) ?? []; list.push(r.option_index); votes.set(r.survey_id, list);
         const who = voters.get(r.survey_id) ?? new Set<string>(); who.add(r.athlete_id); voters.set(r.survey_id, who);

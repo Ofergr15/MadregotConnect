@@ -1,7 +1,7 @@
 import { toOnePerson } from '@/lib/notifications/send-approval';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { claimDraft, defaultOpts, draftFor, publishVersion, publishedFor, takenDraft } from '@/lib/plan-builder/server';
+import { askBeforePublish, claimDraft, defaultOpts, draftFor, publishVersion, publishedFor, takenDraft } from '@/lib/plan-builder/server';
 import { DRAFT_CHANGED, DraftChanged } from '@/lib/plan-builder/draft-version';
 import { WEEK_BUSY, WeekBusy, WeekChanged, weekChangedBody } from '@/lib/plans/week-guard';
 import { badDayBody } from '@/lib/plans/bad-day';
@@ -10,7 +10,7 @@ import { messageApproval } from '@/lib/plan-builder/message-approval';
 import { planTellOn } from '@/lib/plan-builder/week-told';
 import { DEFAULT_PUBLISH_MODE, NOW_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
 import { clubSwitchOn } from '@/lib/features/club-switch';
-import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
+import { badWeek, fail, gate, replaceUnsentOf } from '@/lib/plan-builder/route-helpers';
 import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 
 export const maxDuration = 300; // a "now" publish pushes the whole club to Garmin
@@ -49,6 +49,7 @@ export const dynamic = 'force-dynamic';
  * Switch `coach_plan_deadline`: the usual hour is Saturday 18:00 and not Friday 20:00.
  * A workout whose `dayOfWeek` is not 0-6, or whose name still asks for its day (lib/plans/bad-day ASK_DAY) → 400 { error, code: 'bad_day',
  * workouts: [{ index, name, dayOfWeek }] }, nothing published or scheduled. A week that was timed before this still goes out at its hour.
+ * `asksBeforeReplace`, `replaceUnsent` (the club's week): as in PUT weeks/:week, nothing published or scheduled.
  * Flags never block (FLAGS_BLOCK_PUBLISH = false).
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ week: string }> }) {
@@ -76,6 +77,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
       const out = await publishedFor(db, week, who);
       if (out && out.id !== b.publishedId) throw new DraftChanged();
     }
+    if (!who) await askBeforePublish(db, week, replaceUnsentOf(b));
     const neither = b.mode == null && b.announce == null && b.publishAt == null && await planTellOn(db);
     const opts = defaultOpts(neither ? { ...b, announce: 'hour' } : b);
     const mode = b.mode ?? (neither ? 'now' : DEFAULT_PUBLISH_MODE);

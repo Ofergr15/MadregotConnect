@@ -15,10 +15,11 @@ function fakeDb(fail: Set<string>, missing: Map<string, string> = new Map()) {
   return {
     from(table: string) {
       let key = table;
+      let ids: string[] = [];
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.eq = (col: string, v: unknown) => { key += `:${col}=${v}`; return q; };
-      q.in = (col: string) => { key += `:${col}`; return q; };
+      q.in = (col: string, v: string[]) => { key += `:${col}`; if (col === 'id') ids = v; return q; };
       q.order = () => q; q.range = () => q; // the birth dates, read page by page: nobody without one here
       q.contains = (col: string) => { key += `:${col}`; return q; };
       const result = (): Res => {
@@ -30,6 +31,7 @@ function fakeDb(fail: Set<string>, missing: Map<string, string> = new Map()) {
         if (key === 'pack_leaders:pack_id=g1') return { data: [{ athlete_id: 'leader' }], error: null };
         if (key === 'athletes:role') return { data: [{ id: 'coach', status: 'active' }], error: null };
         if (key === 'athletes:role=admin') return { data: [{ id: 'admin' }], error: null };
+        if (key === 'athletes:id') return { data: ids.map((id) => ({ id, email: `${id}@x`, status: 'active' })), error: null };
         return { data: [], error: null };
       };
       q.maybeSingle = async () => result();
@@ -91,7 +93,7 @@ describe('group chat roster on a failed read (Q29-2)', () => {
   it('an incomplete roster is add-only', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { channel, stream } = fakeStream(['a', 'b']);
-    const r = await ensureGroupChannel(stream as never, {} as never, 'g1', { ids: ['a'], complete: false }, null);
+    const r = await ensureGroupChannel(stream as never, fakeDb(new Set()) as never, 'g1', { ids: ['a'], complete: false }, null);
     expect(channel.removeMembers).not.toHaveBeenCalled();
     expect(channel.queryMembers).not.toHaveBeenCalled();
     expect(r.removed).toEqual([]);
@@ -108,7 +110,7 @@ describe('group chat roster on a failed read (Q29-2)', () => {
       if (call === 1) return { members: Array.from({ length: 100 }, (_, i) => ({ user_id: `u${i}` })) };
       throw new Error('stream 503');
     });
-    const r = await ensureGroupChannel(stream as never, {} as never, 'g1', { ids: ['a'], complete: true }, null);
+    const r = await ensureGroupChannel(stream as never, fakeDb(new Set()) as never, 'g1', { ids: ['a'], complete: true }, null);
     expect(channel.removeMembers).not.toHaveBeenCalled();
     expect(r.removed).toEqual([]);
     warn.mockRestore();

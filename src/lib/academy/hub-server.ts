@@ -25,6 +25,7 @@ import { readAcademySettings } from './settings-server';
 import { readLastWords, type LastWords } from './last-words-server';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { nextWeekDue } from '@/lib/plan-builder/deadline-hub';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 
@@ -154,7 +155,7 @@ export async function readHub(opts: {
   const links = ids.length ? await coachIdsByTrainee(supabase, ids, full.error ? undefined : inView, { orThrow: opts.view !== 'trainee' }) : new Map<string, string[]>();
 
   const [plans, reports, coachFb, words] = ids.length ? await Promise.all([
-    readAll<any>((from, to) => supabase.from('weekly_plans').select('id, athlete_id, week_start_date, created_at, manual:parsed_workouts->manual').in('athlete_id', ids).gte('week_start_date', shiftWeekStart(weekStart, -12)).order('id').range(from, to))
+    readAll<any>((from, to) => supabase.from('weekly_plans').select('id, athlete_id, week_start_date, status, created_at, manual:parsed_workouts->manual').in('athlete_id', ids).gte('week_start_date', shiftWeekStart(weekStart, -12)).order('id').range(from, to))
       .then((rows) => rows.filter((p) => p.manual !== true)), // a race that staff wrote is not a week their coach planned
     readAll<any>((from, to) => supabase.from('academy_trainee_reports').select('athlete_id, workout_date, pain, created_at, read_at').in('athlete_id', ids).gte('created_at', new Date(now.getTime() - 60 * 86400000).toISOString()).order('id').range(from, to)),
     readAll<any>((from, to) => supabase.from('academy_workout_feedback').select('athlete_id, author_id, created_at, sent_at').in('athlete_id', ids).gte('created_at', new Date(now.getTime() - 60 * 86400000).toISOString()).order('id').range(from, to)),
@@ -163,6 +164,12 @@ export async function readHub(opts: {
 
   // A trainee's own page says nothing of a week that waits for its hour.
   const due = opts.view === 'trainee' ? { hour: PLAN_DEADLINE_HOUR, owes: () => true } : await nextWeekDue(supabase, nextWeekStart, now);
+
+  // Next week is planned when it was given to them (lib/plans/given-plan.ts): a draft nobody sent, or a week taken back, is not a plan
+  // they have. Not known counts as one, as it did: nobody is called late over a read that failed.
+  const next = plans.filter((p) => p.week_start_date === nextWeekStart);
+  const noPlan = new Set((await splitGivenPlans(supabase, next)).dropped);
+  const hasNext = new Set(next.filter((p) => !noPlan.has(p)).map((p) => p.athlete_id as string));
 
   const by = <T extends { athlete_id: string }>(rows: T[], id: string) => rows.filter((r) => r.athlete_id === id);
   const trainees: HubTrainee[] = inView.map((a) => {
@@ -178,7 +185,7 @@ export async function readHub(opts: {
     const lastFeedback = feedback.at(-1) || null;
     const away = settled(a as { availability?: unknown; academy_pause_reason?: unknown }, israelToday(now));
     const paused = away.availability === 'paused';
-    const hasNextPlan = by(plans, a.id).some((p) => p.week_start_date === nextWeekStart);
+    const hasNextPlan = hasNext.has(a.id);
     const input = { athleteId: a.id, coachIds, paused, hasNextPlan: hasNextPlan || !due.owes(a.id), waitingHours: waiting, daysSinceContact: daysSinceContact(last, now) };
     return {
       ...traineePromises(input, nextWeekStart, now, due.hour),

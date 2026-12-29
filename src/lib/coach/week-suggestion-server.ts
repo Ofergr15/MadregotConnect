@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { clubWeekDenied } from '@/lib/plans/write-gate';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { enablementRows, isFeatureEnabled } from '@/lib/features/server';
@@ -45,6 +46,9 @@ export async function suggestGate(request: Request, opts: { write?: boolean } = 
     : resolveClubScope(WEEK_SUGGEST_FEATURE, (await enablementRows(WEEK_SUGGEST_FEATURE, db)) ?? []);
   if (!on) return { denied: err(404, 'feature_off', 'not found') };
   if (opts.write && caller.viewingAsBy) return { denied: err(403, 'view_as', 'Read-only while viewing as someone else') };
+  // A suggestion is for the club's week, and approving it writes that week.
+  const refused = opts.write ? await clubWeekDenied(caller, null, db) : null;
+  if (refused) return { denied: refused };
   return { denied: null, caller, db };
 }
 

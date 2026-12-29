@@ -85,7 +85,7 @@ async function handleGET(request: Request) {
     const clubTheirs = (week: string) => ownFrom === null || week < ownFrom;
     // Not "no plan yet": a phone would keep that as its saved copy of the week.
     if (plansError) throw plansError;
-    const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser).filter((p) => p.athlete_id || clubTheirs(p.week_start_date)) : plansDescRaw;
+    const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser, !academyOnly).filter((p) => p.athlete_id || clubTheirs(p.week_start_date)) : plansDescRaw;
     const plans = plansDesc ? [...plansDesc].reverse() : plansDesc;
 
     // Deduplicate plans by week: the caller's own week first, then 'pushed'

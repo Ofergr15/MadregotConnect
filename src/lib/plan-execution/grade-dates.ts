@@ -17,3 +17,8 @@ export const DAY_LATE_FROM: string | null = '2027-02-07';
  */
 export const MAIN_PARTS_FROM: string | null = '2027-02-07';
 export const NO_WARMUP_FROM: string | null = '2027-02-07';
+/**
+ * `score_one_truth` (./one-truth.ts), read in ./score-rules.ts too: the first day it can be for. It is for the runs from the first
+ * Sunday after it was turned on, when that is later, so a week that is over or under way never changes. A failed read is the old score.
+ */
+export const ONE_TRUTH_FROM: string | null = '2027-02-07';

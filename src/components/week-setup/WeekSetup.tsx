@@ -776,7 +776,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
       const body = res ? await res.json().catch(() => null) : null;
       if (!res || gotNoAnswer(res, body)) throw new Error(tDoubt('noAnswer'));
       if (res.ok) setSaid(body?.results ?? []);
-      if (body?.code === 'bad_day' && body.error) throw new Error(body.error); // which workout, and what to do: said by the server
+      if ((body?.code === 'bad_day' || body?.code === 'club_plan_role') && body.error) throw new Error(body.error); // what is wrong, and what to do: said by the server
       if (!res.ok) throw new Error(t(body?.code === 'newer_draft' ? 'watchesNewerDraft' : res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));

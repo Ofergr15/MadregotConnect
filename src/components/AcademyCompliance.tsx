@@ -8,7 +8,7 @@ import { formatPace } from '@/lib/garmin/pace';
 import { useApi } from '@/lib/api';
 import { Spinner, LoadError, LoadingBlock, EmptyState } from '@/components/ui';
 import { ExecutionRing } from '@/components/activity/ExecutionRing';
-import { DIRECTION_COLOR, directionKey, type ExecutionSummary } from '@/lib/plan-execution/verdict';
+import { DIRECTION_COLOR, directionKey, directionWords, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import type { EffortReport } from '@/lib/academy/segments';
 import { WorkoutFeedbackPanel } from '@/components/academy/WorkoutFeedback';
 import { useSegmentReport } from '@/components/academy/useSegmentReport';
@@ -422,7 +422,7 @@ export function AcademyCompliance() {
                                       they had run it. */}
                                   {wk.completed && wk.execution && (
                                     <div className="text-3xs text-ink-400 leading-tight truncate">
-                                      {t(`dirShort_${wk.execution.direction}` as 'dirShort_unknown')}
+                                      {t(`dirShort_${directionWords(wk.execution)}` as 'dirShort_unknown')}
                                     </div>
                                   )}
                                   {/* Say the score is missing rather than leaving the

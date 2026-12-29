@@ -59,7 +59,20 @@ export function rowsForReader<T extends Row>(rows: T[] | null | undefined, athle
  * A draft is the coach's work in progress, never a runner's plan (plan H3, 2026-11-20): for a
  * reader who is not staff, draft rows are dropped BEFORE picking, so a draft-only week reads as
  * no plan and a draft can't outrank a sent ('pushed' / 'partial') row. Staff keep them to preview.
+ *
+ * `byHand`: a week staff wrote for this very runner stays too. It is always stored as a draft, and it is on their watch, so
+ * without it the screen had the club's workout on the day of their own. Only a row that says so (`inOwnWeek`); not for a
+ * reader with no club week, whose row holds the club's days.
  */
-export function withoutDraftsFor<T extends Row>(rows: T[] | null | undefined, isStaff: boolean): T[] {
-  return isStaff ? (rows || []) : (rows || []).filter((r) => r.status !== 'draft');
+export function withoutDraftsFor<T extends Row & { parsed_workouts?: unknown }>(rows: T[] | null | undefined, isStaff: boolean, byHand = false): T[] {
+  return isStaff ? (rows || []) : (rows || []).filter((r) => r.status !== 'draft' || (byHand && inOwnWeek(r)));
+}
+
+/**
+ * Written by hand for one runner by personal-week.ts since 29.12.2026: they see it in their week, and the club's other days in
+ * it are their pack's (pack-copies.ts). A row from before does not say so, and is read as it always was.
+ */
+export function inOwnWeek(row: { athlete_id?: string | null; parsed_workouts?: unknown }): boolean {
+  const blob = row.parsed_workouts as { manual?: unknown; inOwnWeek?: unknown } | null | undefined;
+  return !!row.athlete_id && blob?.manual === true && blob.inOwnWeek === true;
 }

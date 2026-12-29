@@ -29,6 +29,7 @@ import {
   LIBRARY_SELECT, WORKOUT_LIBRARY_TABLE, libraryItem, libraryRowsFromPlan, planWorkouts, withoutTwins,
   type LibraryItem, type LibraryType,
 } from './library';
+import { israelToday } from '@/lib/utils';
 import { replacedBy, savedBy, type Replaced } from './library-save';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -279,7 +280,7 @@ async function clubWeeks(db: Db, today: string): Promise<Row[] | null> {
  * `mayUpdate`: may this person write over the workout that `savedBy` saved?
  */
 export async function readBook(
-  db: Db, f: BookFilters, mayUpdate: (by: string) => boolean, today = new Date().toISOString().slice(0, 10),
+  db: Db, f: BookFilters, mayUpdate: (by: string) => boolean, today = israelToday(),
 ): Promise<BookRead> {
   const { items: all, more, history } = await wholeBook(db, mayUpdate, today);
   const cut = wholeWorkouts(all.filter((i) => fits(i, f)), Math.min(f.limit ?? MOST_BOOK_ROWS, MOST_BOOK_ROWS));
@@ -291,7 +292,7 @@ export async function readBook(
  * `versionOf`: of a row that is a new version of a week's workout, by its id, the key it replaces. It stays on the server.
  */
 export async function wholeBook(
-  db: Db, mayUpdate: (by: string) => boolean, today = new Date().toISOString().slice(0, 10),
+  db: Db, mayUpdate: (by: string) => boolean, today = israelToday(),
 ): Promise<{ items: BookItem[]; more: boolean; history: 'ready' | 'failed'; versionOf: ReadonlyMap<string, string> }> {
   const [library, weeks] = await Promise.all([libraryRows(db), clubWeeks(db, today)]);
   const hand = new Set<string>();

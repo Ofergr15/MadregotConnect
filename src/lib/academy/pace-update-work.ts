@@ -128,11 +128,16 @@ export async function loadOpenPaceUpdates(supabase: Db, athleteIds: string[], op
   }
 }
 
-/** Take the work over; false when another call took it first. */
-export async function claimPaceWork(supabase: Db, open: OpenPaceUpdate, work: PaceWork): Promise<boolean> {
+/** Only the watch is owed: the trainee is told once every written week has the new paces, so the plan itself is done. */
+export const onlyWatchLeft = (work: PaceWork) => work.told && work.owed.length > 0;
+
+/** Take the work over (null = close it as it stands); false when another call took it first. */
+export async function claimPaceWork(supabase: Db, open: OpenPaceUpdate, work: PaceWork | null): Promise<boolean> {
+  const rest = { ...open.evidence };
+  delete rest.work;
   const { data, error } = await supabase
     .from(TABLE)
-    .update({ evidence: { ...open.evidence, work } })
+    .update({ evidence: work ? { ...rest, work } : rest })
     .eq('id', open.id)
     .eq('evidence->work->>at', open.work.at)
     .select('id');

@@ -10,6 +10,7 @@ import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { canAdmitToAcademy, isAcademyManager } from '@/lib/academy/pairing-server';
 import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
 import { ADDRESS_NOTICE } from '@/lib/academy/intake-server';
+import { ASKED_ADDRESS, askedAddresses } from '@/lib/academy/asked-address';
 import { removedAccountRefusal } from '@/lib/academy/removed-account';
 import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server';
 import { canTakeTrainees } from '@/lib/academy/coaches';
@@ -300,6 +301,7 @@ export async function GET(request: Request) {
     const unread: Unread = (part, err) => { notRead.add(part); console.error(`candidates: ${part} not read:`, errorCode(err)); };
     const emails = await emailsByCandidate(supabase, rows || [], unread).catch((err: unknown) => { unread('mails', err); return {}; });
     const details = await cardDetails(supabase, rows || [], unread);
+    const asked = await askedAddresses(supabase, (rows || []) as CandidateDbRow[], eventRows || []);
     // A runner already in the club who came through the form: most often a Strava signup,
     // whose placeholder address the form could never recognise. Only a suggestion.
     const matches = await readRosterForMatching(supabase)
@@ -340,6 +342,7 @@ export async function GET(request: Request) {
       candidates: (rows || []).map(r => ({
         ...toCandidate(r),
         ...contactOf(r),
+        ...(asked[String(r.id)] ? { askedEmail: asked[String(r.id)] } : {}),
         emails: (emails as Record<string, unknown[]>)[String(r.id)] || [],
         intake: details[String(r.id)]?.intake ?? null,
         coachName: details[String(r.id)]?.coachName ?? null,
@@ -347,7 +350,7 @@ export async function GET(request: Request) {
         linkedFromForm: matches[String(r.id)]?.linkedFromForm ?? false,
         clubMatch: matches[String(r.id)]?.clubMatch ?? null,
       })),
-      events: await withRecorderNames(supabase, (eventRows || []).map(toEvent)),
+      events: await withRecorderNames(supabase, (eventRows || []).filter(e => e.stage !== ASKED_ADDRESS).map(toEvent)),
       me: { canAdmit, isManager: isAcademyManager(caller), athleteId: caller.athleteId ?? null },
       coaches,
       multiCoach,

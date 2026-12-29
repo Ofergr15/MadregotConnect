@@ -3,6 +3,7 @@ import { PasswordInput } from '@/components/ui/PasswordInput';
 import { postLoginPath } from '@/lib/auth/landing';
 
 import { useEffect, useState } from 'react';
+import { israelToday } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { Trophy, Users, Zap, Heart, Camera, Loader2, Shield, Route, Activity, Clock } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
@@ -74,6 +75,9 @@ export default function HomePage() {
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState('');
   const [stats, setStats] = useState<PublicStats | null>(null);
+  // The page is built once: the year is read in the browser, or it stays the year of the build.
+  const [year, setYear] = useState('2026');
+  useEffect(() => setYear(israelToday().slice(0, 4)), []);
 
   // /auth/resolve and the Strava callback both bounce failures back here as
   // ?strava=error&reason=... — previously never read at all, so a failed
@@ -708,7 +712,7 @@ export default function HomePage() {
           </div>
           <div className="flex flex-col items-center sm:items-end gap-2">
             <p className="text-white/70 text-sm" dir="ltr">
-              {t('copyright')}
+              {t('copyright', { year })}
             </p>
             <button
               onClick={() => setShowAdminLogin(!showAdminLogin)}

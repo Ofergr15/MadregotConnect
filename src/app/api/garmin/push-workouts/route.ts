@@ -1,4 +1,5 @@
 import { dropPlanCopies } from '@/lib/plans/drop-copies';
+import { clubWeekDenied } from '@/lib/plans/write-gate';
 import { errorCode } from '@/lib/errors/swallowed';
 import { loadQualityWorkout } from '@/lib/quality-session/server';
 import { NextRequest, NextResponse, after } from 'next/server';
@@ -231,6 +232,11 @@ export async function POST(req: NextRequest) {
       if ((await academyTraineesNotYours(auth.user, [personalFor])).length) {
         return NextResponse.json({ error: 'Not your trainee', athleteIds: [personalFor] }, { status: 403 });
       }
+    }
+    // Whose week it is, is known only when its row was read: one library workout for a pack has its own gate above.
+    if (planStored) {
+      const refused = await clubWeekDenied(auth.user, personalFor ? [personalFor] : null, supabase);
+      if (refused) return refused;
     }
     // ONLY runners in pace group 1, 2 or 3 receive the club week (Ofer, 2026-12-01) —
     // the planner's resolver (lib/plans/pace-group clubPaceGroupOf), not a second one.

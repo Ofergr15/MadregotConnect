@@ -5,7 +5,7 @@ import { youthPlanReader } from '@/lib/plans/scope-server';
 import { personalDates } from '@/lib/plans/personal-week';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
+import { clubDaysByPack, packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
 import { chooseOwnPlan, weeksByHandOf } from '@/lib/watch/own-plan';
 import { academyAlarms, providerFor } from '@/lib/watch/own-week';
@@ -71,9 +71,9 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   if (await needsPack(supabase, athlete as { group_id?: string | null }, kind)) return { status: 'failed', error: CHOOSE_PACK };
 
   // The club's week: this runner's pack's copy, from either stored shape (lib/plans/pack-copies).
-  // A week written for them (academy, by hand) goes as written.
+  // A week written for them (academy, by hand) goes as written; a day of the club's in one made by hand is their pack's.
   const written = plan.parsed_workouts as { workouts?: ParsedWorkout[] };
-  const copies = kind !== 'club' && Array.isArray(written.workouts) ? null : packCopies(plan.parsed_workouts);
+  const copies = kind !== 'club' && Array.isArray(written.workouts) ? (personalDates(plan, weekStartDate).includes(date) ? null : clubDaysByPack(written)) : packCopies(plan.parsed_workouts);
   // Which of the plan's three copies is this runner's (lib/plans/pack-key). Not read = nothing goes: another pack's paces otherwise.
   const packKey = copies ? await packKeyReader(supabase).catch(() => null) : null;
   if (copies && !packKey) return { status: 'failed', error: 'plan-not-read' };

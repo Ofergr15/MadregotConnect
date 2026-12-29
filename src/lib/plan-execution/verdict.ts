@@ -776,14 +776,25 @@ export interface ExecutionSummary extends TogetherFacts {
   partsNotReps?: boolean;
   matchedLane?: ExecutionVerdict['matchedLane'];
   laneSource?: ExecutionVerdict['laneSource'];
+  /** `score_one_truth`: something of it could not be read this time, so there is no score rather than another one. Ask again. Only present when true. */
+  unread?: true;
 }
+
+/** A run whose score is not known this time (`ExecutionSummary.unread`). */
+export const unreadSummary = (activityId: string): ExecutionSummary =>
+  ({ activityId, status: 'ungraded', score: null, direction: 'unknown', workoutName: null, unread: true });
 
 /**
  * The message key for a direction. Every renderer goes through this, so "did not
  * complete all the reps" is never said of a plan the coach wrote without a repeat.
  */
 export function directionKey(v: { direction: ExecutionDirection; partsNotReps?: boolean }): string {
-  return v.direction === 'incomplete' && v.partsNotReps ? 'dir_incomplete_parts' : `dir_${v.direction}`;
+  return `dir_${directionWords(v)}`;
+}
+
+/** Which words a direction takes: parts missing of a plan with no repeats has its own, since "reps" would be untrue. */
+export function directionWords(v: { direction: ExecutionDirection; partsNotReps?: boolean }): ExecutionDirection | 'incomplete_parts' {
+  return v.direction === 'incomplete' && v.partsNotReps ? 'incomplete_parts' : v.direction;
 }
 
 export function toExecutionSummary(verdict: ExecutionVerdict): ExecutionSummary {

@@ -1519,6 +1519,8 @@ interface NotifyAthleteBase {
   tells?: Tells;
   /** Item 142: each of these has words of its own. The owner is asked once about all of them, under this kind's name and with these words, which name nobody's workout. */
   askAs?: { kind: string; copy: (locale: NotificationLocale) => { title: string; body: string } };
+  /** The phone alone: their inbox has this news already, by another message of the same send. */
+  pushOnly?: true;
   /** Called right before anything leaves, a push or the inbox row: a throw before it means that this person got nothing. */
   onStart?: () => void;
 }
@@ -1685,7 +1687,7 @@ async function sendToOne(opts: NotifyAthleteOptions, neutral?: boolean): Promise
   } catch (err) { noteSwallowed('push.notifyAthlete', err); /* push is best-effort — leave byAthlete undefined (unknown) */ }
 
   opts.onStart?.();
-  const stored = await persistNotifications([{
+  const stored = opts.pushOnly ? undefined : await persistNotifications([{
     athleteId: opts.athleteId,
     kind: opts.kind,
     actorAthleteId: opts.hideActor ? null : opts.actorAthleteId,

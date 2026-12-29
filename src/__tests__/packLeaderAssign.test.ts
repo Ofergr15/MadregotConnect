@@ -54,7 +54,7 @@ beforeEach(() => {
       app_settings: ['key', 'value', 'updated_at'],
     },
     unique: { pack_leaders: [['pack_id', 'athlete_id']], app_settings: [['key']] },
-    fail: (q) => ((failLog.current && q.table === 'app_settings' && q.op === 'upsert')
+    fail: (q) => ((failLog.current && q.table === 'app_settings' && (q.op === 'insert' || q.op === 'update'))
       || (q.op === 'select' && q.table === failList.current && LIST_READ[q.table] === q.columns) ? { code: '57014', message: 'timeout' } : null),
     defaults: { pack_leaders: () => ({ created_at: new Date().toISOString() }) },
   });

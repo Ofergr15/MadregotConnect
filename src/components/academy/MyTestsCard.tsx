@@ -4,6 +4,7 @@ import { forwardRef, useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 import { fmtPace } from '@/lib/academy/pace-verdict';
+import { israelToday } from '@/lib/utils';
 import type { TrendSeries } from '@/lib/academy/tests';
 import type { TestInvitation } from '@/lib/academy/testInvite';
 import { RecordTest } from './RecordTest';
@@ -40,12 +41,15 @@ type MyTestsT = (key: string, values?: Record<string, string | number>) => strin
 export function nextLabel(invitation: TestInvitation, now: Date, t: MyTestsT): { big: string; small: string } {
   const slot = invitation.confirmedSlot || invitation.proposedSlots[0] || null;
   if (!slot) return { big: t('nextUnscheduled'), small: t('nextWithCoach') };
-  const days = Math.round((Date.parse(slot.slice(0, 10)) - Date.parse(now.toISOString().slice(0, 10))) / 86_400_000);
+  // Israel's days, both of them: from 00:00 to 02:00 the UTC date is still yesterday's, and a test of today read "tomorrow".
+  const at = new Date(slot);
+  const day = Number.isNaN(at.getTime()) ? slot.slice(0, 10) : israelToday(at);
+  const days = Math.round((Date.parse(day) - Date.parse(israelToday(now))) / 86_400_000);
   const small = invitation.confirmedSlot ? t('slotConfirmed') : t('slotProposed');
   if (days <= 0) return { big: t('today'), small };
   if (days === 1) return { big: t('tomorrow'), small };
   if (days < 14) return { big: t('inDays', { days }), small };
-  return { big: dm(slot.slice(0, 10)), small };
+  return { big: dm(day), small };
 }
 
 export const MyTestsCard = forwardRef<HTMLDivElement, {

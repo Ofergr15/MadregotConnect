@@ -6,7 +6,7 @@ import {
 import {
   WEEK_CARD_TEXT, availableMetrics, type WeekMetricKey,
 } from '@/lib/reports/week-share';
-import { DIRECTION_COLOR } from '@/lib/plan-execution/verdict';
+import { DIRECTION_COLOR, directionWords } from '@/lib/plan-execution/verdict';
 import { VERDICT_TEXT, type ShareCardLang } from './card-text';
 import type { FeedItem } from '@/lib/feed/project';
 import type { Last7Report, WellnessNight } from '@/lib/reports/last-7-days';
@@ -507,7 +507,7 @@ export function shareVerdict(subject: ShareSubject, lang: ShareCardLang): ShareV
   const v = subject.item.activity?.planVerdict;
   if (!v || v.noPaceTargets) return null;
   return {
-    text: VERDICT_TEXT[lang][v.direction],
+    text: VERDICT_TEXT[lang][directionWords(v)],
     score: v.score,
     color: DIRECTION_COLOR[v.direction],
   };

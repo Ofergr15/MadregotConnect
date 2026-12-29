@@ -8,7 +8,7 @@ import { notSentAt, refusedWith } from '@/lib/plan-builder/timed-may';
 import { DRAFT_NOT_SAVED, DraftChanged, mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { isWeekVersion } from '@/lib/plan-builder/week-version';
 import { lockView } from '@/lib/plan-builder/lock';
-import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
+import { badWeek, fail, gate, replaceUnsentOf } from '@/lib/plan-builder/route-helpers';
 import { WeekChanged, weekChangedBody } from '@/lib/plans/week-guard';
 import { openable, settleDays } from '@/lib/plans/bad-day';
 import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
@@ -85,6 +85,8 @@ export async function GET(req: NextRequest, { params }: P) {
  * draft stands, as before. `publishedId`: the `published.id` the page read, or 'none': a newer week that is out → the same 409. The same week sent again after a lost answer is answered with the draft that is there.
  * `keepTiming: true` (switch `coach_plan_deadline`): a week that is timed stays timed with what was saved, and the `draft` of the answer says
  * so (`state: 'scheduled'`). Not sent, or a week that can't go out as it is = the timing is cancelled, as before.
+ * `asksBeforeReplace: true` (the club's week) = this page can ask: a per-pack week stored on the website and not sent → 409 { error, code: 'unsent_week',
+ * week, packs }, nothing saved. The same save with `replaceUnsent: true` replaces it, and is not asked again. Not sent = saved, as before.
  * A workout whose `dayOfWeek` is not 0-6 is saved on a day of its own, with the question in its name, as GET gives it: a phone with edits
  * that are not saved yet never gets stuck. The publish asks for the day.
  */
@@ -95,14 +97,15 @@ export async function PUT(req: NextRequest, { params }: P) {
   const bad = badWeek(week);
   if (bad) return bad;
   try {
-    const { body, weekVersion, draftVersion, publishedId, keepTiming } = await req.json();
+    const said = await req.json();
+    const { body, weekVersion, draftVersion, publishedId, keepTiming } = said;
     if (!Array.isArray(body?.workouts)) return NextResponse.json({ error: 'body.workouts required', code: 'bad_request' }, { status: 400 });
     body.workouts = settleDays(body.workouts);
     const db = createServerClient();
     const lock = lockView(await readLock(db, week, who), me);
     if (lock.state === 'other') return NextResponse.json({ error: 'locked', lock }, { status: 409 });
     const draft = await saveDraft(db, week, body, me, who, isWeekVersion(weekVersion) ? weekVersion : undefined, false,
-      typeof draftVersion === 'string' && draftVersion ? draftVersion : undefined, typeof publishedId === 'string' && publishedId ? publishedId : undefined, keepTiming === true);
+      typeof draftVersion === 'string' && draftVersion ? draftVersion : undefined, typeof publishedId === 'string' && publishedId ? publishedId : undefined, keepTiming === true, replaceUnsentOf(said));
     const seen = who ? draft.source?.seen : undefined;
     const sendDays = await watchSendDays(db, week, who);
     return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(seen !== undefined ? { weekVersion: seen } : {}), ...(sendDays ? { watchSendDays: sendDays } : {}) });

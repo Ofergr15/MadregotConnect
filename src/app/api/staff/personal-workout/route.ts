@@ -9,8 +9,10 @@ import { hasRole } from '@/lib/auth/roles';
 import { errorCode } from '@/lib/errors/swallowed';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { PersonalWeekBusy, PersonalWeekUnclear, savePersonalWorkout } from '@/lib/plans/personal-week';
+import { approvedForWatch } from '@/lib/watch/approved';
 import { pushOwnWeek } from '@/lib/watch/own-week';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+import { israelToday } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { notPackSend } from '@/lib/watch/pack-row';
 
@@ -19,10 +21,11 @@ import { notPackSend } from '@/lib/watch/pack-row';
 //
 // Gate, in order: a signed-in session → a club coach / admin / super user (an academy
 // coach is not enough: this writes a plan row and a Garmin push for any member) → the
-// `personal_race_workout` flag, resolved for the CALLER. Off → 404, as if it didn't exist → a runner who is surely 21
-// or more (surelyNotU21): no birth date → 403, which does not say why; not read → 503. Nothing is written or sent.
+// `personal_race_workout` flag, resolved for the CALLER. Off → 404, as if it didn't exist → a day that is over in Israel: 400 `past_date` → a runner who is surely 21
+// or more (surelyNotU21): no birth date → 403, which does not say why; not read → 503. The same for one the club has not let
+// in, or removed (approvedForWatch): the send refuses them, and the workout stayed in their plan. Nothing is written or sent.
 // The answer is only as strong as Garmin's read-back: `onGarmin` is true only when this send went through and a
-// workout_deliveries row for that date says 'success' (the same rule /api/my-watch uses).
+// workout_deliveries row of this plan for that date says 'success' (the same rule /api/my-watch uses).
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -59,13 +62,15 @@ export async function POST(request: Request) {
     const parsed = Body.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return apiError(400, 'Invalid body', undefined, { issues: parsed.error.issues });
     const { athleteId, date, workout } = parsed.data;
+    if (date < israelToday()) return apiError(400, 'התאריך הזה כבר עבר, והאימון לא נשמר ולא נשלח. אפשר לבחור את היום או תאריך מאוחר יותר.', 'past_date');
 
     const db = createServerClient();
     const { data: athlete } = await db.from('athletes').select('id').eq('id', athleteId).maybeSingle();
     if (!athlete) return apiError(404, 'Athlete not found');
-    const adult = await surelyNotU21(db, [athleteId]).catch((err) => { console.error('[staff/personal-workout] not read:', errorCode(err)); return null; });
-    if (!adult) return apiError(503, 'לא נשמר ולא נשלח. אפשר לנסות שוב.');
-    if (!adult.has(athleteId)) return apiError(403, 'אי אפשר לשלוח מכאן אימון לרץ הזה.');
+    const notRead = (err: unknown) => { console.error('[staff/personal-workout] not read:', errorCode(err)); return null; };
+    const [adult, letIn] = await Promise.all([surelyNotU21(db, [athleteId]).catch(notRead), approvedForWatch(db, [athleteId], { orThrow: true }).catch(notRead)]);
+    if (!adult || !letIn) return apiError(503, 'לא נשמר ולא נשלח. אפשר לנסות שוב.');
+    if (!adult.has(athleteId) || !letIn.has(athleteId)) return apiError(403, 'אי אפשר לשלוח מכאן אימון לרץ הזה.');
 
     const full: ParsedWorkout = {
       dayOfWeek: 0, // set from `date` by savePersonalWorkout
@@ -92,6 +97,8 @@ export async function POST(request: Request) {
       .select('workout_date, workout_key')
       .eq('athlete_id', athleteId)
       .eq('workout_date', date)
+      // Another plan's workout on that day, the club's, is not this one.
+      .eq('plan_id', planId)
       .eq('status', 'success')
       .limit(50);
     // Of THIS send: the day may hold the record of an earlier version, which is what is on the watch when a correction did not go.

@@ -88,10 +88,11 @@ async function lookup(
   };
 }
 
-async function lookupOnCopy(supabase: SupabaseServer, activityId: string, athleteId: string): Promise<MatchedWorkout | null> {
-  const { data } = await supabase.from('athlete_activities').select('start_time').eq('id', activityId).maybeSingle();
+async function lookupOnCopy(supabase: SupabaseServer, activityId: string, athleteId: string, opts: { orThrow?: boolean }): Promise<MatchedWorkout | null> {
+  const { data, error } = await supabase.from('athlete_activities').select('start_time').eq('id', activityId).maybeSingle();
+  if (error && opts.orThrow) throw error;
   if (!data?.start_time) return null;
-  const copies = await droppedCopiesOf(supabase, [{ id: activityId, athlete_id: athleteId, start_time: data.start_time as string }]);
+  const copies = await droppedCopiesOf(supabase, [{ id: activityId, athlete_id: athleteId, start_time: data.start_time as string }], opts);
   for (const id of copies.get(activityId) ?? []) {
     const match = await lookup(supabase, id, athleteId);
     if (match) return match;
@@ -143,15 +144,16 @@ export async function ensureMatchedWorkout(
    * an admin viewing the app as this athlete (lib/auth/view-as.ts).
    * `copies`: the match may be on the run's dropped copy (run-match.ts). For grading only: who is asked about a run
    * (feedback/quality-hour) and the pack choice go by the run's own match, as before.
+   * `orThrow`: that the copies were not read throws, before anything is matched or computed in its place.
    */
-  opts: { readOnly?: boolean; copies?: boolean } = {},
+  opts: { readOnly?: boolean; copies?: boolean; orThrow?: boolean } = {},
 ): Promise<MatchedWorkout | null> {
   let noTable = false;
   try {
     const existing = await lookup(supabase, activityId, athleteId);
     if (existing) return existing;
     // The plan slot is taken by the copy, so the matcher below would not give it to this run.
-    const onCopy = opts.copies ? await lookupOnCopy(supabase, activityId, athleteId) : null;
+    const onCopy = opts.copies ? await lookupOnCopy(supabase, activityId, athleteId, opts) : null;
     if (onCopy) return onCopy;
   } catch (error) {
     // Not read: there may be one made by hand, and it wins over anything computed here.

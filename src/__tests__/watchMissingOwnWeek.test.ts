@@ -178,3 +178,42 @@ describe("a club runner's week", () => {
     expect((await missing('m')).missing).toEqual([dateOf(5), dateOf(6)]);
   });
 });
+
+// "Tomorrow's workout is not on your watch yet" went every evening to people who never had Garmin.
+describe('the evening reminder is not for somebody who never had Garmin', () => {
+  const remind = async () => { await sendEveningWatchReminders(w.client as never, NOW); return h.notified; };
+  const never = { garmin_auth: null, garmin_authed_at: null };
+
+  it('never connected: not told, about the club\'s week or their own', async () => {
+    clubSent();
+    w.runner('never', never);
+    w.plan(w.runner('t', { is_academy: true, ...never }), [4], 'אישי');
+    expect(await remind()).toEqual([]);
+  });
+
+  it('whoever had it once is: by either stamp, or by a workout that reached their Garmin', async () => {
+    const club = clubSent();
+    w.runner('authed', { garmin_auth: null });
+    w.runner('connected', { ...never, garmin_connected_at: '2026-10-01T08:00:00Z' });
+    w.delivery(w.runner('older', never), club, 1);
+    w.delivery(w.runner('notYet', never), club, 1, FAILED);
+    expect(await remind()).toEqual(['authed', 'connected', 'older']);
+  });
+
+  it('an expired link is reminded as before, whatever the stamps say', async () => {
+    const club = clubSent();
+    w.delivery(w.runner('expired', { garmin_authed_at: null }), club, 4, FAILED);
+    expect(await remind()).toEqual(['expired']);
+  });
+
+  it('it could not be read: the evening is not taken and nobody is told; the next run tells them once', async () => {
+    clubSent();
+    w.runner('authed', { garmin_auth: null });
+    const from = w.client.from, claim = vi.fn(async () => true);
+    w.client.from = ((t: string) => { const q = from.call(w.client, t); const select = q.select.bind(q); q.select = ((c: string, ...r: unknown[]) => select(/garmin_authed_at/.test(c) ? 'not_there' : c, ...(r as []))) as never; return q; }) as never;
+    await expect(sendEveningWatchReminders(w.client as never, NOW, claim)).rejects.toThrow();
+    expect([claim.mock.calls.length, h.notified]).toEqual([0, []]);
+    w.client.from = from;
+    expect(await remind()).toEqual(['authed']);
+  });
+});

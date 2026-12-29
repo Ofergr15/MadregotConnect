@@ -477,6 +477,20 @@ describe('notifyMainWorkoutFeedback', () => {
       expect(sent()[0].copy('en').title).not.toContain('%');
     });
 
+    it('parts missing in a plan with no repeats: one push as before, with the words of the website', async () => {
+      resolveExecutionVerdict.mockResolvedValue({ status: 'graded', score: 61, direction: 'incomplete' });
+      const said: Array<{ title: string; body: string }> = [];
+      for (const over of [{}, { partsNotReps: true }]) {
+        notifyAthlete.mockClear(); ledger().length = 0; mem.tables.athlete_activities.length = 0;
+        runPageScore.mockResolvedValue({ score: 61, direction: 'incomplete', ...over });
+        addRun('run-a', '06:00', 10, 50);
+        await prompt(); await prompt();
+        expect(notifyAthlete).toHaveBeenCalledTimes(1);
+        said.push(sent()[0].copy('he'));
+      }
+      expect(said[0].body).toContain('חסרות חזרות');
+      expect(said[1]).toEqual({ ...said[0], body: said[0].body.replace('חסרות חזרות', 'לא הושלמו כל חלקי האימון') });
+    });
     it("says the page's number, not the one graded here", async () => {
       resolveExecutionVerdict.mockResolvedValue({ status: 'graded', score: 92, direction: 'on_target' });
       runPageScore.mockResolvedValue({ score: 81, direction: 'too_slow' });

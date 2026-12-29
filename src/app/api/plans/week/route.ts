@@ -8,6 +8,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pickPlan, planRowsFilter, isAcademyOnly, rowsForReader } from '@/lib/plans/scope';
 import { pickedOneByHand } from '@/lib/plans/by-hand';
+import { clubDaysByPack } from '@/lib/plans/pack-copies';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
@@ -114,11 +115,22 @@ export async function GET(req: NextRequest) {
     const academyOnly = ownWeek && (isAcademyOnly(whoseRead?.data) || !!whoseYouth || (ownFrom !== null && weekStart >= ownFrom));
     // Not known whether they are a youth: an error, never the club's week and never "no plan".
     if (ownWeek && whoseYouth === null && !academyOnly) throw new YouthNotRead();
+    /**
+     * `myPack`: the pack the caller is in on that week, where `lane` says none (no plan, a week of their own, a week their pack has nothing in).
+     * It says "you are in a pack" and nothing about the paces: `lane` stays null there because the week's paces are not that pack's.
+     * Left out, never null: for a trainee with no pack, a youth, somebody on an easy week, and when it is not known.
+     */
+    const myPack = async (): Promise<{ myPack?: Lane }> => {
+      if (laneParam !== 'mine' || academyOnly || ownFrom !== null || !laneRead?.ok || !whose) return {};
+      const current = (whoseRead?.data as { group_id?: string | null } | null | undefined)?.group_id ?? null;
+      const history = await readPackHistory(supabase, [whose], { orThrow: true }).catch(() => null);
+      return history && packOn(history, current, weekStart) ? { myPack: laneRead.v } : {};
+    };
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
 
     // The caller's own academy week first, never another trainee's (lib/plans/scope.ts).
     // Staff see drafts, and a week written by hand is one: its club days are the published ones (lib/plans/by-hand.ts).
-    const plan = await pickedOneByHand(supabase, pickPlan(withoutDraftsFor(rows, !!caller.isStaff || !!caller.isSuperUser), whose), weekStart);
+    const plan = await pickedOneByHand(supabase, pickPlan(withoutDraftsFor(rows, !!caller.isStaff || !!caller.isSuperUser, !academyOnly), whose), weekStart);
 
     // One-day sessions on days the plan leaves empty are the week's too (lib/day-session/week-merge.ts).
     if (!academyOnly && !daySessionsAll.ok) throw daySessionsAll.e;
@@ -131,7 +143,7 @@ export async function GET(req: NextRequest) {
         const dayLane = readLane();
         return NextResponse.json({ hasPlan: true, hasClubPlan: false, weekStart, publishedAt: null, lane: dayLane, ownPlan: false, ...buildWeekBreakdown({ workouts: dayWorkouts }) });
       }
-      return NextResponse.json({ hasPlan: false, hasClubPlan: false, weekStart, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0 });
+      return NextResponse.json({ hasPlan: false, hasClubPlan: false, weekStart, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0, ...(await myPack()) });
     }
 
     let parsed = plan.parsed_workouts;
@@ -144,13 +156,19 @@ export async function GET(req: NextRequest) {
       if (workouts.length) parsed = { workouts };
       else lane = null;
     }
+    // Written by hand for them: the club's other days are their pack's, as on the watch.
+    const handCopies = laneOf && plan.athlete_id && !noPack && !academyOnly ? clubDaysByPack(plan.parsed_workouts) : null;
+    if (handCopies) {
+      lane = readLane() as Lane;
+      parsed = { workouts: handCopies[`group${lane}`].workouts };
+    }
 
     const breakdown = buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts, !plan.athlete_id) : parsed);
     // Lets the frontend show a "New" badge for a couple of days after the
     // plan first went out — not athlete-specific (no per-athlete read state
     // exists), but a reasonable proxy since a coach typically pushes once.
     const publishedAt = plan.status === 'pushed' ? await firstPublishedAt(supabase, plan) : null;
-    return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt, lane, ownPlan: !!plan.athlete_id, ...breakdown });
+    return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt, lane, ...(lane === null ? await myPack() : {}), ownPlan: !!plan.athlete_id, ...breakdown });
   } catch (error) {
     console.error('Plan week error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch week plan' }, { status: 500 });

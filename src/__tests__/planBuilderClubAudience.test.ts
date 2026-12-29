@@ -33,6 +33,7 @@ const { foldNotes, unifyPacks } = await import('@/lib/plan-builder/from-packs');
 const { draftVersionOf } = await import('@/lib/plan-builder/draft-version');
 const { clearYouthCache } = await import('@/lib/youth/world');
 const weekRoute = await import('@/app/api/plan-builder/weeks/[week]/route');
+const publishRoute = await import('@/app/api/plan-builder/weeks/[week]/publish/route');
 
 const W = '2026-12-27', NEXT = '2027-01-03';
 const step = (o: Record<string, unknown> = {}) => ({ order: 1, type: 'active', durationType: 'time', durationValue: 600, targetType: 'pace', ...o });
@@ -176,6 +177,13 @@ describe('who the club week reaches', () => {
     expect(db.tables.plan_push_status.map((x) => x.athlete_id)).not.toContain(ACAD);
   });
 
+  // "Next week's plan" was wrong for a week first published on its own Sunday.
+  it('the push of a first publish names the week it is about', async () => {
+    await publish();
+    const first = notes.filter((n) => n.kind === 'plan_published') as unknown as Array<{ copy: (l: string) => { body: string } }>;
+    expect([...new Set(first.map((n) => n.copy('he').body))]).toEqual(['התוכנית לשבוע של 27.12 עלתה']);
+  });
+
   it('one publish, one message: "tell me when the plan is up" only for whoever the coach\'s message did not tell', async () => {
     const go = async (o: Record<string, unknown>) => { notes.length = 0; await S.publishVersion(db.client, await S.saveDraft(db.client, W, FLAT, 'coach'), S.defaultOpts(o), 'coach'); };
     const got = (kind: string) => notes.filter((n) => n.kind === kind).map((n) => n.athleteId).sort();
@@ -185,6 +193,22 @@ describe('who the club week reaches', () => {
     await go({ notify: true });
     expect(got('plan_published')).toEqual([P1, P2, P3, NOWATCH].sort());
     expect(got('plan_ready')).toEqual([P2, P3].sort());
+  });
+
+  it('plan_ready_one_message: over quiet hours the inbox has it once, and nobody loses a message', async () => {
+    db.tables.athletes.find((a) => a.id === P2)!.notification_prefs = { plan_ready: true, program: false }; // closed the plan messages: they see plan_ready alone
+    db.tables.athletes.find((a) => a.id === NOWATCH)!.notification_prefs = {}; // did not ask
+    const go = async () => { notes.length = 0; await S.publishVersion(db.client, await S.saveDraft(db.client, W, FLAT, 'coach'), S.defaultOpts({ notify: true }), 'coach'); };
+    const ready = () => Object.fromEntries((notes as Array<{ athleteId: string; kind: string; pushOnly?: true }>).filter((n) => n.kind === 'plan_ready').map((n) => [n.athleteId, !!n.pushOnly]));
+    const again = () => { db.tables.weekly_plan_versions = []; db.tables.weekly_plans = []; };
+    for (const id of [P1, P2, P3]) did[id] = { subscriptions: 1, delivered: 0 };
+    await go();
+    expect(ready()).toEqual({ [P1]: false, [P2]: false, [P3]: false }); // off: as before
+    again(); db.tables.feature_enablements = [{ feature: 'plan_ready_one_message', scope_type: 'club', scope_id: '*', enabled: true }] as never;
+    did[P3] = { subscriptions: 1, delivered: 0, lost: true }; // nor did the inbox take it
+    await go();
+    expect(ready()).toEqual({ [P1]: true, [P2]: false, [P3]: false });
+    expect(notes.filter((n) => n.kind === 'plan_published').map((n) => n.athleteId).sort()).toEqual([P1, P2, P3, NOWATCH].sort());
   });
 
   it('published without the coach\'s message: whoever asked is told, as before', async () => {
@@ -377,6 +401,114 @@ describe('a web-planner week in the builder', () => {
   it('a week not sent yet can still be replaced from the builder', async () => {
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: DIFFER, status: 'draft', created_at: 'x' });
     await expect(publish()).resolves.toMatchObject({ pushed: 4 });
+  });
+});
+
+/** The app says it can ask (`asksBeforeReplace`); a week the website holds per pack and nobody sent is not replaced without a yes. */
+describe('a website week that was not sent', () => {
+  /** The web planner's "save as draft": the row alone, no version, so the builder shows an empty week. */
+  const webDraft = (parsed: unknown) => { db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: parsed, status: 'draft', created_at: 'x' }); };
+  const save = async (over: object = {}) => {
+    const r = await weekRoute.PUT(new Request('http://x/w', { method: 'PUT', body: JSON.stringify({ body: FLAT, ...over }) }) as never, { params: Promise.resolve({ week: W }) });
+    return { status: r.status, body: await r.json() };
+  };
+
+  it.each([['three different weeks', DIFFER], ['one week at three paces', GROUPED]])('an app that can ask is told first (%s), and nothing is saved', async (_n, parsed) => {
+    webDraft(parsed);
+    expect(await save({ asksBeforeReplace: true })).toEqual({ status: 409, body: { error: expect.stringMatching(/[א-ת]/), code: 'unsent_week', week: W, packs: [1, 2, 3] } });
+    expect(db.tables.weekly_plan_versions).toEqual([]);
+    expect(club()).toMatchObject({ status: 'draft', parsed_workouts: parsed });
+  });
+
+  it('the coach said yes: saved, published, and not asked again on the next save', async () => {
+    webDraft(DIFFER);
+    expect((await save({ asksBeforeReplace: true, replaceUnsent: true })).status).toBe(200);
+    expect((await save({ asksBeforeReplace: true })).status).toBe(200);
+    await S.publishVersion(db.client, (await S.draftFor(db.client, W))!, S.defaultOpts(), 'coach');
+    expect(club().status).toBe('pushed');
+  });
+
+  /** The draft was saved first, the website's week after it: no save is left to ask. */
+  const publishNow = async (over: object = {}) => {
+    const r = await publishRoute.POST(new Request('http://x/p', { method: 'POST', body: JSON.stringify({ mode: 'now', ...over }) }) as never, { params: Promise.resolve({ week: W }) });
+    return { status: r.status, body: await r.json() };
+  };
+  const LATER = new Date(Date.now() + 3 * 86400_000).toISOString();
+
+  it.each([['now', {}], ['later', { mode: 'scheduled', publishAt: LATER }]])('a publish (%s) of an older draft asks too, and the website week stays', async (_n, when) => {
+    await save();
+    webDraft(DIFFER);
+    expect(await publishNow({ ...when, asksBeforeReplace: true })).toMatchObject({ status: 409, body: { code: 'unsent_week', week: W, packs: [1, 2, 3] } });
+    expect(club()).toMatchObject({ status: 'draft', parsed_workouts: DIFFER });
+    expect(db.tables.weekly_plan_versions).toMatchObject([{ state: 'draft' }]);
+    expect(sent).toEqual([]);
+  });
+
+  it('a publish from an app that is out, or after a yes, goes out and replaces it', async () => {
+    for (const over of [{}, { asksBeforeReplace: true, replaceUnsent: true }]) {
+      db.tables.weekly_plans.length = 0; db.tables.weekly_plan_versions.length = 0;
+      await save();
+      webDraft(DIFFER);
+      expect((await publishNow(over)).status).toBe(200);
+      expect(club().status).toBe('pushed');
+      expect(club().parsed_workouts).not.toEqual(DIFFER);
+    }
+  });
+
+  it('a yes at the save is not asked for again at the publish', async () => {
+    webDraft(DIFFER);
+    await save({ asksBeforeReplace: true, replaceUnsent: true });
+    expect((await publishNow({ asksBeforeReplace: true })).status).toBe(200);
+  });
+
+  it('copy last week asks the same', async () => {
+    await webPlanner(GROUPED, W);
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: NEXT, parsed_workouts: DIFFER, status: 'draft', created_at: 'x' });
+    await expect(S.copyLastWeek(db.client, NEXT, 'coach', null, undefined, undefined, { asksBeforeReplace: true })).rejects.toMatchObject({ code: 'unsent_week', week: NEXT });
+    await expect(S.copyLastWeek(db.client, NEXT, 'coach')).resolves.toBeTruthy();
+  });
+
+  it('nobody is asked about a week of one list, a sent one, or one taken back that the builder shows whole', async () => {
+    webDraft(FLAT);
+    expect((await save({ asksBeforeReplace: true })).status).toBe(200);
+    db.tables.weekly_plans.length = 0; db.tables.weekly_plan_versions.length = 0;
+    await webPlanner(GROUPED);
+    expect((await save({ asksBeforeReplace: true })).status).toBe(200);
+    db.tables.weekly_plans.length = 0; db.tables.weekly_plan_versions.length = 0;
+    await webPlanner(GROUPED);
+    await S.unpublish(db.client, W);
+    expect((await save({ asksBeforeReplace: true })).status).toBe(200);
+  });
+
+  /** The website keeps one row per club week: the next save there is written over it, with the same id. */
+  const webSaves = (parsed: unknown) => { Object.assign(club(), { parsed_workouts: parsed, status: 'draft' }); };
+  const OTHER = { ...DIFFER, group2: { workouts: GROUPED.group2.workouts.slice(0, 1) } };
+  const asks = { status: 409, body: { code: 'unsent_week', packs: [1, 2, 3] } };
+
+  it('a yes is about the week that was seen: another one stored in the same row is asked about', async () => {
+    webDraft(DIFFER);
+    await save({ asksBeforeReplace: true, replaceUnsent: true });
+    webSaves(OTHER);
+    expect(await save({ asksBeforeReplace: true })).toMatchObject(asks);
+    expect(await publishNow({ asksBeforeReplace: true })).toMatchObject(asks);
+    expect(club()).toMatchObject({ status: 'draft', parsed_workouts: OTHER });
+  });
+
+  it('a yes ends when its draft goes out: the same week stored again is asked about', async () => {
+    webDraft(DIFFER);
+    await save({ asksBeforeReplace: true, replaceUnsent: true });
+    await publishNow({ asksBeforeReplace: true });
+    webSaves(DIFFER);
+    expect(await save({ asksBeforeReplace: true })).toMatchObject(asks);
+  });
+
+  it('a week taken back and then changed on the website is asked about', async () => {
+    await webPlanner(GROUPED);
+    await S.unpublish(db.client, W);
+    const changed = structuredClone(GROUPED);
+    changed.group1.workouts[2].name = changed.group2.workouts[2].name = changed.group3.workouts[2].name = 'ארוכה';
+    webSaves(changed);
+    expect(await save({ asksBeforeReplace: true })).toMatchObject(asks);
   });
 });
 

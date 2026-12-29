@@ -6,7 +6,7 @@ import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { ensureGroupChannel, groupChannelId, groupChatMembers, ownGroups } from '@/lib/group-chat/server';
+import { ensureGroupChannel, groupChannelId, groupChatMembers, ownGroups, ROOM_OWNER } from '@/lib/group-chat/server';
 import { hasPackChat } from '@/lib/group-chat/switch';
 import { sharedYouthRead } from '@/lib/youth/chat';
 import {
@@ -177,9 +177,9 @@ export async function POST(request: Request) {
         // that failed is tried again by the next open, once.
         const key = syncKey(groupId, [...room, ...(roster.stay ?? [])]); // a change in who may stay counts too
         if (!recentlySynced.fresh(groupId, key)) {
-          const { clean, gone } = await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
+          const { clean, gone, waiting } = await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, ROOM_OWNER);
           // Somebody on the roster is out of the club: the key would be the same when they are back, so it is not kept.
-          if (clean && !gone?.length) recentlySynced.mark(groupId, key);
+          if (clean && !gone?.length && !waiting?.length) recentlySynced.mark(groupId, key);
         }
       })(),
     ]);

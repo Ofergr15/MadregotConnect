@@ -24,6 +24,13 @@ describe('MyTestsCard copy', () => {
     expect(heKeys).toEqual([...heKeys].sort());
   });
 
+  it('counts the days in Israel: at 00:30 on 1.1 a test of that morning is today', () => {
+    const t = tFor('he'), night = new Date('2027-01-01T00:30:00+02:00');
+    expect(nextLabel(inv({ confirmedSlot: '2027-01-01T05:00:00Z' }), night, t).big).toBe('היום');
+    expect(nextLabel(inv({ confirmedSlot: '2027-01-02T07:00:00+02:00' }), night, t).big).toBe('מחר');
+    expect(nextLabel(inv({ confirmedSlot: '2027-01-01T05:00:00Z' }), new Date('2026-12-31T23:30:00+02:00'), t).big).toBe('מחר');
+  });
+
   it('keeps the Hebrew labels it had before', () => {
     const t = tFor('he');
     expect(nextLabel(inv({}), now, t)).toEqual({ big: 'בתיאום', small: 'עם המאמן' });

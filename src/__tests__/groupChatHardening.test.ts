@@ -71,6 +71,8 @@ beforeEach(() => {
 });
 
 describe('group chat membership', () => {
+  /** Everybody asked about is in the club. */
+  const club = { from: () => ({ select: () => ({ in: async (_col: string, ids: string[]) => ({ data: ids.map((id) => ({ id, email: `${id}@x`, status: 'active' })), error: null }) }) }) };
   it('diffs the channel against who belongs', () => {
     expect(membersLeaving(['a', 'b', 'old', 'old', ''], ['a', 'b', 'new'])).toEqual(['old']);
     expect(membersLeaving(['a'], ['a'])).toEqual([]);
@@ -78,7 +80,7 @@ describe('group chat membership', () => {
 
   it('removes members who changed group, left the pack or were removed as coach', async () => {
     h.current = ['a', 'b', 'moved', 'removed-coach'];
-    const r = await ensureGroupChannel(h.stream as never, {} as never, 'g1', { ids: ['a', 'b'], complete: true }, 'a');
+    const r = await ensureGroupChannel(h.stream as never, club as never, 'g1', { ids: ['a', 'b'], complete: true }, 'a');
     expect(h.channel.addMembers).toHaveBeenCalledWith(['a', 'b']);
     expect(h.channel.removeMembers).toHaveBeenCalledWith(['moved', 'removed-coach']);
     expect(r.removed).toEqual(['moved', 'removed-coach']);
@@ -86,7 +88,7 @@ describe('group chat membership', () => {
 
   it('removes nobody when the channel already matches', async () => {
     h.current = ['a', 'b'];
-    await ensureGroupChannel(h.stream as never, {} as never, 'g1', { ids: ['a', 'b'], complete: true }, 'a');
+    await ensureGroupChannel(h.stream as never, club as never, 'g1', { ids: ['a', 'b'], complete: true }, 'a');
     expect(h.channel.removeMembers).not.toHaveBeenCalled();
   });
 });

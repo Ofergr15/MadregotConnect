@@ -53,16 +53,22 @@ export async function readRunMatch(supabase: SupabaseServer, activityId: string)
   return null;
 }
 
-/** Batch form for the feed: activity id → match. Same fallback, and throws the same. */
+/** How many ids go in one address: an academy's week is hundreds of runs, and the list is part of the request's line. */
+const IDS_AT_ONCE = 100;
+
+/** Batch form for the feed: activity id → match. Same fallback, and throws the same: one part that was not read, and there is no answer. */
 export async function readRunMatches(supabase: SupabaseServer, activityIds: string[]): Promise<Map<string, RunMatch>> {
   const out = new Map<string, RunMatch>();
   if (!activityIds.length) return out;
   for (const cols of SHAPES) {
-    const res = await supabase.from('activity_plan_matches').select(`activity_id, ${cols}`).in('activity_id', activityIds);
-    if (res.error && missingAny(res.error)) continue;
-    if (res.error && !isMissingTable(res.error)) throw res.error;
-    if (res.error) return out;
-    for (const row of (res.data || []) as unknown as Row[]) out.set(row.activity_id!, toMatch(row));
+    const parts = Array.from({ length: Math.ceil(activityIds.length / IDS_AT_ONCE) }, (_, i) => activityIds.slice(i * IDS_AT_ONCE, (i + 1) * IDS_AT_ONCE));
+    const all = await Promise.all(parts.map(async (ids) => supabase.from('activity_plan_matches').select(`activity_id, ${cols}`).in('activity_id', ids)));
+    const errors = all.map((res) => res.error).filter(Boolean);
+    const failed = errors.find((error) => !missingAny(error) && !isMissingTable(error as never));
+    if (failed) throw failed;
+    if (errors.some(missingAny)) continue;
+    if (errors.length) return out;
+    for (const res of all) for (const row of (res.data || []) as unknown as Row[]) out.set(row.activity_id!, toMatch(row));
     return out;
   }
   return out;
@@ -93,9 +99,10 @@ export async function recordingsAround(supabase: SupabaseServer, runs: RunOfDay[
 
 /**
  * The dropped copies of each of these runs, for the runs that are the kept recording. One read for all of them, and none
- * when they are all from before the first day. Not read: none, and the runs are graded alone, as before.
+ * when they are all from before the first day. Not read: none, and the runs are graded alone, as before (`orThrow`: it throws,
+ * for a run under `score_one_truth`: graded alone it would have another score).
  */
-export async function droppedCopiesOf(supabase: SupabaseServer, runs: RunOfDay[]): Promise<Map<string, string[]>> {
+export async function droppedCopiesOf(supabase: SupabaseServer, runs: RunOfDay[], opts: { orThrow?: boolean } = {}): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   const asked = runs.filter((r) => activityLocalDateStr(r.start_time) >= COPY_MATCH_FROM);
   if (!asked.length) return out;
@@ -104,15 +111,15 @@ export async function droppedCopiesOf(supabase: SupabaseServer, runs: RunOfDay[]
     const ids = new Set(asked.map((r) => r.id));
     for (const [copy, kept] of keptCopies(rows)) if (ids.has(kept)) out.set(kept, [...(out.get(kept) ?? []), copy]);
     return out;
-  } catch { return new Map(); }
+  } catch (err) { if (opts.orThrow) throw err; return new Map(); }
 }
 
 /** The match each of these runs has through its dropped copy. Ask only for runs with no match of their own: that one stands. */
-export async function readCopyMatches(supabase: SupabaseServer, runs: RunOfDay[]): Promise<Map<string, RunMatch>> {
+export async function readCopyMatches(supabase: SupabaseServer, runs: RunOfDay[], opts: { orThrow?: boolean } = {}): Promise<Map<string, RunMatch>> {
   const out = new Map<string, RunMatch>();
-  const copies = await droppedCopiesOf(supabase, runs);
-  // Not read: none, and the runs are graded alone, as before.
-  const matches = await readRunMatches(supabase, [...copies.values()].flat()).catch(() => new Map<string, RunMatch>());
+  const copies = await droppedCopiesOf(supabase, runs, opts);
+  // Not read: none, and the runs are graded alone, as before (`orThrow`: it throws).
+  const matches = await readRunMatches(supabase, [...copies.values()].flat()).catch((err) => { if (opts.orThrow) throw err; return new Map<string, RunMatch>(); });
   for (const [kept, ids] of copies) {
     const id = ids.find((x) => matches.has(x));
     if (id) out.set(kept, matches.get(id)!);
@@ -138,4 +145,14 @@ export async function saveResolvedLane(
       .update({ resolved_lane: resolved.lane, lane_source: resolved.source })
       .eq('activity_id', activityId);
   } catch { /* best effort */ }
+}
+
+/** Of these runs, the copies the grids drop, each with the recording that is kept, when both began on one day. Not read: none (`orThrow`: it throws). */
+export async function keptRecordings(supabase: SupabaseServer, runs: RunOfDay[], opts: { orThrow?: boolean } = {}): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    const rows = await recordingsAround(supabase, runs), day = new Map(rows.map((r) => [r.id, activityLocalDateStr(r.start_time)])), ids = new Set(runs.map((r) => r.id));
+    for (const [copy, kept] of keptCopies(rows)) if (ids.has(copy) && day.get(copy) === day.get(kept)) out.set(copy, kept);
+    return out;
+  } catch (err) { if (opts.orThrow) throw err; return new Map(); }
 }

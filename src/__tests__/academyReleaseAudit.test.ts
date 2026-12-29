@@ -3,6 +3,9 @@ import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { toLibrarySteps, type BookStep } from '@/lib/academy/book-steps';
 import { effortFromPace, effortFromZone } from '@/lib/academy/book-steps';
+import { convertToGarminWorkout } from '@/lib/garmin/converter';
+import { withTextMark } from '@/lib/garmin/watch-text';
+import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { BAND_PACE_NOTE } from '@/lib/academy/day-send';
 
 /**
@@ -97,7 +100,7 @@ function seed() {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled'],
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'published_at', 'published_by', 'created_by', 'created_at'],
-      workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'status', 'garmin_workout_id', 'workout_key', 'error_message', 'created_at', 'workout_name', 'workout_data'],
+      workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'status', 'garmin_workout_id', 'workout_key', 'error_message', 'created_at', 'workout_name', 'workout_data', 'provider', 'superseded_at', 'device_confirmed_at'],
       academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status', 'notes', 'author_id', 'approved_by', 'approved_at', 'updated_at'],
       academy_coach_decisions: ['id', 'athlete_id', 'coach_id', 'kind', 'action', 'basis_test_date', 'week_start', 'changes', 'evidence', 'reason', 'created_at'],
       athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'garmin_workout_id'],
@@ -287,6 +290,62 @@ describe('(c) the group line → the group\'s session at the trainee\'s paces �
     // Another day of the week was corrected: this one is still what the watch holds.
     row.parsed_workouts = { ...asSent, workouts: [...asSent.workouts, { dayOfWeek: 5, name: 'קל', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] }] };
     expect(await said()).toEqual([true, true]);
+  });
+
+  it('the club\'s week, for a trainee of a pack: a day the coach edited after the send is not on the watch either', async () => {
+    db.tables.athletes.find((a) => a.id === TRAINEE)!.group_id = db.tables.groups[1]!.id;
+    const plan = clubWeek([{ dayOfWeek: 2, name: 'שלישי', km: 10 }, { dayOfWeek: 4, name: 'חמישי', km: 8 }]) as unknown as string | { id: string };
+    const row = db.tables.weekly_plans.find((p) => p.id === (typeof plan === 'string' ? plan : plan.id))!;
+    const copies = packWeekForWatch(packCopies(row.parsed_workouts)!, 'group2');
+    for (const w of copies) {
+      db.tables.workout_deliveries.push({ id: uid(), athlete_id: TRAINEE, plan_id: row.id, workout_key: w.workoutKey, workout_date: `2026-10-${11 + w.dayOfWeek}`, status: 'success',
+        workout_data: withTextMark(convertToGarminWorkout(w, {})), created_at: '2026-10-12T08:00:00Z', provider: 'garmin', superseded_at: null, device_confirmed_at: null });
+    }
+    const said = async () => {
+      asCoach();
+      const board = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
+      asTrainee();
+      return [...[2, 4].map((d) => board.workouts.find((w: { date: string }) => w.date === `2026-10-${11 + d}`).onWatch), (await json(home(TRAINEE))).card.onWatch];
+    };
+    expect(await said()).toEqual([true, true, true]);
+    const grow = (v: unknown): void => { if (Array.isArray(v)) v.forEach(grow); else if (v && typeof v === 'object') { const o = v as Record<string, unknown>; if (o.dayOfWeek === 2) (o.steps as Array<{ durationValue: number }>)[0].durationValue += 500; else Object.values(o).forEach(grow); } };
+    grow(row.parsed_workouts);
+    expect(await said()).toEqual([false, true, false]);
+    // What went out is not known: as before.
+    for (const d of db.tables.workout_deliveries) d.workout_data = null;
+    expect(await said()).toEqual([true, true, true]);
+  });
+
+  it.each([['no parts named', {}, {}], ['a morning and an evening', { partKind: 'main' }, { partKind: 'evening' }]])('two workouts on a day of the club\'s week, %s: only the one that was edited loses its mark, and the day is marked by its main one', async (_n, first, second) => {
+    db.tables.athletes.find((a) => a.id === TRAINEE)!.group_id = db.tables.groups[1]!.id;
+    const id = clubWeek([{ dayOfWeek: 2, name: 'שלישי', km: 10 }, { dayOfWeek: 2, name: 'ערב', km: 5 }]);
+    const row = db.tables.weekly_plans.find((p) => p.id === id)!;
+    [first, second].forEach((part, i) => Object.assign(row.parsed_workouts.workouts[i], part));
+    const asSent = structuredClone(row.parsed_workouts);
+    const copies = packWeekForWatch(packCopies(row.parsed_workouts)!, 'group2');
+    expect(new Set(copies.map((w) => w.workoutKey)).size).toBe(2);
+    const deliver = (list: typeof copies) => {
+      db.tables.workout_deliveries.length = 0;
+      for (const w of list) db.tables.workout_deliveries.push({ id: uid(), athlete_id: TRAINEE, plan_id: id, workout_key: w.workoutKey, workout_date: '2026-10-13', status: 'success',
+        workout_data: withTextMark(convertToGarminWorkout(w, {})), created_at: '2026-10-12T08:00:00Z', provider: 'garmin', superseded_at: null, device_confirmed_at: null });
+    };
+    /** `edited`: the places in the day of what the coach changed after the send. */
+    const said = async (...edited: number[]) => {
+      row.parsed_workouts = structuredClone(asSent);
+      for (const i of edited) row.parsed_workouts.workouts[i].steps[0].durationValue += 500;
+      asCoach();
+      const board = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
+      asTrainee();
+      return [board.workouts.find((w: { date: string }) => w.date === '2026-10-13').onWatch, (await json(home(TRAINEE))).card.onWatch];
+    };
+    deliver(copies);
+    expect(await said()).toEqual([true, true]);
+    expect(await said(1)).toEqual([true, true]);
+    expect(await said(0)).toEqual([false, false]);
+    expect(await said(0, 1)).toEqual([false, false]);
+    // Only the second went out: once it was edited, nothing of the day is there as it is now.
+    deliver(copies.slice(1));
+    expect(await said(1)).toEqual([false, false]);
   });
 });
 

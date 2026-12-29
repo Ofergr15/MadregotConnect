@@ -119,7 +119,7 @@ export const PUSH_CATALOG = {
 
   // ── Weekly plan (lib/plan-builder/server.ts) ─────────────────────────────
   'plan.published.title': { he: 'תוכנית חדשה', en: 'New plan' },
-  'plan.published.body': { he: 'התוכנית לשבוע הבא עלתה', en: "Next week's plan is up" },
+  'plan.published.body': { he: 'התוכנית לשבוע של {date} עלתה', en: 'The plan for the week of {date} is up' },
   // Item 153 (switch saturday_plan_push): once per runner and week. Packs quiet, academy with the week, online with the workouts.
   'plan.week.pack.title': { he: 'יש תוכנית חדשה לשבוע', en: "There's a new plan for the week" },
   'plan.week.academy.title': { he: 'התוכנית לשבוע מוכנה', en: 'The plan for the week is ready' },
@@ -235,6 +235,8 @@ export const PUSH_CATALOG = {
   'draft.approved.body': { he: 'מה ששלחת לאישור פורסם', en: 'What you sent for approval is now published' },
   'draft.rejected.title': { he: 'לא אושר הפעם', en: 'Not approved this time' },
   'draft.rejected.body': { he: 'מה ששלחת לאישור לא יצא', en: "What you sent for approval wasn't published" },
+  'draft.unclear.title': { he: 'לא יפורסם שוב, וייתכן שכבר יצא', en: "Won't be sent again, and may already be out" },
+  'draft.unclear.body': { he: 'לא ברור אם מה ששלחת לאישור יצא. אפשר לבדוק בפיד', en: "It isn't clear whether what you sent for approval went out. You can check the feed" },
 
   // ── Club cheer broadcast (admin/cheers) — the body is the admin's own text ─
   'cheer.title': { he: '🏅 מגיע ל־{first} ברכה', en: '🏅 {first} deserves a cheer' },
@@ -373,11 +375,14 @@ export function podiumDeliveredCopy(
   return { title: msg(locale, 'podium.delivered.title'), body };
 }
 
-/** plan_published / plan_changed — the runners' push on publish. `body` is the coach's own text or the change list when there is one. */
-export function planPublishedCopy(locale: unknown, p: { changed: boolean; body: string | null }): PushCopy {
+/**
+ * plan_published / plan_changed — the runners' push on publish. `body` is the coach's own text or the change list when
+ * there is one; else the line names the week: "next week" is wrong once that week has begun.
+ */
+export function planPublishedCopy(locale: unknown, p: { changed: boolean; body: string | null; week: string }): PushCopy {
   return {
     title: msg(locale, p.changed ? 'plan.changed.title' : 'plan.published.title'),
-    body: (p.body ?? msg(locale, 'plan.published.body')).slice(0, 400),
+    body: (p.body ?? msg(locale, 'plan.published.body', { date: weekDate(p.week) })).slice(0, 400),
   };
 }
 
@@ -411,8 +416,8 @@ export function planChangedCopyFor(locale: unknown, p: { week: string; body: str
 }
 
 /** plan_changed — the staff copy of a republish. */
-export function planChangedStaffCopy(locale: unknown, p: { body: string | null }): PushCopy {
-  return { title: msg(locale, 'plan.changed.staffTitle'), body: (p.body ?? msg(locale, 'plan.published.body')).slice(0, 400) };
+export function planChangedStaffCopy(locale: unknown, p: { body: string | null; week: string }): PushCopy {
+  return { title: msg(locale, 'plan.changed.staffTitle'), body: (p.body ?? msg(locale, 'plan.published.body', { date: weekDate(p.week) })).slice(0, 400) };
 }
 
 /** plan_ready — opt-in "tell me when the plan is up". `week` is the YYYY-MM-DD Sunday. */
@@ -561,7 +566,8 @@ export function draftRequestCopy(locale: unknown, p: { name: string | null | und
 }
 
 /** content_draft — the owner's answer to whoever asked. */
-export function draftDecisionCopy(locale: unknown, p: { approved: boolean; title: string | null | undefined }): PushCopy {
+export function draftDecisionCopy(locale: unknown, p: { approved: boolean; title: string | null | undefined; /** Turned down after a try that may have gone out: "not published" is not claimed. */ unclear?: boolean }): PushCopy {
+  if (p.unclear) return { title: msg(locale, 'draft.unclear.title'), body: p.title || msg(locale, 'draft.unclear.body') };
   return p.approved
     ? { title: msg(locale, 'draft.approved.title'), body: p.title || msg(locale, 'draft.approved.body') }
     : { title: msg(locale, 'draft.rejected.title'), body: p.title || msg(locale, 'draft.rejected.body') };

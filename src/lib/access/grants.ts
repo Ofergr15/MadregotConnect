@@ -1,7 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { noteSwallowed } from '@/lib/errors/swallowed';
-import { storedJson } from './stored-json';
+import { saveOver, storedJson, storedRow, untilStored } from './stored-json';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -93,20 +93,25 @@ export async function readLog(supabase: Db): Promise<LogEntry[]> {
 }
 
 // What a change is written on top of: never the cache, and never "nobody" for a failed read.
-export const grantsToChange = async (supabase: Db): Promise<Grants> =>
-  (await storedJson(supabase, GRANTS_KEY, (v): v is Grants => !!v && typeof v === 'object' && !Array.isArray(v))) ?? {};
-const logToChange = async (supabase: Db): Promise<LogEntry[]> =>
-  (await storedJson(supabase, LOG_KEY, (v): v is LogEntry[] => Array.isArray(v))) ?? [];
+const isGrants = (v: unknown): v is Grants => !!v && typeof v === 'object' && !Array.isArray(v);
+export const grantsToChange = async (supabase: Db): Promise<Grants> => (await storedJson(supabase, GRANTS_KEY, isGrants)) ?? {};
+const changeLog = (supabase: Db, change: (log: LogEntry[]) => LogEntry[]): Promise<void> => untilStored('access log', async () => {
+  const row = await storedRow(supabase, LOG_KEY, (v): v is LogEntry[] => Array.isArray(v));
+  return await saveOver(supabase, LOG_KEY, row, change(row?.value ?? []).slice(0, 300)) ? { out: undefined } : null;
+});
 
 /** One entry in the log, newest first (kept to 300). Throws when the log cannot be read or written. */
 export async function appendLog(supabase: Db, entry: Omit<LogEntry, 'at'>): Promise<void> {
-  const log = await logToChange(supabase);
-  const now = new Date().toISOString();
-  const { error } = await supabase.from('app_settings').upsert({ key: LOG_KEY, value: JSON.stringify([{ ...entry, at: now }, ...log].slice(0, 300)), updated_at: now }, { onConflict: 'key' });
-  if (error) throw error;
+  const line: LogEntry = { ...entry, at: new Date().toISOString() };
+  await changeLog(supabase, (log) => [line, ...log]);
 }
 
-/** Set one person's level for one part, and write it to the log. */
+/** `grant` as this person's, or no entry for them when nothing is left in it. The others stay as read. */
+function withGrant(grants: Grants, athleteId: string, grant: Grant): Grants {
+  const { [athleteId]: _old, ...others } = grants;
+  return Object.keys(grant).length ? { ...others, [athleteId]: grant } : others;
+}
+
 /** Who may order Podium for other members: the super user, an admin, and whoever was given it. */
 export function canOrderForOthers(u: { athleteId: string | null; isSuperUser?: boolean; role?: string; roles?: string[] }, grants: Grants): boolean {
   if (u.isSuperUser || u.role === 'admin' || u.roles?.includes('admin')) return true;
@@ -115,39 +120,62 @@ export function canOrderForOthers(u: { athleteId: string | null; isSuperUser?: b
 
 /** Give or take "order Podium for others" (the permissions screen's group, 10-29). */
 export async function setPodiumForOthers(supabase: Db, input: { athleteId: string; on: boolean }): Promise<Grants> {
-  const grants = await grantsToChange(supabase);
-  const next: Grants = { ...grants };
-  const { podium: _p, ...rest } = next[input.athleteId] ?? {};
-  const kept: Grant = input.on ? { ...rest, podium: { forOthers: true } } : rest;
-  if (Object.keys(kept).length) next[input.athleteId] = kept; else delete next[input.athleteId];
-  const { error } = await supabase.from('app_settings').upsert({ key: GRANTS_KEY, value: JSON.stringify(next), updated_at: new Date().toISOString() }, { onConflict: 'key' });
-  if (error) throw error;
+  const next = await untilStored('access grants', async () => {
+    const row = await storedRow(supabase, GRANTS_KEY, isGrants);
+    const grants = row?.value ?? {};
+    const { podium: _p, ...rest } = grants[input.athleteId] ?? {};
+    const out = withGrant(grants, input.athleteId, input.on ? { ...rest, podium: { forOthers: true } } : rest);
+    return await saveOver(supabase, GRANTS_KEY, row, out) ? { out } : null;
+  });
   cache = { at: Date.now(), grants: next };
   return next;
 }
 
+/**
+ * Set one person's level for one part, and write it to the log. Two admins at once: the later save reads
+ * again and changes only its own part, so a right that was just taken away does not come back with it.
+ * The log line is stored FIRST: a level never changes without its line. If the level is then not stored,
+ * the line goes; only when that fails too does a line stay for a change that was not made.
+ */
 export async function setContentLevel(supabase: Db, input: {
   athleteId: string; kind: ContentKind; level: Level; by: string | null; byName?: string | null; name?: string | null;
 }): Promise<Grants> {
-  const grants = await grantsToChange(supabase);
-  const prev = asLevel(grants[input.athleteId]?.content?.[input.kind]);
-  const content = { ...(grants[input.athleteId]?.content ?? {}) };
-  if (input.level === 0) delete content[input.kind]; else content[input.kind] = input.level;
-  const next: Grants = { ...grants };
-  // The other grants this person holds (podium) stay when the last content part goes.
-  const { content: _old, ...rest } = next[input.athleteId] ?? {};
-  const kept: Grant = Object.keys(content).length ? { ...rest, content } : rest;
-  if (Object.keys(kept).length) next[input.athleteId] = kept; else delete next[input.athleteId];
-  const now = new Date().toISOString();
-  const rows = [{ key: GRANTS_KEY, value: JSON.stringify(next), updated_at: now }];
-  if (prev !== input.level) {
-    const log = await logToChange(supabase);
-    const entry: LogEntry = { at: now, by: input.by, byName: input.byName ?? null, athleteId: input.athleteId, name: input.name ?? null, kind: input.kind, from: prev, to: input.level };
-    rows.push({ key: LOG_KEY, value: JSON.stringify([entry, ...log].slice(0, 300)), updated_at: now });
+  const at = new Date().toISOString();
+  const mine = (e: LogEntry) => e.at === at && e.by === input.by && e.athleteId === input.athleteId && e.kind === input.kind;
+  let logged: Level | null = null;
+  try {
+    const next = await untilStored('access grants', async () => {
+      const row = await storedRow(supabase, GRANTS_KEY, isGrants);
+      const grants = row?.value ?? {};
+      // The other grants this person holds (podium) stay when the last content part goes.
+      const { content: old, ...rest } = grants[input.athleteId] ?? {};
+      const from = asLevel(old?.[input.kind]);
+      if (from === input.level) {
+        // Somebody else made this very change between our read and our save: theirs is the line that stays.
+        if (logged !== null) await changeLog(supabase, (log) => log.filter((e) => !mine(e)));
+        return { out: grants };
+      }
+      if (logged !== from) {
+        const entry: LogEntry = { at, by: input.by, byName: input.byName ?? null, athleteId: input.athleteId, name: input.name ?? null, kind: input.kind, from, to: input.level };
+        await changeLog(supabase, (log) => [entry, ...log.filter((e) => !mine(e))]);
+        logged = from;
+      }
+      const { [input.kind]: _level, ...content } = old ?? {};
+      if (input.level !== 0) Object.assign(content, { [input.kind]: input.level });
+      const out = withGrant(grants, input.athleteId, Object.keys(content).length ? { ...rest, content } : rest);
+      return await saveOver(supabase, GRANTS_KEY, row, out) ? { out } : null;
+    });
+    cache = { at: Date.now(), grants: next };
+    return next;
+  } catch (err) {
+    if (logged !== null) await dropUnstored(supabase, input, mine).catch((e) => noteSwallowed('access.grants.log', e));
+    throw err;
   }
-  // The grant and its log line in one statement: both are stored or neither is.
-  const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' });
-  if (error) throw error;
-  cache = { at: Date.now(), grants: next };
-  return next;
+}
+
+/** The save failed: its log line goes, unless the level is there after all (stored, and only the answer was lost). */
+async function dropUnstored(supabase: Db, input: { athleteId: string; kind: ContentKind; level: Level }, mine: (e: LogEntry) => boolean): Promise<void> {
+  const row = await storedRow(supabase, GRANTS_KEY, isGrants);
+  if (asLevel(row?.value?.[input.athleteId]?.content?.[input.kind]) === input.level) return;
+  await changeLog(supabase, (log) => log.filter((e) => !mine(e)));
 }

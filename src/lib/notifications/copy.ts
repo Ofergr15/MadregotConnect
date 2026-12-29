@@ -381,6 +381,8 @@ export function feedPostCopy(
 const EXECUTION_PUSH: Record<string, { he: string; en: string; emoji: string }> = {
   on_target: { he: 'בוצע לפי התוכנית', en: 'Ran to plan', emoji: '🎯' },
   incomplete: { he: 'חסרות חזרות', en: 'Reps missing', emoji: '🧩' },
+  // The plan has no repeats: the website's own sentence (execution.dir_incomplete_parts).
+  incomplete_parts: { he: 'לא הושלמו כל חלקי האימון', en: 'Did not complete every part of the session', emoji: '🧩' },
   too_fast: { he: 'מהר מהמתוכנן', en: 'Faster than planned', emoji: '⚡' },
   too_slow: { he: 'לאט מהמתוכנן', en: 'Slower than planned', emoji: '⏱️' },
   mixed: { he: 'קצב לא אחיד', en: 'Uneven pacing', emoji: '📊' },
@@ -398,7 +400,7 @@ export function postWorkoutPromptCopy(
      * planned workout behind it — which is most easy runs — and in that case the
      * wording below is exactly what it has always been.
      */
-    execution?: { score: number; direction: string } | null,
+    execution?: { score: number; direction: string; partsNotReps?: boolean } | null,
     /** Does the page this opens ask this runner anything (`feedback_pain`)? If not, neither do the words. */
     asks: boolean,
     /** The question in the coach's words (lib/feedback/question-text.ts), in both languages. None = ours. */
@@ -406,9 +408,10 @@ export function postWorkoutPromptCopy(
   },
 ): PushCopy {
   const label = runTypeLabel(locale, p.activityType);
-  const verdict = p.execution && EXECUTION_PUSH[p.execution.direction]
-    ? { ...EXECUTION_PUSH[p.execution.direction], score: p.execution.score }
-    : null;
+  const said = p.execution && EXECUTION_PUSH[
+    p.execution.direction === 'incomplete' && p.execution.partsNotReps ? 'incomplete_parts' : p.execution.direction
+  ];
+  const verdict = p.execution && said ? { ...said, score: p.execution.score } : null;
 
   if (!p.asks) {
     const he = locale === 'he';

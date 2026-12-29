@@ -105,17 +105,17 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
   });
 
   it('4 plan_published / plan_changed (runners)', () => {
-    expect(planPublishedCopy('he', { changed: false, body: null })).toEqual({ title: 'תוכנית חדשה', body: 'התוכנית לשבוע הבא עלתה' });
-    expect(planPublishedCopy('he', { changed: true, body: 'יום ג׳ — שינוי' })).toEqual({ title: 'עדכון בתוכנית', body: 'יום ג׳ — שינוי' });
+    expect(planPublishedCopy('he', { week: '2026-12-27', changed: false, body: null })).toEqual({ title: 'תוכנית חדשה', body: 'התוכנית לשבוע של 27.12 עלתה' });
+    expect(planPublishedCopy('he', { week: '2026-12-27', changed: true, body: 'יום ג׳ — שינוי' })).toEqual({ title: 'עדכון בתוכנית', body: 'יום ג׳ — שינוי' });
     // An empty change list stayed an empty body before the move; it still does.
-    expect(planPublishedCopy('he', { changed: true, body: '' }).body).toBe('');
-    expect(planPublishedCopy('en', { changed: false, body: null })).toEqual({ title: 'New plan', body: "Next week's plan is up" });
-    expect(planPublishedCopy('en', { changed: false, body: 'x'.repeat(500) }).body).toHaveLength(400);
+    expect(planPublishedCopy('he', { week: '2026-12-27', changed: true, body: '' }).body).toBe('');
+    expect(planPublishedCopy('en', { week: '2026-12-27', changed: false, body: null })).toEqual({ title: 'New plan', body: 'The plan for the week of 27.12 is up' });
+    expect(planPublishedCopy('en', { week: '2026-12-27', changed: false, body: 'x'.repeat(500) }).body).toHaveLength(400);
   });
 
   it('5 plan_changed (staff)', () => {
-    expect(planChangedStaffCopy('he', { body: 'b' })).toEqual({ title: 'התוכנית עודכנה', body: 'b' });
-    expect(planChangedStaffCopy('en', { body: 'b' }).title).toBe('The plan was updated');
+    expect(planChangedStaffCopy('he', { week: '2026-12-27', body: 'b' })).toEqual({ title: 'התוכנית עודכנה', body: 'b' });
+    expect(planChangedStaffCopy('en', { week: '2026-12-27', body: 'b' }).title).toBe('The plan was updated');
   });
 
   it('6 plan_ready', () => {

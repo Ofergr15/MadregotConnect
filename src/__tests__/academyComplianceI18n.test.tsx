@@ -90,6 +90,23 @@ describe('AcademyCompliance copy', () => {
     expect(container.textContent).toContain('מתאמן אחד מתחת ל־60% דיוק‏.');
   });
 
+  it.each([
+    ['he', {}, 'חסרות חזרות', 'חסרים חלקים'],
+    ['he', { partsNotReps: true }, 'חסרים חלקים', 'חסרות חזרות'],
+    ['en', {}, 'Reps missing', 'Parts missing'],
+    ['en', { partsNotReps: true }, 'Parts missing', 'Reps missing'],
+  ] as const)('%s: parts missing %j reads "%s" under the workout', (locale, mark, says, not) => {
+    const graded = { ...done, execution: { score: 61, direction: 'incomplete', ...mark } };
+    const one = athlete('a', 0.61);
+    h.data = report([{ ...one, week: { ...one.week, workouts: [graded] } }]);
+    const view = rtlRender(
+      <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem"><AcademyCompliance /></NextIntlClientProvider>,
+    );
+    fireEvent.click(view.getByText('Runner a'));
+    expect(view.container.textContent).toContain(says);
+    expect(view.container.textContent).not.toContain(not);
+  });
+
   it('English leaves no Hebrew on the screen, titles and labels included', async () => {
     h.data = report([athlete('a', 0.5), athlete('b', 0.4)]);
     const container = await openEverything('en');

@@ -267,6 +267,17 @@ describe('the verdict', () => {
     expect(hebrew.test(JSON.stringify(VERDICT_TEXT.en))).toBe(false);
   });
 
+  it('parts missing: speaks of repeats only when the plan has repeats', () => {
+    const said = (over: object, lang: 'he' | 'en') => shareVerdict(workout({ planVerdict: verdict({ direction: 'incomplete', ...over }) }), lang)!;
+    for (const [lang, reps, parts] of [['he', 'חסרות חזרות', 'חסרים חלקים'], ['en', 'Reps missing', 'Parts missing']] as const) {
+      expect(said({}, lang).text).toBe(reps);
+      expect(said({ partsNotReps: true }, lang)).toEqual({ ...said({}, lang), text: parts });
+      expect(JSON.parse(read(`../messages/${lang}.json`)).execution.dirShort_incomplete_parts).toBe(parts);
+    }
+    // The mark says nothing about any other direction.
+    expect(shareVerdict(workout({ planVerdict: verdict({ partsNotReps: true }) }), 'he')!.text).toBe('מהר מהתוכנית');
+  });
+
   it('says the same words the app says, so the card cannot contradict the screen', () => {
     const he = JSON.parse(read('../messages/he.json')).execution;
     const en = JSON.parse(read('../messages/en.json')).execution;

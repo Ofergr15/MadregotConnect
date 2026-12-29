@@ -10,7 +10,7 @@ const COACH = uid();
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'name', 'status', 'approved', 'coach_id', 'availability', 'academy_pause_reason', 'academy_capacity', 'role', 'extra_roles', 'academy_coach_id', 'garmin_auth', 'created_at', 'is_academy'],
   academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
-  weekly_plans: ['id', 'athlete_id', 'week_start_date', 'created_at', 'parsed_workouts'],
+  weekly_plans: ['id', 'athlete_id', 'week_start_date', 'status', 'created_at', 'parsed_workouts'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'pain', 'created_at', 'read_at'],
   academy_workout_feedback: ['athlete_id', 'author_id', 'created_at', 'sent_at'],
   academy_candidates: ['id', 'accepted_at', 'archived_at'],
@@ -102,7 +102,7 @@ describe('hub: failed reads', () => {
     const many = <T,>(row: (i: number) => T) => Array.from({ length: 1000 }, (_, i) => row(i));
     db.tables.academy_trainee_reports.length = 0;
     db.tables.weekly_plans.push(...many((i) => ({ id: id(i), athlete_id: T1, week_start_date: '2026-11-15', created_at: '2026-11-14T08:00:00Z' })),
-      { id: 'zz', athlete_id: T1, week_start_date: nextWeekStart, created_at: '2026-12-15T08:00:00Z' });
+      { id: 'zz', athlete_id: T1, week_start_date: nextWeekStart, status: 'pushed', created_at: '2026-12-15T08:00:00Z' });
     db.tables.academy_workout_feedback.push(...many((i) => ({ id: id(i), athlete_id: T1, author_id: COACH, created_at: '2026-11-20T08:00:00Z', sent_at: '2026-11-20T08:00:00Z' })),
       { id: 'zz', athlete_id: T1, author_id: COACH, created_at: '2026-12-15T08:00:00Z', sent_at: '2026-12-15T08:00:00Z' });
     db.tables.academy_trainee_reports.push(...many((i) => ({ id: id(i), athlete_id: T1, workout_date: '2026-11-19', pain: false, created_at: '2026-11-19T08:00:00Z', read_at: null })),

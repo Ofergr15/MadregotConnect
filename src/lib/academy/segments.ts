@@ -658,6 +658,8 @@ export interface MatchOptions {
   hrAnchorBpm?: number | null;
   /** Row 180: the warm-up and the cool-down are shown and are not `graded`. */
   workOnly?: boolean;
+  /** The lap of each step, when it was found out otherwise (plan-execution/session-laps.ts). A warm-up with none (-1) is not `graded`. */
+  lapFor?: number[];
 }
 
 export const isRestType = (t: string) => t === 'rest' || t === 'recovery';
@@ -668,7 +670,7 @@ export const isRestType = (t: string) => t === 'rest' || t === 'recovery';
  * repeat block (next step is a different kind than the step before the rest, or
  * the plan ends), and only if that accounts for the gap exactly.
  */
-function alignLaps(planned: PlannedSegment[], laps: Lap[]): number[] | null {
+export function alignLaps(planned: PlannedSegment[], laps: Lap[]): number[] | null {
   if (planned.length === 0) return null;
   if (laps.length === planned.length) return planned.map((_, i) => i);
   if (laps.length === 0 || laps.length > planned.length) return null;
@@ -701,7 +703,7 @@ export function matchLapsToSteps(
   // 13 laps against 14 steps (F10). When dropping exactly those block-closing
   // rests makes the counts equal, align with them unmatched (shown, never scored),
   // rather than giving up on the whole session. Anything else still refuses to guess.
-  const lapFor = alignLaps(planned, laps);
+  const lapFor = opts.lapFor ?? alignLaps(planned, laps);
   const apart = !!opts.workOnly && hasWork(planned);
   const aligned = lapFor != null;
 
@@ -735,7 +737,7 @@ export function matchLapsToSteps(
       // A few seconds and metres before the watch moved on (an open warm-up step left
       // at 19 m, 10-23) is no rep: shown, never scored.
       status: lap && lap.distance < 50 && lap.duration < 30 ? 'unknown' : status,
-      graded: p.graded && !(lap && lap.distance < 50 && lap.duration < 30) && !(apart && isSideType(p.type)),
+      graded: p.graded && !(lap && lap.distance < 50 && lap.duration < 30) && !(apart && isSideType(p.type)) && !(opts.lapFor && !lap && isSideType(p.type)),
       metric: p.metric,
       plannedHrMin: hrBand?.min ?? null,
       plannedHrMax: hrBand?.max ?? null,

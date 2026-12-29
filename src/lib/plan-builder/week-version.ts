@@ -140,3 +140,7 @@ export function withoutCleared(seen: string, now: ParsedWorkout[], cleared: Arra
   const lost = (d: number) => !dayOf(now, d) && cleared.some((c) => daysOf(c.week).has(d) && !c.since.some((w) => daysOf(withoutMarks(w)).get(d) === bare.get(d)));
   return DAYS.flatMap((d) => (was.get(d) && !lost(d) ? [`${d}:${was.get(d)}`] : [])).join(',');
 }
+
+/** `source.kind` of a draft the clock wrote over, kept to be found again (./timed-beside). It was never anybody's week: no reader of the versions counts it. */
+export const REPLACED_UNSENT = 'replaced_unsent';
+export const isKept = (v: { source?: unknown }): boolean => (v.source as { kind?: unknown } | null | undefined)?.kind === REPLACED_UNSENT;

@@ -6,7 +6,7 @@ import { normalizeParsedWorkouts } from './normalize-plan';
 import { notPlannedKey } from './not-planned';
 import { isManualPlan } from './scope-server';
 import { weeksByHand } from './by-hand';
-import { withoutMarks } from '@/lib/plan-builder/week-version';
+import { isKept, withoutMarks } from '@/lib/plan-builder/week-version';
 import { storedWeekVersion, workoutsOf } from './week-guard';
 import { WATCH_RESULTS_KEY, type WatchResultsStore } from '@/lib/week-setup/watch-results';
 
@@ -104,7 +104,7 @@ async function readVersions(db: Db, rows: GivenPlanRow[]): Promise<Version[]> {
     read((q) => q.in('plan_id', rows.map((r) => r.id))),
     club.length ? read((q) => q.in('week_start', weeksOf(club)).is('athlete_id', null)) : [],
     own.length ? read((q) => q.in('week_start', weeksOf(own)).in('athlete_id', [...new Set(own.map((r) => r.athlete_id as string))])) : [],
-  ])).flat();
+  ])).flat().filter((v) => !isKept(v)); // a week that was only kept was never sent
 }
 
 /** Any trace of a send that is not a version. null = nothing found, and a read failed. */

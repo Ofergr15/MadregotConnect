@@ -27,6 +27,8 @@ interface ZonesResponse {
   thresholdSec: number | null;
   zones: Array<{ zone: string; suggested: number | null; set: number | null }>;
   lapsed: { since: string; zones: Record<string, number> } | null;
+  /** Only while a pace update is in force: the pace of each zone it moves. `thisWeek` only when `fromWeek` is still ahead: the paces until then. */
+  update?: { fromWeek: string | null; zones: Record<string, number>; thisWeek?: Record<string, number> };
 }
 
 type T = ReturnType<typeof useTranslations>;
@@ -52,6 +54,8 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  /** The zones the last save left on the pace update: they were sent at the suggested pace. */
+  const [follows, setFollows] = useState<string[]>([]);
 
   const rows = preview
     ? Object.keys(ZONE_INTENSITY).map((zone) => ({ zone, suggested: previewThresholdSec ? zoneCentrePace(previewThresholdSec, zone) : null, set: null as number | null }))
@@ -60,11 +64,13 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
   if (!rows.some((r) => r.suggested)) return null;
 
   const setOf = () => Object.fromEntries(rows.filter((r) => r.set != null).map((r) => [r.zone, r.set as number]));
-  const put = async (zones: Record<string, number>) => {
+  const put = async (zones: Record<string, number>, edited?: string) => {
     setBusy(true); setErr(null);
     try {
       const res = await fetch('/api/academy/zones', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, zones }) });
       if (!res.ok) { setErr(t('saveFailed')); return; }
+      const { followsUpdate } = (await res.json().catch(() => ({}))) as { followsUpdate?: string[] };
+      setFollows((followsUpdate ?? []).filter((z) => z === edited));
       setOpen(null);
       await mutate();
       onSaved?.();
@@ -75,6 +81,8 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
     }
   };
   const draftSec = parsePaceString(draft);
+  const update = preview ? undefined : data?.update;
+  const later = update?.thisWeek && update.fromWeek ? `${Number(update.fromWeek.slice(8, 10))}.${Number(update.fromWeek.slice(5, 7))}` : null;
 
   return (
     <div className="space-y-1.5">
@@ -88,7 +96,10 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
       {rows.map((r) => {
         if (!r.suggested) return null;
         const isOpen = open === r.zone;
-        const value = r.set ?? r.suggested;
+        // The pace of this week's runs, and the one an update that starts later will give.
+        const updated = r.set == null ? (update?.thisWeek ?? update?.zones)?.[r.zone] : undefined;
+        const value = r.set ?? updated ?? r.suggested;
+        const next = r.set == null && later ? update?.zones[r.zone] ?? r.suggested : value;
         return (
           <div key={r.zone} className={cn('rounded-xl border-[1.5px] bg-white px-3', isOpen ? 'border-brand-600' : r.set != null ? 'border-[#F59E0B]' : 'border-[#E4E5EC]')}>
             <div className="flex min-h-[52px] items-center gap-2">
@@ -98,6 +109,11 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
                     <b className="text-ink-900">{zoneLabel(t, r.zone)} · <Pace sec={r.set} /></b>{' '}
                     <small className="text-[12px] font-bold text-[#B45309]">· {t.rich('setByCoach', { pace: () => <Pace sec={r.suggested!} /> })}</small>
                   </>
+                ) : updated != null || next !== value ? (
+                  <>
+                    <b className="text-ink-900">{zoneLabel(t, r.zone)} · <Pace sec={value} /></b>{' '}
+                    <small className="text-[12px] font-bold text-ink-500">· {updated != null && t('withUpdate')}{updated != null && next !== value && ', '}{next !== value && t.rich('updateFrom', { date: later!, pace: () => <Pace sec={next} /> })} {t.rich('suggestedWas', { pace: () => <Pace sec={r.suggested!} /> })}</small>
+                  </>
                 ) : (
                   <>
                     <b className="text-ink-900">{zoneLabel(t, r.zone)}</b>{' '}
@@ -106,11 +122,14 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
                 )}
               </span>
               <button type="button" aria-label={t('edit', { zone: zoneLabel(t, r.zone) })} disabled={preview}
-                onClick={() => { setOpen(isOpen ? null : r.zone); setDraft(formatPace(value)); setErr(null); }}
+                onClick={() => { setOpen(isOpen ? null : r.zone); setDraft(formatPace(value)); setErr(null); setFollows([]); }}
                 className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full text-[16px]', isOpen ? 'bg-brand-600 text-white' : 'bg-page text-brand-600', preview && 'opacity-40')}>
                 <Pencil className="h-4 w-4" aria-hidden />
               </button>
             </div>
+            {!isOpen && follows.includes(r.zone) && (
+              <p className="pb-2.5 text-[12.5px] leading-snug text-ink-500" role="status">{t.rich('followsUpdate', { pace: () => <Pace sec={r.suggested!} /> })}</p>
+            )}
             {isOpen && (
               <div className="border-t border-page pb-3 pt-2.5">
                 <div className="flex items-center justify-center gap-3">
@@ -126,7 +145,8 @@ export function ZoneRows({ athleteId, previewThresholdSec, onSaved }: {
                 {err && <p className="mt-1 text-center text-[12px] font-bold text-accent-red-ink" role="alert">{err}</p>}
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <button type="button" disabled={busy || !(draftSec >= 150 && draftSec <= 600)}
-                    onClick={() => void put({ ...setOf(), [r.zone]: draftSec })}
+                    // The pace it opened on is no edit: set by hand it would stand still when the next pace update comes.
+                    onClick={() => (draftSec === value ? setOpen(null) : void put({ ...setOf(), [r.zone]: draftSec }, r.zone))}
                     className="min-h-[44px] rounded-xl bg-brand-600 text-[14.5px] font-extrabold text-white disabled:opacity-50">{t('save')}</button>
                   <button type="button" disabled={busy}
                     onClick={() => { const { [r.zone]: _drop, ...rest } = setOf(); void _drop; void put(rest); }}

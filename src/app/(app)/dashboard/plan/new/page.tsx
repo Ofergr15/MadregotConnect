@@ -63,7 +63,7 @@ import { PackStepsDiffer } from '@/lib/plans/carry-steps';
 import type { StepOrigin } from '@/lib/plans/step-tree';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
 import { weekSaves } from '@/lib/plans/week-saves';
-import { weekSender, type Stopped } from '@/lib/plans/week-sender';
+import { weekSender, type Stopped, type SaveHow } from '@/lib/plans/week-sender';
 import { clubPaceGroupOf } from '@/lib/plans/pace-group';
 import {
   planDaysOf,
@@ -307,7 +307,9 @@ export default function WeeklyPlannerPage() {
   // hand. Unchecked, it must not reach them, and the week they have must not go. The ref is for what runs before the next draw.
   const [textOnly, setTextOnly] = useState<string | null>(null);
   const textOnlyRef = useRef<string | null>(null);
-  const keepTextOnly = (planId: string | null) => { textOnlyRef.current = planId; setTextOnly(planId); };
+  /** The same for edits: the coach said not to save beside a timed week (this plan's id). Nothing is saved, or asked, until they press save or publish. */
+  const [timedNo, setTimedNo] = useState<string | null>(null);
+  const keepTextOnly = (planId: string | null, why?: 'timed') => { textOnlyRef.current = planId; setTextOnly(planId); setTimedNo(why ? planId : null); };
   const leaving = useLeaveWarning(!!textOnly, (href) => router.push(href));
   const [savedPlanId, setSavedPlanId] = useState<string | null>(null);
   // What the page shows NOW, for a file read that took minutes: meanwhile the coach may have moved to another week, or published this one.
@@ -443,8 +445,10 @@ export default function WeeklyPlannerPage() {
   /** The weeks whose timed publish was cancelled by a save from here. Said until the page is loaded again: nothing else says it. */
   const [timedCancelled, setTimedCancelled] = useState<string[]>([]);
   const cancelledTimed = (planId: string) => setTimedCancelled((ids) => (ids.includes(planId) ? ids : [...ids, planId]));
+  /** Another week is timed in the plan builder and will take this draft's place: the save waits for the answer. */
+  const [timedAsk, setTimedAsk] = useState<{ at: string; publish: boolean; answer: (save: boolean) => void; open: boolean } | null>(null);
   /** Every save of the whole week goes through here, with the version it was made on (lib/plans/week-sender). */
-  const [sender] = useState(() => weekSender(cancelledTimed));
+  const [sender] = useState(() => weekSender(cancelledTimed, (at, publish) => new Promise((answer) => setTimedAsk({ at, publish, answer, open: true }))));
   // Somebody else changed this plan since it was read here: nothing is saved until their week is loaded.
   const [changed, setChanged] = useState<{ planId: string; days: number[] } | null>(null);
   const changedText = changed && changed.planId === savedPlanId
@@ -452,14 +456,18 @@ export default function WeeklyPlannerPage() {
   /** Why a save was stopped, in the coach's language; a week that changed also gets the line with "load it". */
   const whyStopped = (stopped: Stopped): string => {
     if (stopped.why === 'busy') return t('errors.weekBusy');
+    if (stopped.why === 'timed') return t('errors.weekTimed');
     setChanged(stopped);
     setShowClipboardReview(false); // the sheet would cover the words
     return t('errors.weekChanged', { days: namesOfDays(stopped.days) });
   };
   /** A save of the week. Throws, in the coach's language, when somebody else changed or is saving it. */
-  const sendWeek = async (init: RequestInit & { body: string }) => {
-    const { res, stopped } = await sender.send(init);
-    if (stopped) throw new Error(whyStopped(stopped));
+  const sendWeek = async (init: RequestInit & { body: string }, how?: SaveHow) => {
+    const { res, stopped } = await sender.send(init, { how });
+    const { plan_id } = JSON.parse(init.body) as { plan_id: string };
+    // Not over a new text that waits here already, nor over another week.
+    if (stopped?.why === 'timed' && onScreen.current.plan?.id === plan_id && textOnlyRef.current !== plan_id && saves.holds(plan_id)) keepTextOnly(plan_id, 'timed');
+    if (stopped) throw new Error(stopped.why === 'timed' && how === 'publish' ? t('errors.weekTimedPublish') : whyStopped(stopped));
     if (res.ok) setChanged(null);
     return res;
   };
@@ -724,6 +732,12 @@ export default function WeeklyPlannerPage() {
     setError(null);
   }, []);
 
+  /** The week is the club staff's to write (lib/plans/write-gate): the server's own sentence, or null for any other answer. */
+  const notOurs = async (res: Response): Promise<string | null> => {
+    const said = res.status === 403 ? await res.json().catch(() => null) as { code?: string; error?: string } | null : null;
+    return said?.code === 'club_plan_role' ? said.error ?? null : null;
+  };
+
   /** What the coach is told, always with a way on. An error of the code itself is in English: it is reported, not shown. */
   const whyNotRead = (err: unknown, file: File | null, read: boolean): string => {
     if (err instanceof Error && !(err instanceof PlanFileError) && err.name === 'Error') return err.message; // our own sentence
@@ -740,6 +754,7 @@ export default function WeeklyPlannerPage() {
   const stopIfSent = async (res: Response) => {
     if (res.status !== 409) return;
     const body = await res.json().catch(() => null);
+    if (body?.code === 'week_timed') throw new Error(t('errors.weekTimed'));
     if (body?.code !== 'week_sent') return;
     if (onScreen.current.week !== weekStartDate) throw new Error(t('errors.weekMoved', { week: weekLabel }));
     sender.saw([body.plan]);
@@ -811,7 +826,7 @@ export default function WeeklyPlannerPage() {
 
       // Save immediately
       setSavingAfterParse(true);
-      const saveRes = await fetch('/api/plans', {
+      const saveRes = await sender.first({
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({
@@ -843,7 +858,7 @@ export default function WeeklyPlannerPage() {
           const url = await storeWeekTrainingPdf(imageFile, weekStartDate);
           if (url && here()) setProgramPdfUrl(url);
         }
-      } else throw new Error(here() ? t('errors.failedToSaveDraft') : t('errors.weekMoved', { week: weekLabel })); // the form stays open, with the text and the file
+      } else throw new Error((await notOurs(saveRes)) ?? (here() ? t('errors.failedToSaveDraft') : t('errors.weekMoved', { week: weekLabel }))); // the form stays open, with the text and the file
 
       setShowCreate(false);
       setInputText('');
@@ -978,6 +993,7 @@ export default function WeeklyPlannerPage() {
         } else if (stopped) {
           // Written by somebody else while this save waited: theirs stays, and the new text stays on the screen, not saved.
           if (!here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+          if (stopped.why === 'timed') { keepTextOnly(planId, 'timed'); saves.hold(planId, grouped); }
           setError(whyStopped(stopped));
         } else {
           const said = await putRes.json().catch(() => null);
@@ -987,7 +1003,7 @@ export default function WeeklyPlannerPage() {
           else throw new Error(t('errors.weekMoved', { week: weekLabel }));
         }
       } else {
-        const saveRes = await fetch('/api/plans', {
+        const saveRes = await sender.first({
           method: 'POST',
           headers: await bearerHeaders(),
           body: JSON.stringify({
@@ -1008,7 +1024,7 @@ export default function WeeklyPlannerPage() {
           if (saveData.timedCancelled) cancelledTimed(saveData.plan.id);
           if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
           if (here()) setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
-        } else setError(t('errors.failedToSaveDraft'));
+        } else setError((await notOurs(saveRes)) ?? t('errors.failedToSaveDraft'));
       }
 
       setShowCreate(false);
@@ -1047,7 +1063,7 @@ export default function WeeklyPlannerPage() {
           method: 'PUT',
           headers: await bearerHeaders(),
           body: JSON.stringify({ plan_id: planId, parsed_workouts: next }),
-        });
+        }, 'auto');
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
           throw new Error(err.error || t('errors.failedToSaveDraft'));
@@ -1239,7 +1255,7 @@ export default function WeeklyPlannerPage() {
           parsed_workouts: groupedPlans,
           // No status: a publish that fails after this save must leave a published week published.
         }),
-      });
+      }, 'publish');
       if (!saveRes.ok) {
         // Refused: the server says why, and what to do. A fault of its own has nothing to say to a coach.
         const said = saveRes.status < 500 ? await saveRes.json().catch(() => null) as { error?: string } | null : null;
@@ -1389,7 +1405,8 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({ plan_id: savedPlanId }),
       });
       if (!res.ok) {
-        const { code } = (await res.json().catch(() => ({}))) as { code?: string };
+        const { code, error: why } = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
+        if (code === 'club_plan_role' && why) throw new Error(why);
         throw new Error(t(code === 'week-sent' ? 'errors.weekSent' : code === 'week-sent-unread' ? 'errors.weekSentUnread' : 'errors.failedToDeletePlan'));
       }
       setWeekPlans((prev) => prev.filter((p) => p.id !== savedPlanId));
@@ -2200,7 +2217,7 @@ export default function WeeklyPlannerPage() {
               (Group ❷)/((Group ❸)) show inline wherever they actually
               differ, instead of three separate tabs to switch between. */}
           <div className="flex-1 px-6 py-6 w-full">
-            {error && error !== changedText && <ErrorBanner message={error} className="mb-4" />}
+            {error && error !== changedText && !(timedNo && error === t('errors.weekTimed')) && <ErrorBanner message={error} className="mb-4" />}
 
             {oldDays && <QualityDaysCard state={qualityDays} />}
             {markOn && (
@@ -2243,7 +2260,7 @@ export default function WeeklyPlannerPage() {
                     {t('saveChanges')}
                   </Button>
                 )}
-                {textOnly && <p role="status" className="text-sm font-bold text-band-3-ink">{t('textNotSaved')}</p>}
+                {textOnly && <p role="status" className="text-sm font-bold text-band-3-ink">{t(timedNo === textOnly ? 'errors.weekTimed' : 'textNotSaved')}</p>}
                 {lastSavedAt && !textOnly && (
                   <span className="text-xs text-ink-400 flex items-center gap-1">
                     <CheckCircle2 className="h-3 w-3 text-accent-600" />
@@ -2542,6 +2559,18 @@ export default function WeeklyPlannerPage() {
         cancelLabel={t('cancel')}
         danger={false}
         onConfirm={() => pasteWaits?.go()}
+      />
+
+      <ConfirmSheet
+        open={!!timedAsk?.open}
+        // The sheet closes before it confirms: a yes is said in the same tap, and comes first.
+        onOpenChange={(open) => { if (!open) { setTimedAsk((a) => a && { ...a, open: false }); queueMicrotask(() => timedAsk?.answer(false)); } }}
+        title={t('timedAskTitle')}
+        description={t(timedAsk?.publish ? 'timedAskPublish' : 'timedAsk', { when: timedAsk ? new Date(timedAsk.at).toLocaleString(locale === 'he' ? 'he-IL' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) : '' })}
+        confirmLabel={t(timedAsk?.publish ? 'timedAskPublishYes' : 'timedAskYes')}
+        cancelLabel={t(timedAsk?.publish ? 'timedAskPublishNo' : 'timedAskNo')}
+        danger={false}
+        onConfirm={() => timedAsk?.answer(true)}
       />
 
       {/* Sync-from-program overwrite confirmation */}

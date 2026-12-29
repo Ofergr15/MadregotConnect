@@ -7,6 +7,7 @@ import { isStandalone, isIosDevice, subscribeToPush, ensurePushSubscription } fr
 import { PUSH_HEAL_DAY_KEY } from '@/lib/push-storage';
 import { useInstallStep } from '@/components/onboarding/InstallStepProvider';
 import { logClient } from '@/lib/client-log';
+import { israelToday } from '@/lib/utils';
 import { SaveFailed } from '@/components/ui';
 
 const DISMISS_KEY = 'push_optin_dismissed';
@@ -61,7 +62,7 @@ export function PushOptIn({ title, description, inline = false }: { title?: stri
       // someone else re-links its subscription at once. Day-only, the admin app
       // signed in as Ofer and then as the admin kept delivering Ofer's pushes
       // until the next day's heal (2026-10-10).
-      const today = `${new Date().toISOString().slice(0, 10)}|${athleteId}`;
+      const today = `${israelToday()}|${athleteId}`;
       if (localStorage.getItem(HEAL_KEY) === today) return;
       healAttempted = true;
       ensurePushSubscription(athleteId)

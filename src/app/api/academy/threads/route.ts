@@ -8,7 +8,7 @@ import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { readersShownTo } from '@/lib/chat-receipts';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { chatAccess, denialBody } from '@/lib/group-chat/access';
-import { ensureGroupChannel } from '@/lib/group-chat/server';
+import { ensureGroupChannel, ROOM_OWNER } from '@/lib/group-chat/server';
 import { ANY_PACK_CHAT_SWITCH } from '@/lib/group-chat/switch';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
@@ -111,6 +111,6 @@ async function openPackThread(caller: VerifiedCaller, packId: string) {
   const access = await chatAccess(supabase, caller, packId, ANY_PACK_CHAT_SWITCH);
   if (access.denied) return NextResponse.json(denialBody(access.denied), { status: access.denied.status });
   const members = access.roster.ids.filter((id) => !access.left.has(id));
-  const { id, cid } = await ensureGroupChannel(getStreamServerClient(), supabase, packId, { ...access.roster, ids: members }, caller.athleteId);
+  const { id, cid } = await ensureGroupChannel(getStreamServerClient(), supabase, packId, { ...access.roster, ids: members }, ROOM_OWNER);
   return NextResponse.json({ kind: 'pack', packId, channelId: id, cid, members, viewerId: caller.athleteId ?? null });
 }

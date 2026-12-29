@@ -12,6 +12,7 @@
  * leaves, or when a viewer and one of them blocked each other, ALL the lines go: with the others left in place, two answers compared
  * would show that one person's line.
  *
+ * A run has a line only when it is known to have gone on from start to end (steady.ts).
  * Whoever is not known to be 21 is left out, name and line. Anything not read throws: the route then answers 503 with no name.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -32,6 +33,7 @@ import { addDaysToDateStr } from '@/lib/utils';
 import {
   EVENING_MIN, MIN_LINE_KM, ONE_PLACE_M, capLines, drawn, holeOf, lengthOf, mixed, nearLine, partsOf, pickSquare, rowsNear, squareKey, type Pair, type Square,
 } from './lines';
+import { isSteady, type Trace } from './steady';
 import { FROM_HOUR, LINES_TABLE, PEOPLE_TABLE, SQUARES_TABLE, eveningAt, forget, type Evening } from './store';
 
 type Db = SupabaseClient;
@@ -236,11 +238,18 @@ async function drawAll(db: Db, packId: string, evening: Evening, runners: Map<st
   if (long.length < EVENING_MIN) return none;
   const runs = long.flatMap((id) => runners.get(id)!);
   const recorded = new Map((await Promise.all(inParts(runs.map((r) => r.id), RECORDINGS_PER_READ).map(async (part) => {
-    const { data, error } = await db.from('athlete_activities').select('id, gps_points').in('id', part);
+    const { data, error } = await db.from('athlete_activities').select('id, gps_points, elapsed_duration').in('id', part);
     if (error) throw error;
-    return (data ?? []) as Array<{ id: string; gps_points: unknown }>;
-  }))).flat().map((r) => [r.id, partsOf(r.gps_points)] as const));
-  const lined = runs.filter((r) => (recorded.get(r.id)?.points.length ?? 0) > 1);
+    return (data ?? []) as Array<{ id: string; gps_points: unknown; elapsed_duration: unknown }>;
+  }))).flat().map((r) => [r.id, { ...partsOf(r.gps_points), elapsed: r.elapsed_duration }] as const));
+  const withLine = runs.filter((r) => (recorded.get(r.id)?.points.length ?? 0) > 1);
+  // One run that is not known to have gone on without a stop: none of this person's lines (steady.ts).
+  const traces = await readTraces(db, withLine.map((r) => r.id));
+  const stopped = new Set(withLine.filter((r) => {
+    const { points, elapsed } = recorded.get(r.id)!;
+    return !isSteady({ distance: r.distance, elapsed, points, trace: traces.get(r.id) });
+  }).map((r) => r.athlete_id));
+  const lined = withLine.filter((r) => !stopped.has(r.athlete_id));
   if (new Set(lined.map((r) => r.athlete_id)).size < EVENING_MIN) return none;
   const places = await loadHiddenPlaces(db, lined.map((r) => ({
     id: r.id, athleteId: r.athlete_id, points: recorded.get(r.id)!.points, stops: recorded.get(r.id)!.stops,
@@ -284,6 +293,16 @@ async function drawAll(db: Db, packId: string, evening: Evening, runners: Map<st
   const squares = people.flatMap((p) => [...new Map(p.at.map((a) => [squareKey(a.square), a.square])).values()]
     .map((q) => ({ athlete_id: p.id, cell_row: q.row, cell_col: q.col, since: q.since, used_on: evening.date })));
   return { rows, squares };
+}
+
+/** The seconds and the metres of these runs. A run with no trace is not in it; not read throws. */
+async function readTraces(db: Db, ids: string[]): Promise<Map<string, Trace>> {
+  const found = await Promise.all(inParts(ids, RECORDINGS_PER_READ).map(async (part) => {
+    const { data, error } = await db.from('activity_streams').select('activity_id, t:series->t, d:series->d').in('activity_id', part);
+    if (error) throw error;
+    return (data ?? []) as unknown as Array<Trace & { activity_id: string }>;
+  }));
+  return new Map(found.flat().map(({ activity_id, t, d }) => [activity_id, { t, d }]));
 }
 
 /** Everybody's squares in these rows, oldest first, and whose they are. */

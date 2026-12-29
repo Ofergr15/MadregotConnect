@@ -457,7 +457,8 @@ function paceScopeNote(
   t: ReturnType<typeof useTranslations<'execution'>>,
 ): React.ReactNode | null {
   const scope = verdict.paceScope;
-  if (!scope) return null;
+  // With no name it only carries lengths (session-laps.ts withWorkRan).
+  if (!scope?.label) return null;
   const km = (meters: number) => (meters / 1000).toFixed(1);
   return (
     <>

@@ -75,6 +75,21 @@ export function unifyPacks(stored: unknown): ParsedWeeklyPlan | 'differ' | null 
   return sameWeek(back.group1.workouts, g1) && sameWeek(back.group2.workouts, g2) && sameWeek(back.group3.workouts, g3) ? one : 'differ';
 }
 
+/** The packs that have workouts of their own in a week stored as three lists (the web planner's shape). [] = one list. */
+export function packsWithLists(stored: unknown): number[] {
+  if (!stored || typeof stored !== 'object' || Array.isArray((stored as { workouts?: unknown }).workouts)) return [];
+  return [1, 2, 3].filter((n) => !!(stored as Record<string, { workouts?: unknown[] } | undefined>)[`group${n}`]?.workouts?.length);
+}
+
+/** What a save carries for a week the web planner stored and nobody sent. A page that sends neither saves as before. */
+export interface ReplaceUnsent { asksBeforeReplace?: boolean; replaceUnsent?: boolean }
+
+/** There is such a week, and the app can ask about it: nothing was saved. */
+export class UnsentWeek extends Error {
+  code = 'unsent_week' as const;
+  constructor(public week: string, public packs: number[]) { super('לשבוע הזה שמורה באתר תוכנית לפי דבוקות שעוד לא נשלחה. שמירה מכאן תחליף אותה.'); }
+}
+
 /** The builder can't hold this week without losing a pack's sessions: nothing was saved or published. */
 export class PacksDiffer extends Error {
   code = 'packs_differ' as const;

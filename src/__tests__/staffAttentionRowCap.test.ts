@@ -50,8 +50,13 @@ describe('staff attention badge', () => {
     tables.workout_feedback_messages.pop();
     expect((await get()).pain).toBe(1);
   });
-  it('a failed message read does not paint every answered thread as waiting', async () => {
+  it('a failed message read is an error: neither every answered thread as waiting, nor "nobody reported pain"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     failMessages = true;
-    expect((await get()).pain).toBe(0);
+    const { GET } = await import('@/app/api/staff/attention/route');
+    const res = await GET(new Request('http://x/api/staff/attention'));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to load' });
+    vi.mocked(console.error).mockRestore();
   });
 });

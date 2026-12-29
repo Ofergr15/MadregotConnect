@@ -30,7 +30,7 @@ const rooms: Record<string, string[]> = {};
 const ensureGroupChannel = vi.fn();
 const sendMessage = vi.fn(async (m: { id?: string }) => ({ message: { id: m.id || 'm1' } }));
 const addMembers = vi.fn(async (_ids: string[]) => ({}));
-vi.mock('@/lib/group-chat/server', () => ({
+vi.mock('@/lib/group-chat/server', () => ({ ROOM_OWNER: 'madregot-club',
   groupChannelId: (g: string) => `pack-${g}`,
   groupChatMembers: async (_db: unknown, g: string) => (rooms[g] ? { ids: rooms[g], complete: true } : null),
   ensureGroupChannel: async (_s: unknown, _db: unknown, g: string, roster: { ids: string[] }) => {

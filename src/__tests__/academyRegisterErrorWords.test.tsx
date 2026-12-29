@@ -53,3 +53,19 @@ it('words the server wrote for the applicant are shown as they are', async () =>
   reply = () => Promise.resolve(json({ error: 'Academy registration is currently closed.', message: 'ההרשמה לאקדמיה סגורה כרגע.' }, 403));
   expect(await send('he')).toBe('ההרשמה לאקדמיה סגורה כרגע.');
 });
+
+it.each([['he', he], ['en', en]] as const)('%s: accepted already with another address: it did not change, and how to reach the staff', async (locale, words) => {
+  reply = () => Promise.resolve(json({ success: true, alreadyIn: true, addressKept: true }));
+  await expect(send(locale)).rejects.toThrow(); // no error is shown
+  const text = screen.getByTestId('academy-address-kept').textContent;
+  expect(text).toContain(words.academyRegister.addressKeptTitle);
+  expect(text).not.toContain('הפרטים עודכנו');
+  expect(text).not.toContain('dana@example.com');
+  expect(screen.getByRole('link', { name: words.legalPages.contactEmail }).getAttribute('href')).toBe(`mailto:${words.legalPages.contactEmail}`);
+});
+
+it('accepted already with the same address: the page as before', async () => {
+  reply = () => Promise.resolve(json({ success: true, alreadyIn: true }));
+  await expect(send('he')).rejects.toThrow();
+  expect(screen.getByTestId('academy-already-in').textContent).toContain('הפרטים עודכנו');
+});

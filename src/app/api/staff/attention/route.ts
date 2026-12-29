@@ -50,32 +50,26 @@ export async function GET(request: Request) {
     // load, 2026-10-20). A message is never older than its feedback, so the window holds them all.
     // Paged (fetchAllRows, ordered by id): a plain select stops at PostgREST's 1000 rows
     // without a word, and sixty days of the club's thread messages pass that — a dropped
-    // coach message turned an answered feedback back into "waiting". A failed message
-    // read now zeroes the badge like a failed feedback read, instead of counting every
-    // answered thread as waiting.
+    // coach message turned an answered feedback back into "waiting". A read that failed is
+    // an error (500 below), not zeros: zeros told a coach that nobody reported pain.
     type Row = { id: string; athlete_id: string; garmin_activity_id: number | null; created_at: string; pain: boolean | null; wants_feedback: boolean | null; comment: string | null; coach_reply_at: string | null };
     type Msg = { feedback_id: string; sender_athlete_id: string; created_at: string };
-    let reach: Awaited<ReturnType<typeof staffScopeSince>>, data: Row[], msgs: Msg[];
-    try {
-      [reach, data, msgs] = await Promise.all([
-        staffScopeSince(supabase, caller, { orThrow: true }),
-        fetchAllRows<Row>((from, to) => supabase
-          .from('workout_feedback')
-          .select('id, athlete_id, garmin_activity_id, created_at, pain, wants_feedback, comment, coach_reply_at')
-          .gte('created_at', since)
-          .or('pain.eq.true,wants_feedback.eq.true,comment.not.is.null')
-          .order('id')
-          .range(from, to)),
-        fetchAllRows<Msg>((from, to) => supabase
-          .from('workout_feedback_messages')
-          .select('id, feedback_id, sender_athlete_id, created_at')
-          .gte('created_at', since)
-          .order('id')
-          .range(from, to)),
-      ]);
-    } catch {
-      return NextResponse.json({ pain: 0, wantsReply: 0, people: 0, total: 0 });
-    }
+    const [reach, data, msgs] = await Promise.all([
+      staffScopeSince(supabase, caller, { orThrow: true }),
+      fetchAllRows<Row>((from, to) => supabase
+        .from('workout_feedback')
+        .select('id, athlete_id, garmin_activity_id, created_at, pain, wants_feedback, comment, coach_reply_at')
+        .gte('created_at', since)
+        .or('pain.eq.true,wants_feedback.eq.true,comment.not.is.null')
+        .order('id')
+        .range(from, to)),
+      fetchAllRows<Msg>((from, to) => supabase
+        .from('workout_feedback_messages')
+        .select('id, feedback_id, sender_athlete_id, created_at')
+        .gte('created_at', since)
+        .order('id')
+        .range(from, to)),
+    ]);
     const scoped = inScope(data, reach.scope, (r) => r.athlete_id)
       // Whoever covers for a coach: only what was given since they do.
       .filter((r) => openFrom(reach.from.get(r.athlete_id), r.created_at));

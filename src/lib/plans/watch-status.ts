@@ -53,6 +53,8 @@ export interface PlanRunner {
    * killed between two days leaves this, and so does a workout added since: which one is not known, so `state` says nothing of it.
    */
   missing?: number[];
+  /** 0 = Sunday: days that read 'ok' and hold an earlier version. Only from lib/watch/older-version.ts, with its switch on. Absent: not known. */
+  olderDays?: number[];
   error: string | null;
   /** Confirmed days / days sent, without `passedFailed`. */
   ok: number;

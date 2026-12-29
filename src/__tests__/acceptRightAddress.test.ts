@@ -106,7 +106,7 @@ describe('the form and its own accept', () => {
     if (which !== 'the write') fail = (q) => (rowWrite('email', OTHER)(q) && 'academy_intake' in (q.payload as object) ? { code: '42703', message: 'column x does not exist' } : null);
     let first: unknown;
     justBefore((q) => rowWrite('email', OTHER)(q) && (which === 'the write' || !('academy_intake' in (q.payload as object))), async () => { first = (await send(OWN)).body; });
-    expect((await send(OTHER)).body).toEqual({ success: true, letIn: true, mailed: false, alreadyIn: true });
+    expect((await send(OTHER)).body).toEqual({ success: true, letIn: true, mailed: false, alreadyIn: true, addressKept: true });
     expect(first).toEqual({ success: true, letIn: true, mailed: true });
     expect(row()).toMatchObject({ approved: true, status: 'active', email: OWN });
     expect(installMails()).toEqual([OWN]);
@@ -253,5 +253,43 @@ describe('staff hear of another address', () => {
     mails.length = 0; db.tables.academy_candidate_events.length = 0;
     await Promise.all([send(OTHER), send(OTHER)]);
     expect(staffMails()).toHaveLength(1);
+  });
+});
+
+describe('accepted already, and the form comes with another address', () => {
+  const asks = () => db.tables.academy_candidate_events.filter((e) => e.stage === 'asked_address').map((e) => e.note);
+  const again = async (email: string, over: object = {}) => (await (await POST(new Request('https://x.test/f', { method: 'POST', headers: { 'x-forwarded-for': uid() },
+    body: JSON.stringify({ name: 'Dana Gal', email, phone: '0500000000', inviteToken: LINK, intake: { goal: 'half' }, ...over }) }))).json());
+
+  it.each(['not signed in yet', 'signed in'])('%s: the answer says so, the card keeps it, nobody is told and no address changes', async (when) => {
+    await send(OWN);
+    if (when === 'signed in') row().last_seen_at = new Date().toISOString();
+    mails.length = 0; pushes.mockClear();
+    expect(await again(OTHER)).toMatchObject({ success: true, alreadyIn: true, addressKept: true });
+    expect(await again('third@example.test')).toMatchObject({ addressKept: true });
+    expect(asks()).toEqual(['third@example.test']);
+    expect([row().email, card().email]).toEqual([OWN, OWN]);
+    expect([mails, pushes.mock.calls]).toEqual([[], []]);
+    expect(await again(` ${OWN.toUpperCase()} `)).not.toHaveProperty('addressKept');
+  });
+
+  it("without the card's link nothing is said and nothing is kept, whatever name and phone are typed", async () => {
+    await send(OWN);
+    for (const inviteToken of [undefined, 'd'.repeat(32)]) {
+      expect(await again(OWN, { inviteToken })).toEqual({ success: true });
+      expect(await again(`x${uid()}@example.test`, { inviteToken })).toEqual({ success: true });
+    }
+    expect(asks()).toEqual([]);
+    expect(row().email).toBe(OWN);
+  });
+
+  it('the same answer when somebody else has that address, when it is no address, and when it could not be kept', async () => {
+    await send(OWN);
+    const free = await again(OTHER);
+    expect(await again('coach@example.test')).toEqual(free);
+    expect(await again('not an address')).toEqual(free);
+    expect(asks()).toEqual(['coach@example.test']);
+    fail = (q) => (q.table === 'academy_candidate_events' ? { code: '57014', message: 'timeout' } : null);
+    expect(await again(OTHER)).toEqual(free);
   });
 });

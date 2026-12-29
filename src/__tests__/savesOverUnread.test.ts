@@ -8,11 +8,11 @@ let mem = createMemoryDb({ schema: {} });
 /** table → which of its reads fail (1 = the first). One bad moment: every other read and write works. */
 let failAt: Record<string, number[]> = {};
 let reads: Record<string, number> = {};
-/** Upserts that time out as a whole, as one statement does. */
-let failUpsert: ((rows: Array<{ key?: string }>) => boolean) | null = null;
+/** Which changes of a row time out: nothing stored. */
+let failWrite: ((row: { value?: string }) => boolean) | null = null;
 const failed = () => {
   const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: TIMEOUT }).then(ok) };
-  for (const m of ['eq', 'in', 'is', 'order', 'limit', 'gte']) q[m] = () => q;
+  for (const m of ['eq', 'select', 'in', 'is', 'order', 'limit', 'gte']) q[m] = () => q;
   q.maybeSingle = async () => ({ data: null, error: TIMEOUT });
   return q;
 };
@@ -20,8 +20,8 @@ const client = {
   from: (t: string) => new Proxy(mem.client.from(t), {
     get: (o, k) => {
       const v = (o as Record<PropertyKey, unknown>)[k];
-      if (k === 'upsert' && failUpsert) {
-        return (rows: object | object[], ...rest: unknown[]) => (failUpsert!([rows].flat() as Array<{ key?: string }>) ? failed() : (v as (...x: unknown[]) => unknown).call(o, rows, ...rest));
+      if (k === 'update' && failWrite) {
+        return (row: { value?: string }, ...rest: unknown[]) => (failWrite!(row) ? failed() : (v as (...x: unknown[]) => unknown).call(o, row, ...rest));
       }
       if (k !== 'select') return typeof v === 'function' ? v.bind(o) : v;
       return (...a: unknown[]) => {
@@ -65,7 +65,7 @@ const body = (path: string, method: string, b: unknown) => new Request(`https://
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   notified.mockClear(); pushed.mockClear();
-  failAt = {}; reads = {}; failUpsert = null;
+  failAt = {}; reads = {}; failWrite = null;
   user = { athleteId: 'pub', email: 'p@x', canApprove: false, isSuperUser: false, isStaff: false };
   mem = createMemoryDb({
     schema: {
@@ -172,10 +172,13 @@ describe('access grants, their log, and drafts', () => {
   });
 
   it('the log line that cannot be written takes the grant with it, and the grant its log line', async () => {
-    failUpsert = (rows) => rows.some((r) => r.key === 'access_log');
-    expect((await put({ kind: 'cheers', level: 3 })).status).toBe(500);
-    expect(stored('access_grants')).toEqual(OTHERS);
-    expect(stored('access_log')).toEqual(LOG);
+    const isLog = (row: { value?: string }) => !!row.value?.startsWith('[');
+    for (const refuse of [(row: { value?: string }) => !isLog(row), isLog]) {
+      failWrite = refuse;
+      expect((await put({ kind: 'cheers', level: 3 })).status).toBe(500);
+      expect(stored('access_grants')).toEqual(OTHERS);
+      expect(stored('access_log')).toEqual(LOG);
+    }
     await expect(appendLog(client as never, { by: null, athleteId: 't1', what: 'x' })).rejects.toMatchObject({ code: '57014' });
   });
 

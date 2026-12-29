@@ -29,6 +29,7 @@ import { pointManifestAt } from '@/lib/auth/install-key';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useNavIdentity } from '@/lib/nav-items';
 import { ACADEMY_GUIDE_PATH } from '@/lib/academy/guide';
+import { israelToday } from '@/lib/utils';
 
 type SizeKey = 'shoeSize' | 'shirtSize' | 'pantsSize' | 'tightsSize' | 'socksSize';
 interface SetupFacts {
@@ -340,7 +341,7 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
   const rows = [
     ask.birthDate && (
       <PickRow key="b" label={ts('birthDate')} value={shown} missing={!birthDate}>
-        <input type="date" aria-label={ts('birthDate')} className={overlay} value={birthDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setBirthDate(e.target.value)} />
+        <input type="date" aria-label={ts('birthDate')} className={overlay} value={birthDate} max={israelToday()} onChange={(e) => setBirthDate(e.target.value)} />
       </PickRow>
     ),
     ask.height && (

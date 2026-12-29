@@ -23,7 +23,7 @@ let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const sendMessage = vi.fn(async (m: { id?: string }) => ({ message: { id: m.id || 'm1' } }));
 const ensureGroupChannel = vi.fn(async (..._a: unknown[]) => ({ channel: { sendMessage }, id: `pack-${GROUP}`, cid: 'x' }));
-vi.mock('@/lib/group-chat/server', () => ({
+vi.mock('@/lib/group-chat/server', () => ({ ROOM_OWNER: 'madregot-club',
   groupChannelId: (g: string) => `pack-${g}`,
   groupChatMembers: async (_db: unknown, g: string) => (g === GROUP ? { ids: [AUTHOR, A, B, C], complete: true } : null),
   ensureGroupChannel: (...a: unknown[]) => ensureGroupChannel(...a),

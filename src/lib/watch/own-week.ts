@@ -4,7 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { getDisplayWeekStart, planDayKey } from '@/lib/plans/workout-parsing';
 import { personalDates } from '@/lib/plans/personal-week';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
+import { clubDaysByPack, packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
@@ -133,14 +133,15 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   if (!opts.planId && await needsPack(supabase, athlete as { group_id?: string | null }, own.kind)) return { status: 'failed', error: CHOOSE_PACK };
 
   // Every pack's pace on the watch, not only this runner's, from either stored shape
-  // (lib/plans/pack-copies). A week written for this runner (academy, by hand) is theirs as written.
+  // (lib/plans/pack-copies). A week written for this runner (academy, by hand) is theirs as written, but for the club's days
+  // in one made by hand: those are their pack's. A race that goes alone needs no pack.
+  const race = raceDays(plan, week, { trainee: own.ownOnly || !!athlete?.is_academy, ownOnly: own.ownOnly, asked: opts.date });
   const written = plan.parsed_workouts as { workouts?: ParsedWorkout[] };
-  const copies = plan.athlete_id && Array.isArray(written.workouts) ? null : packCopies(plan.parsed_workouts);
+  const copies = plan.athlete_id && Array.isArray(written.workouts) ? (race ? null : clubDaysByPack(written)) : packCopies(plan.parsed_workouts);
   // Which of the plan's three copies is this runner's (lib/plans/pack-key). Not read = nothing goes: another pack's paces otherwise.
   const packKey = copies ? await packKeyReader(supabase).catch(() => null) : null;
   if (copies && !packKey) return { status: 'failed', error: 'plan-not-read' };
   const plannedWorkouts = copies && packKey ? packWeekForWatch(copies, packKey((athlete as { group_id?: string | null }).group_id)) : normalizeWorkoutParts({ workouts: written.workouts ?? [] }).workouts;
-  const race = raceDays(plan, week, { trainee: own.ownOnly || !!athlete?.is_academy, ownOnly: own.ownOnly, asked: opts.date });
   let planned = plannedWorkouts.filter((w) => {
     const d = planDayKey(week, w.dayOfWeek);
     return (!race || race.includes(d)) && !opts.without?.has(d);

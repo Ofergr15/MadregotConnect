@@ -80,16 +80,18 @@ export interface LoadedStream {
   laps: unknown[] | null;
 }
 
-/** One activity's trace, or null when it has none (or the table isn't there yet). */
+/** One activity's trace, or null when it has none (or the table isn't there yet). `orThrow`: a failed read throws. */
 export async function loadActivityStream(
   supabase: SupabaseClient,
   activityId: string,
+  opts: { orThrow?: boolean } = {},
 ): Promise<LoadedStream | null> {
   const { data, error } = await supabase
     .from('activity_streams')
     .select('activity_id, series, sample_count, interval_sec, metrics, laps')
     .eq('activity_id', activityId)
     .maybeSingle();
+  if (error && opts.orThrow && !isMissingTable(error)) throw error;
   if (error || !data) return null;
   const series = (data.series || {}) as ActivityStream;
   if (!Array.isArray(series.t) || !Array.isArray(series.d) || series.t.length < 2) {

@@ -15,6 +15,7 @@ import { missingForAthletes, type MissingReason } from './missing';
 // send used to fire on every failed delivery. The tick (api/cron/tick) owns the once-a-night
 // ledger; this only decides who and sends. A read that failed throws before the first push, so the
 // tick logs it and tries again in five minutes, and nobody is told twice.
+// Somebody who never had Garmin has nothing to reconnect: they would hear "Garmin is not connected" before every session.
 
 export const EVENING_KIND = 'watch_evening';
 
@@ -35,6 +36,32 @@ export function eveningCopy(locale: NotificationLocale, reason: MissingReason): 
   };
 }
 
+/**
+ * Of these runners, all without Garmin now: who had it once. Either stamp of a connection (a disconnect keeps both), or a
+ * workout that reached their Garmin. Throws when not read.
+ */
+async function hadGarmin(db: ReturnType<typeof createServerClient>, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const had = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) { // the ids go into the address of the read
+    const { data, error } = await db.from('athletes').select('id, garmin_authed_at, garmin_connected_at').in('id', ids.slice(i, i + 50));
+    if (error) throw new Error('who had Garmin could not be read');
+    for (const a of (data || []) as Array<{ id: string; garmin_authed_at?: string | null; garmin_connected_at?: string | null }>) {
+      if (a.garmin_authed_at || a.garmin_connected_at) had.add(a.id);
+    }
+  }
+  const rest = ids.filter((id) => !had.has(id));
+  for (let i = 0; i < rest.length; i += 10) {
+    await Promise.all(rest.slice(i, i + 10).map(async (id) => {
+      const { data: row, error: rowError } = await db.from('workout_deliveries').select('id')
+        .eq('athlete_id', id).eq('status', 'success').not('garmin_workout_id', 'is', null).limit(1);
+      if (rowError) throw new Error('who had Garmin could not be read');
+      if (row?.length) had.add(id);
+    }));
+  }
+  return had;
+}
+
 export async function sendEveningWatchReminders(
   supabase: ReturnType<typeof createServerClient>,
   now: Date = new Date(),
@@ -53,19 +80,22 @@ export async function sendEveningWatchReminders(
   const garminSide = athletes.filter((a) => !apple.has(a.id));
   // "Tomorrow" is judged as of tomorrow: a session already run today is not missing.
   const missing = await missingForAthletes(garminSide, weekStart, tomorrow, supabase, { orThrow: true });
+  const due = garminSide.flatMap((a) => {
+    const m = missing.get(a.id);
+    return m?.fixable && m.reason && m.missing.includes(tomorrow) ? [{ id: a.id, reason: m.reason }] : [];
+  });
+  const had = await hadGarmin(supabase, due.filter((a) => a.reason === 'disconnected').map((a) => a.id));
   if (claim && !(await claim())) return null;
   let sent = 0;
-  for (const a of garminSide) {
-    const m = missing.get(a.id);
-    if (!m || !m.fixable || !m.reason || !m.missing.includes(tomorrow)) continue;
+  for (const { id, reason } of due) {
+    if (reason === 'disconnected' && !had.has(id)) continue;
     try {
-      const reason = m.reason;
       await notifyAthlete({
-        athleteId: a.id,
+        athleteId: id,
         kind: EVENING_KIND,
         copy: (locale) => eveningCopy(locale, reason),
         url: '/dashboard/profile?tab=datasource',
-        tag: `${EVENING_KIND}-${a.id}-${tomorrow}`,
+        tag: `${EVENING_KIND}-${id}-${tomorrow}`,
         category: 'workouts',
       });
       sent++;

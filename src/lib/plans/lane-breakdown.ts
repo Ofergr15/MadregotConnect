@@ -1,6 +1,7 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { mergeDaySessions } from '@/lib/day-session/week-merge';
+import { clubDaysByPack } from '@/lib/plans/pack-copies';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 
 /**
@@ -20,5 +21,7 @@ export function breakdownForLane(
     const workouts = laneWorkouts(plan.parsed_workouts, lane);
     if (workouts.length) parsed = { workouts };
   }
+  const byHand = plan.athlete_id && lane ? clubDaysByPack(plan.parsed_workouts) : null;
+  if (byHand) parsed = { workouts: byHand[`group${lane as Lane}`].workouts };
   return buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts, !plan.athlete_id) : parsed);
 }

@@ -213,6 +213,77 @@ describe('/api/academy/zones', () => {
     vi.mocked(console.error).mockRestore();
   });
 
+  describe('with a pace update in force', () => {
+    type Row = { zone: string; suggested: number; set: number | null };
+    const get = async () => (await zones.GET(req(`/api/academy/zones?athleteId=${TRAINEE}`))).json() as Promise<{ zones: Row[]; update?: { changes: object; fromWeek: string; zones: Record<string, number> } }>;
+    const put = async (set: Record<string, number>) => { const res = await zones.PUT(req('/api/academy/zones', 'PUT', { athleteId: TRAINEE, zones: set })); expect(res.status).toBe(200); return (await res.json()).zones; };
+    const suggested = async (zone: string) => (await get()).zones.find((z) => z.zone === zone)!.suggested;
+    const rows = () => db.tables.academy_coach_decisions.filter((r) => r.action === 'zones').length;
+    const update = (changes: object, week = '2026-10-25') => db.tables.academy_coach_decisions.push({ id: uid(), athlete_id: TRAINEE, coach_id: COACH, kind: 'pace', action: 'apply', basis_test_date: '2026-10-20', week_start: week, changes, evidence: {}, created_at: '2026-10-24T09:00:00Z' });
+
+    it('a zone that was opened and saved at the pace GET gave is not set by hand: nothing is written, and the update stays on the runs', async () => {
+      update({ reps: -10 });
+      const before = await get(), interval = await suggested('interval');
+      expect(await put({ interval })).toEqual({});
+      expect(rows()).toBe(0);
+      expect(await get()).toEqual(before);
+      const { applyPaceAdjust, adjustInWeek } = await import('@/lib/academy/coach-tools'), { loadDecisions } = await import('@/lib/academy/coach-tools-server');
+      const run = { dayOfWeek: 2, name: 'x', steps: [{ order: 1, type: 'interval', durationType: 'distance', durationValue: 1000, targetType: 'pace', targetZone: 'interval', targetPaceMinPerKm: interval - 6, targetPaceMaxPerKm: interval + 6 }] };
+      const { rows: decided } = await loadDecisions(client as never, [TRAINEE]);
+      expect(applyPaceAdjust(run as never, 247, adjustInWeek(decided, '2026-10-20', '2026-10-25')).steps[0].targetPaceMinPerKm).toBe(interval - 16);
+    });
+
+    it('beside a zone that was edited it is left out, and the edited one is kept; saved again, no other row', async () => {
+      update({ reps: -10 });
+      const interval = await suggested('interval');
+      expect(await put({ interval, tempo: 257 })).toEqual({ tempo: 257 });
+      expect(rows()).toBe(1);
+      expect(await put({ tempo: 257 })).toEqual({ tempo: 257 });
+      expect(await put({ tempo: 257, interval })).toEqual({ tempo: 257 });
+      expect(rows()).toBe(1);
+      // One that is set by hand can be put at the suggested pace, and taken off.
+      const tempo = await suggested('tempo');
+      expect(await put({ tempo })).toEqual({ tempo });
+      await new Promise((r) => setTimeout(r, 5));
+      expect(await put({})).toEqual({});
+      expect(rows()).toBe(3);
+    });
+
+    it('PUT names the zones it left on the update, and the way to hold one works', async () => {
+      update({ reps: -10 });
+      const send = async (set: Record<string, number>) => (await zones.PUT(req('/api/academy/zones', 'PUT', { athleteId: TRAINEE, zones: set }))).json();
+      const interval = await suggested('interval'), easy = await suggested('easy');
+      expect(await send({ interval, easy })).toEqual({ ok: true, zones: {}, followsUpdate: ['interval'] });
+      expect(await send({ interval: 225 })).toEqual({ ok: true, zones: { interval: 225 } });
+      await new Promise((r) => setTimeout(r, 5));
+      expect(await send({ interval })).toEqual({ ok: true, zones: { interval } });
+    });
+
+    it('one update in force and one from a later week: the paces of this week are given beside the later ones', async () => {
+      const interval = await suggested('interval');
+      update({ reps: -5 }, '2020-01-05');
+      expect((await get()).update).not.toHaveProperty('thisWeek');
+      update({ reps: -5 }, '2999-01-06');
+      const said = (await get()).update as unknown as { fromWeek: string; zones: Record<string, number>; thisWeek: Record<string, number> };
+      expect([said.fromWeek, said.zones.interval, said.thisWeek.interval]).toEqual(['2999-01-06', interval - 10, interval - 5]);
+      update({ reps: 10 }, '2999-01-06');
+      expect((await get()).update).toMatchObject({ changes: {}, zones: {}, thisWeek: { interval: interval - 5 } });
+    });
+
+    it('GET says it in a field of its own; the fields the apps know are as they were', async () => {
+      const without = await get();
+      expect(Object.keys(without)).toEqual(['basis', 'basisDate', 'thresholdSec', 'stored', 'zones', 'lapsed']);
+      update({ reps: -10 });
+      const { update: said, ...rest } = await get();
+      expect(rest).toEqual(without);
+      const now = Object.fromEntries(without.zones.filter((z) => ['interval', 'sprint'].includes(z.zone)).map((z) => [z.zone, z.suggested - 10]));
+      expect(said).toEqual({ changes: { reps: -10 }, fromWeek: '2026-10-25', zones: now });
+      // Set by hand, the zone is at that pace and at no other.
+      await put({ interval: 225 });
+      expect((await get()).update?.zones).toEqual({ sprint: now.sprint });
+    });
+  });
+
   it('is closed to the trainee and to strangers', async () => {
     caller = { athleteId: TRAINEE, isStaff: false, isSuperUser: false, role: 'runner' };
     expect((await zones.GET(req(`/api/academy/zones?athleteId=${TRAINEE}`))).status).toBe(403);

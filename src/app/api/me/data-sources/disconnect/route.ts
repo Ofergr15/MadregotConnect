@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
 import { askStravaStays, takeOffStrava } from '@/lib/account/email-added';
 import { decrypt } from '@/lib/encryption';
+import { errorCode } from '@/lib/errors/swallowed';
 import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
@@ -26,8 +27,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
-  const counts = await disconnectCounts(createServerClient(), auth.user.athleteId, israelToday());
-  return NextResponse.json(counts);
+  try {
+    return NextResponse.json(await disconnectCounts(createServerClient(), auth.user.athleteId, israelToday()));
+  } catch (err) {
+    // The app then says the same without the numbers.
+    console.error('data-sources disconnect counts not read:', errorCode(err));
+    return NextResponse.json({ error: 'failed to load', code: 'read_failed' }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request) {
@@ -65,7 +71,8 @@ export async function POST(request: Request) {
     }
   }
 
-  const counts = await disconnectCounts(db, athleteId, israelToday());
+  // The numbers do not stop it: not read, they are left out.
+  const counts = await disconnectCounts(db, athleteId, israelToday()).catch(() => null);
   const { error, no } = await takeOffStrava(db as never, athleteId, db.from('athletes').update(disconnectPatch(provider, row)).eq('id', athleteId), asked);
   if (no) return NextResponse.json(no.body, { status: no.status });
   if (error) {

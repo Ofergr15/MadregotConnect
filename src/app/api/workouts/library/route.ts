@@ -9,6 +9,7 @@ import { hasName } from '@/lib/workouts/book-duplicates';
 import { changeInBook, saveNewToBook, type Change, type NewSave } from '@/lib/workouts/book-save-new';
 import { MOST_BOOK_ROWS, isReplacedBy, readBook, replacing } from '@/lib/workouts/library-history';
 import { mayWriteClubPlan } from '@/lib/auth/roles';
+import { israelToday } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -157,7 +158,7 @@ export async function POST(request: Request) {
   try {
     let replaces: Replaced | null = null;
     if (old !== null) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = israelToday();
       const read = await readBook(db, {}, () => true, today);
       const item = read.items.find((i) => i.id === old);
       // A workout that was saved by hand is written over with PATCH.

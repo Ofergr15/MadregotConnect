@@ -18,7 +18,9 @@ import { readSetting } from '@/lib/week-setup/server';
 import { WATCH_RESULTS_KEY, choseNot, type WatchResultsStore } from '@/lib/week-setup/watch-results';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { readDaySession } from '@/lib/day-session/server';
+import type { DaySession } from '@/lib/day-session/model';
 import { withDayNote } from '@/lib/day-session/workout';
+import type { PaceGroupKey } from '@/lib/plans/pace-group';
 import { changedItems, readSent, type SentItem, type SentWorkout } from '@/lib/watch/send-preview';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -376,6 +378,16 @@ export async function planWatchChanges(planId: string, db: Db = createServerClie
   return { ...details.onto(answer), removed: ask.second ? await withStays(db, planId, removed, latest, people, weekFor) : removed, holders: people.length };
 }
 
+/** A one-day session as a runner of this pack is sent it. */
+export function daySessionWorkouts(s: DaySession, date: string, pack: PaceGroupKey): ParsedWorkout[] {
+  const dayOfWeek = new Date(`${date}T12:00:00`).getDay();
+  const base = normalizeWorkoutParts({ workouts: [{ dayOfWeek, name: s.title || 'אימון', steps: s.steps }] }).workouts as ParsedWorkout[];
+  const split = splitIntoGroups({ workouts: base });
+  const own = split[pack]?.workouts ?? base;
+  // The day's delivery rows carry the session's own key, whatever key the planner shape made.
+  return withDayNote(withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, split) as ParsedWorkout[], s).map((w) => ({ ...w, workoutKey: `day:${date}` }));
+}
+
 /** A one-day session: is it the old version on whose watch. */
 export async function dayWatchChanges(date: string, db: Db = createServerClient(), ask: Pick<ChangesAsk, 'detail'> = {}): Promise<WatchChanges> {
   if (date < israelToday()) return { days: [], staleAthletes: [] };
@@ -385,14 +397,7 @@ export async function dayWatchChanges(date: string, db: Db = createServerClient(
   const { latest, people } = await lastDelivered(db, { key }, date);
   if (!people.length) return { days: [], staleAthletes: [], ...(ask.detail ? { holders: 0 } : {}) };
   const packOf = await packKeyReader(db);
-  const dayOfWeek = new Date(`${date}T12:00:00`).getDay();
-  const base = normalizeWorkoutParts({ workouts: [{ dayOfWeek, name: s.title || 'אימון', steps: s.steps }] }).workouts as ParsedWorkout[];
-  const split = splitIntoGroups({ workouts: base });
   const details = ask.detail ? new Details() : undefined;
-  const answer = compare(latest, people, (a) => {
-    const own = split[packOf(a.group_id)]?.workouts ?? base;
-    // The day's delivery rows carry the session's own key, whatever key the planner shape made.
-    return withDayNote(withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, split) as ParsedWorkout[], s).map((w) => ({ ...w, workoutKey: key }));
-  }, () => date, undefined, undefined, details);
+  const answer = compare(latest, people, (a) => daySessionWorkouts(s, date, packOf(a.group_id)), () => date, undefined, undefined, details);
   return details ? { ...details.onto(answer), holders: people.length } : answer;
 }

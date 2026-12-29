@@ -76,6 +76,27 @@ describe('readRunMatches', () => {
   });
 });
 
+describe('readRunMatches of many runs', () => {
+  const many = Array.from({ length: 250 }, (_, i) => `r${i}`);
+  const client = (answer: (ids: string[], cols: string) => { data?: unknown; error?: unknown }) => {
+    const asked: string[][] = [];
+    return { asked, db: { from: () => ({ select: (cols: string) => ({ in: async (_c: string, ids: string[]) => { asked.push(ids); return { data: null, error: null, ...answer(ids, cols) }; } }) }) } as never };
+  };
+  const rows = (ids: string[]) => ({ data: ids.map((id) => ({ activity_id: id, workout_key: id, group_number: 1 })) });
+
+  it('a hundred at a time, and every one is answered', async () => {
+    const { asked, db: all } = client(rows);
+    const found = await readRunMatches(all, many);
+    expect(asked.map((ids) => ids.length)).toEqual([100, 100, 50]);
+    expect([...found.keys()]).toEqual(many);
+  });
+  it('one part that was not read is no answer; an older table is read again whole', async () => {
+    await expect(readRunMatches(client((ids) => (ids.includes('r120') ? { error: { code: '57014', message: 'x' } } : rows(ids))).db, many)).rejects.toMatchObject({ message: 'x' });
+    const older = client((ids, cols) => (cols.includes('lane_source') ? { error: MISSING('lane_source') } : rows(ids)));
+    expect((await readRunMatches(older.db, many)).size).toBe(250);
+  });
+});
+
 describe('saveResolvedLane', () => {
   it('writes nothing without a stored match or when unchanged', async () => {
     const a = db([]);

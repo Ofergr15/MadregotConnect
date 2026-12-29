@@ -10,10 +10,11 @@ import { activeAdjust, addAdjust, adjustFor } from '@/lib/academy/coach-tools';
 import { recordDecision, recordDecisionOnce, reresolveFuturePlans } from '@/lib/academy/coach-tools-server';
 import { ranUnclearText, stayedAnswer } from '@/lib/watch/old-stays';
 import {
-  claimPaceWork, isRunning, loadOpenPaceUpdates, savePaceWork, startWork, type PaceWork,
+  claimPaceWork, isRunning, loadOpenPaceUpdates, onlyWatchLeft, savePaceWork, startWork, type PaceWork,
 } from '@/lib/academy/pace-update-work';
 import type { PaceAdjust } from '@/lib/academy/coach-tools';
 import type { PaceUpdateResponse } from '@/lib/academy/coach-tools-payload';
+import { classifyDeliveryFailure } from '@/lib/garmin/delivery-failure';
 import { notifyPaceUpdate } from '@/lib/academy/loop-notify';
 import { errorCode } from '@/lib/errors/swallowed';
 
@@ -38,6 +39,7 @@ export const maxDuration = 120;
  * A week that could not be saved, or whose watch could not be reached, is said: 422,
  * `error: 'unfinished'`, with the words in `message`. The same button again finishes that
  * update (never a second change on top of it); so does a call after one that stopped.
+ * When only the watch is left, `snooze` closes it: the plan keeps the new paces, nothing more is sent.
  *
  * What it stands on could not be read: 503, `code: 'unavailable'`, and nothing was saved. A 500 may come after a write.
  *
@@ -65,7 +67,17 @@ export async function POST(request: Request) {
     const opens = basis ? await loadOpenPaceUpdates(supabase, [athleteId], { orThrow: true }).catch(unread) : [];
     if (!opens) return nothingSaved();
     const open = basis ? opens.find(o => o.basisTestDate === basis.testDate) : undefined;
+    const snooze = (testDate: string) => recordDecision(supabase, {
+      athleteId, coachId: caller.athleteId, kind: 'pace', action: 'snooze',
+      basisTestDate: testDate, weekStart: null,
+    });
     if (open && basis) {
+      // An expired watch sign-in fails every send for as long as it lasts, and used to hold back any other pace change.
+      if (action === 'snooze' && onlyWatchLeft(open.work) && !isRunning(open.work, Date.now())) {
+        if (!await claimPaceWork(supabase, open, null)) return unfinished(action, { message: STILL_RUNNING });
+        if (!await snooze(basis.testDate)) return notStored(action);
+        return NextResponse.json({ ok: true, stored: true, action } satisfies PaceUpdateResponse);
+      }
       if (open.action !== action) return unfinished(action, { message: OTHER_ACTION[open.action] });
       if (isRunning(open.work, Date.now())) return unfinished(action, { message: STILL_RUNNING });
       // Without the open decision itself in what was read, the target would take the update back.
@@ -93,10 +105,7 @@ export async function POST(request: Request) {
     }
 
     if (action === 'snooze') {
-      const stored = await recordDecision(supabase, {
-        athleteId, coachId: caller.athleteId, kind: 'pace', action: 'snooze',
-        basisTestDate: basis.testDate, weekStart: null,
-      });
+      const stored = await snooze(basis.testDate);
       if (!stored) return notStored(action);
       return NextResponse.json({ ok: true, stored, action } satisfies PaceUpdateResponse);
     }
@@ -200,12 +209,15 @@ async function carryOut(supabase: SupabaseClient, u: {
     owed: resolved ? left.filter(w => w.days.length).map(({ weekStart, days }) => ({ weekStart, days })) : work.owed,
   });
   const lost = new Set(left.filter(w => w.stage === 'save').map(w => w.weekStart));
+  // Sending again helps only after the trainee connects the watch again.
+  const watchExpired = !!resolved && !unsaved && left.every(w => classifyDeliveryFailure(w.detail) === 'reconnect');
   return unfinished(u.action, {
     changes: u.changes, fromWeek: u.fromWeek, weeks: (resolved?.weeks ?? []).filter(w => !lost.has(w)), sent: resolved?.sent ?? 0,
     ...(resolved ? { failed: left.length } : {}),
     message: (!resolved ? 'הקצבים החדשים נרשמו, אבל לא הצלחנו לעדכן את השבועות שכבר כתובים. אישור נוסף ישלים את העדכון.'
       : unsaved === 1 ? 'הקצבים החדשים נרשמו, אבל שבוע אחד שכבר כתוב לא עודכן. אישור נוסף ישלים את העדכון.'
       : unsaved ? `הקצבים החדשים נרשמו, אבל ${unsaved} שבועות שכבר כתובים לא עודכנו. אישור נוסף ישלים את העדכון.`
+      : watchExpired ? 'הקצבים עודכנו בתוכנית, אבל לא בשעון: החיבור ל-Garmin פג, וצריך לחבר את השעון מחדש באפליקציה, בטלפון של מי שהשעון שלו. אחרי החיבור, אישור נוסף ישלח שוב.'
       : 'הקצבים עודכנו בתוכנית, אבל השליחה לשעון לא הושלמה. אישור נוסף ישלח שוב.') + (resolved?.asIs?.length ? ` ${ranUnclearText(resolved.asIs, resolved.asIsSent)}.` : ''),
   });
 }

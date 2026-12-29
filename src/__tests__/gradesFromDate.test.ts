@@ -12,7 +12,7 @@ import { createMemoryDb, uid } from './helpers/memory-db';
 vi.hoisted(() => { process.env.TZ = 'UTC'; });
 vi.setConfig({ testTimeout: 60_000 });
 const dates = vi.hoisted(() => ({ late: null as string | null, parts: null as string | null, side: null as string | null, rule: null as string | null }));
-vi.mock('@/lib/plan-execution/grade-dates', () => ({ get DAY_LATE_FROM() { return dates.late; }, get MAIN_PARTS_FROM() { return dates.parts; }, get NO_WARMUP_FROM() { return dates.side; } }));
+vi.mock('@/lib/plan-execution/grade-dates', () => ({ get DAY_LATE_FROM() { return dates.late; }, get MAIN_PARTS_FROM() { return dates.parts; }, get NO_WARMUP_FROM() { return dates.side; }, ONE_TRUTH_FROM: null }));
 vi.mock('@/lib/plans/club-week-from', async (o) => ({ ...(await o<object>()), get CLUB_WEEK_RULE_FROM() { return dates.rule; } }));
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
 let db: ReturnType<typeof createMemoryDb>;
@@ -60,7 +60,7 @@ beforeEach(() => {
 
 it('all ship with one Sunday as their first day, rows 115 and 180 with the same one', async () => {
   const real = await vi.importActual<typeof import('@/lib/plan-execution/grade-dates')>('@/lib/plan-execution/grade-dates');
-  expect({ ...real }).toEqual({ DAY_LATE_FROM: '2027-02-07', MAIN_PARTS_FROM: '2027-02-07', NO_WARMUP_FROM: '2027-02-07' });
+  expect({ ...real }).toEqual({ DAY_LATE_FROM: '2027-02-07', MAIN_PARTS_FROM: '2027-02-07', NO_WARMUP_FROM: '2027-02-07', ONE_TRUTH_FROM: '2027-02-07' });
   expect(new Date(`${real.DAY_LATE_FROM}T12:00:00Z`).getUTCDay()).toBe(0);
 });
 

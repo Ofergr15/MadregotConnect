@@ -71,6 +71,8 @@ export function ExecutionScoreProvider({ children }: { children: React.ReactNode
         for (const summary of data.summaries || []) next.set(summary.activityId, summary);
         return next;
       });
+      // Not known this time: no score now, and the next card mount asks again.
+      for (const summary of data.summaries || []) if (summary.unread) asked.current.delete(summary.activityId);
     } catch {
       // A network failure shouldn't burn the id: forget it was asked so the next
       // card mount (or the next page load) tries again.
@@ -131,11 +133,13 @@ export function useExecutionSummary(
   enabled: boolean,
 ): ExecutionSummary | null | undefined {
   const ctx = useContext(ExecutionContext);
+  // By `request`, which stays the same: by `ctx`, every answer would ask again for a run that could not be read, without end.
+  const request = ctx?.request;
 
   useEffect(() => {
-    if (!enabled || !activityId || !ctx) return;
-    ctx.request(activityId);
-  }, [ctx, activityId, enabled]);
+    if (!enabled || !activityId || !request) return;
+    request(activityId);
+  }, [request, activityId, enabled]);
 
   if (!enabled || !activityId || !ctx) return undefined;
   return ctx.summaries.get(activityId);

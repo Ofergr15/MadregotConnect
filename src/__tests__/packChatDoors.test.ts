@@ -39,6 +39,7 @@ const channel = (_t: string, id: string) => ({
 });
 const stream = {
   channel,
+  upsertUser: async () => ({}),
   upsertUsers: async (users: Array<{ id: string }>) => { written.push(...users.map((u) => u.id)); return {}; },
   revokeUserToken: async () => ({}),
   queryChannels: async (f: { id?: { $in: string[] }; members?: { $in: string[] } }) => (f.id?.$in ?? [...rooms.keys()].filter((id) => rooms.get(id)!.has(f.members!.$in[0]))).filter((id) => rooms.has(id))

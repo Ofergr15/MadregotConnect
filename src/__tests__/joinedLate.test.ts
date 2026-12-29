@@ -111,3 +111,15 @@ it('GET /api/athletes/me: approvedAt only when it is the approval that let them 
     expect(a).not.toHaveProperty('approvedAt');
   }
 });
+
+describe('the member read of the week summary', () => {
+  it('fails: an error, never "no runs that week"', async () => {
+    const broken = { ...(db as object), from: (t: string) => {
+      const q = (db as unknown as { from: (t: string) => Record<string, unknown> }).from(t);
+      if (t !== 'athletes') return q;
+      const failed: unknown = new Proxy({}, { get: (_o, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) : () => failed) });
+      return failed;
+    } };
+    await expect(loadWeekSummary(broken as never, ME, { weekStart: '2026-12-14', weekEnd: '2026-12-20' })).rejects.toBeTruthy();
+  });
+});

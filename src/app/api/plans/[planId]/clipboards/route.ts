@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { clubWeekDenied } from '@/lib/plans/write-gate';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { sdkMaxRetries } from '@/lib/http/retry';
 import Anthropic from '@anthropic-ai/sdk';
@@ -268,6 +269,9 @@ export async function POST(
       .maybeSingle();
     if (error) throw error;
     if (!plan) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    const owner = (plan as WeekRow).athlete_id;
+    const refused = await clubWeekDenied(auth.user, owner ? [String(owner)] : null, supabase);
+    if (refused) return refused;
     // The planner's publish: not while a workout's name still asks for its day.
     const askedDay = askedDayBody((plan as WeekRow).parsed_workouts, 'publish');
     if (askedDay) return NextResponse.json(askedDay, { status: 400 });

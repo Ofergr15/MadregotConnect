@@ -100,7 +100,7 @@ export function weekByHand(stored: unknown, club: { rows: unknown[]; published: 
   const own = (named.length ? named : [0, 1, 2, 3, 4, 5, 6].filter(theirs)).flatMap((d) => dayOf(blob, d));
   if (!own.length && !club?.published) return null;
   // Days that were only worked out are not named: a race of its own on the watch is only a day that was.
-  return { ...mergePersonalDays(club?.published, own), ...(named.length ? { personalDays: named } : {}) };
+  return { ...mergePersonalDays(club?.published, own), ...(named.length ? { personalDays: named } : {}), ...(blob.inOwnWeek === true ? { inOwnWeek: true } : {}) };
 }
 
 /**
@@ -180,6 +180,8 @@ async function save(db: Db, athleteId: string, date: string, workout: ParsedWork
   const easy = (stored?.parsed_workouts as { easyWeek?: unknown } | undefined)?.easyWeek;
   if (easy) blob.easyWeek = easy;
   blob.personalDays = [...kept, dayOfWeek].sort((a, b) => a - b);
+  // The runner sees it in their week, with the club's other days as their pack has them (scope.ts). A row from before stays as it is read.
+  blob.inOwnWeek = true;
 
   if (stored) {
     const { data: hit, error } = await db.from('weekly_plans').update({ parsed_workouts: blob }).eq('id', stored.id).eq('athlete_id', athleteId).select('id');

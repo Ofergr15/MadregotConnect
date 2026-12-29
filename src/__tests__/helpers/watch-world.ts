@@ -97,7 +97,7 @@ export function watchWorld(more: { schema?: Record<string, string[]>; unique?: R
     ...db,
     workout,
     runner(id: string, o: Record<string, unknown> = {}) {
-      db.tables.athletes.push({ id, name: id, coach_id: COACH_ID, status: 'active', approved: true, role: 'athlete', garmin_auth: { t: 1 }, is_academy: false, is_youth: false, group_id: GROUP, academy_band_id: null, academy_pace_offset_sec: null, ...o });
+      db.tables.athletes.push({ id, name: id, coach_id: COACH_ID, status: 'active', approved: true, role: 'athlete', garmin_auth: { t: 1 }, garmin_authed_at: '2026-10-01T08:00:00Z' /* had Garmin once, also when it is off now */, is_academy: false, is_youth: false, group_id: GROUP, academy_band_id: null, academy_pace_offset_sec: null, ...o });
       return id;
     },
     /** `who` null = the club's week. */

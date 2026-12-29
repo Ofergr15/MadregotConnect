@@ -77,10 +77,11 @@ export const WORKOUT_CARD_TEXT: Record<ShareCardLang, ShareI18n> = {
  * and a direction that is blue in the app and orange on the card is worse than no
  * colour at all.
  */
-export const VERDICT_TEXT: Record<ShareCardLang, Record<ExecutionDirection, string>> = {
+export const VERDICT_TEXT: Record<ShareCardLang, Record<ExecutionDirection | 'incomplete_parts', string>> = {
   he: {
     on_target: 'בטווח',
     incomplete: 'חסרות חזרות',
+    incomplete_parts: 'חסרים חלקים',
     too_fast: 'מהר מהתוכנית',
     too_slow: 'לאט מהתוכנית',
     mixed: 'קצב לא אחיד',
@@ -91,6 +92,7 @@ export const VERDICT_TEXT: Record<ShareCardLang, Record<ExecutionDirection, stri
   en: {
     on_target: 'On target',
     incomplete: 'Reps missing',
+    incomplete_parts: 'Parts missing',
     too_fast: 'Faster than plan',
     too_slow: 'Slower than plan',
     mixed: 'Uneven pace',

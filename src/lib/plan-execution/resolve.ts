@@ -61,14 +61,17 @@ import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
 import { isClubMatch, matchIsTheirs } from '@/lib/plans/club-week';
 import { isMissingMatchesTable, workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { activityLocalDateStr } from '@/lib/utils';
+import { errorCode } from '@/lib/errors/swallowed';
 import { hasStoredLaps, normalizeStoredLaps, type StoredLap } from '@/lib/garmin/laps';
 import {
   buildVerdict,
   toExecutionSummary,
   type ExecutionSummary,
+  unreadSummary,
   type ExecutionVerdict,
 } from './verdict';
 import { OLD_SCORE, scoredPace, scoreRules, scoreRun, type RulesOn } from './score-rules';
+import { oneTruthOf } from './one-truth';
 import { pickPlanned } from './ran-lane';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { tolerancesOf, type TolerancesArg } from '@/lib/pace-band/server';
@@ -116,9 +119,9 @@ function toActual(row: ActivityRow): ActualActivity {
  * the one the athlete sees on the run — two implementations of "which reps
  * counted" would eventually disagree, and the coach would be the last to know.
  */
-export function segmentReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: number, workOnly = false): SegmentReport | null {
+export function segmentReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: number, workOnly = false, lapFor?: number[]): SegmentReport | null {
   if (laps.length === 0) return null;
-  return matchLapsToSteps(flattenPlannedSteps(workout), laps, { paceSec, workOnly });
+  return matchLapsToSteps(flattenPlannedSteps(workout), laps, { paceSec, workOnly, ...(lapFor ? { lapFor } : {}) });
 }
 
 /**
@@ -160,16 +163,20 @@ async function ensureLaps(
   row: ActivityRow,
   workout: ParsedWorkout,
   readOnly = false,
+  /** A run under `score_one_truth`: whose watch it is, not read, throws. Without the laps it would be graded by its distance. */
+  orThrow = false,
 ): Promise<Lap[]> {
   if (hasStoredLaps(row.laps)) return normalizeStoredLaps(row.laps);
   if (!row.garmin_activity_id || !prescribesPace(workout)) return [];
 
+  let unread: unknown = null;
   try {
-    const { data: athlete } = await supabase
+    const { data: athlete, error } = await supabase
       .from('athletes')
       .select('garmin_auth')
       .eq('id', row.athlete_id)
       .maybeSingle();
+    if (error && orThrow) { unread = error; throw error; }
     if (!athlete?.garmin_auth) return [];
 
     const client = new GarminClient(athlete.garmin_auth as never);
@@ -189,6 +196,7 @@ async function ensureLaps(
 
     return laps;
   } catch {
+    if (unread) throw unread;
     return [];
   }
 }
@@ -284,6 +292,21 @@ export async function resolveExecutionSummaries(
   const activities = (activityRows || []) as unknown as ActivityRow[];
   if (activities.length === 0) return [];
 
+  // A run under `score_one_truth` never gets another score for something that was not read: it comes back with none, marked, and is
+  // asked again. The other runs of the list are graded as ever.
+  const rulesOn = await scoreRules(supabase);
+  const covered = (row: ActivityRow) => !!rulesOn(activityLocalDateStr(row.start_time)).oneTruth;
+  if (!activities.some(covered)) return summariesOf(supabase, activities, tolerances, rulesOn, { orThrow: false });
+  try { return await summariesOf(supabase, activities, tolerances, rulesOn, { orThrow: true }); } catch (err) {
+    console.error('Execution summaries failed (no score for these runs):', errorCode(err));
+    const others = activities.filter((row) => !covered(row));
+    const graded = new Map((others.length ? await summariesOf(supabase, others, tolerances, rulesOn, { orThrow: false }) : []).map((s) => [s.activityId, s]));
+    return activities.map((row) => graded.get(row.id) ?? unreadSummary(row.id));
+  }
+}
+
+/** These runs graded. `sure`: what could not be read throws, instead of being taken for an answer that grades by something else. */
+async function summariesOf(supabase: SupabaseServer, activities: ActivityRow[], tolerances: TolerancesArg, rulesOn: RulesOn, sure: { orThrow: boolean }): Promise<ExecutionSummary[]> {
   // activity_plan_matches (migration 054) may not be applied — then nothing is
   // matched and every run comes back `unplanned`, which is honest and renders.
   let matches: Array<StoredPlanMatch & { match_method?: string | null }> = [];
@@ -297,12 +320,13 @@ export async function resolveExecutionSummaries(
     matches = matchResult.data || [];
     // A run with no match of its own may have it on its dropped copy (run-match.ts): two reads for all of them.
     const has = new Set(matches.map((match) => match.activity_id));
-    const copies = await droppedCopiesOf(supabase, activities.filter((row) => !has.has(row.id)));
+    const copies = await droppedCopiesOf(supabase, activities.filter((row) => !has.has(row.id)), sure);
     if (copies.size) {
       const { data, error } = await supabase
         .from('activity_plan_matches')
         .select('activity_id, weekly_plan_id, workout_key, group_number, match_method')
         .in('activity_id', [...copies.values()].flat());
+      if (error && sure.orThrow) throw error;
       // Not read: graded by what is known, as before the copies were asked.
       const onCopy = new Map((error ? [] : data || []).map((match) => [match.activity_id as string, match]));
       for (const [kept, ids] of copies) {
@@ -329,9 +353,10 @@ export async function resolveExecutionSummaries(
     matches = matches.filter((match) => theirs(athleteOf.get(match.activity_id) ?? '', planOf.get(match.weekly_plan_id), match.match_method));
   }
 
-  const [since, rulesOn] = await Promise.all([piecesSince(supabase), scoreRules(supabase)]);
-  const piecesFor = await loadPieces(supabase, activities, since);
-  return summariesFromRows(activities, matches, plansById, tolerances, piecesFor, rulesOn);
+  const piecesFor = await loadPieces(supabase, activities, await piecesSince(supabase, sure), sure);
+  const own = summariesFromRows(activities, matches, plansById, tolerances, piecesFor, rulesOn);
+  const one = await oneTruthOf(supabase, activities, rulesOn, { readOnly: true });
+  return one.size ? own.map((s) => { const run = one.get(s.activityId); return run ? toExecutionSummary(run.verdict) : s; }) : own;
 }
 
 /** The pieces of the workout this run is graded against, when it was run on its own day. */
@@ -406,19 +431,23 @@ export async function resolveExecutionVerdict(
 
   const row = data as unknown as ActivityRow;
   const tolerances = tolerancesOf(tolerancesArg, row.athlete_id);
+  const rulesOn = await scoreRules(supabase), day = activityLocalDateStr(row.start_time);
+  // Under `score_one_truth` a failed read throws: the run would get another score, or a match that is its copy's.
+  const sure = { orThrow: !!rulesOn(day).oneTruth };
   // A warm-up or cool-down saved on its own (satellite.ts) is not graded against the session.
-  if ((await satelliteIds(supabase, [row])).has(row.id)) return verdictFor(row, null, tolerances, []);
-  const matched = await ensureMatchedWorkout(supabase, row.id, row.athlete_id, { ...opts, copies: true });
+  if ((await satelliteIds(supabase, [row], sure)).has(row.id)) return verdictFor(row, null, tolerances, []);
+  const matched = await ensureMatchedWorkout(supabase, row.id, row.athlete_id, { ...opts, copies: true, ...sure });
   const workout = matched?.workout ?? null;
-  const laps = workout ? await ensureLaps(supabase, row, workout, !!opts.readOnly) : [];
-  const since = workout ? await piecesSince(supabase) : null;
-  const rulesOn = workout ? await scoreRules(supabase) : undefined;
+  const laps = workout ? await ensureLaps(supabase, row, workout, !!opts.readOnly, sure.orThrow) : [];
+  const since = workout ? await piecesSince(supabase, sure) : null;
   let pieces: Pieces | null = null, week: unknown = null;
-  const day = activityLocalDateStr(row.start_time), joined = !!since && day >= since;
-  if (matched && (joined || (rulesOn?.(day).workOnly && row.executed_workout))) {
-    const { data: plan } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', matched.weeklyPlanId).maybeSingle();
+  const joined = !!since && day >= since;
+  if (matched && (joined || (rulesOn(day).workOnly && row.executed_workout))) {
+    const { data: plan, error: planError } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', matched.weeklyPlanId).maybeSingle();
+    if (planError && sure.orThrow) throw planError;
     week = plan?.parsed_workouts ?? null;
-    if (joined) pieces = piecesOn(row, workout, workoutPlanForGroup(plan?.parsed_workouts, matched.groupNumber)?.workouts ?? [], await loadPieces(supabase, [row], since));
+    if (joined) pieces = piecesOn(row, workout, workoutPlanForGroup(plan?.parsed_workouts, matched.groupNumber)?.workouts ?? [], await loadPieces(supabase, [row], since, sure));
   }
-  return verdictFor(row, workout, tolerances, laps, pieces, rulesOn, { lane: matched?.groupNumber ?? 1, plan: week });
+  const one = (await oneTruthOf(supabase, [hasStoredLaps(row.laps) ? row : { ...row, laps }], rulesOn, opts)).get(row.id);
+  return one?.verdict ?? verdictFor(row, workout, tolerances, laps, pieces, rulesOn, { lane: matched?.groupNumber ?? 1, plan: week });
 }

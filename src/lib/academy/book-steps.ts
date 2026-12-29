@@ -31,12 +31,13 @@
  */
 
 import type { WorkoutStep } from '@/lib/ai/types';
-import { kindShift, toneOfPct as sharedToneOfPct, unshiftPace, type PaceAdjust } from './pace-kinds';
+import { PACE_KINDS, kindShift, toneOfPct as sharedToneOfPct, unshiftPace, type PaceAdjust } from './pace-kinds';
 import { MAX_PACE_SEC_PER_KM, MIN_PACE_SEC_PER_KM } from './repace';
 import {
   ZONE_INTENSITY,
   paceFromPct,
   resolveIntensity,
+  zoneCentrePace,
   type LibraryKind,
   type LibraryStep,
   type RelativeIntensity,
@@ -1170,6 +1171,31 @@ export function setMeasure(steps: BookStep[], index: number, measure: Measure, t
 }
 
 /**
+ * The effort that is shown at `centre` and that the watch gets as `centre ± spreadSec` (a second at most off at each end), with the
+ * update in force. Near the line between two kinds a wider band can fall in the other kind, which moves it by another number of
+ * seconds, so what comes out is checked, and the next candidate is tried: each end a few tenths of a percent aside, then the pace another kind
+ * would be moved from. 0 = the typed band. Null = no band comes out right: the step then stays as it is on the screen.
+ */
+function rangeEffort(centre: number, spreadSec: number, thresholdSec: number, adjust?: PaceAdjust | null): Effort | null {
+  const fast = Math.max(MIN_PACE_SEC_PER_KM, centre - spreadSec), slow = Math.min(MAX_PACE_SEC_PER_KM, centre + spreadSec);
+  const zones = Object.entries(adjust?.zones ?? {}).map(([zone, set]) => (set ?? 0) - (zoneCentrePace(thresholdSec, zone) ?? 0));
+  const moves = new Set([centre - unshiftPace(centre, thresholdSec, adjust), 0, ...PACE_KINDS.map((k) => Math.round(adjust?.[k] ?? 0)), ...zones]);
+  for (const by of moves) {
+    if (!(fast - by > 0)) continue;
+    const pct = (thresholdSec / (centre - by)) * 100, half = spreadSec ? round1((thresholdSec / (fast - by) - thresholdSec / (slow - by)) * 50) : TYPED_HALF_WIDTH_PCT;
+    const { fastPct, slowPct } = effortFromPct(pct, half).intensity;
+    for (const a of ASIDE) for (const b of spreadSec ? ASIDE : [a]) {
+      const intensity = { fastPct: round1(fastPct + a), slowPct: round1(slowPct + b) };
+      const effort: Effort = { zone: nearestZone(centrePct(intensity)), intensity };
+      const band = resolveIntensity(thresholdSec, effort.intensity), moved = kindShift(bandCentre(effort, thresholdSec), thresholdSec, adjust);
+      if (effortPace(effort, thresholdSec, adjust) === centre && (!spreadSec || (Math.abs(band.min + moved - fast) <= 1 && Math.abs(band.max + moved - slow) <= 1))) return effort;
+    }
+  }
+  return null;
+}
+const ASIDE = [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3];
+
+/**
  * A pace RANGE: the step's pace stays the centre and the watch gets `±spreadSec` around it
  * (`4:00–4:10` is `4:05 ±5`). 0 = the typed band an exact pace is stored with.
  */
@@ -1179,15 +1205,9 @@ export function setPaceSpread(steps: BookStep[], index: number, spreadSec: numbe
   const next = cloneSteps(steps);
   const s = next[index] as Extract<BookStep, { kind: 'run' | 'reps' }>;
   const centre = effortPace(step.effort, thresholdSec, adjust);
-  if (spreadSec <= 0) {
-    s.effort = effortFromPace(centre, thresholdSec, adjust);
-    return next;
-  }
-  const fast = unshiftPace(Math.max(MIN_PACE_SEC_PER_KM, centre - spreadSec), thresholdSec, adjust);
-  const slow = unshiftPace(Math.min(MAX_PACE_SEC_PER_KM, centre + spreadSec), thresholdSec, adjust);
-  const fastPct = round1((thresholdSec / fast) * 100);
-  const slowPct = round1((thresholdSec / slow) * 100);
-  s.effort = { zone: nearestZone((fastPct + slowPct) / 2), intensity: { fastPct, slowPct } };
+  const effort = rangeEffort(centre, Math.max(0, spreadSec), thresholdSec, adjust);
+  if (!effort) return steps;
+  s.effort = effort;
   return next;
 }
 

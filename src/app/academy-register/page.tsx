@@ -8,6 +8,7 @@ import { ChevronLeft, GraduationCap } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { CARD, NumberRuns } from '@/components/trainee/ui';
 import { cn } from '@/lib/utils';
+import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { CLOTHING_SIZES } from '@/lib/kit-sizes';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
 import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
@@ -252,6 +253,8 @@ export default function AcademyRegisterPage() {
   const [mailed, setMailed] = useState(false);
   // The card was accepted before this submit (server's `alreadyIn`): "כבר בפנים", not "קיבלנו".
   const [alreadyIn, setAlreadyIn] = useState(false);
+  // And the address typed here is not the account's, which stayed as it was (server's `addressKept`).
+  const [addressKept, setAddressKept] = useState(false);
   // Held from the first tap until the request settles, and for good after a success: the
   // `submitting` state only disables the button on the NEXT render, so a fast double tap got
   // two POSTs through (2026-11-18, two "received" mails a minute apart).
@@ -465,6 +468,7 @@ export default function AcademyRegisterPage() {
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
       if (data.alreadyIn) setAlreadyIn(true);
+      if (data.addressKept) setAddressKept(true);
       setMailed(data.mailed === true);
       ok = true;
       setDone(true);
@@ -498,6 +502,7 @@ export default function AcademyRegisterPage() {
     // The club's "we got it" screen, in the academy's words (2026-10-19, Ofer: bring
     // the academy screens up to the club's): the same journey look, the four steps the
     // form-received mail draws, and the one thing that happens next.
+    if (addressKept) return <AcademyAddressKept first={String(values.firstName || '').trim()} />;
     if (alreadyIn) return <AcademyAlreadyIn first={String(values.firstName || '').trim()} />;
     return <AcademyReceived existing={existing} imported={!!imported} mailed={mailed} first={String(values.firstName || '').trim()} email={String(values.email || '').trim()} phone={String(values.phone || '').trim()} />;
   }
@@ -770,6 +775,28 @@ function AcademyAlreadyIn({ first }: { first: string }) {
     >
       <NextCard label="כבר בפנים" title="אין צורך לעשות שום דבר נוסף">
         החשבון שלך באקדמיה כבר פעיל.
+      </NextCard>
+    </JourneyScreen>
+  );
+}
+
+/** They are in, and asked for another address: it was not changed, and only staff can change it. */
+function AcademyAddressKept({ first }: { first: string }) {
+  const t = useTranslations('academyRegister');
+  const mail = useTranslations('legalPages')('contactEmail');
+  const help = helpWhatsAppHref(t('addressKeptAsk'));
+  const link = 'inline-flex min-h-[44px] items-center font-bold underline';
+  return (
+    <JourneyScreen
+      testId="academy-address-kept"
+      hero={<JourneyHero eyebrow="האקדמיה של מדרגות" title={`תודה${first ? `, ${first}` : ''}! 🙌`} subtitle={t('addressKeptRest')} />}
+      actions={<PrimaryButton href="/">לאפליקציה</PrimaryButton>}
+    >
+      <NextCard label={t('addressKeptLabel')} title={t('addressKeptTitle')}>
+        {t('addressKeptText')}
+        <br />
+        {help && <><a href={help} target="_blank" rel="noopener noreferrer" className={link}>{t('addressKeptWhatsapp')}</a><br /></>}
+        <a href={`mailto:${mail}`} className={link}><bdi dir="ltr">{mail}</bdi></a>
       </NextCard>
     </JourneyScreen>
   );

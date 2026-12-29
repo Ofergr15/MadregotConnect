@@ -1,3 +1,4 @@
+import { clubWeekDenied } from '@/lib/plans/write-gate';
 import { withTypedPaces } from '@/lib/academy/typed-paces';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { logWeek, tellWeekAdmins } from '@/lib/week-setup/server';
@@ -17,6 +18,7 @@ import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
 import { planDelivered } from '@/lib/watch/delivered';
 import { askedDayBody } from '@/lib/plans/bad-day';
 import { keptKeys, recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { timedBeside } from '@/lib/plan-builder/timed-beside';
 import { workoutVersion } from '@/lib/plan-builder/week-version';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { carryMark } from '@/lib/plans/carry-mark';
@@ -40,11 +42,14 @@ const badRequest = (error: string) => NextResponse.json({ error, code: 'bad_requ
  * saved. Saved again with the weekVersion of that answer, it goes. Without it the week is replaced whole, as before.
  * The same week for several trainees: trainees: [{ athlete_id, parsed_workouts, weekVersion? }] in place of athlete_id and
  * parsed_workouts → { plans: [{ athlete_id, plan }] }, plan null = that one was not saved. One changed day stops them all.
+ * One who is not the caller's trainee does too: 403 { code: 'forbidden', notYours: [their ids] }.
  * A trainee's week that is up (pushed or partial) and is saved with status 'draft' keeps its status; the answer says which.
  * The club's week with status 'draft' (or ifWeekExists: 'refuseSent'): one that was sent already stays, 409 { code: 'week_sent', plan }.
  * 409 code 'week_busy': one of these weeks is being saved at this moment, nothing saved.
  * quiet: true (the club's week) = the admins get no "plan uploaded" message: a week imported from its file. The week's log has it.
  * `timedCancelled: true` beside the club's plan: as in PUT.
+ * `besideTimed: ''` (the club's week, saved as a draft) = this page can ask: another week is timed in the plan builder and would take this one's place
+ * at its hour → 409 { error, code: 'week_timed', publishAt, timedKey }, nothing saved. The same save with `besideTimed: timedKey` goes. Not sent = saved, as before. PUT too.
  * Any status but 'draft', with a workout whose name still asks for its day (lib/plans/bad-day ASK_DAY) → 400 { error, code: 'bad_day', workouts }, nothing saved.
  */
 export async function POST(req: NextRequest) {
@@ -56,7 +61,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id, weekVersion, trainees, ifWeekExists, quiet } = body;
+    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id, weekVersion, trainees, ifWeekExists, quiet, besideTimed } = body;
 
     // Refused rather than ignored: a save that asked for the check never goes out without it.
     if (weekVersion !== undefined && (typeof weekVersion !== 'string' || !athlete_id)) return badRequest('weekVersion must be a text, with athlete_id');
@@ -101,11 +106,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
     }
 
-    if (many && (await academyTraineesNotYours(auth.user, many.map((w) => w.athleteId))).length) {
-      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
+    const notYours = many ? await academyTraineesNotYours(auth.user, many.map((w) => w.athleteId)) : [];
+    if (notYours.length) {
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden', notYours }, { status: 403 });
     }
 
     const supabase = createServerClient();
+
+    const refused = await clubWeekDenied(auth.user, many ? many.map((w) => w.athleteId) : athlete_id ? [String(athlete_id)] : null, supabase);
+    if (refused) return refused;
 
     const checkedWeeks: TraineeWeek[] | null = many
       ?? (weekVersion === undefined ? null : [{ athleteId: String(athlete_id), parsed: parsed_workouts, weekVersion }]);
@@ -118,6 +127,11 @@ export async function POST(req: NextRequest) {
       for (const r of saved.rows) if (r.error) console.error('Error creating plan:', errorCode(r.error));
       if (saved.rows.every((r) => !r.data)) return NextResponse.json({ error: 'Failed to create plan', code: 'internal' }, { status: 500 });
       return NextResponse.json(many ? { plans: saved.rows.map((r) => ({ athlete_id: r.athleteId, plan: r.data })) } : { plan: saved.rows[0].data }, { status: 201 });
+    }
+
+    if (!athlete_id && checked.status === 'draft' && typeof besideTimed === 'string') {
+      const timed = await timedBeside(supabase, String(week_start_date), parsed_workouts, besideTimed);
+      if (timed) return NextResponse.json(timed, { status: 409 });
     }
 
     // The coach save (normalize → check-then-update/insert → cache → version → workout library)
@@ -317,6 +331,8 @@ export async function DELETE(req: NextRequest) {
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
     }
+    const refused = await clubWeekDenied(auth.user, owner ? [String(owner)] : null, supabase);
+    if (refused) return refused;
 
     if (await sentDeleteRefused(supabase)) {
       const delivered = await planDelivered(supabase, plan_id);
@@ -375,7 +391,7 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { plan_id, status, parsed_workouts, weekVersion, onlyWhileSent, onlyWhileDraft } = body;
+    const { plan_id, status, parsed_workouts, weekVersion, onlyWhileSent, onlyWhileDraft, besideTimed } = body;
     // onlyWhileSent: true, with a status alone: what a send ended with. A week taken back meanwhile stays back, 409 week_taken_back.
     if (onlyWhileSent !== undefined && (onlyWhileSent !== true || !status || parsed_workouts)) return badRequest('onlyWhileSent: true goes with status alone');
     // onlyWhileDraft: true, with parsed_workouts alone: a new text for the club's draft. Published meanwhile → 409 week_sent, nothing written.
@@ -416,12 +432,20 @@ export async function PUT(req: NextRequest) {
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
     }
+    const refused = await clubWeekDenied(auth.user, owner ? [String(owner)] : null, supabase);
+    if (refused) return refused;
 
     const was = (target as { status?: unknown }).status;
     const goesUp = !!checked?.ok && checked.status !== 'draft' && was === 'draft' && !onlyWhileSent;
     if (parsed_workouts ? !onlyWhileDraft && (checked?.ok ? checked.status : was) !== 'draft' : goesUp) {
       const askedDay = askedDayBody(parsed_workouts || (target as { parsed_workouts?: unknown }).parsed_workouts, goesUp ? 'publish' : 'save');
       if (askedDay && (parsed_workouts || await planDelivered(supabase, plan_id) === false)) return NextResponse.json(askedDay, { status: 400 });
+    }
+
+    // A week that is up, or goes up with this save, cancels the timed one instead (recordLegacyPlanWrite).
+    if (!owner && parsed_workouts && was === 'draft' && (checked?.ok ? checked.status : was) === 'draft' && typeof besideTimed === 'string') {
+      const timed = await timedBeside(supabase, String((target as { week_start_date?: unknown }).week_start_date).slice(0, 10), parsed_workouts, besideTimed);
+      if (timed) return NextResponse.json(timed, { status: 409 });
     }
 
     const updates: Record<string, unknown> = {};

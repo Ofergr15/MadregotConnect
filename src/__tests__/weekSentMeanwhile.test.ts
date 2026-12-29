@@ -31,7 +31,7 @@ function sentBy(file: string, from: string, method: 'POST', vars: Record<string,
   const code = src(file);
   const at = code.indexOf(from);
   expect(at).toBeGreaterThan(-1);
-  const body = code.slice(at).match(new RegExp(`fetch\\('/api/plans', \\{\\s*method: '${method}',[\\s\\S]*?body: JSON\\.stringify\\((\\{[\\s\\S]*?\\})\\),\\s*signal:`))![1]; // to its real end: a field may hold `{})` too
+  const body = code.slice(at).match(new RegExp(`(?:fetch\\('/api/plans', |sender\\.first\\()\\{\\s*method: '${method}',[\\s\\S]*?body: JSON\\.stringify\\((\\{[\\s\\S]*?\\})\\),\\s*signal:`))![1]; // to its real end: a field may hold `{})` too
   return new Function(...Object.keys(vars), `return ${body}`)(...Object.values(vars)) as Record<string, unknown>;
 }
 const call = (method: 'POST', body: unknown) =>

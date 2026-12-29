@@ -4,6 +4,7 @@ import { clearMark } from '@/lib/watch/monitor-only';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
 import { anotherAdmin, keepLastAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
+import { adminRoleElsewhere } from '@/lib/admin/super-roles';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { GRANTABLE_ROLES, grantedRoles, hasRole, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
@@ -262,6 +263,11 @@ export async function PUT(request: Request) {
         { error: 'Only the club admin account can grant or remove the admin role.' },
         { status: 403 },
       );
+    }
+    // Item 167: with `super_user_roles` on, admin is given and taken in its own route. Asked only when this save would do that.
+    if (before.includes('admin') !== wanted.includes('admin')) {
+      const elsewhere = await adminRoleElsewhere(supabase);
+      if (elsewhere) return elsewhere;
     }
     // Nobody takes admin away from themselves here: it is the one change on this
     // screen that locks the person making it out of the screen.

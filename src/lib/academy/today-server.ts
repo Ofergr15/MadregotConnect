@@ -12,6 +12,7 @@ import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { toBand } from './bands';
 import { loadPaceUpdateCard } from './coach-tools-server';
 import { loadShownPacks } from './book-server';
+import { clubOlderSent } from '@/lib/watch/older-version';
 import { dayCards, sentColumns, watchDates, watchKeys, type SentRow, type SentTimes } from './day-cards';
 import { sentDateOn } from './sent-date';
 import { secondWorkouts } from './same-day';
@@ -193,6 +194,7 @@ export async function loadTraineeToday(
     deliveries,
     weekStartOf: planWeekStartOf,
     today,
+    older: await clubOlderSent(supabase as never, { athleteId, planRows, deliveries, today }),
     sent,
   });
   const acts = ((actsRes.error ? [] : actsRes.data) || []) as Array<{ id: string; start_time: string; distance: number | null; duration?: number | null; moving_duration?: number | null; source?: string | null; activity_type: string | null; average_hr?: number | null }>;

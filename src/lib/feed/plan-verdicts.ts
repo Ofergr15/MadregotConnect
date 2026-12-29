@@ -7,13 +7,15 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import type { Lane } from '@/lib/academy/group-lane';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
-import { readCopyMatches, readRunMatches, saveResolvedLane, type RunMatch } from '@/lib/plan-execution/run-match';
+import { keptRecordings, readCopyMatches, readRunMatches, saveResolvedLane, type RunMatch } from '@/lib/plan-execution/run-match';
 import { toExecutionSummary, type ExecutionRep, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { mainPartsOf } from '@/lib/plan-execution/main-parts';
-import { scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
+import { scoreRules, scoreRun, type RulesOn } from '@/lib/plan-execution/score-rules';
 import { lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
+import type { GradedRun } from '@/lib/plan-execution/one-truth';
+import { readSession, workRan } from '@/lib/plan-execution/session-laps';
 import { satelliteIds } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
@@ -317,14 +319,17 @@ async function executedWorkoutsFor(
 ): Promise<Map<string, ExecutedWorkout>> {
   const out = new Map<string, ExecutedWorkout>();
   if (activityIds.length === 0) return out;
-  const { data, error } = await supabase
+  // An academy's week is hundreds of runs, and their ids are part of the request's line: a hundred at a time, where a failed read counts.
+  const size = strict ? 100 : activityIds.length;
+  const parts = Array.from({ length: Math.ceil(activityIds.length / size) }, (_, i) => activityIds.slice(i * size, (i + 1) * size));
+  const all = await Promise.all(parts.map(async (ids) => supabase
     .from('athlete_activities')
     .select('id, executed_workout')
-    .in('id', activityIds)
-    .not('executed_workout', 'is', null);
-  if (error && strict && !isMissingColumn(error)) throw error;
-  if (error) return out;
-  for (const row of data || []) {
+    .in('id', ids)
+    .not('executed_workout', 'is', null)));
+  for (const { error } of all) if (error && strict && !isMissingColumn(error)) throw error;
+  if (all.some((res) => res.error)) return out;
+  for (const row of all.flatMap((res) => res.data || [])) {
     const workout = row.executed_workout as ExecutedWorkout | null;
     if (workout?.steps?.length) out.set(row.id, workout);
   }
@@ -374,12 +379,78 @@ export async function loadFeedPlanVerdicts(
   rows: VerdictActivityRow[],
   viewer: VerdictViewer,
   asRunPage?: AsRunPage,
-  /** Recordings the caller dropped, each with the one it kept (academy/twins.ts): a match on the dropped one is the kept one's.
-   *  Unset: they are looked for here, for the runs with no match of their own. */
   copies?: Map<string, string>,
   /** For an answer about other people (lib/packs/pace-view): a failure throws instead of leaving badges out, and no lane is written. */
   strict = false,
   pack?: PackRead,
+  inside?: Inside,
+): Promise<Map<string, FeedPlanVerdict>> {
+  const rules = scoreRules(supabase, { orThrow: strict });
+  rules.catch(() => {}); // awaited further on, where a failure is thrown; until then it is not an unhandled one
+  const grade = (some: VerdictActivityRow[], sure: boolean) => gradeKept(supabase, some, viewer, rules, asRunPage, copies, strict, pack, inside, sure);
+  if (strict || inside) return grade(rows, true);
+  const rulesOn = await rules, covered = (r: VerdictActivityRow) => !!rulesOn(activityLocalDateStr(r.start_time)).oneTruth && seenBy(viewer, r);
+  if (!rows.some(covered)) return grade(rows, false);
+  // `score_one_truth`: a failed read is never another score. Those runs have no badge this time and no lane written, and the next read
+  // tries again; the rest of the page is graded as ever.
+  try { return await grade(rows, true); } catch (err) {
+    console.error('Feed plan verdicts failed (badge omitted):', errorCode(err));
+    return grade(rows.filter(r => !covered(r)), false);
+  }
+}
+
+/** The page graded, a copy the grids drop with the score of the recording they keep. `sure`: a failed read throws. */
+async function gradeKept(
+  supabase: SupabaseServer, rows: VerdictActivityRow[], viewer: VerdictViewer, rules: Promise<RulesOn>, asRunPage: AsRunPage | undefined,
+  copies: Map<string, string> | undefined, strict: boolean, pack: PackRead | undefined, inside: Inside | undefined, sure: boolean,
+): Promise<Map<string, FeedPlanVerdict>> {
+  const swap = copies ? null : await otherRecordings(supabase, rows.filter(r => seenBy(viewer, r)), await rules);
+  if (!swap) return gradeRuns(supabase, rows, viewer, rules, asRunPage, copies, strict, pack, inside, sure);
+  // A copy the grids drop has the score of the recording they keep: one run.
+  const out = new Map<string, FeedPlanVerdict>(), every = new Map<string, GradedRun>();
+  const graded = await gradeRuns(supabase, [...new Map(rows.map(r => swap.get(r.id) ?? r).map(r => [r.id, r])).values()], viewer, rules, asRunPage && { stream: null }, undefined, strict, pack, inside && { ...inside, every }, sure);
+  for (const { id } of rows) {
+    const from = swap.get(id)?.id ?? id, card = graded.get(from), run = every.get(from), read = pack?.get(from);
+    if (card) out.set(id, { ...card, activityId: id });
+    if (read) pack?.set(id, read);
+    if (run) inside?.every.set(id, { ...run, verdict: { ...run.verdict, activityId: id } });
+  }
+  return out;
+}
+
+/** For the readers of plan-execution/one-truth.ts: every run's whole verdict, a failed read thrown, and nothing written when `readOnly`. */
+export interface Inside { every: Map<string, GradedRun>; readOnly?: boolean }
+
+/** A running plan's score is the runner's own, and staff's. */
+const seenBy = (viewer: VerdictViewer, r: VerdictActivityRow) =>
+  (!r.activity_type || PR_RUN_TYPES.includes(r.activity_type)) && (viewer.isStaff || (!!viewer.athleteId && r.athlete_id === viewer.athleteId));
+
+/** `score_one_truth`: the runs that are a dropped copy, each with the row of the recording that is kept. Null = none, and nothing is read before its first day. Not read throws. */
+async function otherRecordings(supabase: SupabaseServer, runs: VerdictActivityRow[], rulesOn: RulesOn): Promise<Map<string, VerdictActivityRow> | null> {
+  const covered = runs.filter(r => rulesOn(activityLocalDateStr(r.start_time)).oneTruth);
+  const kept = covered.length ? await keptRecordings(supabase, covered, { orThrow: true }) : new Map<string, string>();
+  if (!kept.size) return null;
+  const { data, error } = await supabase.from('athlete_activities')
+    .select('id, athlete_id, activity_type, start_time, distance, duration, moving_duration, average_pace, laps').in('id', [...new Set(kept.values())]);
+  if (error) throw error;
+  const rowOf = new Map(((data ?? []) as unknown as VerdictActivityRow[]).map(r => [r.id, r]));
+  return new Map([...kept].flatMap(([copy, id]) => (rowOf.has(id) ? [[copy, rowOf.get(id)!] as const] : [])));
+}
+
+async function gradeRuns(
+  supabase: SupabaseServer,
+  rows: VerdictActivityRow[],
+  viewer: VerdictViewer,
+  scoring: Promise<RulesOn>,
+  asRunPage?: AsRunPage,
+  /** Recordings the caller dropped, each with the one it kept (academy/twins.ts): a match on the dropped one is the kept one's.
+   *  Unset: they are looked for here, for the runs with no match of their own. */
+  copies?: Map<string, string>,
+  strict = false,
+  pack?: PackRead,
+  inside?: Inside,
+  /** A failed read throws, instead of being taken for an answer that grades the run by something else. */
+  sure = false,
 ): Promise<Map<string, FeedPlanVerdict>> {
   const out = new Map<string, FeedPlanVerdict>();
   // A running plan grades runs; a ride on a plan day isn't a failed workout.
@@ -388,16 +459,14 @@ export async function loadFeedPlanVerdicts(
   // than at render time is both the enforcement point and the cheap path — a
   // member's 20-card club page usually contains two of their own runs, so this
   // grades two rows instead of twenty.
-  const runs = rows.filter(r =>
-    (!r.activity_type || PR_RUN_TYPES.includes(r.activity_type))
-    && (viewer.isStaff || (!!viewer.athleteId && r.athlete_id === viewer.athleteId)));
+  const runs = rows.filter(r => seenBy(viewer, r));
   if (runs.length === 0) return out;
   const shown = new Set(runs.map(r => r.id));
   const dropped = [...(copies ?? [])].filter(([, kept]) => shown.has(kept));
 
-  const orThrow = { orThrow: strict };
-  /** What a failed read is taken for; under `strict` it stays a failure. */
-  const orElse = <T,>(value: T) => (err: unknown): T => { if (strict) throw err; return value; };
+  const orThrow = { orThrow: sure };
+  /** What a failed read is taken for; under `sure` it stays a failure. */
+  const orElse = <T,>(value: T) => (err: unknown): T => { if (sure) throw err; return value; };
   try {
     const athleteIds = [...new Set(runs.map(r => r.athlete_id))];
     // Saturday's workout done on Sunday is graded by the week before (plan-execution/day-late.ts).
@@ -429,12 +498,12 @@ export async function loadFeedPlanVerdicts(
         .in('status', PLAN_STATUSES)
         .order('created_at', { ascending: false }),
       loadAcademySettings(orThrow),
-      executedWorkoutsFor(supabase, runs.map(r => r.id), strict),
+      executedWorkoutsFor(supabase, runs.map(r => r.id), sure),
       // The plan slot each run was matched to (a session run a day or two early is
       // graded against its own day) and any "I ran with pack N" the runner gave.
       // Unread, no score at all, as with the packs (the catch below; the feed itself opens).
       readRunMatches(supabase, [...runs.map(r => r.id), ...dropped.map(([id]) => id)]).then(async (own) => {
-        if (!copies) return { own, copied: await readCopyMatches(supabase, runs.filter(r => !own.has(r.id))) };
+        if (!copies) return { own, copied: await readCopyMatches(supabase, runs.filter(r => !own.has(r.id)), orThrow) };
         const copied = new Map<string, RunMatch>();
         for (const [id, kept] of dropped) if (own.has(id) && !copied.has(kept)) copied.set(kept, own.get(id)!);
         return { own, copied };
@@ -451,7 +520,7 @@ export async function loadFeedPlanVerdicts(
       loadAttendedLanes(
         supabase, runs.map(r => r.athlete_id), runs.map(r => activityLocalDateStr(r.start_time)), orThrow,
       ).catch(orElse(() => null)),
-      scoreRules(supabase, orThrow),
+      scoring,
     ]);
     // The pace band per runner while `pace_band_setting` is on; the club's (±10) for all otherwise.
     const tolerancesFor = await paceBandTolerancesFor(supabase, settings.tolerances, athleteIds, paceBandIsOn, orThrow);
@@ -468,7 +537,7 @@ export async function loadFeedPlanVerdicts(
       const key = `${p.athlete_id}|${p.week_start_date}`;
       if (!indivByKey.has(key)) indivByKey.set(key, p.parsed_workouts);
     }
-    if (strict && sharedRes.error) throw sharedRes.error;
+    if (sure && sharedRes.error) throw sharedRes.error;
     const sharedByWeek = new Map<string, unknown>();
     for (const p of sharedRes.data || []) {
       if (!sharedByWeek.has(p.week_start_date)) sharedByWeek.set(p.week_start_date, p.parsed_workouts);
@@ -524,7 +593,7 @@ export async function loadFeedPlanVerdicts(
       });
       const lane = plannedFor(ran.lane) ? ran.lane : assigned;
       const laneSource = lane === ran.lane ? ran.source : 'assigned';
-      if (!strict) laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, saturday && saturday.on !== row.id ? null : own)); // the lane is written on a run's own match only
+      if (!strict && !inside?.readOnly) laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, saturday && saturday.on !== row.id ? null : own)); // the lane is written on a run's own match only
       const planned = plannedFor(lane);
       if (!planned || isEitherOfTwo(workoutsFor(parsed, cacheKey, lane, race), date, match?.workoutKey, !!indiv)) continue;
       const tolerances = tolerancesFor(row.athlete_id);
@@ -563,16 +632,20 @@ export async function loadFeedPlanVerdicts(
       // it is worth not doing for the ones already answered. `dominantWatchStep` is a
       // pick over a handful of steps, so asking it here and again inside
       // `resolveDominantPace` costs nothing and keeps the two in step.
-      const trace = watched && dominantWatchStep(watched) ? null : (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(asRunPage?.stream) ?? traceFromLaps(laps);
-      const blocks = trace ? gradePlanBlocks(flattenPlannedSteps(planned), trace, tolerances.paceSec) : null;
+      const flat = flattenPlannedSteps(planned);
+      const rules = rulesOn(date);
+      const ranLaps = workout ? stepLaps({ laps: row.laps, executed_workout: workout }, laps) : laps;
+      const joined = lapsTogether(ranLaps, pieces);
+      // `score_one_truth`: laps that are clearly not the plan's steps one by one (plan-execution/session-laps.ts).
+      const read = rules.oneTruth && ranLaps === laps ? readSession(flat, joined) : null;
+      const allLaps = read?.laps ?? joined;
+      const trace = watched && dominantWatchStep(watched) ? null : (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(asRunPage?.stream) ?? traceFromLaps(read?.laps ?? laps);
+      const blocks = trace ? gradePlanBlocks(flat, trace, tolerances.paceSec) : null;
       // The same substitution the segments route makes, through the same function:
       // the row is about one stretch of the run, and `comparedMin`/`comparedMax` are
       // what let `buildVerdict` score a structured session at all.
       // Read by the steps actually run (resolve.ts stepLaps), as the run page and
       // /api/plan-execution grade it — else the feed's ring is a third answer (10-23: 52%).
-      const ranLaps = workout ? stepLaps({ laps: row.laps, executed_workout: workout }, laps) : laps;
-      const allLaps = lapsTogether(ranLaps, pieces);
-      const rules = rulesOn(date);
       const efforts = effortReportFor(planned, allLaps, tolerances.paceSec, rules.workOnly);
       const { pace, paceScope } = ranLaps !== laps ? { pace: graded.pace, paceScope: null } : resolveDominantPace(graded.pace, watched, blocks);
 
@@ -587,7 +660,7 @@ export async function loadFeedPlanVerdicts(
         // step to grade either, that is what makes `buildVerdict` answer
         // `ungraded` rather than score the one metric left, distance, which
         // anyone who finished the session covered.
-        segments: segmentReportFor(planned, allLaps, tolerances.paceSec, rules.workOnly),
+        segments: segmentReportFor(planned, allLaps, tolerances.paceSec, rules.workOnly, read?.lapFor),
         // And the order-free count beside it, for the ~85% of runs whose laps
         // cannot be aligned step by step: without it the ring on the feed scored
         // a session that was a set short on its distance and one block's pace.
@@ -599,19 +672,21 @@ export async function loadFeedPlanVerdicts(
         wholeRunPace: pieces ? Number(row.average_pace) || null : graded.pace.actual,
         matchedLane: lane,
         laneSource,
-      }, { planned, rules, laps: allLaps, watched, blocks });
+      }, { planned, rules, laps: allLaps, lapFor: read?.lapFor, watched, blocks });
       // Only a real score earns a place on the card. `ungraded` (reps unread) and
       // `unplanned` (no workout that day) are both honest answers, but a ring
       // reading "—" on a scrolling feed is noise; the run's own detail explains
       // which it was and why.
+      const noPaces = watchHadNoPaces({ watched, paceBandMin: verdict.paceBandMin, scopeSource: paceScope?.source });
+      inside?.every.set(row.id, { verdict: { ...verdict, ...togetherFacts(pieces), ...(noPaces ? { status: 'ungraded' as const, score: null, direction: 'unknown' as const } : {}) }, planned, lane, laneSource, efforts, laps: allLaps });
       if (verdict.status !== 'graded') continue;
       if (asRunPage && pageShowsNoScore({
         planned, dayPlans: workoutsFor(parsed, cacheKey, lane, race).filter(w => w.dayOfWeek === dayOfWeek), dayOfWeek,
         watched, paceBandMin: verdict.paceBandMin, scopeSource: paceScope?.source,
       })) continue;
-      // The run's page says no score here, so neither does the card. The plan's facts stay: which workout it was, and how
-      // much of it was run.
-      const noPaces = watchHadNoPaces({ watched, paceBandMin: verdict.paceBandMin, scopeSource: paceScope?.source });
+      // With no paces on the watch the run's page says no score, so neither does the card. The plan's facts stay: which workout it was,
+      // and how much of it was run.
+      const work = workRan(flat, read);
       if (pack) {
         const { blockPaceSec: paceSec, band } = mainBlockPace(watched, blocks, efforts);
         const min = band?.min || band?.max, max = band?.max || band?.min;
@@ -623,7 +698,7 @@ export async function loadFeedPlanVerdicts(
         ...plannedFacts(planned),
         ...togetherFacts(pieces),
         // From the reports already computed above for this row: no extra read.
-        mainBlock: mainBlockFacts(planned, graded.pace, watched, blocks),
+        mainBlock: mainBlockFacts(planned, graded.pace, watched, blocks) ?? (work ? { plannedKm: km1(work.plannedM), ranKm: km1(work.ranM) } : null),
         // Same reports again. Pace, so it travels inside planVerdict, which `maskHiddenStats`
         // drops whole when the athlete hid pace (lib/feed/project.ts).
         ...(noPaces ? NO_BLOCK_PACE : mainBlockPaceFacts(watched, blocks, efforts)),
@@ -631,7 +706,7 @@ export async function loadFeedPlanVerdicts(
     }
     await Promise.allSettled(laneWrites);
   } catch (err) {
-    if (strict) throw err;
+    if (sure) throw err;
     console.error('Feed plan verdicts failed (badge omitted):', errorCode(err));
   }
   return out;

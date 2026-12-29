@@ -6,7 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { ensureGroupChannel, groupChannelId } from '@/lib/group-chat/server';
+import { ensureGroupChannel, groupChannelId, ROOM_OWNER } from '@/lib/group-chat/server';
 import { chatPushWaits, pushGroupChatMessage } from '@/lib/group-chat/push-server';
 import {
   cleanClientId, cleanText, mayDelete, mayEdit,
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
       } catch (err) {
         if (!/does not exist|can't find channel|not found/i.test(String(err))) throw err;
         // First message in a never-opened chat: create it (with its members), then send once.
-        ({ channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId));
+        ({ channel } = await ensureGroupChannel(stream, db, groupId, roster, ROOM_OWNER));
         sent = await channel.sendMessage(payload);
       }
       sentId = sent?.message?.id ?? id;

@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { MigrationPending } from './server';
-import { PacksDiffer } from './from-packs';
+import { PacksDiffer, UnsentWeek, type ReplaceUnsent } from './from-packs';
 import { errorCode } from '@/lib/errors/swallowed';
+import { clubWeekDenied } from '@/lib/plans/write-gate';
+import { createServerClient } from '@/lib/supabase/server';
 
 /** Every plan-builder route: JWT-verified staff caller (BUILD-BRIEF item 8). */
 export async function staff(req: Request) {
@@ -24,13 +26,15 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /**
  * Every /weeks/[week]/* route: `?athleteId=<uuid>` selects that trainee's own week and gates on
  * `requireTraineeAccess` (the academy manager, or that trainee's coach) → 403 otherwise.
- * Without it: the group week behind the staff gate, exactly as before.
+ * Without it: the group week behind the staff gate, exactly as before. With `club_week_club_staff_only` on, any method but GET
+ * is for the club's staff (lib/plans/write-gate.ts); reading it stays every staff account's.
  */
 export async function gate(req: Request): Promise<{ denied: Response | null; me: string; caller: any; who: string | null }> {
   const raw = new URL(req.url).searchParams.get('athleteId');
   if (raw === null || raw === '') {
     const s = await staff(req);
-    return { ...s, who: null };
+    const refused = s.denied || req.method === 'GET' ? null : await clubWeekDenied(s.caller, null, createServerClient());
+    return { ...s, denied: s.denied ?? refused, who: null };
   }
   const who = raw.trim();
   if (!UUID_RE.test(who)) {
@@ -55,7 +59,15 @@ export function badWeek(week: string) {
   return null;
 }
 
+/** The two optional fields of a save (./from-packs). Only `true` counts. */
+export const replaceUnsentOf = (body: unknown): ReplaceUnsent => {
+  const b = body as { asksBeforeReplace?: unknown; replaceUnsent?: unknown } | null | undefined;
+  return { asksBeforeReplace: b?.asksBeforeReplace === true, replaceUnsent: b?.replaceUnsent === true };
+};
+
 export function fail(err: any, what: string) {
+  // Only an app that said it can ask gets this 409, so it is not read as "another coach is editing".
+  if (err instanceof UnsentWeek) return NextResponse.json({ error: err.message, code: err.code, week: err.week, packs: err.packs }, { status: 409 });
   if (err instanceof MigrationPending) return NextResponse.json({ error: err.message, code: 'migration_pending' }, { status: 503 });
   // 422, not 409: the app reads every 409 here as "another coach is editing".
   if (err instanceof PacksDiffer) return NextResponse.json({ error: err.message, code: err.code }, { status: 422 });

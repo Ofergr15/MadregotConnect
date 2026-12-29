@@ -93,6 +93,9 @@ async function resolveParticipantIds(
   return (members || []).map((m: { id: string }) => m.id);
 }
 
+/** Days after its end that a challenge can still be finished by a run that synced late. */
+const LATE_SYNC_DAYS = 2;
+
 /** `date` (YYYY-MM-DD) shifted by whole days, as YYYY-MM-DD. */
 function shiftDate(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -161,7 +164,7 @@ export async function computeChallengeProgress(
 }
 
 /**
- * Evaluates every currently-active challenge for one athlete, awarding
+ * Evaluates every currently-active challenge (and one that has just ended) for one athlete, awarding
  * anything newly completed. For a 'group' challenge that crosses its target,
  * EVERY member of that athlete's group is awarded (not just the one whose
  * sync triggered this check) — `awardBadge`'s unique_violation handling
@@ -174,12 +177,14 @@ export async function checkAndAwardChallenges(athleteId: string, opts: { private
   // #204 fixed in GET /api/challenges).
   const today = israelToday();
 
+  // One that ended up to LATE_SYNC_DAYS ago is asked too: the run of its last evening arrives after midnight, and nothing
+  // else ever looks at it again. Only runs inside the window count, so a late look finishes nothing that was not finished.
   const { data: rows, error } = await supabase
     .from('challenges')
     .select('id, badge_id, name_he, name_en, metric, target_value, scope, start_date, end_date')
     .eq('active', true)
     .lte('start_date', today)
-    .gte('end_date', today);
+    .gte('end_date', shiftDate(today, -LATE_SYNC_DAYS));
   if (error) return { awarded: [] }; // migration 062 may not be applied yet — degrade gracefully
 
   const challenges = (rows || []) as ChallengeRow[];

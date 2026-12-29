@@ -34,6 +34,23 @@ export function packCopies(stored: unknown): GroupedWeeklyPlans | null {
   return Object.values(out).some((g) => g.workouts.length > 0) ? out : null;
 }
 
+/**
+ * A week staff wrote by hand for one runner (personal-week.ts), as each pack has it: the club's days in it are that pack's, the
+ * runner's own days as they were written. As one list it gave every runner pack 1's paces on the club's days, with the other packs'
+ * beside them. Null when the row was not written to be read so (`inOwnWeek`): then it goes as it is stored.
+ */
+export function clubDaysByPack(stored: unknown): GroupedWeeklyPlans | null {
+  const week = stored as { inOwnWeek?: unknown; personalDays?: unknown; workouts?: unknown } | null | undefined;
+  if (week?.inOwnWeek !== true || !Array.isArray(week.personalDays)) return null;
+  const own = new Set<unknown>(week.personalDays);
+  const copies = packCopies(stored);
+  // The packs' own lists hold the runner's days as written; the one list was split, those days too.
+  if (!copies || !Array.isArray(week.workouts)) return copies;
+  const written = new Map(normalizeWorkoutParts({ workouts: week.workouts as ParsedWorkout[] }).workouts.filter((w) => own.has(w.dayOfWeek)).map((w) => [w.workoutKey, w]));
+  const pack = (key: PaceGroupKey) => ({ ...copies[key], workouts: copies[key].workouts.map((w) => written.get(w.workoutKey) ?? w) });
+  return { group1: pack('group1'), group2: pack('group2'), group3: pack('group3') };
+}
+
 /** One pack's week as it goes to a watch: its own paces as targets, all three in the step's text. */
 export function packWeekForWatch(copies: GroupedWeeklyPlans, key: PaceGroupKey): ParsedWorkout[] {
   return withGroupPaces(copies[key].workouts, copies);

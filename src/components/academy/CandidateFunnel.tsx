@@ -70,6 +70,8 @@ import { initialsOf } from './types';
 type CardExtras = {
   email?: string | null;
   phone?: string | null;
+  /** Another address they asked for in the form after they were accepted. Nothing was changed. */
+  askedEmail?: { email: string; at: string } | null;
   invitedAt?: string | null;
   acceptedAt?: string | null;
   emails?: CandidateEmail[];
@@ -934,6 +936,12 @@ export function CandidateSheet({
 
         <IntakeTags intake={intake} />
         <ContactButtons phone={candidate.phone} email={candidate.email} />
+        {candidate.askedEmail && (
+          <p data-testid="asked-email" className="rounded-[14px] border border-[#E6E6EC] bg-white px-3.5 py-3 text-[13.5px] text-ink-700">
+            {t.rich('askedEmail', { date: shortDate(candidate.askedEmail.at), num })}{' '}
+            <bdi dir="ltr" className="break-all font-bold">{candidate.askedEmail.email}</bdi>
+          </p>
+        )}
         {!intake && (
           <p className="rounded-[14px] border border-dashed border-[#E6E6EC] bg-white px-3.5 py-3 text-[13.5px] text-ink-400">
             {t('formNotFilled')}

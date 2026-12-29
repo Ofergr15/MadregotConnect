@@ -7,6 +7,7 @@ import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
 import { holdsAdmin } from '@/lib/admin/member-status';
+import { adminRoleElsewhere } from '@/lib/admin/super-roles';
 import { appendLog } from '@/lib/access/grants';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -218,6 +219,12 @@ export async function PUT(request: Request) {
         { error: 'Only the club admin account can grant or remove the admin role.' },
         { status: 403 }
       );
+    }
+
+    // Item 167: with `super_user_roles` on, admin is given and taken in its own route. Asked only when this save would do that.
+    if (wasAdmin !== (role === 'admin')) {
+      const elsewhere = await adminRoleElsewhere(supabase);
+      if (elsewhere) return elsewhere;
     }
 
     // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles.

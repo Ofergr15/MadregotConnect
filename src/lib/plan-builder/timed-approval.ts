@@ -47,7 +47,7 @@ export async function timedMessage(db: Db, v: VersionRow, tells: boolean, skipSa
     };
   }
   const body = o?.message || (changes ? changeMessage(changes) : null);
-  const [he, en] = (['he', 'en'] as const).map((l) => planPublishedCopy(l, { changed: !!changes, body }));
+  const [he, en] = (['he', 'en'] as const).map((l) => planPublishedCopy(l, { changed: !!changes, body, week: v.week_start.slice(0, 10) }));
   return { group: `plan:timed:${dueAt}`, dueAt, text: { ...he, titleEn: en.title, bodyEn: en.body, ids, sameHash: planWordsHash({ he, en }) } };
 }
 const isSaturdays = (v: VersionRow, dueAt: number) => {

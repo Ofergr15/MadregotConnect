@@ -9,6 +9,8 @@ import {
   type Recipient,
 } from '@/lib/academy/plan-slot';
 import { repaceWeek } from '@/lib/academy/repace';
+import { applyPaceAdjust } from '@/lib/academy/coach-tools';
+import { withPacedFor } from '@/lib/academy/paced-for';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 /**
@@ -147,5 +149,46 @@ describe('what the composer needs before it pushes', () => {
     const zero: Recipient = { ...slow, thresholdPaceSec: 0 };
     expect(weekGaps({ 2: BOOK }, zero).needsTest).toBe(true);
     expect(materialiseWeek({ 2: BOOK }, zero).skipped).toHaveLength(1);
+  });
+});
+
+describe('a book workout with a pace update, or paces set by hand', () => {
+  const at = (adjust: Recipient['paceAdjust'], who = fast) => materialiseWeek({ 2: BOOK }, { ...who, paceAdjust: adjust }).workouts[0];
+
+  it('is moved by the update that is in force, and says so', () => {
+    const plain = at(null);
+    expect(repOf(at({ reps: -7 })).targetPaceMinPerKm).toBe(repOf(plain).targetPaceMinPerKm! - 7);
+    expect(at({ reps: -7 }).paceAdjust).toEqual({ reps: -7 });
+    expect(JSON.stringify(at({}))).toBe(JSON.stringify(plain));
+  });
+
+  it('is the same workout the day flow sends', () => {
+    const adjust = { reps: -7, zones: { interval: 215 } };
+    const plain = resolveLibraryWorkout({ name: 'אינטרוולים קלאסי', notes: null, steps: REPS }, { thresholdPaceSec: 240, dayOfWeek: 2 })!;
+    expect(at(adjust)).toEqual(applyPaceAdjust(withPacedFor(plain, 240), 240, adjust));
+  });
+
+  it('a written day is not touched by it', () => {
+    expect(materialiseWeek({ 4: WRITTEN }, { ...fast, paceAdjust: { tempo: -6 } })).toEqual(materialiseWeek({ 4: WRITTEN }, fast));
+  });
+});
+
+describe('what a loaded day says of its paces', () => {
+  const marked: PlanSlot = { source: 'written', of: { athleteId: 'a', name: 'רות', offsetSec: 0 }, workout: applyPaceAdjust(withPacedFor(WRITTEN_WORKOUT, 280), 280, { tempo: -6 }) };
+  const to = (athleteId: string, slot: PlanSlot = marked) => materialiseWeek({ 4: slot }, { ...fast, athleteId, offsetSec: 0 }).workouts[0];
+
+  it('stays with the trainee it was loaded from', () => {
+    expect(to('a')).toEqual(marked.source === 'written' && marked.workout);
+    expect(to('a').paceAdjust).toEqual({ tempo: -6 });
+  });
+
+  it('does not go to anybody else, and the paces do not move', () => {
+    expect(to('b')).not.toHaveProperty('paceAdjust');
+    expect(to('b')).not.toHaveProperty('pacedFor');
+    expect(to('b').steps).toEqual(to('a').steps);
+  });
+
+  it('a workout from the saved list is nobody\'s, whatever it still says', () => {
+    expect(to('a', { ...marked, of: undefined } as PlanSlot)).not.toHaveProperty('paceAdjust');
   });
 });

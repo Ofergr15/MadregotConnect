@@ -15,6 +15,8 @@ export const ERROR_CODES = {
   bad_request: 400,
   // `hiddenFields` and `hiddenChange` in one save of a post (api/feed/items/[id]): nothing was saved.
   hidden_both: 400,
+  // A workout for one runner on a day that is over in Israel (api/staff/personal-workout): nothing was saved or sent.
+  past_date: 400,
   unauthenticated: 401,
   session_invalid: 401,
   // The session verifies but its account is gone (removed / anonymised / no athletes row): sign out, no refresh.

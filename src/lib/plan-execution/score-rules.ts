@@ -4,14 +4,14 @@ import { gradePlanBlocks, traceFromLaps, type BlockReport } from '@/lib/academy/
 import type { Lane } from '@/lib/academy/group-lane';
 import { findPlannedEfforts, flattenPlannedSteps, isRestType, isSideType, matchLapsToSteps, type Lap } from '@/lib/academy/segments';
 import { dominantWatchStep, gradeWatchSteps, type WatchStepReport } from '@/lib/academy/watch-steps';
-import { resolveClubScope, type FeatureKey } from '@/lib/features/flags';
+import { CLUB_SCOPE_ID, resolveClubScope, type FeatureKey } from '@/lib/features/flags';
 import { readEnablementRows } from '@/lib/features/server';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import type { StoredLap } from '@/lib/garmin/laps';
 import type { createServerClient } from '@/lib/supabase/server';
-import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { resolveDominantPace } from './dominant-pace';
-import { MAIN_PARTS_FROM, NO_WARMUP_FROM } from './grade-dates';
+import { MAIN_PARTS_FROM, NO_WARMUP_FROM, ONE_TRUTH_FROM } from './grade-dates';
 import { mainPartsOf } from './main-parts';
 import { lapsTogether, type Pieces } from './pieces';
 import { retargetToLane } from './ran-lane';
@@ -23,24 +23,40 @@ export interface ScoreRules {
   mainParts: boolean;
   /** Row 180: the warm-up and the cool-down are not repetitions. */
   workOnly: boolean;
+  /** `score_one_truth`: every screen gives the run the feed's score, and laps that are not the plan's steps are read as what they are. */
+  oneTruth?: true;
 }
 export const OLD_SCORE: ScoreRules = { mainParts: false, workOnly: false };
 export type RulesOn = (runDate: string) => ScoreRules;
+/** The switches as this process last read them. */
+let lastRead: Map<FeatureKey, string | null> | null = null;
 
 /**
- * Both switches in one read, asked only from the day before the first day in Israel (a runner's own day may begin earlier).
- * Until then nothing is read. Not read = the old score; `orThrow`: it throws.
+ * The switches in one read, asked only from the day before the first day in Israel (a runner's own day may begin earlier).
+ * Until then nothing is read. Not read = the old score; `orThrow`: it throws. With `score_one_truth` on when they were last read
+ * they are taken as they were then: the old score would be another one than the runner has seen.
  */
 export async function scoreRules(db: ReturnType<typeof createServerClient>, opts: { orThrow?: boolean } = {}): Promise<RulesOn> {
   const soon = addDaysToDateStr(israelToday(), 1);
-  const due = ([['athlete_score_all_main_parts', MAIN_PARTS_FROM], ['athlete_score_no_warmup', NO_WARMUP_FROM]] as Array<[FeatureKey, string | null]>)
+  const due = ([['athlete_score_all_main_parts', MAIN_PARTS_FROM], ['athlete_score_no_warmup', NO_WARMUP_FROM], ['score_one_truth', ONE_TRUTH_FROM]] as Array<[FeatureKey, string | null]>)
     .filter(([, from]) => from && soon >= from);
   if (!due.length) return () => OLD_SCORE;
   const { rows, failed } = await readEnablementRows(due.map(([key]) => key), db);
   if (failed && opts.orThrow) throw new Error('the score switches were not read');
+  if (failed && lastRead?.has('score_one_truth')) return rulesFrom(lastRead);
   const since = new Map(failed ? [] : due.filter(([key]) => resolveClubScope(key, rows ?? [])));
+  // From the Sunday after it was turned on, never a week people have seen. No such day known = off.
+  const set = Date.parse(rows?.find((r) => r.feature === 'score_one_truth' && r.scope_type === 'club' && r.scope_id === CLUB_SCOPE_ID)?.set_at ?? '');
+  const first = since.get('score_one_truth');
+  if (first && Number.isNaN(set)) since.delete('score_one_truth');
+  else if (first) { const sunday = addDaysToDateStr(planWeekStartOf(israelToday(new Date(set))), 7); since.set('score_one_truth', sunday > first ? sunday : first); }
+  if (!failed) lastRead = since;
+  return rulesFrom(since);
+}
+
+function rulesFrom(since: Map<FeatureKey, string | null>): RulesOn {
   const covers = (key: FeatureKey, date: string) => { const from = since.get(key); return !!from && date.slice(0, 10) >= from; };
-  return (date) => ({ mainParts: covers('athlete_score_all_main_parts', date), workOnly: covers('athlete_score_no_warmup', date) });
+  return (date) => ({ mainParts: covers('athlete_score_all_main_parts', date), workOnly: covers('athlete_score_no_warmup', date), ...(covers('score_one_truth', date) ? { oneTruth: true as const } : {}) });
 }
 
 /**
@@ -95,12 +111,12 @@ export function scoredPace(a: {
  *  - the run was cut short, and no whole part is left to check: 10 km of "2 easy + 17 at pace + 1" would go from 77 to no
  *    score. The pace of the part it ended in is the pace, and the distance and the time say how much is missing.
  */
-export function scoreRun(input: VerdictInput, a: { planned: ParsedWorkout; rules: ScoreRules; /** The laps the repetitions were read from. */ laps: Lap[]; watched?: WatchStepReport | null; blocks?: BlockReport | null }): ExecutionVerdict {
+export function scoreRun(input: VerdictInput, a: { planned: ParsedWorkout; rules: ScoreRules; /** The laps the repetitions were read from. */ laps: Lap[]; /** See MatchOptions. */ lapFor?: number[]; watched?: WatchStepReport | null; blocks?: BlockReport | null }): ExecutionVerdict {
   const verdict = buildVerdict(input);
   const flat = flattenPlannedSteps(a.planned);
   if (!a.rules.workOnly || !input.adherence || !flat.some((s) => isSideType(s.type) && s.graded)) return verdict;
   const paceSec = (input.tolerances ?? DEFAULT_TOLERANCES).paceSec;
-  const before = buildVerdict({ ...input, ...(a.laps.length ? { segments: matchLapsToSteps(flat, a.laps, paceSec), efforts: findPlannedEfforts(flat, a.laps, paceSec) } : {}) });
+  const before = buildVerdict({ ...input, ...(a.laps.length ? { segments: matchLapsToSteps(flat, a.laps, a.lapFor ? { paceSec, lapFor: a.lapFor } : paceSec), efforts: findPlannedEfforts(flat, a.laps, paceSec) } : {}) });
   if (before.status !== 'graded') return verdict;
   const { adherence } = input;
   const asked = input.paceScope ? adherence.pace : askedPace(adherence.pace, a.planned, a.rules);

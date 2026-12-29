@@ -57,7 +57,7 @@ const plan = (week_start_date: string, workouts: object[], athlete_id: string | 
 };
 /** The week went out to the watches: somebody else has it. */
 const onWatches = (plan_id: string) => db.tables.workout_deliveries.push({ id: uid(), athlete_id: C, plan_id, workout_date: '2026-12-26', status: 'success' });
-const person = (id: string, group_id: string, o: object = {}) => db.tables.athletes.push({ id, coach_id: COACH_ID, name: id[0], role: 'runner', status: 'active', approved: true, is_academy: true, is_youth: false, group_id, birth_date: '1990-01-01', garmin_auth: null, has_garmin: false, notification_prefs: null, ...o });
+const person = (id: string, group_id: string, o: object = {}) => db.tables.athletes.push({ id, coach_id: COACH_ID, name: id[0], role: 'runner', status: 'active', approved: true, is_academy: true, is_youth: false, group_id, birth_date: '1990-01-01', garmin_auth: null, garmin_authed_at: '2026-10-01T08:00:00Z', has_garmin: false, notification_prefs: null, ...o });
 const at = (time: string) => ({ notification_prefs: { morningReminder: { enabled: true, time } } });
 const now = (iso: string) => { vi.setSystemTime(new Date(iso)); };
 /** The academy's reminder at this moment: "who: workout, of which pack". */

@@ -145,7 +145,7 @@ interface SentPlan { id?: string | null; week_start_date: string; athlete_id?: s
  * Whether what was sent is still the workout as it is now, the comparison of `weekAlreadyThere` (coach-tools-server.ts):
  * a day the coach corrected after the send is not on the watch. Asked of the trainee's OWN week, from `today` on.
  * As before, by the delivery alone: a day that has passed (it is not sent again), the club's week (each pack's copy is
- * built by its sender), and a row that is not in Garmin's form (an Apple Watch's, or one that kept no workout).
+ * built by its sender: `watchDates` is told of its workouts, `older`), and a row that is not in Garmin's form (an Apple Watch's, or one that kept no workout).
  * `key` not given: the main workout of the day, which is the one the day's card shows.
  * `planned`: the date the plan has it on, when it stands on another one (`plannedDate`).
  */
@@ -219,6 +219,8 @@ export function watchDates(input: {
   deliveries: SentRow[];
   weekStartOf: (date: string) => string;
   today: string;
+  /** What of the club's week went out in an earlier version (lib/watch/older-version.ts clubOlderSent). Absent: not asked. */
+  older?: Set<string>;
   /** Filled with when each was sent. */
   sent?: SentTimes;
 }): Set<string> {
@@ -229,7 +231,8 @@ export function watchDates(input: {
     const personal = !!plan?.athlete_id;
     const fits = (d: SentRow) => {
       if (d.status !== 'success') return false;
-      if (d.plan_id) return !!plan?.id && String(d.plan_id) === String(plan.id) && plannedDate(plan, d) === date && stillAsSent(plan, d, input.today, undefined, date);
+      if (d.plan_id) return !!plan?.id && String(d.plan_id) === String(plan.id) && plannedDate(plan, d) === date && stillAsSent(plan, d, input.today, undefined, date)
+        && !(!personal && (input.older?.has(date) || input.older?.has(`${date}|${d.workout_key}`)));
       return String(d.workout_date).slice(0, 10) === date && !personal && !!d.workout_key?.startsWith('day:');
     };
     const hits = input.sent ? input.deliveries.filter(fits) : input.deliveries.some(fits) ? [null] : [];

@@ -315,3 +315,25 @@ export async function academyTraineesNotYours(
   }
   return denied;
 }
+
+/**
+ * The people among `athleteIds` who are not academy trainees this caller may plan for: another coach's trainees, and
+ * everybody who is not in the academy (whom `academyTraineesNotYours` lets pass). Not read = PairNotRead, as there.
+ */
+export async function notTheirTrainees(
+  caller: RoleCaller & { athleteId: string | null },
+  athleteIds: string[],
+): Promise<string[]> {
+  const not: string[] = [];
+  for (const id of [...new Set(athleteIds)]) {
+    const lookup = await loadPair(id);
+    if (!lookup.ok && lookup.reason === 'unread') throw new PairNotRead();
+    if (lookup.ok && lookup.pair.isAcademy) {
+      if (isAcademyManager(caller)) continue;
+      if (caller.athleteId && lookup.pair.academyCoachIds.includes(caller.athleteId)) continue;
+      if (lookup.pair.coachesUnread) throw new PairNotRead();
+    }
+    not.push(id);
+  }
+  return not;
+}

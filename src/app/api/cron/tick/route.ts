@@ -1307,6 +1307,17 @@ async function run(request: Request) {
     cron.fail('pack joined line', err);
   }
 
+  // The rooms of the pack chat hold the people of the pack (lib/group-chat/keep-right; flag pack_chat_hourly_right, off, and only while native_pack_chat is on for somebody). Once an hour.
+  if (now.getUTCMinutes() < 5) {
+    try {
+      const { keepPackChatsRight } = await import('@/lib/group-chat/keep-right');
+      const right = await keepPackChatsRight(supabase as never, now);
+      if (right) fired.push(`packChatRooms → ${right}`);
+    } catch (err) {
+      cron.fail('pack chat rooms', err);
+    }
+  }
+
   // Approved yesterday or earlier and no runs can reach us: one reminder, ever (flag no_source_nudge, off).
   if (hour === NO_SOURCE_NUDGE_HOUR) {
     try {

@@ -63,7 +63,9 @@ function from(table: string) {
       if (act) return act();
       const rows = hit().slice(range[0], Math.min(range[1] + 1, range[0] + 1000));
       reads.push({ table, select, filters, rows: rows.length });
-      return { data: rows, error: null };
+      // The two columns that are taken out of the trace's JSON.
+      const out = table === 'activity_streams' ? rows.map((r) => ({ activity_id: r.activity_id, t: (r.series as Row).t, d: (r.series as Row).d })) : rows;
+      return { data: out, error: null };
     };
     return Promise.resolve(run()).then(ok, bad);
   };
@@ -89,6 +91,7 @@ const { forgetEveningMember, forgetEveningRun, purgeEveningMap, eveningAt } = aw
 const { AREA_R_M, AREA_SHIFT_M, clearHiddenAreas, loadRouteAreas, moved } = await import('@/lib/privacy/hidden-areas');
 const { haversineM, trimRouteEnds } = await import('@/lib/privacy/route-ends');
 const L = await import('@/lib/evening-map/lines');
+const { isSteady } = await import('@/lib/evening-map/steady');
 
 const PACK = '11111111-1111-4111-8111-111111111111';
 const PACK2 = '22222222-2222-4222-8222-222222222222';
@@ -162,7 +165,30 @@ const as = (n: number | 'coach', extra: Row = {}) => {
 };
 /** Another server: nothing remembered. */
 const again = () => clearHiddenAreas();
-const tick = () => { db.groups = [PACK, PACK2].map((g) => ({ id: g, coach_id: 'c1' })); return makeEveningMaps(client); };
+/** The watch's own trace of a run: a sample every 5 seconds at one pace, but for the stops [at this metre, this many seconds]. */
+function traced(distance: number, seconds: number, ...stops: Array<[number, number]>) {
+  const [t, d]: [number[], number[]] = [[], []];
+  let wait = 0;
+  for (let s = 0; s <= seconds; s += 5) {
+    const m = (distance * s) / seconds;
+    t.push(s + wait); d.push(Math.round(m));
+    for (const [where, long] of stops) if (m <= where && where < (distance * (s + 5)) / seconds) {
+      for (let k = 5; k <= long; k += 5) { t.push(s + wait + k); d.push(Math.round(m)); }
+      wait += long;
+    }
+  }
+  return { series: { t, d }, elapsed: t[t.length - 1] };
+}
+/** Every run of this evening that the test gave no trace of its own went on without a stop. */
+function traceAll() {
+  for (const r of db.athlete_activities ?? []) {
+    if (!r.gps_points || (db.activity_streams ?? []).some((x) => x.activity_id === r.id)) continue;
+    const { series, elapsed } = traced(r.distance as number, r.duration as number);
+    if (r.elapsed_duration === undefined) r.elapsed_duration = elapsed;
+    if (r.noTrace !== true) (db.activity_streams ??= []).push({ activity_id: r.id, series });
+  }
+}
+const tick = () => { traceAll(); db.groups = [PACK, PACK2].map((g) => ({ id: g, coach_id: 'c1' })); return makeEveningMaps(client); };
 const ask = async (packId = PACK) => GET(new Request(`https://x.app/api/packs/${packId}/evening-map`), { params: Promise.resolve({ id: packId }) });
 interface Body { date: string; packId: string; asOf: string; showUntil: string; lines: P[][]; runners: Array<{ name: string; avatarUrl: null; km: number | null }> }
 /** After the tick, as in life. */
@@ -323,7 +349,7 @@ describe('start and end areas are hidden', () => {
   });
 
   it('a pause in the middle, at home, with the watch running: cut there too', async () => {
-    pack(4);
+    pack(5); // the one who paused has no line now ("a stop…" below), and four others have
     const row = db.athlete_activities.find((r) => r.athlete_id === id(2) && r.gps_points) as { gps_points: P[] } & Row;
     const start = at(HOMES[2], 3000, 200);
     const home = Array.from({ length: 200 }, () => at(HOMES[2], noise(8), noise(8)));
@@ -332,6 +358,7 @@ describe('start and end areas are hidden', () => {
     const { lines } = await look();
     expect(lines.length).toBeGreaterThan(3);
     for (const p of [...ends(), HOMES[2]]) expect(nearest(lines, p)).toBeGreaterThan(SAFE_M);
+    expect(kept(2)).toEqual([]);
   });
 
   it('a lost fix (0,0) and a run with one point draw nothing and break nothing', async () => {
@@ -390,6 +417,108 @@ describe('start and end areas are hidden', () => {
       expect([res.status, (await res.json()).code]).toEqual([404, 'feature_off']);
       expect(reads).toEqual([]);
       expect(db.evening_map_people ?? []).toEqual([]);
+    }
+  });
+});
+
+describe('a stop in the middle, away from the usual places', () => {
+  const nth = (n: number) => db.athlete_activities.find((r) => r.athlete_id === id(n) && r.gps_points) as { gps_points: P[]; distance: number; duration: number } & Row;
+  /** Gives one person's run a trace with these stops. */
+  const stopAt = (n: number, ...stops: Array<[number, number]>) => {
+    const r = nth(n);
+    const { series, elapsed } = traced(r.distance, r.duration, ...stops);
+    r.elapsed_duration = elapsed;
+    (db.activity_streams ??= []).push({ activity_id: r.id, series });
+    return r;
+  };
+  const without = async (n: number) => {
+    const { lines, runners } = await look();
+    expect(runners.map((x) => x.name)).toContain(NAMES[n]);
+    expect(runners).toHaveLength(6);
+    expect(kept(n)).toEqual([]);
+    expect(new Set(db.evening_map_lines.map((x) => x.athlete_id)).size).toBe(5);
+    expect(lines.length).toBeGreaterThan(4);
+    // Nothing in the answer says why.
+    expect(Object.keys(runners[0]).sort()).toEqual(['avatarUrl', 'km', 'name']);
+  };
+
+  it('ten minutes at a door with the watch running: a name without a line', async () => {
+    pack(6); stopAt(2, [3000, 600]);
+    await without(2);
+  });
+  it('a watch that was stopped there and started again at the same place', async () => {
+    pack(6);
+    const r = nth(2);
+    r.elapsed_duration = r.duration + 600; // the trace has no time in it for the stop
+    await without(2);
+    // The same with a trace that jumps over the ten minutes.
+    for (const k of ['evening_map_lines', 'evening_map_people', 'evening_map_squares']) delete db[k];
+    const s = (db.activity_streams.find((x) => x.activity_id === r.id)!.series as { t: number[] });
+    s.t = s.t.map((x, i) => (i > s.t.length / 2 ? x + 600 : x));
+    again();
+    await without(2);
+  });
+  it('walking to and fro at one place: the distance goes on, the place does not', async () => {
+    pack(6);
+    const r = nth(2);
+    const mid = Math.floor(r.gps_points.length / 2);
+    const here = r.gps_points[mid];
+    r.gps_points.splice(mid, 0, ...Array.from({ length: 40 }, (_, i) => at(here, i % 2 ? 0 : 20, noise(4))));
+    r.distance = lengthM(r.gps_points);
+    await without(2);
+  });
+  it('not known is not shown: no trace, half a trace, no whole time, a trace of another length, one that is out of order', async () => {
+    const cases: Array<(r: ReturnType<typeof nth>) => void> = [
+      (r) => { r.noTrace = true; },
+      (r) => { const { series } = traced(r.distance, r.duration); db.activity_streams = [{ activity_id: r.id, series: { t: series.t.slice(0, 200), d: series.d.slice(0, 200) } }]; },
+      (r) => { db.activity_streams = [{ activity_id: r.id, series: {} }]; },
+      (r) => { r.elapsed_duration = null; },
+      (r) => { db.activity_streams = [{ activity_id: r.id, series: traced(r.distance * 1.3, r.duration).series }]; },
+      (r) => { const { series } = traced(r.distance, r.duration); series.d[300] = 0; db.activity_streams = [{ activity_id: r.id, series }]; },
+    ];
+    for (const spoil of cases) {
+      for (const k of Object.keys(db)) delete db[k];
+      nextRun = 0; again();
+      pack(6); spoil(nth(2));
+      await without(2);
+    }
+  });
+  it('one run of two with a stop: none of this person\'s lines', async () => {
+    pack(6); stopAt(2, [3000, 600]);
+    run(2, loop(HOMES[2], 1500), { start_time: `${EVENING}T17:00:00+00:00` });
+    await without(2);
+  });
+  it('a traffic light, and a wait at the start or the end, are not a stop', async () => {
+    pack(6); stopAt(2, [20, 600], [3000, 30]);
+    await look();
+    expect(kept(2).length).toBeGreaterThan(0);
+  });
+  it('three who are known to have gone on, and three who are not: names only', async () => {
+    pack(6);
+    for (const n of [1, 2, 3]) stopAt(n, [3000, 90]);
+    const body = await look();
+    expect(body.runners).toHaveLength(6);
+    expect(body.lines).toEqual([]);
+    expect(db.evening_map_lines ?? []).toEqual([]);
+  });
+  it('the traces were not read: nothing is shown, and the next tick makes it', async () => {
+    pack(6);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failing.add('activity_streams');
+    expect((await tick()).failed).toBe(1);
+    expect(await (await ask()).json()).toMatchObject({ lines: [], runners: [] });
+    failing.clear();
+    expect((await look()).lines.length).toBeGreaterThan(5);
+  });
+  it('over 200 made-up runs: a stop of a minute or more anywhere away from the ends is found, whatever its place', () => {
+    for (let i = 0; i < 200; i++) {
+      const distance = 3000 + rnd() * 15_000;
+      const seconds = distance * (0.22 + rnd() * 0.38); // 3:40 to 10:00 for a kilometre
+      const points = trace(SEA, [0, 0], [distance * 0.7, 0], [distance * 0.7, distance * 0.3]);
+      const whole = traced(distance, seconds);
+      expect(isSteady({ distance, elapsed: whole.elapsed, points, trace: whole.series })).toBe(true);
+      const one = traced(distance, seconds, [120 + rnd() * (distance - 260), 60 + Math.floor(rnd() * 900)]);
+      expect(isSteady({ distance, elapsed: one.elapsed, points, trace: one.series })).toBe(false);
     }
   });
 });

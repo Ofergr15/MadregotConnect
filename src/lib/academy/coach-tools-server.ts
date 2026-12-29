@@ -291,7 +291,9 @@ export async function loadEvidence(
           ...(row.noDistance ? { noDistance: true as const } : {}),
           range: writtenRange(row),
         }).color;
-        if (row.completed && T) {
+        // Its paces are not known this time: no evidence from it, and the coach is told so.
+        if (row.scoreUnread) onUnread?.();
+        else if (row.completed && T) {
           const reading = workReading(row);
           if (reading) {
             bucket.paceSessions.push({
@@ -370,6 +372,9 @@ export interface WeekWrite {
   /** Only when they have no week yet (writeIndividualWeek). */
   firstBy?: string;
 }
+
+/** A week a pace update did not finish; `detail` = what the save or the send answered. */
+export type UnfinishedWeek = OwedDays & { stage: 'save' | 'push'; detail?: string };
 
 export interface WeekWriteResult {
   athleteId: string;
@@ -518,7 +523,7 @@ export async function reresolveFuturePlans(supabase: Db, input: {
   owed?: OwedDays[];
   /** Before a week that sends to the watch is written: the days it is about to owe. */
   onSend?: (week: OwedDays) => Promise<void>;
-}): Promise<{ weeks: string[]; sent: number; /** Days with a workout that did not go, for one of the day was run; `asIsSent`: of those, the ones where another did. Only these are in `sent`. */ asIs?: string[]; asIsSent?: string[]; failed: number; unfinished: Array<OwedDays & { stage: 'save' | 'push' }> }> {
+}): Promise<{ weeks: string[]; sent: number; /** Days with a workout that did not go, for one of the day was run; `asIsSent`: of those, the ones where another did. Only these are in `sent`. */ asIs?: string[]; asIsSent?: string[]; failed: number; unfinished: UnfinishedWeek[] }> {
   const today = input.today ?? israelToday();
   const owed = new Map((input.owed ?? []).map(o => [o.weekStart, o.days]));
   const { data, error } = await supabase
@@ -536,7 +541,7 @@ export async function reresolveFuturePlans(supabase: Db, input: {
     if (!newest.has(w) && !isManualPlan(r)) newest.set(w, r);
   }
   const weeks: string[] = [];
-  const unfinished: Array<OwedDays & { stage: 'save' | 'push' }> = [];
+  const unfinished: UnfinishedWeek[] = [];
   const asIs: string[] = [];
   const asIsSent: string[] = [];
   let sent = 0, reached = 0, watchFailed = 0;
@@ -586,7 +591,7 @@ export async function reresolveFuturePlans(supabase: Db, input: {
       asIs.push(...held);
       asIsSent.push(...held.filter(d => !left.includes(d)));
       if (res.status === 'sent') { sent += pushDays.filter(d => !left.includes(addDaysToDateStr(weekStart, d))).length; reached += 1; }
-      if (res.status === 'failed') unfinished.push({ weekStart, days: pushDays, stage: res.stage ?? 'save' });
+      if (res.status === 'failed') unfinished.push({ weekStart, days: pushDays, stage: res.stage ?? 'save', ...(res.detail ? { detail: res.detail } : {}) });
     } catch (err) {
       console.error('pace update week failed:', weekStart, errorCode(err));
       unfinished.push({ weekStart, days: pushDays, stage: 'save' });

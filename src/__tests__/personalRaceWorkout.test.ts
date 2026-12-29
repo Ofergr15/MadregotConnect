@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergePersonalDays, weekStartOf } from '@/lib/plans/personal-week';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { israelToday } from '@/lib/utils';
@@ -56,11 +56,13 @@ describe('mergePersonalDays', () => {
 // ── The route's gates ──
 let session: any = { ok: false, status: 401, error: 'Unauthorized' };
 let flagOn = false;
-type Runner = { birth_date: string | null; is_youth: boolean | null; role: string; extra_roles: string[] };
-const ADULT: Runner = { birth_date: '1980-01-01', is_youth: false, role: 'runner', extra_roles: [] };
+type Runner = { approved?: boolean; status?: string; birth_date: string | null; is_youth: boolean | null; role: string; extra_roles: string[] };
+const ADULT: Runner = { approved: true, status: 'active', birth_date: '1980-01-01', is_youth: false, role: 'runner', extra_roles: [] };
 let runner = ADULT;
 let agesFail = false;
 let deliveredKey = 'personal-2026-12-06';
+let deliveredPlan = 'p';
+let askedPlan: string | null = null;
 const save = vi.fn(async () => ({ planId: 'p', weekStartDate: '2026-12-06' }));
 const push = vi.fn(async () => ({ status: 'ok' }));
 
@@ -74,7 +76,7 @@ vi.mock('@/lib/watch/own-week', () => ({ pushOwnWeek: (...a: unknown[]) => (push
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => {
     const q: any = {
-      select: () => q, eq: () => q, limit: () => Promise.resolve({ data: [{ workout_date: '2026-12-06', workout_key: deliveredKey }] }),
+      select: () => q, eq: (c: string, v: string) => { if (c === 'plan_id') askedPlan = v; return q; }, limit: () => Promise.resolve({ data: askedPlan !== deliveredPlan ? [] : [{ workout_date: '2026-12-06', workout_key: deliveredKey }] }),
       maybeSingle: () => Promise.resolve({ data: { id: ATH } }),
       in: () => Promise.resolve(agesFail ? { data: null, error: { code: '57014', message: 'canceled' } } : { data: [{ id: ATH, ...runner }], error: null }),
     };
@@ -91,7 +93,8 @@ const call = async (b: unknown = body) => {
 const user = (over: Record<string, unknown>) => ({ ok: true, user: { athleteId: 'me', role: 'athlete', roles: ['athlete'], isStaff: false, isSuperUser: false, ...over } });
 
 describe('POST /api/staff/personal-workout', () => {
-  beforeEach(() => { save.mockClear(); push.mockClear(); flagOn = false; runner = ADULT; agesFail = false; });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-06T10:00:00Z') }); save.mockClear(); push.mockClear(); flagOn = false; runner = ADULT; agesFail = false; });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('401 signed out', async () => {
     session = { ok: false, status: 401, error: 'Unauthorized' };
@@ -128,6 +131,34 @@ describe('POST /api/staff/personal-workout', () => {
     try { expect(await (await call()).json()).toMatchObject({ onGarmin: false, push: 'ok' }); } finally { deliveredKey = 'personal-2026-12-06'; save.mockClear(); push.mockClear(); }
   });
 
+  it('only the club\'s workout is on the watch that day: never "it is on Garmin"', async () => {
+    flagOn = true;
+    session = user({ role: 'admin', roles: ['admin'], isStaff: true });
+    deliveredPlan = 'club';
+    try { expect(await (await call()).json()).toMatchObject({ onGarmin: false, push: 'ok' }); } finally { deliveredPlan = 'p'; }
+  });
+
+  it.each([
+    ['yesterday', '2026-12-05', '2026-12-06T10:00:00Z', 400],
+    ['the day before, a moment after midnight in Israel', '2026-12-06', '2026-12-06T22:00:01Z', 400],
+    ['today, in the last minute in Israel', '2026-12-06', '2026-12-06T21:59:30Z', 200],
+    ['tomorrow', '2026-12-07', '2026-12-06T10:00:00Z', 200],
+  ])('%s: %s at %s', async (_what, date, now, status) => {
+    flagOn = true;
+    vi.setSystemTime(new Date(now));
+    session = user({ role: 'coach', roles: ['coach'], isStaff: true });
+    const res = await call({ ...body, date });
+    expect(res.status).toBe(status);
+    if (status === 400) expect(await res.json()).toEqual({ error: 'התאריך הזה כבר עבר, והאימון לא נשמר ולא נשלח. אפשר לבחור את היום או תאריך מאוחר יותר.', code: 'past_date' });
+    expect(save).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+    expect(push).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  });
+
+  it('a day that is over, with the switch off: 404 as before', async () => {
+    session = user({ role: 'coach', roles: ['coach'], isStaff: true });
+    expect((await call({ ...body, date: '2026-12-01' })).status).toBe(404);
+  });
+
   it('flag on: saves for that athlete only, pushes their week, answers with the read-back', async () => {
     flagOn = true;
     session = user({ role: 'admin', roles: ['admin'], isStaff: true });
@@ -159,6 +190,16 @@ describe('POST /api/staff/personal-workout', () => {
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: 'אי אפשר לשלוח מכאן אימון לרץ הזה.', code: 'forbidden' });
     }
+    expect(save).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it.each([['not approved yet', { approved: false }], ['removed', { status: 'removed' }]])('%s: refused with the same words, and nothing is written or sent', async (_what, over) => {
+    flagOn = true;
+    runner = { ...ADULT, ...over };
+    session = user({ role: 'admin', roles: ['admin'], isStaff: true });
+    const res = await call();
+    expect([res.status, await res.json()]).toEqual([403, { error: 'אי אפשר לשלוח מכאן אימון לרץ הזה.', code: 'forbidden' }]);
     expect(save).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });

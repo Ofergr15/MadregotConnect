@@ -21,6 +21,7 @@ import { NOT_APPROVED, NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inac
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
+import { addressKept, keepAskedAddress } from '@/lib/academy/asked-address';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -262,6 +263,14 @@ export async function POST(request: Request) {
     // coming" would mislead. The details are saved; nobody is mailed; the page says so to the
     // holder of the card's own link. A typed address alone: one answer for every address.
     let alreadyIn = false;
+    // They are in, and the form came with another address than their account's: it stays, and the page says so. Said only to
+    // the holder of the card's link, and never whether anybody else has the address: that is not looked up.
+    const keptAddress = async (row: Existing) => {
+      if (!byCard || !linkCardId || !addressKept(normEmail, row.email, linkEmail)) return {};
+      const cardId = linkCardId;
+      await alone('asked address', () => keepAskedAddress(supabase as unknown as SupabaseClient, cardId, normEmail, linkEmail));
+      return { addressKept: true };
+    };
     const afterSave = async (athleteId: string | null, existingMember: boolean, readLikelyMember?: () => Promise<string | null>) => {
       const candidateId = await recordFormCandidate(supabase as unknown as SupabaseClient, {
         name: fullName, email: normEmail, phone: phoneValue, inviteToken, src, athleteId, intake: intakeObj, onlyCard: byCard ? linkCardId : null,
@@ -337,7 +346,7 @@ export async function POST(request: Request) {
     // still linked to the card, so one that staff removed can be accepted from it once restored.
     const leaveRowAlone = async (row: Existing) => {
       await afterSave(returning && row.onboarding_status === 'academy_pending' ? row.id : null, true);
-      return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
+      return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn, ...(await keptAddress(row)) } : {}) });
     };
     // The same for an academy member who has already signed in (lib/auth/invite-token), whose row
     // keeps 'academy_pending': neither the card's link nor their typed address may rewrite the
@@ -361,7 +370,7 @@ export async function POST(request: Request) {
         if (ownError) console.error('Academy register: card not read:', errorCode(ownError));
         if ((own as { accepted_at?: string | null } | null)?.accepted_at) { alreadyIn = true; if (imported) letIn = true; }
       }
-      return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
+      return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}), ...(await keptAddress(row)) });
     };
     if (existing?.approved) return refreshAccepted(existing);
     // The waiting row changed since it was read, and nothing was written: let in meanwhile, or removed.

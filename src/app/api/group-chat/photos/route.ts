@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { ensureGroupChannel, groupChannelId } from '@/lib/group-chat/server';
+import { ensureGroupChannel, groupChannelId, ROOM_OWNER } from '@/lib/group-chat/server';
 import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { pushGroupChatMessage } from '@/lib/group-chat/push-server';
 import { cleanClientId, GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     if (!photo) return NextResponse.json(internalErrorBody(), { status: 500 });
 
     const stream = getStreamServerClient();
-    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
+    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, ROOM_OWNER);
     let sentId: string | null = id;
     try {
       const sent = await channel.sendMessage({

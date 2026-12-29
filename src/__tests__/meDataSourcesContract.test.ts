@@ -121,6 +121,22 @@ describe('GET /api/me/data-sources — native contract', () => {
     vi.restoreAllMocks();
   });
 
+  it('the disconnect sheet: runs or workouts that were not read are an error, never "0 runs"; the disconnecting itself goes on', async () => {
+    let broken = '';
+    db = createMemoryDb({ schema: { ...SCHEMA, workout_deliveries: ['id', 'athlete_id', 'status', 'workout_date'] }, fail: (q) => (q.table === broken ? { code: '57014', message: 'timeout' } : null) });
+    seedAthlete(ME, { strava_auth: null, garmin_auth: null }); seedRun(ME, 'a1', recent(5));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { GET, POST } = await import('@/app/api/me/data-sources/disconnect/route');
+    const ask = async () => { const r = await GET(new Request('http://x')); return [r.status, await r.json()]; };
+    expect(await ask()).toEqual([200, { runsKept: 1, workoutsOnWatch: 0 }]);
+    for (broken of ['athlete_activities', 'workout_deliveries']) expect(await ask()).toEqual([500, { error: 'failed to load', code: 'read_failed' }]);
+    const done = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ provider: 'garmin' }) }));
+    expect(done.status).toBe(200);
+    const body = await done.json();
+    expect(body.ok).toBe(true); expect(body).not.toHaveProperty('runsKept');
+    vi.restoreAllMocks();
+  });
+
   it('a failed Garmin credential reads needs_reauth; Strava-only keeps history none and primary strava', async () => {
     seedAthlete(ME, {
       garmin_auth: 'G', garmin_last_sync_at: recent(100), garmin_auth_failed_at: recent(1),

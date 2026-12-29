@@ -1,4 +1,5 @@
 import { withoutPacedFor } from './paced-for';
+import { errorCode } from '@/lib/errors/swallowed';
 import { isRunRow } from '@/lib/activities/sport';
 import { isRosterTrainee } from './roster-trainee';
 import { keptCopies, matchesOfKept } from './twins';
@@ -34,7 +35,8 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { runOfDay } from '@/lib/plans/run-of-day';
 import { normalizeStoredLaps, type StoredLap } from '@/lib/garmin/laps';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
-import { OLD_SCORE, scoredPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
+import { OLD_SCORE, scoredPace, scoreRules, scoreRun, type RulesOn } from '@/lib/plan-execution/score-rules';
+import { oneTruthOf, type GradedRun } from '@/lib/plan-execution/one-truth';
 import { pickPlanned } from '@/lib/plan-execution/ran-lane';
 import { toExecutionSummary, type ExecutionSummary, type ExecutionVerdict } from '@/lib/plan-execution/verdict';
 import type { EffortReport, Lap } from './segments';
@@ -55,6 +57,11 @@ export interface WorkoutAdherenceRow extends WorkoutAdherence {
    * never mistake "not asked for" for "not gradeable".
    */
   execution?: ExecutionSummary | null;
+  /**
+   * `score_one_truth`: something the score is made of could not be read this time. `execution` is null, and it is in no average and no
+   * count of graded ones: not a zero, and not "it has none". The next read tries again. Only present when true.
+   */
+  scoreUnread?: true;
   /**
    * The pace of the WORK in a structured session — the mean over its graded
    * interval/active reps, with the band the first of them was written at. Null on
@@ -81,7 +88,7 @@ export interface WorkoutAdherenceRow extends WorkoutAdherence {
   detail?: {
     workout: ParsedWorkout;
     laps: Lap[];
-    /** Null for a session that has not been run. */
+    /** Null for a session that has not been run, and for one whose score is not known this time (`scoreUnread`). */
     verdict: ExecutionVerdict | null;
     efforts: EffortReport | null;
   };
@@ -232,11 +239,22 @@ export async function computeAcademyWeekAdherence(opts: {
   // waves now — everything that needs nothing first, then everything that needs
   // only the roster, then the one thing that needs the plans. Same queries, same
   // results, three waits instead of seven.
+  // The score switches first: they read nothing before their first day. Under `score_one_truth` a failed read of something the score is
+  // made of is never another score: those runs have none this time (`scoreUnread`), and the week itself opens, read as without the switch.
+  const rulesRead: Promise<RulesOn> = opts.withExecution ? scoreRules(supabase) : Promise.resolve(() => OLD_SCORE);
+  let unread = false;
+  const forScore = async <T,>(read: (o: { orThrow: boolean }) => Promise<T>): Promise<T> => {
+    if ((await rulesRead)(weekEnd).oneTruth) {
+      try { return await read({ orThrow: true }); } catch (err) { notRead(err); }
+    }
+    return read({ orThrow: false });
+  };
+  const notRead = (err: unknown) => { unread = true; console.error('Academy week: no scores this time:', errorCode(err)); };
   const [{ tolerances }, since, lateSince, rulesOn, athRes, packs, sharedRes] = await Promise.all([
-    loadAcademySettings(),
-    piecesSince(supabase),
+    forScore(loadAcademySettings),
+    forScore((o) => piecesSince(supabase, o)),
     dayLateSince(supabase),
-    opts.withExecution ? scoreRules(supabase) : () => OLD_SCORE,
+    rulesRead,
     // 1) Academy athletes (or a single requested one).
     supabase
       .from('athletes')
@@ -295,7 +313,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const athleteIds = athletes.map(a => a.id);
   // The pace band per trainee while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
   // Starts now and is awaited at the grading, so it rides alongside the reads below.
-  const tolerancesForRead = paceBandTolerancesFor(supabase, tolerances, athleteIds);
+  const tolerancesForRead = forScore((o) => paceBandTolerancesFor(supabase, tolerances, athleteIds, undefined, o));
   tolerancesForRead.catch(() => {});
 
   // 2) Planned workouts per athlete — individual plan wins, else shared group plan.
@@ -335,7 +353,7 @@ export async function computeAcademyWeekAdherence(opts: {
     // The pack each trainee was in when this week started, not today's (migration 145).
     historyRead(supabase, athleteIds),
     youthAthleteIds(supabase),
-    planOutsideFrom(supabase, athleteIds),
+    forScore((o) => planOutsideFrom(supabase, athleteIds, o)),
   ]);
   // Whose week the club's is not: an academy trainee with no group that week, a youth, whoever's plan is outside the system.
   const known = noClubByHistory(athletes, packHistory, youth, outside);
@@ -345,6 +363,9 @@ export async function computeAcademyWeekAdherence(opts: {
   /** The pack whose paces the watch's steps are read in. Packs not read: the first, for the steps' own paces are then kept. */
   const laneOf = (id: string): Lane => {
     try { return groupNumberOf(athletes.find((a) => a.id === id)) as Lane; } catch { return 1; }
+  };
+  const laneRead = (id: string): boolean => {
+    try { groupNumberOf(athletes.find((a) => a.id === id)); return true; } catch { return false; }
   };
   // Unread personal weeks would grade everyone against the club's week, and unread runs would say
   // that nobody ran: both throw (the runs in fetchAllRows). Only a database without `athlete_id` really has no personal weeks.
@@ -477,6 +498,20 @@ export async function computeAcademyWeekAdherence(opts: {
     if (named && rawByDate.get(other.date) !== named) otherByAthlete.set(a.id, named);
   }
 
+  // `score_one_truth`: one run, one score (plan-execution/one-truth.ts).
+  const oneTruth = opts.withExecution
+    ? await oneTruthOf(supabase, runRows, rulesOn, { readOnly: true, copies }).catch((err) => { notRead(err); return new Map<string, GradedRun>(); })
+    : new Map<string, GradedRun>();
+  /**
+   * The feed's grade of a run, for its row here. Not where the row is by the pack the week began in and the runner moved since, and not on
+   * a day with more than one workout (plans/second-workout-from.ts): which of them a row is for is decided there.
+   */
+  const gradeOf = (id: string, athleteId: string, raw: ParsedWorkout): GradedRun | null => {
+    const run = oneTruth.get(id);
+    if (!run || run.planned.dayOfWeek !== raw.dayOfWeek || (run.laneSource === 'assigned' && run.lane !== laneOf(athleteId))) return null;
+    return (workoutsOf.get(athleteId) || []).filter((w) => w.dayOfWeek === raw.dayOfWeek).length > 1 ? null : run;
+  };
+
   // 4) Assess each athlete.
   const tolerancesFor = await tolerancesForRead;
   const result: AthleteAdherence[] = athletes.map(a => {
@@ -551,6 +586,24 @@ export async function computeAcademyWeekAdherence(opts: {
           execution: null,
           workPace: null,
           ...(opts.keepDetail && raw ? { detail: { workout: withoutPacedFor(raw), laps: [], verdict: null, efforts: null } } : {}),
+        };
+      }
+      if (rulesOn(w.actual.date).oneTruth && (unread || !laneRead(athleteId))) {
+        return {
+          ...w,
+          execution: null,
+          scoreUnread: true as const,
+          workPace: null,
+          ...(opts.keepDetail ? { detail: { workout: withoutPacedFor(raw), laps: lapsByActivity.get(w.actual.id) || [], verdict: null, efforts: null } } : {}),
+        };
+      }
+      const one = gradeOf(w.actual.id, athleteId, raw);
+      if (one) {
+        return {
+          ...w,
+          execution: toExecutionSummary(one.verdict),
+          workPace: workPaceOf(one.verdict, one.efforts),
+          ...(opts.keepDetail ? { detail: { workout: withoutPacedFor(raw), laps: one.laps, verdict: one.verdict, efforts: one.efforts } } : {}),
         };
       }
       const own = lapsByActivity.get(w.actual.id) || [], row = rowById.get(w.actual.id), pieces = piecesByRun.get(w.actual.id);

@@ -50,6 +50,10 @@ describe('the answers were not read', () => {
     expect((await getList()).status).toBe(500);
     expect((await getOne()).status).toBe(500);
   });
+  it.each(['scheduled_notifications', 'feed_items'])('the list: %s not read is an error, never "no push went" or "no post"', async (table) => {
+    broken = { table, op: 'select' };
+    expect((await getList()).status).toBe(500);
+  });
   it.each(['audience', 'athletes', 'groups', 'scheduled_notifications', 'feed_items', 'surveys'])('one poll: %s not read is an error, never an empty list, "not sent" or "no such poll"', async (table) => {
     broken = { table, op: 'select' };
     expect((await getOne()).status).toBe(500);

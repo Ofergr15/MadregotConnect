@@ -7,7 +7,7 @@ import { buildPlanWeek } from '@/lib/athletes/plan-week';
 import { lastWeekSummary, type LastWeekSummary } from '@/lib/home/today';
 import { joinedOn } from '@/lib/athletes/joined';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
-import { pickPlan, planRowsFilter, rowsForReader, withoutDraftsFor } from '@/lib/plans/scope';
+import { inOwnWeek, pickPlan, planRowsFilter, rowsForReader, withoutDraftsFor } from '@/lib/plans/scope';
 import { pickedOneByHand } from '@/lib/plans/by-hand';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
 import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
@@ -138,12 +138,12 @@ export async function planBreakdownFor(db: Db, athleteId: string, weekStart: str
   ]);
   if (error) throw new Error(`plan read failed: ${error.message}`);
   const noClub = (clubWeekRuleOn(weekStart) && youth !== false) || (await noClubRead)(athleteId, weekStart);
-  const rows = rowsForReader(withoutDraftsFor(withoutOwnRows(rowsRaw, own), opts.isStaff), athleteId, noClub);
+  const rows = rowsForReader(withoutDraftsFor(withoutOwnRows(rowsRaw, own), opts.isStaff, !noClub), athleteId, noClub);
   // For staff that can be a week written by hand: its club days are the published ones (lib/plans/by-hand.ts).
   const plan = await pickedOneByHand(db, pickPlan(rows, athleteId), weekStart);
   if (opts.ownOnly && !plan?.athlete_id) return null;
   const dayWorkouts = opts.ownOnly || noClub ? [] : await daySessionWorkouts(weekStart, athleteId);
-  const lane = plan && !plan.athlete_id ? (await groupNumberForAthlete(db as never, athleteId, weekStart)) as Lane : null;
+  const lane = plan && (!plan.athlete_id || inOwnWeek(plan)) ? (await groupNumberForAthlete(db as never, athleteId, weekStart)) as Lane : null;
   return breakdownForLane(plan, lane, dayWorkouts);
 }
 
@@ -573,8 +573,9 @@ export function fastestWholeKm(splits: unknown, laps: unknown): number | null {
  * same records / pack / highlight readings the story uses, so the two never disagree on those.
  */
 export async function loadWeekSummary(db: Db, athleteId: string, w: SummaryWindow): Promise<WeekSummary | null> {
-  const { data: a } = await db.from('athletes').select('id, is_academy, approved_at, created_at')
+  const { data: a, error } = await db.from('athletes').select('id, is_academy, approved_at, created_at')
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+  if (error) throw error; // null is "did not run that week"
   if (!a) return null;
   const planWeek = planWeekOfSummary(w);
   // Eight weeks back for "biggest in N weeks", and from the plan week's Sunday for the share.

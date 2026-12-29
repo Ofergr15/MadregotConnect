@@ -24,3 +24,27 @@ export async function storedRow<T>(db: ReturnType<typeof createServerClient>, ke
   if (!ok(v)) throw Object.assign(new Error(`app_settings ${key}: not the expected shape`), { code: 'bad_shape' });
   return { value: v, updatedAt };
 }
+
+/** Stores `value` only if nobody wrote the row since `row` was read. False = somebody did, nothing is stored. */
+export async function saveOver<T>(db: ReturnType<typeof createServerClient>, key: string, row: { updatedAt: string | null } | undefined, value: T): Promise<boolean> {
+  // Always later than the one before it, or two saves in one millisecond would look like one.
+  const next = { value: JSON.stringify(value), updated_at: new Date(Math.max(Date.now(), Date.parse(row?.updatedAt ?? '') + 1 || 0)).toISOString() };
+  if (!row) {
+    const { error } = await db.from('app_settings').insert({ key, ...next });
+    if (error && error.code !== '23505') throw error;
+    return !error;
+  }
+  const same = db.from('app_settings').update(next).eq('key', key);
+  const { data, error } = await (row.updatedAt === null ? same.is('updated_at', null) : same.eq('updated_at', row.updatedAt)).select('key');
+  if (error) throw error;
+  return !!data?.length;
+}
+
+/** Runs `once` until it stored something (`{ out }`); null = somebody else wrote first, so it reads and tries again. */
+export async function untilStored<T>(what: string, once: () => Promise<{ out: T } | null>): Promise<T> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const done = await once();
+    if (done) return done.out;
+  }
+  throw new Error(`${what}: changed by others on every try`);
+}

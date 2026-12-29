@@ -12,7 +12,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { badDayBody, settleDays } from '@/lib/plans/bad-day';
 import { NOT_IN_PACE_GROUP, clubPaceGroupOf, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
-import { PacksDiffer, sameWeek, unifyPacks } from './from-packs';
+import { PacksDiffer, sameWeek, unifyPacks, packsWithLists, UnsentWeek, type ReplaceUnsent } from './from-packs';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { matchAtPublish, PUBLISH_MATCH_LONG_MS } from '@/lib/plans/match-at-publish';
@@ -40,7 +40,7 @@ import { freeCopiedParts } from './copied-parts';
 import { CLUB, WeekBusy, WeekChanged, holdWeeks, inWeekTurn, storedWeekVersion, workoutsOf } from '@/lib/plans/week-guard';
 import { withFirstBy } from '@/lib/plans/first-by';
 import { prepWeekFor } from './prep';
-import { daysAlike, daysApart, joinDraft, olderPageDays, toldOf, weekVersionOf, withoutCleared } from './week-version';
+import { daysAlike, daysApart, isKept, joinDraft, olderPageDays, toldOf, weekVersionOf, withoutCleared } from './week-version';
 import { GARMIN_DOWN, classifyPushError, nextRetryAt, reasonCode, sinceOf, withSince, withoutSince, NOTHING_NEW, sentNoWorkout, withNoWorkout } from './push-status';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { withTimeout } from '@/lib/with-timeout';
@@ -49,6 +49,7 @@ import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { clubSwitchOn } from '@/lib/features/club-switch';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH, NOW_SEND_BUDGET_SEC, PUBLISH_DEFERRED_WARN_MIN, PUSH_DOWN_MAX_ATTEMPTS, PUSH_READ_TRIES, HAND_TAKE_SEC, TIMED_TAKE_SEC } from './constants';
 import { shiftPaces } from './schedule';
+import { keepReplaced } from './timed-beside';
 import { carryMark, lacksMark } from '@/lib/plans/carry-mark';
 import { hasDayWithoutNumbers, keepSavedKeys, lostNumbers } from '@/lib/plans/keep-keys';
 import { claimTold, firstTelling, mayTellOfVersion, nextRoundHour, onlyMarks, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
@@ -89,6 +90,7 @@ export interface VersionRow {
   /** `rev`: which save of the body this is (./draft-version). */
   source?: { rev?: string; /** `<rev>.<hash of what was sent>`, when the save changed it (saveDraft). */ sent?: string; kind?: string; /** A send whose sender asked to tell nobody (./week-told). */ quiet?: boolean;
     /** A trainee's draft: which week it was begun on (./week-version.ts weekVersionOf), so a day changed since is seen at the publish. */ seen?: string;
+    /** The website's unsent week this draft replaces, by the coach's own yes (unsentWeekToReplace). */ replaces?: string;
     /** Who was told by a stopped publish, and which days. Nobody else was. */ told?: { by: string; days: number[] }[];
     /** Every day a stopped publish or save named for this draft (toldDays of the week). */ named?: number[];
     /** The last save that was stopped for another version than the draft's (olderPageDays): the same page's next save goes, as the answer says. */ stopped?: { saw: string; by: string; days: number[] }; /** When the coach took the week back. */ takenBackAt?: string;
@@ -293,12 +295,12 @@ export async function versionsFor(db: Db, week: string, who: Who = null): Promis
   if (who) return vs;
   return Promise.all(vs.map((v) => (v.state === 'published' ? everyPack(db, v) : v)));
 }
-/** The rows as stored. */
+/** The rows as stored, without a week that was only kept (./timed-beside). */
 async function storedVersions(db: Db, week: string, who: Who): Promise<VersionRow[]> {
   return (await scoped<VersionRow[]>(who, (sc) => {
     const q = db.from('weekly_plan_versions').select('*').eq('week_start', week);
     return (sc ? scopeTo(q as any, who) : q).order('version', { ascending: false });
-  })) || [];
+  }))?.filter((v) => !isKept(v)) || [];
 }
 /** Set on versions recorded for a save made outside the builder (recordPublishedVersion). */
 const recordedFrom = (v: VersionRow) => (v as { source?: { kind?: string } | null }).source?.kind;
@@ -320,6 +322,35 @@ async function assertOneWeek(db: Db, week: string) {
   const rows = check(await db.from('weekly_plans').select('parsed_workouts, status, created_at').eq('coach_id', COACH_ID).eq('week_start_date', week).is('athlete_id', null).order('created_at', { ascending: false }).limit(1)) as Array<{ parsed_workouts: unknown; status: string }> | null;
   const row = rows?.[0];
   if (row && SENT_STATUSES.has(row.status) && unifyPacks(row.parsed_workouts) === 'differ') throw new PacksDiffer();
+}
+/**
+ * A per-pack week the website stored and nobody sent. The builder shows only its own versions, so the coach starts
+ * from an empty week and the publish replaces every pack's list unseen. Throws for an app that can ask; answers which
+ * stored week the coach said "replace" about, to be kept with the draft so they are asked once. The club's row keeps its
+ * id over every save, so the week is known by its content: another one stored in the same row is asked about again.
+ * Not covered: a week stored after a publish was scheduled. When its hour comes nobody is there to ask.
+ */
+async function unsentWeekToReplace(db: Db, week: string, vs: VersionRow[], r: ReplaceUnsent): Promise<string | undefined> {
+  if (!r.asksBeforeReplace && !r.replaceUnsent) return undefined;
+  const rows = check(await db.from('weekly_plans').select('id, parsed_workouts, status, created_at').eq('coach_id', COACH_ID).eq('week_start_date', week).is('athlete_id', null).order('created_at', { ascending: false }).limit(1)) as Array<{ id: string; parsed_workouts: unknown; status: string }> | null;
+  const row = rows?.[0];
+  const packs = packsWithLists(row?.parsed_workouts);
+  if (!row || SENT_STATUSES.has(row.status) || !packs.length) return undefined;
+  const seen = `${row.id}.${bodyRev(row.parsed_workouts)}`;
+  if (draftOf(vs)?.source?.replaces === seen) return undefined;
+  // This very week was a version (it was taken back), so the builder showed it with every pack, unless one list can't
+  // hold them. An older record holds pack 1's list only.
+  const one = unifyPacks(row.parsed_workouts);
+  if (one && one !== 'differ') {
+    const shown = [one.workouts, (row.parsed_workouts as { group1?: ParsedWeeklyPlan }).group1?.workouts ?? []];
+    if (vs.some((v) => v.plan_id === row.id && shown.some((ws) => ws.length > 0 && sameWeek(ws, v.body?.workouts ?? [])))) return undefined;
+  }
+  if (!r.replaceUnsent) throw new UnsentWeek(week, packs);
+  return seen;
+}
+/** The same question before a publish: the website's week may have been stored after the draft was saved. */
+export async function askBeforePublish(db: Db, week: string, r: ReplaceUnsent): Promise<void> {
+  if (r.asksBeforeReplace && !r.replaceUnsent) await unsentWeekToReplace(db, week, await versionsFor(db, week), r);
 }
 const live = (vs: VersionRow[]) => vs.find((v) => v.state === 'published') || null;
 /** Is this version still its week's published one? One small read, for an automatic send, right before each runner. Throws when not read. */
@@ -488,9 +519,10 @@ async function stoppedTimed(db: Db, v: VersionRow, savedBy: string | null): Prom
  * `keepTiming`: see staysTimed.
  * `out`: the id of the published version it read (NO_DRAFT = none was out). A newer one that is out: the same DraftChanged. None = not looked at.
  */
-export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null, screenSaw?: string, copied = false, over?: string, out?: string, keepTiming = false) {
+export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null, screenSaw?: string, copied = false, over?: string, out?: string, keepTiming = false, replace: ReplaceUnsent = {}) {
   if (!who) await assertOneWeek(db, week);
   const vs = await versionsFor(db, week, who);
+  const replaces = who ? undefined : await unsentWeekToReplace(db, week, vs, replace);
   const sent = stripAnnotations(body as any);
   let clean = sent;
   const draft = draftOf(vs);
@@ -502,7 +534,7 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
   // The marks and numbers a save gets depend on what is saved already, so the same save sent again can come out another way. Such a
   // draft also keeps the hash of what was sent, beside the hash of the body that came of it: it counts only while that body stands.
   const rev = bodyRev(clean);
-  const mark = clean === sent ? { rev } : { rev, sent: `${rev}.${bodyRev(sent)}` };
+  const mark = { rev, ...(clean === sent ? {} : { sent: `${rev}.${bodyRev(sent)}` }), ...(replaces ? { replaces } : {}) };
   const checked = over !== undefined || out !== undefined;
   if ((over !== undefined && !readAs(vs, over)) || (out !== undefined && newerOut(vs, out, over))) {
     // This very week stands already: the same save again, because its first answer was lost.
@@ -630,7 +662,7 @@ async function withRowKeys(db: Db, v: VersionRow, who: Who): Promise<VersionRow>
  * `partsFree`: this week had used numbers, and no workout of the copy has one that another used (./copied-parts). Not there = none
  * was used, or that was not read, and the numbers are as they came. Not a column either.
  */
-export async function copyLastWeek(db: Db, week: string, by: string, who: Who = null, over?: string, out?: string): Promise<(VersionRow & { copiedFrom?: 'own' | 'club'; partsFree?: true }) | null> {
+export async function copyLastWeek(db: Db, week: string, by: string, who: Who = null, over?: string, out?: string, replace: ReplaceUnsent = {}): Promise<(VersionRow & { copiedFrom?: 'own' | 'club'; partsFree?: true }) | null> {
   const prevWeek = addDaysToDateStr(week, -7);
   let body = live(await versionsFor(db, prevWeek, who))?.body as ParsedWeeklyPlan | undefined;
   if (!body && who) {
@@ -654,7 +686,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   if (own && who && Array.isArray(body.workouts)) body = { ...body, workouts: await (await import('@/lib/academy/club-week-start')).ownWeekInto(db, who, body.workouts, week) };
   const copied = shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC);
   const free = await partsFreed(db, week, copied, who);
-  const draft = await saveDraft(db, week, free ?? copied, by, who, undefined, true, over, out);
+  const draft = await saveDraft(db, week, free ?? copied, by, who, undefined, true, over, out, false, replace);
   return { ...draft, ...(who ? { copiedFrom: own ? 'own' as const : 'club' as const } : {}), ...(free ? { partsFree: true as const } : {}) };
 }
 /**
@@ -1183,6 +1215,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
     v = await withRowMarks(db, v, who); // first: a mark that is kept is no change of the week
     v = await withRowKeys(db, v, who);
     if (who) v = await draftOnWeekNow(db, v, who);
+    else if (timed) await keepReplaced(db, v);
     return writeLegacyPlan(db, v.week_start, v.body, 'pushed', who, by ?? v.created_by ?? null);
   };
   // The club's waits its turn and always goes: a run that died with the lease would keep the week from every run after it.
@@ -1312,7 +1345,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
     notTold = to.length < targets.length && own === undefined;
   }
   // Who the coach's message told, for "tell me when the plan is up" below.
-  let justTold = new Set<string>();
+  let justTold = new Set<string>(), inInbox = new Set<string>();
   if (opts.notify) {
     // The coach's message and the change list are sent as written (changeMessage is Hebrew,
     // docs/notifications-copy.md); only the default line and the titles follow the reader.
@@ -1321,9 +1354,11 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
     if (first) toldNow += hear.length;
     const went = !hear.length ? [] : await notifyAthletes(hear.map((a): NotifyAthleteOptions => ({
       athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: changes ? PLAN_RUNNER_URL : planOutUrl(v.week_start), ...(who ? {} : { about: v.week_start.slice(0, 10) }), ...(asks ? { tells: { marks: toldMarks } } : {}),
-      copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own }),
+      copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own, week: v.week_start.slice(0, 10) }),
     })));
     justTold = new Set(hear.filter((_, i) => heardIt(went?.[i])).map((a) => a.id as string));
+    // No phone took it, and it is in their inbox: the second message is then for the phone alone.
+    inInbox = new Set(hear.filter((a, i) => { const r = went?.[i]; return !justTold.has(a.id) && r?.status === 'fulfilled' && !r.value.lost && !r.value.suppressed && !r.value.held; }).map((a) => a.id as string));
     // The switch went off meanwhile: it is out.
     const gone = !asks ? [] : hear.filter((_, i) => { const r = went?.[i]; return r?.status === 'fulfilled' && !!r.value && !r.value.held && !r.value.lost && !r.value.suppressed; }).map((a) => a.id as string);
     if (gone.length) for (const m of toldMarks) await claimTold(db, m.week, m.whose, gone, 'changed', m.back);
@@ -1331,7 +1366,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
     if (changes && !who) {
       const staff = (await recipientsForKind('plan_changed', db)) ?? [];
       await notifyAthletes(staff.filter((id) => id !== by).map((id): NotifyAthleteOptions => ({
-        athleteId: id, kind: 'plan_changed', category: 'management', url: PLAN_STAFF_URL, copy: (locale) => planChangedStaffCopy(locale, { body: own }),
+        athleteId: id, kind: 'plan_changed', category: 'management', url: PLAN_STAFF_URL, copy: (locale) => planChangedStaffCopy(locale, { body: own, week: v.week_start.slice(0, 10) }),
       })));
     }
   }
@@ -1339,7 +1374,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // whether or not the coach ticked notify, but for whoever that message has just told. Category prefs and quiet hours apply in notifyAthlete's send path.
   // With the switch on tellWeek has done it, in the same single message.
   if (!tells) {
-    if (!changes) await notifyPlanReady(db, v.week_start, targets.map((a) => a.id), justTold);
+    if (!changes) await notifyPlanReady(db, v.week_start, targets.map((a) => a.id), justTold, inInbox);
   }
   if (sendTo.length) await pushToAthletes(db, { ...v, plan_id: planId, publish_opts: opts }, sendTo, listed ? new Map(sendTo.map((a) => [a.id, WAITING])) : undefined, { until });
   // `garmin`: of the people it is for, how many have a Garmin linked. Beside `pushed: 0` it says what was not sent to a watch.
@@ -2170,19 +2205,25 @@ function heardIt(r: PromiseSettledResult<NotifyResult> | undefined): boolean {
 
 /** Of these, who asked to be told when a plan is up (opt-in `plan_ready`). `told`: heard of it already, unless they closed the plan messages. */
 async function askedForPlanReady(db: Db, ids: string[], told?: Set<string>): Promise<string[]> {
+  return (await whoAsked(db, ids, told)).map((a) => a.id);
+}
+async function whoAsked(db: Db, ids: string[], told?: Set<string>) {
   if (!ids.length) return [];
   const { data, error } = await db.from('athletes').select('id, notification_prefs').in('id', ids);
   if (error) return [];
   return ((data || []) as Array<{ id: string; notification_prefs: Record<string, boolean> | null }>)
-    .filter((a) => a.notification_prefs?.plan_ready === true && !(told?.has(a.id) && !isPushCategoryMuted('program', a.notification_prefs)))
-    .map((a) => a.id);
+    .filter((a) => a.notification_prefs?.plan_ready === true && !(told?.has(a.id) && !isPushCategoryMuted('program', a.notification_prefs)));
 }
 
-/** Members who opted in to `plan_ready` get one push when a week's plan first goes live. `told`: who has just been told of it. */
-export async function notifyPlanReady(db: Db, week: string, ids: string[], told?: Set<string>) {
-  const want = await askedForPlanReady(db, ids, told);
-  await notifyAthletes(want.map((athleteId): NotifyAthleteOptions => ({
-    athleteId, kind: 'plan_ready', category: 'plan_ready', url: planOutUrl(week),
+/** Members who opted in to `plan_ready` get one push when a week's plan first goes live. `told`: who has just been told of it.
+ *  `inInbox`: who has the coach's message in the inbox and on no phone. With `plan_ready_one_message` on, theirs goes to the phone alone (after quiet
+ *  hours, when it waits for them): the inbox has the news once. Whoever closed the plan messages does not see that one, and gets a whole one. */
+export async function notifyPlanReady(db: Db, week: string, ids: string[], told?: Set<string>, inInbox?: Set<string>) {
+  const want = await whoAsked(db, ids, told);
+  const has = (a: (typeof want)[number]) => !!inInbox?.has(a.id) && !isPushCategoryMuted('program', a.notification_prefs);
+  const once = want.some(has) && await clubSwitchOn('plan_ready_one_message', db);
+  await notifyAthletes(want.map((a): NotifyAthleteOptions => ({
+    athleteId: a.id, ...(once && has(a) ? { pushOnly: true as const } : {}), kind: 'plan_ready', category: 'plan_ready', url: planOutUrl(week),
     copy: (locale) => planReadyCopy(locale, { week }),
   })));
   return want.length;

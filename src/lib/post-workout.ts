@@ -3,7 +3,7 @@ import { notifyAthlete } from '@/lib/push';
 import { postWorkoutPromptCopy } from '@/lib/notifications/copy';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
-import { runPageScore } from '@/lib/plan-execution/run-page-score';
+import { runPageScore, type ShownScore } from '@/lib/plan-execution/run-page-score';
 import { paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 import { getPlanWeekStart } from '@/lib/utils';
 import { mainOfDay, ownDayWorkouts, workoutKeysOf } from '@/lib/plans/run-workout';
@@ -161,7 +161,7 @@ const GRADE_AT_LEAST_MS = 2_000;
 async function gradeForPush(
   activityId: string,
   until = Infinity,
-): Promise<{ score: number; direction: string } | null> {
+): Promise<ShownScore | null> {
   try { return await withTimeout(readGrade(activityId), Math.min(MATCH_FIRST_MS, Math.max(GRADE_AT_LEAST_MS, until - Date.now())), 'grade for the question'); } catch (err) {
     // Without a grade the question still goes, and the sync goes on.
     noteSwallowed('post-workout.grade', err);
@@ -169,7 +169,7 @@ async function gradeForPush(
   }
 }
 
-async function readGrade(activityId: string): Promise<{ score: number; direction: string } | null> {
+async function readGrade(activityId: string): Promise<ShownScore | null> {
   const supabase = createServerClient();
   const { tolerances } = await loadAcademySettings();
   // Per run's athlete while `pace_band_setting` is on; the club's tolerances otherwise.

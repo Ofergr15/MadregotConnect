@@ -9,7 +9,7 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 const pushes: Array<{ days: number[]; planId: string | null }> = [];
 /** What goes wrong in a test. */
-const fail: { push?: boolean; save?: string; readPlans?: boolean; readVersions?: boolean; unclear?: string; partly?: boolean; duringPush?: () => void } = {};
+const fail: { push?: boolean; save?: string; readPlans?: boolean; readVersions?: boolean; unclear?: string; partly?: boolean; why?: string; duringPush?: () => void } = {};
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null }) => {
     pushes.push({ days: args.plannedWorkouts.map(w => w.dayOfWeek), planId: args.planId });
@@ -17,7 +17,7 @@ vi.mock('@/lib/garmin/push-week', () => ({
     if (fail.push) {
       // As the real send leaves it: what was there is gone, and the day no longer reads 'success'.
       for (const d of db.workout_deliveries) if (d.plan_id === args.planId) d.status = 'failed';
-      return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'garmin' };
+      return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: fail.why ?? 'garmin' };
     }
     if (fail.unclear) return { athleteId: args.athlete.id, athleteName: '', status: 'success', ranUnclear: [fail.unclear], ...(fail.partly ? { sentDates: [fail.unclear] } : {}) };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
@@ -368,6 +368,38 @@ describe('POST /api/academy/pace-update that does not get to the end', () => {
     expect(rep('p1')).toBe(238);
     expect(told).toEqual([1]);
     expect(work()).toBeUndefined();
+  });
+
+  it('only the watch is left: "not now" closes it, the plan keeps the new paces and nothing more is sent', async () => {
+    fail.push = true;
+    expect((await ask()).status).toBe(422);
+    // The other size of the same change still waits for it.
+    expect((await ask('half')).status).toBe(422);
+    expect(await ask('snooze')).toEqual({ status: 200, body: { ok: true, stored: true, action: 'snooze' } });
+    expect(work()).toBeUndefined();
+    expect(db.academy_coach_decisions.map(d => d.action)).toEqual(['apply', 'snooze']);
+    expect(rep('p1')).toBe(238);
+    expect(pushes).toHaveLength(1);
+    expect(told).toEqual([1]);
+  });
+
+  it('the watch sign-in expired: the words say to connect it again, and not that sending again is enough', async () => {
+    fail.push = true; fail.why = 'Request failed with status code 401';
+    expect((await ask()).body.message).toMatch(/החיבור ל-Garmin פג.*אחרי החיבור/);
+    delete fail.why;
+    expect((await ask()).body.message).toContain('אישור נוסף ישלח שוב');
+  });
+
+  it('"not now" while the send is running does not close it', async () => {
+    let row = '';
+    fail.duringPush = () => { row = JSON.stringify(db.academy_coach_decisions[0]); };
+    await ask();
+    db.academy_coach_decisions[0] = JSON.parse(row);
+    db.academy_coach_decisions[0].evidence.work.told = true;
+    const r = await ask('snooze');
+    expect(r.status).toBe(422);
+    expect(db.academy_coach_decisions).toHaveLength(1);
+    delete fail.duringPush;
   });
 
   it('a call that stopped in the middle: running for a while, then it can be finished', async () => {

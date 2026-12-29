@@ -286,7 +286,7 @@ describe('the switch off: as it was before', () => {
     expect((await token()).status).toBe(200);
   });
 
-  it.each(OFF)('%s: a chat that is opened takes the people it took, and writes their names', async (_n, set) => {
+  it.each(OFF)('%s: a pack chat that is opened leaves in who is in it and puts in people of the club, the others are as they were, and names are written', async (_n, set) => {
     set();
     me().status = 'removed'; me().extra_roles = ['academy_manager'];
     const { ensureGroupChannel, groupChatMembers } = await import('@/lib/group-chat/server');
@@ -295,7 +295,10 @@ describe('the switch off: as it was before', () => {
     const roster = (await groupChatMembers(db.client as never, GROUP))!;
     expect(roster.ids).toContain(ME);
     const r = await ensureGroupChannel(stream as never, db.client as never, GROUP, { ...roster, stay: [ME] }, COACH);
-    expect(r).toMatchObject({ gone: [], clean: true });
+    expect(r).toMatchObject({ gone: [], waiting: [ME], clean: true });
+    expect(channels[r.id].has(ME)).toBe(false);
+    channels[r.id].add(ME);
+    await ensureGroupChannel(stream as never, db.client as never, GROUP, { ...roster, stay: [ME] }, COACH);
     expect(channels[r.id].has(ME)).toBe(true);
     expect((await ensureAcademyThread(stream as never, db.client as never, ME, COACH)).members).toContain(ME);
     expect(calls.some((c) => c.startsWith('upsert') && c.includes(ME))).toBe(true);

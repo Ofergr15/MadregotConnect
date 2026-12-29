@@ -20,6 +20,7 @@ import {
   type RecentRun,
 } from './native';
 
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 type Db = SupabaseClient<any, any, any>;
 
@@ -115,12 +116,14 @@ export async function storeGarminTokens(
   return 'saved';
 }
 
-/** Runs kept + workouts still on the watch — the numbers the disconnect sheet shows. */
+/** Runs kept + workouts still on the watch — the numbers the disconnect sheet shows. Not read is not 0: it throws. */
 export async function disconnectCounts(db: Db, athleteId: string, today: string): Promise<{ runsKept: number; workoutsOnWatch: number }> {
   const [runs, wk] = await Promise.all([
     db.from('athlete_activities').select('id', { count: 'exact', head: true }).or(RUNS_ONLY_OR).eq('athlete_id', athleteId),
     db.from('workout_deliveries').select('id', { count: 'exact', head: true })
       .eq('athlete_id', athleteId).eq('status', 'success').gte('workout_date', today),
   ]);
+  // No table yet is none.
+  for (const { error } of [runs, wk]) if (error && !isSchemaMissing(error)) throw error;
   return { runsKept: runs.count ?? 0, workoutsOnWatch: wk.count ?? 0 };
 }

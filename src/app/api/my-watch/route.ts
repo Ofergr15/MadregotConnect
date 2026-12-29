@@ -24,6 +24,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { watchDays, type WatchDay } from '@/lib/watch/day-status';
 import { internalErrorBody } from '@/lib/api-error';
 import { notPackSend } from '@/lib/watch/pack-row';
+import { ownOlder, withOlder } from '@/lib/watch/older-version';
 
 /**
  * "Is this week's training actually on my watch?" — and, if it isn't, the one tap
@@ -156,26 +157,30 @@ export async function GET(request: Request) {
     // Read alongside the provider rather than after it (on every feed open): an Apple
     // answer just drops it. A read that failed is an error here too: the screens say nothing then,
     // where a guess says "missing" about a rest day or a session that was taken back.
-    const [provider, missingAll] = await Promise.all([
+    const [provider, missingAll, older] = await Promise.all([
       providerFor(supabase, athlete),
       // Whose pack this is was not read: what is missing is not known (null), and what is on the watch still is.
       athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase, { orThrow: true }).catch((e) => { if (e instanceof PacksNotRead || e instanceof MonitorNotRead || e instanceof EasyNotRead) return null; throw e; }) : null,
+      // Is what was sent for a day an earlier version (lib/watch/older-version.ts). Off = nothing.
+      ownOlder(supabase, { athlete, plan, weekStartDate }),
     ]);
     const found = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) : undefined;
     // An academy-only trainee (or a youth) has no club week: with no week of their own, nothing is "missing".
     const missing = found && (!ownOnly || found.expected.length) ? { expected: found.expected, missing: found.missing, reason: found.reason, fixable: found.fixable } : null;
 
+    const state = watchState(
+      deliveries,
+      weekStartDate,
+      // A week with only one-day sessions has something on the watch too.
+      !!plan || (missing?.expected.length ?? 0) > 0,
+      // Never the token itself, not even a truncation of it — the credential is
+      // encrypted at rest and a boolean is the whole of what a client needs.
+      !!athlete?.garmin_auth,
+      provider,
+    );
     return NextResponse.json({
-      ...watchState(
-        deliveries,
-        weekStartDate,
-        // A week with only one-day sessions has something on the watch too.
-        !!plan || (missing?.expected.length ?? 0) > 0,
-        // Never the token itself, not even a truncation of it — the credential is
-        // encrypted at rest and a boolean is the whole of what a client needs.
-        !!athlete?.garmin_auth,
-        provider,
-      ),
+      ...state,
+      days: withOlder(state.days, older),
       missing,
       // Marked "monitoring only": nothing goes to this watch, and the send button has nothing to do.
       ...(athlete && missingAll?.get(athlete.id)?.monitorOnly ? { monitorOnly: true } : {}),

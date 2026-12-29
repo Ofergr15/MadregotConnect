@@ -37,6 +37,7 @@ import { publishedClubWeek } from '@/lib/plans/published-week';
 import { clubWeekOffered } from '@/lib/academy/club-week-copy';
 import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
 import { isManualPlan, noClubWeekIds } from '@/lib/plans/scope-server';
+import { clubOlderSent } from '@/lib/watch/older-version';
 import { sentColumns, sentField, watchDates, watchKeys, type SentRow, type SentTimes } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
@@ -198,6 +199,7 @@ export async function GET(request: Request) {
       deliveries: sent,
       weekStartOf: planWeekStartOf,
       today,
+      older: await clubOlderSent(supabase, { athleteId, planRows: weekPlanRows, deliveries: sent, today }),
       sent: sentTimes,
     });
     const sentKeys = watchKeys({ athleteId, planRows: weekPlanRows, deliveries: sent, today, sent: sentTimes });

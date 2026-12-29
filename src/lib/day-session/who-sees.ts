@@ -83,7 +83,7 @@ async function onePage(db: Db, ids: string[], date: string, practice: boolean): 
 
 /** The week this person reads is their own, and it has a workout of theirs on the date. */
 async function ownWorkoutOn(rows: OwnRow[], id: string, week: string, date: string): Promise<boolean> {
-  const sent = withoutDraftsFor(rows, false);
+  const sent = withoutDraftsFor(rows, false, true);
   if (!sent.length) return false;
   let unread = false;
   const counts = await ownPlanRowsCount(id, () => { unread = true; });
