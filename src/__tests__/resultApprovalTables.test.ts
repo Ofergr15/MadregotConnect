@@ -67,6 +67,7 @@ import { GET as champions } from '@/app/api/club/champions/route';
 import { GET as staffList, PATCH as editChampion, POST as addChampion } from '@/app/api/admin/champions/route';
 import { GET as records } from '@/app/api/club/records/route';
 import { GET as board, PATCH as decideTest, POST as addTest } from '@/app/api/academy/benchmarks/route';
+import { gateTest2000 } from '@/lib/records/test2000';
 
 const BEFORE = '2026-12-01T00:00:00Z'; const ON = '2026-12-27T09:00:00Z';
 const race = (id: string, who: string, seconds: number, more: Row = {}) => ({ id, athlete_id: who, distance: '10k', seconds, race_name: 'Race', race_date: '2026-12-20', activity_id: null, created_at: BEFORE, deleted_at: null, ...more });
@@ -105,7 +106,7 @@ describe('switch off', () => {
       expect(JSON.stringify([h.t.app_settings, h.t.result_approvals, h.t.race_results, h.t.benchmark_results])).toBe(kept);
     }
     for (const list of Object.values(seen)) expect(new Set(list).size).toBe(1);
-    expect(seen).toMatchSnapshot(); // written by the code before the switch existed
+    expect(seen).toMatchSnapshot(); // written by the code before the switch existed; since, the records screen lists approved 2000 m results only
   });
 });
 
@@ -149,9 +150,11 @@ describe('switch on', () => {
     expect(lists.get('champions:10k')!.map((x) => [x.athleteId, x.seconds])).toEqual([['a1', 2400], ['a2', 2500]]);
     expect(lists.get('test2000:b2000')!.map((x) => x.seconds)).toEqual([400, 410]);
   });
-  it('a 2000 m time whose own approval is open is in no list, though the records screen showed it', async () => {
+  it('a 2000 m time whose own approval is open is in no list, with the switch off or on', async () => {
     h.t.benchmark_results.push(test2k('open', 'a1', 390, { status: 'pending' }));
-    expect((await read(reads.records())).text).toContain('390');
+    expect((await read(reads.records())).text).not.toContain('390');
+    for (const s of ['recheck', 'rejected']) { h.t.benchmark_results.find((r) => r.id === 'open')!.status = s; expect((await read(reads.records())).text, s).not.toContain('390'); }
+    h.t.benchmark_results.find((r) => r.id === 'open')!.status = 'pending';
     turn(true);
     for (const k of ['records', 'board', 'stats'] as const) { const r = await read(reads[k]()); expect(r.text, k).not.toContain('390'); expect(r.text, k).toContain('400'); }
     expect(waiting()).toEqual(['test:open']);
@@ -379,3 +382,274 @@ describe('the 2000 m test board', () => {
     as('a1'); expect((await read(reads.board())).text).toContain('1200');
   });
 });
+
+describe('a result staff reject outside the rule is kept as rejected (#1416), with the switch off and on', () => {
+  const statusOf = (id: string) => h.t.benchmark_results.find((r) => r.id === id)?.status;
+  const onBoard = async () => { as('a1'); return (await read(reads.board())).json.results.map((r: Row) => r.id); };
+  const onBoardAs = async () => (await read(reads.board())).json.results.map((r: Row) => r.id);
+  it('off (or 468 not run): reject keeps the row as rejected, off the board; restore sends it back to the queue', async () => {
+    h.t.benchmark_results.push(test2k('open', 'a3', 390, { status: 'pending' }));
+    for (const missing of [false, true]) {
+      if (missing) { h.missing.add('result_approvals'); h.t.benchmark_results.find((r) => r.id === 'open')!.status = 'pending'; }
+      as('coach', 'coach');
+      expect((await read(decideTest(req('/x', 'PATCH', { id: 'open', action: 'reject', seenSeconds: 390 })))).status).toBe(200);
+      expect(statusOf('open')).toBe('rejected');
+      expect(await onBoard()).not.toContain('open');
+      as('coach', 'coach');
+      expect((await read(decideTest(req('/x', 'PATCH', { id: 'open', action: 'restore' })))).status).toBe(200);
+      expect(statusOf('open')).toBe('recheck');
+    }
+  });
+  it('rejected while off, then the switch goes on: it stays rejected, is on no list, and nobody is asked about it', async () => {
+    h.t.benchmark_results.push(test2k('no', 'a3', 380, { status: 'rejected' }));
+    turn(true);
+    for (const r of Object.values(reads)) await read(r());
+    expect(statusOf('no')).toBe('rejected');
+    expect(waiting()).not.toContain('test:no');
+    expect(await onBoard()).not.toContain('no');
+    as('boss', 'admin');
+    expect((await read(board(req('/api/academy/benchmarks?status=pending')))).json.results.map((r: Row) => r.id)).not.toContain('no');
+  });
+  it('restored while on: it waits for an admin like any new fast time, and a coach still cannot approve it', async () => {
+    h.t.benchmark_results.push(test2k('no', 'a3', 380, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+    turn(true); await read(reads.board());
+    as('coach', 'coach');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'restore' })))).status).toBe(200);
+    expect(statusOf('no')).toBe('recheck');
+    await read(reads.board());
+    expect(waiting()).toContain('test:no');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'approve' })))).status).toBe(403);
+  });
+  it('on, a result the rule holds: an admin\'s reject is the rule\'s decision (the row is not marked), and restore is not for it', async () => {
+    turn(true);
+    as('a3');
+    const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
+    as('boss', 'admin');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })))).status).toBe(200);
+    expect(statusOf(result.id)).not.toBe('rejected');
+    const r = await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'restore' })));
+    expect([r.status, r.json.code]).toEqual([400, 'not_rejected']);
+  });
+  it('on, a held result: a time that changed since the admin looked is 400 changed (as the apps read it) and nothing is decided', async () => {
+    turn(true);
+    as('a3');
+    const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
+    as('boss', 'admin');
+    const r = await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'approve', seenSeconds: 399 })));
+    expect([r.status, r.json.code]).toEqual([400, 'changed']);
+    expect(waiting()).toContain(`test:${result.id}`);
+  });
+  it('a result the first day approved, rejected by staff: a corrected note or a restore waits for an admin, it does not come back on its own', async () => {
+    turn(true); await read(reads.board());   // the first day: t1 and t2 approved as they stand
+    expect(h.t.result_approvals.find((r) => r.result_key === 'test:t1')?.status).toBe('approved');
+    as('coach', 'coach');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'reject' })))).status).toBe(200);
+    expect(statusOf('t1')).toBe('rejected');
+    expect(h.t.result_approvals.find((r) => r.result_key === 'test:t1')?.status).toBe('withdrawn');
+    for (const undo of ['note', 'restore'] as const) {
+      if (undo === 'note') { as('a1'); await read(addTest(req('/x', 'POST', { id: 't1', testName: '2000m', athleteName: 'a1', timeSeconds: 400, notes: 'windy' }))); }
+      else {
+        h.t.benchmark_results.find((r) => r.id === 't1')!.status = 'rejected';
+        const d = h.t.result_approvals.find((r) => r.result_key === 'test:t1')!; d.status = 'withdrawn';
+        as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
+      }
+      expect(statusOf('t1'), undo).toBe('recheck');
+      as('a2'); expect(await onBoardAs(), undo).not.toContain('t1');
+      expect(waiting(), undo).toContain('test:t1');
+    }
+  });
+  it('the staff list of rejected results leaves out what the rule turned down (that is reopened on the approvals screen)', async () => {
+    turn(true);
+    as('a3');
+    const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
+    as('boss', 'admin'); await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
+    h.t.benchmark_results.push(test2k('ours', 'a2', 500, { status: 'rejected' }));
+    expect((await read(board(req('/api/academy/benchmarks?status=rejected')))).json.results.map((r: Row) => r.id)).toEqual(['ours']);
+  });
+  it('on: a runner\'s changed note on a top-3 result the rule approved goes back to an admin, and settle does not approve it again', async () => {
+    turn(true); await read(reads.board());
+    as('a1');
+    await read(addTest(req('/x', 'POST', { id: 't1', testName: '2000m', athleteName: 'a1', timeSeconds: 400, notes: 'windy' })));
+    expect(h.t.result_approvals.filter((r) => r.result_key === 'test:t1').map((r) => r.status)).not.toContain('approved');
+    await read(reads.board());
+    expect(statusOf('t1')).toBe('pending');
+    as('a2'); expect(await onBoardAs()).not.toContain('t1');
+    expect(waiting()).toContain('test:t1');
+  });
+  it('an admin\'s no stands: a coach\'s reject and restore with the switch off do not turn it into a new question', async () => {
+    turn(true);
+    as('a3');
+    const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
+    as('boss', 'admin'); await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
+    const decision = () => h.t.result_approvals.find((r) => r.result_key === `test:${result.id}`)?.status;
+    expect(decision()).toBe('rejected');
+    turn(false);
+    as('coach', 'coach');
+    await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
+    await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'restore' })));
+    expect(decision()).toBe('rejected');
+    turn(true);
+    as('a1'); expect(await onBoardAs()).not.toContain(result.id);
+    expect(waiting()).not.toContain(`test:${result.id}`);
+  });
+  it('a restore withdraws an approval the reject left behind, so the result still waits for an admin', async () => {
+    turn(true); await read(reads.board());
+    as('coach', 'coach');
+    await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'reject' })));
+    const d = h.t.result_approvals.find((r) => r.result_key === 'test:t1')!;
+    d.status = 'approved';   // as if the withdrawal had missed
+    await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
+    expect(d.status).toBe('withdrawn');
+    as('a2'); expect(await onBoardAs()).not.toContain('t1');
+    expect(waiting()).toContain('test:t1');
+  });
+  it('a rejected result is not approved straight away: it goes back to the queue first', async () => {
+    h.t.benchmark_results.push(test2k('no', 'a3', 380, { status: 'rejected' }));
+    as('coach', 'coach');
+    const r = await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'approve', seenSeconds: 380 })));
+    expect([r.status, r.json.code]).toEqual([400, 'changed']);
+    expect(statusOf('no')).toBe('rejected');
+  });
+  it('restore sent for an approved result changes nothing: the rule\'s approval stays and the result stays on the board', async () => {
+    for (const on of [true, false]) {
+      turn(true); await read(reads.board());
+      const d = () => h.t.result_approvals.find((r) => r.result_key === 'test:t1')?.status;
+      expect(d()).toBe('approved');
+      turn(on);
+      as('coach', 'coach');
+      const r = await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
+      expect([r.status, r.json.code], String(on)).toEqual([400, 'not_rejected']);
+      expect(d(), String(on)).toBe('approved');
+      turn(true);
+      as('a2'); expect(await onBoardAs(), String(on)).toContain('t1');
+    }
+  });
+  it('a staff reject that lands while an earlier read is still settling stays rejected', async () => {
+    turn(true); await read(reads.board());
+    h.t.benchmark_results.find((r) => r.id === 't1')!.status = 'pending';   // approved by the rule, its own status not written yet
+    const earlier = await gateTest2000(db as never);
+    as('coach', 'coach');
+    expect((await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'reject' })))).status).toBe(200);
+    await earlier.settle();
+    expect(statusOf('t1')).toBe('rejected');
+  });
+  it('the Mac thread\'s check: a result stored as rejected counts as refused when the switch goes on, it is not asked about again', async () => {
+    h.t.benchmark_results.push(test2k('no', 'a3', 330, { status: 'rejected' }));   // the fastest time there
+    turn(true);
+    const gate = await gateTest2000(db as never);
+    expect(gate.statusOf('no')).toBeNull();
+    for (const r of Object.values(reads)) await read(r());
+    expect(waiting()).not.toContain('test:no');
+    expect(statusOf('no')).toBe('rejected');
+  });
+  it('a changed note as the very first request after the switch goes on still waits for an admin', async () => {
+    turn(true);   // no read yet: this edit is the first day
+    as('a1');
+    await read(addTest(req('/x', 'POST', { id: 't1', testName: '2000m', athleteName: 'a1', timeSeconds: 400, notes: 'windy' })));
+    expect(h.t.result_approvals.filter((r) => r.result_key === 'test:t1').map((r) => r.status)).not.toContain('approved');
+    await read(reads.board());
+    expect(statusOf('t1')).toBe('pending');
+    as('a2'); expect(await onBoardAs()).not.toContain('t1');
+  });
+  describe('with the switch on, a slow 2000 m result staff rejected waits for a coach when it comes back (Ofer, 27.12)', () => {
+    // Eleven faster men and the slow runner (a man too), so the slow time is outside every top 10 of the rule.
+    const fast = () => {
+      for (const id of [...Array.from({ length: 11 }, (_, i) => `f${i}`), 's1']) h.t.athletes.push({ ...h.t.athletes[0], id, name: id });
+      for (let i = 0; i < 11; i++) h.t.benchmark_results.push(test2k(`f${i}`, `f${i}`, 300 + i));
+    };
+    const queue = async () => { as('coach', 'coach'); return (await read(board(req('/api/academy/benchmarks?status=pending')))).json.results; };
+    for (const back of ['corrected', 'restored'] as const) {
+      it(`${back}: off the board, in the coach's queue as pending, nobody else asked; a coach's approval puts it back`, async () => {
+        fast(); h.t.benchmark_results.push(test2k('slow', 's1', 600));
+        turn(true); await read(reads.board());
+        as('coach', 'coach');
+        expect((await read(decideTest(req('/x', 'PATCH', { id: 'slow', action: 'reject', seenSeconds: 600 })))).status).toBe(200);
+        if (back === 'corrected') { as('s1'); await read(addTest(req('/x', 'POST', { id: 'slow', testName: '2000m', athleteName: 's1', timeSeconds: 600, notes: 'fixed' }))); }
+        else { as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'slow', action: 'restore' }))); }
+        expect(statusOf('slow')).toBe('recheck');
+        as('a1'); expect(await onBoardAs()).not.toContain('slow');
+        const q = await queue();
+        expect(q.find((r: Row) => r.id === 'slow')?.status).toBe('pending');
+        expect(waiting()).not.toContain('test:slow');
+        as('coach', 'coach');
+        expect((await read(decideTest(req('/x', 'PATCH', { id: 'slow', action: 'approve', seenSeconds: 600 })))).status).toBe(200);
+        expect(statusOf('slow')).toBe('approved');
+        as('a1'); expect(await onBoardAs()).toContain('slow');
+      });
+    }
+    it('a slow result nobody rejected behaves as before: the rule shows it', async () => {
+      fast(); h.t.benchmark_results.push(test2k('p', 's1', 650, { status: 'pending' }));
+      turn(true);
+      as('a1'); expect(await onBoardAs()).toContain('p');
+    });
+    it('the switch off: a result that came back is an ordinary pending result for a coach', async () => {
+      h.t.benchmark_results.push(test2k('slow', 'a3', 600, { status: 'recheck' }));
+      expect((await queue()).find((r: Row) => r.id === 'slow')?.status).toBe('pending');
+      as('a1'); expect(await onBoardAs()).not.toContain('slow');
+    });
+    it('a top-10 result that came back stays Ofer\'s: once an admin approves it, it shows on the next read', async () => {
+      h.t.benchmark_results.push(test2k('no', 'a2', 380, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'restore' })));
+      await read(reads.board());
+      const ask = h.t.result_approvals.find((r) => r.result_key === 'test:no' && r.status === 'waiting')!;
+      expect(await decide(db as never, { action: 'approve', items: [{ id: ask.id, version: ask.version }], note: null, me: 'boss' })).toMatchObject({ ok: true });
+      as('a1'); expect(await onBoardAs()).toContain('no');
+    });
+    it('an admin typing a new time for a held result that came back: the answer says approved', async () => {
+      h.t.benchmark_results.push(test2k('no', 'a2', 380, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'restore' })));
+      await read(reads.board());
+      as('boss', 'admin');
+      const r = await read(addTest(req('/x', 'POST', { id: 'no', testName: '2000m', athleteName: 'a2', athleteId: 'a2', timeSeconds: 379 })));
+      expect(r.json).toMatchObject({ pending: false, result: { status: 'approved' } });
+    });
+    it('an admin approved a held result that came back, then its runner changes the time: the new time waits again', async () => {
+      fast(); h.t.benchmark_results.push(test2k('back', 's1', 290, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'back', action: 'restore' })));
+      await read(reads.board());
+      const ask = h.t.result_approvals.find((r) => r.result_key === 'test:back' && r.status === 'waiting')!;
+      await decide(db as never, { action: 'approve', items: [{ id: ask.id, version: ask.version }], note: null, me: 'boss' });
+      h.t.benchmark_results.find((r) => r.id === 'back')!.status = 'recheck';   // before any read settles it
+      as('s1');
+      const r = await read(addTest(req('/x', 'POST', { id: 'back', testName: '2000m', athleteName: 's1', timeSeconds: 650 })));
+      expect(r.json).toMatchObject({ pending: true, result: { status: 'pending' } });
+      as('a1'); expect(await onBoardAs()).not.toContain('back');
+      expect(statusOf('back')).toBe('recheck');
+    });
+    it('a decision that lands while a runner is editing stands: the edit is refused, the result stays rejected', async () => {
+      h.t.benchmark_results.push(test2k('mine', 's1', 600, { status: 'pending', submitted_by: 's1' }));
+      fast();
+      const from = db.from; let flipped = false;
+      (db as Row).from = (t: string) => {
+        const q = from(t);
+        if (t === 'benchmark_results' && !flipped) {
+          const one = q.maybeSingle;
+          q.maybeSingle = async () => { const r = await one(); flipped = true; h.t.benchmark_results.find((x) => x.id === 'mine')!.status = 'rejected'; return r; };
+        }
+        return q;
+      };
+      as('s1');
+      const r = await read(addTest(req('/x', 'POST', { id: 'mine', testName: '2000m', athleteName: 's1', timeSeconds: 590 })));
+      (db as Row).from = from;
+      expect([r.status, r.json.code]).toEqual([400, 'changed']);
+      expect(statusOf('mine')).toBe('rejected');
+    });
+    it('a settle from an earlier read does not approve a result corrected since', async () => {
+      fast(); h.t.benchmark_results.push(test2k('back', 's1', 290, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'back', action: 'restore' })));
+      await read(reads.board());
+      const ask = h.t.result_approvals.find((r) => r.result_key === 'test:back' && r.status === 'waiting')!;
+      await decide(db as never, { action: 'approve', items: [{ id: ask.id, version: ask.version }], note: null, me: 'boss' });
+      h.t.benchmark_results.find((r) => r.id === 'back')!.status = 'recheck';
+      const earlier = await gateTest2000(db as never);
+      Object.assign(h.t.benchmark_results.find((r) => r.id === 'back')!, { time_seconds: 650 });   // corrected meanwhile
+      await earlier.settle();
+      expect(statusOf('back')).toBe('recheck');
+    });
+  });
+});
+

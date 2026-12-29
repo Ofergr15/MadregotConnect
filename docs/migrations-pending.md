@@ -112,6 +112,12 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 468 | `supabase/migrations/468_result_approvals.sql` | result approval | `result_approvals` (a result and what was decided about it), `result_approval_events` (who decided, when), function `decide_result_approvals` | **A draft; not applied.** No order with other files. Before it: the switch acts as off and every table is as today; a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.result_approvals');` |
 
+## Strava sign-in from the installed web app (no switch)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 469 | `supabase/migrations/469_login_handoff_code.sql` | Strava sign-in from the installed web app | `login_handoffs.grant_hash`, `login_handoffs.grant_attempts` | **Not applied.** Paste before the release that has the code; safe with the code that is live now. Before it: a Strava sign-in from the installed web app finishes where the login ended and isn't handed back to the app. Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'login_handoffs' AND column_name LIKE 'grant_%';` returns 2 rows |
+
 ## Race Pace — the club's running game (flag `race_pace_game`, default off)
 
 | # | File | From PR | Adds | Notes |

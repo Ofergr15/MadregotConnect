@@ -165,6 +165,8 @@ describe('analytics/posthog', () => {
     expect(init).toHaveBeenCalledTimes(1);
     expect(init.mock.calls[0][0]).toBe('tok');
     expect(init.mock.calls[0][1].session_recording.maskAllInputs).toBe(true);
+    // A sign-in code can sit after the # of the address (/auth/handoff).
+    expect(init.mock.calls[0][1].disable_capture_url_hashes).toBe(true);
     const fn = vi.fn();
     m.withLoadedPostHog(fn);
     expect(fn).toHaveBeenCalledWith(ph);

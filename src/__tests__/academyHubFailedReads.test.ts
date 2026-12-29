@@ -14,7 +14,7 @@ const SCHEMA: Record<string, string[]> = {
   academy_trainee_reports: ['athlete_id', 'workout_date', 'pain', 'created_at', 'read_at'],
   academy_workout_feedback: ['athlete_id', 'author_id', 'created_at', 'sent_at'],
   academy_candidates: ['id', 'accepted_at', 'archived_at'],
-  benchmark_results: ['athlete_id', 'time_seconds', 'test_name', 'recorded_on'],
+  benchmark_results: ['athlete_id', 'time_seconds', 'test_name', 'recorded_on', 'status'],
   academy_payments: ['athlete_id', 'period'],
   events: ['id', 'date'],
   event_registrations: ['athlete_id', 'status', 'event_id'],
@@ -86,6 +86,13 @@ describe('hub: failed reads', () => {
     const h = await hub('manager');
     expect(h.missing).toEqual(['coaches']);
     expect(h.trainees).toHaveLength(1);
+  });
+
+  it('a rejected result counts neither in the buckets nor in the trainee\'s own tests', async () => {
+    const before = (await hub('manager')).roundBuckets;
+    db.tables.benchmark_results.push({ athlete_id: T1, time_seconds: 300, test_name: '2000', recorded_on: '2026-12-02', status: 'rejected' });
+    expect((await hub('manager')).roundBuckets).toEqual(before);
+    expect((await hub('trainee')).me?.benchmarks).toEqual([{ date: '2026-12-01', seconds: 460 }]);
   });
 
   it('trainee: an unread delivery is not "still on its way", unread tests are named', async () => {
