@@ -45,7 +45,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
   const [runner, setRunner] = useState<CharacterId>(readRunner);
   const [bests, setBests] = useState<Record<string, Bests>>({});
   const [saved, setSaved] = useState<Saved>('unknown');
-  // onEnd and load don't depend on `saved`, so they read it here.
+  // onEnd is rebuilt only when `bests` changes, so it reads `saved` here.
   const savedRef = useRef<Saved>('unknown');
   const markSaved = (v: Saved) => { savedRef.current = v; setSaved(v); };
   const [result, setResult] = useState<{ meters: number; isPb: boolean; gelsUsed: number } | null>(null);
