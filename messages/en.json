@@ -6650,6 +6650,7 @@
     "perKm": "/km",
     "vsLastWeek": "{pct} vs last week",
     "daysAria": "km per day, Monday to Sunday",
+    "daysAriaSun": "km per day, Sunday to Saturday",
     "dow": {
       "0": "Su",
       "1": "Mo",
@@ -11256,6 +11257,7 @@
     "footer": {
       "month": "km per month, last {count} months",
       "week": "km per week (Mon–Sun), last {count} weeks",
+      "weekSun": "km per week (Sun–Sat), last {count} weeks",
       "year": "km per year, last {count} years"
     },
     "months": {

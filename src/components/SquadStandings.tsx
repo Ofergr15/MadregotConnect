@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ChevronDown, Swords } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { cn } from '@/lib/utils';
 import { AthleteLink } from '@/components/AthleteLink';
 
@@ -52,7 +53,8 @@ export function SquadStandings() {
   const t = useTranslations('squads');
   // "דבוקה 1", the name the club uses everywhere else — not the roster's "Group 1".
   const tf = useTranslations('feed');
-  const { data } = useApi<{ squads: Squad[] }>('/api/groups/standings');
+  const weekPlan = useWeekPlan();
+  const { data } = useApi<{ squads: Squad[] }>(weekPlanUrl('/api/groups/standings', weekPlan));
   const { data: groupsData } = useApi<{ groups?: GroupRoster[] }>('/api/groups');
   // One squad open at a time: the card sits in a feed, and three rosters expanded
   // at once pushes the feed itself off the screen.

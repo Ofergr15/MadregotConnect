@@ -1,3 +1,4 @@
+import { dropPlanCopies } from '@/lib/plans/drop-copies';
 import { isDeepStrictEqual } from 'node:util';
 import { isUnder21 } from '@/lib/athletes/injury-right';
 import { COACH_ID } from '@/lib/constants';
@@ -119,7 +120,7 @@ async function writeWeeks(db: Db, athleteId: string, start: string, weeks: numbe
       if (error) throw new WeeksHalfWritten(err);
     }
     throw err;
-  }
+  } finally { dropPlanCopies(); }
 
   async function writeOne(week: string): Promise<void> {
     const old = mine.find((r) => weekOf(r) === week && (isEasy(r) || isUnused(r.parsed_workouts)));
@@ -388,10 +389,10 @@ async function endWeeks(db: Db, athleteId: string, today: string, auth?: unknown
   // Read again: Garmin took its time, and the weeks are written from what they hold now. Staff's own writing waits for this lock (personal-week.ts).
   rows = await read();
   const club = await clubWeeks(db, [...new Set(rows.map(weekOf))]);
-  for (const r of rows) {
+  try { for (const r of rows) {
     const blob = returnedBlob(r.parsed_workouts, club.get(weekOf(r)), weekOf(r), today);
     orThrow(await db.from('weekly_plans').update(blob ? { parsed_workouts: blob } : { parsed_workouts: unusedBlob(r.parsed_workouts, today), status: 'draft' }).eq('id', r.id).eq('athlete_id', athleteId).select('id'));
-  }
+  } } finally { dropPlanCopies(); }
 }
 
 /** The hold is over: today was still the easy week's, or, when it had not begun, the pack's. */

@@ -68,8 +68,8 @@ export const forgetSwitch = (): void => { offAt = 0; };
 /** What a read said, kept for `offAt`. */
 const switchIs = (on: boolean): boolean => { offAt = on ? 0 : Date.now(); return on; };
 
-/** Is the switch on for the club? Throws MonitorNotRead. */
-export async function monitorSwitchOn(db: Db, tries: typeof twice = twice): Promise<boolean> {
+/** Is the switch on for the club? Throws MonitorNotRead. `sure`: also within OFF_HOLDS_MS of an "off". */
+export async function monitorSwitchOn(db: Db, tries: typeof twice = twice, o: { sure?: boolean } = {}): Promise<boolean> {
   try {
     const on = await tries(async () => {
       const { data, error } = await withTimeout(Promise.resolve(db.from(ENABLEMENTS_TABLE).select('feature, scope_type, scope_id, enabled')
@@ -79,7 +79,7 @@ export async function monitorSwitchOn(db: Db, tries: typeof twice = twice): Prom
     });
     return switchIs(on);
   } catch (err) {
-    if (offAt && Date.now() - offAt < OFF_HOLDS_MS) return false;
+    if (!o.sure && offAt && Date.now() - offAt < OFF_HOLDS_MS) return false;
     throw new MonitorNotRead(err);
   }
 }
@@ -121,23 +121,24 @@ async function markedSince(db: Db, athleteIds: string[], tries: typeof twice = t
  * THE SECOND EFFECT: the club's week is not theirs to be judged by (lib/plans/club-week.ts). Of these people, the marked ones, with
  * the first plan week it holds for: the one the mark was set in. A week before it keeps the scores people have seen. Empty while the switch is off.
  * Not read is an empty answer here: a screen or a report never fails on it, and shows for that moment what it would without the mark.
- * One try of two seconds in all, for the same reason.
+ * One try of two seconds in all, for the same reason. `orThrow`: not read throws, for an answer about other people.
  */
 export type PlanOutside = ReadonlyMap<string, string>;
-export async function planOutsideFrom(db: Db, athleteIds: string[]): Promise<PlanOutside> {
+export async function planOutsideFrom(db: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<PlanOutside> {
   try {
     if (!athleteIds.length) return new Map();
     const once: typeof twice = (read) => read();
     // A club runner on an easy week, from the week after it was given: the same, so a run is never held against the pack's workout. Our
     // switch comes in that same read; when it did not (`rows` null), it is asked for by itself. It never throws.
-    const both = easyOutsideWith(db, athleteIds, MONITOR_SWITCH, SCREEN_LIMIT_MS);
+    const both = easyOutsideWith(db, athleteIds, MONITOR_SWITCH, SCREEN_LIMIT_MS, { sure: opts.orThrow });
     const marked = await withTimeout((async () => {
       const { rows } = await both;
-      const on = rows ? switchIs(resolveClubScope(MONITOR_SWITCH, rows.filter((r) => r.scope_type === 'club' && r.scope_id === CLUB_SCOPE_ID))) : await monitorSwitchOn(db, once);
+      const on = rows ? switchIs(resolveClubScope(MONITOR_SWITCH, rows.filter((r) => r.scope_type === 'club' && r.scope_id === CLUB_SCOPE_ID))) : await monitorSwitchOn(db, once, { sure: opts.orThrow });
       return on ? markedSince(db, athleteIds, once) : new Map<string, string | null>();
     })(), SCREEN_LIMIT_MS, MONITOR_MARK);
     return new Map([...(await both).easy, ...[...marked].map(([id, at]) => [id, at ? planWeekStartOf(at) : ''] as const)]);
   } catch (err) {
+    if (opts.orThrow) throw err;
     console.error('[watch/monitor-only] whose plan is outside was not read:', (err as Error)?.message);
     return new Map();
   }

@@ -1,6 +1,8 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
-import { getActivityWeekStart, activityLocalDateStr, israelDateAnchor } from '@/lib/utils';
+import { activityLocalDateStr } from '@/lib/utils';
+import { currentWeekStartFor } from '@/lib/week-choice';
+import { clubWeekChoice } from '@/lib/week-choice-club';
 import { isHalfOrFull, parseDistanceM, type PaceGroup } from './pace-groups';
 import { isMissingSchema, type EventBlock } from './lifecycle';
 
@@ -15,7 +17,7 @@ export interface RunnerData {
  * The runner's own data for the suggestion:
  *  - latest result = their most recent run in the last 18 months whose distance reads
  *    as a half or full marathon (GPS slack, see `isHalfOrFull`);
- *  - 8-week average = the 8 COMPLETED activity weeks (Monday anchor, the
+ *  - 8-week average = the 8 COMPLETED weeks (the club's week, lib/week-choice-club.ts; the
  *    fetchWeeklyVolume source the coach volume screen uses) before this one, rest
  *    weeks counted as 0.
  */
@@ -43,8 +45,9 @@ export async function loadRunnerData(supabase: Db, athleteIds: string[], now = n
   }
 
   // Israel's day, not the server's: on Monday 00:00-02:00 the week that just ended was left out of the average.
-  const current = getActivityWeekStart(israelDateAnchor(now));
-  const { byAthlete } = await fetchWeeklyVolume(supabase, { athleteIds, weeks: 9, currentWeekStart: current });
+  const { startDay } = await clubWeekChoice(supabase);
+  const current = currentWeekStartFor(startDay, now);
+  const { byAthlete } = await fetchWeeklyVolume(supabase, { athleteIds, weeks: 9, currentWeekStart: current, startDay });
   for (const [id, buckets] of byAthlete) {
     const done = buckets.slice(0, 8);
     const cur = out.get(id);

@@ -15,6 +15,7 @@ import { signupChannel } from '@/lib/onboarding/channel';
 import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
 import { isClosedAccount, mailClosedAccount } from '@/lib/onboarding/known-address-mail';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
+import { SHARED_ROOM, sharedRoomOn } from '@/lib/onboarding/shared-address';
 
 // Every submission writes a row and fires the approver mail, a staff push and a mail to
 // the typed address, so an unthrottled public POST is a spam cannon. Same limits and the
@@ -110,7 +111,9 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; request?: unknown };
     const email = normaliseEmail(body.email || '');
     const ip = clientIp(request.headers);
-    if (!allowFromIp(ip) || !allowSubmit(`${ip}|${email}`)) {
+    // A hall on one Wi-Fi: past the usual number the switch is asked, and only then (lib/onboarding/shared-address).
+    const room = allowFromIp(ip) || (allowFromIp.within(ip, SHARED_ROOM.joins) && await sharedRoomOn());
+    if (!room || !allowSubmit(`${ip}|${email}`)) {
       return NextResponse.json({ error: 'Too many attempts, try again in a minute' }, { status: 429 });
     }
     const groupId = body.groupId?.trim() || null;

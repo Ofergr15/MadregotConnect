@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ChevronRight, Users } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { cn, resolveGroup } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { Spinner } from '@/components/ui';
@@ -29,7 +30,8 @@ export default function PackPage({ params }: { params: Promise<{ n: string }> })
   const me = typeof window !== 'undefined' ? localStorage.getItem('athlete_id') : null;
 
   const { data: groupsData } = useApi<{ groups?: Roster[] }>('/api/groups');
-  const { data: lb } = useApi<{ groupLeaderboards?: Record<string, BoardEntry[]>; leaderboard?: BoardEntry[] }>('/api/groups/leaderboard');
+  const weekPlan = useWeekPlan();
+  const { data: lb } = useApi<{ groupLeaderboards?: Record<string, BoardEntry[]>; leaderboard?: BoardEntry[] }>(weekPlanUrl('/api/groups/leaderboard', weekPlan));
 
   const group = useMemo(() => (groupsData?.groups || []).find((g) => resolveGroup(g.name).index === index) ?? null, [groupsData, index]);
   const resolved = resolveGroup(group?.name);

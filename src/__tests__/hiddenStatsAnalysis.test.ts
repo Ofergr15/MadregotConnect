@@ -84,7 +84,7 @@ beforeEach(() => {
 });
 
 describe('activities/analysis — hidden stats', () => {
-  it('teammate, pace hidden: workout, efforts, records, similar and heat cost withheld; weather, cadence/stride, HR recovery, training effect stay', async () => {
+  it('teammate, pace hidden: workout, efforts, records, similar and heat cost withheld; weather, cadence, HR recovery, training effect stay', async () => {
     asTeammate(); hide('pace');
     const { status, body } = await analysis();
     expect(status).toBe(200);
@@ -93,7 +93,7 @@ describe('activities/analysis — hidden stats', () => {
     expect(body.prs).toEqual({});
     expect(body.similar).toEqual([]);
     expect(body.conditions).toMatchObject({ tempC: 22, dewC: 16, costSec: null, calc: false });
-    expect(body.technique).toEqual([{ rep: 1, cadence: 182, stride: 1.4 }]);
+    expect(body.technique).toEqual([{ rep: 1, cadence: 182, stride: null }]);
     expect(body.recovery.length).toBe(1);
     expect(body.trainingEffect).toEqual({ aerobic: 3.1 });
     expect(body.hrVisible).toBe(true);
@@ -119,6 +119,7 @@ describe('activities/analysis — hidden stats', () => {
     const { body } = await analysis();
     expect(body.workout).not.toBeNull();
     expect(body.efforts.length).toBeGreaterThan(0);
+    expect(body.technique[0].stride).toBe(1.4);
     expect(body.hrVisible).toBe(true);
   });
   it('teammate when the hidden-fields read fails: fails closed (pace blocks withheld, HR closed)', async () => {

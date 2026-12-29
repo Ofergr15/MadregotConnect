@@ -27,7 +27,7 @@ vi.mock('@/lib/supabase/server', () => ({
       let span: [number, number] | null = null;
       const rows = () => h.tables[table] ?? [];
       const c: any = {};
-      for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'gte', 'lte', 'lt', 'gt', 'order', 'limit', 'returns']) c[m] = () => c;
+      for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'gte', 'lte', 'lt', 'gt', 'order', 'limit', 'returns', 'contains']) c[m] = () => c;
       c.range = (from: number, to: number) => { span = [from, to]; return c; };
       c.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
       c.single = c.maybeSingle;

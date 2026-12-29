@@ -6,7 +6,7 @@ import type { Lap } from '@/lib/academy/segments';
 import { keptCopies } from '@/lib/academy/twins';
 import { isRunType, RUNS_ONLY_OR } from '@/lib/activities/sport';
 import { CLUB_SCOPE_ID, resolveClubScope } from '@/lib/features/flags';
-import { enablementRows } from '@/lib/features/server';
+import { enablementRows, readEnablementRows } from '@/lib/features/server';
 import { isNotRun } from '@/lib/plans/run-of-day';
 import { isQualityWorkout } from '@/lib/plans/session-summary';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -52,14 +52,19 @@ const moving = (r: PieceRun) => num(r.moving_duration) || num(r.duration);
 const some = (steps: WorkoutStep[], is: (s: WorkoutStep) => boolean): boolean => steps.some((s) => is(s) || some(s.repeatSteps ?? [], is));
 const all = <T extends PieceRun>(p: Pieces<T>): T[] => [p.before, p.main, p.after].filter((r): r is T => !!r);
 
-/** The first day whose runs are graded together, or null: off, or the switch could not be read. */
-export async function piecesSince(db: Db): Promise<string | null> {
+/** The first day whose runs are graded together, or null: off, or the switch could not be read (`orThrow`: then it throws). */
+export async function piecesSince(db: Db, opts: { orThrow?: boolean } = {}): Promise<string | null> {
   try {
-    const rows = (await enablementRows(PIECES_FEATURE, db)) ?? [];
+    const read = opts.orThrow ? await readEnablementRows([PIECES_FEATURE], db) : null;
+    if (read?.failed) throw new Error('the switch of workouts in pieces was not read');
+    const rows = (read ? read.rows : await enablementRows(PIECES_FEATURE, db)) ?? [];
     if (!resolveClubScope(PIECES_FEATURE, rows)) return null;
     const at = Date.parse(rows.find((r) => r.scope_type === 'club' && r.scope_id === CLUB_SCOPE_ID)?.set_at ?? '');
     return Number.isNaN(at) ? null : addDaysToDateStr(israelToday(new Date(at)), 1);
-  } catch { return null; }
+  } catch (err) {
+    if (opts.orThrow) throw err;
+    return null;
+  }
 }
 
 /**
@@ -194,10 +199,11 @@ const COLUMNS = 'id, athlete_id, start_time, distance, duration, moving_duration
 
 /**
  * For the screens that grade run by run: the pieces `row` is the main part of, given its day's workouts. Reads only for
- * runs from the first day on. What could not be read is graded alone, as before.
+ * runs from the first day on. What could not be read is graded alone, as before (`orThrow`: it throws).
  */
 export async function loadPieces(
   db: Db, rows: Array<{ id: string; athlete_id: string; start_time: string }>, since: string | null,
+  opts: { orThrow?: boolean } = {},
 ): Promise<(row: { id: string; athlete_id: string; start_time: string }, dayPlan: ParsedWorkout[]) => Pieces | null> {
   const none = () => null;
   const dates = since ? rows.map((r) => activityLocalDateStr(r.start_time)).filter((d) => d >= since).sort() : [];
@@ -218,5 +224,8 @@ export async function loadPieces(
       const p = activityLocalDateStr(row.start_time) >= since! ? piecesOf(days.get(keyOf(row)) ?? [], dayPlan, (id) => ties.get(id)?.workoutKey) : null;
       return p?.main.id === row.id ? p : null;
     };
-  } catch { return none; }
+  } catch (err) {
+    if (opts.orThrow) throw err;
+    return none;
+  }
 }

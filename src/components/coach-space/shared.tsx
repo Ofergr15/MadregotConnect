@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { cn, israelToday, planWeekStartOf } from '@/lib/utils';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { COACH_ID } from '@/lib/constants';
 import { useNavIdentity } from '@/lib/nav-items';
 import { useCoachSpace } from '@/lib/coach-space/use-coach-space';
@@ -95,7 +96,7 @@ export interface WeekData {
 export interface WatchData { runners: Array<{ athleteId: string; days: WatchCell[] }>; noWatch: Array<{ athleteId: string }>; planDays: number[] }
 
 export const usePeople = () => useApi<PeopleData>('/api/admin/people');
-export const useVolume = (weeks = 10) => useApi<VolumeData>(`/api/coach/volume?weeks=${weeks}`);
+export const useVolume = (weeks = 10) => useApi<VolumeData>(weekPlanUrl(`/api/coach/volume?weeks=${weeks}`, useWeekPlan()));
 export const useFeedback = () => useApi<FeedbackData>('/api/workout-feedback?list=1&days=30');
 
 /** The plan week (Sunday) the club is standing in, the setup of it, and its watch send. */

@@ -9,7 +9,7 @@ import { createMemoryDb } from './helpers/memory-db';
 
 const WEEK = '2026-12-20';
 let db: ReturnType<typeof createMemoryDb>;
-const h = vi.hoisted(() => ({ fail: [] as string[], during: null as null | (() => void | Promise<unknown>) }));
+const h = vi.hoisted(() => ({ fail: [] as string[], during: null as null | (() => void | Promise<unknown>), dropped: [] as string[], dropFails: false }));
 vi.mock('@/lib/auth-session', () => ({
   requireSession: async () => ({ ok: true, user: { isStaff: true, name: 'coach', athleteId: 'coach' } }),
   authError: () => new Response(null, { status: 401 }),
@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn() }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(), notifyAthletes: vi.fn() }));
-vi.mock('@/lib/plans/cache', async (orig) => ({ ...(await orig<object>()), revalidateWeeklyPlans: () => {} }));
+vi.mock('@/lib/plans/cache', async (orig) => ({ ...(await orig<object>()), revalidateWeeklyPlans: () => { h.dropped.push('weekly-plans'); if (h.dropFails) throw new Error('no store'); } }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
 vi.mock('@/lib/watch', () => ({ appleCandidates: async () => new Set(), resolveWatchProvider: () => 'garmin', deliverWeek: vi.fn() }));
 vi.mock('@/lib/garmin/push-week', () => ({
@@ -56,7 +56,7 @@ function week(st: string) {
 }
 
 // Before the day of the workout: a club week is sent from today on.
-beforeEach(() => { h.fail = []; h.during = null; vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') }); });
+beforeEach(() => { h.fail = []; h.during = null; h.dropped = []; h.dropFails = false; vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') }); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('a send that reached nobody', () => {
@@ -159,5 +159,23 @@ describe('the web planner, which writes a status of its own after the send', () 
     const res = await PUT(new Request('http://x/api/plans', { method: 'PUT', body: JSON.stringify({ plan_id: 'p', status: 'draft', parsed_workouts: { workouts: [workout] } }) }) as never);
     expect(res.status).toBe(200);
     expect(status()).toBe('draft');
+  });
+});
+
+describe('a draft sent straight to the watches is up, so the board has it at once', () => {
+  it('the saved copies of the plans are dropped', async () => {
+    week('draft');
+    await send(['a', 'b', 'c'], { wholeWeek: true });
+    expect([status(), h.dropped]).toEqual(['pushed', ['weekly-plans']]);
+  });
+  it('they could not be dropped: the send is a send all the same', async () => {
+    week('draft'); h.dropFails = true;
+    const body = await send(['a', 'b', 'c'], { wholeWeek: true });
+    expect([status(), body.results.map((r: { status: string }) => r.status)]).toEqual(['pushed', ['success', 'success', 'success']]);
+  });
+  it('nobody got it: nothing is dropped', async () => {
+    week('draft'); h.fail = ['a', 'b', 'c'];
+    await send(['a', 'b', 'c'], { wholeWeek: true });
+    expect(h.dropped).toEqual([]);
   });
 });

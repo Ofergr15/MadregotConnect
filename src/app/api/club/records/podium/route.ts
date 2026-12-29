@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { boardForViewer, boardNotRead, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
+import { readHiddenPaceRuns, withoutHiddenPace } from '@/lib/prs/hidden-pace-board';
 import { israelToday } from '@/lib/utils';
 import { filterRecordTable, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, scopeRecordsSnapshot } from '@/lib/records/server';
@@ -35,10 +36,12 @@ export async function GET(request: Request) {
     const officialRead = officialActivityIds(supabase);
     void Promise.allSettled([youthRead, timesRead, rosterRead, officialRead]); // an early failure is not "unhandled"
     const marksRead = readBoardMarks(supabase, caller); // `only_me_everywhere` (off)
+    const hiddenRead = readHiddenPaceRuns(supabase, caller);
     const { snapshot: whole } = await getClubRecords(supabase, { refresh: false, readOnly: !!caller.viewingAsBy });
     const marks = await marksRead;
-    if (marksUnread(marks)) return boardNotRead();
-    const stored = await boardForViewer(supabase, whole, marks);
+    const hiddenRuns = await hiddenRead;
+    if (marksUnread(marks) || !hiddenRuns) return boardNotRead();
+    const stored = withoutHiddenPace(await boardForViewer(supabase, whole, marks), hiddenRuns, caller.athleteId);
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
     // S4c (race_results_v2, default off): the podium reads the official time on a run that has one.

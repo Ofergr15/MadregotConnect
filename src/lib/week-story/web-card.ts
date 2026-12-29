@@ -1,9 +1,10 @@
 // Web weekly summary (task 247) — the pure half of /dashboard/my-week. It paints the same card the
-// app gets (GET /api/week-story/card, #312) on the ACTIVITY week, Monday–Sunday, and only decides
+// app gets (GET /api/week-story/card, #312) on the ACTIVITY week, Monday–Sunday (Sunday–Saturday with `week=plan`), and only decides
 // how numbers read and which weeks are reachable. Pinned by weekCardWeb.test.ts.
 
 import type { WeekCard } from './ios-card';
 import { addDays } from './model';
+import { MONDAY_WEEK, SUNDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 
 export type { WeekCard };
 
@@ -13,18 +14,26 @@ export function mondayOf(day: string): string {
   return addDays(day, wd === 0 ? -6 : 1 - wd);
 }
 
-/** A `?week=` value the route accepts: a real Monday, not in the future. Anything else = default week. */
-export function cleanWeekParam(raw: string | null, today: string): string | null {
+/** The first day of the week holding `day`, for a week that begins on `startDay`. */
+const weekOf = (day: string, startDay: WeekStartDay) =>
+  startDay === SUNDAY_WEEK ? addDays(day, -new Date(`${day}T12:00:00Z`).getUTCDay()) : mondayOf(day);
+
+/**
+ * A `?week=` value the route accepts: a real first day of a week, not in the future. Anything else = default week.
+ * In Sunday weeks an address saved with a Monday opens the week that holds it.
+ */
+export function cleanWeekParam(raw: string | null, today: string, startDay: WeekStartDay = MONDAY_WEEK): string | null {
   if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
   const d = new Date(`${raw}T12:00:00Z`);
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw || d.getUTCDay() !== 1) return null;
-  return raw > today ? null : raw;
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw || raw > today) return null;
+  if (startDay === SUNDAY_WEEK && d.getUTCDay() === 1) return addDays(raw, -1);
+  return d.getUTCDay() === startDay ? raw : null;
 }
 
-/** The next week is reachable only while its Monday is not after the current week's Monday. */
-export function nextWeek(weekStart: string, today: string): string | null {
+/** The next week is reachable only while it does not begin after the current week. */
+export function nextWeek(weekStart: string, today: string, startDay: WeekStartDay = MONDAY_WEEK): string | null {
   const next = addDays(weekStart, 7);
-  return next <= mondayOf(today) ? next : null;
+  return next <= weekOf(today, startDay) ? next : null;
 }
 export const prevWeek = (weekStart: string) => addDays(weekStart, -7);
 
@@ -50,7 +59,7 @@ export function planPct(share: number): number {
   return Math.round(Math.min(Math.max(share, 0), 1.5) * 100);
 }
 
-/** Bar heights 0..1 for the 7 days, Monday first; a zero day is a stub, the biggest day is 1. */
+/** Bar heights 0..1 for the 7 days, from the week's first day; a zero day is a stub, the biggest day is 1. */
 export function dayBars(dayKm: readonly number[]): number[] {
   const days = Array.from({ length: 7 }, (_, i) => Math.max(0, Number(dayKm[i]) || 0));
   const top = Math.max(...days);

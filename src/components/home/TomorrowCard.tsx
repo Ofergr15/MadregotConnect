@@ -9,7 +9,7 @@ import { useApi } from '@/lib/api';
 import { addDaysToDateStr, cn, GROUP_HEX } from '@/lib/utils';
 import { roundKm } from '@/lib/plans/week-summary';
 import type { WeekSession } from '@/lib/plans/workout-parsing';
-import { packPaces } from '@/lib/home/today';
+import { ownPackIndex, packPaces } from '@/lib/home/today';
 import type { FrameLabels } from '@/lib/plans/session-summary';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { paceRangeText, profileSegments, type SegmentKind } from '@/lib/plans/session-profile';
@@ -56,6 +56,7 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
   const tc = useTranslations('common');
   const td = useTranslations('dashboard');
   const tp = useTranslations('planner');
+  const tw = useTranslations('weekTab');
   const words = useLineWords();
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
   const frameLabels: FrameLabels = { ...units, warmup: tp('sectionWarmup'), cooldown: tp('sectionCooldown') };
@@ -138,6 +139,11 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
             {hi > 0 && <Tile value={`${approx}${lo !== hi ? `${lo}–${hi}` : hi}`} label={tc('km')} />}
             {s.durationSec > 0 && <Tile value={`~${formatDurationClock(s.durationSec)}`} label={t('hours')} />}
           </div>
+          {sessions.slice(1).map((x) => (
+            <p key={x.key} className="mt-2 text-13 text-ink-500">
+              + {x.kind === 'morning' || x.kind === 'evening' ? `${tw(x.kind)} · ` : ''}<bdi>{readHeadline(x.steps, words) || x.name}</bdi>{x.optional && ` · ${tw('optional')}`}
+            </p>
+          ))}
         </>
       ) : (
         <div className="mt-3 flex items-start gap-2.5 rounded-2xl bg-page/70 p-3">
@@ -184,7 +190,7 @@ export function TomorrowSession({ weekStart, day }: { weekStart: string; day: nu
       dayOfWeek={day}
       sessions={sessions}
       lane={lane}
-      packIndex={Math.min(2, Math.max(0, (lane ?? 2) - 1))}
+      packIndex={ownPackIndex(lane)}
       time={time}
     />
   );

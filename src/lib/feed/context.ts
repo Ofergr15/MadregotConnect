@@ -21,6 +21,7 @@ import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { likedByViewer } from '@/lib/feed/interaction-counts';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
+import { recordTimesHidden } from '@/lib/records/club-record-card-hidden';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -169,6 +170,8 @@ export async function loadFeedContext(
   const areasRead = loadRouteAreas(supabase as never, viewer, (activityRows as Array<{ id: string; athlete_id: string; route_preview?: unknown; route_preview_hd?: unknown }>)
     .filter((a) => Array.isArray(a.route_preview_hd) || Array.isArray(a.route_preview))
     .map((a) => ({ id: a.id, athleteId: a.athlete_id })));
+  // A club-record card is about a run whose pace may be hidden. Reads only when the page has such a card. Never throws.
+  const recordTimesRead = recordTimesHidden(supabase, rows, viewer);
   // Social layer (#236): the kudos row and the latest-comment line also drop the members this
   // viewer blocked (the same blockedRead). Their likes are counted in one read chained off the two sets, alongside
   // the likes/comments round rather than after it.
@@ -273,5 +276,6 @@ export async function loadFeedContext(
     kudosGiversByItem: kudosGivers,
     ...(blockedLikeCountByItem ? { blockedLikeCountByItem } : {}),
     latestCommentByItem,
+    recordTimesHidden: await recordTimesRead,
   };
 }

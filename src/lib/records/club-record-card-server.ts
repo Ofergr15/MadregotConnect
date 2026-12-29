@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { parseHiddenStats } from '@/lib/activities/hidden-stats';
 import { readRoster } from './server';
 import { newClubRecords, clubRecordBody, CLUB_RECORD_KIND, type BucketLike } from './club-record-card';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -28,10 +29,10 @@ export async function postClubRecordCards(
         .eq('payload->>bucketKey', rec.bucketKey).eq('payload->>athleteId', rec.athleteId)
         .eq('payload->>seconds', String(rec.seconds)).limit(1);
       if (prior?.length) continue;
-      // A record run marked "רק אני" gets no club card; neither does one we can't tell about.
+      // A record run marked "רק אני" or with its pace hidden gets no club card; neither does one we can't tell about.
       if (rec.activityId) {
-        const { data: run, error: runError } = await db.from('feed_items').select('visibility').eq('activity_id', rec.activityId);
-        if (runError || (run || []).some((r) => r.visibility === 'private')) continue;
+        const { data: run, error: runError } = await db.from('feed_items').select('visibility, payload').eq('activity_id', rec.activityId);
+        if (runError || (run || []).some((r) => r.visibility === 'private' || parseHiddenStats((r.payload as { hiddenFields?: unknown } | null)?.hiddenFields).has('pace'))) continue;
       }
       const { error } = await db.from('feed_items').insert({
         type: 'achievement', author_athlete_id: rec.athleteId, body: clubRecordBody(rec),

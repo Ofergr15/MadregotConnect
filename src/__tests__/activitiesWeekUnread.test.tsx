@@ -11,6 +11,7 @@ vi.mock('@/lib/activities-client', () => ({
   fetchActivities: ({ since }: { since: string }) => new Promise<Response>((ok, no) => { h.asked.push({ since, answer: (r) => (r instanceof Error ? no(r) : ok(r)) }); }),
 }));
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<object>()), useApi: () => ({ data: undefined, isLoading: false }) }));
+vi.mock('@/lib/week-choice-client', () => ({ useWeekPlan: () => false }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}), invalidateBearerToken: () => {} }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/components/ActivityFeed', () => ({ ActivityFeed: ({ activities }: { activities: Array<{ id: string }> }) => <div data-testid="feed">{activities.map((a) => a.id).join()}</div> }));

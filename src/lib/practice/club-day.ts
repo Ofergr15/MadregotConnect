@@ -41,7 +41,7 @@ export interface PracticeFacts {
 
 /** A rest row is kept in the week with no steps; a row with a workout's name and no steps is a workout. */
 const REST_NAME = /^\s*(יום\s+)?(מנוחה|rest)(?![א-תa-z])/i;
-const isRest = (w: ParsedWorkout) => !hasSteps(w) && (!(w.name || '').trim() || REST_NAME.test(w.name || ''));
+export const isRest = (w: ParsedWorkout) => !hasSteps(w) && (!(w.name || '').trim() || REST_NAME.test(w.name || ''));
 
 /** Is it written that there is no practice on `date`. Pure. */
 export function saysNoPractice(date: string, f: PracticeFacts): boolean {

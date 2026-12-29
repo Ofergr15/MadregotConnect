@@ -3,6 +3,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { boardForViewer, boardNotRead, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
+import { readHiddenPaceRuns, withoutHiddenPace } from '@/lib/prs/hidden-pace-board';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 import { periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -68,10 +69,12 @@ export async function GET(request: Request) {
     const weeksHit = new Map([...byAthlete].map(([id, w]) => [id, w.slice(0, -1).map((b) => b.runs >= STREAK_TARGET_RUNS)]));
 
     const marksRead = readBoardMarks(db, caller); // `only_me_everywhere` (off)
+    const hiddenRead = readHiddenPaceRuns(db, caller);
     const { snapshot: whole } = await getClubRecords(db, { readOnly: !!caller.viewingAsBy });
     const marks = await marksRead;
-    if (marksUnread(marks)) return boardNotRead();
-    const snapshot = await boardForViewer(db, whole, marks);
+    const hiddenRuns = await hiddenRead;
+    if (marksUnread(marks) || !hiddenRuns) return boardNotRead();
+    const snapshot = withoutHiddenPace(await boardForViewer(db, whole, marks), hiddenRuns, caller.athleteId);
     const facts = new Map(roster.map((p) => [p.id, p]));
     const monthRecordBreaks = Object.entries(snapshot.breaks ?? {}).flatMap(([bucketKey, byA]) =>
       clubRecordHistory(new Map(Object.entries(byA)), facts)

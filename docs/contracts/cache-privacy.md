@@ -3,9 +3,9 @@
 **Server data cache** (`createServerClient({ revalidateSeconds, cacheTags })`, `src/lib/supabase/server.ts:67-72`):
 Next's fetch cache is keyed on the full PostgREST URL, so every filter is part of the key. Per-viewer queries put
 the viewer in the URL and never share an entry:
-- `plans/week`, `dashboard/weekly`: `.or(planRowsFilter(whose|me))` → per athlete. Draft-hiding and test-account
+- `plans/week`, `plans/weeks` (a runner's), `dashboard/weekly`: `.or(planRowsFilter(whose|me))` → per athlete. Draft-hiding and test-account
   filtering run in code **after** the cached read, per request.
-- `groups/leaderboard`, `groups/standings`, `club/today`, `club/upcoming`, `plans/weeks`: club-wide, identical for
+- `groups/leaderboard`, `groups/standings`, `club/today`, `club/upcoming`: club-wide, identical for
   every member by design. Test accounts are excluded for **everyone** there, staff and the account itself
   included, because the result is shared.
 - `coach/pulse`: staff route. `strava/account-check`, `photos/browse/folder`: not identity-scoped data.

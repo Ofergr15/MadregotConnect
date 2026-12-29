@@ -1,6 +1,8 @@
 'use client';
 
 import { readHeadline } from '@/lib/plans/workout-line';
+import { nameQualifier } from '@/lib/plans/week-summary';
+import { kindFromName } from '@/lib/photos/folder-kind';
 import { useLineWords } from '@/components/useLineWords';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -59,6 +61,8 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
   const words = useLineWords();
   const dayNames = tc.raw('dayNames') as string[];
   const col = WEEK_ACCENT.club;
+  /** A race's line is its distance, as of any run: the coach's name for it goes beside it. */
+  const raceName = (s: { name: string; steps?: unknown[] }) => (s.steps?.length && kindFromName(s.name) === 'race' ? nameQualifier(s.name, dayNames) : '');
 
   // The same two reads as the profile's "השבוע שלי" card (SWR shares them).
   const { data: stats, error: statsError, mutate: mutateStats } = useApi<Stats>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
@@ -104,7 +108,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
             {target ? (
               <span className="mt-1 text-xs font-bold text-accent-900">{t('outOf', { km: Math.round(target.min) })}</span>
             ) : (
-              <span className="mt-1 text-xs font-semibold text-ink-400">{unread ? tErr('error') : tp('myWeekNoPlan')}</span>
+              <span className="mt-1 text-xs font-semibold text-ink-400">{unread ? tErr('error') : plan ? tp('myWeekNoPlan') : null}</span>
             )}
           </div>
         </div>
@@ -122,7 +126,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
         </div>
       </section>
 
-      {!plan?.hasPlan && <p className="px-2 text-center text-sm text-ink-400">{unread ? tErr('error') : t('noPlan')}</p>}
+      {(unread || (plan && !plan.hasPlan)) && <p className="px-2 text-center text-sm text-ink-400">{unread ? tErr('error') : t('noPlan')}</p>}
 
       {/* The seven days: the plan in a line, the run under it. */}
       <section className="overflow-hidden rounded-card bg-card">
@@ -144,7 +148,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
               </div>
 
               <div className="mt-1.5 space-y-1 ps-8">
-                {r.sessions.length === 0 && <p className="text-xs text-ink-400">{t('rest')}</p>}
+                {r.sessions.length === 0 && plan?.hasPlan && plan.hasClubPlan !== false && <p className="text-xs text-ink-400">{t('rest')}</p>}
                 {r.sessions.map((s) => {
                   const hl = readHeadline(s.steps ?? [], words) || s.name;
                   const part = s.kind === 'evening' ? t('evening') : s.kind === 'morning' && r.sessions.length > 1 ? t('morning') : '';
@@ -154,7 +158,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
                       <span aria-hidden className="h-4 w-1 shrink-0 rounded-full" style={{ background: s.optional ? '#A78BFA' : WORKOUT_TYPE_COLORS[s.type] ?? WORKOUT_TYPE_COLORS.rest }} />
                       <span className={cn('min-w-0 flex-1 break-words text-[13.5px]', s.optional ? 'text-ink-500' : 'font-semibold text-ink-900')}>
                         {part && <span className="text-ink-400">{part} · </span>}
-                        <bdi dir="ltr">{hl}</bdi>
+                        <bdi dir="ltr">{hl}</bdi>{raceName(s) && <> · <bdi>{raceName(s)}</bdi></>}
                       </span>
                       {s.optional && <span className="shrink-0 rounded-full bg-[#EDE9FE] px-2 py-px text-2xs font-extrabold text-[#6D28D9]">{t('optional')}</span>}
                       {s.kmMax > 0 && <span className="shrink-0 text-xs font-bold text-ink-400"><bdi dir="ltr">{kmText(s.kmMin, s.kmMax)}</bdi></span>}
@@ -204,7 +208,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
           )}
           {left.next && (
             <p className="mt-1 text-sm text-ink-600">
-              {t('leftNext')} {dayNames[left.next.d]} · <bdi dir="ltr">{readHeadline(left.next.session.steps ?? [], words) || left.next.session.name}</bdi>
+              {t('leftNext')} {dayNames[left.next.d]} · <bdi dir="ltr">{readHeadline(left.next.session.steps ?? [], words) || left.next.session.name}</bdi>{raceName(left.next.session) && <> · <bdi>{raceName(left.next.session)}</bdi></>}
               {left.next.session.kmMax > 0 && <> · <bdi dir="ltr">{kmText(left.next.session.kmMin, left.next.session.kmMax)}</bdi> {tc('km')}</>}
             </p>
           )}

@@ -21,8 +21,8 @@ Needs `supabase/drafts/u21_contact_requests.NOT-RUN.sql`. Before it a send answe
 
 - `200 { ok: true, status: "received" }`: the row is there, or the same details are waiting already (one row).
 - `400 { code: "validation", errors: { fullName | phone | birthDate | parentPhone: "required" | "invalid" | "under_16" } }`
-- `429 too_many`: 10 a minute for an address, 5 an hour for an address and a phone number together, on one server. A send that was not kept does not count toward the second.
-- `404 feature_off`, `503 unavailable`, `500 not_saved`: **not sent**. `504 no_answer`: not known; the same details again open no second row.
+- `429 too_many`: 10 a minute for an address, 5 an hour for a network and a phone number together, and 40 an hour for a network. The first is counted by each server alone, the other two in the database (`onboarding_events`, step `u21_contact_asked`, keyed hashes only, deleted after 2 days). A send that was not kept does not count toward the last two.
+- `404 feature_off`, `503 unavailable` (also when the limit could not be counted, or `ENCRYPTION_KEY` is missing), `500 not_saved`: **not sent**. `504 no_answer`: not known; the same details again open no second row.
 
 The form says so in words and keeps what was typed.
 

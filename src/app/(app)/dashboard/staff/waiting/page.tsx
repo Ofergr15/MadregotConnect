@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Inbox } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { LoadError } from '@/components/ui';
 import { cn, memberPackName } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
@@ -20,7 +21,8 @@ import { waitingRows, type ManagerHome } from '@/lib/admin/waiting-view';
 export default function WaitingPage() {
   const t = useTranslations('staffWaiting');
   const th = useTranslations('staffHub');
-  const { data, error, isLoading, mutate } = useApi<ManagerHome>('/api/admin/manager-home', { refreshInterval: 60_000 });
+  const weekPlan = useWeekPlan();
+  const { data, error, isLoading, mutate } = useApi<ManagerHome>(weekPlanUrl('/api/admin/manager-home', weekPlan), { refreshInterval: 60_000 });
   const status = (error as { status?: number } | undefined)?.status;
   return (
     <div className="pb-10" dir="rtl">
@@ -30,7 +32,7 @@ export default function WaitingPage() {
         <h1 className="text-[28px] font-extrabold tracking-[-0.4px] text-ink-900">{t('title')}</h1>
       </div>
 
-      {isLoading && !data && <div data-testid="waiting-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
+      {(isLoading || weekPlan === null) && !data && <div data-testid="waiting-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
       {error && !data && (
         status === 403 || status === 401
           ? <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{th('managersOnly')}</p>

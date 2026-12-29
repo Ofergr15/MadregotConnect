@@ -20,5 +20,5 @@ export function breakdownForLane(
     const workouts = laneWorkouts(plan.parsed_workouts, lane);
     if (workouts.length) parsed = { workouts };
   }
-  return buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts) : parsed);
+  return buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts, !plan.athlete_id) : parsed);
 }

@@ -205,3 +205,10 @@ it('off: the table as before', async () => {
   expect(screen.queryByText('check 2026-12-20')).toBeNull();
   expect(calls.some((c) => c.url.startsWith('/api/plans'))).toBe(false);
 });
+
+it('the notes keep a width of their own on a narrow computer screen: the table scrolls', async () => {
+  await table();
+  const t = document.querySelector('table')!;
+  expect(t.className).toContain('min-w-[70rem]');
+  expect(t.parentElement!.className).toContain('overflow-x-auto');
+});

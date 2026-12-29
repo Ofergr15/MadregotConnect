@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Share2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { fullPlanHref } from '@/lib/athletes/progress-parts';
 import { cn, israelToday } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
@@ -112,7 +113,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   const dayShort = tc.raw('dayNamesShort') as string[];
 
   // The profile body asks for the same key, so this costs no request.
-  const { data: stats } = useApi<Stats>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
+  const { data: stats } = useApi<Stats>(weekPlanUrl(athleteId ? `/api/athletes/${athleteId}/stats` : null, useWeekPlan()));
   const pw = stats?.planWeek;
   const { data: plan, error: planError } = useApi<PlanWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=${owner ? 'mine' : athleteId}${academyLane && !owner ? '&academy=1' : ''}` : null);
   const [openDay, setOpenDay] = useState<number | null>(null);

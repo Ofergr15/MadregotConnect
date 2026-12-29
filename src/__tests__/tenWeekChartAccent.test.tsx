@@ -71,14 +71,14 @@ describe('in the academy, the ten weeks and the ring measure the same week', () 
     expect(own.find((w) => w.isCurrent)!.km).toBe(0);
   });
 
-  it('the academy stack asks for the plan week; the stats route honours it, and nothing else changes', () => {
-    expect(readFileSync('src/components/profile/AthleteProgress.tsx', 'utf8')).toMatch(/accent === 'academy' \? '\?week=plan' : ''/);
+  it('the academy stack always asks for the plan week, the rest by the switch; the stats route honours it', () => {
+    expect(readFileSync('src/components/profile/AthleteProgress.tsx', 'utf8')).toContain("weekPlanUrl(parts.records || parts.week ? `/api/athletes/${athleteId}/stats` : null, accent === 'academy' || weekPlan)");
     // The table the chart draws is cut on the request's week. Each link is held on its own, wherever its line stands.
     const stats = readFileSync('src/app/api/athletes/[id]/stats/route.ts', 'utf8');
     expect(stats.match(/\b(?:const|let) choice\b.*/g)).toEqual(['const choice = weekChoiceOf(request);']);
     expect(stats.match(/\b(?:const|let) startDay\b.*/g)).toEqual(['const startDay: typeof ownStartDay = choice.plan ? choice.startDay : ownStartDay;']);
     expect(stats).toContain('const currentWeekStart = weekStartOn(anchor, startDay);');
     expect(stats).toContain('const weekTable = buildKmTable(acts, { limit: weeks, currentWeekStart, startDay });');
-    expect(readFileSync('src/components/profile/AthleteProfileBody.tsx', 'utf8')).toMatch(/useApi<StatsData>\(\s*athleteId \? `\/api\/athletes\/\$\{athleteId\}\/stats` : null/);
+    expect(readFileSync('src/components/profile/AthleteProfileBody.tsx', 'utf8')).toContain('weekPlanUrl(athleteId ? `/api/athletes/${athleteId}/stats` : null, useWeekPlan())');
   });
 });

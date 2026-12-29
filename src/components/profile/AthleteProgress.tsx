@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { MyWeekCard, type WeekAccent } from '@/components/profile/MyWeekCard';
 import { PaceAtHrCard } from '@/components/profile/PaceAtHrCard';
 import { ProfileActivityFeed } from '@/components/profile/ProfileActivityFeed';
@@ -30,8 +31,9 @@ export function AthleteProgress({ athleteId, viewer, athleteName, accent = 'club
   const tc = useTranslations('common');
   const parts = progressParts(athleteId, viewer);
   // The academy's screens read the weeks in the plan's Sunday→Saturday week, the same week
-  // as the card's ring (`?week=plan`); a club runner's own profile is not this component.
-  const { data: stats } = useApi<StatsData>(parts.records || parts.week ? `/api/athletes/${athleteId}/stats${accent === 'academy' ? '?week=plan' : ''}` : null);
+  // as the card's ring, always; everybody else in the club's (lib/week-choice-client.ts).
+  const weekPlan = useWeekPlan();
+  const { data: stats } = useApi<StatsData>(weekPlanUrl(parts.records || parts.week ? `/api/athletes/${athleteId}/stats` : null, accent === 'academy' || weekPlan));
   return (
     <div className="space-y-3">
       {parts.week && (

@@ -811,11 +811,16 @@ async function legacyRowOf(db: Db, week: string, who: Who): Promise<string | nul
   }
   return (await traineeRowOf(db, week, who))?.id ?? null;
 }
+/** The club's stored week, null when there is none. */
+async function clubRowOf(db: Db, week: string): Promise<unknown> {
+  const rows = check(await db.from('weekly_plans').select('parsed_workouts').eq('coach_id', COACH_ID).eq('week_start_date', week).is('athlete_id', null).order('created_at', { ascending: false }).limit(1)) as Array<{ parsed_workouts: unknown }> | null;
+  return rows?.[0]?.parsed_workouts ?? null;
+}
 export async function traineeRowOf(db: Db, week: string, who: string): Promise<{ id: string; parsed_workouts: unknown; status?: string | null } | null> {
   const rows = check(await db.from('weekly_plans').select('id, created_at, parsed_workouts, status').eq('coach_id', COACH_ID).eq('athlete_id', who).eq('week_start_date', week).order('created_at', { ascending: false })) as Array<{ id: string; parsed_workouts: unknown; status?: string | null }> | null;
   return rows?.find((r) => !isManualPlan(r)) ?? null;
 }
-/** A write of a trainee's row that checks nothing goes in its turn (week-guard.ts); the club's just goes. */
+/** A write of a trainee's row that checks nothing goes in its turn (week-guard.ts); the club's just goes. (A publish takes the club's lease itself.) */
 const inTurn = <T>(db: Db, who: Who, week: string, write: () => Promise<T>) => (who ? inWeekTurn(db, who, week, write) : write());
 
 async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, status: string, who: Who, by: string | null) {
@@ -1099,8 +1104,15 @@ async function firstWatchSend<A extends { id: string; garmin_auth?: unknown }>(d
   } catch { return null; }
 }
 
+/** The club's stored week was written by another door while this publish was on its way: the publish stops. */
+class ClubWeekWritten extends DraftChanged {}
+
 /** `draftVersion` (optional): publish only that save of the draft, else DraftChanged and nothing goes out. `until`: see pushToAthletes. */
 export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpts, by: string | null, asked?: string | null, until?: number) {
+  // The club's week as it is stored now: another door that writes it from here on stops a person's publish, under the lease below.
+  // Never the clock's: it goes out at its hour, whatever is saved at that moment. A week with no plan is worse.
+  const clubRow = async () => (draft.athlete_id || !by ? null : stableJson(await clubRowOf(db, draft.week_start)));
+  const clubWas = await clubRow();
   // A trainee's draft can be deleted (deleteDraft). A publish that names no version takes the one it read, as if it was
   // named: otherwise the row could go between the write of the plan and the mark, and the week was out with no version.
   const draftVersion = asked ?? (draft.athlete_id && draft.state === 'draft' ? draftVersionOf(draft) : null);
@@ -1134,6 +1146,15 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
       if (error) console.error('[plan-builder] a stopped week is not a draft again', v.id, error.code ?? '');
       throw e;
     }
+    // As it was, with its hour. The other door may have recorded its week already, and marked this one, which looked
+    // published, as replaced by it (recordPublishedVersion).
+    const mine = clockAt ? ['source->>clockAt', clockAt] : ['source->>takenAt', takenAt];
+    if (e instanceof ClubWeekWritten && mine[1]) {
+      const { error } = await twice(() => db.from('weekly_plan_versions').update({ state: draft.state, source: untaken(v.source) })
+        .eq('id', v.id).in('state', ['published', 'superseded']).is('published_at', null).eq(mine[0]!, mine[1]!));
+      if (error) console.error('[plan-builder] a stopped week was not put back', v.id, error.code ?? '');
+      throw e;
+    }
     const at = clockAt;
     const kept = (error: { code?: string } | null | undefined) => { if (error) console.error('[plan-builder] a publish that stopped was not put back', v.id, error.code ?? ''); };
     if (at) kept((await twice(() => giveBack(db, v, at))).error);
@@ -1157,12 +1178,16 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   if (timed) clockAt = await takeTimed(db, draft);
   // 'pushed', not 'published': weekly_plans.status is the enum draft|pushed|partial, and
   // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
-  const held = await holdWeeks(db, who ? [who] : [], v.week_start, async () => {
+  const write = async () => {
+    if (await clubRow() !== clubWas) throw new ClubWeekWritten();
     v = await withRowMarks(db, v, who); // first: a mark that is kept is no change of the week
     v = await withRowKeys(db, v, who);
     if (who) v = await draftOnWeekNow(db, v, who);
     return writeLegacyPlan(db, v.week_start, v.body, 'pushed', who, by ?? v.created_by ?? null);
-  }).catch(release);
+  };
+  // The club's waits its turn and always goes: a run that died with the lease would keep the week from every run after it.
+  // The clock waits too: written between a planner's look and its write, the week that went out was a draft again.
+  const held = await (who ? holdWeeks(db, [who], v.week_start, write) : inWeekTurn(db, CLUB, v.week_start, write).then((value) => ({ busy: false as const, value }))).catch(release);
   if (held.busy) return release(new WeekBusy());
   const planId = held.value;
   // Off: a week is told of as it always was, and no choice is kept on it.
@@ -2082,6 +2107,9 @@ async function recordPublishedVersion(db: Db, who: Who, week: string, body: Pars
         // Taken back or replaced since it was read: this older send is not the live week either.
         if (startedAt && !error && !replaced?.length) await db.from('weekly_plan_versions').update({ state: 'superseded' }).eq('id', (ins.data as { id: string }).id);
       }
+      // `prev` was only being published: the week that was out before it is replaced too.
+      const under = !who && prev && isTaken(prev) && !prev.source?.clockAt ? live(vs.filter((v) => !isTaken(v))) : null;
+      if (under) await db.from('weekly_plan_versions').update({ state: 'superseded' }).eq('id', under.id).eq('state', 'published');
       if (pending && scheduled && !keepSchedule) {
         const { data: stopped } = await db.from('weekly_plan_versions').update({ state: 'draft', publish_at: null }).eq('id', pending.id).eq('state', 'scheduled').select('id');
         cancelled = !!stopped?.length;

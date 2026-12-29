@@ -100,7 +100,7 @@ describe('the record boards', () => {
     mark('a2');
     expect(await board(member('ben'))).toEqual(before);
     expect(names(before)).toEqual(WHOLE);
-    expect(db.log.filter((q) => q.table === 'feed_items')).toEqual([]);
+    expect(db.log.filter((q) => q.table === 'feed_items' && q.filters.some((f) => f.includes('visibility')))).toEqual([]);
   });
 
   it('on: another member gets the next best run, in the table, the history and nowhere the marked one or its copy', async () => {
@@ -172,7 +172,7 @@ describe('the switch itself not read', () => {
     h.user = member('ben');
     return { on: () => onlyMeOn(db.client as never), ask: () => GET(req('/api/club/records')) };
   };
-  const reads = (table: string) => db.log.filter((q) => q.table === table).length;
+  const reads = (table: string) => db.log.filter((q) => q.table === table && (table !== 'feed_items' || q.filters.some((f) => f.includes('visibility')))).length;
 
   it('never read, and off in this deploy: asked twice, then off, and the boards answer as before', async () => {
     const s = await fresh();

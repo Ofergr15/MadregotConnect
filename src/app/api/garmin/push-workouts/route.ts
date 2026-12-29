@@ -1,3 +1,4 @@
+import { dropPlanCopies } from '@/lib/plans/drop-copies';
 import { errorCode } from '@/lib/errors/swallowed';
 import { loadQualityWorkout } from '@/lib/quality-session/server';
 import { NextRequest, NextResponse, after } from 'next/server';
@@ -621,6 +622,7 @@ export async function POST(req: NextRequest) {
           const { data } = await supabase.from('weekly_plans').update({ status }).eq('id', planId).select('id, parsed_workouts');
           now = data?.[0] ?? null;
         }
+        if (now) dropPlanCopies();
         // A later edit takes the row back to 'draft'; the version is what still says it was sent (lib/plans/given-plan.ts).
         // Only the week that was sent: changed or published again while the send ran, the row is no longer that week.
         if (now && stableJson(now.parsed_workouts) !== stableJson(storedPlan)) console.warn('[push-workouts] no version kept: the week changed while it was being sent', planId);

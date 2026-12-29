@@ -196,7 +196,12 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     }
     in(c: string, vs: unknown[]) { return this.add(`${c}=in.(${vs.join(',')})`, (r) => vs.includes(r[c])); }
     overlaps(c: string, vs: unknown[]) { return this.add(`${c}=ov.{${vs.join(',')}}`, (r) => Array.isArray(r[c]) && vs.some((v) => (r[c] as unknown[]).includes(v))); }
-    contains(c: string, vs: unknown[]) { return this.add(`${c}=cs.{${vs.join(',')}}`, (r) => Array.isArray(r[c]) && vs.every((v) => (r[c] as unknown[]).includes(v))); }
+    contains(c: string, vs: unknown[] | Record<string, unknown[]>) {
+      const holds = (at: unknown, all: unknown[]) => Array.isArray(at) && all.every((v) => at.includes(v));
+      if (Array.isArray(vs)) return this.add(`${c}=cs.{${vs.join(',')}}`, (r) => holds(r[c], vs));
+      // A jsonb column: every key given holds every value given.
+      return this.add(`${c}=cs.${JSON.stringify(vs)}`, (r) => Object.entries(vs).every(([k, all]) => holds((r[c] as Record<string, unknown> | null)?.[k], all)));
+    }
     gte(c: string, v: any) { return this.add(`${c}=gte.${v}`, (r) => r[c] != null && r[c] >= v); }
     lte(c: string, v: any) { return this.add(`${c}=lte.${v}`, (r) => r[c] != null && r[c] <= v); }
     gt(c: string, v: any) { return this.add(`${c}=gt.${v}`, (r) => r[c] != null && r[c] > v); }

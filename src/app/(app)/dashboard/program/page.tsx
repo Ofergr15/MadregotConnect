@@ -216,7 +216,7 @@ export default function ProgramPage() {
   // for the next visit: coming back to the tab paints the last-known program
   // immediately and refreshes behind it.
   const { data: pwData, error: pwError, isLoading: pwLoading, mutate: mutateWeeks } = useApi<ProgramWeek[]>('/api/program-weeks');
-  const { data: wpData, error: wpError, isLoading: wpLoading, mutate: mutatePlanWeeks } = useApi<{ weekStarts?: string[] }>('/api/plans/weeks');
+  const { data: wpData, error: wpError, isLoading: wpLoading, mutate: mutatePlanWeeks } = useApi<{ weekStarts?: string[]; publishedWeekStarts?: string[] }>('/api/plans/weeks');
   // Selected week only — SWR caches per key, so stepping back to a week already
   // viewed is instant and re-picking today's costs nothing.
   const { data: weekPlanData, error: weekPlanError, isLoading: weekPlanLoading, mutate: rereadWeekPlan } = useApi<WeekPlanResponse>(
@@ -234,7 +234,7 @@ export default function ProgramPage() {
   // whether a `program_weeks` PDF row also exists) — used both to add
   // PDF-less weeks to the picker and to make the "training plan uploaded"
   // status row honest when a native plan exists but no PDF was ever attached.
-  const structuredWeekStarts = useMemo(() => new Set(wpData?.weekStarts || []), [wpData]);
+  const structuredWeekStarts = useMemo(() => new Set(wpData?.publishedWeekStarts ?? wpData?.weekStarts ?? []), [wpData]);
 
   const weeks = useMemo<ProgramWeek[]>(() => {
     const rows = pwData || [];

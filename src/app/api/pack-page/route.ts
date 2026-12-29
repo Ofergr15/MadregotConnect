@@ -11,6 +11,7 @@ import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { readClubRecords } from '@/lib/prs/club-records-store';
 import { boardForViewer, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
+import { readHiddenPaceRuns, withoutHiddenPace } from '@/lib/prs/hidden-pace-board';
 import { readRoster } from '@/lib/records/server';
 import { isOnTimeTable } from '@/lib/records/board';
 import { packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
 
     const today = israelToday();
     const weekStart = planWeekStartOf(today);
-    const [coachRes, planRes, daysRes, roster, whole, marks, seconds] = await Promise.all([
+    const [coachRes, planRes, daysRes, roster, whole, marks, seconds, hiddenRuns] = await Promise.all([
       db.from('coaches').select('name').eq('id', COACH_ID).maybeSingle(),
       db.from('weekly_plans').select('parsed_workouts, created_at')
         .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
       readClubRecords(db).catch(() => null),
       readBoardMarks(db, caller), // `only_me_everywhere` (off)
       secondsOfPack(db, pack.id, weekStart, addDaysToDateStr(weekStart, 6)), // `day_session_second` (off)
+      readHiddenPaceRuns(db, caller),
     ]);
 
     // Not read is not "no plan": an error keeps the page the app has, with its retry.
@@ -83,13 +85,19 @@ export async function GET(request: Request) {
 
     const inPack = roster.filter((p) => p.groupId === pack.id);
     const snapshot = whole && await boardForViewer(db, whole, marks, inPack.map((p) => p.id));
+    // A best whose run hides its pace is no `pb`, and an older time is not said to be the best. Not read = only the caller's own.
+    const open = snapshot && hiddenRuns && withoutHiddenPace(snapshot, hiddenRuns, caller.athleteId);
+    const pbOf = (id: string) => {
+      const best = memberPb(id, snapshot?.breaks);
+      return id === caller.athleteId || (open && JSON.stringify(memberPb(id, open.breaks)) === JSON.stringify(best)) ? best : null;
+    };
     const members = inPack
       .sort((a, b) => a.name.localeCompare(b.name, 'he'))
       .map((p) => ({
         athleteId: p.id,
         name: p.name,
         avatarUrl: p.avatarUrl ?? null,
-        pb: isOnTimeTable(p) ? memberPb(p.id, snapshot?.breaks) : null,
+        pb: isOnTimeTable(p) ? pbOf(p.id) : null,
       }));
 
     return NextResponse.json({
@@ -98,7 +106,7 @@ export async function GET(request: Request) {
       weekState,
       week: weekState === 'known' ? { weekStart, days: weekDays(weekStart, workouts ?? [], daySessions) } : null,
       members,
-      ...(marksUnread(marks) && { missing: ['marks'] }), // other members' `pb` was not read
+      ...((marksUnread(marks) || !hiddenRuns) && { missing: ['marks'] }), // other members' `pb` was not read
     });
   } catch (err: unknown) {
     console.error('GET /api/pack-page error:', errorCode(err));

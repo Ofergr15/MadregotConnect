@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOW, WEEK, watchWorld } from './helpers/watch-world';
+import { forgetHeldHere } from '@/lib/watch/send-lock';
 
 let w: ReturnType<typeof watchWorld>;
 const h = vi.hoisted(() => ({ arrived: [] as string[], started: 0, ms: 12_000, dieAfter: Infinity, error: null as string | null, linesFail: false, plans: [] as Array<string | null> }));
@@ -54,6 +55,7 @@ async function tick() {
 }
 
 beforeEach(() => {
+  forgetHeldHere();
   vi.useFakeTimers({ now: NOW }); w = watchWorld();
   Object.assign(h, { arrived: [], started: 0, ms: 12_000, dieAfter: Infinity, error: null, plans: [] });
   vi.spyOn(console, 'error').mockImplementation(() => {});

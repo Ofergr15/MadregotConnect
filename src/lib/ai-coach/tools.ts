@@ -14,7 +14,8 @@
  */
 import { z } from 'zod';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
-import { activityLocalDateStr, activityWeekStart, addDaysToDateStr } from '@/lib/utils';
+import { activityLocalDateStr, activityWeekStart, addDaysToDateStr, SUNDAY_WEEK } from '@/lib/utils';
+import { clubWeekChoice } from '@/lib/week-choice-club';
 import { activitySummary, compareRuns, lapAnalysis, type RunActivity } from '@/lib/run-chat/run-analysis';
 import { FREE_TEXT_MAX, TOOL_RESULT_MAX_CHARS } from './limits';
 import { cleanText } from './guard';
@@ -150,11 +151,12 @@ export function buildCoachTools(db: Db, athleteId: string, today: string): Coach
     },
     {
       name: 'get_weekly_volume',
-      description: "The member's running km per week (weeks start Monday, like their watch), newest week first.",
+      description: "The member's running km per week, newest week first. week_start is the week's first day, and weeks_start_on names it.",
       schema: z.object({ weeks: z.number().int().min(1).max(12).optional() }).strict(),
       run: async ({ weeks }) => {
         const n = (weeks as number) || 6;
-        const thisWeek = activityWeekStart(`${today}T12:00:00Z`);
+        const { startDay } = await clubWeekChoice(db);
+        const thisWeek = activityWeekStart(`${today}T12:00:00Z`, startDay);
         const axis = Array.from({ length: n }, (_, i) => addDaysToDateStr(thisWeek, -7 * i));
         const from = axis[axis.length - 1];
         const { data, error } = await db.from('athlete_activities').select('distance, start_time')
@@ -162,10 +164,10 @@ export function buildCoachTools(db: Db, athleteId: string, today: string): Coach
         if (error) throw new Error('read failed');
         const km = new Map<string, { km: number; runs: number }>(axis.map((w) => [w, { km: 0, runs: 0 }]));
         for (const r of (data || []) as { distance: number; start_time: string }[]) {
-          const w = km.get(activityWeekStart(r.start_time));
+          const w = km.get(activityWeekStart(r.start_time, startDay));
           if (w) { w.km += (r.distance || 0) / 1000; w.runs += 1; }
         }
-        return { weeks: axis.map((w) => ({ week_start: w, km: Math.round(km.get(w)!.km * 10) / 10, runs: km.get(w)!.runs })) };
+        return { weeks_start_on: startDay === SUNDAY_WEEK ? 'Sunday' : 'Monday', weeks: axis.map((w) => ({ week_start: w, km: Math.round(km.get(w)!.km * 10) / 10, runs: km.get(w)!.runs })) };
       },
     },
   ];

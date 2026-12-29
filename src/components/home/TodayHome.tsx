@@ -17,7 +17,7 @@ import { clockPace, paceRangeText } from '@/lib/plans/session-profile';
 import { formatDurationClock } from '@/lib/workout-duration';
 import { feelPrefillOf } from '@/lib/academy/workout-extras';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
-import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, todayRunCards, type SteadyTarget } from '@/lib/home/today';
+import { ownPackIndex, packPaces, rangeBar, runClock, runVerdict, steadyTarget, todayRunCards, type SteadyTarget } from '@/lib/home/today';
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { ShareSubject } from '@/lib/share/sheet-model';
 import { LoadError, PartialNote } from '@/components/ui';
@@ -108,8 +108,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   const [share, setShare] = useState<ShareSubject | null>(null);
   const [viewGroup, setViewGroup] = useState<number | null>(null);
 
-  // The pack's pace lane, 1–3; the club's default lane when the plan didn't say.
-  const packIndex = Math.min(2, Math.max(0, (week?.lane ?? 2) - 1));
+  const packIndex = ownPackIndex(week?.lane);
   const todayRuns = (acts?.activities ?? []).filter((a) => a.start_time.slice(0, 10) === today && (a.distance ?? 0) > 0)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   const sessionsFor = (() => {

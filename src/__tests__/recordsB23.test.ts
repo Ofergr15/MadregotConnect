@@ -40,7 +40,7 @@ describe('b23 club table: pace-hiders as name-only rows', () => {
 
   it('route builds hidden rows from the roster, never spreading the entry', () => {
     const s = readFileSync(join(process.cwd(), 'src/app/api/club/records/route.ts'), 'utf8');
-    const block = s.slice(s.indexOf('paceHiddenRows(b.entries'), s.indexOf('const b2000'));
+    const block = s.slice(s.indexOf('paceHiddenRows(x.entries'), s.indexOf('const b2000'));
     expect(block).toContain('seconds: null');
     expect(block).toContain('rank: null');
     expect(block).not.toMatch(/\.\.\.|date|activityId|official|ageBand/);

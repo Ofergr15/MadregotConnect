@@ -2,9 +2,11 @@
 import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { HONEYPOT_FIELD, clientIp, createRateLimiter, isBotSubmit } from '@/lib/academy/intake';
+import { mayLeaveU21Contact } from '@/lib/join-flow/limits';
 import { readU21Contact } from './contact';
 import { CONTACT_NO_STORE, CONTACT_TABLE, contactErr, contactErrorCode, contactTableMissing, contactUnsure } from './contact-server';
 
+// This server's own memory, in front of the count that all servers share (mayLeaveU21Contact).
 const allowFromIp = createRateLimiter(10, 60_000);
 /** By the address AND the number together: nobody can use up somebody else's number, and a refusal says nothing about who already sent it. */
 const allowForPhone = createRateLimiter(5, 60 * 60_000);
@@ -28,13 +30,27 @@ export async function submitU21Contact(request: Request, db: ReturnType<typeof c
   const pair = `${ip}|${row.phone}`;
   if (!allowForPhone(pair)) return contactErr(429, 'too_many');
 
-  const { error } = await db.from(CONTACT_TABLE).insert({ ...row, status: 'open' }).then((r) => r, (e: unknown) => {
+  // Not counted (no answer, no key) = not sent, and said so: never let through.
+  const counted = await mayLeaveU21Contact(db, row.phone, ip).catch((e: unknown) => {
+    console.error('[u21/contact] the limit was not read:', contactErrorCode(e));
+    return null;
+  });
+  if (!counted?.ok) {
     allowForPhone.giveBack(pair);
+    return counted ? contactErr(429, 'too_many') : contactErr(503, 'unavailable');
+  }
+  const notKept = () => {
+    allowForPhone.giveBack(pair);
+    return counted.giveBack();
+  };
+
+  const { error } = await db.from(CONTACT_TABLE).insert({ ...row, status: 'open' }).then((r) => r, async (e: unknown) => {
+    await notKept();
     throw e;
   });
   // The same details are waiting already (the table's unique index): the same request, sent twice.
   if (!error || error.code === '23505') return received();
-  allowForPhone.giveBack(pair);   // not kept, through no fault of theirs
+  await notKept();   // through no fault of theirs
   console.error('[u21/contact] not saved:', contactErrorCode(error));
   if (contactUnsure(error)) return contactErr(504, 'no_answer');
   return contactTableMissing(error) ? contactErr(503, 'unavailable') : contactErr(500, 'not_saved');

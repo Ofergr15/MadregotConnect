@@ -281,8 +281,8 @@ async function handleGET(request: Request) {
     // Hidden pace: the blocks that are a pace or derived from one are withheld — the rep
     // paces (workout), best efforts and the records they are held against, similar sessions'
     // average pace, and the heat cost in seconds per km. Heart-rate recovery (gated by hrOk
-    // above), cadence/stride per rep, the weather itself, the linked cool-down's distance and
-    // the training effect are not pace and stay.
+    // above), cadence per rep, the weather itself, the linked cool-down's distance and
+    // the training effect are not pace and stay. Stride goes: with the cadence it is the rep's pace.
     // Hidden heart rate: the lap averages inside the workout (every segment's, rep's and
     // stride's hr / maxHr, and avgHr) go too — /details and /stream already null them. Only
     // an explicit hide does this: a runner who merely switched the HR line off (hrOk false,
@@ -301,7 +301,7 @@ async function handleGET(request: Request) {
       ...(recordsHidden && !hidePace && wanted.length ? { prsPaceHidden: true } : {}),
       ...(recordLine ? { recordLine } : {}),
       recovery: tr && workout ? recoveries(tr, workout) : [],
-      technique: tr && workout ? technique(tr, workout) : [],
+      technique: tr && workout ? technique(tr, workout).map((x) => (hidePace ? { ...x, stride: null } : x)) : [],
       conditions: cond ? { ...cond, costSec: hidePace ? null : workout ? heatCostSec(cond.tempC, cond.dewC, workout.avgPace) : heatCostSec(cond.tempC, cond.dewC, pace), calc: hidePace ? false : paceMatters } : null,
       trainingEffect: teRow,
       hrVisible: hrOk,

@@ -29,6 +29,7 @@ const db = {
     q.order = (c: string) => { sorts.push(c); return q; };
     const test = (f: (r: Row) => boolean) => { tests.push(f); return q; };
     q.not = (c: string) => test((r) => r[c] != null);
+    q.contains = (c: string, v: Record<string, unknown[]>) => test((r) => Object.entries(v).every(([k, all]) => all.every((x) => r[c]?.[k]?.includes(x))));
     q.is = (c: string, v: unknown) => test((r) => (r[c] ?? null) === v);
     q.eq = (c: string, v: unknown) => test((r) => (c.includes('->') ? r.payload?.champions?.resultId : r[c]) === v);
     q.neq = (c: string, v: unknown) => test((r) => r[c] !== v);

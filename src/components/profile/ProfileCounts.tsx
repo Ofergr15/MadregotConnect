@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { cn } from '@/lib/utils';
 
 // The profile's count row: runs this year · km this year · followers · following.
@@ -39,7 +40,7 @@ export function ProfileCounts({
 }) {
   const t = useTranslations('profile');
   const tt = useTranslations('teammate');
-  const { data: stats } = useApi<StatsSlice>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
+  const { data: stats } = useApi<StatsSlice>(weekPlanUrl(athleteId ? `/api/athletes/${athleteId}/stats` : null, useWeekPlan()));
   const { data: connections } = useApi<Connections>(
     athleteId
       ? `/api/athletes/${athleteId}/connections${viewerId ? `?viewerId=${encodeURIComponent(viewerId)}` : ''}`

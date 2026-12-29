@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
 let db: ReturnType<typeof createMemoryDb>;
-const h = vi.hoisted(() => ({ caller: {} as Record<string, unknown>, on: true, push: vi.fn(async (..._a: unknown[]): Promise<{ status: string }> => ({ status: 'ok' })), me: 'a', noLease: false }));
+const h = vi.hoisted(() => ({ caller: {} as Record<string, unknown>, on: true, push: vi.fn(async (..._a: unknown[]): Promise<{ status: string }> => ({ status: 'ok' })), me: 'a', noLease: false, dropped: 0 }));
+vi.mock('next/cache', () => ({ revalidateTag: () => { h.dropped += 1; } }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>()), resolveVerifiedCaller: async () => ({ denied: null, caller: h.caller }), requireStaffCaller: async () => ({ denied: null, caller: h.caller }) }));
 vi.mock('@/lib/academy/pairing-server', async (orig) => ({ ...(await orig<object>()), requireTraineeAccess: async () => ({ denied: new Response('{}', { status: 403 }) }) }));
@@ -147,6 +148,14 @@ describe('what may be asked', () => {
     expect(db.tables.weekly_plans).toEqual([]);
   });
   it('days are read as they were written', () => { expect(readDays({ '0': 30, '2': 40, '5': 45 })).toEqual(DAYS); });
+});
+
+it('start, more weeks, return: each drops the saved copies of the plans, so the board has it at once', async () => {
+  for (const body of [START, { athleteId: A, action: 'extend', weeks: 1 }, { athleteId: A, action: 'return' }]) {
+    h.dropped = 0;
+    expect((await post(body)).status).toBe(200);
+    expect(h.dropped).toBeGreaterThan(0);
+  }
 });
 
 it('start, more weeks, return: what staff see', async () => {

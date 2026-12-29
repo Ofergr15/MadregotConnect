@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { PartialNote, SkeletonCard, SegmentedControl } from '@/components/ui';
 
 type Granularity = 'week' | 'month' | 'year';
@@ -25,6 +26,8 @@ interface Data {
   weeksReturned: number;
   peakKm: number;
   avgKm: number;
+  /** Sent with Sunday to Saturday weeks only. */
+  weekStartsOn?: 'sunday';
 }
 
 const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'] as const;
@@ -46,7 +49,7 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
     ? `weeks=${periods}`
     : `granularity=${granularity}&periods=${periods}`;
   const { data, error, mutate } = useApi<Data>(
-    athleteId ? `/api/athletes/volume-history?athleteId=${encodeURIComponent(athleteId)}&${query}` : null,
+    weekPlanUrl(athleteId ? `/api/athletes/volume-history?athleteId=${encodeURIComponent(athleteId)}&${query}` : null, useWeekPlan()),
     // Months are not weeks: the last tab's bars never stand under the new tab's name.
     { keepPreviousData: false },
   );
@@ -225,7 +228,7 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
       </div>
 
       <p className="mt-2 text-2xs text-ink-400">
-        {t(`footer.${granularity}`, { count: String(data.weeksReturned) })}
+        {t(granularity === 'week' && data.weekStartsOn === 'sunday' ? 'footer.weekSun' : `footer.${granularity}`, { count: String(data.weeksReturned) })}
       </p>
       {/* Only when something is actually painted green — on a stretch of weeks
           with no parsed plan the sentence would point at nothing. */}

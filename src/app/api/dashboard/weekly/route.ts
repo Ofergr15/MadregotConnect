@@ -153,7 +153,7 @@ async function handleGET(request: Request) {
     // with /api/plans/week so the Program page's arbitrary-week view can never
     // disagree with this dashboard chart's math.
     const { dailyDistances, sessions, typeDistribution, weekTotalMin, weekTotalMax, trainingDays } =
-      buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(currentPlan?.parsed_workouts, dayWorkouts) : currentPlan?.parsed_workouts);
+      buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(currentPlan?.parsed_workouts, dayWorkouts, !currentPlan?.athlete_id) : currentPlan?.parsed_workouts);
 
     // The week's target band for the CALLER's lane (weekTargetRange: prescribed short end → everything
     // at the long end), the same computation as the profile's planKm/planKmMax on /api/athletes/[id]/stats

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Footprints } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { LoadError } from '@/components/ui';
 import { cn, memberPackName } from '@/lib/utils';
 import { LOGS_WITHIN_DAYS } from '@/lib/academy/no-data';
@@ -23,9 +24,10 @@ export default function NotRunPage() {
   const t = useTranslations('staffNotRun');
   const th = useTranslations('staffHub');
   const [group, setGroup] = useState('all');
-  const { data, error, isLoading, mutate } = useApi<NotRunResult>(`/api/admin/not-run${group === 'all' ? '' : `?group=${encodeURIComponent(group)}`}`);
+  const weekPlan = useWeekPlan();
+  const { data, error, isLoading, mutate } = useApi<NotRunResult>(weekPlanUrl(`/api/admin/not-run${group === 'all' ? '' : `?group=${encodeURIComponent(group)}`}`, weekPlan));
   // The chips come from the unfiltered list, so picking a pack doesn't make the others vanish.
-  const { data: everyone } = useApi<NotRunResult>('/api/admin/not-run');
+  const { data: everyone } = useApi<NotRunResult>(weekPlanUrl('/api/admin/not-run', weekPlan));
   const split = data && splitNotRun(data);
   const status = (error as { status?: number } | undefined)?.status;
 
@@ -42,7 +44,7 @@ export default function NotRunPage() {
           ? <p role="alert" className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{th('staffOnly')}</p>
           : <LoadError title={th('loadFailed')} onRetry={() => { void mutate(); }} />
       )}
-      {isLoading && !data && <div data-testid="notrun-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
+      {(isLoading || weekPlan === null) && !data && <div data-testid="notrun-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
 
       {data && split && (
         <>
@@ -104,6 +106,7 @@ function PersonRow({ person: p, pack }: { person: NotRunPerson; pack?: string })
 
 function Composer({ group }: { group: string }) {
   const t = useTranslations('staffNotRun');
+  const weekPlan = useWeekPlan();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DryRunResult | null>(null);
@@ -111,7 +114,7 @@ function Composer({ group }: { group: string }) {
   const run = async () => {
     setBusy(true); setErr(null); setResult(null);
     try {
-      const res = await fetch('/api/admin/not-run/message', {
+      const res = await fetch(weekPlanUrl('/api/admin/not-run/message', weekPlan === true)!, {
         method: 'POST', headers: await apiHeaders(true), body: JSON.stringify(dryRunBody(text.trim(), group)),
       });
       const body = await res.json().catch(() => null);

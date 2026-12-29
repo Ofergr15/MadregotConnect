@@ -2,6 +2,7 @@ import { errorCode } from '@/lib/errors/swallowed';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { carryAcademy, readAcademyOf } from '@/lib/auth/merge-academy';
 import { mergeWithApple, planMerge, type MergeStop } from '@/lib/auth/merge-apple';
+import { movePackMarks } from '@/lib/packs/merge-marks';
 import { moveApprovals } from '@/lib/result-approval/merge';
 
 /**
@@ -67,6 +68,7 @@ export async function mergeAthleteRows(
       if (done === 'merged') {
         await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
         await moveApprovals(admin, input.duplicateId, input.realId);
+        await movePackMarks(admin, input.duplicateId, input.realId);
         return { merged: true };
       }
       if (done !== 'as-before') return { merged: false, error: done, stop: done };
@@ -91,6 +93,7 @@ export async function mergeAthleteRows(
       console.info('merge_athlete_rows: merged');
       await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
       await moveApprovals(admin, input.duplicateId, input.realId);
+      await movePackMarks(admin, input.duplicateId, input.realId);
     }
     return { merged };
   } catch (err: any) {

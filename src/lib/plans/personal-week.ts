@@ -1,3 +1,4 @@
+import { dropPlanCopies } from '@/lib/plans/drop-copies';
 import { isDeepStrictEqual } from 'node:util';
 import { COACH_ID } from '@/lib/constants';
 import { clubRowsOf } from '@/lib/plans/by-hand';
@@ -184,6 +185,7 @@ async function save(db: Db, athleteId: string, date: string, workout: ParsedWork
     const { data: hit, error } = await db.from('weekly_plans').update({ parsed_workouts: blob }).eq('id', stored.id).eq('athlete_id', athleteId).select('id');
     if (error) throw new Error(`update: ${error.message}`);
     if (!hit?.length) throw new Error('update: the week is not there any more');
+    dropPlanCopies();
     return { planId: stored.id, weekStartDate };
   }
 
@@ -193,5 +195,6 @@ async function save(db: Db, athleteId: string, date: string, workout: ParsedWork
     .select('id')
     .single();
   if (error) throw new Error(`insert: ${error.message}`);
+  dropPlanCopies();
   return { planId: (row as { id: string }).id, weekStartDate };
 }

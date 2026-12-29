@@ -1,4 +1,5 @@
-import { maskClubRecordPayload } from '@/lib/records/club-record-card';
+import { withoutOwner } from '@/lib/packs/pace-owner';
+import { maskClubRecordPayload, type CardTimesHidden } from '@/lib/records/club-record-card';
 import { countsFromHidden } from './visible-count';
 import { routeForOthers, seesFullRoute } from '@/lib/privacy/route-trim';
 import type { RouteAreas } from '@/lib/privacy/hidden-areas';
@@ -586,6 +587,8 @@ export interface ProjectContext {
   kudosGiversByItem?: Map<string, FeedLiker[]>;
   /** feed_item_id -> likes by members this viewer blocked (beyond `hiddenLikeCountByItem`). */
   blockedLikeCountByItem?: Map<string, number>;
+  /** feed_item_id of a club-record card -> whose time this viewer doesn't get (lib/records/club-record-card-hidden.ts). */
+  recordTimesHidden?: Map<string, CardTimesHidden>;
   /** feed_item_id -> the newest visible, unblocked comment. */
   latestCommentByItem?: Map<string, FeedComment>;
 }
@@ -654,7 +657,8 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     body: birthdayBodyAsOf(row.body, (payload as Record<string, unknown> | null)?.date, israelToday()),
     media: toMedia(row.media),
     // A club-record card whose pace is hidden carries no times (lib/records/club-record-card.ts).
-    payload: maskClubRecordPayload(payload),
+    // Nobody is told who hid the pace.
+    payload: maskClubRecordPayload(withoutOwner(payload), ctx.recordTimesHidden?.get(row.id)),
     occurredAt: row.occurred_at,
     // Minus a test account's rows this viewer can't see (lib/feed/test-account-filter.ts).
     // One source with the run detail and the like/comment answers (lib/feed/interaction-counts).

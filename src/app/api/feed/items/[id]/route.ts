@@ -18,6 +18,7 @@ import { onlyMeOn, withoutOnlyMeCards, type CardRow } from '@/lib/feed/only-me';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { errorCode } from '@/lib/errors/swallowed';
 import { forgetEveningRun } from '@/lib/evening-map/store';
+import { withoutOwner } from '@/lib/packs/pace-owner';
 
 export const dynamic = 'force-dynamic';
 
@@ -273,9 +274,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const hiddenFields = Array.isArray(payload?.hiddenFields)
         ? (payload.hiddenFields as unknown[]).filter(isHiddenField)
         : existingPayload.hiddenFields;
-      update.payload = { ...existingPayload, hiddenFields, ...(tag !== undefined ? { tag } : {}) };
+      // The runner's own list: whatever pace is hidden in it is theirs from here on.
+      update.payload = { ...(Array.isArray(payload?.hiddenFields) ? withoutOwner(existingPayload) : existingPayload), hiddenFields, ...(tag !== undefined ? { tag } : {}) };
     }
-    const changedPayload = (stored: Payload, c: HiddenChange) => ({ ...stored, hiddenFields: changedHidden(stored, c), ...(tag !== undefined ? { tag } : {}) });
+    const changedPayload = (stored: Payload, c: HiddenChange) => ({ ...([...c.hide, ...c.show].includes('pace') ? withoutOwner(stored) : stored), hiddenFields: changedHidden(stored, c), ...(tag !== undefined ? { tag } : {}) });
     if (change) update.payload = changedPayload(existing.payload as Payload, change);
 
     // The activity's own name — lives on athlete_activities (Garmin/Strava's

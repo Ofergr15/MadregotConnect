@@ -65,6 +65,9 @@ export function sessionPace(steps: WorkoutStep[] | null | undefined, index: numb
   return packPace(steps, index);
 }
 
+/** The runner's pack as an index, or -1: no lane was said (no pack, a week of their own), so no pack's pace is called theirs. */
+export const ownPackIndex = (lane: number | null | undefined): number => (lane && lane >= 1 && lane <= 3 ? lane - 1 : -1);
+
 /**
  * Each pack's pace, 0..2. A week read in the runner's own lane (`/api/plans/week?lane=mine`)
  * carries that lane's paces in the first slot and no others — so they belong to the lane's

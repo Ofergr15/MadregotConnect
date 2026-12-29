@@ -8,8 +8,9 @@ import { ActivityFeed } from '@/components/ActivityFeed';
 // One shared row shape (this page had its own near-identical copy) — the feed
 // card and the [activityId] detail page read the same fields off it.
 import type { ActivityEntry } from '@/components/activity/types';
-import { activityWeekStart, cn, formatWeekRange, israelDateAnchor, israelToday, MONDAY_WEEK, shiftWeekStart, weekStartDayOf, weekStartOn, type WeekStartDay } from '@/lib/utils';
+import { activityWeekStart, cn, formatWeekRange, israelDateAnchor, israelToday, MONDAY_WEEK, shiftWeekStart, SUNDAY_WEEK, weekStartDayOf, weekStartOn, type WeekStartDay } from '@/lib/utils';
 import { useApi } from '@/lib/api';
+import { useWeekPlan } from '@/lib/week-choice-client';
 import { fetchActivities as fetchActivitiesScoped } from '@/lib/activities-client';
 import { Spinner, BigStat, LoadError, PartialNote } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -34,7 +35,9 @@ const iso = (d: Date) =>
 const DAY_KEY_BY_WEEKDAY = ['daySun', 'dayMon', 'dayTue', 'dayWed', 'dayThu', 'dayFri', 'daySat'] as const;
 
 /**
- * The ACTIVITY week (Monday) this screen shows, `offset` weeks back from now.
+ * The week this screen shows, `offset` weeks back from now: the club's (Sunday to Saturday with the app's switch
+ * `native_week_sun_sat`, owner's decision of 23.12.2026), like the feed, the boards and the profile. Without the switch
+ * the ACTIVITY week (Monday), and what follows is why.
  *
  * It was the plan week (Sunday) until 2026-09-12, and that was the last screen
  * still on it after the two windows re-split on 2026-09-09 — which made this page
@@ -159,7 +162,8 @@ export default function ActivitiesPage() {
     !isCoach && athleteId ? `/api/athletes/me?id=${encodeURIComponent(athleteId)}` : null,
     { revalidateOnFocus: false },
   );
-  const startDay: WeekStartDay = isCoach ? MONDAY_WEEK : weekStartDayOf(meData?.athlete?.weekStartDay);
+  const weekPlan = useWeekPlan();
+  const startDay: WeekStartDay = weekPlan ? SUNDAY_WEEK : isCoach ? MONDAY_WEEK : weekStartDayOf(meData?.athlete?.weekStartDay);
 
   // Hoisted above the effects because the fetch is now scoped to this week, so
   // the week is an input to it rather than something only the render needs.
@@ -206,9 +210,10 @@ export default function ActivitiesPage() {
   // now, so this is cheaper than the single 16 MB response it replaces even after
   // several taps of the arrows.
   useEffect(() => {
+    if (weekPlan === null) return; // which week is not known yet: the page is still loading
     fetchActivities(weekStartDate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekStartDate]);
+  }, [weekStartDate, weekPlan === null]);
 
   // This screen shows exactly ONE week at a time, so it asks for exactly one
   // week. It used to ask for the newest 200 activities with `includeGps: true`
@@ -233,7 +238,7 @@ export default function ActivitiesPage() {
   const fetchActivities = async (weekStart: string) => {
     setLoading(true);
     try {
-      // `until` is exclusive, so it's the Monday AFTER the week being shown.
+      // `until` is exclusive, so it's the first day AFTER the week being shown.
       const end = new Date(weekStart + 'T00:00:00');
       end.setDate(end.getDate() + 7);
       const res = await fetchActivitiesScoped({ since: weekStart, until: iso(end), listOnly: true, planKind: true });

@@ -3,11 +3,12 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { boardForViewer, boardNotRead, marksUnread, readBoardMarks } from '@/lib/prs/only-me-board';
+import { readHiddenPaceRuns, withoutHiddenPace } from '@/lib/prs/hidden-pace-board';
 import { israelToday } from '@/lib/utils';
-import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
+import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type RecordFacts, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, scopeRecordsSnapshot } from '@/lib/records/server';
 import { publicBenchmarkBests } from '@/lib/records/test2000';
-import { plausibleBuckets } from '@/lib/prs/club-records';
+import { plausibleBuckets, type ClubRecordEntry } from '@/lib/prs/club-records';
 import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { internalErrorBody } from '@/lib/api-error';
@@ -73,15 +74,18 @@ export async function GET(request: Request) {
     // S4c (race_results_v2, default off): a run with an official race result reads the official time.
     const officialTimesRead = officialRecordTimesFor(supabase, caller.athleteId);
     const marksRead = readBoardMarks(supabase, caller); // `only_me_everywhere` (off)
+    const hiddenRead = readHiddenPaceRuns(supabase, caller);
     const { snapshot: whole, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
     const marks = await marksRead;
-    if (marksUnread(marks)) return boardNotRead();
+    const hiddenRuns = await hiddenRead;
+    if (marksUnread(marks) || !hiddenRuns) return boardNotRead();
     const stored = await boardForViewer(supabase, whole, marks);
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
     // + U21 youth (migration 414): an adult never sees a youth's record, even in a snapshot stored
     // before the runner was marked youth. A youth caller is scoped above (vis.scope).
-    const scoped = vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : withoutYouthRecords(stored, await youthAthleteIds(supabase), caller);
+    const board = vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : withoutYouthRecords(stored, await youthAthleteIds(supabase), caller);
+    const scoped = withoutHiddenPace(board, hiddenRuns, caller.athleteId);
     // d0112 item 4: a stored snapshot may predate the one plausibility rule — drop any stated
     // time it fails (recordBests already does on every recompute; synced rows pass untouched).
     const snapshot = withOfficialBuckets({ ...scoped, buckets: plausibleBuckets(scoped.buckets) }, await officialTimesRead);
@@ -107,6 +111,12 @@ export async function GET(request: Request) {
     const isOfficial = (e: { activityId: string | null; source?: string }) => !!e.activityId && official.has(e.activityId);
 
     const buckets = snapshot.buckets.map((b) => ({ ...b, entries: b.entries.filter((e) => visible(e.athleteId)) }));
+    // Pace hidden on the record run alone: the same name-only row as for whoever hides it on every run.
+    const withHidden = (key: string, entries: ClubRecordEntry[]) => {
+      const kept = new Set(scoped.buckets.find((b) => b.key === key)?.entries.map((e) => e.athleteId));
+      const gone = (board.buckets.find((b) => b.key === key)?.entries ?? []).filter((e) => !kept.has(e.athleteId) && facts.has(e.athleteId));
+      return { entries: [...entries, ...gone], facts: new Map<string, RecordFacts>([...facts, ...gone.map((e) => [e.athleteId, { ...facts.get(e.athleteId), hidesPace: true }] as const)]) };
+    };
     const tables = Object.fromEntries(snapshot.buckets.map((b) => [b.key,
       filterRecordTable(b.entries, facts, isOfficial, { sex, age, racesOnly }).map(({ entry, rank, official: o, ageBand }) => ({
         rank, athleteId: entry.athleteId, name: entry.name, avatarUrl: facts.get(entry.athleteId)?.avatarUrl ?? null, gender: entry.gender, groupId: entry.groupId,
@@ -114,7 +124,7 @@ export async function GET(request: Request) {
       }) as Record<string, unknown>).concat(
         // b23: pace-hiders as name-only rows, after every ranked row — see paceHiddenRows.
         // Built from the roster, never from the entry, so no time/date/run can ride along.
-        paceHiddenRows(b.entries, facts, { sex, age, racesOnly }).map((h) => ({
+        [withHidden(b.key, b.entries)].flatMap((x) => paceHiddenRows(x.entries, x.facts, { sex, age, racesOnly })).map((h) => ({
           rank: null, athleteId: h.athleteId, name: names.get(h.athleteId) ?? '',
           avatarUrl: facts.get(h.athleteId)?.avatarUrl ?? null, gender: facts.get(h.athleteId)?.gender ?? null,
           groupId: facts.get(h.athleteId)?.groupId ?? null, seconds: null, paceHidden: true,

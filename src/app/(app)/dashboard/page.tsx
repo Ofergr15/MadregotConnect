@@ -7,8 +7,8 @@ import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { Calendar, ArrowRight, Flame } from 'lucide-react';
 import {
-  cn, getActivityWeekStart, getPlanWeekStart, isRecentlyPublished, israelDateAnchor,
-  activityWeekStart, activityLocalDateStr, activityDayRelation, israelToday, israelNow, toISODate,
+  cn, getPlanWeekStart, isRecentlyPublished, israelDateAnchor,
+  activityLocalDateStr, activityDayRelation, israelToday, israelNow, toISODate,
 } from '@/lib/utils';
 import { fetchActivities } from '@/lib/activities-client';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -124,20 +124,6 @@ interface RecentActivity {
   elevation_gain: number | null;
   has_polyline?: boolean;
   garmin_activity_id?: number;
-}
-
-/**
- * How many of these activities fall in the current activity week (Mon–Sun — the
- * watch's week, not the Sun–Sat plan week the hero above is showing).
- *
- * `activityWeekStart`, not `new Date(a.start_time) >= weekStart`: `start_time`
- * holds the athlete's own wall clock in a TIMESTAMPTZ, so local getters shift it
- * +3h in an Israel browser and a 22:30 Sunday run lands in NEXT week — dropped
- * from the count it belongs to. See the convention note in src/lib/utils.ts.
- */
-function countThisWeek(activities: Array<{ start_time: string }>): number {
-  const thisWeek = getActivityWeekStart(israelDateAnchor());
-  return activities.filter((a) => activityWeekStart(a.start_time) === thisWeek).length;
 }
 
 /**
@@ -285,7 +271,6 @@ export default function DashboardPage() {
     })();
   }, []);
   const [athleteName, setAthleteName] = useState<string>('');
-  const [weeklyRuns, setWeeklyRuns] = useState(0);
   // Week-streak — shown as a small flame badge in the stat strip (same source
   // MomentumCard/Profile→Statistics use, just the headline number, not the
   // full recap card).
@@ -343,7 +328,7 @@ export default function DashboardPage() {
   // one-time imperative flow (snapshot → sync → diff → maybe show a popup),
   // not a cacheable "fetch and display" read, so it doesn't belong in useApi
   // and — importantly — it no longer blocks the page: recentActivities/
-  // weeklyRuns/syncedActivity fill in whenever this resolves, same as before,
+  // syncedActivity fills in whenever this resolves, same as before,
   // but the hero above renders the moment stats/weekly are ready.
   useEffect(() => {
     async function load() {
@@ -445,10 +430,6 @@ export default function DashboardPage() {
           const filtered = allActs.filter((a: any) => a.athlete_id === myAthleteId);
           setRecentActivities(filtered.slice(0, 3));
           preSyncActivityIds = new Set(filtered.map((a: any) => a.id));
-
-          if (myAthleteId) {
-            setWeeklyRuns(countThisWeek(filtered));
-          }
         }
 
         // Sync Strava in the background without blocking the dashboard UI.
@@ -476,8 +457,6 @@ export default function DashboardPage() {
               const allActs = refreshData.activities || [];
               const filtered = allActs.filter((a: any) => a.athlete_id === myAthleteId);
               setRecentActivities(filtered.slice(0, 3));
-
-              setWeeklyRuns(countThisWeek(filtered));
 
               // This is the "sync just completed" moment: activities present now
               // that weren't in the pre-sync snapshot are genuinely new. `filtered`
@@ -662,7 +641,7 @@ export default function DashboardPage() {
   const heroWorkout = (() => {
     if (!todayW && !tomorrowW) return null;
 
-    // activityLocalDateStr, not a local-midnight comparison: see countThisWeek.
+    // activityLocalDateStr, not a local-midnight comparison: start_time is a wall clock (lib/utils.ts).
     // A 22:00 run used to read as tomorrow's, so the card kept insisting today's
     // workout wasn't done.
     const todayKm = recentActivities

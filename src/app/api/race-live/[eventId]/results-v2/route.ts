@@ -9,6 +9,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { loadRaceResultsV2 } from '@/lib/race-results/server';
 import { memberView, pickLocale, staffView } from '@/lib/race-results/view';
 import { errorCode } from '@/lib/errors/swallowed';
+import { readRunsHidden } from '@/lib/share/mask-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       if (sees) return sees(r.athleteId);
       return !testIds.has(r.athleteId) || self;
     });
-    return NextResponse.json({ enabled: true, ...memberView(visible, loaded.frame, locale), ...(loaded.missing && { missing: loaded.missing }) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    const others = visible.flatMap((r) => (r.watch && r.athleteId !== caller.athleteId ? [r.watch.activityId] : []));
+    const hidden = await readRunsHidden(db, others);
+    const hidesPace = (r: (typeof visible)[number]) => !!r.watch && r.athleteId !== caller.athleteId && !!hidden.get(r.watch.activityId)?.has('pace');
+    return NextResponse.json({ enabled: true, ...memberView(visible, loaded.frame, locale, hidesPace), ...(loaded.missing && { missing: loaded.missing }) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     console.error('race results v2 failed', eventId, errorCode(error));
     return NextResponse.json(internalErrorBody('results unavailable'), { status: 500 });

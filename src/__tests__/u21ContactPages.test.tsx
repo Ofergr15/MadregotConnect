@@ -161,6 +161,20 @@ describe('the staff\'s list', () => {
     expect(calls[1][1]).toMatchObject({ method: 'DELETE' });
     expect(screen.getByText('Noga Example')).toBeTruthy();
   });
+  it('a delete that worked: the row leaves the list, and nothing says that it failed', async () => {
+    answer = () => json({ items: [item], more: false, canMark: true });
+    show(<U21ContactRequests />);
+    await screen.findByText('Noga Example');
+    answer = () => json({ ok: true });
+    press(s.erase);
+    await screen.findByText(s.eraseTitle);
+    const yes = screen.getAllByRole('button', { name: s.erase });
+    fireEvent.click(yes[yes.length - 1]);
+    await waitFor(() => expect(screen.queryByText('Noga Example')).toBeNull());
+    expect(calls[1][0]).toBe(`/api/u21/contact/requests/${item.id}`);
+    expect(calls[1][1]).toMatchObject({ method: 'DELETE' });
+    expect(screen.queryByText(s.eraseFailed)).toBeNull();
+  });
   it('after the switch is off: read and erase alone, and it says so', async () => {
     answer = () => json({ items: [item], more: false, canMark: false });
     show(<U21ContactRequests />);

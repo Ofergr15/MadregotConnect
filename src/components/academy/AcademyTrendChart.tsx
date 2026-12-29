@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { PartialNote } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { TrendWeek } from '@/lib/academy/trends';
@@ -39,7 +40,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
   const t = useTranslations('academyTrendChart');
   const [metric, setMetric] = useState<Metric>('trainees');
   const [hover, setHover] = useState<number | null>(null);
-  const { data, error, mutate } = useApi<{ weeks: TrendWeek[] }>(`/api/academy/trends?weeks=12${coachScope ? '&scope=coach' : ''}`);
+  const { data, error, mutate } = useApi<{ weeks: TrendWeek[] }>(weekPlanUrl(`/api/academy/trends?weeks=12${coachScope ? '&scope=coach' : ''}`, useWeekPlan()));
   const weeks = data?.weeks ?? [];
   const tab = TABS.find((x) => x.key === metric)!;
   const n = weeks.length;

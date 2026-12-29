@@ -52,7 +52,7 @@ a proposal until the owner decides. `src/__tests__/joinFlow.test.ts` pins it.
   days after it was sent. The request itself stays, as before.
 - A member who deletes their account takes them along at once (the table below); after a deletion by staff they leave at the next nightly pass.
 - After an approval they stay with the request until then: **how long is an open owner decision.** They are never copied to `athletes`.
-- Rows of `onboarding_events` that only count codes (`join_code_*`, keyed hashes) are deleted after 2 days.
+- Rows of `onboarding_events` that only count (`join_code_*`; `u21_contact_asked`, one for each send of the U21 contact form; keyed hashes) are deleted after 2 days.
 - `member_password_tries` (after migration 467) holds keyed hashes of an address and a network and a time; rows older than two days go
   with the next password typed.
 - A code that proves a new address of a member (`/api/me/email`) is in `login_codes` with the member's id and a keyed hash of the
@@ -77,7 +77,7 @@ rows are worked out from runs that stay where they are, and this is the promise 
 - **Group chat (`run_meetup_messages`).** No chat retention was approved (see `cron/tick`:
   "No automatic chat purge"). `purgeExpiredChats` exists and stays unscheduled.
 - **Activities, plans, feed items, attendance, PRs.** That is the club's history, not logs.
-- **`onboarding_events`, `academy_candidate_events`.** Funnel analytics, small, owner-read. (All but the `join_code_*` rows, above.)
+- **`onboarding_events`, `academy_candidate_events`.** Funnel analytics, small, owner-read. (All but the rows that only count, above.)
   One row per try to connect Garmin (`garmin_connected`, `garmin_connect_failed`) is here too: the member, a reason code and the door.
   It goes with the account.
 - **`cron_runs`** (open PR #236): not on main yet. When it lands, add a rule (suggested 30 days).

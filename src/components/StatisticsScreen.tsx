@@ -3,6 +3,7 @@
 import { Flame } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { BigStat, PartialNote, SkeletonCard } from '@/components/ui';
 import { ProfileBest } from '@/components/ProfileBest';
 import { PersonalRecords } from '@/components/PersonalRecords';
@@ -30,7 +31,7 @@ interface SummaryData {
 export function StatisticsScreen({ athleteId, athleteName }: { athleteId: string; athleteName: string }) {
   const t = useTranslations('statisticsScreen');
   const { data, error, mutate } = useApi<SummaryData>(
-    athleteId ? `/api/athletes/summary?athleteId=${encodeURIComponent(athleteId)}` : null,
+    weekPlanUrl(athleteId ? `/api/athletes/summary?athleteId=${encodeURIComponent(athleteId)}` : null, useWeekPlan()),
   );
 
   const ratio = data?.activeWeeksRatio;

@@ -12,7 +12,7 @@ import { expectIosContract } from './helpers/ios-contract';
  * lookup (groupNumberForAthlete, its own pack-history tables) are faked.
  *
  * "a draft is never shown to a runner" is enforced since 2026-11-20 (scope.ts withoutDraftsFor);
- * /api/plans/weeks still lists draft weeks (dates only) — the one remaining KNOWN GAP.
+ * and in /api/plans/weeks since 2026-12-29.
  */
 
 type Row = Record<string, any>;
@@ -292,11 +292,14 @@ describe('GET /api/dashboard/weekly (plan part)', () => {
 describe('GET /api/plans/weeks', () => {
   it('→ { weekStarts: string[] } distinct, newest first', async () => {
     tables.weekly_plans = [plan({}), plan({ week_start_date: '2026-11-08' }), plan({ status: 'draft' })];
-    expect(await (await weeks.GET(new Request('http://x'))).json()).toEqual({ weekStarts: [WEEK, '2026-11-08'] });
+    expect(await (await weeks.GET(new Request('http://x'))).json()).toEqual({ weekStarts: [WEEK, '2026-11-08'], publishedWeekStarts: [WEEK, '2026-11-08'] });
   });
-  it('KNOWN GAP: lists weeks that have only a draft, or only ANOTHER athlete\'s personal row', async () => {
+  it('a week that has only a draft, or only another athlete\'s own row, is not a runner\'s; staff have both, and neither is said to be out', async () => {
     tables.weekly_plans = [plan({ week_start_date: '2026-11-22', status: 'draft' }), plan({ week_start_date: '2026-11-29', athlete_id: OTHER })];
-    expect((await (await weeks.GET(new Request('http://x'))).json()).weekStarts).toEqual(['2026-11-29', '2026-11-22']);
+    const read = async () => (await weeks.GET(new Request('http://x'))).json();
+    expect(await read()).toEqual({ weekStarts: [], publishedWeekStarts: [] });
+    caller = { athleteId: ME, isStaff: true, isSuperUser: false };
+    expect(await read()).toEqual({ weekStarts: ['2026-11-29', '2026-11-22'], publishedWeekStarts: [] });
   });
 });
 

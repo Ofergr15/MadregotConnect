@@ -6,6 +6,8 @@ import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 
 const api = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', () => ({
   useApi: (url: string | null) => ({ data: url ? api.data[url] : undefined }),
 }));

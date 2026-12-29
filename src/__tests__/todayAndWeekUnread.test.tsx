@@ -57,7 +57,50 @@ describe.each([['today', () => <TodayCards athleteId="me" />], ['the week', () =
   });
 });
 
-describe('today', () => {
+describe("the week", () => {
+  const REST = he.weekTab.rest;
+  it("the plan is still being read: neither \"no plan\" nor seven days of rest", async () => {
+    delete h.byKey[WEEK];
+    await show(<WeekTab athleteId="me" />);
+    expect(text()).not.toContain(he.weekTab.noPlan);
+    expect(text()).not.toContain(REST);
+  });
+  it("the plan was not read, or there is none: no day is called a day of rest", async () => {
+    h.byKey[WEEK] = FAILED;
+    await show(<WeekTab athleteId="me" />);
+    expect(text()).not.toContain(REST);
+    cleanup();
+    h.byKey[WEEK] = { data: { hasPlan: false, sessions: [], dailyDistances: [] } };
+    await show(<WeekTab athleteId="me" />);
+    expect(text()).toContain(he.weekTab.noPlan);
+    expect(text()).not.toContain(REST);
+  });
+  it("a week of one-day sessions alone has no plan that says rest", async () => {
+    h.byKey[WEEK] = { data: { hasPlan: true, hasClubPlan: false, sessions: [], dailyDistances: [], lane: null } };
+    await show(<WeekTab athleteId="me" />);
+    expect(text()).not.toContain(REST);
+  });
+  it("a day with no workout in a plan that was read is a day of rest", async () => {
+    await show(<WeekTab athleteId="me" />);
+    expect(text()).toContain(REST);
+  });
+});
+
+describe("today", () => {
+  const easy = { dayOfWeek: 2, key: 'k', name: 'קל', type: 'easy', kind: 'single', optional: false, kmMin: 10, kmMax: 10, durationSec: 0,
+    steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 10000, targetType: 'pace', targetPaceMinPerKm: 240, targetPaceMaxPerKm: 240, group2Pace: { min: 260, max: 260 }, group3Pace: { min: 300, max: 300 } }] };
+  it("no pack: today's workout is there, and no pack's pace is called theirs", async () => {
+    h.byKey[WEEK] = { data: { hasPlan: true, sessions: [easy], dailyDistances: [], lane: null } };
+    await show(<TodayCards athleteId="me" />);
+    expect(text()).toContain(he.todayHome.details);
+    expect(text()).not.toContain(he.todayHome.packPace);
+  });
+  it("in pack 2: its pace, as before", async () => {
+    h.byKey[WEEK] = { data: { hasPlan: true, sessions: [easy], dailyDistances: [], lane: 2 } };
+    await show(<TodayCards athleteId="me" />);
+    expect(text()).toContain(he.todayHome.packPace);
+    expect(text()).toContain('4:20');
+  });
   it('the runs were not read: said beside the day, with a retry', async () => {
     h.byKey[RUNS] = FAILED;
     await show(<TodayCards athleteId="me" />);

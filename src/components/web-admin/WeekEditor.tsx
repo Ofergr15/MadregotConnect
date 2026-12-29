@@ -650,7 +650,8 @@ export function WeekEditor() {
           <div className="mt-4 overflow-x-auto rounded-card bg-card p-4">
             <p className="mb-1 text-xs text-ink-500">{t('pasteHint')}</p>
             <p className="mb-3 text-xs text-ink-500" dir="rtl">{t('paceHint')}</p>
-            <table className="w-full table-fixed border-collapse text-start">
+            {/* The minimum leaves the notes a width of their own: the other columns fill a 1,280 px screen. */}
+            <table className="w-full min-w-[70rem] table-fixed border-collapse text-start">
               <colgroup>
                 <col className="w-24" /><col className="w-44" /><col className="w-28" /><col className="w-16" />
                 <col className="w-28" /><col className="w-56" /><col className="w-24" /><col /><col className="w-20" />

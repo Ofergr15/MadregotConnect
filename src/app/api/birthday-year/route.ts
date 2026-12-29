@@ -60,6 +60,11 @@ export async function GET(request: Request) {
       // The admin typed the run of the year's official time and name: without that run they go too.
       if (shown !== story.stats && !shown.moment) story.config = { ...story.config, momentSeconds: null, momentTitle: null };
       story.stats = shown;
+      // A record and the run of the year are a time over a distance: without the pace they go, in the form above.
+      if ((shown.bests?.length || shown.moment) && (await readYearShareHidden(supabase, athleteId, shown)).includes('pace')) {
+        story.stats = { ...shown, bests: [], moment: null };
+        story.config = { ...story.config, momentSeconds: null, momentTitle: null };
+      }
     }
     // Start/finish privacy zone (lib/privacy/route-trim.ts): a teammate opening someone's
     // birthday story gets the run of the year minus its first/last 200 m.

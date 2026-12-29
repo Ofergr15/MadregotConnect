@@ -13,7 +13,11 @@ Tests: `src/__tests__/weeklyPlanContract.test.ts`. All reads need a session (`Au
   - `publishedAt` = `created_at` only when status is `pushed`. For `partial` (sent, some pushes failed) it is `null`.
   - `ownPlan: true` = the caller's personal academy week (`athlete_id` = me), not the club plan (`athlete_id` NULL).
 - `lane=mine` → the caller's pace lane of the club week (`lane` 1–3). An own academy plan is returned as is.
+- Which pack: the one they were in when the week began. None then, and placed during the week: the first pack they were placed in
+  that week, also for `lane=<athlete id>` (since 2026-12-29). In no pack at all: `lane=mine` answers `lane: null` with every pack's
+  pace; `lane=<athlete id>` answers the middle pack. The pack moves not read is a 500.
 - Day-only sessions can produce `hasPlan:true, hasClubPlan:false`. With `lane=mine` that answer still names the caller's `lane`: a one-day session carries every pack's pace, and the lane picks which one is theirs.
+- A one-day session on a day that the club's week leaves empty, or only calls a rest, is that day's session (the rest is not sent beside it). A rest in a runner's own week stays.
 
 ### Which row wins for a week
 1. Your own personal row beats the club row, whatever the status. It stops counting once you leave the academy (`is_academy:false`), unless it is a manual week.
@@ -32,9 +36,10 @@ Tests: `src/__tests__/weeklyPlanContract.test.ts`. All reads need a session (`Au
 - Also returns `hasPlan`, `hasClubPlan`, `publishedAt`, `weekDelta`, `prevWeekTotal`, `weeklyVolumes`, `longRunProgression`.
 - Cached for 300 s server-side.
 
-## `GET /api/plans/weeks` → `{ weekStarts: string[] }`
+## `GET /api/plans/weeks` → `{ weekStarts: string[], publishedWeekStarts: string[] }`
 - Distinct weeks, newest first.
-- Known gap: it includes draft-only weeks and weeks that only hold another athlete's personal row.
-  Treat it as "weeks that may have a plan". Ask `/plans/week` for each one.
+- `weekStarts`: for a runner, the club's weeks and their own, without drafts (since 2026-12-29). Staff get every week.
+- `publishedWeekStarts`: the weeks that are out, of the club's and the reader's own. The website says "uploaded" by it.
+- A failed read is a 500, not an empty list.
 
 `GET /api/plans` (raw rows) is staff-only: 403 for a runner.

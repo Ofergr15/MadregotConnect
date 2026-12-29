@@ -1,3 +1,4 @@
+import { dropPlanCopies } from '@/lib/plans/drop-copies';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
@@ -409,6 +410,7 @@ export async function afterPackMove(
 ): Promise<void> {
   if (p.fromGroupId === p.toGroupId) return;
   if (!p.historyWritten) await recordPackChange(supabase, p);
+  dropPlanCopies(); // the board reads whose paces are theirs with the week
   try {
     const { syncGroupChats } = await import('@/lib/group-chat/server');
     await syncGroupChats(supabase as never, [p.fromGroupId, p.toGroupId], { moved: p.athleteId });

@@ -17,6 +17,8 @@ import { isStaffOnlyPath, mayOpenStaffPage } from '@/lib/auth/staff-pages';
 import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
 
 const h = vi.hoisted(() => ({ byKey: {} as Record<string, { data?: unknown; error?: unknown; isLoading?: boolean }>, keys: [] as string[] }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', () => ({
   useApi: (k: string) => { h.keys.push(k); return h.byKey[k] ?? h.byKey['*'] ?? {}; },
   apiHeaders: async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer t' }),

@@ -3,6 +3,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr } from '@/lib/utils';
+import { isRest } from '@/lib/practice/club-day';
 import { fromRow, lateForClient } from './model';
 import { secondsOfReader, withTheirs } from './second';
 
@@ -38,9 +39,14 @@ export async function daySessionWorkouts(weekStart: string, reader?: string | nu
   }));
 }
 
-/** The plan's workouts (its first pace lane, as the week views read it) plus the one-day sessions on days it leaves empty. */
-export function mergeDaySessions(parsed: unknown, days: ParsedWorkout[]): { workouts: ParsedWorkout[] } {
+/**
+ * The plan's workouts (its first pace lane, as the week views read it) plus the one-day sessions on days it leaves empty.
+ * `club`: the plan is the club's. A rest its coach wrote there leaves the day empty, as in planCoversDay, and the session takes its
+ * place. In a runner's own week a rest is that runner's, and stays.
+ */
+export function mergeDaySessions(parsed: unknown, days: ParsedWorkout[], club = false): { workouts: ParsedWorkout[] } {
   const plan = extractWorkouts(parsed);
-  const taken = new Set(plan.map((w) => w.dayOfWeek));
-  return { workouts: [...plan, ...days.filter((d) => !taken.has(d.dayOfWeek))] };
+  const taken = new Set(plan.filter((w) => !club || !isRest(w)).map((w) => w.dayOfWeek));
+  const shown = days.filter((d) => !taken.has(d.dayOfWeek));
+  return { workouts: [...plan.filter((w) => taken.has(w.dayOfWeek) || !shown.some((d) => d.dayOfWeek === w.dayOfWeek)), ...shown] };
 }

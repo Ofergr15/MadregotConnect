@@ -62,15 +62,19 @@ export function isClubRecordPayload(p: unknown): p is ClubRecordPayload {
   return !!p && typeof p === 'object' && (p as { kind?: unknown }).kind === CLUB_RECORD_KIND;
 }
 
-/** Hidden pace on the card → no times (the record itself is still news). */
-export function maskClubRecordPayload<T>(payload: T): T {
+/** Whose time a card leaves out: the holder's, and the one's before. */
+export interface CardTimesHidden { now: boolean; previous: boolean }
+
+/** Hidden pace on the card, or on a run it is about (`run`) → no times (the record itself is still news). */
+export function maskClubRecordPayload<T>(payload: T, run?: CardTimesHidden): T {
   if (!isClubRecordPayload(payload)) return payload;
   const hidden = (payload as unknown as { hiddenFields?: unknown }).hiddenFields;
-  if (!Array.isArray(hidden) || !hidden.includes('pace')) return payload;
+  const whole = Array.isArray(hidden) && hidden.includes('pace');
+  if (!whole && !run?.now && !run?.previous) return payload;
   return {
     ...payload,
-    seconds: null,
-    previous: payload.previous ? { ...payload.previous, seconds: null } : null,
+    seconds: whole || run?.now ? null : payload.seconds,
+    previous: payload.previous ? { ...payload.previous, seconds: whole || run?.previous ? null : payload.previous.seconds } : null,
   } as T;
 }
 

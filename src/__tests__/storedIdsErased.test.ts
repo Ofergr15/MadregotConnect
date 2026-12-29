@@ -119,6 +119,17 @@ describe('eraseStoredIds', () => {
     expect(keys()).toEqual([`injured_pack:${NEAR}`, `injured_pack:${NEAR2}`].sort());
   });
 
+  it('a result they hid from their pack goes, and a range they set stays without their id', async () => {
+    const entry = (by: string | null) => ({ from: '2026-12-30', steady: 15, repeats: 3, by, at: AT });
+    setting(`pack_hidden:${ME}:${PACK}`); setting(`pack_hidden:${NEAR}:${PACK}`);
+    setting(`pack_pace_range:${PACK}`, JSON.stringify([entry(NEAR), entry(ME)])); setting(`pack_pace_range:${PACK2}`, JSON.stringify([entry(NEAR)]));
+    const r = await eraseStoredIds(c(), ME);
+    expect(r).toEqual({ found: 2, removed: { app_settings: 1, 'app_settings (by)': 1 }, failed: [] });
+    expect(keys()).toEqual([`pack_hidden:${NEAR}:${PACK}`, `pack_pace_range:${PACK}`, `pack_pace_range:${PACK2}`].sort());
+    expect(valueOf(`pack_pace_range:${PACK}`)).toEqual([entry(NEAR), entry(null)]);
+    expect(valueOf(`pack_pace_range:${PACK2}`)).toEqual([entry(NEAR)]);
+  });
+
   it('the draft of the easy week they wrote stays, without their id', async () => {
     const draft = { v: 1, id: 'd1', week: '2026-12-27', days: { 1: 30, 3: 30, 5: 40 }, own: {}, by: ME, at: AT, put: [NEAR], told: [NEAR] };
     setting('injured_pack_draft', JSON.stringify(draft));
@@ -141,7 +152,7 @@ describe('eraseStoredIds', () => {
   });
 
   it.each([
-    ['app_settings', 'packwelcome:%:'], ['app_settings', 'packjoin:%'], ['app_settings', 'birthday_year'], ['app_settings', 'connectnudge'], ['app_settings', 'connectfail'], ['app_settings', 'value='], ['app_settings', 'feedback_question'], ['app_settings', 'watch_try'], ['app_settings', 'askclosed'], ['app_settings', 'norunhandled'], ['app_settings', 'injured_pack:%'], ['app_settings', 'event_cancelled'],
+    ['app_settings', 'packwelcome:%:'], ['app_settings', 'packjoin:%'], ['app_settings', 'birthday_year'], ['app_settings', 'connectnudge'], ['app_settings', 'connectfail'], ['app_settings', 'value='], ['app_settings', 'feedback_question'], ['app_settings', 'watch_try'], ['app_settings', 'askclosed'], ['app_settings', 'norunhandled'], ['app_settings', 'injured_pack:%'], ['app_settings', 'pack_hidden'], ['app_settings', 'pack_pace_range'], ['app_settings', 'event_cancelled'],
     ['scheduled_notifications', ''], ['feature_enablements', ''],
   ])('one read that fails (%s %s) = nothing at all is deleted, and it says so', async (table, filter) => {
     fill();

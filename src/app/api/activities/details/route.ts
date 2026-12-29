@@ -263,6 +263,7 @@ async function handleGET(request: Request) {
       paceHidden = hidden.has('pace');
       if (hidden.has('pace')) {
         activity.average_pace = null;
+        activity.avg_stride_length = null; // with the cadence it is the pace
         for (const sp of splits as unknown as Array<Record<string, unknown>>) { sp.averagePace = null; sp.duration = null; }
       }
       if (hidden.has('heart_rate')) {

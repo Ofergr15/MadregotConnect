@@ -25,6 +25,8 @@ export { SEND_RUNNING, SEND_RUNNING_ERROR, SEND_RUNNING_MESSAGE } from './send-w
 
 /** name → when it stops counting. This process only. */
 const here = new Map<string, number>();
+/** For tests: a run that "died" in one test is still in this process in the next. */
+export const forgetHeldHere = () => here.clear();
 const nameOf = (athleteId: string, date: string) => `watch-send:${athleteId}:${date}`;
 
 export type SendLockOutcome<T> = { busy: false; value: T } | { busy: true };

@@ -511,6 +511,8 @@ const NATIVE_KEYS = [
   "native_plan_same_reading",
   "native_plan_file_week",
   "native_easy_week",
+  "native_academy_one_programme",
+  "native_feed_pack_card",
 ] as const;
 
 

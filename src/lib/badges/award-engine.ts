@@ -28,6 +28,7 @@ import { attachLapsForPrs } from '@/lib/prs/attach-laps';
 import { readPrExclusions, type PrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { noPracticeDates } from '@/lib/practice/club-day';
+import { clubWeekChoice } from '@/lib/week-choice-club';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 // Keep in sync with the CHECK constraint in 059_badges.sql. Only the types
@@ -414,13 +415,16 @@ export async function checkAndAwardBadges(
           .order('id')
           .range(from, to),
     );
+    // The club's week, like the streak on the boards. A badge already given is never looked at again (`alreadyAwarded`),
+    // so a streak that is shorter in the other week takes nothing away.
+    const { startDay } = await clubWeekChoice(supabase);
     const weekKeys = new Set<string>();
     for (const a of data) {
       if (!(a.distance && a.distance > 0)) continue;
       if (a.activity_type && !PR_RUN_TYPES.includes(a.activity_type)) continue;
-      weekKeys.add(activityWeekStart(a.start_time));
+      weekKeys.add(activityWeekStart(a.start_time, startDay));
     }
-    streakCache = computeWeekStreak(weekKeys);
+    streakCache = computeWeekStreak(weekKeys, new Date(), startDay);
     return streakCache;
   };
 

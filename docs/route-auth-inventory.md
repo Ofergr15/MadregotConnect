@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (728 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (733 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -206,8 +206,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/account/delete-request` | DELETE,GET,POST | notifyStaff, resolveVerifiedCaller | verified |
 | `/api/account/delete` | POST | resolveVerifiedCaller, isFeatureEnabled, notifyStaff | verified |
 | `/api/activities/[id]/kudos` | DELETE,GET,POST | notifyFeedInteraction, resolveVerifiedCaller | verified |
+| `/api/activities/[id]/pack-result` | PUT | resolveVerifiedCaller, own run only | verified |
 | `/api/activities/[id]/lane` | POST | resolveVerifiedCaller | verified |
 | `/api/activities/[id]/plan-match` | GET | resolveVerifiedCaller, staff | verified |
+| `/api/activities/[id]/share` | GET | resolveVerifiedCaller, admin | verified |
 | `/api/activities/analysis` | GET | resolveVerifiedCaller, staff | verified |
 | `/api/activities/details` | GET | resolveVerifiedCaller, staff | verified |
 | `/api/activities/gpx` | GET | resolveVerifiedCaller | verified |
@@ -624,6 +626,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/evening-map` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
+| `/api/packs/[id]/cheer` | DELETE,POST | resolveVerifiedCaller | verified |
+| `/api/packs/[id]/pace-range` | GET,PUT | resolveVerifiedCaller + a leader of this pack, or staff | verified |
+| `/api/packs/[id]/pace-view` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/pain-answers` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/week-aggregate` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/week-summary` | GET | requireStaffCaller | verified |

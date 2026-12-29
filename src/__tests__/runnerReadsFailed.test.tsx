@@ -8,6 +8,8 @@ import he from '../../messages/he.json';
 /** What a runner or a trainee sees when a read failed: that it was not loaded, with a retry, and never "there is none". */
 type Read = { data?: unknown; error?: unknown; isValidating?: boolean };
 const h = vi.hoisted(() => ({ reads: {} as Record<string, Read>, retried: [] as string[], fetch: (_u: string): Response | null => null, features: true as boolean }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<object>()),
   apiHeaders: async () => ({}),

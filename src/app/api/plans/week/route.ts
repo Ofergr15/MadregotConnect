@@ -11,6 +11,7 @@ import { pickedOneByHand } from '@/lib/plans/by-hand';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
+import { packOn, readPackHistory } from '@/lib/groups/pack-history';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
@@ -95,8 +96,13 @@ export async function GET(req: NextRequest) {
     ]);
     // Not `hasPlan: false`: that says the coach wrote nothing, and a phone keeps it as its saved copy.
     if (rowsError) throw rowsError;
+    // No pack: no list is theirs. Null, and the week with every pack's pace, as the page that shows them all; lane 2 was pack 2's paces called their own. Only `mine`: the pack page reads a pack's week through a member, by its number.
+    const noPack = laneParam === 'mine' && !!whoseRead?.data && 'group_id' in whoseRead.data && whoseRead.data.group_id === null
+      // Out of a pack since the week began: it is still that pack's week. Moves not read: an error, as for the lane.
+      && !packOn(await readPackHistory(supabase, [whose as string], { orThrow: true }), null, weekStart);
     // Pack not read: an error, because every screen draws a missing lane as the middle pack.
     const readLane = (): Lane | null => {
+      if (noPack) return null;
       if (laneRead && !laneRead.ok) throw laneRead.e;
       return laneRead?.v ?? null;
     };
@@ -130,7 +136,7 @@ export async function GET(req: NextRequest) {
 
     let parsed = plan.parsed_workouts;
     let lane: Lane | null = null;
-    if (laneOf && !plan.athlete_id) {
+    if (laneOf && !plan.athlete_id && !noPack) {
       const mine = readLane() as Lane;
       lane = mine;
       const workouts = laneWorkouts(plan.parsed_workouts, mine);
@@ -139,7 +145,7 @@ export async function GET(req: NextRequest) {
       else lane = null;
     }
 
-    const breakdown = buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts) : parsed);
+    const breakdown = buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts, !plan.athlete_id) : parsed);
     // Lets the frontend show a "New" badge for a couple of days after the
     // plan first went out — not athlete-specific (no per-athlete read state
     // exists), but a reasonable proxy since a coach typically pushes once.

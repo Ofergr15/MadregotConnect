@@ -9,8 +9,9 @@ import { readPrExclusions } from '@/lib/prs/exclusions-store';
 import { classifyRun, paceAtHr, type PaceRunInput } from '@/lib/fitness/pace-at-hr';
 import {
   activityLocalDateStr, activityWeekStart, addDaysToDateStr, computeWeekStreak,
-  getActivityWeekStart, israelDateAnchor, israelToday,
+  israelDateAnchor, israelToday, weekStartOn,
 } from '@/lib/utils';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 import { errorCode } from '@/lib/errors/swallowed';
 
@@ -21,7 +22,7 @@ const PACE_WEEKS = 52;
 
 type Row = RunActivityRow & { id: string };
 
-// GET /api/me/progress-summary
+// GET /api/me/progress-summary[?week=plan]
 //   -> { paceAtHr: { band, months: [{ month, paceSecPerKm }] } | null,
 //        records: { [bucket]: RecordBreak[] },
 //        streak: { weeks, since, qualityDays } }
@@ -32,7 +33,7 @@ type Row = RunActivityRow & { id: string };
 //   paceAtHr   lib/fitness/pace-at-hr (the PaceAtHrCard's own math), its headline
 //              band's last shown point in each calendar month
 //   records    computeRecordHistory with the same laps + exclusions as the stats route
-//   streak     computeWeekStreak (activity week, Monday) — the momentum card's number;
+//   streak     computeWeekStreak (activity week, Monday; Sunday with `week=plan`) — the momentum card's number;
 //              qualityDays = distinct days inside it with a run classifyRun calls
 //              interval or progressive
 //
@@ -62,12 +63,13 @@ export async function GET(request: Request) {
     const records = computeRecordHistory(applyPrLaps(filterQualifyingRuns(runs), prLaps), exclusions);
 
     const now = new Date();
-    const weekKeys = new Set(runs.map(r => activityWeekStart(r.start_time)));
-    const weeks = computeWeekStreak(weekKeys, now);
+    const choice = weekChoiceOf(request);
+    const weekKeys = new Set(runs.map(r => activityWeekStart(r.start_time, choice.startDay)));
+    const weeks = computeWeekStreak(weekKeys, now, choice.startDay);
     const anchor = israelDateAnchor(now);
-    const lastWeek = weekKeys.has(getActivityWeekStart(anchor))
-      ? getActivityWeekStart(anchor)
-      : getActivityWeekStart(new Date(anchor.getTime() - 7 * 86400_000));
+    const lastWeek = weekKeys.has(weekStartOn(anchor, choice.startDay))
+      ? weekStartOn(anchor, choice.startDay)
+      : weekStartOn(new Date(anchor.getTime() - 7 * 86400_000), choice.startDay);
     const since = weeks > 0 ? addDaysToDateStr(lastWeek, -7 * (weeks - 1)) : null;
 
     // Laps are the heavy column, so only over the window either card needs.
@@ -108,6 +110,7 @@ export async function GET(request: Request) {
       paceAtHr: pace,
       records,
       streak: { weeks, since, qualityDays: quality.size },
+      ...choice.echo,
     });
   } catch (err: any) {
     console.error('[me/progress-summary] failed:', errorCode(err));

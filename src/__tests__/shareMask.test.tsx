@@ -18,6 +18,8 @@ import type { FeedItem } from '@/lib/feed/project';
 /** What a shared picture leaves out (lib/share/mask.ts), and that each share really goes through it. */
 
 const api = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as string[], error: undefined as unknown, viewing: false, readOnly: 0, answer: undefined as undefined | (() => Promise<unknown>) }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({}),
   // The answer to one request, as the server gives it at that moment; nothing set = still on its way.

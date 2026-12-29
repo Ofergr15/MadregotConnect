@@ -136,9 +136,9 @@ function tellUnread(err: unknown): void {
 /** Is that day the easy week's? */
 const holds = (m: EasyMark, date: string): boolean => m.on && (!m.heldFrom || date >= m.heldFrom);
 
-/** Who of these is on an easy week that has begun by `by` (not given: also one that is still to begin). Throws EasyNotRead. */
-export async function onEasyWeek(db: Db, athleteIds: string[], by?: string): Promise<Set<string>> {
-  return new Set([...await easyMarks(db, athleteIds)].filter(([, m]) => m.on && (!by || holds(m, by))).map(([id]) => id));
+/** Who of these is on an easy week that has begun by `by` (not given: also one that is still to begin). Throws EasyNotRead. `sure`: as in easyMarks. */
+export async function onEasyWeek(db: Db, athleteIds: string[], by?: string, o: { sure?: boolean } = {}): Promise<Set<string>> {
+  return new Set([...await easyMarks(db, athleteIds, o)].filter(([, m]) => m.on && (!by || holds(m, by))).map(([id]) => id));
 }
 
 /** Who of these a club send of `date` does not go to: they are on an easy week, or were until that very day. Throws EasyNotRead. */
@@ -153,16 +153,18 @@ export async function easyOutsideFrom(db: Db, athleteIds: string[], ms = SCREEN_
 
 /**
  * The same, and in the same read the rows of one more switch (`also`), so that a feed page asks once and not twice. `rows`: null = they were not
- * read here (nobody uses the easy week, so nothing was asked; the read failed; or the list was cut), and the caller asks by itself. Never throws.
+ * read here (nobody uses the easy week, so nothing was asked; the read failed; or the list was cut), and the caller asks by itself. Never throws,
+ * unless `sure`: then it is always read, and not read throws.
  */
-export async function easyOutsideWith(db: Db, athleteIds: string[], also: FeatureKey | null, ms = SCREEN_LIMIT_MS): Promise<{ easy: Map<string, string>; rows: EnablementRow[] | null }> {
+export async function easyOutsideWith(db: Db, athleteIds: string[], also: FeatureKey | null, ms = SCREEN_LIMIT_MS, o: { sure?: boolean } = {}): Promise<{ easy: Map<string, string>; rows: EnablementRow[] | null }> {
   try {
-    if (unusedAt && Date.now() - unusedAt < ASK_AGAIN_MS) return { easy: new Map(), rows: null };
+    if (!o.sure && unusedAt && Date.now() - unusedAt < ASK_AGAIN_MS) return { easy: new Map(), rows: null };
     // One read for all the questions, and none for a minute after it said that nobody uses this.
     const now = Date.now();
     const { data, error } = await withTimeout(Promise.resolve(db.from('feature_enablements').select('feature, scope_type, scope_id, enabled, set_at').in('feature', [EASY_MARK, EASY_SWITCH, ...(also ? [also] : [])]).limit(READ_AT_MOST)), ms, EASY_MARK);
     if (error && !isMissingTable(error)) throw error;
     const all = (error ? [] : data ?? []) as Array<EnablementRow & { set_at?: string | null }>;
+    if (o.sure && all.length >= READ_AT_MOST) throw new Error('the list was cut');
     const rows = all.filter((r) => r.feature === EASY_MARK || r.feature === EASY_SWITCH);
     askedAt = now;
     used = rows.length > 0;
@@ -174,6 +176,7 @@ export async function easyOutsideWith(db: Db, athleteIds: string[], also: Featur
     const easy = new Map([...marks].filter(([, m]) => m.on).map(([id, m]) => [id, m.heldFrom ? firstWeek(m.heldFrom) : ''] as const));
     return { easy, rows: also && all.length < READ_AT_MOST ? all.filter((r) => r.feature === also) : null };
   } catch (err) {
+    if (o.sure) throw new EasyNotRead(err);
     console.error('[watch/easy-hold] who is on an easy week was not read:', errorCode(err));
     return { easy: new Map(), rows: null };
   }

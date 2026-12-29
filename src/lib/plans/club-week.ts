@@ -48,11 +48,12 @@ export function noClubWeekFor(athletes: Who[], history: PackHistoryRow[], youth:
  * is then unknown, and neither a grade against it nor "no plan" is an answer.
  * `stored`: for the matcher, which deletes what is not theirs. It does not ask for the marks: they can be taken off, and the matches must still be there.
  * `weeks`: the only weeks asked about. With none that follows the rule only the marks are read, so an old week is not failed by the other reads.
+ * `orThrow`: whose plan is outside the system that was not read throws too (planOutsideFrom).
  */
-export async function loadNoClubWeek(db: Db, athleteIds: string[], opts: { whenAsked?: boolean; everyWeek?: boolean; stored?: boolean; weeks?: string[] } = {}): Promise<NoClubWeek> {
+export async function loadNoClubWeek(db: Db, athleteIds: string[], opts: { whenAsked?: boolean; everyWeek?: boolean; stored?: boolean; weeks?: string[]; orThrow?: boolean } = {}): Promise<NoClubWeek> {
   const ids = [...new Set(athleteIds)];
   if (!ids.length) return () => false;
-  const outsideRead: Promise<PlanOutside> = opts.stored ? Promise.resolve(new Map()) : planOutsideFrom(db, ids);
+  const outsideRead: Promise<PlanOutside> = opts.stored ? Promise.resolve(new Map()) : planOutsideFrom(db, ids, { orThrow: opts.orThrow });
   if (!opts.everyWeek && (!CLUB_WEEK_RULE_FROM || (opts.weeks && !opts.weeks.some(clubWeekRuleOn)))) {
     const outside = await outsideRead;
     return (athleteId, weekStart) => isPlanOutside(outside, athleteId, weekStart);

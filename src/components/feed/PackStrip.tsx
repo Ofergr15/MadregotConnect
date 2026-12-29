@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { resolveGroup } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { packWeek, type BoardEntry } from '@/lib/packs/pack-week';
@@ -18,7 +19,8 @@ interface Roster { id: string; name: string; athletes?: Array<{ id: string; name
 export function PackStrip({ groupId }: { groupId: string }) {
   const t = useTranslations('pack');
   const { data: groupsData } = useApi<{ groups?: Roster[] }>('/api/groups');
-  const { data: lb } = useApi<{ groupLeaderboards?: Record<string, BoardEntry[]> }>('/api/groups/leaderboard');
+  const weekPlan = useWeekPlan();
+  const { data: lb } = useApi<{ groupLeaderboards?: Record<string, BoardEntry[]> }>(weekPlanUrl('/api/groups/leaderboard', weekPlan));
   const group = (groupsData?.groups || []).find((g) => g.id === groupId);
   const me = typeof window !== 'undefined' ? localStorage.getItem('athlete_id') : null;
   const members = useMemo(() => (group?.athletes || []).filter((a) => a.status === 'active' && a.name), [group]);

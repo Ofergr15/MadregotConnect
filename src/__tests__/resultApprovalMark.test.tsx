@@ -11,6 +11,8 @@ import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 
 const h = vi.hoisted(() => ({ byUrl: {} as Record<string, unknown>, me: 'me', asked: [] as string[], on: true as boolean | null, home: false }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', () => ({
   useApi: (url: string | null) => {
     if (url) h.asked.push(url);

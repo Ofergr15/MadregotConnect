@@ -1,7 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
-import { enablementRows } from '@/lib/features/server';
+import { enablementRows, readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { AcademySettings, normalizeSettings, DEFAULT_ACADEMY_SETTINGS } from './settings';
 
@@ -24,9 +24,16 @@ export async function readAcademySettings(): Promise<AcademySettings> {
 // The coach's academy settings for reading only (grading, reports): the defaults if unset, not migrated,
 // or not readable right now. Never throws — callers get usable defaults, and must never save them back.
 // With `run_no_distance_half_time` on, the tolerances say so (adherence.ts `noKmByTime`); off or not read, nothing is added.
-export async function loadAcademySettings(): Promise<AcademySettings> {
-  const [settings, noKmByTime] = await Promise.all([savedOrDefault(), noKmByTimeOn()]);
+// `orThrow`: for an answer about other people, a failed read throws instead of the defaults.
+export async function loadAcademySettings(opts: { orThrow?: boolean } = {}): Promise<AcademySettings> {
+  const [settings, noKmByTime] = await Promise.all(opts.orThrow ? [readAcademySettings(), noKmByTimeRead()] : [savedOrDefault(), noKmByTimeOn()]);
   return noKmByTime ? { ...settings, tolerances: { ...settings.tolerances, noKmByTime } } : settings;
+}
+
+async function noKmByTimeRead(): Promise<boolean> {
+  const { rows, failed } = await readEnablementRows(['run_no_distance_half_time']);
+  if (failed) throw new Error('the switch run_no_distance_half_time was not read');
+  return resolveClubScope('run_no_distance_half_time', rows ?? []);
 }
 
 async function noKmByTimeOn(): Promise<boolean> {

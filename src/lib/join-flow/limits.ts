@@ -1,5 +1,6 @@
-import { createHmac } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { errorCode } from '@/lib/errors/swallowed';
 import { APP_VERSION } from '@/lib/version';
 
 const HOUR_MS = 3_600_000;
@@ -32,8 +33,9 @@ export const CODE_LIMITS = {
 export const STEP_ASKED = 'join_code_asked';
 export const STEP_UNKNOWN = 'join_code_unknown';
 export const STEP_HALF = 'join_code_half';
+export const STEP_U21_CONTACT = 'u21_contact_asked';
 /** Rows that only count. The nightly job deletes them after two days (lib/retention/policy). */
-export const LIMIT_STEPS = [STEP_ASKED, STEP_UNKNOWN, STEP_HALF] as const;
+export const LIMIT_STEPS = [STEP_ASKED, STEP_UNKNOWN, STEP_HALF, STEP_U21_CONTACT] as const;
 
 /** A keyed hash: the counting rows never hold an address or a network. Throws without a key. */
 export function keyed(label: string, value: string): string {
@@ -67,9 +69,9 @@ async function counts(db: SupabaseClient, rules: Rule[]): Promise<number[]> {
 }
 
 /** Written first and counted with itself, so many at once cannot all pass. Throws when it cannot count. */
-async function take(db: SupabaseClient, step: string, meta: Record<string, string>, rules: Rule[]): Promise<boolean> {
+async function take(db: SupabaseClient, step: string, meta: Record<string, string>, rules: Rule[], id?: string): Promise<boolean> {
   if ((await counts(db, rules)).some((n, i) => n >= rules[i].max)) return false;
-  const { error } = await db.from('onboarding_events').insert({ step, app_version: APP_VERSION, meta });
+  const { error } = await db.from('onboarding_events').insert({ ...(id ? { id } : {}), step, app_version: APP_VERSION, meta });
   if (error) throw error;
   return (await counts(db, rules)).every((n, i) => n >= 1 && n <= rules[i].max);
 }
@@ -112,5 +114,34 @@ export async function reachedHalf(db: SupabaseClient): Promise<boolean> {
     return await take(db, STEP_HALF, {}, [{ step: STEP_HALF, ms: DAY_MS, max: 1 }]);
   } catch {
     return false;
+  }
+}
+
+/** Sends of the U21 contact form in an hour. Proposals until the owner decides. Many phones of one mobile network can share an address. */
+export const U21_CONTACT_LIMITS = { numberOnNetworkHour: 5, networkHour: 40 } as const;
+
+/**
+ * May these details be left (lib/u21/contact-submit)? Counted for a network with a number, and for a network; never for a number alone,
+ * which would let a stranger block it. Throws when it cannot count: then nobody passes. `giveBack` takes this send out of the count again
+ * (it was not kept); a refused one is out already, so trying on does not make the wait longer.
+ */
+export async function mayLeaveU21Contact(db: SupabaseClient, phone: string, ip: string): Promise<{ ok: boolean; giveBack: () => Promise<void> }> {
+  const net = keyed('u21-net-v1', networkOf(ip));
+  const pair = keyed('u21-pair-v1', `${phone}|${networkOf(ip)}`);
+  const id = randomUUID();
+  const giveBack = async () => {
+    const { error } = await db.from('onboarding_events').delete().eq('id', id).eq('step', STEP_U21_CONTACT).then((r) => r, (e: unknown) => ({ error: e }));
+    if (error) console.error('[u21/contact] a send stayed in the count:', errorCode(error));
+  };
+  const rule = (field: string, value: string, max: number): Rule => ({ step: STEP_U21_CONTACT, field, value, ms: HOUR_MS, max });
+  try {
+    const ok = await take(db, STEP_U21_CONTACT, { net, pair }, [
+      rule('pair', pair, U21_CONTACT_LIMITS.numberOnNetworkHour), rule('net', net, U21_CONTACT_LIMITS.networkHour),
+    ], id);
+    if (!ok) await giveBack();
+    return { ok, giveBack };
+  } catch (error) {
+    await giveBack();   // it may have been written
+    throw error;
   }
 }

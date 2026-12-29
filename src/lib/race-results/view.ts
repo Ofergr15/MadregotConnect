@@ -25,7 +25,7 @@ export function unofficialTag(locale: Locale): string {
   return createTranslator({ locale, messages: MESSAGES[locale], namespace: 'raceResults' })('unofficialTag');
 }
 
-const publicWatch = (w: WatchRef | null) => (w ? { activityId: w.activityId, source: w.source, sec: w.sec, distanceM: w.distanceM, paceSecPerKm: w.paceSecPerKm, hasMap: w.hasMap } : null);
+const publicWatch = (w: WatchRef | null, noPace = false) => (w ? { activityId: w.activityId, source: w.source, sec: w.sec, distanceM: w.distanceM, paceSecPerKm: noPace ? null : w.paceSecPerKm, hasMap: w.hasMap } : null);
 
 export const THRESHOLDS = {
   distanceTolerance: WATCH_DISTANCE_TOLERANCE,
@@ -34,7 +34,8 @@ export const THRESHOLDS = {
   gapFlagRatio: GAP_FLAG_RATIO,
 } as const;
 
-export function memberView(rows: DerivedRow[], frame: RaceFrame | null, locale: Locale) {
+/** `hidesPace`: this runner hid the pace on the run. The times stay, as on the run's own page. */
+export function memberView(rows: DerivedRow[], frame: RaceFrame | null, locale: Locale, hidesPace: (r: DerivedRow) => boolean = () => false) {
   const lists = buildLists(rows);
   const tag = unofficialTag(locale);
   return {
@@ -42,13 +43,13 @@ export function memberView(rows: DerivedRow[], frame: RaceFrame | null, locale: 
     courseM: frame?.courseM ?? null,
     official: lists.official.map(({ place, row }) => ({
       place, athleteId: row.athleteId, name: row.name, bib: row.bib,
-      officialSec: row.officialSec, paceSecPerKm: row.officialPaceSecPerKm,
+      officialSec: row.officialSec, paceSecPerKm: hidesPace(row) ? null : row.officialPaceSecPerKm,
       // A reference only: the place above is the official time's.
-      watch: publicWatch(row.watch),
+      watch: publicWatch(row.watch, hidesPace(row)),
     })),
     unofficial: lists.unofficial.map(({ place, row }) => ({
       place, athleteId: row.athleteId, name: row.name, bib: row.bib,
-      tag, tagKey: 'raceResults.unofficialTag', watch: publicWatch(row.watch),
+      tag, tagKey: 'raceResults.unofficialTag', watch: publicWatch(row.watch, hidesPace(row)),
     })),
     noTime: lists.noTime.map((r) => ({ athleteId: r.athleteId, name: r.name, bib: r.bib })),
     podium: lists.podium,

@@ -48,7 +48,10 @@ describe('manual-entry validation', () => {
 // Route: same gate and table as /api/club/records.
 const resolveVerifiedCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+// No run hides its pace here (hiddenStatsEveryOutput.test.ts has that).
+const noCards: Record<string, unknown> = { range: async () => ({ data: [], error: null }) };
+for (const k of ['select', 'not', 'contains', 'order']) noCards[k] = () => noCards;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => noCards }) }));
 vi.mock('@/lib/prs/club-records-store', () => ({
   getClubRecords: async () => ({ snapshot: { computedAt: '2026-11-27T00:00:00Z', buckets: [{ key: '10k', label: '10K', meters: 10000, entries: [
     { athleteId: 'a', name: 'A', groupId: null, gender: 'male', seconds: 2400, date: '2026-10-01', activityId: 'x1', activityName: null, fromSegment: false, source: 'auto', note: null },

@@ -10,8 +10,8 @@ import { activityWeekStart, MONDAY_WEEK, SUNDAY_WEEK, weekStartOn } from '@/lib/
 const page = readFileSync(new URL('../app/(app)/dashboard/activities/page.tsx', import.meta.url), 'utf8');
 
 describe('activities week', () => {
-  it("cuts the member's own week by their choice, and the whole club by Monday", () => {
-    expect(page).toMatch(/const startDay: WeekStartDay = isCoach \? MONDAY_WEEK : weekStartDayOf\(/);
+  it("cuts by the club's week, and without its switch by the member's choice and the whole club by Monday", () => {
+    expect(page).toMatch(/const startDay: WeekStartDay = weekPlan \? SUNDAY_WEEK : isCoach \? MONDAY_WEEK : weekStartDayOf\(/);
     expect(page).toMatch(/getCurrentActivityWeek\(weekOffset, startDay\)/);
     expect(page).toMatch(/activityWeekStart\(a\.start_time, startDay\) === weekStartDate/);
   });

@@ -29,14 +29,15 @@ export type RulesOn = (runDate: string) => ScoreRules;
 
 /**
  * Both switches in one read, asked only from the day before the first day in Israel (a runner's own day may begin earlier).
- * Until then nothing is read. Not read = the old score.
+ * Until then nothing is read. Not read = the old score; `orThrow`: it throws.
  */
-export async function scoreRules(db: ReturnType<typeof createServerClient>): Promise<RulesOn> {
+export async function scoreRules(db: ReturnType<typeof createServerClient>, opts: { orThrow?: boolean } = {}): Promise<RulesOn> {
   const soon = addDaysToDateStr(israelToday(), 1);
   const due = ([['athlete_score_all_main_parts', MAIN_PARTS_FROM], ['athlete_score_no_warmup', NO_WARMUP_FROM]] as Array<[FeatureKey, string | null]>)
     .filter(([, from]) => from && soon >= from);
   if (!due.length) return () => OLD_SCORE;
   const { rows, failed } = await readEnablementRows(due.map(([key]) => key), db);
+  if (failed && opts.orThrow) throw new Error('the score switches were not read');
   const since = new Map(failed ? [] : due.filter(([key]) => resolveClubScope(key, rows ?? [])));
   const covers = (key: FeatureKey, date: string) => { const from = since.get(key); return !!from && date.slice(0, 10) >= from; };
   return (date) => ({ mainParts: covers('athlete_score_all_main_parts', date), workOnly: covers('athlete_score_no_warmup', date) });

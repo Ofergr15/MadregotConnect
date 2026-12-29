@@ -16,6 +16,8 @@ let flags: Record<string, boolean> = {};
 let apiKey: string | null = null;
 let answer: unknown;
 vi.mock('@/lib/features/use-feature', () => ({ useFeatureState: (k: string) => flags[k] === true }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', () => ({
   useApi: (key: string | null) => { apiKey = key; return { data: key ? answer : undefined, error: undefined, isLoading: false, isStale: false, mutate: vi.fn() }; },
 }));

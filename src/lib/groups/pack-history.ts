@@ -1,5 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
-import { resolveGroup } from '@/lib/utils';
+import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import type { Lane } from '@/lib/academy/group-lane';
 import { COACH_ID } from '@/lib/constants';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
@@ -39,8 +39,13 @@ export const PACK_HISTORY_EPOCH = '2000-01-01';
  * (a failed write; before 24.12.2026 a sign-in or an approval with a pack) has no date, and the last row would name the
  * pack they had before it.
  */
-export function packOn(rows: PackHistoryRow[], currentGroupId: string | null, date: string): string | null {
+function packAsWritten(rows: PackHistoryRow[], currentGroupId: string | null, date: string): string | null {
   if (!rows.some((r) => r.from_date > date)) return currentGroupId;
+  const row = rowOn(rows, date);
+  return row ? row.group_id : currentGroupId;
+}
+
+function rowOn(rows: PackHistoryRow[], date: string): PackHistoryRow | null {
   let best: PackHistoryRow | null = null;
   for (const r of rows) {
     if (r.from_date > date) continue;
@@ -50,16 +55,34 @@ export function packOn(rows: PackHistoryRow[], currentGroupId: string | null, da
       || (r.from_date === best.from_date && (r.created_at ?? '') > (best.created_at ?? ''))
     ) best = r;
   }
-  return best ? best.group_id : currentGroupId;
+  return best;
+}
+
+/**
+ * `packAsWritten`, and for a runner with no pack when the week (Sunday to Saturday) began who was placed during it: the days
+ * before that are the first pack's they were in that week, also when they moved on after it. It is the only pack there was
+ * to go by; "no pack" is read as the middle one, and their week was another pack's until Saturday.
+ * Whoever had a pack when the week began is not touched: which one counts after a move is not settled here.
+ */
+export function packOn(rows: PackHistoryRow[], currentGroupId: string | null, date: string): string | null {
+  const written = packAsWritten(rows, currentGroupId, date);
+  if (rowOn(rows, date)?.group_id || !rows.some((r) => r.group_id && r.from_date > date)) return written;
+  const start = planWeekStartOf(date);
+  if (rowOn(rows, start)?.group_id) return written;
+  for (let i = 1; i < 7; i++) {
+    const day = addDaysToDateStr(start, i);
+    if (rowOn(rows, day)?.group_id) return day > date ? packAsWritten(rows, currentGroupId, day) : written;
+  }
+  return written;
 }
 
 /**
  * No club week for this trainee: in the academy, with no club group when the week started
- * (lib/plans/scope `isAcademyOnly`, on the group of that week and not today's).
+ * (lib/plans/scope `isAcademyOnly`, on the group of that week and not today's). As written: placed during the week is still no group when it started.
  */
 export function noClubWeek(who: { is_academy?: boolean | null; group_id?: string | null } | null | undefined, history: PackHistoryRow[], weekStart: string): boolean {
   if (!who || !('group_id' in who)) return false;
-  return isAcademyOnly({ is_academy: who.is_academy, group_id: packOn(history, who.group_id ?? null, weekStart) });
+  return isAcademyOnly({ is_academy: who.is_academy, group_id: packAsWritten(history, who.group_id ?? null, weekStart) });
 }
 
 /** Group name → lane, the same rule every reader used: unknown is lane 2. */
@@ -184,12 +207,13 @@ export async function recordPackChange(
  * leader's 'present' mark counts: a 'watch' auto-mark is inferred from the run's start
  * time, which every pack sharing a meeting point would match equally. Two packs on one
  * day is no answer. Empty when the table (216) is missing or unreadable, or the packs are: no evidence, never
- * another pack.
+ * another pack. `orThrow`: a failed read throws; a table that is not there yet is still no evidence.
  */
 export async function loadAttendedLanes(
   supabase: SupabaseServer,
   athleteIds: string[],
   dates: string[],
+  opts: { orThrow?: boolean } = {},
 ): Promise<(athleteId: string, date: string) => Lane | null> {
   const ids = [...new Set(athleteIds)];
   const days = [...new Set(dates)];
@@ -202,6 +226,7 @@ export async function loadAttendedLanes(
       supabase.from('groups').select('id, name, coach_id, pace_profile'),
       testOnlyGroupIds(supabase, { orThrow: true }),
     ]);
+    if (opts.orThrow) for (const { error } of [marks, groupsRes]) if (error && !isSchemaMissing(error)) throw error;
     if (marks.error || groupsRes.error || !marks.data?.length) return none;
     type GroupRow = { id: string; name: string | null; coach_id?: string | null; pace_profile?: { marathonGoal?: string | number | null } | null };
     const groupRows = (groupsRes.data || []) as GroupRow[];
@@ -219,7 +244,8 @@ export async function loadAttendedLanes(
       const set = byKey.get(`${athleteId}|${date}`);
       return set && set.size === 1 ? [...set][0] : null;
     };
-  } catch {
+  } catch (err) {
+    if (opts.orThrow) throw err;
     return none;
   }
 }

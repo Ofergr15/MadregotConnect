@@ -6,6 +6,7 @@ import { BadgesGrid } from '@/components/BadgesGrid';
 import { useTranslations, useLocale } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { cn, getPlanWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
 import { formatPace } from '@/components/activity/format';
 import { formatTime } from '@/lib/academy/benchmark';
@@ -178,7 +179,7 @@ export function AthleteProfileBody({
   }, [athleteId]);
 
   const { data: stats, mutate: refreshStats } = useApi<StatsData>(
-    athleteId ? `/api/athletes/${athleteId}/stats` : null,
+    weekPlanUrl(athleteId ? `/api/athletes/${athleteId}/stats` : null, useWeekPlan()),
   );
   const { data: profile } = useApi<PublicProfile>(athleteId ? `/api/athletes/${athleteId}/public` : null);
 

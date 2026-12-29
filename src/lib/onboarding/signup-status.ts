@@ -85,6 +85,11 @@ export function rateLimited(key: string, now = Date.now(), limit = LIMIT): boole
   return recent.length > limit;
 }
 
+/** For a key that was just refused: would it have passed with this larger limit? Counts nothing. */
+export function withinRoom(key: string, max: number, now = Date.now()): boolean {
+  return (hits.get(key) || []).filter((t) => now - t < WINDOW_MS).length <= max;
+}
+
 export function __resetRateLimit() {
   hits.clear();
 }

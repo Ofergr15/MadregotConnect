@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 
 const h = vi.hoisted(() => ({ answer: {} as { data?: unknown; error?: unknown }, options: [] as unknown[], retries: 0, fetchStatus: 500 }));
+// Monday weeks here, as with the switch off; the club's Sunday week is in weekSundayWeb.test.tsx.
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({}),
   apiFetcher: async () => ({}),

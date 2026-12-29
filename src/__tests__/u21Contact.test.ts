@@ -1,6 +1,8 @@
 import { readFileSync } from 'fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
+import { eraseJoinAnswers } from '@/lib/join-flow/erase';
+import { U21_CONTACT_LIMITS } from '@/lib/join-flow/limits';
 
 /**
  * U21 as manual contact only (`u21_contact_only`): what is kept, who may read it, and that nothing else happens.
@@ -26,16 +28,19 @@ let mem: ReturnType<typeof createMemoryDb>;
 let failing: { op: string; error: { code?: string; message: string; details?: string } } | null;
 /** The read of `u21_contact_only` alone fails; `u21_entry` is read. */
 let switchFails: boolean;
+/** What the shared count's table answers to this kind of query. */
+let countFails: string | null;
 let logged: string[];
 
 /** The table's own rule: one waiting row for the same details. */
 const key = (r: Row) => JSON.stringify([r.phone, r.birth_date, String(r.full_name).toLowerCase(), r.parent_phone ?? '']);
 function setUp(table = true) {
   mem = createMemoryDb({
-    schema: { feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'], athletes: ['id', 'is_youth', 'group_id', 'status'], pack_leaders: ['pack_id', 'athlete_id'], u21_registrations: ['id'], ...(table ? { [T]: COLUMNS } : {}) },
+    schema: { feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'], athletes: ['id', 'is_youth', 'group_id', 'status'], pack_leaders: ['pack_id', 'athlete_id'], u21_registrations: ['id'], onboarding_events: ['id', 'step', 'app_version', 'meta', 'created_at'], ...(table ? { [T]: COLUMNS } : {}) },
     defaults: { [T]: () => ({ status_at: null }) },
     fail: (q) => {
       if (switchFails && q.table === 'feature_enablements' && q.filters.some((f) => f.includes('u21_contact_only'))) return { code: '57014', message: 'slow' };
+      if (q.table === 'onboarding_events' && countFails === q.op) return { code: '57014', message: 'slow' };
       if (q.table !== T) return null;
       if (failing?.op === q.op) return failing.error;
       const p = q.payload as Row | null;
@@ -67,7 +72,7 @@ const erase = (id: string) => DELETE(new Request('https://x', { method: 'DELETE'
 const rows = () => mem.tables[T];
 
 beforeEach(() => {
-  failing = null; switchFails = false; h.denied = null; h.caller = { ...ADMIN };
+  failing = null; switchFails = false; countFails = null; vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(64)); h.denied = null; h.caller = { ...ADMIN };
   clearYouthCache();
   setUp(); turn('u21_contact_only');
   logged = [];
@@ -158,9 +163,9 @@ describe('POST: what is kept', () => {
     expect(await r.json()).toEqual({ error: 'unknown_field', code: 'unknown_field' });
     expect(rows()).toHaveLength(0);
   });
-  it('writes to its own table and nowhere else', async () => {
+  it('writes to its own table and to the count of sends, and nowhere else', async () => {
     await send(minor()); await send(adult());
-    expect(mem.log.filter((q) => q.op !== 'select').map((q) => `${q.op} ${q.table}`)).toEqual([`insert ${T}`, `insert ${T}`]);
+    expect(mem.log.filter((q) => q.op !== 'select').map((q) => `${q.op} ${q.table}`)).toEqual(['insert onboarding_events', `insert ${T}`, 'insert onboarding_events', `insert ${T}`]);
   });
   it('under 18 a parent\'s phone is required; from 18 it is not asked for and not kept; over 21 may send', async () => {
     for (const age of [16, 17]) {
@@ -269,6 +274,103 @@ describe('POST: sent twice, too often, or not saved', () => {
   });
 });
 
+describe('the limit all servers share', () => {
+  const C = 'onboarding_events';
+  const HOUR = 3_600_000;
+  const counted = () => mem.tables[C];
+  type Post = typeof POST;
+  /** A server of its own: the same database, and a memory that starts empty. */
+  const server = async (): Promise<Post> => { vi.resetModules(); return (await import('@/app/api/u21/contact/route')).POST; };
+  const to = async (post: Post, body: unknown, from: string) => {
+    const r = await post(new Request('https://x/api/u21/contact', { method: 'POST', headers: { 'x-forwarded-for': from }, body: JSON.stringify(body) }));
+    return { status: r.status, code: (await r.json()).code };
+  };
+  const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+  it('two servers count together, and a new one does not start from zero; it ends after an hour', async () => {
+    const [a, b] = [await server(), await server()];
+    const same = phone(); let i = 0;
+    const next = (post: Post, from = '10.1.1.1') => to(post, adult({ phone: same, fullName: `Amit ${'abcdefghijkl'[i++]}` }), from);
+    for (const post of [a, b, a, b, a]) expect((await next(post)).status).toBe(200);
+    for (const post of [a, b, await server()]) expect(await next(post)).toEqual({ status: 429, code: 'too_many' });
+    expect(rows()).toHaveLength(U21_CONTACT_LIMITS.numberOnNetworkHour);
+    expect(counted(), 'a refused try does not make the wait longer').toHaveLength(5);
+    expect((await next(b, '10.1.1.2')).status, 'the number is not blocked from elsewhere').toBe(200);
+    pass(HOUR - 1000);
+    expect((await next(b)).status).toBe(429);
+    pass(2000);
+    expect((await next(b)).status).toBe(200);
+  });
+  it('one network with many numbers: 40 an hour over all servers, and then it ends', async () => {
+    const all = [await server(), await server()];
+    for (let i = 0; i < U21_CONTACT_LIMITS.networkHour; i += 1) {
+      if (i % 10 === 0) pass(61_000); // the minute's limit of one server is another thing
+      expect((await to(all[i % 2], adult(), '10.2.2.2')).status).toBe(200);
+    }
+    pass(61_000);
+    for (const post of all) expect((await to(post, adult(), '10.2.2.2')).status).toBe(429);
+    expect((await to(all[0], adult(), '10.2.2.3')).status).toBe(200);
+    pass(HOUR);
+    expect((await to(all[1], adult(), '10.2.2.2')).status).toBe(200);
+  });
+  it('many at the same moment on two servers: never more than the limit', async () => {
+    const all = [await server(), await server()]; const same = phone();
+    const got = await Promise.all(Array.from({ length: 12 }, (_, i) => to(all[i % 2], adult({ phone: same, fullName: `Amit ${'abcdefghijkl'[i]}` }), '10.3.3.3')));
+    expect(got.filter((r) => r.status === 200).length).toBeLessThanOrEqual(5);
+    expect(rows().length).toBeLessThanOrEqual(5);
+    expect(counted()).toHaveLength(rows().length);
+    pass(1000);
+    if (rows().length < 5) expect((await to(all[0], adult({ phone: same, fullName: 'Amit z' }), '10.3.3.3')).status, 'whoever was refused may try again').toBe(200);
+  });
+  it('only keyed hashes are kept: no number, no address, no name, no date; the nightly job deletes them after two days', async () => {
+    const post = await server(); const body = minor();
+    await to(post, body, '10.4.4.4');
+    expect(counted()).toHaveLength(1);
+    expect(counted()[0]).toMatchObject({ step: 'u21_contact_asked', meta: { net: expect.stringMatching(/^[\w-]{43}$/), pair: expect.stringMatching(/^[\w-]{43}$/) } });
+    expect(Object.keys(counted()[0].meta)).toEqual(['net', 'pair']);
+    expect(JSON.stringify(counted())).not.toMatch(new RegExp(`${body.phone}|${body.phone.slice(1)}|10\\.4|Noga|${body.birthDate}|${body.parentPhone}`));
+    const was = counted()[0].meta;
+    vi.stubEnv('ENCRYPTION_KEY', 'z'.repeat(64));
+    await to(post, { ...body, fullName: 'Noga Other' }, '10.4.4.4');
+    expect(counted()[1].meta.pair, 'the key is what hides the number').not.toBe(was.pair);
+    pass(47 * HOUR); await eraseJoinAnswers(mem.client);
+    expect(counted()).toHaveLength(2);
+    pass(2 * HOUR); await eraseJoinAnswers(mem.client);
+    expect(counted()).toHaveLength(0);
+    expect(rows(), 'the requests themselves stay').toHaveLength(2);
+  });
+  it.each(['select', 'insert'])('it cannot be counted (%s): 503, nothing is kept, and it is not held against them afterwards', async (op) => {
+    const post = await server(); const body = minor();
+    countFails = op;
+    for (let i = 0; i < 7; i += 1) expect(await to(post, body, '10.5.5.5')).toEqual({ status: 503, code: 'unavailable' });
+    expect(rows()).toHaveLength(0);
+    expect(logged.join()).toContain('57014');
+    expect(logged.join()).not.toContain(body.phone);
+    countFails = null;
+    expect((await to(post, body, '10.5.5.5')).status).toBe(200);
+  });
+  it.each(['', 'short'])('no usable key (%j): 503, never let through', async (key) => {
+    vi.stubEnv('ENCRYPTION_KEY', key);
+    expect(await to(await server(), minor(), '10.6.6.6')).toEqual({ status: 503, code: 'unavailable' });
+    expect([rows(), counted()]).toEqual([[], []]);
+  });
+  it('a send that was not saved leaves the shared count too', async () => {
+    const post = await server(); const body = adult();
+    failing = { op: 'insert', error: { code: '57014', message: 'x' } };
+    for (let i = 0; i < 6; i += 1) expect((await to(post, body, '10.7.7.7')).status).toBe(500);
+    expect(counted()).toHaveLength(0);
+    failing = null;
+    expect((await to(post, body, '10.7.7.7')).status).toBe(200);
+  });
+  it('the switch is off: nothing is counted', async () => {
+    mem.tables.feature_enablements.length = 0;
+    expect((await to(await server(), minor(), '10.8.8.8')).status).toBe(404);
+    expect(mem.log.some((q) => q.table === C)).toBe(false);
+  });
+});
+
 describe('who may read, mark and erase', () => {
   const REFUSED: Array<[string, Row]> = [
     ['a runner', { athleteId: 'r', role: 'runner', roles: ['runner'], isStaff: false }],
@@ -316,6 +418,51 @@ describe('who may read, mark and erase', () => {
     expect(r.status).toBe(200);
     expect(r.cache).toBe('private, no-store');
     expect(r.body).toEqual({ more: false, canMark: true, items: [{ id: expect.any(String), fullName: body.fullName, phone: body.phone, birthDate: body.birthDate, age: 16, parentPhone: body.parentPhone, status: 'open', createdAt: expect.any(String), statusAt: null }] });
+  });
+});
+
+/** Nothing deletes these rows by itself: a person does, one at a time. */
+describe('deleting one row by hand', () => {
+  const everywhere = () => JSON.stringify(mem.tables);
+  const listed = async () => (await Promise.all(['open', 'contacted', 'not_relevant'].map((s) => list(`?status=${s}`)))).flatMap((r) => r.body.items.map((i: Row) => i.id));
+
+  it.each([
+    ['an admin', ADMIN], ['an admin by an extra role', { ...ADMIN, role: 'coach', roles: ['coach', 'admin'] }], ['the super user', { athleteId: null, role: '', roles: [], isStaff: true, isSuperUser: true }],
+  ])('%s deletes it, whatever its mark, and it is really gone: from the table, from every list, and kept nowhere else', async (_who, caller) => {
+    h.caller = caller;
+    for (const status of ['open', 'contacted', 'not_relevant']) {
+      const gone = minor(); const other = adult();
+      await send(gone); await send(other);
+      const id = String(rows().find((r) => r.phone === gone.phone)!.id);
+      if (status !== 'open') expect((await mark(id, { status })).status).toBe(200);
+      expect(await listed()).toContain(id);
+      mem.log.length = 0;
+      const r = await erase(id);
+      expect([r.status, await r.json(), r.headers.get('cache-control')]).toEqual([200, { ok: true }, 'private, no-store']);
+      expect(mem.log.filter((q) => q.op !== 'select').map((q) => `${q.op} ${q.table}`)).toEqual([`delete ${T}`]); // no copy, no record
+      expect(everywhere()).not.toContain(gone.phone);
+      expect(await listed()).not.toContain(id);
+      expect(everywhere()).toContain(other.phone);
+    }
+  });
+  it('no session: refused, and the row stays', async () => {
+    await send(minor());
+    h.denied = Response.json({ error: 'unauthorized' }, { status: 401 });
+    expect((await erase(String(rows()[0].id))).status).toBe(401);
+    expect(rows()).toHaveLength(1);
+  });
+  it('a delete that failed is said and never "ok": the row is still there and listed, the log has no detail of it, and trying again works', async () => {
+    const body = minor(); await send(body);
+    const id = String(rows()[0].id);
+    failing = { op: 'delete', error: { code: '57014', message: `slow: ${body.phone}`, details: String(body.fullName) } };
+    const r = await erase(id);
+    expect([r.status, await r.json()]).toEqual([500, { error: 'not_erased', code: 'not_erased' }]);
+    expect(await listed()).toEqual([id]);
+    expect(logged.join()).toContain('57014');
+    expect(logged.join()).not.toMatch(new RegExp(`${body.phone}|${body.fullName}`));
+    failing = null;
+    expect((await erase(id)).status).toBe(200);
+    expect(rows()).toHaveLength(0);
   });
 });
 

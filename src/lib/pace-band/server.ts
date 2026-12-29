@@ -8,7 +8,7 @@
 
 import type { createServerClient } from '@/lib/supabase/server';
 import type { AdherenceTolerances } from '@/lib/academy/adherence';
-import { enablementRows } from '@/lib/features/server';
+import { enablementRows, readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import {
@@ -28,8 +28,13 @@ export function tolerancesOf(arg: TolerancesArg, athleteId: string): AdherenceTo
   return typeof arg === 'function' ? arg(athleteId) : arg;
 }
 
-/** The flag, club scope (one switch for the whole club, like the other scoring changes). Fails closed. */
-export async function paceBandOn(db: Db): Promise<boolean> {
+/** The flag, club scope (one switch for the whole club, like the other scoring changes). Fails closed; `orThrow`: not read throws. */
+export async function paceBandOn(db: Db, opts: { orThrow?: boolean } = {}): Promise<boolean> {
+  if (opts.orThrow) {
+    const { rows, failed } = await readEnablementRows([PACE_BAND_FEATURE], db);
+    if (failed) throw new Error('the pace band switch was not read');
+    return resolveClubScope(PACE_BAND_FEATURE, rows ?? []);
+  }
   try {
     return resolveClubScope(PACE_BAND_FEATURE, (await enablementRows(PACE_BAND_FEATURE, db)) ?? []);
   } catch {
@@ -74,14 +79,15 @@ async function packIdsOf(db: Db, athleteIds: string[]): Promise<Map<string, stri
  * Flag off → `base` for everyone (no read beyond the flag row). Flag on → `base` with `paceSec`
  * replaced by the runner's resolved band. Any read failure with the flag on falls back to the
  * default band rather than to `base`: once the owner has switched it on, a silent ±10 would be
- * the wrong answer that looks right.
+ * the wrong answer that looks right. `orThrow`: a failed read throws instead.
  */
 export async function paceBandTolerancesFor(
   db: Db, base: AdherenceTolerances, athleteIds: string[],
   /** The flag, when the caller already read it alongside its other reads (saves a round trip). */
   on?: boolean,
+  opts: { orThrow?: boolean } = {},
 ): Promise<TolerancesFor> {
-  if (!(on ?? (await paceBandOn(db)))) return () => base;
+  if (!(on ?? (await paceBandOn(db, opts)))) return () => base;
   const ids = [...new Set(athleteIds.filter(Boolean))];
   let packs = new Map<string, string | null>();
   let layers: BandLayers | null = null;
@@ -89,6 +95,7 @@ export async function paceBandTolerancesFor(
     packs = await packIdsOf(db, ids);
     layers = await readBandLayers(db, [...new Set([...packs.values()].filter((p): p is string => !!p))], ids);
   } catch (e) {
+    if (opts.orThrow) throw e;
     console.error('pace band read failed, grading with the default band:', e);
   }
   const cache = new Map<string, AdherenceTolerances>();

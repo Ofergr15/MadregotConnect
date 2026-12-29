@@ -39,7 +39,7 @@ function builder(table: string) {
 }
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => builder(t) }) }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireMember: async () => null, requireStaff: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireMember: async () => null, requireStaff: async () => null, resolveVerifiedCaller: async () => ({ denied: null, caller: { isStaff: true, athleteId: null } }) }));
 
 const COACH = (await import('@/lib/constants')).COACH_ID;
 const weeks = await import('@/app/api/plans/weeks/route');

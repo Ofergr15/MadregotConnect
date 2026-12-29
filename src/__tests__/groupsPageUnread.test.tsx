@@ -16,6 +16,7 @@ vi.mock('@/lib/api', async (orig) => ({
     return { data: undefined, error: undefined, ...r, isLoading: !!k && !('data' in r) && !('error' in r), mutate: async () => { h.retried.push(k!); } };
   },
 }));
+vi.mock('@/lib/week-choice-client', async (orig) => ({ ...(await orig<object>()), useWeekPlan: () => false }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 const { default: Page } = await import('@/app/(app)/dashboard/groups/page');
 const FAILED = { error: new Error('500') };

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { Users, Trophy, Edit3, ChevronDown, ChevronUp, Medal, Watch, Flame, User } from 'lucide-react';
 import { formatPace } from '@/lib/garmin/pace';
 import { cn, getGroupPanel, memberPackName } from '@/lib/utils';
@@ -68,13 +69,14 @@ export default function GroupsPage() {
   // `fetch('/api/groups')` sent NO Authorization header at all, and neither call
   // had the one-shot 401 recovery that apiFetcher does, so a token that expired
   // while the tab sat open left this screen permanently empty until a reload.
+  const weekPlan = useWeekPlan();
   const { data: groupsData, error: groupsError, isLoading, mutate: refreshGroups } = useApi<{ groups: Group[]; garminUnread?: boolean }>('/api/groups');
   const { data: lb, error: lbError, mutate: refreshBoard } = useApi<{
     leaderboard: LeaderboardEntry[];
     leaderboardByStreak: LeaderboardEntry[];
     leaderboardByRuns: LeaderboardEntry[];
     groupLeaderboards: Record<string, LeaderboardEntry[]>;
-  }>('/api/groups/leaderboard');
+  }>(weekPlanUrl('/api/groups/leaderboard', weekPlan));
 
   const groups = groupsData?.groups ?? [];
   const loading = isLoading;

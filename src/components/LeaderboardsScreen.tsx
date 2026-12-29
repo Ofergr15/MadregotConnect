@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Medal } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { Card, SegmentedControl, EmptyState, SkeletonList } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { cn } from '@/lib/utils';
@@ -55,9 +56,10 @@ export function LeaderboardsScreen({ athleteId, groupId }: { athleteId: string; 
   const [scope, setScope] = useState<'all' | 'group'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
 
-  const { data, isLoading } = useApi<LeaderboardData>('/api/groups/leaderboard');
+  const weekPlan = useWeekPlan();
+  const { data, isLoading } = useApi<LeaderboardData>(weekPlanUrl('/api/groups/leaderboard', weekPlan));
 
-  if (isLoading && !data) return <SkeletonList count={5} />;
+  if ((isLoading || weekPlan === null) && !data) return <SkeletonList count={5} />;
 
   const lists: Record<Metric, LeaderboardEntry[]> = {
     distance: data?.leaderboard || [],

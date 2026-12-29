@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { packOn, laneOfName, PACK_HISTORY_EPOCH, type PackHistoryRow } from '@/lib/groups/pack-history';
+import { noClubWeek, packOn, laneOfName, PACK_HISTORY_EPOCH, type PackHistoryRow } from '@/lib/groups/pack-history';
 import { daysWithDifferentShape } from '@/lib/groups/pack-move';
 import { packMovedCopy } from '@/lib/notifications/copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -133,5 +133,29 @@ describe('laneKeysLikeTheWatch without goals', () => {
   it('leaves the name rule in charge when a pack has no marathon goal', async () => {
     const { laneKeysLikeTheWatch } = await import('@/lib/groups/pack-history');
     expect(laneKeysLikeTheWatch([{ id: 'g1' }, { id: 'g3' }])).toEqual({});
+  });
+});
+
+describe('packOn: no pack when the week began', () => {
+  // Weeks: Sunday 2026-12-20 and Sunday 2026-12-27.
+  const row = (group_id: string | null, from_date: string, at = '07'): PackHistoryRow => ({ athlete_id: 'a', group_id, from_date, created_at: `${from_date}T${at}:00:00Z` });
+  const left = [row('g2', PACK_HISTORY_EPOCH), row(null, '2026-11-01')];
+  it('placed during it: the first pack of that week, for the days before it; never another week', () => {
+    const rows = [...left, row('g1', '2026-12-28'), row('g3', '2026-12-30')];
+    expect(['2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2027-01-03'].map((d) => packOn(rows, 'g3', d))).toEqual([null, 'g1', 'g1', 'g1', 'g3', 'g3']);
+  });
+  it('their first pack ever, then moved in the same week, or in a later one: the first', () => {
+    expect(packOn([row('g1', '2026-12-28'), row('g3', '2026-12-30')], 'g3', '2026-12-27')).toBe('g1');
+    expect(packOn([row('g1', '2026-12-21'), row('g3', '2026-12-30')], 'g3', '2026-12-20')).toBe('g1');
+  });
+  it('put right on the day itself: the pack that day ended with', () => {
+    expect(packOn([...left, row('g1', '2026-12-28', '07'), row('g3', '2026-12-28', '08')], 'g3', '2026-12-27')).toBe('g3');
+  });
+  it('had a pack when the week began: no day of it changes', () => {
+    const rows = [row('g2', PACK_HISTORY_EPOCH), row(null, '2026-12-28'), row('g1', '2026-12-30')];
+    expect(['2026-12-20', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'].map((d) => packOn(rows, 'g1', d))).toEqual(['g2', 'g2', null, null, 'g1']);
+  });
+  it('whose week the club\'s is keeps its own rule: no pack when it began', () => {
+    expect(noClubWeek({ is_academy: true, group_id: 'g1' }, [...left, row('g1', '2026-12-28')], '2026-12-27')).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { TrendingUp, TrendingDown, Minus, BarChart3 } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { SkeletonList, SegmentedControl, EmptyState, LoadError } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { SizedImg } from '@/components/SizedImg';
@@ -32,7 +33,7 @@ interface Row {
 export default function TeamVolumePage() {
   const t = useTranslations('teamVolume');
   const [range, setRange] = useState(8);
-  const { data, error, mutate } = useApi<{ athletes?: Row[]; weeks?: string[] }>(`/api/coach/volume?weeks=${range}`);
+  const { data, error, mutate } = useApi<{ athletes?: Row[]; weeks?: string[] }>(weekPlanUrl(`/api/coach/volume?weeks=${range}`, useWeekPlan()));
   const rows = useMemo(() => data?.athletes || [], [data]);
   const loading = !data;
 

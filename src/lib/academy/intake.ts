@@ -83,7 +83,12 @@ export function createRateLimiter(limit: number, windowMs: number) {
     const h = hits.get(key);
     if (h && h.count > 0) h.count -= 1;
   };
-  return Object.assign(allow, { giveBack });
+  /** For a key that was just refused: would it have passed with this larger limit? Counts nothing. */
+  const within = (key: string, max: number, now = Date.now()): boolean => {
+    const h = hits.get(key);
+    return !!h && now - h.start < windowMs && h.count <= max;
+  };
+  return Object.assign(allow, { giveBack, within });
 }
 
 export function clientIp(headers: Headers): string {

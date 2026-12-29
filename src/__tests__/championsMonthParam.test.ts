@@ -19,7 +19,8 @@ function chain() {
   };
   return c;
 }
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => chain() }) }));
+const noCards = () => { const c: Record<string, unknown> = {}; for (const k of ['select', 'not', 'contains', 'order']) c[k] = () => c; c.range = async () => ({ data: [], error: null }); return c; };
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => (t === 'feed_items' ? noCards() : chain()) }) }));
 let caller: { athleteId: string; viewingAsBy?: string } = { athleteId: 'a1' };
 const asked: unknown[] = [];
 vi.mock('@/lib/records/gate', () => ({ recordsGate: async () => ({ out: null, caller }) }));

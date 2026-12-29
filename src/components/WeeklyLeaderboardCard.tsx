@@ -8,6 +8,7 @@ import { FeedAvatar } from '@/components/FeedAvatar';
 import { AthleteLink } from '@/components/AthleteLink';
 import { SegmentedControl } from '@/components/ui';
 import { apiHeaders, useApi } from '@/lib/api';
+import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 
 interface Props {
   athleteId: string | null;
@@ -55,17 +56,19 @@ export function WeeklyLeaderboardCard({ athleteId }: Props) {
   // an athlete profile of their own has none — the old guard meant the card
   // silently never loaded for exactly the people whose screen this is. All
   // `athleteId` decides is whose row gets highlighted.
+  const url = weekPlanUrl('/api/groups/leaderboard', useWeekPlan());
   useEffect(() => {
+    if (!url) return;
     (async () => {
       try {
         // Session-gated, so resolve the bearer header first. The leaderboard is
         // aggregated server-side — this card downloads no activities of its own.
         const headers = await apiHeaders();
-        const res = await fetch('/api/groups/leaderboard', { headers });
+        const res = await fetch(url, { headers });
         if (res.ok) setLeaderboard((await res.json()).leaderboard || []);
       } catch { /* best-effort — section just hides if nothing loads */ }
     })();
-  }, []);
+  }, [url]);
 
   if (leaderboard.length === 0) return null;
 
