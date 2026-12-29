@@ -111,3 +111,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 468 | `supabase/migrations/468_result_approvals.sql` | result approval | `result_approvals` (a result and what was decided about it), `result_approval_events` (who decided, when), function `decide_result_approvals` | **A draft; not applied.** No order with other files. Before it: the switch acts as off and every table is as today; a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.result_approvals');` |
+
+## Race Pace — the club's running game (flag `race_pace_game`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 470 | `supabase/migrations/470_race_pace_game.sql` | Race Pace game | `race_pace_runs` (one row per finished run: member, course, metres, time, gels) | **Not applied; needs the owner's approval.** No order with other files; it changes no existing table. Before it: the game still plays, the route answers 503 `not_set_up` and saves nothing. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.race_pace_runs');` |

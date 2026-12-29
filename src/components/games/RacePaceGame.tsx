@@ -2,7 +2,7 @@
 
 // Race Pace host for the web app (flag `race_pace_game`). The engine (lib/games/race-pace/engine.ts) plays the game on
 // the canvas; this screen draws the menus around it, reads the bests from /api/games/race-pace and saves a finished
-// run there. While migration 467 is unapplied the API answers 503 and the game still plays, with nothing saved.
+// run there. While migration 470 is unapplied the API answers 503 and the game still plays, with nothing saved.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';

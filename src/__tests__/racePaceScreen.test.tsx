@@ -165,7 +165,7 @@ describe('Race Pace screen', () => {
     expect(sent).toEqual(['mark-1', 'mark-2']);
   });
 
-  it('says so when scores are not saved yet (migration 467 not pasted), and still plays', async () => {
+  it('says so when scores are not saved yet (migration 470 not pasted), and still plays', async () => {
     fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
     const { findByText, getByText } = wrap(<RacePaceGame />);
     await findByText(he.racePace.notSetUp);

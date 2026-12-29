@@ -8,7 +8,7 @@ import en from '../../messages/en.json';
 import he from '../../messages/he.json';
 
 /**
- * Race Pace (flag `race_pace_game`, migration 467): what a saved run must look like, how the club board is built,
+ * Race Pace (flag `race_pace_game`, migration 470): what a saved run must look like, how the club board is built,
  * and who may read or write through GET/POST /api/games/race-pace.
  */
 
@@ -233,7 +233,7 @@ describe('GET /api/games/race-pace', () => {
     expect((await (await get('valencia')).json()).clubBest).toEqual({ name: 'Noa', meters: 5000 });
     expect((await get('boston')).status).toBe(400);
   });
-  it('answers 503 not_set_up while migration 467 is unapplied', async () => {
+  it('answers 503 not_set_up while migration 470 is unapplied', async () => {
     freshDb(false);
     const res = await get();
     expect(res.status).toBe(503);
@@ -315,7 +315,7 @@ describe('POST /api/games/race-pace', () => {
       expect(checkRunToken(t, ME, 1000)).toEqual({ ok: false, error: 'run_token' });
     } finally { process.env.ENCRYPTION_KEY = key; }
   });
-  it('answers 503 and saves nothing while migration 467 is unapplied', async () => {
+  it('answers 503 and saves nothing while migration 470 is unapplied', async () => {
     freshDb(false);
     expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(503);
   });
