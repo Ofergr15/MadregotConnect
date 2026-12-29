@@ -1,6 +1,6 @@
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadPaceView } from '@/lib/packs/pace-view';
-import { forMember, say, withSwitch } from '@/lib/packs/pace-view-route';
+import { forMember, no, say, withSwitch } from '@/lib/packs/pace-view-route';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +14,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (denied) return denied;
   return withSwitch(caller, 'GET /api/packs/[id]/pace-view', { write: false, failed: 'not_read' }, async (db) => {
     const { id } = await params;
-    return forMember(db, caller, id, new URL(request.url).searchParams.get('date'), async (me, date, entry) => say(await loadPaceView(db, id, date, me, entry)));
+    return forMember(db, caller, id, new URL(request.url).searchParams.get('date'), async (me, date, entry) => {
+      const view = await loadPaceView(db, id, date, me, entry);
+      // 404 as with the switch off: the app then draws no card and keeps no copy of one.
+      return view ? say(view) : no(404, 'no_plan', 'the week is not published yet');
+    });
   });
 }

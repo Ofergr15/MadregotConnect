@@ -1,5 +1,7 @@
 'use client';
 
+import { useFirstJanAsk } from '@/components/FirstJanAsk';
+import { useFeature } from '@/lib/features/use-feature';
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -82,6 +84,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
   const t = useTranslations('settings');
   const tCheck = useTranslations('profile');
   const tRetry = useTranslations('loadError');
+  const firstJan = useFirstJanAsk(useFeature('birth_date_first_jan_check'));
   const [initial, setInitial] = useState<PersonalInfoData | null>(null);
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('');
@@ -513,9 +516,11 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
           className="w-full px-3 py-2.5 rounded-xl bg-page/50 border border-page/50 text-sm text-ink-700 placeholder-ink-400 focus:outline-none focus:border-brand-600/50 [color-scheme:dark] mb-4"
         />
         {problem('birthDate')}
-        <Button className="w-full" disabled={saving} onClick={() => void persist('birthDate', { birthDate: birthDate || null })}>
-          {t('saveChanges')}
-        </Button>
+        {firstJan.or(birthDate, () => void persist('birthDate', { birthDate }), (
+          <Button className="w-full" disabled={saving} onClick={() => { if (!firstJan.holds(birthDate, initial?.birthDate)) void persist('birthDate', { birthDate: birthDate || null }); }}>
+            {t('saveChanges')}
+          </Button>
+        ))}
       </Sheet>
 
       {/* Height and weight (migration 155): a number each. */}

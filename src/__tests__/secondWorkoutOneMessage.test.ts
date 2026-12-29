@@ -7,10 +7,11 @@ import { COACH_ID } from '@/lib/constants';
  * after a run is about, whose names the packs' and the shares' lines carry, and the report that must not write over
  * another run's. Each also with the start day null: exactly as before.
  */
-const start = vi.hoisted(() => ({ from: null as string | null, shown: null as string | null }));
+const start = vi.hoisted(() => ({ from: null as string | null, shown: null as string | null, club: null as string | null }));
 vi.mock('@/lib/plans/second-workout-from', () => ({
   get SECOND_WORKOUT_FROM() { return start.from; }, SECOND_WORKOUT_SET_ON: null, get SECOND_WORKOUT_SHOWN_FROM() { return start.shown; }, SECOND_WORKOUT_SHOWN_SET_ON: null,
 }));
+vi.mock('@/lib/plans/second-workout-club-from', () => ({ get SECOND_WORKOUT_CLUB_FROM() { return start.club; } }));
 let mem: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
 const notifyAthlete = vi.fn(async (_o: { url: string }) => {});
@@ -52,6 +53,7 @@ const match = (activity: string, key: string) => mem.tables.activity_plan_matche
 beforeEach(() => {
   start.from = null;
   start.shown = null;
+  start.club = null;
   notifyAthlete.mockClear();
   mem = createMemoryDb({
     unique: { academy_trainee_reports: [['athlete_id', 'workout_date']] },
@@ -116,13 +118,16 @@ describe('the names of the day', () => {
     plan(null, TWO);
     expect(await titles()).toEqual(['Intervals', 'Intervals', { title: 'Intervals', sub: '10 ק״מ' }]);
   });
-  it('told apart: both', async () => {
+  it('told apart: both, from the club\'s own date', async () => {
     plan(null, TWO); start.from = WEEK;
+    expect((await titles())[0]).toBe('Intervals');
+    start.club = WEEK;
     const both = 'Intervals + Easy evening';
     expect(await titles()).toEqual([both, both, { title: both, sub: null }]);
   });
-  it('one practice saved in parts keeps its one name', () => {
-    start.from = WEEK;
+  it('one practice saved in parts, or in two main parts, keeps its one name', () => {
+    start.from = start.club = WEEK;
+    expect(planDays(WEEK, [TWO[0], { ...TWO[1], partKind: 'main' }] as never)[2].title).toBe('Intervals');
     const parts = [workout('2-w', 'Warm-up', 2, 'warmup', 'warmup'), workout('2-m', 'Intervals', 8, 'interval'), workout('2-c', 'Cool-down', 2, 'cooldown', 'cooldown')];
     expect(planDays(WEEK, parts as never)[2].title).toBe('Warm-up');
   });
@@ -166,6 +171,7 @@ describe.each([
   beforeEach(() => { start.from = from; start.shown = shown; });
 
   it('the titles in the pack and in a share', async () => {
+    start.club = WEEK; // it does nothing without the other
     plan(null, TWO);
     const title = apart ? 'Intervals + Easy evening' : 'Intervals';
     expect(planDays(WEEK, TWO as never)[2].title).toBe(title);

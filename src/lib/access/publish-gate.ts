@@ -49,6 +49,8 @@ export async function publishGate(request: Request, kind: ContentKind, path: Dra
   try {
     draft = await addDraft(db, { kind, path, body, byId: user.athleteId ?? null, byName });
   } catch (err) {
+    // 429 is what the installed apps read as "not now": nothing was kept and nobody is told.
+    if ((err as Error)?.name === 'TooManyDrafts') return { denied: NextResponse.json({ error: 'Too many posts wait for approval', code: 'rate_limited' }, { status: 429 }) };
     console.error('[publish-gate] draft not kept:', errorCode(err));
     return { denied: NextResponse.json({ error: 'Save failed' }, { status: 500 }) };
   }

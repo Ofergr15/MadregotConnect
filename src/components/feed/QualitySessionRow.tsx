@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Figure } from '@/components/BidiText';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ChevronLeft, Layers } from 'lucide-react';
@@ -52,7 +53,7 @@ export function QualitySessionRow() {
         <div className="mt-2 flex items-center gap-2.5">
           <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF1E8] text-xl">🏃</span>
           <span className="min-w-0 flex-1">
-            <b className="block truncate text-[15px] text-ink-900">{t('heading', { kind })}{data.workout.name ? <> · <bdi dir="ltr">{data.workout.name}</bdi></> : null}</b>
+            <b className="block truncate text-[15px] text-ink-900">{t('heading', { kind })}{data.workout.name ? <> · <Figure text={data.workout.name} /></> : null}</b>
             <small className="block truncate text-12 text-ink-500">{t.rich('finished', { n: runs, ...ltr })}</small>
           </span>
         </div>

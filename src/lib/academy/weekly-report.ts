@@ -9,8 +9,8 @@
 //   - km is the ACTIVITY week inside it, Monday → Sunday
 //     (`activityWeekOfPlanWeek`), bucketed with `activityWeekStart` on the stored
 //     `start_time` string — the number the trainee's watch shows.
-//     `startDay` Sunday (the preview's `week=plan`) makes it the plan week itself. The
-//     cron never passes it: the mail stays on the Monday week until its owner decides.
+//     `startDay` Sunday makes it the plan week itself: the preview's `week=plan`, and the
+//     mail with `academy_report_sunday_week` on. Off, the mail stays on the Monday week.
 // Comparing one against the other's key type-checks and silently reads 0, which is
 // why both travel in the result under their own names.
 // ═════════════════════════════════════════════════════════════════════════════

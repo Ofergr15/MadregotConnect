@@ -1,0 +1,40 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`no start date: to the letter as before > none of the three 1`] = `
+{
+  "a practice in parts": "0166b8c6e81e54d6",
+  "a run nobody matched": "21d2abdbff793e5b",
+  "both were run": "5d6cdba4b4928892",
+  "nothing was run": "c5672d971139730f",
+  "one workout": "1231da2742eb1ff6",
+  "the first was run": "b3e31a5161d97b8f",
+  "the second was run": "21d2abdbff793e5b",
+  "two main parts": "dcbf481c61ada4a8",
+}
+`;
+
+exports[`no start date: to the letter as before > only a trainee's own week has a date: the home of a club day 1`] = `
+{
+  "a practice in parts": "fd9d0112439bfc6c",
+  "a run nobody matched": "fb76d5cb59c3469c",
+  "both were run": "fb76d5cb59c3469c",
+  "nothing was run": "f3d9f5ceb75d0471",
+  "one workout": "fb76d5cb59c3469c",
+  "the first was run": "fb76d5cb59c3469c",
+  "the second was run": "fb76d5cb59c3469c",
+  "two main parts": "fb76d5cb59c3469c",
+}
+`;
+
+exports[`no start date: to the letter as before > only shown 1`] = `
+{
+  "a practice in parts": "0166b8c6e81e54d6",
+  "a run nobody matched": "21d2abdbff793e5b",
+  "both were run": "5d6cdba4b4928892",
+  "nothing was run": "c5672d971139730f",
+  "one workout": "1231da2742eb1ff6",
+  "the first was run": "b3e31a5161d97b8f",
+  "the second was run": "21d2abdbff793e5b",
+  "two main parts": "dcbf481c61ada4a8",
+}
+`;

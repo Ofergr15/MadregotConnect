@@ -30,7 +30,7 @@ describe('CoachRunners copy', () => {
 
   it('renders Hebrew filters, flags and legend', () => {
     const out = html('he');
-    for (const s of ['רצים', 'כולם', 'לא רצו', 'בלי שעון', 'חיפוש רץ', '· בלי שעון', '· לא רץ השבוע', 'שבוע שעבר']) expect(out).toContain(s);
+    for (const s of ['רצים', 'כולם', 'לא רצו', 'בלי שעון', 'חיפוש רץ', '· בלי שעון', '· אין ריצה השבוע', 'שבוע שעבר']) expect(out).toContain(s);
   });
 
   it('renders English and keeps pack letters', () => {

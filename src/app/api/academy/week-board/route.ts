@@ -38,7 +38,7 @@ import { clubWeekOffered } from '@/lib/academy/club-week-copy';
 import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
 import { isManualPlan, noClubWeekIds } from '@/lib/plans/scope-server';
 import { clubOlderSent } from '@/lib/watch/older-version';
-import { sentColumns, sentField, watchDates, watchKeys, type SentRow, type SentTimes } from '@/lib/academy/day-cards';
+import { clubRowOnWatch, sentColumns, sentField, watchDates, watchKeys, type SentRow, type SentTimes } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -192,6 +192,7 @@ export async function GET(request: Request) {
       athleteId, (me.data as { group_id?: string | null } | null)?.group_id ?? null);
     const sent = (deliveries.data || []) as SentRow[];
     const sentTimes: SentTimes | undefined = (await sentOnP) ? { days: new Map(), keys: new Map() } : undefined;
+    const older = await clubOlderSent(supabase, { athleteId, planRows: weekPlanRows, deliveries: sent, today });
     const onWatch = watchDates({
       dates: Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i)),
       athleteId,
@@ -199,10 +200,10 @@ export async function GET(request: Request) {
       deliveries: sent,
       weekStartOf: planWeekStartOf,
       today,
-      older: await clubOlderSent(supabase, { athleteId, planRows: weekPlanRows, deliveries: sent, today }),
+      older,
       sent: sentTimes,
     });
-    const sentKeys = watchKeys({ athleteId, planRows: weekPlanRows, deliveries: sent, today, sent: sentTimes });
+    const sentKeys = watchKeys({ athleteId, planRows: weekPlanRows, deliveries: sent, today, older, sent: sentTimes });
     // The report may still grade a trainee with no week of their own by the club's (club-week-from.ts). None of its rows is
     // drawn here, so a run one of them took is a run beside the plan, as every other. By its id: once, whoever took it.
     const unclaimedRuns = report.athletes[0]?.week.unmatched ?? [];
@@ -292,6 +293,7 @@ export async function GET(request: Request) {
       // The day's run may have been both workouts: grey, not "not done".
       const graded = row.notJudged ? { ...judged, compliance: { color: 'grey' as const, caret: null, ratio: null, measure: null } } : judged;
       const { plannedM } = graded;
+      const clubRow = other ? null : clubRowOnWatch({ athleteId, planRows: weekPlanRows, date: row.date, rowKey: row.planned.workoutKey, keys: sentKeys, sent: sentTimes });
       const activityId = row.actual?.id ? String(row.actual.id) : null;
       const logged = strengthRowFields(row, other ? strength.of(row) : strength.byDate);
       const runLoad = row.completed && activityId ? loadOf.get(activityId) : undefined;
@@ -323,8 +325,8 @@ export async function GET(request: Request) {
         // target, which would call every interval session slow.
         actualPace: workPaceOfRow(read) ?? (read.pace.comparedMin != null && read.pace.comparedMin === read.pace.plannedMin ? row.pace.actual : null),
         // Each of the day's workouts by its own delivery: a correction of one leaves the other on the watch.
-        onWatch: other ? sentKeys.has(`${row.date}|${row.planned.workoutKey}`) : onWatch.has(row.date),
-        ...sentField(other ? sentTimes?.keys.get(`${row.date}|${row.planned.workoutKey}`) : sentTimes?.days.get(row.date)),
+        onWatch: other ? sentKeys.has(`${row.date}|${row.planned.workoutKey}`) : clubRow?.onWatch ?? onWatch.has(row.date),
+        ...sentField(other ? sentTimes?.keys.get(`${row.date}|${row.planned.workoutKey}`) : clubRow ? clubRow.at : sentTimes?.days.get(row.date)),
         steps,
         note: row.detail?.workout.description ?? null,
         activityId,

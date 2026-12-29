@@ -31,12 +31,13 @@ const db = () => w.client as never;
 type W = ReturnType<typeof w.workout>;
 const turn = (on: boolean) => { w.tables.feature_enablements = on ? [{ feature: 'watch_changed_days_only', scope_type: 'athlete', scope_id: 'a', enabled: true }] : []; };
 let version = 0;
+let week = WEEK;
 /** The coach's publish of this week, to the watch unless `o` says otherwise. */
 const publish = async (workouts: Array<W & { important?: boolean }>, o: object = {}) => {
   calls.length = 0; said.length = 0;
   vi.setSystemTime(Date.now() + 60_000);
-  w.tables.weekly_plan_versions.push({ id: `v${++version}`, plan_id: null, state: 'draft', week_start: WEEK, athlete_id: 'a', version, body: { workouts }, created_at: new Date().toISOString(), published_at: null, publish_at: null, source: {}, created_by: 'coach' });
-  await publishVersion(db(), (await draftFor(db(), WEEK, 'a'))!, { notify: false, push: true, overwriteWatch: true, ...o } as never, 'coach');
+  w.tables.weekly_plan_versions.push({ id: `v${++version}`, plan_id: null, state: 'draft', week_start: week, athlete_id: 'a', version, body: { workouts }, created_at: new Date().toISOString(), published_at: null, publish_at: null, source: {}, created_by: 'coach' });
+  await publishVersion(db(), (await draftFor(db(), week, 'a'))!, { notify: false, push: true, overwriteWatch: true, ...o } as never, 'coach');
   return { calls: [...calls].sort(), state: w.tables.plan_push_status.find((l) => l.version_id === `v${version}`)?.state };
 };
 const x = (d: number, name: string) => w.workout(d, name);
@@ -50,7 +51,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   for (const m of ['error', 'warn', 'info'] as const) vi.spyOn(console, m).mockImplementation(() => {});
   w = watchWorld({ schema: { athletes: ['notification_prefs', 'is_test_account', 'academy_track'], weekly_plan_versions: ['notes'], plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'locked_at', 'updated_at'] } });
-  w.runner('a', { is_academy: true }); version = 0; refuse = null;
+  w.runner('a', { is_academy: true }); version = 0; refuse = null; week = WEEK;
   turn(true);
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -115,6 +116,8 @@ describe('on', () => {
     it.each<[string, () => void]>([
       ['the delivery failed', () => { row(5).status = 'failed'; }],
       ['the runner deleted it', () => { garmin.account.delete(String(row(5).garmin_workout_id)); }],
+      ['the runner took it off the calendar, and it is still in their library', () => { garmin.account.get(String(row(5).garmin_workout_id))!.date = ''; }],
+      ['the runner moved it to another day', () => { garmin.account.get(String(row(5).garmin_workout_id))!.date = dateOf(6); }],
       ['it was sent with other paces', () => { row(5).workout_data = { ...(row(5).workout_data as object), workoutName: 'אחר' }; }],
       ['the club\'s workout stands beside it', () => { w.delivery('a', 'club', 5); }],
       ['it is on another day too', () => { w.delivery('a', String(row(5).plan_id), 6, { workout_key: 'day-5-part-1-single' }); }],
@@ -122,6 +125,40 @@ describe('on', () => {
       await first(); change();
       const c = (await publish(fixed())).calls;
       expect(c).toContain('+ ארוך'); expect(c).not.toContain('+ קל');
+    });
+    it('the calendar is asked once in a week of one month, and a day that is not in the answer is sent', async () => {
+      await first();
+      const real = FakeGarminClient.prototype.workoutsInMonthOf;
+      const month = vi.spyOn(FakeGarminClient.prototype, 'workoutsInMonthOf').mockImplementation(async function (this: FakeGarminClient, d: string) { return (await real.call(this, d)).filter((e) => e.date !== dateOf(5)); });
+      const c = (await publish(fixed())).calls;
+      expect(c).toContain('+ ארוך'); expect(c).not.toContain('+ קל');
+      expect(month).toHaveBeenCalledTimes(1);
+    });
+    describe('a week over two months, 27.12 to 2.1: each month is asked once', () => {
+      const days = () => [x(1, 'קל'), x(3, 'טמפו'), x(4, 'גבעות'), x(5, 'ארוך'), x(6, 'התאוששות')];
+      /** Sent, and published again with only a mark changed. `down`: the months that are not read. */
+      const again = async (down: string[]) => {
+        week = '2026-12-27'; vi.setSystemTime(new Date('2026-12-27T10:00:00Z'));
+        expect((await publish(days())).calls).toHaveLength(5);
+        const real = FakeGarminClient.prototype.workoutsInMonthOf;
+        const asked: string[] = [];
+        vi.spyOn(FakeGarminClient.prototype, 'workoutsInMonthOf').mockImplementation(async function (this: FakeGarminClient, d: string) {
+          asked.push(d.slice(0, 7));
+          if (down.includes(d.slice(0, 7))) throw new Error('ERROR: (500), x, {}');
+          return real.call(this, d);
+        });
+        const [one, ...rest] = days();
+        const { calls: c } = await publish([{ ...one, important: true }, ...rest]);
+        expect(onAccount()).toHaveLength(5);
+        return { sent: c.filter((l) => l.startsWith('+')), asked };
+      };
+      it.each<[string, string[], string[]]>([
+        ['both read: nothing is sent again', [], []],
+        ['January not read: only Friday and Saturday are sent', ['2027-01'], ['+ ארוך', '+ התאוששות']],
+        ['December not read: only its days are sent', ['2026-12'], ['+ גבעות', '+ טמפו', '+ קל']],
+      ])('%s', async (_n, down, sent) => {
+        expect(await again(down)).toEqual({ sent, asked: ['2026-12', '2027-01'] });
+      });
     });
   });
 });

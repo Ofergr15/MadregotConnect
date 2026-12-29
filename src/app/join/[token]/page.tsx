@@ -13,7 +13,7 @@ import { InstallGuide, INSTALL_GUIDE_SEEN_KEY } from '@/components/install/Insta
 import { ContinueOnPhone } from '@/components/install/ContinueOnPhone';
 import { useIsComputer } from '@/lib/install/use-computer';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
-import { isStandalone } from '@/lib/pwa';
+import { isIosDevice, isStandalone } from '@/lib/pwa';
 import { trackOnb } from '@/lib/onboarding/track';
 import { JOIN_TOKEN_KEY } from '@/lib/auth/sessionless';
 import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
@@ -107,6 +107,8 @@ export default function JoinPage() {
   const [existing, setExisting] = useState<{ coach: string | null } | null>(null);
   // Any academy trainee (new or moving in): the academy's greeting and its home at the end.
   const [academy, setAcademy] = useState(false);
+  // Where the iPhone app is downloaded from: the server says it only to an approved adult (lib/onboarding/app-link), and only an iPhone shows it.
+  const [appLink, setAppLink] = useState<string | null>(null);
   // …unless they say otherwise. Someone who changed their Garmin account needs
   // the credential form back, which this reveals.
   const [reconnect, setReconnect] = useState(false);
@@ -193,6 +195,7 @@ export default function JoinPage() {
           setGarminConnected(!!me.garminConnected);
           if (me.existingTrainee) setExisting({ coach: me.coachName || null });
           if (me.isAcademy) setAcademy(true);
+          if (me.appLink && isIosDevice()) setAppLink(me.appLink);
         }
         if (fetchedGroups.length === 1 && !me?.groupId && !me?.isAcademy) {
           setSelectedGroup(fetchedGroups[0].id);
@@ -480,6 +483,13 @@ export default function JoinPage() {
   // No coach by name on the trainee's screen: several coaches send these links (Ofer, 2026-10-19).
   const existingSub = existing ? t('existingSub') : null;
   const tracker = <JourneyTracker done={2} computer={computer} />;
+  // Under "open in the app" (join/[token]/layout), which is for whoever has it. No referrer: this page's address is the person's own link.
+  const downloadLine = appLink && (
+    <p className="text-center text-[13px]" style={{ color: JOURNEY.soft }} data-testid="join-app-link">
+      {t('appLinkAsk')}{' '}
+      <a href={appLink} rel="noreferrer" className="font-bold underline underline-offset-2" style={{ color: JOURNEY.dusk }}>{t('appLinkGet')}</a>
+    </p>
+  );
   const selected = groups.find(g => g.id === selectedGroup);
 
   // "Later" saved the details but signed nobody in: the app behind it would bounce them to
@@ -604,6 +614,7 @@ export default function JoinPage() {
         }
       >
         {tracker}
+        {downloadLine}
         <JourneyCard>
           <JourneyRow icon="👤" title={<bdi>{name}</bdi>} sub={<bdi dir="ltr">{email}</bdi>} />
           {selected && <JourneyRow icon="🏃" title={groupNameHe(selected.name, t)} sub={goalHe(selected.marathonGoal, t)} />}
@@ -630,6 +641,7 @@ export default function JoinPage() {
           actions={<PrimaryButton type="submit" disabled={busy}>{busy ? t('saving') : tc('continue')}</PrimaryButton>}
         >
           {tracker}
+          {downloadLine}
           <div>
             <label htmlFor="jt-yourName" className="mb-1 block text-[13px] font-bold" style={{ color: JOURNEY.soft }}>
               {to('yourName')}
@@ -708,6 +720,7 @@ export default function JoinPage() {
       }
     >
       {tracker}
+      {onConnectStep && !showGarminForm && downloadLine}
       <div className="pb-6">
         {/* Step 3: connect a training account.
             One button, Strava, for everyone — including the athletes whose watch

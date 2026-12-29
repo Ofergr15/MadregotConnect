@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Clock, Share2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { addDaysToDateStr, cn, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
+import { BidiText } from '@/components/BidiText';
 import { roundKm } from '@/lib/plans/week-summary';
 import { planDayKey, type DailyDistance, type WeekSession } from '@/lib/plans/workout-parsing';
 import { pickNextSession } from '@/lib/plans/next-session';
@@ -137,6 +138,8 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     runsKmByDate: { [today]: todayRuns.map((a) => (a.distance ?? 0) / 1000) },
   });
   const todaySessions = sessionsFor(today);
+  // A week that holds one-day sessions alone is not out yet: its other days are not rest days.
+  const planIsOut = week.hasPlan && week.hasClubPlan !== false;
   // Ticket 153: every run of the day, each against its own session (it used to be the last run only).
   const runCards = todayRunCards(todayRuns, todaySessions);
   const lastRun = runCards[runCards.length - 1]?.run;
@@ -200,8 +203,8 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
 
       {!lastRun && !next && !teamTomorrow && (
         <div className={cn(CARD, 'py-5 text-center')}>
-          <b className="text-[15.5px] text-ink-900">{week.hasPlan ? t('restTitle') : t('noPlanTitle')}</b>
-          <p className="mt-1 text-13 text-ink-500">{week.hasPlan ? t('restBody') : t('noPlanBody')}</p>
+          <b className="text-[15.5px] text-ink-900">{planIsOut ? t('restTitle') : t('noPlanTitle')}</b>
+          <p className="mt-1 text-13 text-ink-500">{planIsOut ? t('restBody') : t('noPlanBody')}</p>
         </div>
       )}
 
@@ -369,7 +372,7 @@ function Bar({ label, hint, value, lo, hi, bar }: { label: string; hint: string;
   return (
     <div className="mt-3">
       <div className="flex justify-between text-[12.5px] font-semibold text-ink-500">
-        <span>{label} <span className="font-medium text-ink-400">{hint}</span></span>
+        <span>{label} <span className="font-medium text-ink-400"><BidiText text={hint} /></span></span>
         <b className="text-ink-900"><bdi dir="ltr">{value}</bdi></b>
       </div>
       <div className="relative mt-1.5 h-2.5 rounded-full bg-page">

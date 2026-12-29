@@ -462,6 +462,22 @@ describe('told, taken back and published again', () => {
     expect(told('plan_published')).toEqual(['late']);
     expect(notes()).toHaveLength(4);
   });
+  // The apps in people's hands read the week of the link for "a new plan" only; with "updated" they open the list of weeks.
+  it.each([
+    ['Thursday, of the week to come: its own link, as it was', '2026-12-24T14:31:00Z', null, '/dashboard/program?week=2026-12-27'],
+    ['Monday, of the week that the home screen shows: that screen', '2026-12-28T08:00:00Z', null, '/dashboard'],
+    ['Saturday 19:59, of the week to come', '2026-12-26T17:59:00Z', null, '/dashboard/program?week=2026-12-27'],
+    ['Saturday 20:01, the home screen has turned to it', '2026-12-26T18:01:00Z', null, '/dashboard'],
+    ['a trainee’s own week: their day in the academy, as it was', '2026-12-28T08:00:00Z', 'front', '/dashboard/academy?open='],
+  ] as const)('where "updated" opens. %s', async (_n, iso, who, url) => {
+    await again(who);
+    at(iso);
+    await publish({}, who, plan('חזרות'));
+    const updated = notes().filter((n) => n.kind === 'plan_changed');
+    expect(updated.map((n) => n.athleteId)).toEqual(who ? [who] : PACKS);
+    for (const n of updated) expect(n.url!.startsWith(url)).toBe(true);
+    if (!who) expect(new Set(updated.map((n) => n.url))).toEqual(new Set([url]));
+  });
   it('a trainee’s own week, and a second time taken back: one "updated" for each', async () => {
     await again('front');
     await publish({ announce: 'hour' }, 'front');

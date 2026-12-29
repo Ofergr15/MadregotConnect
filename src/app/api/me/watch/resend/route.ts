@@ -28,6 +28,7 @@ export const maxDuration = 120;
  *   200 { ok: true, sent, date }, and { movedByCoach: true } when nothing was sent and a session of the day stays on
  *   another day, where a coach moved it (sent 0 without it: a day of rest or a note), and
  *   { oldStays: true, code, message, days } when Garmin would not delete an earlier workout (lib/watch/old-stays.ts) · 400 bad date · 404 flag off / no workout that day
+ *   404 { error: 'day-passed' }: the day has a workout and is over, so it was not sent (the app has its own sentence for it)
  *   409 { error: 'garmin-not-connected' } · 429 rate limited · 502 Garmin failed, or { error: 'send-running', message }
  * The app reads every 409 here as "Garmin is not connected" and opens the connect screen, and a 502
  * with an `error` as "try again in a few minutes": so another send still running is a 502.
@@ -59,13 +60,13 @@ export async function POST(request: Request) {
       allow.giveBack(`resend:${athleteId}`); // nothing was sent, so it is not one of the five
       return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 502 });
     }
-    if (r.status === 'no-workout') return NextResponse.json({ error: 'no-workout' }, { status: 404 });
+    if (r.status === 'no-workout' || r.status === 'day-passed') return NextResponse.json({ error: r.status }, { status: 404 });
     if (r.status === 'failed' && r.error === CHOOSE_PACK) {
       allow.giveBack(`resend:${athleteId}`);
       return NextResponse.json(refusedBody(r.error), { status: 502 });
     }
     if (r.status === 'failed') return NextResponse.json({ error: r.error }, { status: 502 });
-    // `garmin-not-connected | no-workout` share one union member, so the checks above don't
+    // `garmin-not-connected | no-workout | day-passed` share one union member, so the checks above don't
     // narrow it away; test for 'ok' explicitly.
     if (r.status !== 'ok') return NextResponse.json({ error: 'Failed to resend workout' }, { status: 500 });
     return NextResponse.json({ ok: true, sent: r.sent, date, ...(r.movedByCoach ? { movedByCoach: true } : {}), ...oldStaysAnswer(r.left, 'runner') });

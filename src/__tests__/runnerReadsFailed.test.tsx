@@ -234,6 +234,12 @@ describe('the program', () => {
     await retry();
     expect(h.retried).toContain('/api/program-weeks');
   });
+  it.each([[false, 0], [true, 6], [undefined, 6]])('one session in the week, the plan is out: %s. Days called rest: %s', async (hasClubPlan, rest) => {
+    const run = { dayOfWeek: 2, key: 'k', name: 'קל', type: 'easy', kind: 'single', optional: false, kmMin: 10, kmMax: 10, durationSec: 3000, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 10000, targetType: 'no_target' }] };
+    h.reads = { '/api/program-weeks': { data: [] }, '/api/plans/weeks': { data: { weekStarts: [] } }, '/api/plans/week': { data: { weekStart: '2026-12-27', hasPlan: true, hasClubPlan, dailyDistances: [], sessions: [run] } } };
+    await show();
+    expect(screen.queryAllByText(he.program.restDay)).toHaveLength(rest);
+  });
   it('only the list of weeks was not read: said above, and the rest is as it was', async () => {
     h.reads = { '/api/program-weeks': { data: [] }, '/api/plans/weeks': FAIL, '/api/plans/week': plan };
     await show();

@@ -77,6 +77,16 @@ export function packOn(rows: PackHistoryRow[], currentGroupId: string | null, da
 }
 
 /**
+ * Which pack somebody was in on `date`, for a count that is closed and not for paces: whoever has no row that early but was
+ * moved after it had no pack then (a first move from a pack writes that pack from the epoch), and is not given the later one.
+ * Nobody's rows can tell of a move that was not recorded: with no move after `date` it is the pack of today.
+ */
+export function packHeldOn(rows: PackHistoryRow[], currentGroupId: string | null, date: string): string | null {
+  if (!rows.some((r) => r.from_date > date)) return currentGroupId;
+  return rowOn(rows, date)?.group_id ?? null;
+}
+
+/**
  * No club week for this trainee: in the academy, with no club group when the week started
  * (lib/plans/scope `isAcademyOnly`, on the group of that week and not today's). As written: placed during the week is still no group when it started.
  */
@@ -119,8 +129,17 @@ export async function loadPackLanes(
   supabase: SupabaseServer,
   athleteIds: string[],
 ): Promise<(athleteId: string, date: string) => Lane> {
+  const laneOn = await loadPackLanesOrNone(supabase, athleteIds);
+  return (athleteId, date) => laneOn(athleteId, date) ?? laneOfName(null);
+}
+
+/** The same, for a reader that must not call a pack theirs: somebody with no pack that day is null. */
+export async function loadPackLanesOrNone(
+  supabase: SupabaseServer,
+  athleteIds: string[],
+): Promise<(athleteId: string, date: string) => Lane | null> {
   const ids = [...new Set(athleteIds)];
-  if (ids.length === 0) return () => 2;
+  if (ids.length === 0) return () => null;
   const [athletesRes, groupsRes, history, testOnly] = await Promise.all([
     supabase.from('athletes').select('id, group_id').in('id', ids),
     supabase.from('groups').select('id, name, coach_id, pace_profile'),
@@ -140,7 +159,7 @@ export async function loadPackLanes(
   }
   return (athleteId, date) => {
     const groupId = packOn(byAthlete.get(athleteId) || [], current.get(athleteId) ?? null, date);
-    if (!groupId) return laneOfName(null);
+    if (!groupId) return null;
     // The lane the WATCH got its paces from (pace-group.ts), so a run is graded
     // against the targets that were on the wrist. Grading by name alone put a
     // pack-3 runner whose group isn't named "SUB 2:45"/"Group 3" on lane 2.

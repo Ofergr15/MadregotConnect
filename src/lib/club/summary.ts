@@ -26,7 +26,7 @@ import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { runsOnceOn } from '@/lib/club/runs-once';
 import { filterQualifyingRuns, PR_RUN_TYPES, type RunActivityRow } from '@/lib/prs/pr-buckets';
-import { lateOf, readWorkoutTies, tallyAthleteWeek } from '@/lib/club/pack-week';
+import { lateOf, readWorkoutTies, tallyAthleteWeek, tiesFor } from '@/lib/club/pack-week';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { publishedByWeek, type ClubWeekRow } from '@/lib/plans/published-week';
@@ -177,7 +177,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   // The sessions of the pack they were in that day, as the roster and the pack's week read them.
   const clubWeek = runnerWeekReader(shownPacks, moves);
   const tiesOf = await readWorkoutTies(db, planRows, ids, copies, late);
-  const tally = new Map<string, Array<{ planned: number; done: number }>>();
+  const tally = new Map<string, Array<{ planned: number; done: number; unread?: true }>>();
   for (const p of packs) tally.set(p.id, weeks.map(() => ({ planned: 0, done: 0 })));
   for (const a of athletes) {
     const t = a.group_id ? tally.get(a.group_id) : undefined;
@@ -189,14 +189,15 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       // One definition with the pack week aggregate (lib/club/pack-week): sessions before
       // they joined aren't theirs to miss; today's and later aren't missed yet.
       const adh = tallyAthleteWeek({
-        workouts: clubWeek(plan.parsed_workouts, a, week).workouts, week, today, joined, acts: actsBy.get(a.id) || [], ties: tiesOf(a.id, week), late,
+        workouts: clubWeek(plan.parsed_workouts, a, week).workouts, week, today, joined, acts: actsBy.get(a.id) || [], ...tiesFor(tiesOf, a.id, week), late,
       });
+      if (adh.unread) t[i].unread = true;
       t[i].planned += adh.plannedCount;
       t[i].done += adh.completedCount;
     });
   }
   const sizeOf = new Map(packs.map((p) => [p.id, athletes.filter((a) => a.group_id === p.id).length]));
-  const adherenceByPack = packs.map((p) => ({ packId: p.id, pct: tally.get(p.id)!.map((w) => pct(w.done, w.planned)) }));
+  const adherenceByPack = packs.map((p) => ({ packId: p.id, pct: tally.get(p.id)!.map((w) => (w.unread ? null : pct(w.done, w.planned))) }));
   const club = weeks.map((week, i) => {
     // Only pack 1's sessions are known: its percentage is not the club's.
     if (planByWeek.get(week)?.firstPackOnly) return null;

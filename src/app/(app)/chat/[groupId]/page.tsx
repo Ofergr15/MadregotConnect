@@ -92,7 +92,8 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       {!openFail && opened && token.data && (
         <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} receipts={opened.receipts}
           onLines={onLines}
-          renderExtra={(l) => <ChatPhotoBubble line={l} photos={photosOn ? photos.byMessage.get(l.id) : undefined} onOpen={setViewing} />}
+          renderExtra={(l) => <ChatPhotoBubble line={l} photos={photosOn ? photos.byMessage.get(l.id) : undefined} failed={photosOn && photos.unsigned.has(l.id)} onOpen={setViewing}
+            onRetry={() => sign([l], true)} />}
           composerExtra={photosOn ? <ChatPhotoPicker groupId={groupId} onProblem={setPhotoProblem} /> : undefined} />
       )}
       {viewing && (

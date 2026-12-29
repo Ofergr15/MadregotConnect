@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { textDir } from '@/lib/bidi';
+import { Figure } from '@/components/BidiText';
 import { cn } from '@/lib/utils';
 import { stepPaceTokens } from '@/lib/garmin/pace';
 import { isRestStep, stepQualifier, type StepUnits } from '@/lib/plans/step-display';
@@ -71,7 +71,7 @@ export function StepTables({
               </span>
               {km > 0 && (
                 <span className="ms-auto text-2xs text-ink-400">
-                  <bdi dir="ltr">{km} {units.km}</bdi>
+                  <Figure text={`${km} ${units.km}`} />
                 </span>
               )}
             </div>
@@ -152,7 +152,7 @@ export function StepTables({
                         {stepTypeName(step)}
                       </td>
                       <td className={cn('px-2.5 py-1.5 text-13 font-bold text-ink-900', stepLength(step, units) && 'whitespace-nowrap')}>
-                        <bdi dir="ltr">{stepLength(step, { ...units, openAlone: te('stepOpen'), noAmount: te('stepNoAmount') })}</bdi>
+                        <Figure text={stepLength(step, { ...units, openAlone: te('stepOpen'), noAmount: te('stepNoAmount') })} />
                       </td>
                       {!pace1 ? (
                         <td colSpan={3} className="px-2.5 py-1.5 text-center text-3xs text-ink-400">—</td>
@@ -192,7 +192,7 @@ export function StepTables({
                         )
                       )}
                       <td className="px-2.5 py-1.5 text-2xs text-ink-400">
-                        <bdi dir={textDir(note)}>{note}</bdi>
+                        <Figure text={note} />
                       </td>
                     </tr>
                   );

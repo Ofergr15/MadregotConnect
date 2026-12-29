@@ -17,7 +17,7 @@ import { dayCards, sentColumns, watchDates, watchKeys, type SentRow, type SentTi
 import { sentDateOn } from './sent-date';
 import { secondWorkouts } from './same-day';
 import { withoutTwins } from './twins';
-import { showsWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { showsWorkoutsApart, tellsClubWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { errorCode } from '@/lib/errors/swallowed';
 import { goalCard } from './trainee-home';
@@ -187,6 +187,7 @@ export async function loadTraineeToday(
   // Only deliveries of the workout the card shows (day-cards.ts watchDates).
   const deliveries = (deliveriesRes.data || []) as SentRow[];
   const sent: SentTimes | undefined = (await sentOnP) ? { days: new Map(), keys: new Map() } : undefined;
+  const older = await clubOlderSent(supabase as never, { athleteId, planRows, deliveries, today });
   const onWatch = watchDates({
     dates: days,
     athleteId,
@@ -194,21 +195,23 @@ export async function loadTraineeToday(
     deliveries,
     weekStartOf: planWeekStartOf,
     today,
-    older: await clubOlderSent(supabase as never, { athleteId, planRows, deliveries, today }),
+    older,
     sent,
   });
   const acts = ((actsRes.error ? [] : actsRes.data) || []) as Array<{ id: string; start_time: string; distance: number | null; duration?: number | null; moving_duration?: number | null; source?: string | null; activity_type: string | null; average_hr?: number | null }>;
   const ranOn = (date: string) => acts.some(a => isRunType(a.activity_type) && activityLocalDateStr(a.start_time) === date);
   // Whose each run of today and yesterday is (yesterday's card names its session): what the week and the run page read (same-day.ts). Asked only from its start day on.
-  const own = planRows.filter(r => r.athlete_id === athleteId).map(r => String(r.id));
+  // The club's week is asked from its own start day on.
+  const clubToo = tellsClubWorkoutsApart(days[days.length - 1]);
+  const asked = planRows.filter(r => r.athlete_id === athleteId || (clubToo && !r.athlete_id)).map(r => String(r.id));
   // On a day that is only shown, unread they cost the second workout (null) and not the screen.
-  const matches = showsWorkoutsApart(days[days.length - 1]) && own.length && (ranOn(today) || ranOn(days[0]))
-    ? await readMatches(supabase, athleteId, own).catch((err) => { if (tellsWorkoutsApart(days[days.length - 1])) throw err; console.error('today: whose the runs are was not read:', errorCode(err)); return null; }) : [];
+  const matches = showsWorkoutsApart(days[days.length - 1]) && asked.length && (ranOn(today) || ranOn(days[0]))
+    ? await readMatches(supabase, athleteId, asked).catch((err) => { if (tellsWorkoutsApart(days[days.length - 1])) throw err; console.error('today: whose the runs are was not read:', errorCode(err)); return null; }) : [];
   const dayRuns = withoutTwins(acts.map(a => ({ ...a, athlete_id: athleteId }))).map(a => ({
     id: a.id, date: activityLocalDateStr(a.start_time), distance: Number(a.distance) || 0, duration: Number(a.duration) || 0,
     movingDuration: a.moving_duration != null ? Number(a.moving_duration) : null, activityType: a.activity_type ?? undefined,
   }));
-  const sentKeys = watchKeys({ athleteId, planRows, deliveries, today, sent });
+  const sentKeys = watchKeys({ athleteId, planRows, deliveries, today, older, sent });
   const { cards, planWeeks } = dayCards({
     dates: days,
     athleteId,
@@ -225,6 +228,7 @@ export async function loadTraineeToday(
       shown: { startOf: new Map(acts.map(a => [a.id, Date.parse(a.start_time)])), sure: new Set(matches.filter(m => m.match_method && m.match_method !== 'auto').map(m => m.activity_id)) },
     }),
     keyOnWatch: (date, key) => sentKeys.has(`${date}|${key}`),
+    keys: sentKeys,
     sent,
   });
 

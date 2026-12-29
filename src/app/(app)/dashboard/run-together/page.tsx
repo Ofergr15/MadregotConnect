@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { useDayWords } from '@/components/run-together/use-day-words';
 import { cn } from '@/lib/utils';
-import { Spinner } from '@/components/ui';
+import { LoadError, Spinner } from '@/components/ui';
 import { byDay, dayHeading, paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 import { RunCard, packHex } from '@/components/run-together/parts';
 import { MeetupsMap } from '@/components/run-together/MeetupsMap';
@@ -34,7 +34,7 @@ function Board() {
   const words = useDayWords();
   const router = useRouter();
   const params = useSearchParams();
-  const { data, mutate } = useApi<Board>('/api/runs/meetups');
+  const { data, error, mutate } = useApi<Board>('/api/runs/meetups');
   const [view, setView] = useState<'list' | 'map'>('list');
   const [filter, setFilter] = useState<Filter>('all');
   const [composing, setComposing] = useState(false);
@@ -54,6 +54,7 @@ function Board() {
   const onMap = shown.filter((m) => m.lat != null && m.lng != null);
   const sel = onMap.find((m) => m.id === selected) ?? onMap[0] ?? null;
 
+  if (!data && error) return <LoadError onRetry={() => { void mutate(); }} />;
   if (!data) return <div className="flex justify-center py-16"><Spinner /></div>;
   const today = data.today;
 

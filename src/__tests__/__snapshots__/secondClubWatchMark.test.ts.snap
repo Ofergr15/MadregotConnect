@@ -1,0 +1,61 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`no start date for the club's week: to the letter as before > none of the three 1`] = `
+{
+  "a one-day session": "2903eca4b93ed306",
+  "a week of their own, and what was left of the club's": "d71857c782086449",
+  "both": "f8df1a49f6a2ccad",
+  "neither": "92ab4c440bbbd6f9",
+  "neither arrived": "92ab4c440bbbd6f9",
+  "only the first": "2903eca4b93ed306",
+  "only the second": "dce23c3f575c0766",
+  "the first was edited since": "92ab4c440bbbd6f9",
+  "the one that was sent became the second": "2903eca4b93ed306",
+  "the second in parts, only the second": "b3462ee26b74f703",
+  "the second was added after the send": "2903eca4b93ed306",
+  "the second was edited and sent again": "6157263ebbc6d2d8",
+  "the second was edited since": "2903eca4b93ed306",
+  "the two changed places": "dce23c3f575c0766",
+  "two that are the same, only the first": "34002a4cdf1ffc17",
+}
+`;
+
+exports[`no start date for the club's week: to the letter as before > only a trainee's own week 1`] = `
+{
+  "a one-day session": "2903eca4b93ed306",
+  "a week of their own, and what was left of the club's": "2909e0ff1f79b165",
+  "both": "f8df1a49f6a2ccad",
+  "neither": "92ab4c440bbbd6f9",
+  "neither arrived": "92ab4c440bbbd6f9",
+  "only the first": "2903eca4b93ed306",
+  "only the second": "dce23c3f575c0766",
+  "the first was edited since": "92ab4c440bbbd6f9",
+  "the one that was sent became the second": "2903eca4b93ed306",
+  "the second in parts, only the second": "b3462ee26b74f703",
+  "the second was added after the send": "2903eca4b93ed306",
+  "the second was edited and sent again": "6157263ebbc6d2d8",
+  "the second was edited since": "2903eca4b93ed306",
+  "the two changed places": "dce23c3f575c0766",
+  "two that are the same, only the first": "34002a4cdf1ffc17",
+}
+`;
+
+exports[`no start date for the club's week: to the letter as before > only shown 1`] = `
+{
+  "a one-day session": "2903eca4b93ed306",
+  "a week of their own, and what was left of the club's": "109a80cf6efe3b88",
+  "both": "f8df1a49f6a2ccad",
+  "neither": "92ab4c440bbbd6f9",
+  "neither arrived": "92ab4c440bbbd6f9",
+  "only the first": "2903eca4b93ed306",
+  "only the second": "dce23c3f575c0766",
+  "the first was edited since": "92ab4c440bbbd6f9",
+  "the one that was sent became the second": "2903eca4b93ed306",
+  "the second in parts, only the second": "b3462ee26b74f703",
+  "the second was added after the send": "2903eca4b93ed306",
+  "the second was edited and sent again": "6157263ebbc6d2d8",
+  "the second was edited since": "2903eca4b93ed306",
+  "the two changed places": "dce23c3f575c0766",
+  "two that are the same, only the first": "34002a4cdf1ffc17",
+}
+`;

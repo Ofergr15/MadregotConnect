@@ -274,12 +274,12 @@ export function shapeOf(workout: ParsedWorkout, type: WorkoutType, oneDay = fals
 }
 
 /** The pack's published week, with the published one-day sessions on the days it leaves empty, as in the caller's own week. */
-async function weekWithDays(db: Db, date: string, packId: string, callerId: string): Promise<{ weekStart: string; workouts: ParsedWorkout[]; oneDay: ReadonlySet<ParsedWorkout> }> {
-  const [{ weekStart, workouts }, days] = await Promise.all([packWeekWorkouts(db, date, packId), daySessionWorkouts(planWeekStartOf(date), callerId)]);
+async function weekWithDays(db: Db, date: string, packId: string, callerId: string): Promise<{ weekStart: string; published: boolean; workouts: ParsedWorkout[]; oneDay: ReadonlySet<ParsedWorkout> }> {
+  const [{ weekStart, published, workouts }, days] = await Promise.all([packWeekWorkouts(db, date, packId), daySessionWorkouts(planWeekStartOf(date), callerId)]);
   const added = days.filter((d) => !workouts.some((w) => w.dayOfWeek === d.dayOfWeek));
   // Which of two sessions is this pack's hangs on a switch that is "off" there when it was not read.
   if (added.length && (await readClubEnablementRows([DAY_SESSION_SECOND_FEATURE], db)).failed) throw new Error('day_session_second was not read');
-  return { weekStart, workouts: [...workouts, ...added], oneDay: new Set(added) };
+  return { weekStart, published, workouts: [...workouts, ...added], oneDay: new Set(added) };
 }
 
 const dowOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -306,10 +306,11 @@ async function around(db: Db, packId: string, date: string, callerId: string, th
 type Result = { sec: number; paceSec: number } | { inRange: boolean[] } | { full: boolean };
 const inRangeOf = (sec: number, range: number): 'inRange' | 'faster' | 'slower' => (Math.abs(sec) <= range ? 'inRange' : sec < 0 ? 'faster' : 'slower');
 
-/** `entry` = paceViewEntry said yes. Anything that was not read throws. */
-export async function loadPaceView(db: Db, packId: string, date: string, callerId: string, entry: Extract<Entry, { ok: true }>): Promise<PaceView> {
-  const { weekStart, workouts, oneDay } = await weekWithDays(db, date, packId, callerId);
+/** `entry` = paceViewEntry said yes. Anything that was not read throws. Null: the club's week is not out and nothing is set for that day, so nobody said it is a rest day. */
+export async function loadPaceView(db: Db, packId: string, date: string, callerId: string, entry: Extract<Entry, { ok: true }>): Promise<PaceView | null> {
+  const { weekStart, published, workouts, oneDay } = await weekWithDays(db, date, packId, callerId);
   const found = workoutOf(workouts, date);
+  if (!found && !published) return null;
   if (!found) return { state: 'rest', date, ...await around(db, packId, date, callerId, workouts) };
   const { workout } = found;
   const shape = shapeOf(workout, found.type, oneDay.has(workout));

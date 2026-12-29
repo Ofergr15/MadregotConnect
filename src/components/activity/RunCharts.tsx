@@ -19,6 +19,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { Figure } from '@/components/BidiText';
 import type { StreamView } from '@/lib/activities/stream-view';
 import { HR_ZONE_FLOORS } from '@/lib/activities/stream-view';
 import { formatDuration, formatPace } from './format';
@@ -414,7 +415,7 @@ function zonePaths(l: Lane, x: number[], total: number, maxHr: number): Array<{ 
 function Chip({ label, value }: { label: string; value: string }) {
   return (
     <span className={cn('rounded-lg bg-page/60 px-2 py-1 text-ink-500')}>
-      {label} <bdi dir="ltr" className="font-bold tabular-nums text-ink-700">{value}</bdi>
+      {label} <Figure text={value} className="font-bold tabular-nums text-ink-700" />
     </span>
   );
 }

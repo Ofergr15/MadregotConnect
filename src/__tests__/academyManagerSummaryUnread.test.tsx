@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 
 const SUMMARY = '/api/academy/summary'; const HOME = '/api/academy/home'; const BOARD = '/api/academy/coach-today';
-const h = vi.hoisted(() => ({ failing: [] as string[], loading: false, asked: [] as string[], missing: undefined as string[] | undefined }));
+const h = vi.hoisted(() => ({ failing: [] as string[], loading: false, asked: [] as string[], missing: undefined as string[] | undefined, trainees: [] as object[] }));
 const DATA: Record<string, object> = {
   [SUMMARY]: { trainees: 12, coaches: 3, unpaired: 0, inFunnel: 0, registrationOpen: false },
   [HOME]: { weeks: [], month: { joined: 0, left: 0 }, approvals: [], funnel: null },
@@ -17,14 +17,14 @@ vi.mock('@/lib/api', async (orig) => ({
   useApi: (key: string) => {
     const failed = h.failing.includes(key);
     return {
-      data: failed || h.loading ? undefined : { ...DATA[key], ...(key === BOARD ? { missing: h.missing } : {}) },
+      data: failed || h.loading ? undefined : { ...DATA[key], ...(key === BOARD ? { missing: h.missing, trainees: h.trainees } : {}) },
       error: failed ? new Error('500') : undefined, mutate: async () => { h.asked.push(key); },
     };
   },
 }));
 import { AcademyManagerSummary } from '@/components/management/AcademyManagerSummary';
 
-beforeEach(() => { h.failing = []; h.loading = false; h.asked = []; h.missing = undefined; });
+beforeEach(() => { h.failing = []; h.loading = false; h.asked = []; h.missing = undefined; h.trainees = []; });
 afterEach(cleanup);
 const open = () => render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><AcademyManagerSummary /></NextIntlClientProvider>);
 const doors = (c: HTMLElement) => c.querySelectorAll('a[href^="/dashboard/academy"]').length;
@@ -58,4 +58,14 @@ it('read, or still on its way: nothing is said', () => {
   cleanup(); h.loading = true;
   const { queryByText } = open();
   expect([queryByText(he.loadError.partial), queryByText(he.loadError.title)]).toEqual([null, null]);
+});
+
+it('the km of whoever\'s plan was not read are in neither side of the percent', () => {
+  const one = (athleteId: string, done: number, planned: number, more: object = {}) => ({ athleteId, name: athleteId, weekKm: { done, planned }, reasons: [], ...more });
+  h.trainees = [one('a', 20, 40), one('b', 30, 0, { planNotRead: true })];
+  const { getByText, queryByText } = open();
+  expect(getByText('50%')).toBeTruthy(); // it was 125%
+  expect(queryByText('125%')).toBeNull();
+  cleanup(); h.trainees = [one('b', 30, 0, { planNotRead: true })];
+  expect(open().queryByText(/%$/)).toBeNull();
 });

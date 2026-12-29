@@ -23,12 +23,16 @@ const PDI = String.fromCodePoint(0x2069);
 /**
  * Which `dir` a piece of display text needs.
  *
- * A metric expression starts with a digit or a bracket and must be laid out
- * left-to-right as one unit. Anything else — a coach's note, a session name —
- * is real Hebrew and has to keep the page's direction, so it is left to `auto`.
+ * A metric expression starts with a digit or a bracket. With a Hebrew unit it reads from
+ * the right, number first ("8.1 ק״מ"): forced left-to-right, its unit came before the number.
+ * The numbers inside it keep their own order through `splitNumericRuns`, so show it with
+ * `<Figure>` (components/BidiText), not with this alone. With no Hebrew in it ("8.1 km",
+ * "4:10–4:20") it is left-to-right. Anything else — a coach's note, a session name — is
+ * left to `auto`.
  */
-export function textDir(text: string): 'ltr' | 'auto' {
-  return /^[\d(]/.test((text || '').trim()) ? 'ltr' : 'auto';
+export function textDir(text: string): 'ltr' | 'rtl' | 'auto' {
+  if (!/^[\d(]/.test((text || '').trim())) return 'auto';
+  return /[\u0590-\u05FF]/.test(text) ? 'rtl' : 'ltr';
 }
 
 /**
@@ -65,8 +69,11 @@ export function ltr(value: string | number): string {
  * Deliberately requires a SECOND group. A lone number already lays out correctly
  * ("מחכה 3 ימים" measured right), and isolating every digit in the app would be a
  * large change made for no observed defect.
+ *
+ * A sign that opens the number ("+8 ק״מ", "~8–10") goes in with it, or it is drawn on the other side.
+ * That is judged below: a look-behind here would break the page on an iPhone before iOS 16.4.
  */
-const NUMERIC_RUN = /\d+(?:\s*[×x*:/.,+=~–-]\s*\d+)+/g;
+const NUMERIC_RUN = /([+~−]?)\d+((?:\s*[×x*:/.,+=~–-]\s*\d+)*)/g;
 
 export interface BidiSegment {
   text: string;
@@ -86,10 +93,12 @@ export function splitNumericRuns(text: string): BidiSegment[] {
   const out: BidiSegment[] = [];
   let last = 0;
   for (const m of text.matchAll(NUMERIC_RUN)) {
-    const start = m.index ?? 0;
+    const signed = !!m[1] && (!m.index || /[\s(]/.test(text[m.index - 1]));
+    if (!signed && !m[2]) continue;
+    const start = (m.index ?? 0) + (signed ? 0 : m[1].length);
     if (start > last) out.push({ text: text.slice(last, start), isolate: false });
-    out.push({ text: m[0], isolate: true });
-    last = start + m[0].length;
+    last = (m.index ?? 0) + m[0].length;
+    out.push({ text: text.slice(start, last), isolate: true });
   }
   if (last < text.length) out.push({ text: text.slice(last), isolate: false });
   return out;

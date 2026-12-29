@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { computeChallengeProgress, type ChallengeRow } from '@/lib/challenges/engine';
 import { israelToday } from '@/lib/utils';
-import { errorCode } from '@/lib/errors/swallowed';
+import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,7 @@ function addDaysIso(day: string, n: number): string {
 // start/end window) with this athlete's live progress against each. The
 // award-evaluation engine (checkAndAwardChallenges) is the only writer of
 // completions; this route is purely a read surface for the Profile >
-// Challenges screen. Auth mirrors GET /api/athletes/badges: a caller may
+// Challenges screen. `missing: ['ended']` (window=all): an ended challenge could not be counted and is left out. Auth mirrors GET /api/athletes/badges: a caller may
 // fetch their own progress; staff may fetch anyone's.
 interface ChallengeCatalogRow extends ChallengeRow {
   description_he: string | null;
@@ -90,12 +90,21 @@ export async function GET(request: Request) {
       (awards || []).map((a: { badge_id: string; awarded_at: string }) => [a.badge_id, a.awarded_at]),
     );
 
-    const challenges = await Promise.all(
+    // An ended one is counted with the pack as it was then. That read failing takes the ended one off, never the running ones, and says so.
+    let endedUnread = false;
+    const challenges = (await Promise.all(
       catalog.map(async (c) => {
         const badge = badgeById.get(c.badge_id);
         const completedAt = awardByBadgeId.get(c.badge_id) || null;
         // Not started yet: no progress to compute.
-        const current = completedAt ? c.target_value : c.start_date > today ? 0 : await computeChallengeProgress(supabase, athleteId, c);
+        const current = completedAt ? c.target_value : c.start_date > today ? 0
+          : await computeChallengeProgress(supabase, athleteId, c).catch((err: unknown) => {
+            if (c.end_date >= today) throw err;
+            noteSwallowed('challenges.ended', err);
+            endedUnread = true;
+            return null;
+          });
+        if (current === null) return null;
         return {
           id: c.id,
           nameHe: c.name_he,
@@ -114,9 +123,9 @@ export async function GET(request: Request) {
           completedAt,
         };
       }),
-    );
+    )).filter((c) => c !== null);
 
-    return NextResponse.json({ challenges });
+    return NextResponse.json({ challenges, ...(endedUnread ? { missing: ['ended'] } : {}) });
   } catch (err) {
     console.error('Challenges error:', errorCode(err));
     const message = err instanceof Error ? err.message : 'Failed to fetch challenges';

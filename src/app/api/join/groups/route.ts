@@ -6,6 +6,7 @@ import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { quoteFilterValue } from '@/lib/db/like';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,6 +132,8 @@ export async function GET(req: NextRequest) {
       } catch { /* the regular join screen */ }
     }
 
+    const appLink = await approvedAppLink(supabase as never, athlete.id);
+
     return NextResponse.json({
       groups: transformedGroups || [],
       athlete: {
@@ -141,6 +144,7 @@ export async function GET(req: NextRequest) {
         isAcademy: !!athlete.is_academy,
         existingTrainee,
         coachName,
+        ...(appLink ? { appLink } : {}),
       },
     });
   } catch {

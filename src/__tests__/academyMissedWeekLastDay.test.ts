@@ -22,6 +22,8 @@ vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServ
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables)
   .map(([t, d]) => [t, Object.keys(d.columns)]));
 let db: ReturnType<typeof createMemoryDb>;
+/** What the save of a week answers instead of saving it. */
+let saveAnswers: { code?: string; message: string } | null = null;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
 // Sunday 13.12 was missed; the week that changes is 20.12 to Saturday 26.12.
@@ -45,9 +47,9 @@ const saved = () => JSON.stringify([db.tables.weekly_plans, db.tables.academy_co
 beforeAll(async () => { await import('@/app/api/academy/missed-week/route'); }, 120_000);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  told.length = 0;
+  told.length = 0; saveAnswers = null;
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  db = createMemoryDb({ schema: SCHEMA, defaults: { weekly_plans: () => ({ id: uid(), created_at: new Date().toISOString() }), weekly_plan_versions: () => ({ id: uid() }), academy_coach_decisions: () => ({ id: uid() }) } });
+  db = createMemoryDb({ schema: SCHEMA, fail: (q) => (q.table === 'weekly_plans' && (q.op === 'update' || q.op === 'insert') ? saveAnswers : null), defaults: { weekly_plans: () => ({ id: uid(), created_at: new Date().toISOString() }), weekly_plan_versions: () => ({ id: uid() }), academy_coach_decisions: () => ({ id: uid() }) } });
   db.tables.athletes.push({ id: RUNNER, name: 'Only', group_id: null, coach_id: COACH_ID, status: 'active', approved: true, created_at: '2025-01-01T00:00:00Z', is_academy: true });
   db.tables.academy_tests.push({ id: uid(), athlete_id: RUNNER, test_date: '2026-01-01', protocol: '30min', duration_sec: 1800, distance_m: 7143, status: 'approved', excluded_reason: null });
   return () => { vi.useRealTimers(); };
@@ -107,4 +109,29 @@ it('"as planned" on the last day is still written down, and tells nobody', async
   expect(await send('planned')).toMatchObject({ status: 200, body: { status: 'unchanged' } });
   expect(db.tables.academy_coach_decisions).toHaveLength(1);
   expect(told).toEqual([]);
+});
+
+describe('the save of the week fails', () => {
+  const failing = async (answer: { code?: string; message: string }, own: boolean) => {
+    plan(MISSED, 'Old', [6]); if (own) plan(NEXT, 'Own', [2, 6]);
+    on('2026-12-25');
+    saveAnswers = answer;
+    return send('light');
+  };
+  it.each([
+    ['the connection broke', { code: '', message: 'TypeError: fetch failed' }], ['a socket error', { code: 'EPIPE', message: 'x' }],
+    ['a gateway spoke', { message: '<html>502</html>' }], ['the connection was lost inside the database', { code: '08006', message: 'x' }],
+  ])('%s: it may be saved, so "nothing changed" is not said', async (_n, answer) => {
+    for (const own of [true, false]) {
+      const r = await failing(answer, own);
+      expect(r.status).toBe(500);
+      expect(r.body.code).toBeUndefined();
+      expect(r.body.error).not.toBe('save-failed');
+      db.tables.weekly_plans.length = 0;
+    }
+    expect(told).toEqual([]);
+  });
+  it.each(['57014', '23505', '42501', 'PGRST116'])('the database refused it (%s): nothing changed, and it is said', async (code) => {
+    expect(await failing({ code, message: 'no' }, true)).toMatchObject({ status: 500, body: { code: 'save-failed' } });
+  });
 });

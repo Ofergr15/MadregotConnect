@@ -46,11 +46,12 @@ export async function readDrafts(db: Db): Promise<Draft[]> {
   try { const v = JSON.parse((data as { value?: string } | null)?.value || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 /**
+ * No limit on how many wait in all (one writer has WAITING_MAX): the 101st used to push the oldest out, and neither its writer nor an approver was told.
  * The one way the list is changed: on top of what is stored, and only if nobody wrote it since (else
  * read again). A failed read throws, or the others' drafts would be replaced. `list` absent = no write.
  */
 function changeDrafts<T>(db: Db, change: (list: Draft[]) => { list?: Draft[]; out: T }): Promise<T> {
-  return changeList(db, DRAFTS_KEY, 100, change);
+  return changeList(db, DRAFTS_KEY, Infinity, change);
 }
 async function changeList<D, T>(db: Db, key: string, max: number, change: (list: D[]) => { list?: D[]; out: T }): Promise<T> {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -79,9 +80,16 @@ export function draftTitle(path: DraftPath, body: unknown): string {
   return String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, 90);
 }
 
+/** So many of one writer may wait. The next is refused and kept nowhere; those that wait stay. */
+export const WAITING_MAX = 200;
+export class TooManyDrafts extends Error { override name = 'TooManyDrafts'; }
+
 export async function addDraft(db: Db, d: Omit<Draft, 'id' | 'at' | 'title'>): Promise<Draft> {
   const draft: Draft = { ...d, id: randomUUID(), at: new Date().toISOString(), title: draftTitle(d.path, d.body) };
-  await changeDrafts(db, (list) => ({ list: [draft, ...list], out: null }));
+  await changeDrafts(db, (list) => {
+    if (list.filter((x) => x.byId === d.byId).length >= WAITING_MAX) throw new TooManyDrafts(`${WAITING_MAX} of this writer wait`);
+    return { list: [draft, ...list], out: null };
+  });
   return draft;
 }
 

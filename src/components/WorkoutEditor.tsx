@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { cn } from '@/lib/utils';
+import { Figure } from '@/components/BidiText';
 import { paletteGesture } from '@/lib/workout/palette-gesture';
 import { Plus, Minus, Pencil, Save, AlertCircle, X, Undo2 } from 'lucide-react';
 import { Sheet, ConfirmSheet, SegmentedControl, Button } from '@/components/ui';
@@ -914,9 +915,7 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
               className="bg-transparent text-sm text-ink-700 focus:outline-none flex-1 min-w-0 font-medium"
               placeholder={t('workoutNamePlaceholder')}
             />
-            <bdi dir="ltr" className="text-xs text-ink-400 tabular-nums shrink-0">
-              {mmss(totalSec)} · ~{totalKm.toFixed(1)} {t('unitKm')}
-            </bdi>
+            <Figure className="text-xs text-ink-400 tabular-nums shrink-0" text={`${mmss(totalSec)} · ~${totalKm.toFixed(1)} ${t('unitKm')}`} />
             <button
               type="button"
               onClick={undo}

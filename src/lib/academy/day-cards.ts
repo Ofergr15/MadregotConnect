@@ -9,14 +9,14 @@ import { workoutWithoutPackPaces } from './pack-pace';
 import { DISPLAY_REFERENCE, forNoTest, planPaceBasis } from './plan-basis';
 import { extractWorkouts } from './report';
 import type { SecondWorkouts } from './same-day';
-import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { clubDaySessions, tellsClubWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { mainWorkoutOf, todayCard, type TodayCard } from './trainee-today';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { withoutAccountMark } from '@/lib/garmin/account-change';
 import { WATCH_TEXT, isWhatWasSent } from '@/lib/garmin/watch-text';
 import { bodyRev } from '@/lib/plan-builder/draft-version';
-import { movedFrom } from '@/lib/watch/session-day';
+import { movedFrom, nowKeyMark } from '@/lib/watch/session-day';
 
 /**
  * A trainee's planned day as the card the home draws (lib/academy/trainee-today.ts
@@ -48,6 +48,8 @@ export interface DayCardsInput {
   second?: (weekStart: string, plan: { id: string | null; own: boolean; workouts: ParsedWorkout[] }) => SecondWorkouts | null;
   /** Whether this very workout is on the watch, asked for a day's other workouts. */
   keyOnWatch?: (date: string, workoutKey: string | undefined) => boolean;
+  /** `watchKeys`, for a day of the club's week with two workouts: there the day's first goes by its own send too. */
+  keys?: Set<string>;
   /** When it was sent, asked for a workout that `onWatch` / `keyOnWatch` say is there (`watch_sent_date`). Absent: not said. */
   sent?: SentTimes;
 }
@@ -59,7 +61,7 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
   const weekStarts = [...new Set(input.dates.map(d => planWeekStartOf(d)))];
 
   const planWeeks: Record<string, boolean> = {};
-  const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number; noPace: boolean; second: SecondWorkouts | null }>();
+  const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number; noPace: boolean; second: SecondWorkouts | null; own: boolean }>();
   for (const weekStart of weekStarts) {
     const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), athleteId);
     const stored = plan ? extractWorkouts(plan.parsed_workouts as never, lane) : [];
@@ -80,7 +82,7 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
     byWeek.set(weekStart, {
       workouts: noPace ? workouts.map(workoutWithoutPackPaces) : workouts,
       referenceSec: basis.referenceSec, drawAtSec: basis.drawAtSec, scale: basis.scale, noPace,
-      second: input.second?.(weekStart, { id: plan.id ?? null, own: !!plan.athlete_id, workouts }) ?? null,
+      second: input.second?.(weekStart, { id: plan.id ?? null, own: !!plan.athlete_id, workouts }) ?? null, own: !!plan.athlete_id,
     });
   }
 
@@ -110,9 +112,11 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
     // Two workouts: each is done by its own run, not by any run of the day.
     const doneBy = (parts: ParsedWorkout[]) => input.doneOn(date) && parts.some(w => !!w.workoutKey && !!week.second?.placed.get(w.workoutKey)?.length);
     const others = (sessions ?? []).filter(parts => !parts.includes(workout));
+    const there = !week.own && sessions && input.keys ? besidesOthers(input.keys, date, others.flatMap(parts => parts.map(w => w.workoutKey)), input.sent)
+      : { onWatch: input.onWatch.has(date), at: input.sent?.days.get(date) };
     cards[date] = {
-      ...sentField(input.onWatch.has(date) ? input.sent?.days.get(date) : undefined),
-      ...cardOf(workout, input.onWatch.has(date), sessions && tellsWorkoutsApart(date) ? doneBy(sessions.find(parts => parts.includes(workout)) ?? [workout]) : input.doneOn(date)),
+      ...sentField(there.onWatch ? there.at : undefined),
+      ...cardOf(workout, there.onWatch, sessions && tellsWorkoutsApart(date) ? doneBy(sessions.find(parts => parts.includes(workout)) ?? [workout]) : input.doneOn(date)),
       ...(others.length ? { sameDay: others.map(parts => {
         // The key the week's list opens it by.
         const w = week.second!.others.find(o => o.date === date && parts.includes(o.raw))?.raw ?? mainWorkoutOf(parts) ?? parts[0];
@@ -187,19 +191,61 @@ function plannedDate(plan: SentPlan, d: SentRow): string {
 
 /**
  * `<date>|<workout key>` of the trainee's workouts that are on the watch as they are now: for a day's other workouts.
- * Only their OWN weeks are asked, here and not by each screen: only such a week tells a day's workouts apart
- * (same-day.ts), and the club's has the same keys, so what was left of a club send would answer for a workout of theirs.
+ * Their OWN weeks are asked, and the club's only where it is their week and tells the day's workouts apart (`tellsClubWorkoutsApart`,
+ * no day while its start date is not set): it has the same keys, so what was left of a club send would answer for a workout of
+ * theirs. A club workout goes by `older`, as in `watchDates`, and what was sent counts for the workout that it is now (`nowKey`).
  */
-export function watchKeys(input: { athleteId: string; planRows: SentPlan[]; deliveries: SentRow[]; today: string; sent?: SentTimes }): Set<string> {
+export function watchKeys(input: { athleteId: string; planRows: SentPlan[]; deliveries: SentRow[]; today: string; older?: Set<string>; sent?: SentTimes }): Set<string> {
   const plans = new Map(input.planRows.filter(p => p.athlete_id === input.athleteId).map(p => [String(p.id), p]));
+  const weekOf = (p: SentPlan) => String(p.week_start_date).slice(0, 10);
+  const clubs = input.planRows.filter(p => !p.athlete_id && !isManualPlan(p)
+    && pickPlan(input.planRows.filter(q => weekOf(q) === weekOf(p) && !isManualPlan(q)), input.athleteId) === p);
+  const clubKey = (d: SentRow): string[] => {
+    const at = String(d.workout_date).slice(0, 10);
+    const plan = clubs.find(p => (d.plan_id ? String(p.id) === String(d.plan_id) : d.workout_key === `day:${at}` && weekOf(p) === planWeekStartOf(at)));
+    if (!plan) return [];
+    const date = d.plan_id ? plannedDate(plan, d) : at;
+    if (!tellsClubWorkoutsApart(date) || input.older?.has(`${date}|${d.workout_key}`)) return [];
+    const key = `${date}|${nowKey(input.older, date, d.workout_key)}`;
+    noteSent(input.sent?.keys, key, d);
+    return [key];
+  };
   return new Set(input.deliveries.flatMap((d) => {
     const plan = d.status === 'success' && d.plan_id ? plans.get(String(d.plan_id)) : undefined;
-    if (!plan) return [];
+    if (!plan) return d.status === 'success' ? clubKey(d) : [];
     const date = plannedDate(plan, d);
     if (!stillAsSent(plan, d, input.today, d.workout_key ?? undefined, date)) return [];
     noteSent(input.sent?.keys, `${date}|${d.workout_key}`, d);
     return [`${date}|${d.workout_key}`];
   }));
+}
+
+/** The key that what was sent has in the week now, as far as it is known. */
+const nowKey = (older: Set<string> | undefined, date: string, sentAs: string | null | undefined) => {
+  const start = nowKeyMark(date, sentAs, '');
+  return [...(older ?? [])].find(x => x.startsWith(start))?.slice(start.length) ?? sentAs;
+};
+
+/**
+ * Whether the day's row of a club day with two workouts is on the watch: something of the day is, and it is none of the `others`. What is
+ * not known to be one of them (a one-day session, a key the week no longer has) speaks for the row, as it does for a day with one.
+ */
+function besidesOthers(keys: Set<string>, date: string, others: Array<string | null | undefined>, sent?: SentTimes): { onWatch: boolean; at: string | undefined } {
+  const not = new Set(others.map(k => `${date}|${k}`));
+  const mine = [...keys].filter(k => k.startsWith(`${date}|`) && !not.has(k));
+  return { onWatch: mine.length > 0, at: mine.flatMap(k => sent?.keys.get(k) ?? []).sort().at(-1) };
+}
+
+/** The same for a row that is known by its key (the coach's week board). null: not a club day with two workouts, so `watchDates` speaks for it. */
+export function clubRowOnWatch(q: { athleteId: string; planRows: SentPlan[]; date: string; rowKey: string | null | undefined; keys: Set<string>; sent?: SentTimes }): { onWatch: boolean; at: string | undefined } | null {
+  if (!q.rowKey || !tellsClubWorkoutsApart(q.date)) return null;
+  const plan = pickPlan(q.planRows.filter(p => String(p.week_start_date).slice(0, 10) === planWeekStartOf(q.date) && !isManualPlan(p)), q.athleteId);
+  if (!plan || plan.athlete_id) return null;
+  // Whichever pack's version the row is of: the one that has it.
+  const day = [1, 2, 3].map(n => extractWorkouts(plan.parsed_workouts as never, n).filter(w => w.dayOfWeek === dayOf(q.date))).find(list => list.some(w => w.workoutKey === q.rowKey));
+  const sessions = clubDaySessions(day ?? []);
+  if (sessions.length < 2) return null;
+  return besidesOthers(q.keys, q.date, sessions.filter(parts => !parts.some(w => w.workoutKey === q.rowKey)).flat().map(w => w.workoutKey), q.sent);
 }
 
 /**

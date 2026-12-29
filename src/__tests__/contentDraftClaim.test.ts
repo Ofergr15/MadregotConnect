@@ -122,3 +122,27 @@ it('the first draft ever', async () => {
   await addDraft(client as never, { kind: 'cheers', path: '/api/admin/cheers', body: { text: 'a' }, byId: null, byName: null });
   expect(list()).toHaveLength(1);
 });
+
+describe('many drafts wait', () => {
+  it('the 101st is kept beside the oldest, and both are still there after one of them is handled', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ ...DRAFT, id: `d${i + 1}` })); // d100 is the oldest
+    mem.tables.app_settings[0].value = JSON.stringify(many);
+    const { id } = await addDraft(client as never, { kind: 'cheers', path: '/api/admin/cheers', body: { text: 'new' }, byId: 'writer', byName: 'W' });
+    expect(list().map((d) => d.id)).toEqual([id, ...many.map((d) => d.id)]);
+    expect(await act('reject')).toMatchObject({ status: 200 });
+    expect(list()).toHaveLength(100);
+    expect(list().some((d) => d.id === 'd100')).toBe(true);
+  });
+  it('one writer has up to 200: the next one is refused, nothing old goes, and another writer is not stopped', async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ ...DRAFT, id: `d${i + 1}` }));
+    mem.tables.app_settings[0].value = JSON.stringify(many.slice(1));
+    const add = (byId: string) => addDraft(client as never, { kind: 'cheers', path: '/api/admin/cheers', body: { text: 'new' }, byId, byName: 'W' });
+    await add('writer');
+    const full = list();
+    expect(full).toHaveLength(200);
+    await expect(add('writer')).rejects.toMatchObject({ name: 'TooManyDrafts' });
+    expect(list()).toEqual(full);
+    await add('other');
+    expect(list()).toHaveLength(201);
+  });
+});

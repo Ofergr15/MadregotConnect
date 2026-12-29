@@ -6,11 +6,13 @@ import { ltr, splitNumericRuns, textDir } from '@/lib/bidi';
 // says "מ׳ 500 × 20". It is still a readable workout, just not the one written.
 
 describe('textDir', () => {
-  it('marks a metric expression as left-to-right', () => {
-    expect(textDir('20 × 500 מ׳')).toBe('ltr');
-    expect(textDir('3 × (2 × 2 ק״מ)')).toBe('ltr');
-    expect(textDir('23.6–24.5 ק״מ')).toBe('ltr');
-    expect(textDir('(2 × 2 ק״מ)')).toBe('ltr');
+  it('a metric expression with a Hebrew unit reads from the right, so its number is first; with none it is left-to-right', () => {
+    expect(textDir('8.1 km')).toBe('ltr');
+    expect(textDir('4:10–4:20')).toBe('ltr');
+    expect(textDir('20 × 500 מ׳')).toBe('rtl');
+    expect(textDir('3 × (2 × 2 ק״מ)')).toBe('rtl');
+    expect(textDir('23.6–24.5 ק״מ')).toBe('rtl');
+    expect(textDir('(2 × 2 ק״מ)')).toBe('rtl');
   });
 
   it('leaves Hebrew prose to the page', () => {
@@ -22,7 +24,7 @@ describe('textDir', () => {
   });
 
   it('ignores leading whitespace, which a joined title can carry', () => {
-    expect(textDir('  20 ק״מ')).toBe('ltr');
+    expect(textDir('  20 ק״מ')).toBe('rtl');
   });
 });
 

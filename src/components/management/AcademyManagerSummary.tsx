@@ -45,8 +45,10 @@ export function AcademyManagerSummary() {
 
   const trainees = board?.trainees ?? [];
   const ran = trainees.filter((tr) => tr.weekKm.done > 0).length;
-  const planned = trainees.reduce((s, tr) => s + tr.weekKm.planned, 0);
-  const done = trainees.reduce((s, tr) => s + tr.weekKm.done, 0);
+  // Whoever's plan was not read has km that were run and none that were planned: in neither side, and the note says so.
+  const known = trainees.filter((tr) => !tr.planNotRead);
+  const planned = known.reduce((s, tr) => s + tr.weekKm.planned, 0);
+  const done = known.reduce((s, tr) => s + tr.weekKm.done, 0);
   const pct = planned > 0 ? Math.round((done / planned) * 100) : null;
   const atRisk = trainees.filter((tr) => tr.reasons.length > 0).length;
   const weeks = home?.weeks ?? [];

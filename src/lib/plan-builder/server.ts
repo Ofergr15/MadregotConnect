@@ -1,3 +1,4 @@
+import { writeUnanswered } from '@/lib/supabase/no-answer';
 import { createHash } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
@@ -49,7 +50,7 @@ import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { clubSwitchOn } from '@/lib/features/club-switch';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH, NOW_SEND_BUDGET_SEC, PUBLISH_DEFERRED_WARN_MIN, PUSH_DOWN_MAX_ATTEMPTS, PUSH_READ_TRIES, HAND_TAKE_SEC, TIMED_TAKE_SEC } from './constants';
 import { shiftPaces } from './schedule';
-import { keepReplaced } from './timed-beside';
+import { keepOverwritten, keepReplaced } from './timed-beside';
 import { carryMark, lacksMark } from '@/lib/plans/carry-mark';
 import { hasDayWithoutNumbers, keepSavedKeys, lostNumbers } from '@/lib/plans/keep-keys';
 import { claimTold, firstTelling, mayTellOfVersion, nextRoundHour, onlyMarks, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
@@ -88,7 +89,7 @@ export interface VersionRow {
   /** null / absent = the group week. Set = one academy trainee's own week (migration 198). */
   athlete_id?: string | null;
   /** `rev`: which save of the body this is (./draft-version). */
-  source?: { rev?: string; /** `<rev>.<hash of what was sent>`, when the save changed it (saveDraft). */ sent?: string; kind?: string; /** A send whose sender asked to tell nobody (./week-told). */ quiet?: boolean;
+  source?: { rev?: string; /** Who saved it last (saveDraft): `created_by` is only who began it. */ lastBy?: string; /** `<rev>.<hash of what was sent>`, when the save changed it (saveDraft). */ sent?: string; kind?: string; /** A send whose sender asked to tell nobody (./week-told). */ quiet?: boolean;
     /** A trainee's draft: which week it was begun on (./week-version.ts weekVersionOf), so a day changed since is seen at the publish. */ seen?: string;
     /** The website's unsent week this draft replaces, by the coach's own yes (unsentWeekToReplace). */ replaces?: string;
     /** Who was told by a stopped publish, and which days. Nobody else was. */ told?: { by: string; days: number[] }[];
@@ -515,11 +516,12 @@ async function stoppedTimed(db: Db, v: VersionRow, savedBy: string | null): Prom
  * `screenSaw`: the `weekVersion` the screen was given. A first save begins its draft on it; a draft keeps the week it was
  * begun on, and a save from an older page is compared with that. None = an app that knows no version: never stopped here.
  * `over`: the `draftVersion` the page read (NO_DRAFT = there was none): only that save of the draft is written over, else
- * DraftChanged and nothing is written. None = over whatever draft stands, as before.
+ * DraftChanged and nothing is written. None (apps before 48) = over whatever draft stands, as before. The club's draft that somebody
+ * else saved last is kept first (keepOverwritten); not kept = not saved.
  * `keepTiming`: see staysTimed.
  * `out`: the id of the published version it read (NO_DRAFT = none was out). A newer one that is out: the same DraftChanged. None = not looked at.
  */
-export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null, screenSaw?: string, copied = false, over?: string, out?: string, keepTiming = false, replace: ReplaceUnsent = {}) {
+export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null, screenSaw?: string, copied = false, over?: string, out?: string, keepTiming = false, replace: ReplaceUnsent = {}, tries = 3): Promise<VersionRow> {
   if (!who) await assertOneWeek(db, week);
   const vs = await versionsFor(db, week, who);
   const replaces = who ? undefined : await unsentWeekToReplace(db, week, vs, replace);
@@ -534,7 +536,7 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
   // The marks and numbers a save gets depend on what is saved already, so the same save sent again can come out another way. Such a
   // draft also keeps the hash of what was sent, beside the hash of the body that came of it: it counts only while that body stands.
   const rev = bodyRev(clean);
-  const mark = { rev, ...(clean === sent ? {} : { sent: `${rev}.${bodyRev(sent)}` }), ...(replaces ? { replaces } : {}) };
+  const mark = { rev, lastBy: by, ...(clean === sent ? {} : { sent: `${rev}.${bodyRev(sent)}` }), ...(replaces ? { replaces } : {}) };
   const checked = over !== undefined || out !== undefined;
   if ((over !== undefined && !readAs(vs, over)) || (out !== undefined && newerOut(vs, out, over))) {
     // This very week stands already: the same save again, because its first answer was lost.
@@ -542,6 +544,9 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
     if (draft && stands && (draft.state === 'draft' || keepTiming && await staysTimed(db, draft, clean))) return draft;
     throw new DraftChanged();
   }
+  // A save with no version can't be told what it did not see, and an app that sends none has no way out of a refusal.
+  const unseen = !who && !checked;
+  if (draft && unseen && draft.source?.lastBy !== by) await keepOverwritten(db, draft, clean, by);
   if (draft) {
     if (who && screenSaw !== undefined) await stopOlderPage(db, draft, who, clean, by, screenSaw);
     if (keepTiming && await staysTimed(db, draft, clean)) {
@@ -558,13 +563,18 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
     const q = db.from('weekly_plan_versions').update({ body: clean, state: 'draft', publish_at: null, source: { ...untimed(draft.source), ...mark, ...(draft.state === 'scheduled' && draft.publish_at ? { lostHour: draft.publish_at } : {}) } })
       .eq('id', draft.id).in('state', ['draft', 'scheduled']);
     const was = draft.source?.rev;
-    const saved = check(await (over === undefined ? q : was ? q.eq('source->>rev', was) : q.is('source->>rev', null)).select('*').maybeSingle()) as VersionRow | null;
+    const saved = check(await (over === undefined && !unseen ? q : was ? q.eq('source->>rev', was) : q.is('source->>rev', null)).select('*').maybeSingle()) as VersionRow | null;
     if (saved) {
       await tell?.();
       return saved;
     }
     // Saved, published or deleted between the look and this write.
     if (checked) throw new DraftChanged();
+    // Saved again since it was read here, so that save was not kept: looked at anew.
+    if (unseen && check(await db.from('weekly_plan_versions').select('id').eq('id', draft.id).in('state', ['draft', 'scheduled']))?.length) {
+      if (tries <= 1) throw new DraftChanged();
+      return saveDraft(db, week, body, by, who, screenSaw, copied, over, out, keepTiming, replace, tries - 1);
+    }
   }
   // A draft that was read above was published just now: the week that is out is still what this one is begun on.
   const seen = who ? { seen: screenSaw ?? begunOn(vs.filter((v) => v !== draft)) ?? '' } : {};
@@ -1215,7 +1225,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
     v = await withRowMarks(db, v, who); // first: a mark that is kept is no change of the week
     v = await withRowKeys(db, v, who);
     if (who) v = await draftOnWeekNow(db, v, who);
-    else if (timed) await keepReplaced(db, v);
+    else await keepReplaced(db, v); // by hand too: the page that publishes was not always asked about it
     return writeLegacyPlan(db, v.week_start, v.body, 'pushed', who, by ?? v.created_by ?? null);
   };
   // The club's waits its turn and always goes: a run that died with the lease would keep the week from every run after it.
@@ -2015,6 +2025,8 @@ export interface IndividualWritten {
   /** The week as it was stored: `parsed`, with the days that were kept. */
   stored: ParsedWeeklyPlan;
   changed?: number[]; weekVersion?: string;
+  /** With `error`: the save got no answer, so the week may be stored all the same. */
+  unclear?: true;
 }
 
 export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<IndividualWritten> {
@@ -2069,7 +2081,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
   });
   if (turn.stop) return turn.stop;
   const { saved, existing, parsed, back } = turn;
-  if (saved.error || !saved.data) return not(saved.error?.message ?? 'save failed');
+  if (saved.error || !saved.data) return not(saved.error?.message ?? 'save failed', writeUnanswered(saved.error) ? { unclear: true } : {});
   const planId = String((saved.data as any).id);
   // T122 (flag workout_library): the trainee's workouts into the library. Best effort, never throws.
   await saveWorkoutsToLibrary(db, { planId, parsed, by: w.by ?? w.enteredBy ?? null, personal: true });

@@ -6,11 +6,12 @@ import { kindFromName } from '@/lib/photos/folder-kind';
 import { useLineWords } from '@/components/useLineWords';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Share2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { LoadError } from '@/components/ui';
 import { cn, israelToday } from '@/lib/utils';
+import { Figure } from '@/components/BidiText';
 import { useStoryAccess } from '@/lib/stories/client';
 import { ShareSheet } from '@/components/ShareSheet';
 import { AttendanceRSVP } from '@/components/AttendanceRSVP';
@@ -55,6 +56,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
   onOpenPlan?: () => void;
 }) {
   const t = useTranslations('weekTab');
+  const locale = useLocale();
   const tp = useTranslations('profile');
   const tc = useTranslations('common');
   const tErr = useTranslations('trainee.week');
@@ -93,7 +95,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
   const canShare = !!stats?.last7 && stats.last7.runs > 0 && !!weekStory?.allowed;
 
   return (
-    <div className="space-y-3" dir="rtl">
+    <div className="space-y-3" dir={locale === 'he' ? 'rtl' : 'ltr'}>
       {/* The ring — "השבוע שלי"'s own, with its two "where" lines. */}
       <section className="rounded-card bg-card p-4">
         <div className="flex items-center justify-between">
@@ -158,7 +160,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
                       <span aria-hidden className="h-4 w-1 shrink-0 rounded-full" style={{ background: s.optional ? '#A78BFA' : WORKOUT_TYPE_COLORS[s.type] ?? WORKOUT_TYPE_COLORS.rest }} />
                       <span className={cn('min-w-0 flex-1 break-words text-[13.5px]', s.optional ? 'text-ink-500' : 'font-semibold text-ink-900')}>
                         {part && <span className="text-ink-400">{part} · </span>}
-                        <bdi dir="ltr">{hl}</bdi>{raceName(s) && <> · <bdi>{raceName(s)}</bdi></>}
+                        <Figure text={hl} />{raceName(s) && <> · <bdi>{raceName(s)}</bdi></>}
                       </span>
                       {s.optional && <span className="shrink-0 rounded-full bg-[#EDE9FE] px-2 py-px text-2xs font-extrabold text-[#6D28D9]">{t('optional')}</span>}
                       {s.kmMax > 0 && <span className="shrink-0 text-xs font-bold text-ink-400"><bdi dir="ltr">{kmText(s.kmMin, s.kmMax)}</bdi></span>}
@@ -208,7 +210,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
           )}
           {left.next && (
             <p className="mt-1 text-sm text-ink-600">
-              {t('leftNext')} {dayNames[left.next.d]} · <bdi dir="ltr">{readHeadline(left.next.session.steps ?? [], words) || left.next.session.name}</bdi>{raceName(left.next.session) && <> · <bdi>{raceName(left.next.session)}</bdi></>}
+              {t('leftNext')} {dayNames[left.next.d]} · <Figure text={readHeadline(left.next.session.steps ?? [], words) || left.next.session.name} />{raceName(left.next.session) && <> · <bdi>{raceName(left.next.session)}</bdi></>}
               {left.next.session.kmMax > 0 && <> · <bdi dir="ltr">{kmText(left.next.session.kmMin, left.next.session.kmMax)}</bdi> {tc('km')}</>}
             </p>
           )}

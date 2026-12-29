@@ -20,6 +20,7 @@ import { requestMark } from '@/lib/onboarding/request-mark';
 import { NOT_APPROVED } from '@/lib/auth/account-inactive';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 import { errorCode } from '@/lib/errors/swallowed';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 
 export const dynamic = 'force-dynamic';
 // The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
@@ -239,7 +240,8 @@ export async function POST(req: NextRequest) {
           } else if (signedIn) {
             // Already signed in: the "you're in, open the app" mail. Somebody who
             // has not signed in got the link mail from the sync above instead.
-            mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email }))?.ok;
+            const appLink = await approvedAppLink(supabase as never, athleteId);
+            mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email, appLink }))?.ok;
             let nowhere = !athlete.email;
             // A Strava member's address is synthetic, so the mail above is skipped;
             // the address they left on the waiting screen is the one that reaches
@@ -254,7 +256,7 @@ export async function POST(req: NextRequest) {
                 const { data: g } = athlete.group_id
                   ? await supabase.from('groups').select('name').eq('id', athlete.group_id).maybeSingle()
                   : { data: null };
-                mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, via: 'strava' }))?.ok;
+                mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, appLink, via: 'strava' }))?.ok;
               }
             }
             own = { emailed: mailed, emailReason: mailed ? null : nowhere ? 'no-address' : 'failed' };

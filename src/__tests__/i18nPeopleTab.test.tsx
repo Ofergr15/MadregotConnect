@@ -99,8 +99,8 @@ describe('PersonPage render', () => {
   it('he: questions, switches and empty states read as before', async () => {
     api = { '/api/admin/notifications': { kinds: [] } };
     await mount('he', <PersonPage p={core} grants={grants} log={[]} busy={false} onBack={() => {}} onChanged={() => {}} onSetLevel={() => {}} />);
-    for (const s of ['הרשאות', 'מה התפקיד שלו?', 'מה עוד מותר לו?', 'שיתוף האימון (אינסטגרם)', 'אילו עמודים נוספים הוא רואה?', '— מעבר לתפקיד',
-      'פתוח', 'מה הוא עושה בתוכן?', 'אף אחת.', 'נקבע לפי התפקיד, בלשונית ״התראות״.', 'עוד לא שונה אצלו כלום מכאן.', 'באישור', 'מפרסם']) expect(text()).toContain(s);
+    for (const s of ['הרשאות', 'מה התפקיד?', 'מה עוד מותר?', 'שיתוף האימון (אינסטגרם)', 'אילו עמודים נוספים פתוחים?', '— מעבר לתפקיד',
+      'פתוח', 'מה מותר בתוכן?', 'אף אחת.', 'נקבע לפי התפקיד, בלשונית ״התראות״.', 'עוד לא היו שינויים מהמסך הזה.', 'באישור', 'מפרסם']) expect(text()).toContain(s);
   });
 
   it('en: no Hebrew', async () => {

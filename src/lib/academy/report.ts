@@ -29,7 +29,7 @@ import { loadAcademySettings } from './settings-server';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isManualPlan } from '@/lib/plans/scope-server';
-import { givenPlans } from '@/lib/plans/given-plan';
+import { givenPlans, givenPlansOfMany, readerWeek, type GivenPlanRow } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { runOfDay } from '@/lib/plans/run-of-day';
@@ -122,6 +122,8 @@ export interface AthleteAdherence {
    * when none is written: 0 planned is "no plan", not a week of rest and not 0% of one.
    */
   noPlan?: true;
+  /** Only with `unread: 'mark'`: their week could not be read. The 0 planned is "not known": not "no plan" and not a week of rest. */
+  notRead?: true;
   /** The workout `opts.other` named: beside the week, never one of its rows and in none of its counts. */
   other?: WorkoutAdherenceRow;
   /** Only with `opts.notByClub`: this week is the club's, and not one that was written for them. */
@@ -227,6 +229,11 @@ export async function computeAcademyWeekAdherence(opts: {
    * reader that says somebody missed a workout (missed-streak-server.ts); it also gets `byClub`.
    */
   notByClub?: NoClubWeek;
+  /**
+   * For a list that can say "not known" about one trainee (`notRead`) and keep the others. Without it one week that could not be read
+   * is an error for all: whoever sums or mails the numbers must not count it as 0. When no draft at all can be read it throws either way.
+   */
+  unread?: 'mark';
 }): Promise<AcademyWeekReport> {
   if (opts.keepDetail) opts = { ...opts, withExecution: true };
   const weekStart = sundayOf(opts.weekStart);
@@ -372,12 +379,18 @@ export async function computeAcademyWeekAdherence(opts: {
   if (indiv.error && !isMissingTable(indiv.error) && !isMissingColumn(indiv.error, 'athlete_id')) throw indiv.error;
   // Only what the trainee was given (given-plan.ts): nobody missed a workout of a week that was taken back or never sent.
   // Whether it was, not read: an error, neither "missed" nor "no plan". A race beside such a week is no answer for it.
-  const individualPlans: any[] = await givenPlans(supabase, (indiv.error ? [] : (indiv.data || []) as any[]).filter(p => !isManualPlan(p)));
+  const readGiven = async <T extends GivenPlanRow>(rows: T[]): Promise<{ given: T[]; notRead: Set<string> }> =>
+    (opts.unread === 'mark' ? givenPlansOfMany(supabase, rows) : { given: await givenPlans(supabase, rows), notRead: new Set<string>() });
+  const ownRead = await readGiven((indiv.error ? [] : (indiv.data || []) as any[]).filter(p => !isManualPlan(p)));
+  const individualPlans = ownRead.given;
+  const unreadWeek = new Set<string>(athletes.filter(a => ownRead.notRead.has(readerWeek(a.id, weekStart))).map(a => a.id));
   // Any other failure of the shared-plan read is the week's answer unknown, not "no plan".
   if (sharedRes.error && !isMissingTable(sharedRes.error)) throw sharedRes.error;
   // The club's week by the same rule, asked only when somebody here is graded by it.
-  const byClub = athletes.some(a => !individualPlans.some(p => p.athlete_id === a.id) && !noClub(a.id, weekStart));
-  const sharedPlan = byClub ? (await givenPlans(supabase, ((sharedRes.data || []) as any[]).map(p => ({ ...p, athlete_id: null }))))[0] : undefined;
+  const byClub = athletes.filter(a => !unreadWeek.has(a.id) && !individualPlans.some(p => p.athlete_id === a.id) && !noClub(a.id, weekStart));
+  const clubRead = byClub.length ? await readGiven(((sharedRes.data || []) as any[]).map(p => ({ ...p, athlete_id: null }))) : null;
+  const sharedPlan = clubRead?.given[0];
+  if (clubRead?.notRead.size) for (const a of byClub) unreadWeek.add(a.id);
 
   // The raw ParsedWorkout goes back alongside the PlannedWorkout it becomes.
   // `buildPlannedWorkout` reduces a session to its totals, which is all adherence
@@ -406,8 +419,9 @@ export async function computeAcademyWeekAdherence(opts: {
   for (const a of athletes) {
     const own = ownPlanOf(a);
     // With no club week of theirs, no own week is no plan.
-    const plan = own || (noClub(a.id, weekStart) ? undefined : sharedPlan);
-    if (!plan && noClub(a.id, weekStart)) noPlan.add(a.id);
+    // Nor does the club's stand in for one that is there and could not be read.
+    const plan = own || (unreadWeek.has(a.id) || noClub(a.id, weekStart) ? undefined : sharedPlan);
+    if (!plan && !unreadWeek.has(a.id) && noClub(a.id, weekStart)) noPlan.add(a.id);
     if (plan?.id) planIdByAthlete.set(a.id, plan.id);
     weekByAthlete.set(a.id, plan?.parsed_workouts);
     const inPlan = sinceJoining(a, extractWorkouts(plan?.parsed_workouts, hasPackVersions(plan?.parsed_workouts) ? groupNumberOf(a) : undefined));
@@ -535,6 +549,7 @@ export async function computeAcademyWeekAdherence(opts: {
     };
     const none = {
       ...(noPlan.has(a.id) ? { noPlan: true as const } : {}),
+      ...(unreadWeek.has(a.id) ? { notRead: true as const } : {}),
       ...(opts.notByClub && planIdByAthlete.has(a.id) && !ownWeek.has(a.id) ? { byClub: true as const } : {}),
       ...otherOf(a.id, week),
     };

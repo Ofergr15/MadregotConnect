@@ -40,6 +40,10 @@
       "schedule": "40 5 * * *"
     },
     {
+      "path": "/api/cron/wellness-west",
+      "schedule": "40 16 * * *"
+    },
+    {
       "path": "/api/cron/photos-mirror",
       "schedule": "*/10 * * * *"
     },

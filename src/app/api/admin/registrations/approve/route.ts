@@ -35,6 +35,7 @@ import { isRejectReason, withoutReasonColumns } from '@/lib/signup-decisions';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 import { appApprovalMail } from '@/lib/onboarding/app-mail';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { requestMark } from '@/lib/onboarding/request-mark';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 
@@ -418,7 +419,7 @@ export async function POST(request: Request) {
       // /api/admin/approve sends them.
       const left = (reqRow as { notify_email?: string | null }).notify_email;
       if (left) {
-        const mail = await notifyUserApproved({ name: existing?.name || reqRow.full_name || '', email: left, groupName, via: 'strava' });
+        const mail = await notifyUserApproved({ name: existing?.name || reqRow.full_name || '', email: left, groupName, via: 'strava', appLink: await approvedAppLink(supabase as never, athleteId) });
         emailed = mail.ok;
         emailReason = mail.ok ? null : mail.code;
       } else {
@@ -433,6 +434,7 @@ export async function POST(request: Request) {
         signupRequestId: id,
         v2,
         app: await appApprovalMail(supabase as never, id, athleteId),
+        appLink: await approvedAppLink(supabase as never, athleteId),
       });
       emailed = mail.ok;
       emailReason = mail.ok ? null : mail.code === 'email-not-configured' ? mail.code : mail.reason;

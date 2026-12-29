@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { X, Repeat, Check, Copy, Link2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { textDir } from '@/lib/bidi';
+import { Figure } from '@/components/BidiText';
 import type { WorkoutStep } from '@/lib/ai/types';
 import { groupPaceTokens } from '@/lib/garmin/pace';
 import { workoutStoryText } from '@/lib/plans/workout-story-text';
@@ -257,7 +257,7 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
     <Sheet
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title={<bdi dir={textDir(session.name)}>{session.name}</bdi>}
+      title={<Figure text={session.name} />}
     >
         {/* Header */}
         <div className="pb-3 flex items-start justify-between shrink-0">
@@ -265,7 +265,7 @@ export function WorkoutDetailModal({ session, viewGroup, onPickGroup, onClose, e
             <p className="text-xs font-bold text-brand-600 uppercase tracking-wider">{session.day}</p>
             <div className="flex items-center gap-3 mt-1">
               {session.distance && (
-                <span dir="ltr" className="text-sm font-bold text-ink-700 tabular-nums">{session.distance}</span>
+                <Figure text={session.distance} className="text-sm font-bold text-ink-700 tabular-nums" />
               )}
               {session.duration && (
                 <span dir="ltr" className="text-sm text-ink-400 tabular-nums">{session.duration}</span>

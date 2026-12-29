@@ -146,7 +146,7 @@ export function TraineeDetailsForm({ person, bands, coaches, canAssign, goalsSto
         )}
       >
         <SectionLabel>{correcting ? t('correcting') : t('lastTest')}</SectionLabel>
-        <TestFields draft={draft} onChange={changeDraft} showHr name={first} gender={person.gender} />
+        <TestFields draft={draft} onChange={changeDraft} showHr name={first} />
         <WatchButton onClick={() => setWatchOpen(true)}>
           <InlineIcon icon={Watch} /> {t('fromWatch')}
         </WatchButton>

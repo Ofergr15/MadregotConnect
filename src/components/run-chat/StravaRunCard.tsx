@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import type { StravaRunAttachment } from '@/lib/run-chat/attachments';
+import { Figure } from '@/components/BidiText';
 import { LapsTable, type RunStats } from './LapsTable';
 import { RunChatImage } from './RunChatImage';
 import { GpxButton } from './GpxButton';
@@ -164,13 +165,13 @@ export function StravaRunCard({ attachment }: { attachment: StravaRunAttachment 
               <div dir="ltr" className="grid grid-cols-3 tabular-nums">
                 <div className="text-center">
                   <strong className="block text-sm font-bold text-slate-50">
-                    {distanceKm.toFixed(2)} {t('km')}
+                    <Figure text={`${distanceKm.toFixed(2)} ${t('km')}`} />
                   </strong>
                   <span className="mt-1 block text-3xs text-slate-400">{t('distance')}</span>
                 </div>
                 <div className="border-x border-[#294057]/70 text-center">
                   <strong className="block text-sm font-bold text-slate-50">
-                    {pace?.replace('/km', '') || '—'} {t('perKm')}
+                    <Figure text={`${pace?.replace('/km', '') || '—'} ${t('perKm')}`} />
                   </strong>
                   <span className="mt-1 block text-3xs text-slate-400">{t('averagePace')}</span>
                 </div>

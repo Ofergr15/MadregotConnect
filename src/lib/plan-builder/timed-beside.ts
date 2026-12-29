@@ -13,7 +13,8 @@ import { REPLACED_UNSENT, isKept } from './week-version';
  * The club's week is timed in the plan builder, and somebody saves another one on the website as a draft. The website's draft
  * cancels nothing, so at the hour the timed week takes its place, and nobody is there to ask. Two things here:
  *  - `timedBeside`: whoever saves is asked at the save (api/plans);
- *  - `keepReplaced`: what the clock replaces is kept, for a save that was not asked. It never holds the timed week back.
+ *  - `keepReplaced`: what the clock replaces is kept, for a save that was not asked. It never holds the timed week back. The same for a
+ *    week published by hand over a draft that is on the website only.
  */
 type Db = ReturnType<typeof createServerClient>;
 
@@ -41,8 +42,8 @@ export async function timedBeside(db: Db, week: string, parsed: unknown, yes: st
 }
 
 /**
- * Before the clock writes `v` over the club's row: a draft that is there, and is no version of the week, is kept as it is stored, with
- * every pack. Its number is below the first version's, so it is never the week's latest. Never throws, and never holds the clock for more than
+ * Before a publish (the clock's or a person's) writes `v` over the club's row: a draft that is there, and is no version of the week, is kept as it is stored, with
+ * every pack. Its number is below the first version's, so it is never the week's latest. Never throws, and never holds the publish for more than
  * KEEP_MS in all: the timed week goes out at its hour.
  */
 export async function keepReplaced(db: Db, v: Pick<VersionRow, 'id' | 'week_start'>): Promise<void> {
@@ -65,4 +66,27 @@ async function keep(db: Db, v: Pick<VersionRow, 'id' | 'week_start'>): Promise<v
     plan_id: null, published_at: null, source: { kind: REPLACED_UNSENT, planId: row.id, by: v.id, at: new Date().toISOString() },
   });
   if (error) throw error;
+}
+
+/**
+ * Before a save that names no version writes `body` over a club draft somebody else saved last: that draft is kept the same way, so a day
+ * the saver never saw can be found. The same week is not kept, and a week that is kept already is kept once. Throws when it could not be
+ * kept: then the save does not go.
+ */
+export async function keepOverwritten(db: Db, draft: VersionRow, body: ParsedWeeklyPlan, by: string): Promise<void> {
+  if (!packsOf(draft.body).some((p) => p.length) || stableJson(draft.body) === stableJson(body)) return;
+  for (let tries = 2; ; tries--) {
+    const { data, error } = await db.from('weekly_plan_versions').select('version, body, source').eq('week_start', draft.week_start).is('athlete_id', null);
+    if (error) throw error;
+    const all = (data ?? []) as unknown as Array<Pick<VersionRow, 'version' | 'body' | 'source'>>;
+    if (all.some((x) => isKept(x) && stableJson(x.body) === stableJson(draft.body))) return;
+    const added = await db.from('weekly_plan_versions').insert({
+      week_start: draft.week_start, version: Math.min(0, ...all.map((x) => x.version)) - 1, body: draft.body as never, state: 'superseded',
+      plan_id: null, published_at: null, created_by: draft.source?.lastBy ?? draft.created_by ?? null,
+      source: { kind: REPLACED_UNSENT, by: draft.id, savedOver: by, at: new Date().toISOString() },
+    });
+    if (!added.error) return;
+    // Another one was kept at this moment, under the same number.
+    if (added.error.code !== '23505' || tries <= 1) throw added.error;
+  }
 }

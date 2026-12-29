@@ -8,8 +8,9 @@ import { createMemoryDb } from './helpers/memory-db';
  * The places that did not know a second workout: the coach's alert, the weekend message, missed in a row, a shared
  * workout, the pack's week. In each: what it says from the start day on, and that without one nothing changed.
  */
-let from: string | null = null;
+let from: string | null = null, club: string | null = null;
 vi.mock('@/lib/plans/second-workout-from', () => ({ get SECOND_WORKOUT_FROM() { return from; }, SECOND_WORKOUT_SHOWN_FROM: null }));
+vi.mock('@/lib/plans/second-workout-club-from', () => ({ get SECOND_WORKOUT_CLUB_FROM() { return club; } }));
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -42,6 +43,7 @@ const sent = (date: string, ...keys: Array<string | null>) => keys.forEach((k) =
 
 beforeEach(() => {
   from = WEEK;
+  club = null;
   db = createMemoryDb({ schema: SCHEMA });
   db.tables.groups.push({ id: 'g1', name: 'קבוצה 1', coach_id: COACH_ID });
   db.tables.athletes.push({ id: RUNNER, coach_id: COACH_ID, name: 'R', group_id: 'g1', status: 'active', approved: true, is_academy: true, role: 'athlete', availability: 'active', garmin_auth: 'enc:x', has_garmin: true, garmin_last_sync_at: `${THU}T06:00:00Z` });
@@ -111,9 +113,11 @@ describe('the weekend message', () => {
     const { moments } = await coachWeek(db.client as never, 'coach', WEEK, '2026-12-26T10:00:00Z');
     return [moments.find((m) => m.kind === 'prep_tue')!.body, moments.find((m) => m.kind === 'plan')!.goals[0].text];
   };
-  it('names both workouts; the club\'s week still counts one a day', async () => {
-    plan([km(2, 'morning', 10, { workoutName: '6 × 1000' }), km(2, 'evening', 6, { workoutName: 'קלה' })], null);
-    expect(await tuesday()).toEqual(['מחר 6 × 1000 + קלה. ', '1 מתוך 1 אימונים']);
+  it('from the club\'s start date it names both workouts and counts both; before it, one', async () => {
+    plan([km(2, 'morning', 10, { workoutName: '6 × 1000' }), km(2, 'evening', 6, { workoutName: 'קלה', partKind: 'evening' })], null);
+    expect(await tuesday()).toEqual(['מחר 6 × 1000. ', '1 מתוך 1 אימונים']); // only a trainee's own week has a date
+    club = WEEK;
+    expect(await tuesday()).toEqual(['מחר 6 × 1000 + קלה. ', '2 מתוך 2 אימונים']);
     from = null;
     expect(await tuesday()).toEqual(['מחר 6 × 1000. ', '1 מתוך 1 אימונים']);
   });
@@ -136,7 +140,8 @@ describe('missed in a row', () => {
 
 describe('a shared workout and the pack\'s week', () => {
   it('a share of the day names both and gives no km of one', async () => {
-    plan([km(2, 'morning', 10), km(2, 'evening', 6)], null);
+    club = WEEK;
+    plan([km(2, 'morning', 10), km(2, 'evening', 6, { partKind: 'evening' })], null);
     const share = { id: 's1', from_athlete: RUNNER, plan_week_start: WEEK, plan_day: 2, activity_id: null };
     const title = async () => (await loadSummaries(db.client as never, [share as never])).get('s1');
     const both = await title();
@@ -147,7 +152,7 @@ describe('a shared workout and the pack\'s week', () => {
   });
   it('the pack\'s week holds both workouts, with or without a start day', () => {
     const club = normalizeParsedWorkouts({ workouts: [km(2, 'morning', 10), km(2, 'evening', 6)] } as never);
-    const read = () => packWeekReader({ versionOf: () => 1, refs: null } as never)(club, 'g1');
+    const read = () => packWeekReader({ versionOf: () => 1, refs: null } as never)(club, 'g1', WEEK);
     const on = read();
     from = null;
     expect(on.workouts.map((w) => w.name)).toEqual(['morning', 'evening']);

@@ -451,6 +451,14 @@ export function renderScanOnPhone(qrSrc: string): string {
     </td></tr></table>`;
 }
 
+/** A second way, under the mail's one button and quieter than it: a line and an outlined pill. */
+export function renderSecondWay(line: string, link: { label: string; href: string }): string {
+  return `<p style="font-family: ${FONT}; font-size: 13px; color: ${D.soft}; line-height: 1.55; margin: 14px 0 0; text-align: center;">${esc(line)}</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin: 8px auto 4px;"><tr><td style="border: 1px solid ${D.dusk}; border-radius: 999px;">
+      <a href="${esc(link.href)}" style="display: inline-block; font-family: ${FONT}; font-size: 14px; font-weight: 700; color: ${D.dusk}; text-decoration: none; padding: 11px 24px; border-radius: 999px;">${esc(link.label)}</a>
+    </td></tr></table>`;
+}
+
 /** A warm one-line tip in an amber well. */
 export function renderTip(html: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${D.tagBg}" style="border-radius: 14px; margin: 12px 0 0;"><tr><td align="center" style="padding: 11px 14px; font-family: ${FONT}; font-size: 13px; color: ${D.tag}; line-height: 1.55; text-align: center;">${html}</td></tr></table>`;

@@ -88,7 +88,7 @@ describe('ManageMembersSheets copy', () => {
     await mount('he', <AddTraineesToCoachSheet coach={{ id: 'k2', name: 'Guy Ziv' }} onOpenChange={noop}
       members={[member('m1', 'Noa', ['k1'], ['Dana Levi']), member('m2', 'Avi')]} onDone={noop} />);
     for (const s of [
-      '<h2>להוסיף מתאמנים ל־Guy Ziv</h2>', 'המאמנים שכבר יש להם נשארים. Guy מצטרף אליהם.', 'placeholder="חיפוש מתאמן"',
+      '<h2>להוסיף מתאמנים ל־Guy Ziv</h2>', 'המאמנים שכבר יש להם נשארים. Guy — בנוסף אליהם.', 'placeholder="חיפוש מתאמן"',
       'בלי מאמן', 'בוחרים מתאמנים',
     ]) expect(html()).toContain(s);
     expect(text()).toContain('אצל ');

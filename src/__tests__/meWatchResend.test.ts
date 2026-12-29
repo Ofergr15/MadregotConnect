@@ -170,3 +170,19 @@ describe('POST /api/me/watch/resend', () => {
     expect(state.pushes).toHaveLength(5);
   });
 });
+
+describe('a day of the plan that is over', () => {
+  const at = async (now: string, body: object) => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(now));
+    state.answer = { workoutIds: [], nothingSent: true, behind: true }; // what the send says for a day that passed, or was run
+    try { const res = await POST(req(body)); return { status: res.status, body: await res.json() }; } finally { vi.useRealTimers(); }
+  };
+  it('says that the day has passed, not that it had no workout', async () => {
+    expect(await at('2026-11-26T10:00:00Z', { date: '2026-11-24' })).toEqual({ status: 404, body: { error: 'day-passed' } });
+    expect(await at('2026-11-24T22:30:00Z', { date: '2026-11-24', timeZone: 'Asia/Jerusalem' })).toEqual({ status: 404, body: { error: 'day-passed' } });
+  });
+  it('by the day where the phone is, and a day with nothing planned is still "no workout"', async () => {
+    expect(await at('2026-11-24T22:30:00Z', { date: '2026-11-24', timeZone: 'America/New_York' })).toEqual({ status: 404, body: { error: 'no-workout' } }); // still that day there: it was run
+    expect(await at('2026-11-26T10:00:00Z', { date: '2026-11-23' })).toEqual({ status: 404, body: { error: 'no-workout' } });
+  });
+});

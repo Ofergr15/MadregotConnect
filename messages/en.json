@@ -3083,6 +3083,11 @@
     "tourLatestBody": "The latest things we added to the app. Tap one to open it.",
     "tourLatestDone": "To the feed, let's run"
   },
+  "firstJanAsk": {
+    "ask": "The date chosen is 1 January {year}. Is this really the date of birth?",
+    "yes": "Yes, that's the date",
+    "change": "Change it"
+  },
   "setupGate": {
     "appName": "Madregot",
     "birthDate": "Date of birth",
@@ -3334,6 +3339,8 @@
     "subPrefix": "sub",
     "namePlaceholder": "Full name in English letters",
     "emailPlaceholder": "Your email",
+    "appLinkAsk": "Don't have the iPhone app yet?",
+    "appLinkGet": "Download the app",
     "invalidTitle": "This link does not work",
     "invalidSub": "It may be old, or already used",
     "invalidNextLabel": "What now",
@@ -3535,6 +3542,7 @@
     "myWeekDay": "day {n}",
     "myWeekTarget": "Target",
     "myWeekNoPlan": "The plan isn't published yet",
+    "weekNoPlanToShow": "No plan to show",
     "myWeekShouldBy": "Target by the end of today",
     "myWeekSameLastWeek": "Same point last week · {when}",
     "myWeekRuns": "Runs",
@@ -5044,6 +5052,7 @@
     "copied": "The club's week was written for {name} — every day can be edited",
     "failed": "That didn't work — try again",
     "groupWeek": "The club's week",
+    "noGroupWeek": "{latin, select, other {}}{name} has no pack's week. The plan here is only their personal week.",
     "packsUnclear": "The week was not copied. The marathon goals do not show which pack is 1, 2 or 3. Usually a goal is missing, or two packs have the same goal. An admin can fix this when editing the packs.",
     "replace": "Replace",
     "replaceWarning": "This replaces the week already sent to {name}.",
@@ -5561,6 +5570,7 @@
       "failed": "Couldn't change mute."
     },
     "photo": "Photo",
+    "photoNotLoaded": "The photo did not load. Try again",
     "openPhoto": "Open photo",
     "sendPhoto": "Send a photo",
     "photoFail": {
@@ -6103,6 +6113,9 @@
     "messages": "Messages",
     "messagesFirst": "Write something to those coming: where exactly you meet, water, pace.",
     "messagesLocked": "Those who are coming can write here.",
+    "messagesUnread": "The messages did not load.",
+    "runNotFound": "This run was not found",
+    "allRuns": "All runs",
     "messagePlaceholder": "A message to those coming…",
     "message": "Message",
     "send": "Send",
@@ -8711,7 +8724,7 @@
       "hrInvalid": "Average HR must be between 80 and 230.",
       "thresholdOf": "<bdi>{name}</bdi>'s threshold pace",
       "thresholdSelf": "Your threshold pace",
-      "thresholdSub": "{gender, select, female {Every pace and her load come from it} male {Every pace and his load come from it} other {Every pace and the load come from it}}",
+      "thresholdSub": "Every pace and the load come from it",
       "sendTo": "Sent to <bdi>{name}</bdi> for approval",
       "sendToCoach": "Sent to your coach for approval",
       "implausible": "This pace doesn't look right. Distance in km instead of metres?",

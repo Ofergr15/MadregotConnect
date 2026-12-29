@@ -50,6 +50,10 @@ describe.each([['he', he], ['en', en]] as const)('%s', (locale, messages) => {
     expect(rows[0]).toContain(w.morning); expect(rows[0]).toContain('8'); expect(rows[0]).not.toContain(w.optional);
     expect(rows[1]).toContain(w.evening); expect(rows[1]).toContain('5'); expect(rows[1]).toContain(w.optional);
   });
+  it('stands in the direction of the page\'s language, so English reads "18.8 km"', async () => {
+    await show(<WeekTab athleteId="me" />);
+    expect(document.querySelector('section')!.closest('[dir]')!.getAttribute('dir')).toBe(locale === 'he' ? 'rtl' : 'ltr');
+  });
   it('strength is shown by its name and is not a rest; a rest is a rest, and only there', async () => {
     await show(<WeekTab athleteId="me" />);
     expect(day('30.12').textContent).toContain('אימון כוח');

@@ -97,7 +97,7 @@ describe('LinkAthleteSheet copy', () => {
     cleanup();
     await mount('he', { athletes: [] });
     expect(text()).toContain('חיפוש בשם או באימייל');
-    expect(text()).toContain('אין הצעה אוטומטית. אם הוא עוד לא נרשם לאפליקציה — אין למה לחבר, וזה שלב 4 במשפך.');
+    expect(text()).toContain('אין הצעה אוטומטית. אם עוד לא הייתה הרשמה לאפליקציה — אין למה לחבר, וזה שלב 4 במשפך.');
   });
 
   it('has no Hebrew of its own left in English', async () => {

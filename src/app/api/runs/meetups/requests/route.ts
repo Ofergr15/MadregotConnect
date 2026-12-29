@@ -6,7 +6,7 @@ import { keyed, stillToTell } from '@/lib/notifications/told';
 import { meetupJoinedCopy, meetupAcceptedCopy, meetupRequestCopy, meetupPromotedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday } from '@/lib/utils';
 import { isJoinableMeetup, isUpcomingMeetup } from '@/lib/runs/meetups';
-import { rosterFull, factsFor, visibleTo, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
+import { readRun, rosterFull, factsFor, visibleTo, type MeetupRow } from '@/lib/runs/meetups-server';
 import { decideJoin, nextFromWaitlist, parseVisibility } from '@/lib/runs/together';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -29,23 +29,23 @@ type Db = ReturnType<typeof createServerClient>;
 
 const joinable = (m: MeetupRow) => isJoinableMeetup({ date: m.date, startTime: m.start_time, status: m.status }, { today: israelToday(), ...israelNow() });
 
-async function loadRun(db: Db, meetupId: string) {
-  const [{ data: meetup }, { data: reqs }, inv] = await Promise.all([
-    db.from('run_meetups').select('*').eq('id', meetupId).maybeSingle(),
-    db.from('run_meetup_requests').select('id, meetup_id, athlete_id, status, created_at').eq('meetup_id', meetupId),
-    db.from('run_meetup_invites').select('meetup_id, athlete_id').eq('meetup_id', meetupId),
-  ]);
-  return { meetup: meetup as MeetupRow | null, reqs: (reqs || []) as RequestRow[], invites: inv.error ? [] : (inv.data || []) as Array<{ meetup_id: string; athlete_id: string }> };
+/** Out of the run, or off its list. Pre-190 'left' isn't allowed: deleted as before. */
+async function takeOut(db: Db, meetupId: string, athleteId: string): Promise<void> {
+  let { error } = await db.from('run_meetup_requests').update({ status: 'left' }).eq('meetup_id', meetupId).eq('athlete_id', athleteId);
+  if (error) ({ error } = await db.from('run_meetup_requests').delete().eq('meetup_id', meetupId).eq('athlete_id', athleteId));
+  if (error) throw error;
 }
 
-/** Re-count after an insert; anyone accepted past capacity (by created_at) goes to the waitlist. */
+/** Re-count after an insert; anyone accepted past capacity (by created_at) goes to the waitlist. Not counted, or not moved there = an error. */
 async function enforceCapacity(db: Db, m: MeetupRow, athleteId: string): Promise<'accepted' | 'waitlist'> {
   if (m.capacity == null) return 'accepted';
-  const { data } = await db.from('run_meetup_requests').select('athlete_id, created_at, id').eq('meetup_id', m.id).eq('status', 'accepted').order('created_at').order('id');
+  const { data, error } = await db.from('run_meetup_requests').select('athlete_id, created_at, id').eq('meetup_id', m.id).eq('status', 'accepted').order('created_at').order('id');
+  if (error) throw error;
   const order = ((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id).filter((a) => a !== m.host_athlete_id);
   const places = m.capacity - 1; // the host holds one
   if (order.indexOf(athleteId) < places) return 'accepted';
-  await db.from('run_meetup_requests').update({ status: 'waitlist' }).eq('meetup_id', m.id).eq('athlete_id', athleteId);
+  const { error: fullError } = await db.from('run_meetup_requests').update({ status: 'waitlist' }).eq('meetup_id', m.id).eq('athlete_id', athleteId);
+  if (fullError) throw fullError;
   return 'waitlist';
 }
 
@@ -69,7 +69,7 @@ const promotedId = (requestId: string) => `${requestId}:promoted`;
 
 /** An open place goes to the first on the waitlist, who is told. Who was moved up, or null: no place, nobody waiting, or somebody else moved them. */
 async function moveUpFirst(db: Db, meetupId: string): Promise<string | null> {
-  const { meetup, reqs } = await loadRun(db, meetupId);
+  const { meetup, reqs } = await readRun(db, meetupId);
   // Nobody is moved up into a run that has already gone.
   if (!meetup || meetup.status !== 'open' || !joinable(meetup)) return null;
   const next = nextFromWaitlist(reqs.map((r) => ({ athleteId: r.athlete_id, status: r.status, createdAt: r.created_at || '' })), meetup.capacity ?? null);
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     if (!meetupId) return NextResponse.json({ error: 'meetupId is required' }, { status: 400 });
     const me = auth.user.athleteId;
     const db = createServerClient();
-    const { meetup, reqs, invites } = await loadRun(db, meetupId);
+    const { meetup, reqs, invites } = await readRun(db, meetupId);
     if (!meetup) return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
     // Test accounts (App Review): a test host's run doesn't exist for a real member, and a real
     // host's run doesn't exist for a test caller — joining would push the real host the
@@ -130,7 +130,21 @@ export async function POST(request: Request) {
         if (r2.error) throw r2.error;
       } else throw error;
     }
-    if (status === 'accepted') status = await enforceCapacity(db, meetup, me);
+    if (status === 'accepted') {
+      try {
+        status = await enforceCapacity(db, meetup, me);
+      } catch (err) {
+        // Saved as in, and nobody knows if there is a place: taken back, or the next try would answer that they are in.
+        // Whoever went to the waitlist because of it meanwhile gets the place.
+        try {
+          await takeOut(db, meetupId, me);
+          await moveUpFirst(db, meetupId);
+        } catch (e) {
+          console.error('Meetup join not taken back, or its place not given on:', errorCode(e));
+        }
+        throw err;
+      }
+    }
 
     if (status !== 'waitlist') {
       try {
@@ -161,11 +175,7 @@ export async function DELETE(request: Request) {
     if (!meetupId) return NextResponse.json({ error: 'meetupId is required' }, { status: 400 });
     const db = createServerClient();
     const me = auth.user.athleteId;
-    let { error } = await db.from('run_meetup_requests').update({ status: 'left' }).eq('meetup_id', meetupId).eq('athlete_id', me);
-    // Pre-190 'left' isn't allowed: delete as before.
-    if (error) ({ error } = await db.from('run_meetup_requests').delete().eq('meetup_id', meetupId).eq('athlete_id', me));
-    if (error) throw error;
-
+    await takeOut(db, meetupId, me);
     await moveUpFirst(db, meetupId);
     return NextResponse.json({ status: null });
   } catch (err: unknown) {
@@ -194,7 +204,8 @@ export async function PATCH(request: Request) {
     const { data: reqRow, error: reqError } = await q.maybeSingle();
     if (reqError) throw reqError;
     if (!reqRow) return NextResponse.json({ error: 'No such request' }, { status: 404 });
-    const { data: meetup } = await db.from('run_meetups').select('*').eq('id', reqRow.meetup_id).maybeSingle();
+    const { data: meetup, error: meetupError } = await db.from('run_meetups').select('*').eq('id', reqRow.meetup_id).maybeSingle();
+    if (meetupError) throw meetupError;
     const m = meetup as MeetupRow | null;
     if (!m || m.host_athlete_id !== auth.user.athleteId) return NextResponse.json({ error: 'Not your meetup' }, { status: 403 });
 

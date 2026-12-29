@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { CalendarPlus, ChevronRight, MapPin, MessageCircle, Plus, Send } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Spinner, SaveFailed } from '@/components/ui';
+import { Button, EmptyState, LoadError, PartialNote, Spinner, SaveFailed } from '@/components/ui';
 import { dayHeading, KIND_LABEL, paceToSeconds, type DayWords, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 import { Face, KindChip, MatchChip, PackChip, StaticMap, firstName, packHex } from '@/components/run-together/parts';
 import { useDayWords } from '@/components/run-together/use-day-words';
@@ -19,6 +19,8 @@ import { useConfirm } from '@/components/ui/ConfirmStrip';
 interface Detail {
   meetup: RunMeetup & { status: string; over: boolean };
   messages: Array<{ id: string; body: string; createdAt: string; from: MeetupPerson; mine: boolean }>;
+  /** The messages could not be read: not the same as none. */
+  messagesUnread?: boolean;
 }
 
 const WA_ICON = 'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.6 0l.9-1.1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z';
@@ -56,7 +58,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   const t = useTranslations('runTogether');
   const words = useDayWords();
   const router = useRouter();
-  const { data, mutate } = useApi<Detail>(`/api/runs/meetups/${id}`);
+  const { data, error, mutate } = useApi<Detail>(`/api/runs/meetups/${id}`);
   const { data: board, mutate: mutateBoard } = useApi<{ today: string; viewer: { pace: string | null } | null }>('/api/runs/meetups');
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
@@ -65,6 +67,11 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   const [failed, setFailed] = useState<'join' | 'declined' | 'cancel' | 'send' | 'whatsapp' | null>(null);
   const { ask, confirmUi } = useConfirm();
 
+  // Deleted, or never open to this member: asking again changes nothing.
+  if (!data && (error as { status?: number } | undefined)?.status === 404) {
+    return <EmptyState title={t('runNotFound')} action={<Button onClick={() => router.push('/dashboard/run-together')}>{t('allRuns')}</Button>} />;
+  }
+  if (!data && error) return <LoadError onRetry={() => { void mutate(); }} />;
   if (!data) return <div className="flex justify-center py-16"><Spinner /></div>;
   const m = data.meetup;
   const today = board?.today ?? m.date;
@@ -191,7 +198,8 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
 
         <p className="mb-2 mt-5 flex items-center gap-1.5 px-0.5 text-[13px] font-extrabold text-ink-400"><MessageCircle className="h-4 w-4" />{t('messages')}{data.messages.length ? ` · ${data.messages.length}` : ''}</p>
         <div className="space-y-1.5">
-          {data.messages.length === 0 && <p className="rounded-2xl bg-card px-3.5 py-3 text-[13.5px] text-ink-400">{t(canWrite ? 'messagesFirst' : 'messagesLocked')}</p>}
+          {data.messagesUnread && <PartialNote text={t('messagesUnread')} onRetry={() => { void mutate(); }} />}
+          {data.messages.length === 0 && !data.messagesUnread && <p className="rounded-2xl bg-card px-3.5 py-3 text-[13.5px] text-ink-400">{t(canWrite ? 'messagesFirst' : 'messagesLocked')}</p>}
           {data.messages.map((x) => (
             <div key={x.id} className={cn('flex items-end gap-2', x.mine && 'flex-row-reverse')}>
               <Face p={x.from} size={28} />

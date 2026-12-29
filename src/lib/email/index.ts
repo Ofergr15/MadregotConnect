@@ -2,7 +2,7 @@ import { APP_URL } from '@/lib/constants';
 import { SETUP_GATE_FOR_ALL } from '@/lib/setup/flag';
 import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
-import { renderEmail, renderSetupProgress, renderJourney, renderSteps, renderScanOnPhone, renderTip, renderNextUp, esc, type SetupProgressRow } from './template';
+import { renderEmail, renderSetupProgress, renderJourney, renderSteps, renderScanOnPhone, renderSecondWay, renderTip, renderNextUp, esc, type SetupProgressRow } from './template';
 import { gapNames } from '@/lib/notifications/copy';
 import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
@@ -93,12 +93,19 @@ export async function notifyAdminNewUser(user: {
   });
 }
 
+/** The second, quieter way under the mail's button: the iPhone app. With no link, nothing. */
+const iphoneAppBlock = (href?: string): string => (href
+  ? renderSecondWay('אפשר גם באפליקציה לאייפון, בלי הדפדפן: מורידים ונכנסים בה.', { label: 'להורדת האפליקציה לאייפון', href })
+  : '');
+
 export async function notifyUserApproved(user: {
   name: string;
   email: string;
   groupName?: string | null;
   /** How they get in once installed: a Strava sign-in logs in with Strava again, not a code. */
   via?: 'strava' | 'code';
+  /** Where the iPhone app is downloaded from, only for whom approvedAppLink (lib/onboarding/app-link) gives it. */
+  appLink?: string;
 }): Promise<SendResult> {
   // The approval mail for someone who is already signed in (a Strava member on the
   // waiting screen, the address they left there): /api/admin/approve and
@@ -127,7 +134,7 @@ export async function notifyUserApproved(user: {
           strava ? { title: 'נכנסים עם Strava', sub: 'כמו בפעם הקודמת' } : { title: 'פותחים מהאייקון ונכנסים', sub: 'קוד קצר במייל' },
         ]),
       cta: { label: 'לפתיחת מדרגות ←', href: `${APP_URL}/` },
-      afterCtaHtml: renderScanOnPhone(`${APP_URL}/api/public/qr?home=1`)
+      afterCtaHtml: iphoneAppBlock(user.appLink) + renderScanOnPhone(`${APP_URL}/api/public/qr?home=1`)
         + renderTip('💡 באייפון ההתקנה עובדת רק דרך <b>Safari</b>. אם המייל נפתח בתוך Gmail, המסך הראשון יסביר איך לעבור.'),
       notes: ['משהו לא עובד? פשוט תשיבו למייל הזה, ונעזור.'],
     }),
@@ -545,6 +552,8 @@ export async function notifyRegistrationApproved(user: {
   v2?: boolean;
   /** The request came from the app (lib/onboarding/app-mail): nothing to install. `apple`: they come in with Apple. */
   app?: { apple: boolean };
+  /** Where the iPhone app is downloaded from (lib/onboarding/app-link). Not said with `app`: they have it, and "open" is the button. */
+  appLink?: string;
 }): Promise<SendResult> {
   // "ההרשמה שלכם אושרה 🎉 · שובצתם לדבוקה 2" — the pack in Hebrew, and the
   // same structure as notifyUserApproved: the tracker, the next step, one button.
@@ -589,7 +598,7 @@ export async function notifyRegistrationApproved(user: {
         title: 'ההרשמה שלכם אושרה 🎉',
         preheader: placed ? `${placed} נשארו שלוש דקות: להיכנס (Strava או קוד במייל) ולהתקין.` : 'נשארו שלוש דקות: להיכנס (Strava או קוד במייל) ולהתקין.',
         paragraphs: [placed ? `${placed} ברוכים הבאים למדרגות!` : 'ברוכים הבאים למדרגות!'],
-        ...setupWayInBlocks(user.token, 'plural'),
+        ...setupWayInBlocks(user.token, 'plural', user.appLink),
       }),
     });
   }
@@ -985,7 +994,7 @@ function remindered(built: BuiltEmail, reminder?: boolean): BuiltEmail {
  * the link, the details already on file, Strava, then the install from the setup's
  * welcome video — and the icon opens signed in. One wording for the club and the academy.
  */
-function setupWayInBlocks(token: string, you: 'plural' | 'single') {
+function setupWayInBlocks(token: string, you: 'plural' | 'single', appLink?: string) {
   const p = you === 'plural';
   return {
     bodyHtml: renderJourney(2, 'signInFirst')
@@ -996,7 +1005,7 @@ function setupWayInBlocks(token: string, you: 'plural' | 'single') {
         { title: 'מוסיפים למסך הבית', sub: 'סרטון קצר מראה איך, והאפליקציה נפתחת מחוברת' },
       ]),
     cta: { label: 'להתחלה ←', href: `${APP_URL}/join/${token}` },
-    afterCtaHtml: renderScanOnPhone(`${APP_URL}/api/public/qr?t=${encodeURIComponent(token)}`)
+    afterCtaHtml: iphoneAppBlock(appLink) + renderScanOnPhone(`${APP_URL}/api/public/qr?t=${encodeURIComponent(token)}`)
       + renderTip('💡 באייפון ההתקנה עובדת רק דרך <b>Safari</b>. אם המייל נפתח בתוך Gmail, המסך הראשון יסביר איך לעבור.'),
     notes: [p ? 'הקישור אישי, אל תעבירו אותו לאף אחד.' : 'הקישור אישי — אל תעבירו אותו לאף אחד.', p ? 'נתקעתם? פשוט תשיבו למייל הזה.' : 'נתקעת? פשוט להשיב למייל הזה.'],
   };
@@ -1189,6 +1198,8 @@ export interface AcademyWeeklyReportParams {
   rows: AcademyReportRow[];
   /** The same numbers by the academy's two tracks. Absent = not said. */
   tracks?: Record<'teams' | 'online' | 'unknown', { trainees: number; planned: number; done: number }>;
+  /** A Sunday whose km the mail before counted too: said under the table. Only in the first mail from Sunday. */
+  kmDayInBoth?: string;
   to?: string;
   idempotencyKey?: string;
 }
@@ -1201,6 +1212,14 @@ export async function sendAcademyWeeklyReport(params: AcademyWeeklyReportParams)
   return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, subject, html, idempotencyKey: params.idempotencyKey });
 }
 
+/** 4.10 — how the club writes a date. Pure string work, so no timezone can move it. */
+const reportDay = (d: string) => { const [, m, day] = d.split('-'); return `${Number(day)}.${Number(m)}`; };
+
+/** The subject names the week: lib/academy/report-sent.ts finds by it whether a week was mailed. */
+export function academyReportSubject(weekStart: string, weekEnd: string): string {
+  return `🎓 דוח אקדמיה שבועי · ${reportDay(weekStart)}–${reportDay(weekEnd)}`;
+}
+
 /**
  * The weekly report's subject + HTML, built without sending — what the cron mails
  * and what GET /api/academy/weekly-report/preview shows (dry run).
@@ -1209,8 +1228,7 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
   const { weekStart, weekEnd, rows } = params;
   const showKm = !!params.kmWeekStart && !!params.kmWeekEnd && rows.some(r => typeof r.kmWeek === 'number');
 
-  // 4.10 — how the club writes a date. Pure string work, so no timezone can move it.
-  const fmt = (d: string) => { const [, m, day] = d.split('-'); return `${Number(day)}.${Number(m)}`; };
+  const fmt = reportDay;
 
   const totalPlanned = rows.reduce((a, r) => a + r.plannedCount, 0);
   const totalDone = rows.reduce((a, r) => a + r.completedCount, 0);
@@ -1239,7 +1257,7 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
     .join('');
 
   return {
-    subject: `🎓 דוח אקדמיה שבועי · ${fmt(weekStart)}–${fmt(weekEnd)}`,
+    subject: academyReportSubject(weekStart, weekEnd),
     html: renderEmail({
       signoff: false,
       eyebrow: 'דוח שבועי',
@@ -1269,8 +1287,9 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
         // The two anchors, said out loud (CLAUDE.md "Week starts"): the plan counts
         // Sun–Sat, the km column counts the watch's Mon–Sun, so neither looks wrong
         // next to the device.
-        // A km week that IS the plan week (the preview's `week=plan`) says Sun–Sat instead.
+        // A km week that IS the plan week (`academy_report_sunday_week`, the preview's `week=plan`) says Sun–Sat instead.
         ...(showKm ? [`ק״מ = ריצות ${fmt(params.kmWeekStart!)}–${fmt(params.kmWeekEnd!)} (${params.kmWeekStart === weekStart ? 'שבוע ראשון–שבת' : 'שבוע שני–ראשון, כמו בשעון'}).`] : []),
+        ...(showKm && params.kmDayInBoth ? [`מהדוח הזה הק״מ נספרים מיום ראשון עד שבת. בדוח הקודם הם נספרו מיום שני עד יום ראשון, ולכן הריצות של יום ראשון ${fmt(params.kmDayInBoth)} נספרו בשני הדוחות.`] : []),
       ],
     }),
   };

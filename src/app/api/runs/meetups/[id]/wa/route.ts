@@ -4,9 +4,10 @@ import { requireAthlete, authError } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
 import { waShareUrl, waPhone } from '@/lib/academy/manage';
 import { meetupWaText } from '@/lib/runs/meetups';
-import { rosterFull, factsFor, visibleTo, areaOf, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
+import { readRun, rosterFull, factsFor, visibleTo, areaOf } from '@/lib/runs/meetups-server';
 import { canSeeExact } from '@/lib/runs/together';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,13 +24,10 @@ export async function GET(request: Request, { params }: Params) {
   const to = new URL(request.url).searchParams.get('to') || '';
   if (!to || to === auth.user.athleteId) return NextResponse.json({ error: 'to required' }, { status: 400 });
   const db = createServerClient();
-  const [{ data: row }, { data: reqs }, inv] = await Promise.all([
-    db.from('run_meetups').select('*').eq('id', id).maybeSingle(),
-    db.from('run_meetup_requests').select('meetup_id, athlete_id, status').eq('meetup_id', id),
-    db.from('run_meetup_invites').select('meetup_id, athlete_id').eq('meetup_id', id),
-  ]);
-  if (!row) return NextResponse.json({ error: 'No such run' }, { status: 404 });
-  const m = row as MeetupRow;
+  const read = await Promise.all([readRun(db, id), rosterFull(db)]).catch((err) => { console.error('Meetup WhatsApp error:', errorCode(err)); return null; });
+  if (!read) return NextResponse.json({ error: 'Failed to load the run', code: 'not_read' }, { status: 500 });
+  const [{ meetup: m, reqs, invites }, ros] = read;
+  if (!m) return NextResponse.json({ error: 'No such run' }, { status: 404 });
   const me = auth.user.athleteId;
   // Test accounts (App Review): the same rule as the run's detail — a test host's run doesn't exist
   // for anyone else, and a test caller reaches only itself + its demo group, never a real member's
@@ -37,11 +35,10 @@ export async function GET(request: Request, { params }: Params) {
   const vis = await callerVisibility(db, { athleteId: me, isStaff: auth.user.isStaff });
   if (!vis.sees(m.host_athlete_id)) return NextResponse.json({ error: 'No such run', code: 'not_found' }, { status: 404 });
   if (!vis.sees(to)) return NextResponse.json({ error: 'Not in this run', code: 'forbidden' }, { status: 403 });
-  const f = factsFor(m, (reqs || []) as RequestRow[], inv.error ? [] : (inv.data || []) as Array<{ meetup_id: string; athlete_id: string }>, me);
+  const f = factsFor(m, reqs, invites, me);
   const going = [m.host_athlete_id, ...f.joinedIds];
   // Only for someone who may see this run, and only to the run's own people: this is not a
   // way to look up any member's number.
-  const ros = await rosterFull(db);
   if (!visibleTo(m, f, { id: me, groupId: ros.groupOf.get(me) ?? null }, ros.groupOf.get(m.host_athlete_id))) {
     return NextResponse.json({ error: 'No such run' }, { status: 404 });
   }

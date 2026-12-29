@@ -104,13 +104,66 @@ describe('save against save, in the builder', () => {
     expect(await save('b', [run(0, 'b')])).toMatchObject({ status: 409, body: { error: 'locked' } });
     expect(drafts()).toHaveLength(0);
   });
-  it('KNOWN GAP: the hold ran out (two minutes) and the save names no version: the other coach\'s day is gone without a word', async () => {
-    await as('a', () => lockRoute.POST(req('POST', {}), at()));
-    await save('a', [run(0, 'sun'), run(2, 'tue')]);
-    vi.setSystemTime(new Date('2026-12-29T09:03:00+02:00'));
-    await save('b', [run(0, 'sun'), run(2, 'b')]);
-    expect((await save('a', [run(0, 'a'), run(2, 'tue')])).status).toBe(200);
-    expect(list(drafts()[0].body)).toEqual(['0 a', '2 tue']);
+  describe('the hold ran out (two minutes) and the save names no version, as apps before 48 save', () => {
+    const kept = () => db.tables.weekly_plan_versions.filter((v) => v.source?.kind === 'replaced_unsent') as Json[];
+    const later = (min: number) => vi.setSystemTime(new Date(`2026-12-29T09:0${min}:00+02:00`));
+    const bothSaved = async () => {
+      await as('a', () => lockRoute.POST(req('POST', {}), at()));
+      await save('a', [run(0, 'sun'), run(2, 'tue')]);
+      later(3);
+      await save('b', [run(0, 'sun'), run(2, 'b')], seen(await read('b')));
+    };
+    it('it is saved, and the other coach\'s week is kept whole, with whose it was', async () => {
+      await bothSaved();
+      expect(kept()).toHaveLength(0);
+      expect((await save('a', [run(0, 'a'), run(2, 'tue')])).status).toBe(200);
+      expect(list(drafts()[0].body)).toEqual(['0 a', '2 tue']);
+      expect(kept()).toMatchObject([{ state: 'superseded', published_at: null, version: -1, created_by: 'b', source: { savedOver: 'a' } }]);
+      expect(list(kept()[0].body)).toEqual(['0 sun', '2 b']);
+    });
+    it('what is kept is no version of the week: the builder does not show it, and the week goes out as saved', async () => {
+      await bothSaved(); await save('a', [run(0, 'a'), run(2, 'tue')]);
+      const s = await read('a');
+      expect([JSON.stringify(s).includes('2 b'), drafts()[0].version]).toEqual([false, 1]);
+      expect((await publish('a')).status).toBe(200);
+      expect(out()).toEqual(['0 a', '2 tue']);
+      expect(h.sends).toEqual(['a,tue']);
+      expect(kept()).toHaveLength(1);
+    });
+    it('their own save again keeps nothing, and neither does the same week', async () => {
+      await save('a', [run(0, 'sun')]); await save('a', [run(0, 'a')]); await save('a', [run(0, 'a2')]);
+      await save('b', [run(0, 'a2')]);
+      expect(kept()).toHaveLength(0);
+    });
+    it('to and fro: each week that was written over is kept once', async () => {
+      for (const [who, name] of [['a', 'a'], ['b', 'b'], ['a', 'a'], ['b', 'b']]) expect((await save(who, [run(0, name)])).status).toBe(200);
+      expect(kept().map((k) => list(k.body)[0]).sort()).toEqual(['0 a', '0 b']);
+    });
+    it('it could not be kept: not saved, and the other coach\'s week stands', async () => {
+      await bothSaved();
+      down = (q) => q.table === 'weekly_plan_versions' && q.op === 'insert';
+      expect((await save('a', [run(0, 'a'), run(2, 'tue')])).status).toBe(500);
+      down = () => false;
+      expect(list(drafts()[0].body)).toEqual(['0 sun', '2 b']);
+    });
+    it('the other coach saves between the look and the write: that save is kept too', async () => {
+      await save('a', [run(0, 'sun')]);
+      let once = false;
+      slow = (table, op) => {
+        if (table !== 'weekly_plan_versions' || op !== 'update' || once) return null;
+        once = true;
+        return save('b', [run(0, 'b')]);
+      };
+      expect((await save('a', [run(0, 'a')])).status).toBe(200);
+      expect(once).toBe(true);
+      expect(list(drafts()[0].body)).toEqual(['0 a']);
+      expect(kept().map((k) => list(k.body)[0])).toContain('0 b');
+    });
+    it('a week with its version is saved or refused as before, and nothing is kept', async () => {
+      await bothSaved();
+      expect((await save('a', [run(0, 'a')], seen(await read('a')))).status).toBe(200);
+      expect(kept()).toHaveLength(0);
+    });
   });
 });
 
@@ -307,11 +360,34 @@ describe('the builder against the web planner', () => {
       expect([out(), h.sends]).toEqual([['0 sun', '2 a'], ['sun,a']]);
     });
   });
-  it('KNOWN GAP: a draft kept in the planner only is replaced by a publish of the builder', async () => {
-    await made('draft', run(0, 'planner draft'));
-    await save('a', [run(2, 'a')], seen(await read('a')));
-    expect((await publish('a', seen(await read('a')))).status).toBe(200);
-    expect(out()).toEqual(['2 a']);
+  describe('a draft kept in the planner only, and a publish of the builder', () => {
+    const kept = () => db.tables.weekly_plan_versions.filter((v) => v.source?.kind === 'replaced_unsent') as Json[];
+    it('the builder\'s week goes out, and the planner\'s draft is kept whole', async () => {
+      await made('draft', run(0, 'planner draft'));
+      const theirs = structuredClone(row()!.parsed_workouts);
+      await save('a', [run(2, 'a')], seen(await read('a')));
+      expect((await publish('a', seen(await read('a')))).status).toBe(200);
+      expect([out(), h.sends]).toEqual([['2 a'], ['a']]);
+      expect(kept()).toMatchObject([{ state: 'superseded', published_at: null, version: -1, source: { planId: row()!.id } }]);
+      expect(kept()[0].body).toEqual(theirs);
+      expect(liveOnes()).toHaveLength(1);
+      expect(JSON.stringify(await read('a'))).not.toContain('planner draft');
+    });
+    it('nothing is kept when nothing is lost: no draft there, the same week, or a week that is out', async () => {
+      await save('a', [run(2, 'a')]); await publish('a');
+      await save('a', [run(2, 'a2')]); await publish('a');
+      expect(kept()).toHaveLength(0);
+      db.tables.weekly_plans.length = 0; db.tables.weekly_plan_versions.length = 0;
+      await made('draft', run(0, 'same')); await save('a', [run(0, 'same')]); await publish('a');
+      expect([out(), kept()]).toEqual([['0 same'], []]);
+    });
+    it('it could not be kept: the week goes out all the same, once', async () => {
+      await made('draft', run(0, 'planner draft'));
+      await save('a', [run(2, 'a')]);
+      down = (q) => q.table === 'weekly_plan_versions' && q.op === 'insert';
+      expect((await publish('a')).status).toBe(200);
+      expect([out(), h.sends, kept()]).toEqual([['2 a'], ['a'], []]);
+    });
   });
 });
 

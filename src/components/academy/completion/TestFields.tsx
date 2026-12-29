@@ -45,7 +45,7 @@ export function draftBody(d: TestDraft, athleteId: string): Record<string, unkno
   };
 }
 
-export function TestFields({ draft, onChange, self, showHr, name, gender, sendTo }: {
+export function TestFields({ draft, onChange, self, showHr, name, sendTo }: {
   draft: TestDraft;
   onChange: (d: TestDraft) => void;
   /** The trainee's own card: "מתי", "כמה רצת ב־30 דקות", "קצב הסף שלך". */
@@ -53,8 +53,6 @@ export function TestFields({ draft, onChange, self, showHr, name, gender, sendTo
   showHr?: boolean;
   /** Whose threshold, on the staff form. */
   name?: string;
-  /** Theirs, for "…והעומס שלו / שלה". */
-  gender?: string | null;
   /** The coach a trainee's entry goes to, for "יישלח ל־Sahar לאישור". */
   sendTo?: string | null;
 }) {
@@ -99,11 +97,12 @@ export function TestFields({ draft, onChange, self, showHr, name, gender, sendTo
         <FieldRow label={thirty ? (self ? t('distanceSelf') : t('distance')) : (self ? t('timeSelf') : t('time'))} htmlFor="test-measured">
           {/* As wide as what is typed, so "7.12 ק״מ" starts at the value edge like the date and the HR
               above and below it. The placeholder is a neutral dash, and the unit greys with it. */}
-          <span className="flex items-baseline gap-1" dir="ltr">
+          <span className="flex items-baseline gap-1">
             <input
               id="test-measured"
               inputMode={thirty ? 'decimal' : 'text'}
               autoComplete="off"
+              dir="ltr"
               value={draft.measured}
               onChange={(e) => set({ measured: e.target.value })}
               placeholder="—"
@@ -138,7 +137,7 @@ export function TestFields({ draft, onChange, self, showHr, name, gender, sendTo
           title={self ? t('thresholdSelf') : t.rich('thresholdOf', { name: name ?? '', bdi: (c) => <bdi>{c}</bdi> })}
           sub={preview.implausible ? t('implausible')
             : self ? (sendTo ? t.rich('sendTo', { name: sendTo, bdi: (c) => <bdi>{c}</bdi> }) : t('sendToCoach'))
-              : t('thresholdSub', { gender: gender === 'female' || gender === 'male' ? gender : 'other' })}
+              : t('thresholdSub')}
         />
       ) : (
         <ThresholdBox

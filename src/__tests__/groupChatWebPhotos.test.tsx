@@ -12,7 +12,7 @@ import he from '../../messages/he.json';
 import { bubbleSrc, hasChatPhoto, msUntilRefresh, photoBatches, pickProblem, viewerItems, SIGN_BATCH } from '@/lib/group-chat/web-photos';
 
 vi.mock('@/lib/api', () => ({ apiHeaders: vi.fn(async () => ({ Authorization: 'Bearer t' })) }));
-import { ChatPhotoPicker, ChatPhotoViewer } from '@/components/group-chat/ChatPhotos';
+import { ChatPhotoBubble, ChatPhotoPicker, ChatPhotoViewer, useChatPhotos } from '@/components/group-chat/ChatPhotos';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;
@@ -99,5 +99,47 @@ describe('web chat photos — components', () => {
     expect(document.querySelector('a[download]')).toBeNull();
     expect(document.body.textContent).not.toContain(he.photosPage.share);
     expect(document.querySelector('img[src="https://s/p1@full"]')).not.toBeNull();
+  });
+});
+
+describe('a picture that did not load', () => {
+  const NOT_LOADED = he.groupChat.photoNotLoaded;
+  const msg = line('m1', [photoAtt]) as never;
+  /** The page's wiring: links asked for once, and again by the bubble. */
+  function Thread() {
+    const { byMessage, unsigned, sign } = useChatPhotos('g1');
+    const asked = React.useRef(false);
+    React.useEffect(() => { if (!asked.current) { asked.current = true; void sign([msg]); } }, [sign]);
+    return <ChatPhotoBubble line={msg} photos={byMessage.get('m1')} failed={unsigned.has('m1')} onOpen={() => {}} onRetry={() => sign([msg], true)} />;
+  }
+  const answer = (photoId: string) => new Response(JSON.stringify({ photos: { m1: [signed(photoId)] }, expiresAt: '2099-01-01T00:00:00Z' }), { status: 200 });
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const retry = async (host: HTMLElement) => {
+    const button = [...host.querySelectorAll('button')].find((b) => b.textContent === NOT_LOADED)!;
+    await act(async () => { button.click(); await new Promise((r) => setTimeout(r, 0)); });
+  };
+
+  it('its link did not work: said, and a tap asks for a new link', async () => {
+    const links = [answer('p1'), answer('p2')];
+    const fetchMock = vi.fn(async () => links.shift()!);
+    vi.stubGlobal('fetch', fetchMock);
+    const host = await mount(<Thread />); await settle();
+    expect(host.textContent).not.toContain(NOT_LOADED);
+    await act(async () => { host.querySelector('img')!.dispatchEvent(new Event('error')); });
+    expect(host.textContent).toContain(NOT_LOADED);
+    await retry(host);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('img')!.getAttribute('src')).toContain('p2');
+    expect(host.textContent).not.toContain(NOT_LOADED);
+  });
+
+  it('the links did not come: said, and a tap asks again', async () => {
+    const links = [new Response('{}', { status: 500 }), answer('p1')];
+    vi.stubGlobal('fetch', vi.fn(async () => links.shift()!));
+    const host = await mount(<Thread />); await settle();
+    expect(host.textContent).toContain(NOT_LOADED);
+    await retry(host);
+    expect(host.querySelector('img')).not.toBeNull();
+    expect(host.textContent).not.toContain(NOT_LOADED);
   });
 });

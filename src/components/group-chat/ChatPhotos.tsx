@@ -17,12 +17,15 @@ import { bubbleSrc, hasChatPhoto, msUntilRefresh, photoBatches, pickProblem, vie
 export function useChatPhotos(groupId: string) {
   const [byMessage, setByMessage] = useState<Map<string, SignedPhoto[]>>(new Map());
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  /** Messages whose links were asked for and did not come. */
+  const [unsigned, setUnsigned] = useState<ReadonlySet<string>>(new Set());
   const inflight = useRef(new Set<string>());
 
   const sign = useCallback(async (lines: ThreadLine[], fresh = false) => {
     const done = fresh ? new Set<string>() : new Set([...byMessage.keys(), ...inflight.current]);
     for (const ids of photoBatches(lines, done)) {
       ids.forEach((id) => inflight.current.add(id));
+      let came = false;
       try {
         const qs = new URLSearchParams({ groupId, messageIds: ids.join(',') });
         const res = await fetch(`/api/group-chat/photos?${qs}`, { headers: await apiHeaders(), cache: 'no-store' });
@@ -30,28 +33,44 @@ export function useChatPhotos(groupId: string) {
         const body = (await res.json()) as { photos: Record<string, SignedPhoto[]>; expiresAt: string };
         setByMessage((m) => { const n = new Map(m); for (const [k, v] of Object.entries(body.photos)) n.set(k, v); return n; });
         setExpiresAt(body.expiresAt);
-      } catch { /* the bubble keeps its placeholder; the next render asks again */ } finally {
+        came = true;
+      } catch { /* the bubble says so and offers to ask again */ } finally {
         ids.forEach((id) => inflight.current.delete(id));
+        setUnsigned((was) => { const n = new Set(was); for (const id of ids) if (came) n.delete(id); else n.add(id); return n; });
       }
     }
   }, [byMessage, groupId]);
 
-  return { byMessage, expiresAt, sign };
+  return { byMessage, expiresAt, unsigned, sign };
 }
 
-export function ChatPhotoBubble({ line, photos, onOpen }: { line: ThreadLine; photos: SignedPhoto[] | undefined; onOpen: (id: string) => void }) {
+export function ChatPhotoBubble({ line, photos, failed = false, onOpen, onRetry }: {
+  line: ThreadLine; photos: SignedPhoto[] | undefined; onOpen: (id: string) => void;
+  /** The links did not come. */
+  failed?: boolean;
+  /** Asks for new links: an old one that ran out never loads again. */
+  onRetry?: () => Promise<void> | void;
+}) {
   const t = useTranslations('groupChat');
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
   if (!hasChatPhoto(line.attachments)) return null;
-  if (!photos?.length) return <div className="mb-1 grid h-40 w-56 place-items-center rounded-xl bg-page text-[12px] text-ink-400">{t('photo')}</div>;
+  const again = async () => { await onRetry?.(); setBroken(new Set()); };
+  const notLoaded = (key?: string) => (
+    <button key={key} type="button" onClick={() => { void again(); }} className="mb-1 grid h-40 w-56 place-items-center rounded-xl bg-page px-4 text-center text-[13px] font-semibold text-ink-500">
+      {t('photoNotLoaded')}
+    </button>
+  );
+  if (!photos?.length) return failed ? notLoaded() : <div className="mb-1 grid h-40 w-56 place-items-center rounded-xl bg-page text-[12px] text-ink-400">{t('photo')}</div>;
   return (
     <div className="mb-1 flex flex-wrap gap-1">
       {photos.map((p) => {
         const src = bubbleSrc(p);
+        if (!src || broken.has(src)) return notLoaded(p.photoId);
         return (
           <button key={p.photoId} type="button" onClick={() => onOpen(p.photoId)} aria-label={t('openPhoto')}
             className="overflow-hidden rounded-xl bg-page">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {src && <img src={src} alt="" className="max-h-64 w-56 object-cover" draggable={false} />}
+            <img src={src} alt="" className="max-h-64 w-56 object-cover" draggable={false} onError={() => setBroken((was) => new Set(was).add(src))} />
           </button>
         );
       })}

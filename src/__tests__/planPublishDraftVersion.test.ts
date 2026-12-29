@@ -68,6 +68,11 @@ beforeEach(() => {
   db.tables.athletes.push({ id: 'runner', name: 'R', status: 'active', garmin_auth: {}, is_academy: false, group_id: null });
 });
 
+// A save here names no version, so the other coach's draft that it writes over is kept beside the week's versions (timed-beside.ts keepOverwritten).
+const isKept = (r: { source?: unknown }) => (r.source as { kind?: string } | null)?.kind === 'replaced_unsent';
+const versions = () => rows().filter((r) => !isKept(r));
+const keptNames = () => rows().filter(isKept).map((r) => r.body.workouts[0].name);
+
 describe('publish with draftVersion', () => {
   it('publishes the draft the coach looked at', async () => {
     const saved = await save('avi', 'A');
@@ -87,7 +92,8 @@ describe('publish with draftVersion', () => {
     expect(r.body.code).toBe('draft_changed');
     expect(r.body.error).toMatch(/[א-ת]/);
     nothingWent();
-    expect(rows()).toMatchObject([{ state: 'draft', body: { workouts: [{ name: 'B' }] } }]);
+    expect(versions()).toMatchObject([{ state: 'draft', body: { workouts: [{ name: 'B' }] } }]);
+    expect(keptNames()).toEqual(['A']);
     expect((await tap('avi', { draftVersion: (await look('avi')).draftVersion })).status).toBe(200);
     expect(clubPlan()).toBe('B');
   });
@@ -112,7 +118,7 @@ describe('publish with draftVersion', () => {
     const { draftVersion } = await save('avi', 'A');
     justBefore((p) => 'body' in p, () => Object.assign(rows()[0], { state: 'published' }));
     const next = await save('dana', 'B');
-    expect(rows().map((r) => [r.version, r.state, r.body.workouts[0].name])).toEqual([[1, 'published', 'A'], [2, 'draft', 'B']]);
+    expect(versions().map((r) => [r.version, r.state, r.body.workouts[0].name])).toEqual([[1, 'published', 'A'], [2, 'draft', 'B']]);
     expect(next.draftVersion).not.toBe(draftVersion);
   });
 

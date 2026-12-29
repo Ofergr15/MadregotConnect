@@ -129,6 +129,8 @@ export async function POST(request: Request) {
         takenBackIsEmpty: { hadWeek: !!target[athleteId]?.planId },
       }, { cleanDayOnce: true });
       if (result.status === 'failed' && result.stage === 'save') {
+        // No answer to the save: the 500 below, without the code. The app then looks at the week, and does not say that nothing changed. A second "light" would cut it again.
+        if (result.unclear) throw new Error('the save got no answer');
         return NextResponse.json({ error: 'save-failed', code: 'save-failed', detail: result.detail }, { status: 500 });
       }
       // The trainee is told their plan moved (launch BL8), on the first day that changed.

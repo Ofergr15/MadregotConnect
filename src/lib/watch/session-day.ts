@@ -71,3 +71,6 @@ export function overAtHome<W extends Pick<ParsedWorkout, 'dayOfWeek' | 'workoutK
     },
   };
 }
+
+/** A club workout that was sent under another key than it has now (./older-version clubOlderSentOf tells it, day-cards.ts watchKeys reads it). */
+export const nowKeyMark = (date: string, sentAs: string | null | undefined, now: string) => `${date}|${sentAs}=${now}`;

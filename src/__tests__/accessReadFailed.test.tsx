@@ -93,7 +93,8 @@ describe('the permissions page', () => {
     expect(text()).toContain(he.loadError.title);
     expect(controls()).toEqual([he.loadError.retry]);
     expect(document.querySelectorAll('input')).toHaveLength(0);
-    expect(text()).not.toContain('עוד לא שונה כאן כלום');
+    // By their keys: a line whose words change is still looked for.
+    for (const empty of [he.accessPeople.logEmpty, he.accessPeople.recentNone]) expect(text()).not.toContain(empty);
     await act(async () => { fireEvent.click(buttons().find((b) => b.textContent === he.loadError.retry)!); });
     expect(h.asked).toContain(path);
   });

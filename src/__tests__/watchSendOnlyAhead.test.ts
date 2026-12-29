@@ -161,7 +161,7 @@ describe('nothing left to send', () => {
     w.plan('a', [0, 1], 'אקדמיה');
     Object.assign(w.tables.athletes[0], { is_academy: true });
     expect(await post(academyResend as never, { athleteId: 'a', weekStart: WEEK })).toMatchObject({ status: 409, body: { error: 'nothing-to-send', message: expect.stringMatching(/אין מה לשלוח/) } });
-    expect(await resendOwnDay('a', dateOf(0))).toEqual({ status: 'no-workout' });
+    expect(await resendOwnDay('a', dateOf(0))).toEqual({ status: 'day-passed' });
     expect(await pushOwnWeek('a', WEEK)).toEqual({ status: 'no-workouts' });
     expect(garmin.creates).toBe(0);
   });

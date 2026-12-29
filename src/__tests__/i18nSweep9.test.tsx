@@ -220,7 +220,7 @@ describe('AcademyShell', () => {
     expect(t).toContain('לא רצו');
     expect(t).toContain('כל המתאמנים');
     expect(t).toContain('לא רץ 9 ימים');
-    expect(t).toContain('לא רץ השבוע');
+    expect(t).toContain('אין ריצה השבוע');
   });
   it('the on-plan square: done of planned, or the runs', async () => {
     homeSquare.key = 'onPlan';

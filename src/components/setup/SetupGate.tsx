@@ -12,6 +12,8 @@
 //
 // Steps aside on the profile screen, where the watch is connected, and comes back after.
 
+import { useFirstJanAsk } from '@/components/FirstJanAsk';
+import { useFeature } from '@/lib/features/use-feature';
 import { postLoginPath } from '@/lib/auth/landing';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -316,6 +318,7 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
   const left = (birthDate ? 0 : 1) + (height ? 0 : 1) + Object.values(sizes).filter((v) => !v).length;
   const t = useTranslations('setup');
   const ts = useTranslations('setupGate');
+  const firstJan = useFirstJanAsk(useFeature('birth_date_first_jan_check'));
   // Something came in already (the academy file, the form, the registration) and the member
   // has not said it is right yet: prefilled, they only confirm or fix (Ofer 2026-11-17).
   const known = !!facts.birthDate || !!facts.heightCm || Object.values(start).some(Boolean);
@@ -360,11 +363,16 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
     ),
   ].filter(Boolean);
 
+  const saveButton = (
+    <Primary onClick={() => { if (!firstJan.holds(birthDate, facts.birthDate)) void save(); }} disabled={left > 0 || saving}>{saving ? ts('saving') : left > 0 ? ts('details_leftSave', { left }) : confirming ? t('confirmAllRight') : ts('save')}</Primary>
+  );
+
   return (
     <Shell step={4} title={left > 0 ? ts('details_left', { left }) : ts('details_allFilled')} sub={confirming ? t('confirmPrefilled') : ts('details_sub')}
       foot={<>
         {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
-        <Primary onClick={save} disabled={left > 0 || saving}>{saving ? ts('saving') : left > 0 ? ts('details_leftSave', { left }) : confirming ? t('confirmAllRight') : ts('save')}</Primary>
+        {/* Something was emptied while the question is up: no "yes" to press until it is filled. */}
+        {left > 0 ? saveButton : firstJan.or(birthDate, () => void save(), saveButton)}
       </>}>
       {rows.length > 0 && (
         <div className={`${CARD} mb-3.5 px-3.5 [&>*+*]:border-t [&>*+*]:border-[#EFEFF3]`}>{rows}</div>

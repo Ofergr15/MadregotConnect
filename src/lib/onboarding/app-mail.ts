@@ -2,9 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveClubScope } from '@/lib/features/flags';
 import { readClubEnablementRows } from '@/lib/features/server';
 
-export type AppMailFeature = 'signup_received_mail_app' | 'signup_approved_mail_app';
+export type AppMailFeature = 'signup_received_mail_app' | 'signup_approved_mail_app' | 'approved_app_link';
 
-/** The club-wide row of one of the two switches. Not read = off, so the mail is as before. Never throws. */
+/** The club-wide row of one of these switches. Not read = off, so the mail is as before. Never throws. */
 export async function appMailOn(feature: AppMailFeature, db: SupabaseClient): Promise<boolean> {
   try {
     const { rows } = await readClubEnablementRows([feature], db as never);

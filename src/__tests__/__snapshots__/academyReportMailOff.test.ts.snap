@@ -1,0 +1,304 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`report day 0: the same mail 1`] = `
+{
+  "athletes": 2,
+  "kmWeekStart": "2026-12-14",
+  "loads": {
+    "athletes": 0,
+    "pending": 0,
+    "priced": 0,
+    "timedOut": false,
+  },
+  "recipients": 2,
+  "sent": true,
+  "weekStart": "2026-12-13",
+}
+`;
+
+exports[`report day 0: the same mail 2`] = `
+{
+  "html": "<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light only" />
+<meta name="supported-color-schemes" content="light only" />
+<title>האקדמיה השבוע</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #FBF1EC;">
+<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #FBF1EC;">57% מהאימונים בוצעו · מי צריך שיחה.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FBF1EC" style="background-color: #FBF1EC;">
+<tr><td align="center" style="padding: 22px 12px 28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 560px;">
+
+  <!-- the badge on the sunset (lib/email/academy-form-received): Outlook shows the dusk colour alone -->
+  <tr><td bgcolor="#23208F" align="center" style="background-color: #23208F; background-image: linear-gradient(160deg, #23208F 0%, #F0643C 100%); border-radius: 26px 26px 0 0; padding: 30px 20px 28px;">
+    <img src="https://www.madregot.app/images/logo-white.png" width="112" height="112" alt="Madregot After 2KM Running Club" style="display: block; width: 112px; height: 112px; border: 0; margin: 0 auto;" />
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; font-weight: 700; color: #FFD9C9; margin-top: 12px;">דוח שבועי</div>
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 28px; font-weight: 800; color: #ffffff; line-height: 1.25; margin-top: 6px;">האקדמיה השבוע</div>
+  </td></tr>
+
+  <tr><td bgcolor="#ffffff" dir="rtl" align="center" style="background-color: #ffffff; border-radius: 0 0 26px 26px; padding: 28px 22px 30px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+    <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0 0 14px;">13.12 – 19.12 · מהחלש לחזק, כדי לדעת למי להתקשר.</p>
+    
+    
+        <div style="text-align: center; background: #F4F1FF; border-radius: 16px; padding: 16px; margin: 16px 0;">
+          <div style="font-size: 34px; font-weight: 800; color: #C25E00;">57%</div>
+          <div style="color: #4F4F4F; font-size: 14px;">מהאימונים בוצעו · 4 מתוך 7 · 2 מתאמנים</div>
+        </div>
+        <table dir="rtl" style="width: 100%; border-collapse: collapse; font-size: 14px;">
+          <thead>
+            <tr style="color: #5F5F5F; font-size: 12px;">
+              <th style="padding: 8px; text-align: right;">מתאמן</th>
+              <th style="padding: 8px;">בוצעו</th>
+              <th style="padding: 8px;">ביצוע</th>
+              <th style="padding: 8px;">לפי התוכנית</th>
+              <th style="padding: 8px;">ק״מ</th>
+            </tr>
+          </thead>
+          <tbody>
+      <tr>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; text-align: right; font-weight: 700; color: #1D1E26;">Runner B</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">1/3</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; font-weight: 800; color: #AD3838;">33%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #5F5F5F;">90%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">0.0</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; text-align: right; font-weight: 700; color: #1D1E26;">Runner A</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">3/4</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; font-weight: 800; color: #C25E00;">75%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #5F5F5F;">90%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">254.0</td>
+      </tr></tbody>
+        </table>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin: 22px auto 4px;">
+         <tr><td bgcolor="#23208F" style="border-radius: 999px; background-color: #23208F; background-image: linear-gradient(135deg, #23208F 0%, #5B3FC4 100%);">
+           <a href="https://www.madregot.app/open?to=%2Fdashboard%2Facademy" style="display: inline-block; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; font-weight: 800; color: #ffffff; text-decoration: none; padding: 15px 34px; border-radius: 999px;">לאקדמיה ←</a>
+         </td></tr>
+       </table>
+    
+    <div style="margin: 22px 0 0; padding: 14px 0 0; border-top: 1px solid #EDE3DC;"><p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; color: #A59C95; line-height: 1.65; margin: 0 0 6px;">&quot;לפי התוכנית&quot; = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.</p><p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; color: #A59C95; line-height: 1.65; margin: 0 0 6px;">ק״מ = ריצות 14.12–20.12 (שבוע שני–ראשון, כמו בשעון).</p></div>
+    
+  </td></tr>
+
+  <tr><td align="center" style="padding: 20px 10px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+    <a href="https://www.madregot.app" dir="ltr" style="font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #A59C95; text-decoration: none;">MADREGOT · AFTER 2KM · RUNNING CLUB</a>
+  </td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>",
+  "subject": "🎓 דוח אקדמיה שבועי · 13.12–19.12",
+  "to": [
+    "one@example.com",
+    "two@example.com",
+  ],
+}
+`;
+
+exports[`report day 1: the same mail 1`] = `
+{
+  "athletes": 2,
+  "kmWeekStart": "2026-12-07",
+  "loads": {
+    "athletes": 0,
+    "pending": 0,
+    "priced": 0,
+    "timedOut": false,
+  },
+  "recipients": 2,
+  "sent": true,
+  "weekStart": "2026-12-06",
+}
+`;
+
+exports[`report day 1: the same mail 2`] = `
+{
+  "html": "<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light only" />
+<meta name="supported-color-schemes" content="light only" />
+<title>האקדמיה השבוע</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #FBF1EC;">
+<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #FBF1EC;">57% מהאימונים בוצעו · מי צריך שיחה.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FBF1EC" style="background-color: #FBF1EC;">
+<tr><td align="center" style="padding: 22px 12px 28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 560px;">
+
+  <!-- the badge on the sunset (lib/email/academy-form-received): Outlook shows the dusk colour alone -->
+  <tr><td bgcolor="#23208F" align="center" style="background-color: #23208F; background-image: linear-gradient(160deg, #23208F 0%, #F0643C 100%); border-radius: 26px 26px 0 0; padding: 30px 20px 28px;">
+    <img src="https://www.madregot.app/images/logo-white.png" width="112" height="112" alt="Madregot After 2KM Running Club" style="display: block; width: 112px; height: 112px; border: 0; margin: 0 auto;" />
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; font-weight: 700; color: #FFD9C9; margin-top: 12px;">דוח שבועי</div>
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 28px; font-weight: 800; color: #ffffff; line-height: 1.25; margin-top: 6px;">האקדמיה השבוע</div>
+  </td></tr>
+
+  <tr><td bgcolor="#ffffff" dir="rtl" align="center" style="background-color: #ffffff; border-radius: 0 0 26px 26px; padding: 28px 22px 30px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+    <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0 0 14px;">6.12 – 12.12 · מהחלש לחזק, כדי לדעת למי להתקשר.</p>
+    
+    
+        <div style="text-align: center; background: #F4F1FF; border-radius: 16px; padding: 16px; margin: 16px 0;">
+          <div style="font-size: 34px; font-weight: 800; color: #C25E00;">57%</div>
+          <div style="color: #4F4F4F; font-size: 14px;">מהאימונים בוצעו · 4 מתוך 7 · 2 מתאמנים</div>
+        </div>
+        <table dir="rtl" style="width: 100%; border-collapse: collapse; font-size: 14px;">
+          <thead>
+            <tr style="color: #5F5F5F; font-size: 12px;">
+              <th style="padding: 8px; text-align: right;">מתאמן</th>
+              <th style="padding: 8px;">בוצעו</th>
+              <th style="padding: 8px;">ביצוע</th>
+              <th style="padding: 8px;">לפי התוכנית</th>
+              <th style="padding: 8px;">ק״מ</th>
+            </tr>
+          </thead>
+          <tbody>
+      <tr>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; text-align: right; font-weight: 700; color: #1D1E26;">Runner B</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">1/3</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; font-weight: 800; color: #AD3838;">33%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #5F5F5F;">90%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">0.0</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; text-align: right; font-weight: 700; color: #1D1E26;">Runner A</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">3/4</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; font-weight: 800; color: #C25E00;">75%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #5F5F5F;">90%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">16129.0</td>
+      </tr></tbody>
+        </table>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin: 22px auto 4px;">
+         <tr><td bgcolor="#23208F" style="border-radius: 999px; background-color: #23208F; background-image: linear-gradient(135deg, #23208F 0%, #5B3FC4 100%);">
+           <a href="https://www.madregot.app/open?to=%2Fdashboard%2Facademy" style="display: inline-block; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; font-weight: 800; color: #ffffff; text-decoration: none; padding: 15px 34px; border-radius: 999px;">לאקדמיה ←</a>
+         </td></tr>
+       </table>
+    
+    <div style="margin: 22px 0 0; padding: 14px 0 0; border-top: 1px solid #EDE3DC;"><p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; color: #A59C95; line-height: 1.65; margin: 0 0 6px;">&quot;לפי התוכנית&quot; = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.</p><p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; color: #A59C95; line-height: 1.65; margin: 0 0 6px;">ק״מ = ריצות 7.12–13.12 (שבוע שני–ראשון, כמו בשעון).</p></div>
+    
+  </td></tr>
+
+  <tr><td align="center" style="padding: 20px 10px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+    <a href="https://www.madregot.app" dir="ltr" style="font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #A59C95; text-decoration: none;">MADREGOT · AFTER 2KM · RUNNING CLUB</a>
+  </td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>",
+  "subject": "🎓 דוח אקדמיה שבועי · 6.12–12.12",
+  "to": [
+    "one@example.com",
+    "two@example.com",
+  ],
+}
+`;
+
+exports[`report day 3: the same mail 1`] = `
+{
+  "athletes": 2,
+  "kmWeekStart": "2026-12-07",
+  "loads": {
+    "athletes": 0,
+    "pending": 0,
+    "priced": 0,
+    "timedOut": false,
+  },
+  "recipients": 2,
+  "sent": true,
+  "weekStart": "2026-12-06",
+}
+`;
+
+exports[`report day 3: the same mail 2`] = `
+{
+  "html": "<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light only" />
+<meta name="supported-color-schemes" content="light only" />
+<title>האקדמיה השבוע</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #FBF1EC;">
+<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #FBF1EC;">57% מהאימונים בוצעו · מי צריך שיחה.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FBF1EC" style="background-color: #FBF1EC;">
+<tr><td align="center" style="padding: 22px 12px 28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 560px;">
+
+  <!-- the badge on the sunset (lib/email/academy-form-received): Outlook shows the dusk colour alone -->
+  <tr><td bgcolor="#23208F" align="center" style="background-color: #23208F; background-image: linear-gradient(160deg, #23208F 0%, #F0643C 100%); border-radius: 26px 26px 0 0; padding: 30px 20px 28px;">
+    <img src="https://www.madregot.app/images/logo-white.png" width="112" height="112" alt="Madregot After 2KM Running Club" style="display: block; width: 112px; height: 112px; border: 0; margin: 0 auto;" />
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; font-weight: 700; color: #FFD9C9; margin-top: 12px;">דוח שבועי</div>
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 28px; font-weight: 800; color: #ffffff; line-height: 1.25; margin-top: 6px;">האקדמיה השבוע</div>
+  </td></tr>
+
+  <tr><td bgcolor="#ffffff" dir="rtl" align="center" style="background-color: #ffffff; border-radius: 0 0 26px 26px; padding: 28px 22px 30px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+    <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0 0 14px;">6.12 – 12.12 · מהחלש לחזק, כדי לדעת למי להתקשר.</p>
+    
+    
+        <div style="text-align: center; background: #F4F1FF; border-radius: 16px; padding: 16px; margin: 16px 0;">
+          <div style="font-size: 34px; font-weight: 800; color: #C25E00;">57%</div>
+          <div style="color: #4F4F4F; font-size: 14px;">מהאימונים בוצעו · 4 מתוך 7 · 2 מתאמנים</div>
+        </div>
+        <table dir="rtl" style="width: 100%; border-collapse: collapse; font-size: 14px;">
+          <thead>
+            <tr style="color: #5F5F5F; font-size: 12px;">
+              <th style="padding: 8px; text-align: right;">מתאמן</th>
+              <th style="padding: 8px;">בוצעו</th>
+              <th style="padding: 8px;">ביצוע</th>
+              <th style="padding: 8px;">לפי התוכנית</th>
+              <th style="padding: 8px;">ק״מ</th>
+            </tr>
+          </thead>
+          <tbody>
+      <tr>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; text-align: right; font-weight: 700; color: #1D1E26;">Runner B</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">1/3</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; font-weight: 800; color: #AD3838;">33%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #5F5F5F;">90%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">0.0</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; text-align: right; font-weight: 700; color: #1D1E26;">Runner A</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">3/4</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; font-weight: 800; color: #C25E00;">75%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #5F5F5F;">90%</td>
+        <td style="padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center; color: #2D2E38;">16129.0</td>
+      </tr></tbody>
+        </table>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin: 22px auto 4px;">
+         <tr><td bgcolor="#23208F" style="border-radius: 999px; background-color: #23208F; background-image: linear-gradient(135deg, #23208F 0%, #5B3FC4 100%);">
+           <a href="https://www.madregot.app/open?to=%2Fdashboard%2Facademy" style="display: inline-block; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; font-weight: 800; color: #ffffff; text-decoration: none; padding: 15px 34px; border-radius: 999px;">לאקדמיה ←</a>
+         </td></tr>
+       </table>
+    
+    <div style="margin: 22px 0 0; padding: 14px 0 0; border-top: 1px solid #EDE3DC;"><p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; color: #A59C95; line-height: 1.65; margin: 0 0 6px;">&quot;לפי התוכנית&quot; = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.</p><p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 13px; color: #A59C95; line-height: 1.65; margin: 0 0 6px;">ק״מ = ריצות 7.12–13.12 (שבוע שני–ראשון, כמו בשעון).</p></div>
+    
+  </td></tr>
+
+  <tr><td align="center" style="padding: 20px 10px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+    <a href="https://www.madregot.app" dir="ltr" style="font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #A59C95; text-decoration: none;">MADREGOT · AFTER 2KM · RUNNING CLUB</a>
+  </td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>",
+  "subject": "🎓 דוח אקדמיה שבועי · 6.12–12.12",
+  "to": [
+    "one@example.com",
+    "two@example.com",
+  ],
+}
+`;

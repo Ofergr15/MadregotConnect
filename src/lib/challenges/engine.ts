@@ -16,6 +16,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { awardBadge, isNewMember, type BadgeRow } from '@/lib/badges/award-engine';
+import { packHeldOn, readPackHistory, type PackHistoryRow } from '@/lib/groups/pack-history';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 
 export type ChallengeMetric = 'distance_km' | 'workout_count' | 'elevation_m';
@@ -74,13 +76,15 @@ export function computeMetricValue(
  * on this challenge: just themself for 'individual', or their whole pace
  * group (pooled) for 'group'. Empty for a 'group' challenge when the athlete
  * has no group — a group challenge simply can't apply to them.
+ * While it runs that is the group of today; once it has ended, the group as it was on its last day.
  */
 async function resolveParticipantIds(
   supabase: SupabaseServer,
   athleteId: string,
-  scope: ChallengeScope,
+  challenge: Pick<ChallengeRow, 'scope' | 'end_date'>,
 ): Promise<string[]> {
-  if (scope === 'individual') return [athleteId];
+  if (challenge.scope === 'individual') return [athleteId];
+  if (challenge.end_date < israelToday()) return groupOnLastDay(supabase, athleteId, challenge.end_date);
   const { data: self } = await supabase.from('athletes').select('group_id').eq('id', athleteId).maybeSingle();
   const groupId = (self as { group_id?: string | null } | null)?.group_id;
   if (!groupId) return [];
@@ -91,6 +95,48 @@ async function resolveParticipantIds(
     .eq('group_id', groupId)
     .or('approved.is.null,approved.eq.true');
   return (members || []).map((m: { id: string }) => m.id);
+}
+
+/**
+ * The pack `athleteId` was in on `endDate`, as it was that day: whoever moved in later is not in it, whoever left later is.
+ *
+ * Read from athlete_pack_history and not athlete_group_moves: every move is there (a Saturday change and a member's own move
+ * have no row in the other, which also holds changes that only wait). A member it cannot answer for (no rows) counts with the
+ * pack of today, unless they joined the club after that day. A read that failed throws: a badge is never taken back, and the
+ * next run of anybody in the pack asks again.
+ */
+async function groupOnLastDay(supabase: SupabaseServer, athleteId: string, endDate: string): Promise<string[]> {
+  type Member = { id: string; group_id: string | null; created_at?: string | null };
+  const packOf = (m: Member, rows: PackHistoryRow[]): string | null => {
+    if (m.created_at && israelToday(new Date(m.created_at)) > endDate) return null;
+    return packHeldOn(rows.filter((r) => r.athlete_id === m.id), m.group_id, endDate);
+  };
+  const [self, own] = await Promise.all([
+    supabase.from('athletes').select('id, group_id, created_at').eq('id', athleteId).maybeSingle(),
+    readPackHistory(supabase, [athleteId], { orThrow: true }),
+  ]);
+  if (self.error) throw self.error;
+  const groupId = self.data ? packOf(self.data as Member, own) : null;
+  if (!groupId) return [];
+
+  // Everybody who is in it today or ever was.
+  const approved = () => supabase.from('athletes').select('id, group_id, created_at').or('approved.is.null,approved.eq.true');
+  const [now, ever] = await Promise.all([
+    approved().eq('group_id', groupId),
+    supabase.from('athlete_pack_history').select('athlete_id').eq('group_id', groupId),
+  ]);
+  if (now.error) throw now.error;
+  if (ever.error && !isSchemaMissing(ever.error)) throw ever.error;
+  const members = (now.data || []) as Member[];
+  const here = new Set(members.map((m) => m.id));
+  const gone = [...new Set(((ever.data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id))].filter((id) => !here.has(id));
+  if (gone.length > 0) {
+    const { data, error } = await approved().in('id', gone);
+    if (error) throw error;
+    members.push(...((data || []) as Member[]));
+  }
+  const history = await readPackHistory(supabase, members.map((m) => m.id), { orThrow: true });
+  return members.filter((m) => packOf(m, history) === groupId).map((m) => m.id);
 }
 
 /** Days after its end that a challenge can still be finished by a run that synced late. */
@@ -157,7 +203,7 @@ export async function computeChallengeProgress(
   athleteId: string,
   challenge: ChallengeRow,
 ): Promise<number> {
-  const participantIds = await resolveParticipantIds(supabase, athleteId, challenge.scope);
+  const participantIds = await resolveParticipantIds(supabase, athleteId, challenge);
   if (participantIds.length === 0) return 0;
   const activities = await fetchActivities(supabase, participantIds, challenge.start_date, challenge.end_date);
   return computeMetricValue(challenge.metric, activities, challenge.start_date, challenge.end_date);
@@ -210,7 +256,7 @@ export async function checkAndAwardChallenges(athleteId: string, opts: { private
     if (!badge) continue;
 
     try {
-      const participantIds = await resolveParticipantIds(supabase, athleteId, challenge.scope);
+      const participantIds = await resolveParticipantIds(supabase, athleteId, challenge);
       if (participantIds.length === 0) continue;
       const activities = await fetchActivities(supabase, participantIds, challenge.start_date, challenge.end_date);
       const value = computeMetricValue(challenge.metric, activities, challenge.start_date, challenge.end_date);

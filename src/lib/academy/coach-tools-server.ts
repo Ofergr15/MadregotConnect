@@ -383,6 +383,8 @@ export interface WeekWriteResult {
   /** Where a failure happened: the plan row, or the watch (the plan is saved). */
   stage?: 'save' | 'push';
   detail?: string | null;
+  /** With `stage: 'save'`: the save got no answer, so the week may be stored all the same. */
+  unclear?: true;
   /** Not written: somebody else changed these days between the read and the write. `weekVersion`: the week now. */
   changed?: number[];
   weekVersion?: string;
@@ -412,7 +414,7 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
   // A re-price with nothing to send leaves an existing row's status as it was.
   const saved = await writeIndividualWeek(supabase, { athleteId: write.athleteId, weekStart: write.weekStart, parsed, status, setStatusOnUpdate: sentDays.size > 0, enteredBy: write.enteredBy, from: write.from, ifChanged: opts.ifChanged ?? 'stop', takenBackIsEmpty: write.takenBackIsEmpty, ...(write.firstBy ? { firstBy: write.firstBy } : {}) });
   if (saved.error || !saved.planId) {
-    return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'save', detail: saved.error ?? null, ...(saved.changed ? { changed: saved.changed, weekVersion: saved.weekVersion } : {}) };
+    return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'save', detail: saved.error ?? null, ...(saved.unclear ? { unclear: true as const } : {}), ...(saved.changed ? { changed: saved.changed, weekVersion: saved.weekVersion } : {}) };
   }
   const planId = saved.planId;
   revalidateWeeklyPlans();

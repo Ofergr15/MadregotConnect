@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import type { WorkoutStep } from '@/lib/ai/types';
 import { cn } from '@/lib/utils';
+import { Figure } from '@/components/BidiText';
 import { PaceTokens } from '@/components/PaceTokens';
 import { stepPaceTokens } from '@/lib/garmin/pace';
 import { isRestStep, stepQualifier } from '@/lib/plans/step-display';
@@ -53,7 +54,7 @@ export function WorkoutLines({ steps, highlight, className }: { steps: WorkoutSt
       <li key={key} className={cn('flex items-baseline justify-between gap-3 py-1', inner && 'ps-3')}>
         <span className={cn('min-w-0 text-[15px] leading-snug', isRestStep(s) ? 'text-ink-400' : 'font-bold text-ink-900')}>
           <span className="text-13 font-bold text-ink-400">{t(TYPE_KEY[s.type])}</span>
-          {metric && <> <bdi dir="ltr">{metric}</bdi></>}
+          {metric && <> <Figure text={metric} /></>}
           {note && <span className="font-normal text-ink-500"> · {note}</span>}
         </span>
         {tokens[0]

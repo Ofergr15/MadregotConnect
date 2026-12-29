@@ -94,6 +94,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   const [copying, setCopying] = useState(false);
   const [fromGroup, setFromGroup] = useState(false);
   const tt = useTranslations('academyTools.copy');
+  const tg = useTranslations('weekBoard');
 
   const next = useMemo(() => data?.workouts.find(w => w.date >= data.today && w.compliance.color === 'grey' && !w.excuse && !w.notJudged) ?? null, [data]);
 
@@ -129,6 +130,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i));
   const emptyDays = days.filter(d => !data.workouts.some(w => w.date === d) && d >= data.today);
   const { totals } = data;
+  const firstName = data.athlete.name.trim().split(' ')[0];
   const isNext = (w: WeekBoardWorkout) => next?.date === w.date && next.workoutKey === w.workoutKey;
   const runs = data.unplanned ?? [];
   const unreadMarks = [
@@ -227,6 +229,11 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
         />
       )))}
         </>
+      )}
+
+      {/* In place of the pack's week, for a trainee who is in no pack. The app's words. */}
+      {data.canPlan && data.groupWeekNotTheirs && !data.monitorOnly && !data.groupDays?.length && (
+        <p className="px-1 text-13 text-ink-400">{tg('noGroupWeek', { name: firstName, latin: /^[\u05D0-\u05EA]/.test(firstName) ? 'no' : 'yes' })}</p>
       )}
 
       {data.canPlan && (data.groupDays?.length ?? 0) > 0 && (

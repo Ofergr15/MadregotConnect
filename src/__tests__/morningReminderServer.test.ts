@@ -63,7 +63,7 @@ const SCHEMA: Record<string, string[]> = {
   weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'state', 'published_at', 'source'],
   activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
   app_settings: ['key', 'value'],
-  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
+  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data', 'created_at', 'provider', 'superseded_at', 'device_confirmed_at'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'body_en', 'title_en', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
@@ -407,6 +407,101 @@ describe('dispatchMorningReminders', () => {
     it('moved out of the day and corrected since: the watch has the old one', async () => {
       expect(await said([{ i: 0, on: day(2) }], { now: [{ ...FIVE_BY_ONE, steps: [run(1, 'warmup', 9000, 340)] }, THURSDAY] })).toMatch(NOT_YET);
     });
+  });
+
+  describe('the club\'s week, edited after it was sent: the words of a day that is not on the watch, and nothing else', () => {
+    const THURSDAY = { ...EASY, dayOfWeek: 4 };
+    const longer = <W extends { steps: unknown[] }>(w: W): W => ({ ...w, steps: [run(1, 'warmup', 3000, 340), ...w.steps.slice(1)] });
+    const MORE = Array.from({ length: 149 }, () => uid());
+    /** What every one of them got. Shahar and `n` more are on the club's week; Dana's week is her own. */
+    const morning = async (n: number, now: unknown[], o: { sent?: boolean; unread?: 'all' | 'the second hundred'; hangs?: boolean } = {}) => {
+      const { convertToGarminWorkout } = await import('@/lib/garmin/converter');
+      const { packCopies, packWeekForWatch } = await import('@/lib/plans/pack-copies');
+      seed(); notifyAthlete.mockClear();
+      Object.assign(db.tables.athletes.find((a) => a.id === DANA)!, { notification_prefs: ON });
+      const more = MORE.slice(0, n);
+      more.forEach((id, i) => db.tables.athletes.push({ id, coach_id: COACH_ID, name: `T${i}`, role: 'runner', status: 'active', group_id: GROUP, is_academy: true, notification_prefs: ON, garmin_auth: null }));
+      const club = plan(null, now, { version: 'published' }), own = plan(DANA, [FIVE_BY_ONE], { version: 'published' });
+      const went = packWeekForWatch(packCopies({ workouts: [FIVE_BY_ONE, THURSDAY] })!, 'group2');
+      db.tables.workout_deliveries.length = 0;
+      if (o.sent !== false) for (const id of [SHAHAR, DANA, ...more]) for (const w of went) db.tables.workout_deliveries.push({
+        id: uid(), athlete_id: id, workout_date: day(w.dayOfWeek - 2), status: 'success', plan_id: id === DANA ? own : club, workout_key: w.workoutKey,
+        workout_data: convertToGarminWorkout(w, {}, { paceTarget: true, note: true }), created_at: '2026-10-12T08:00:00Z', provider: 'garmin', superseded_at: null, device_confirmed_at: null,
+      });
+      let asked = 0;
+      const client = !o.unread ? db.client : failingReads(db.client as never, (table, calls) => table === 'workout_deliveries'
+        && calls.some(([m, a]) => m === 'select' && String(a[0]).includes('superseded_at')) && (asked += 1) > (o.unread === 'all' ? 0 : 1));
+      if (o.hangs) {
+        // The database never answers this one read.
+        const from = client.from.bind(client);
+        vi.spyOn(client, 'from').mockImplementation(((t: string) => {
+          const q = from(t) as { select: (...a: unknown[]) => unknown }, select = q.select.bind(q);
+          q.select = (...a) => {
+            const r = select(...a) as { then: unknown };
+            if (t === 'workout_deliveries' && String(a[0]).includes('superseded_at')) { asked += 1; r.then = () => new Promise(() => {}); }
+            return r;
+          };
+          return q;
+        }) as never);
+      }
+      expect(await dispatchMorningReminders(client as never, SIX_AM)).toMatchObject({ due: n + 2, sent: n + 2, skipped: {} });
+      if (o.hangs) { expect(asked).toBe(1); vi.mocked(client.from).mockRestore(); }
+      const reads = (table: string) => db.log.filter((q) => q.op === 'select' && q.table === table).length;
+      const counted = { athletes: reads('athletes'), deliveries: reads('workout_deliveries'), groups: reads('groups') };
+      const got = notifyAthlete.mock.calls.map(([x]) => ({ to: x.athleteId as string, tag: x.tag, url: x.url, kind: x.kind, ...x.copy('he') as { title: string; body: string } }));
+      expect((await dispatchMorningReminders(client as never, SIX_AM)).sent).toBe(0);
+      return { got, counted };
+    };
+    const envelope = (got: Array<{ to: string; tag: unknown; url: unknown; kind: unknown; title: string }>) => got.map(({ to, tag, url, kind, title }) => ({ to, tag, url, kind, title }));
+    const SENT = /נשלח לגרמין/, NOT_YET = /עוד לא בשעון/;
+    const edited = [longer(FIVE_BY_ONE), THURSDAY];
+
+    it('that day: the same people, the same number, and the sentence there already is', async () => {
+      const { got } = await morning(3, edited);
+      const before = (await morning(3, edited, { unread: 'all' })).got; // by the send alone, as it was
+      const notSent = (await morning(3, edited, { sent: false })).got;
+      expect(got).toHaveLength(5);
+      expect(envelope(got)).toEqual(envelope(before));
+      for (const [i, g] of got.entries()) {
+        expect(before[i].body).toMatch(SENT);
+        // Her own week was not touched, and goes by its own rule.
+        if (g.to === DANA) { expect(g).toEqual(before[i]); continue; }
+        expect(g.body).toMatch(NOT_YET);
+        expect(g.body).toBe(notSent[i].body);
+      }
+    });
+
+    it('not edited, or only another day was: word for word as before', async () => {
+      for (const now of [[FIVE_BY_ONE, THURSDAY], [FIVE_BY_ONE, longer(THURSDAY)]]) {
+        const { got } = await morning(3, now);
+        expect(got).toEqual((await morning(3, now, { unread: 'all' })).got);
+        for (const g of got) expect(g.body).toMatch(SENT);
+      }
+    });
+
+    it('is read once for a hundred people, never for each', async () => {
+      const none = (await morning(3, edited, { sent: false })).counted;
+      const few = (await morning(3, edited)).counted, many = (await morning(149, edited)).counted;
+      expect([few.athletes - none.athletes, few.deliveries - none.deliveries]).toEqual([2, 1]); // one more: which group is the review group
+      expect([many.athletes - none.athletes, many.deliveries - none.deliveries]).toEqual([3, 2]); // 150 of them on the club's week
+      expect(many.groups).toBe(few.groups);
+    });
+
+    it('one hundred was not read: they get the words of before, and the others are not touched by it', async () => {
+      const { got } = await morning(149, edited, { unread: 'the second hundred' });
+      expect(got).toHaveLength(151);
+      const club = got.filter((g) => g.to !== DANA);
+      expect([club.filter((g) => NOT_YET.test(g.body)).length, club.filter((g) => SENT.test(g.body)).length]).toEqual([100, 50]);
+    });
+
+    it('never answered: after about 5 seconds it goes out in the words of before, once, to the same people', async () => {
+      const before = (await morning(3, edited, { unread: 'all' })).got;
+      const from = performance.now();
+      const { got } = await morning(3, edited, { hangs: true });
+      const took = performance.now() - from;
+      expect(got).toEqual(before);
+      expect(took).toBeGreaterThan(4000); expect(took).toBeLessThan(8000);
+    }, 12_000);
   });
 
   describe('what a tick reads', () => {

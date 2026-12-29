@@ -12,7 +12,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>())
 vi.mock('@/lib/academy/pairing-server', async (orig) => ({ ...(await orig<object>()), requireTraineeAccess: async () => ({ denied: null }) }));
 vi.mock('@/lib/day-session/week-merge', async (orig) => ({ ...(await orig<object>()), daySessionWorkouts: async () => [] }));
 vi.mock('@/lib/plans/plan-coach', () => ({ planCoachFor: async () => null }));
-vi.mock('@/lib/plans/match-athlete-activities', async (orig) => ({ ...(await orig<object>()), groupNumberForAthlete: async () => 1 }));
+vi.mock('@/lib/plans/match-athlete-activities', async (orig) => ({ ...(await orig<object>()), groupNumberForAthlete: async () => 1, packNumberForAthlete: async () => 1 }));
 vi.mock('@/lib/plans/club-week', async (orig) => ({ ...(await orig<object>()), loadNoClubWeek: async () => () => false, withoutClubWeeksNotTheirs: async (_db: unknown, _id: unknown, rows: unknown) => rows }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthHidesTarget: async () => false, youthAthleteIds: async () => ({ ids: new Set(), failed: false }) }));
 

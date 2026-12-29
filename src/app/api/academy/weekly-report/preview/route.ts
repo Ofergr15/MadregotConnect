@@ -4,12 +4,13 @@ import { isAcademyManager, visibleTraineeIds } from '@/lib/academy/pairing-serve
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { buildWeeklyReport, kmWindowOf, mailParams, reportPlanWeek, skipReason, type WeeklyReportData } from '@/lib/academy/weekly-report';
 import { addDaysToDateStr } from '@/lib/utils';
-import { weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
+import { PLAN_WEEK, weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
 import { academyWeeklyReportEmail } from '@/lib/email';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { errorCode } from '@/lib/errors/swallowed';
 import { clubSwitchOn } from '@/lib/features/club-switch';
+import { reportFromSunday, sundayInBothMails } from '@/lib/academy/report-sent';
 import { createServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -23,8 +24,8 @@ export const maxDuration = 60;
  * sent, logged as sent, or written. Default week = the last completed plan week,
  * exactly as the cron picks it.
  *
- * `week=plan` counts the km Sunday to Saturday, in the rows and in the HTML. The mail itself still
- * goes out with the Monday week, so with it the preview can differ from the mail.
+ * `week=plan` counts the km Sunday to Saturday, in the rows and in the HTML. While `academy_report_sunday_week`
+ * is off the mail goes out with the Monday week, so with it the preview can differ from the mail. On: always as the mail.
  *
  * Scope (#204): the manager previews the whole academy, as the mail goes; an
  * academy coach previews only their OWN trainees' rows (`visibleTraineeIds`), and
@@ -43,7 +44,9 @@ export async function GET(request: Request) {
     }
 
     const visible = await visibleTraineeIds(caller, request, { orThrow: true });
-    const choice = weekChoiceOf(request);
+    const db = createServerClient();
+    const fromSunday = await reportFromSunday(db);
+    const choice = fromSunday ? PLAN_WEEK : weekChoiceOf(request);
     const { startDay } = choice;
     const weekStart = reportPlanWeek(override);
     const data = visible === null
@@ -53,8 +56,9 @@ export async function GET(request: Request) {
         : emptyWeek(weekStart, choice);
     const why = skipReason(data);
     // As the cron does it. Only the whole academy's: the mail's line speaks of all of it.
-    const skip = why === 'no planned workouts' && visible === null && await clubSwitchOn('academy_report_no_plan', createServerClient()) ? null : why;
-    const email = skip ? null : academyWeeklyReportEmail(mailParams(data));
+    const skip = why === 'no planned workouts' && visible === null && await clubSwitchOn('academy_report_no_plan', db) ? null : why;
+    const kmDayInBoth = fromSunday && !skip ? await sundayInBothMails(db, data.weekStart) : null;
+    const email = skip ? null : academyWeeklyReportEmail({ ...mailParams(data), ...(kmDayInBoth ? { kmDayInBoth } : {}) });
     const manager = isAcademyManager(caller);
     const { recipients, day } = (await loadAcademySettings()).report;
 

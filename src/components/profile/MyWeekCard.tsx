@@ -12,6 +12,7 @@ import { useApi } from '@/lib/api';
 import { useWeekPlan, weekPlanUrl } from '@/lib/week-choice-client';
 import { fullPlanHref } from '@/lib/athletes/progress-parts';
 import { cn, israelToday } from '@/lib/utils';
+import { Figure } from '@/components/BidiText';
 import { Sheet } from '@/components/ui';
 import { AttendanceRSVP } from '@/components/AttendanceRSVP';
 import { ShareSheet } from '@/components/ShareSheet';
@@ -44,6 +45,7 @@ import type { PlanWeekStats } from '@/lib/athletes/plan-week';
  */
 
 interface PlanWeek extends WeekPlanTotals {
+  hasPlan?: boolean;
   weekStart: string;
   hasClubPlan?: boolean;
   sessions: WeekSession[];
@@ -126,6 +128,11 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   // The same three numbers the "השבוע" tab draws its ring from (lib/plans/week-tab).
   const { target, shouldBy, scale } = ringNumbers(pw, plan);
   const plannedMin = (d: number) => plannedMinOf(plan, d);
+  // A visitor gets the same "no plan" for a week nobody wrote and for one that is not theirs to see: "not published yet" is said only to whoever would see it.
+  const noPlanWords = t(owner || academyLane ? 'myWeekNoPlan' : 'weekNoPlanToShow');
+  const unread = !plan && !!planError;
+  /** An opened day with nothing in it. Rest is what a plan says. */
+  const emptyDay = unread ? tErr('error') : !plan ? '' : plan.hasPlan === false || plan.hasClubPlan === false ? noPlanWords : typeLabel('rest');
 
   const days = Array.from({ length: 7 }, (_, d) => {
     const date = planDayKey(pw.weekStart, d);
@@ -198,7 +205,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
             {target ? (
               <span className="mt-1 text-xs font-bold text-accent-900">{t('myWeekTarget')} <bdi dir="ltr">{Math.round(target.min)}–{Math.round(target.max)}</bdi></span>
             ) : (
-              <span className="mt-1 text-xs font-semibold text-ink-400">{!plan && planError ? tErr('error') : t('myWeekNoPlan')}</span>
+              <span className="mt-1 text-xs font-semibold text-ink-400">{unread ? tErr('error') : plan ? noPlanWords : null}</span>
             )}
           </div>
         </div>
@@ -243,7 +250,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
           ) : tomorrow ? (
             <>
               <span>{t('myWeekTomorrow')}</span>
-              <span className="text-xs font-semibold text-ink-400"><bdi dir="ltr">{readHeadline(tomorrow.steps ?? [], words) || tomorrow.name}</bdi></span>
+              <span className="text-xs font-semibold text-ink-400"><Figure text={readHeadline(tomorrow.steps ?? [], words) || tomorrow.name} /></span>
             </>
           ) : <span>{t('myWeekDays')}</span>}
         </div>
@@ -317,7 +324,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
         {open && (
           <div className="px-1 pb-2">
             {open.sessions.length === 0 ? (
-              <p className="py-2 text-sm text-ink-500">{typeLabel('rest')}</p>
+              <p className="py-2 text-sm text-ink-500">{emptyDay}</p>
             ) : open.sessions.map((s) => {
               const hl = readHeadline(s.steps ?? [], words);
               const kind = s.kind === 'morning' ? t('weekMorning') : s.kind === 'evening' ? t('weekEvening') : '';
@@ -325,7 +332,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
                 <div key={s.key} className="flex gap-2.5 border-b border-page py-2.5">
                   <span aria-hidden className="w-1 rounded-full" style={{ background: WORKOUT_TYPE_COLORS[s.type] ?? WORKOUT_TYPE_COLORS.rest }} />
                   <div className="min-w-0">
-                    <p className="text-base font-bold text-ink-900"><bdi dir="ltr">{hl || s.name}</bdi></p>
+                    <p className="text-base font-bold text-ink-900"><Figure text={hl || s.name} /></p>
                     <p className="text-xs text-ink-500">
                       {[kind, s.optional ? t('weekOptionalSession') : '', typeLabel(s.type)].filter(Boolean).join(' · ')}
                       {s.kmMax > 0 && <> · <bdi dir="ltr">{kmText(s.kmMin, s.kmMax)}</bdi> {tc('km')}</>}

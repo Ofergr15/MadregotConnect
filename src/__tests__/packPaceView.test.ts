@@ -428,8 +428,28 @@ describe('the workout', () => {
     db.tables.weekly_plans.find((p) => p.week_start_date === '2027-01-03')!.status = 'pushed';
     expect((await get()).body.next).toMatchObject({ date: '2027-01-04' });
   });
+  it('the week is not out: a day with no one-day session gets no card, never a rest day, whoever ran', async () => {
+    const theDay = (session_date: string) => db.tables.day_sessions.push({ id: uid(), session_date, title: 'אימון גשר', steps: tempo(2).steps, quality: true, nutrition: [], published_at: '2026-12-26T00:00:00Z' });
+    const NO_CARD = { status: 404, cache: 'private, no-store', body: { error: 'the week is not published yet', code: 'no_plan' } };
+    db.tables.weekly_plans.splice(0, 9);
+    expect(await get()).toEqual(NO_CARD);
+    theDay('2026-12-27');
+    expect(await get()).toEqual(NO_CARD);
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'draft', created_at: `${WEEK}T00:00:00Z`, parsed_workouts: normalizeParsedWorkouts({ workouts: [tempo(4)] }) });
+    expect(await get()).toEqual(NO_CARD);
+    db.tables.weekly_plans[0].status = 'pushed'; // out: now nobody trains today
+    expect((await get()).body).toMatchObject({ state: 'rest', last: { date: '2026-12-27', name: 'אימון גשר' }, next: { date: '2026-12-31' } });
+    db.tables.weekly_plans.splice(0, 9); theDay(TODAY);
+    expect((await get()).body).toMatchObject({ state: 'ran', workout: { name: 'אימון גשר' } });
+  });
+  it('the week was not read: 503, never "not published"', async () => {
+    h.broken = (q) => q.table === 'weekly_plans';
+    expect(await get()).toMatchObject({ status: 503, body: { code: 'not_read' } });
+  });
   it('the last seven days only', async () => {
     for (const d of ['2026-12-30', '2026-12-22', 'x', '2026-02-31']) expect(await get(G1, `?date=${d}`)).toMatchObject({ status: 400, body: { code: 'bad_date' } });
+    expect(await get(G1, '?date=2026-12-23')).toMatchObject({ status: 404, body: { code: 'no_plan' } }); // in the window; that week was never published
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-20', status: 'pushed', created_at: '2026-12-20T00:00:00Z', parsed_workouts: normalizeParsedWorkouts({ workouts: [tempo(1)] }) });
     expect((await get(G1, '?date=2026-12-23')).status).toBe(200);
   });
 });

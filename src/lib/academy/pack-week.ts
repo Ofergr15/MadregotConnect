@@ -4,8 +4,9 @@ import { addDaysToDateStr } from '@/lib/utils';
 import type { ShownPacks } from './book-server';
 import { lanesDiffer, laneWorkouts, type Lane } from './group-lane';
 import { workoutWithoutPackPaces } from './pack-pace';
-import { plannedMidpointMetres } from './adherence';
+import { buildPlannedWorkout, plannedMidpointMetres } from './adherence';
 import { extractWorkouts, plannedForWeek } from './report';
+import { secondWorkouts } from './same-day';
 
 export interface PackWeek {
   workouts: ParsedWorkout[];
@@ -15,18 +16,21 @@ export interface PackWeek {
   noKmShare: boolean;
 }
 
-/** Planned metres, the same for whoever runs it when it equals another pack's. Any week will do: only its length is read. */
-const metres = (workouts: ParsedWorkout[]) => plannedMidpointMetres(plannedForWeek(workouts, '2026-01-04').planned.filter((p) => !p.optional));
+/** Planned metres, the same for whoever runs it when it equals another pack's: both workouts of a day the club's week tells apart. */
+const metres = (workouts: ParsedWorkout[], weekStart: string) => {
+  const others = secondWorkouts(workouts, weekStart, { own: false, runs: [] })?.others ?? [];
+  return plannedMidpointMetres([...plannedForWeek(workouts, weekStart).planned, ...others.map((o) => buildPlannedWorkout(o.raw, o.date))].filter((p) => !p.optional));
+};
 
 /**
  * The club's week as the watch of a runner in this group has it, for the staff screens: their pack by its goal
  * (`versionOf`), and that pack's own paces also out of a week kept as one list, which has pack 1's on top.
  * One reader for each answer: a week is worked out once for each pack, not once for each runner.
  */
-export function packWeekReader(packs: ShownPacks): (club: unknown, groupId: string | null | undefined) => PackWeek {
+export function packWeekReader(packs: ShownPacks): (club: unknown, groupId: string | null | undefined, weekStart: string) => PackWeek {
   const differs = new Map<unknown, boolean>();
   const weeks = new Map<unknown, Map<Lane, PackWeek>>();
-  return (club, groupId) => {
+  return (club, groupId, weekStart) => {
     if (!club) return { workouts: [], noGrade: false, noKmShare: false };
     if (!differs.has(club)) differs.set(club, lanesDiffer(club));
     const lane = packs.versionOf(groupId);
@@ -38,8 +42,8 @@ export function packWeekReader(packs: ShownPacks): (club: unknown, groupId: stri
       const oneList = Array.isArray((club as { workouts?: unknown }).workouts);
       if (differs.get(club) && !packs.refs) {
         const workouts = stored.map(workoutWithoutPackPaces);
-        const km = metres(workouts);
-        week = { workouts, noGrade: true, noKmShare: ([1, 2, 3] as const).some((l) => metres(laneWorkouts(club, l)) !== km) };
+        const km = metres(workouts, weekStart);
+        week = { workouts, noGrade: true, noKmShare: ([1, 2, 3] as const).some((l) => metres(laneWorkouts(club, l), weekStart) !== km) };
       } else {
         week = { workouts: differs.get(club) && oneList ? laneWorkouts({ workouts: stored }, lane) : stored, noGrade: false, noKmShare: false };
       }
@@ -57,8 +61,8 @@ export function runnerWeekReader(packs: ShownPacks, history: PackHistory): (club
   const read = packWeekReader(history.error ? { ...packs, refs: null } : packs);
   return (club, who, weekStart) => {
     const groups = Array.from({ length: 7 }, (_, dow) => history.groupOn(who, addDaysToDateStr(weekStart, dow)));
-    if (groups.every((g) => g === groups[0])) return read(club, groups[0]);
-    const days = groups.map((g) => read(club, g));
+    if (groups.every((g) => g === groups[0])) return read(club, groups[0], weekStart);
+    const days = groups.map((g) => read(club, g, weekStart));
     return {
       workouts: days.flatMap((week, dow) => week.workouts.filter((w) => w.dayOfWeek === dow)),
       noGrade: days.some((d) => d.noGrade),

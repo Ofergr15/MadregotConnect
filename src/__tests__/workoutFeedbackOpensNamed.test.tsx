@@ -37,7 +37,7 @@ const all = [older, fresh, handled, replied];
 
 const wrapped = () => <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>;
 const open = (id: string | null) => { h.id = id; h.data = { items: all }; return render(wrapped()); };
-const onWaiting = (c: HTMLElement) => c.textContent!.includes('מי מחכה שתענה לו');
+const onWaiting = (c: HTMLElement) => c.textContent!.includes('מי מחכה לתשובה');
 const isFirst = (c: HTMLElement, name: string, other: string) => {
   const t = c.textContent!;
   return t.includes(name) && t.includes(other) && t.indexOf(name) < t.indexOf(other);

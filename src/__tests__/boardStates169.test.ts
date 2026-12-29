@@ -149,6 +149,72 @@ describe('whose paces', () => {
     const b = await home();
     expect([b.hasPlan, b.trainingDays, 'lane' in b]).toEqual([true, 3, false]);
   });
+  describe('no pack: the kilometres of the week', () => {
+    const byPack = () => plan('c', WEEK, 'pushed', { parsed_workouts: Object.fromEntries([1, 2, 3].map((n) => [`group${n}`, { workouts: [{ ...easy(2), distanceMinKm: n * 10, distanceMaxKm: n * 10, steps: [{ ...easy(2).steps[0], durationValue: n * 10000 }] }] }])) });
+    const km = (b: { weekTarget: unknown; weekTotalMin: number; weekTotalMax: number }) => [b.weekTarget, b.weekTotalMin, b.weekTotalMax];
+    it('no goal, and no total an app would take for one; the workouts are all there', async () => {
+      byPack(); me({ group_id: null });
+      const b = await home();
+      expect(km(b)).toEqual([null, 0, 0]);
+      expect([b.hasPlan, b.hasClubPlan, b.sessions.length > 0, 'todayChange' in b]).toEqual([true, true, true, false]);
+    });
+    it('a pack when the week began and out of it since: that pack\'s goal', async () => {
+      byPack(); me({ group_id: null }); rows(['g3', '2000-01-01'], [null, '2026-12-28']);
+      expect((await home()).weekTarget).toEqual({ min: 30, max: 30 });
+    });
+    it('staff with no pack: as it was', async () => {
+      byPack(); me({ group_id: null }); h.caller = { athleteId: ME, isStaff: true, isSuperUser: false };
+      const b = await home();
+      expect(b.weekTarget).toEqual({ min: 20, max: 20 });
+      expect(b.weekTotalMax).toBeGreaterThan(0);
+    });
+    it('a week of their own is theirs, with its goal', async () => {
+      db.tables.weekly_plans.push({ id: 'own', coach_id: COACH_ID, week_start_date: WEEK, athlete_id: ME, status: 'pushed', created_at: '2026-12-26T10:00:00Z', original_input: '', parsed_workouts: { workouts: [easy(2)] } } as never);
+      me({ group_id: null, is_academy: true });
+      const b = await home();
+      expect([b.ownPlan, b.weekTarget]).toEqual([true, { min: 10, max: 10 }]);
+    });
+    // plans/week: the week that is closing from Saturday 20:00, and every other week.
+    const all = (b: Record<string, unknown>) => ['weekTarget', 'weekTotalMin', 'weekTotalMax', 'weekRequiredMin', 'weekRequiredMax'].map((k) => b[k]);
+    const full = (b: Record<string, unknown>) => { expect('weekTarget' in b).toBe(false); expect(b.weekTotalMax).toBeGreaterThan(0); expect(b.weekRequiredMax).toBeGreaterThan(0); };
+    it('the board of any week: the same answer, with all its days and workouts', async () => {
+      byPack(); me({ group_id: null });
+      const b = await board(), every = await board('');
+      expect(all(b)).toEqual([null, 0, 0, 0, 0]);
+      expect([b.hasPlan, b.lane, b.trainingDays, b.sessions, b.dailyDistances]).toEqual([true, null, every.trainingDays, every.sessions, every.dailyDistances]);
+      full(every); // the page of every pack's week is nobody's goal
+    });
+    it('Saturday 20:01: the week that is closing and the new one', async () => {
+      byPack(); plan('n', NEXT, 'pushed'); me({ group_id: null });
+      vi.setSystemTime(new Date('2027-01-02T20:01:00+02:00'));
+      expect((await home()).currentWeekStart).toBe(NEXT);
+      for (const b of [await home(), await board(), await board('&lane=mine', NEXT)]) expect(all(b).slice(0, 3)).toEqual([null, 0, 0]);
+    });
+    it('the board, as it was: a pack, one they left in mid-week, staff, and a week of their own', async () => {
+      byPack(); me({ group_id: 'g3' });
+      expect((await board()).weekTotalMax).toBe(30);
+      me({ group_id: null }); rows(['g3', '2000-01-01'], [null, '2026-12-28']);
+      expect((await board()).weekTotalMax).toBe(30);
+      db.tables.athlete_pack_history.length = 0;
+      for (const o of [{ isStaff: true, isSuperUser: false }, { isStaff: false, isSuperUser: true }]) { h.caller = { athleteId: ME, ...o }; full(await board()); }
+      h.caller = { athleteId: ME, isStaff: false, isSuperUser: false };
+      db.tables.weekly_plans.push({ ...db.tables.weekly_plans[0], id: 'own', athlete_id: ME, parsed_workouts: { workouts: [easy(2)] } } as never);
+      me({ group_id: null, is_academy: true });
+      const b = await board();
+      full(b); expect([b.ownPlan, b.weekTotalMax]).toEqual([true, 10]);
+    });
+    it('the board of another member with no pack: as it was', async () => {
+      byPack(); me();
+      db.tables.athletes.push({ ...db.tables.athletes[0], id: OTHER, name: 'ב', group_id: null } as never);
+      full(await board(`&lane=${OTHER}`));
+    });
+    it('the pack was not read: no goal is said, and the week\'s total as before', async () => {
+      byPack(); fails = (q) => q.table === 'groups';
+      const b = await home();
+      expect(b.weekTarget).toBeNull();
+      expect(b.weekTotalMax).toBeGreaterThan(0);
+    });
+  });
   it('a pack changed in the middle of the week: the saved copies are dropped, and this week stays with the pack it began in', async () => {
     plan('c', WEEK, 'pushed'); me({ group_id: 'g1' });
     await afterPackMove(db.client as never, { athleteId: ME, fromGroupId: 'g3', toGroupId: 'g1', fromDate: '2026-12-28', by: 'self', skipWatch: true });

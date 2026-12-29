@@ -18,7 +18,7 @@ import { workoutLine } from '@/lib/notifications/watch-push-copy';
 import { planPushedUrl } from '@/lib/academy/member-links';
 import { trackOf } from '@/lib/academy/online';
 import { TRACK_RULE_COLS, trackByRule, trackFromFormOn, type TrackRow } from '@/lib/academy/track-rule';
-import { hasSteps } from '@/lib/plans/workout-parsing';
+import { getDisplayWeekStart, hasSteps } from '@/lib/plans/workout-parsing';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { storedWeekVersion } from '@/lib/plans/week-guard';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -386,8 +386,11 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
       }),
     };
   };
+  // The apps read the `week` of the link for the other kinds only: with this kind it opens the list of weeks. The club's week that the
+  // home screen shows now opens there, like every other change of it (PLAN_RUNNER_URL). Another week keeps its link: no app has one for it.
+  const onHome = !t.who && t.week.slice(0, 10) === getDisplayWeekStart(new Date()) ? { url: '/dashboard' } : {};
   const update = (id: string): NotifyAthleteOptions & { copy: (l: NotificationLocale) => PushCopy } => ({
-    ...base(id), kind: 'plan_changed', category: 'program', copy: (locale) => planChangedCopyFor(locale, { week: t.week, body: t.message ?? null }),
+    ...base(id), ...onHome, kind: 'plan_changed', category: 'program', copy: (locale) => planChangedCopyFor(locale, { week: t.week, body: t.message ?? null }),
   });
   let ids = athleteIds.filter((id) => people.has(id));
   if (t.preview || t.allow) {

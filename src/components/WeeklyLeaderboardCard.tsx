@@ -150,10 +150,9 @@ export function WeeklyLeaderboardCard({ athleteId }: Props) {
           {a.runs > 0 ? (
             <span className="text-2xs text-ink-400 shrink-0 leading-none">{t('runsCount', { count: a.runs })}</span>
           ) : <span />}
-          {/* dir="ltr" so the unit stays to the right of its number instead of
-              bidi parking it on the far side of the row. */}
-          <span dir="ltr" className="shrink-0 text-sm font-black leading-none text-ink-700 tabular-nums">
-            {a.distanceKm}
+          {/* The number, then its unit, in the page's own direction. */}
+          <span className="shrink-0 text-sm font-black leading-none text-ink-700 tabular-nums">
+            <bdi dir="ltr">{a.distanceKm}</bdi>
             <span className="ms-1 text-3xs font-bold text-ink-400">{tc('km')}</span>
           </span>
           </div>

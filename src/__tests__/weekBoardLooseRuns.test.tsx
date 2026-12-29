@@ -101,6 +101,26 @@ describe('the trainee\'s sheet', () => {
     expect(screen.getByText(WORDS[lang].academy.noPlannedWorkouts)).toBeTruthy();
   });
 
+  it.each(LANGS)('a day with two workouts: both are rows, a run of the second is not "not planned", and one nobody can judge says so, %s', async (lang) => {
+    const evening = { ...row, name: 'Evening', completed: true, actual: { id: 'b' }, distance: { ...row.distance, actual: 6000 } };
+    sheet({ workouts: [row], sameDay: [evening], unmatched: [loose('b', '2026-12-21'), loose('a', '2026-12-20')] }, lang);
+    await waitFor(() => expect(screen.getByText('Evening')).toBeTruthy());
+    expect(screen.getByText('Alpha').compareDocumentPosition(screen.getByText('Evening')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(links(document.body)).toEqual(['a']);
+    expect(screen.getAllByText(WORDS[lang].academy.notCompleted)).toHaveLength(1);
+    cleanup();
+    sheet({ workouts: [{ ...row, notJudged: true }], sameDay: [{ ...row, name: 'Evening', notJudged: true }], unmatched: [loose('b', '2026-12-21')] }, lang);
+    await waitFor(() => expect(screen.getAllByText(WORDS[lang].academyCompliance.notKnown)).toHaveLength(2));
+    expect(screen.queryByText(WORDS[lang].academy.notCompleted)).toBeNull();
+    expect(links(document.body)).toEqual(['b']);
+  });
+
+  it('an answer with one workout a day draws what it always drew', async () => {
+    sheet({ workouts: [row, { ...row, date: '2026-12-22', name: 'Beta', completed: true, distance: { ...row.distance, actual: 8100 } }], unmatched: [loose('a', '2026-12-20')] });
+    await waitFor(() => expect(screen.getByText('Beta')).toBeTruthy());
+    expect([...document.querySelectorAll('.divide-y > *')].map((e) => e.outerHTML)).toMatchSnapshot();
+  });
+
   it('no such runs, or an answer without the list: as it was', async () => {
     sheet({ workouts: [row] });
     await waitFor(() => expect(screen.getByText('Alpha')).toBeTruthy());

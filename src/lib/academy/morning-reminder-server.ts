@@ -28,10 +28,15 @@ import {
   decideMorningReminder, isDue, isolateLtr, isolateNumbers, readReminderPref, reminderCopy, reminderLedgerUrl, targetDateFor,
   type ReminderBody, type ReminderForm, type ReminderLines, type SkipReason,
 } from './morning-reminder';
+import { clubOlderSentOf } from '@/lib/watch/older-version';
 import { notPackSend } from '@/lib/watch/pack-row';
 import { mayBeOf } from '@/lib/watch/session-day';
 import { errorCode } from '@/lib/errors/swallowed';
+import { withTimeout } from '@/lib/with-timeout';
 import { tickLedger } from '@/lib/cron/tick-ledger';
+
+/** All the time there is, for everyone together, to read what of the club's week was edited after it was sent. */
+const OLDER_READ_MS = 5_000;
 
 type Db = SupabaseClient<any, any, any>;
 
@@ -230,6 +235,18 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
 
     const outside = await outsideP;
 
+    const ofPlan = (d: { plan_id?: string | null }) => !!d.plan_id && split.given.some(r => String(r.id) === String(d.plan_id));
+    const planOf = (person: { id: string; groupId: string | null }, week: string) => {
+      const noClub = !person.groupId || !!notTheirs?.(person.id, week);
+      const sentToWatch = deliveries.filter(d => d.athlete_id === person.id && d.status === 'success');
+      const planRows = split.given.filter(r => (r.athlete_id ? r.athlete_id === person.id : !(noClub && String(r.week_start_date).slice(0, 10) === week)));
+      return { noClub, sentToWatch, asked: { athleteId: person.id, planRows, deliveries: sentToWatch.filter(ofPlan), today } };
+    };
+    // What of the club's week was edited after it was sent, for everyone due at once. Not read = the words are by the send alone.
+    // A read that hangs must not hold the reminder: after OLDER_READ_MS everyone gets the words by the send alone.
+    const older = await withTimeout(clubOlderSentOf(db as never, due.map(d => planOf(d, planWeekStartOf(d.target)).asked), { today, dates: targets }), OLDER_READ_MS, 'edited club week')
+      .catch((err): Awaited<ReturnType<typeof clubOlderSentOf>> => { console.error('[morning-reminder] the edited club week was not read', errorCode(err)); return new Map(); });
+
     for (const person of due) {
       try {
         // Today's workout may already be done, and that is not known.
@@ -239,19 +256,15 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         const week = planWeekStartOf(person.target);
         const own = (r: { athlete_id?: string | null; week_start_date?: string }) => r.athlete_id === person.id && String(r.week_start_date).slice(0, 10) === week;
         if (!notTheirs && !split.given.some(own)) { skip('unread'); continue; }
-        const noClub = !person.groupId || !!notTheirs?.(person.id, week);
+        const { noClub, sentToWatch, asked } = planOf(person, week);
         if (weeksNotRead(split, person.id, () => !noClub).has(week)) { skip('unread'); continue; }
-        const sentToWatch = deliveries.filter(d => d.athlete_id === person.id && d.status === 'success');
-        const planRows = split.given.filter(r => (r.athlete_id ? r.athlete_id === person.id : !(noClub && String(r.week_start_date).slice(0, 10) === week)));
-        // What is on the watch, by the one rule of their home and the coach's board: corrected after it was sent is not there, and
-        // one that was moved to another day counts for its own day. Only the words change, never whether it is sent.
-        const ofPlan = (d: { plan_id?: string | null }) => !!d.plan_id && split.given.some(r => String(r.id) === String(d.plan_id));
-        const asked = { athleteId: person.id, planRows, deliveries: sentToWatch.filter(ofPlan), today };
         // A row of no plan that was read here says only that something was sent for its date, as before.
         const loose = sentToWatch.filter(d => !ofPlan(d) && String(d.workout_date).slice(0, 10) === person.target);
-        const onWatch = watchDates({ ...asked, dates: [person.target], weekStartOf: planWeekStartOf });
+        // What is on the watch, by the one rule of their home and the coach's board: corrected after it was sent is not there, and
+        // one that was moved to another day counts for its own day. Only the words change, never whether it is sent.
+        const onWatch = watchDates({ ...asked, older: older.get(person.id), dates: [person.target], weekStartOf: planWeekStartOf });
         if (loose.length) onWatch.add(person.target);
-        const keysOnWatch = new Set([...watchKeys(asked), ...loose.map(d => `${person.target}|${d.workout_key}`)]
+        const keysOnWatch = new Set([...watchKeys({ ...asked, older: older.get(person.id) }), ...loose.map(d => `${person.target}|${d.workout_key}`)]
           .filter(k => k.startsWith(`${person.target}|`)).map(k => k.slice(person.target.length + 1)));
         const ranToday = acts.some(a => a.athlete_id === person.id && isRunType(a.activity_type) && ranBefore(a.start_time, today, nowMin));
         const tests = testsBy[person.id] || [];
@@ -259,7 +272,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           dates: [person.target],
           athleteId: person.id,
           groupId: person.groupId,
-          planRows,
+          planRows: asked.planRows,
           packs,
           tests,
           onWatch,
@@ -267,11 +280,12 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           // Nobody who ran is reminded, so there are no runs to tell apart: only which workouts the day has.
           second: (weekStart, plan) => secondWorkouts(plan.workouts, weekStart, { own: plan.own, runs: [] }),
           keyOnWatch: (_date, key) => !!key && keysOnWatch.has(key),
+          keys: new Set([...keysOnWatch].map(k => `${person.target}|${k}`)),
         });
         const found = cards[person.target] ?? null;
-        // With two workouts the first is on the watch by its own send, not by the other's.
+        // With two workouts the first is on the watch by its own send, not by the other's; the club's week is told so by dayCards.
         const otherKeys = new Set(found?.sameDay?.map(w => w.workoutKey));
-        const asSent = found?.sameDay ? { ...found, onWatch: [...keysOnWatch].some(k => !otherKeys.has(k)) } : found;
+        const asSent = found?.sameDay && split.given.some(own) ? { ...found, onWatch: [...keysOnWatch].some(k => !otherKeys.has(k)) } : found;
         const card = asSent && outside.has(person.id) ? { ...asSent, monitorOnly: true as const } : asSent;
         const hasPlan = !!planWeeks[week];
         const url = reminderLedgerUrl(person.id, person.target);

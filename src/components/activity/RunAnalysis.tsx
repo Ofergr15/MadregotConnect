@@ -21,6 +21,7 @@ import { TOLERANCE as TOL } from '@/lib/run-analysis/workout';
 import type { StreamKmSplit, StreamView } from '@/lib/activities/stream-view';
 import { HR_ZONE_FLOORS } from '@/lib/activities/stream-view';
 import { cn } from '@/lib/utils';
+import { BidiText, Figure } from '@/components/BidiText';
 import { formatPace } from './format';
 
 export interface RunAnalysisData {
@@ -280,7 +281,7 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
   return (
     <section className="rounded-card bg-card p-3.5">
       <div className="flex items-center gap-2"><span className="rounded-full bg-[#EEF0FF] px-2.5 py-[3px] text-[11.5px] font-extrabold text-brand-600">{t('intervals')}</span><span className="text-xs text-ink-400">{t('planVsExecution')}</span></div>
-      <h3 className="mt-1.5 text-[28px] font-black tracking-tight text-ink-900"><B>{w.title}</B>{w.recoveryMeters && <span className="ms-1.5 text-[15px] font-bold text-ink-400">· {t('jog', { m: w.recoveryMeters })}</span>}</h3>
+      <h3 className="mt-1.5 text-[28px] font-black tracking-tight text-ink-900"><Figure text={w.title} />{w.recoveryMeters && <span className="ms-1.5 text-[15px] font-bold text-ink-400">· {t('jog', { m: w.recoveryMeters })}</span>}</h3>
       {blocks && graded && (
         <p className="mt-1 text-[13px] font-extrabold text-ink-700"><span className="text-[#15803d]">✓ <B>{`${w.hit}/${w.reps.length}`}</B> {t('onTargetBlocks', { s: w.tolerance })}</span>{w.avgHr ? <> · {t('hr')} <B>{w.avgHr}</B></> : null}</p>
       )}
@@ -331,7 +332,7 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
         <>
           <div className="mt-4 text-xs font-extrabold text-ink-400">{t('blockKms')}</div>
           <BlockKms reps={w.reps} labels={blocks} />
-          {leadIn && <Insight>{leadIn}</Insight>}
+          {leadIn && <Insight><BidiText text={leadIn} /></Insight>}
         </>
       )}
       {graded && spread != null && <Insight>{spread <= 2 ? t('steadyNote', { s: spread }) : t('repsNote', { n: w.hit, of: w.reps.length })}</Insight>}

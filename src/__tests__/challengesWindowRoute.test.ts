@@ -15,8 +15,10 @@ let db = createMemoryDb({ schema: SCHEMA });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<object>()), israelToday: () => TODAY }));
 const progressCalls: string[] = [];
+/** Challenges whose progress could not be read. */
+const unread = new Set<string>();
 vi.mock('@/lib/challenges/engine', () => ({
-  computeChallengeProgress: async (_db: unknown, _a: string, c: { id: string }) => { progressCalls.push(c.id); return 7; },
+  computeChallengeProgress: async (_db: unknown, _a: string, c: { id: string }) => { progressCalls.push(c.id); if (unread.has(c.id)) throw new Error('not read'); return 7; },
 }));
 let caller: { athleteId: string; isStaff: boolean; isSuperUser: boolean } | null;
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
@@ -37,6 +39,7 @@ const row = (id: string, start: string, end: string, active = true) => ({
 beforeEach(() => {
   db = createMemoryDb({ schema: SCHEMA });
   progressCalls.length = 0;
+  unread.clear();
   caller = { athleteId: ME, isStaff: false, isSuperUser: false };
   db.tables.challenges.push(
     row('now', '2026-12-01', '2026-12-31'),
@@ -65,6 +68,23 @@ describe('GET /api/challenges', () => {
     const soon = r.body.challenges.find((c: { id: string }) => c.id === 'soon');
     expect(soon).toMatchObject({ current: 0, startDate: '2027-01-01', completed: false });
     expect(progressCalls).not.toContain('soon');
+  });
+
+  it('window=all: an ended one that could not be counted is left out and said; the others stay', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await get(`athleteId=${ME}&window=all`)).body).not.toHaveProperty('missing');
+    unread.add('ended');
+    const r = await get(`athleteId=${ME}&window=all`);
+    expect(r.status).toBe(200);
+    expect(r.body.challenges.map((c: { id: string }) => c.id).sort()).toEqual(['now', 'soon']);
+    expect(r.body.missing).toEqual(['ended']);
+  });
+
+  it('a running one that could not be counted is still an error, not 0', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    unread.add('now');
+    expect((await get(`athleteId=${ME}`)).status).toBe(500);
   });
 
   it('the gate is unchanged: another member is refused, window or not', async () => {

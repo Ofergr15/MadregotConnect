@@ -121,15 +121,15 @@ export function buildMemberStatus(
   });
 }
 
-/** The pack's group plan for the plan week containing `today` (Sunday anchor). Throws PackLaneUnknownError when nobody can say which is its own, and when the plan was not read: neither is an empty week. */
-export async function packWeekWorkouts(db: SupabaseClient, today: string, packId: string): Promise<{ weekStart: string; workouts: ParsedWorkout[] }> {
+/** The pack's group plan for the plan week containing `today` (Sunday anchor). Throws PackLaneUnknownError when nobody can say which is its own, and when the plan was not read: neither is an empty week. `published`: is the club's week out. Without it an empty day is not a rest day. */
+export async function packWeekWorkouts(db: SupabaseClient, today: string, packId: string): Promise<{ weekStart: string; published: boolean; workouts: ParsedWorkout[] }> {
   const weekStart = planWeekStartOf(today);
   const { data, error } = await db.from('weekly_plans').select('parsed_workouts, created_at')
     .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false }).limit(1);
   if (error) throw new Error(error.message);
   const plan = data?.[0];
-  return { weekStart, workouts: (await packWorkouts(db, plan?.parsed_workouts, packId)) ?? [] };
+  return { weekStart, published: !!plan, workouts: (await packWorkouts(db, plan?.parsed_workouts, packId)) ?? [] };
 }
 
 interface RunRow { id: string; athlete_id: string; activity_type: string | null; start_time: string; distance: number | null; duration: number | null; moving_duration: number | null }

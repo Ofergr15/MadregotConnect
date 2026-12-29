@@ -694,6 +694,9 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, o
           continue;
         }
 
+        // They got a week from this board, and it is not known here to be this one. It may be: a workout from the book is a written one once
+        // the saved week is read back. The server compares each day with what it sent them. On purpose = after the page is loaded again.
+        const unlessSent = !!sentWeeks.current[`${athlete.id} ${weekStart}`];
         delete sentWeeks.current[`${athlete.id} ${weekStart}`];
         const res = await fetch('/api/garmin/push-workouts', {
           method: 'POST',
@@ -709,6 +712,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, o
             // play a week can be fully priced for a trainee who has no band at all —
             // and a week with one unpriced day is not fully priced even if they do.
             paceAlerts,
+            ...(unlessSent ? { unlessSent } : {}),
           }),
         }).catch(() => null);
         const answer = await res?.json().catch(() => null);
@@ -731,7 +735,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null, week, o
           id: athlete.id,
           name: athlete.name,
           ok,
-          msg: ok
+          msg: ok && results.every((r: { alreadySent?: boolean }) => r.alreadySent) ? `${t('alreadySent')}${skippedNote}` : ok
             ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}${watchNotes(results.map((r: WatchNoteSource) => ({ ...r, athleteName: undefined }))).map((l) => ` · ${l}`).join('')}`
             : noAnswer ? tDoubt('noAnswer') : (failed?.error || data.message || data.error || t('pushFailed')),
         });

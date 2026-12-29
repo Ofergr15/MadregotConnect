@@ -5,7 +5,8 @@ import { academyMomentTitle } from '@/lib/notifications/catalog';
 import { traineeIdsOfCoach } from './trainee-coaches';
 import { ASK_AHEAD_MS, askTimed, asksAhead } from '@/lib/notifications/send-approval';
 import { extractWorkouts, plannedForWeek } from './report';
-import { plannedMidpointMetres } from './adherence';
+import { buildPlannedWorkout, plannedMidpointMetres } from './adherence';
+import { secondWorkouts } from './same-day';
 import { nameOf } from '@/lib/plans/plan-names';
 import { bothNames } from '@/lib/plans/day-names';
 import { COACH_ID } from '@/lib/constants';
@@ -102,13 +103,15 @@ async function draftContext(db: Db, trainees: string[], weekStart: string) {
     const on = (day: number) => {
       const parts = ws.filter((w) => w.dayOfWeek === day && w.steps?.length);
       const main = parts.find((w) => w.partKind === 'main') ?? parts[0];
-      // Two workouts that day: both, as a share and the pack's page name them. The club's week still counts one a day.
+      // Two workouts that day: both, as a share and the pack's page name them.
       return bothNames(parts, addDaysToDateStr(weekStart, day)) ?? (main ? nameOf(main) || null : null);
     };
     out.tue = on(2);
     out.fri = on(5);
     // A row with nothing to run is a rest day.
-    const planned = plannedForWeek(ws, weekStart).planned.filter((p) => !p.restRow || p.distanceMax > 0);
+    // From the club's start date on a morning and an evening workout are two, in the count and in the km.
+    const second = secondWorkouts(ws, weekStart, { own: false, runs: [] });
+    const planned = [...plannedForWeek(ws, weekStart).planned, ...(second?.others ?? []).map((o) => buildPlannedWorkout(o.raw, o.date))].filter((p) => !p.restRow || p.distanceMax > 0);
     out.sessions = planned.length || null;
     const km = plannedMidpointMetres(planned) / 1000;
     out.plannedKm = km > 0 ? km : null;

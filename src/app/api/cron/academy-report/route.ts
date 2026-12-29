@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { buildWeeklyReport, mailParams, reportPlanWeek, skipReason, type WeeklyReportData } from '@/lib/academy/weekly-report';
 import { sendAcademyWeeklyReport } from '@/lib/email';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { israelNow } from '@/lib/utils';
+import { israelNow, SUNDAY_WEEK } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 import { createServerClient } from '@/lib/supabase/server';
@@ -11,6 +11,7 @@ import { clubSwitchOn } from '@/lib/features/club-switch';
 import { tickLedger } from '@/lib/cron/tick-ledger';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
+import { reportFromSunday, reportMailed, reportWeekTag, sundayInBothMails, UNCLEAR } from '@/lib/academy/report-sent';
 import { errorCode, describeSwallowed, noteSwallowed } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -62,9 +63,6 @@ async function run(request: Request) {
   return NextResponse.json({ sent: false, error: describeSwallowed(failure), loads }, { status: 500 });
 }
 
-/** Answers after which the mail may still have gone out (lib/email/transport.ts, send.ts). */
-const UNCLEAR = new Set(['application_error', 'internal_server_error', 'resend_error', 'exception', 'outbound_timeout']);
-
 /**
  * The mail service did not take the mail: a failed run, or its only trace is a 200 nobody reads. `again` sends the very
  * same mail, and is there only for a rate limit: it surely was not taken and may be later. When nobody knows whether it
@@ -80,15 +78,18 @@ class MailNotTaken extends Error {
 /** The report is built once a week, so a read that failed gets one more try. Nothing is sent before it is built. */
 const REPORT_RETRY_MS = 5_000;
 
-async function buildReport(week: string): Promise<WeeklyReportData> {
+async function twice<T>(read: () => Promise<T>): Promise<T> {
   try {
-    return await buildWeeklyReport(week);
+    return await read();
   } catch (err) {
     noteSwallowed('academy-report: a read failed, trying once more', err);
     await new Promise((r) => setTimeout(r, REPORT_RETRY_MS));
-    return buildWeeklyReport(week);
+    return read();
   }
 }
+
+const buildReport = (week: string, fromSunday: boolean): Promise<WeeklyReportData> =>
+  twice(() => (fromSunday ? buildWeeklyReport(week, { startDay: SUNDAY_WEEK }) : buildWeeklyReport(week)));
 
 /** The nightly activity-load step. */
 const LOAD_SWEEP_BUDGET_MS = 25_000;
@@ -122,15 +123,23 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
 
   // The last completed PLAN week (Sun–Sat) for compliance, and the Monday ACTIVITY
   // week inside it for km — lib/academy/weekly-report.ts. ?weekStart= overrides.
-  const data = await buildReport(reportPlanWeek(override));
+  // `academy_report_sunday_week`: km count the plan week too. It is over on every report day.
+  const fromSunday = await reportFromSunday(createServerClient());
+  const data = await buildReport(reportPlanWeek(override), fromSunday);
   const weekStart = data.weekStart;
   // No athletes, or nothing planned for anyone → no mail (avoids empty digests in off-weeks).
   const skip = skipReason(data);
-  const db = skip === 'no planned workouts' ? createServerClient() : null;
-  if (skip && !(db && await clubSwitchOn('academy_report_no_plan', db))) return { sent: false, reason: skip, weekStart };
-  // A week nobody had a plan for is mailed once: its row is written before the mail, and only one run can write it.
+  const db = fromSunday || skip === 'no planned workouts' ? createServerClient() : null;
+  if (skip && !(db && skip === 'no planned workouts' && await clubSwitchOn('academy_report_no_plan', db))) return { sent: false, reason: skip, weekStart };
+  // From Sunday: a week that was mailed before the switch is not mailed again, and a day in both mails is said.
+  let kmDayInBoth: string | null = null;
+  if (db && fromSunday) {
+    if (await twice(() => reportMailed(db, weekStart))) return { sent: false, reason: 'sent already', weekStart };
+    kmDayInBoth = await twice(() => sundayInBothMails(db, weekStart));
+  }
+  // A week nobody had a plan for, and every week from Sunday, is mailed once: its row is written before the mail, and only one run can write it.
   const once = db && tickLedger(db, (step, err) => console.error(`academy-report: ${step}:`, errorCode(err)));
-  const tag = `academyReportNoPlan:${weekStart}`;
+  const tag = fromSunday ? reportWeekTag(weekStart) : `academyReportNoPlan:${weekStart}`;
   if (once && !(await once.claimFired(tag))) {
     // Another run has the week, or the row was not written. The second is a failure: tried once more, and then said.
     if ((await once.already(tag)) === true) return { sent: false, reason: 'sent already', weekStart };
@@ -145,7 +154,7 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   // falls back to ADMIN_EMAIL inside the mailer when none are set.
   const to = recipients.length > 0 ? recipients.join(', ') : undefined;
   // One key for both tries: whoever got the first one doesn't get a second.
-  const mail = { ...mailParams(data), to, idempotencyKey: crypto.randomUUID() };
+  const mail = { ...mailParams(data), ...(kmDayInBoth ? { kmDayInBoth } : {}), to, idempotencyKey: crypto.randomUUID() };
   let tries = 0;
   const send = async (): Promise<Record<string, unknown>> => {
     // Nothing throws when the mail service refuses: the answer says so.

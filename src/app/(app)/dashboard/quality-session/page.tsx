@@ -7,6 +7,7 @@ import { Bell, Camera, Crown, Ruler, Star, Timer, Zap, ZoomIn } from 'lucide-rea
 import { apiHeaders, useApi } from '@/lib/api';
 import { getViewMode, useIsSuperUser } from '@/lib/impersonation';
 import { GROUP_HEX, GROUP_ON_HEX } from '@/lib/utils';
+import { Figure } from '@/components/BidiText';
 import { PackShareFlow, type PackChoice } from '@/components/share/PackShareFlow';
 import { ShareSheet } from '@/components/ShareSheet';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
@@ -209,7 +210,7 @@ export default function QualitySessionPage() {
     const [y, mo, d] = iso.split('-').map(Number);
     return `${dayNames[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()]} · ${d}.${mo}`;
   };
-  const title = !sess ? undefined : sess.workout?.name ? <><bdi dir="ltr">{sess.workout.name}</bdi> · {dayLabel(sess.date)}</> : tr('workoutOn', { day: dayLabel(sess.date) });
+  const title = !sess ? undefined : sess.workout?.name ? <><Figure text={sess.workout.name} /> · {dayLabel(sess.date)}</> : tr('workoutOn', { day: dayLabel(sess.date) });
   const runners = packs.reduce<number>((n, p) => n + (byPack[p]?.length || 0), 0);
 
   const openShare = async () => {

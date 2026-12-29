@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  Activity, CalendarPlus, CheckCircle2, ClipboardList, Eye, MessageCircle, MessagesSquare, Phone, Route, Timer, TrendingUp, Trophy,
+  Activity, CalendarPlus, CheckCircle2, ClipboardList, Eye, MessageCircle, MessagesSquare, Minus, Phone, Route, Timer, TrendingUp, Trophy,
   UserMinus, Watch, XCircle, CalendarDays,
 } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
@@ -12,6 +12,7 @@ import { useFeature } from '@/lib/features/use-feature';
 import { SizedImg } from '@/components/SizedImg';
 import { formatPace } from '@/lib/garmin/pace';
 import { apiHeaders, useApi } from '@/lib/api';
+import { eachWorkout } from '@/lib/academy/both-workouts';
 import { waPhone } from '@/lib/academy/manage';
 import type { TraineeHome } from '@/lib/academy/trainee-home';
 import { Sheet, InsetSection, InsetRow, ConfirmSheet, PartialNote, Spinner, SaveFailed } from '@/components/ui';
@@ -60,9 +61,14 @@ interface WorkoutRow {
   duration: { status: string; planned: number; actual: number | null; estimated?: boolean };
   pace: { status: string; plannedMin: number | null; plannedMax: number | null; actual: number | null };
   score: number;
+  /** A run of the day may have been this one: neither done nor missed. */
+  notJudged?: true;
+  actual?: { id: string } | null;
 }
 /** A run of the week that no workout took (`week.unmatched` of the same answer). */
 interface LooseRun { id: string; date: string; distance: number; duration: number; movingDuration?: number | null; averagePace?: number | null }
+
+const unsure = (w: WorkoutRow) => !!w.notJudged && w.date <= israelToday();
 
 const CONTACT = 'flex min-h-[44px] items-center gap-1.5 rounded-xl bg-card px-3.5 text-sm font-extrabold text-ink-700';
 
@@ -113,6 +119,7 @@ export function MemberSheet({
 }) {
   const t = useTranslations('academy');
   const tm = useTranslations('memberSheet');
+  const tc = useTranslations('academyCompliance');
   const locale = useLocale();
   const [workouts, setWorkouts] = useState<WorkoutRow[] | null>(null);
   const [runs, setRuns] = useState<LooseRun[]>([]);
@@ -170,8 +177,11 @@ export function MemberSheet({
         const data = await res.json();
         if (cancelled) return;
         const week = data.athletes?.[0]?.week;
-        setWorkouts(week?.workouts ?? []);
-        setRuns([...(week?.unmatched ?? []) as LooseRun[]].sort((a, b) => a.date.localeCompare(b.date)));
+        // The day's other workouts are rows too, and what was run in one is not "not planned".
+        const others = (week?.sameDay ?? []) as WorkoutRow[];
+        const theirs = new Set(others.flatMap((o) => (o.actual ? [String(o.actual.id)] : [])));
+        setWorkouts(eachWorkout((week?.workouts ?? []) as WorkoutRow[], others));
+        setRuns(((week?.unmatched ?? []) as LooseRun[]).filter((r) => !theirs.has(String(r.id))).sort((a, b) => a.date.localeCompare(b.date)));
       } catch {
         if (!cancelled) setWeekUnread(true);
       } finally {
@@ -419,7 +429,8 @@ export function MemberSheet({
                     <div className="text-xs text-ink-400 font-semibold">{dayName(w.date)}</div>
                     {w.completed
                       ? <CheckCircle2 className="h-4 w-4 text-accent-600 mx-auto mt-1" />
-                      : <XCircle className="h-4 w-4 text-ink-400 mx-auto mt-1" />}
+                      : unsure(w) ? <Minus className="h-4 w-4 text-ink-400 mx-auto mt-1" />
+                        : <XCircle className="h-4 w-4 text-ink-400 mx-auto mt-1" />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-ink-700 truncate">{w.name}</div>
@@ -432,7 +443,7 @@ export function MemberSheet({
                         {w.pace.actual != null && ` · ${formatPace(w.pace.actual)}`}
                       </div>
                     ) : (
-                      <div className="mt-0.5 text-xs text-ink-400">{t('notCompleted')}</div>
+                      <div className="mt-0.5 text-xs text-ink-400">{unsure(w) ? tc('notKnown') : t('notCompleted')}</div>
                     )}
                   </div>
                 </div>

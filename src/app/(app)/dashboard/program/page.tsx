@@ -16,7 +16,8 @@ import type { FrameLabels } from '@/lib/plans/session-summary';
 import { isPlanNote, roundKm, weekChart, weekStats } from '@/lib/plans/week-summary';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { formatDurationClock } from '@/lib/workout-duration';
-import { ltr, textDir } from '@/lib/bidi';
+import { ltr } from '@/lib/bidi';
+import { Figure } from '@/components/BidiText';
 import { isEstimate } from '@/lib/plans/step-estimate';
 import { Card, Button, EmptyState, LoadError, PartialNote, SegmentedControl, Sheet, InsetSection, InsetRow, BigStat } from '@/components/ui';
 import { WorkoutDetailModal, type WorkoutDetailSession } from '@/components/WorkoutDetailModal';
@@ -51,6 +52,8 @@ interface WeekPlanDay {
 
 interface WeekPlanResponse {
   hasPlan: boolean;
+  /** False when the week holds one-day sessions alone: the plan is not out, and an empty day is not a rest day. */
+  hasClubPlan?: boolean;
   weekStart: string;
   publishedAt?: string | null;
   dailyDistances: WeekPlanDay[];
@@ -1058,7 +1061,7 @@ function WeekClimb({
               <span className="text-2xs text-ink-400">
                 {plannedSessions.length > 1
                   ? tp('sessionCount', { count: plannedSessions.length })
-                  : plannedSessions.length === 0
+                  : plannedSessions.length === 0 && weekPlan.hasClubPlan !== false
                     ? t('restDay')
                     : ''}
               </span>
@@ -1073,7 +1076,7 @@ function WeekClimb({
               if (isPlanNote(s)) {
                 return (
                   <p key={s.key} className="border-t border-page px-3.5 py-2.5 text-2xs text-ink-400">
-                    <bdi dir={textDir(title)}>{title}</bdi>
+                    <Figure text={title} />
                   </p>
                 );
               }
@@ -1116,16 +1119,15 @@ function WeekClimb({
                     >
                       {[typeLabel(s.type), kind, s.optional ? tp('sessionOptional') : ''].filter(Boolean).join(' · ')}
                     </span>
-                    {/* "20 × 500 מ׳" is an LTR expression with a Hebrew unit on
-                        the end. Unmarked, bidi rule N1 flips it to "מ׳ 500 × 20"
-                        — still a plausible workout, which is what makes it worth
-                        marking. A prose note stays RTL, hence `textDir`. */}
+                    {/* "20 × 500 מ׳": unmarked, bidi rule N1 flips the count and the
+                        distance — still a plausible workout, which is what makes it
+                        worth marking. Figure keeps "20 × 500" and its unit after it. */}
                     <span className="mt-0.5 block text-sm font-bold text-ink-900">
-                      <bdi dir={textDir(title)}>{title}</bdi>
+                      <Figure text={title} />
                     </span>
                     {sub && (
                       <span className="mt-0.5 block truncate text-2xs text-ink-400">
-                        <bdi dir={textDir(sub)}>{sub}</bdi>
+                        <Figure text={sub} />
                       </span>
                     )}
                   </span>

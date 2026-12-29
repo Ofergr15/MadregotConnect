@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     // below. The academy planner sends false for a trainee whose paces it could
     // not resolve, so an unresolved pace stays information instead of becoming a
     // pace-zone alarm on their watch.
-    const { planId, workouts, athleteIds, weekStartDate, paceAlerts: paceAlertsAllowed, batches, wholeWeek, notifyAthletes, notifyLines, byAthleteGroup, resend } = await req.json();
+    const { planId, workouts, athleteIds, weekStartDate, paceAlerts: paceAlertsAllowed, batches, wholeWeek, notifyAthletes, notifyLines, byAthleteGroup, resend, unlessSent } = await req.json();
 
     // THE WHOLE WEEK IN ONE REQUEST, for every staff sender (feedback
     // bb7fdd49). The planner sent one request per pace group from the phone, one
@@ -441,7 +441,12 @@ export async function POST(req: NextRequest) {
       // pack's pace as a pace-zone TARGET on every step, so the watch showed "4:35"
       // as the step's number and the three-pack text "4:15 (4:25) ((4:35))" only as
       // a note (Ofer, 2026-10-11). Alarms belong to a trainee's own academy week.
-      const paceTarget = !clubWeek && paceAlertsAllowed !== false && await paceAlertsFor(athlete as { id: string; is_academy?: boolean | null }, supabase);
+      const alarms = !clubWeek && (paceAlertsAllowed !== false || unlessSent === true) && await paceAlertsFor(athlete as { id: string; is_academy?: boolean | null }, supabase);
+      const paceTarget = alarms && paceAlertsAllowed !== false;
+      // `unlessSent: true`, one trainee's own week: a day that their watch holds already, by our own record of it and word for word, is not sent
+      // again, and nothing is said of it. Nothing left to send = `alreadySent`. A caller that vetoes the alarms only because it does not know
+      // whose paces they are (the board, of a week it read back) does not make it another workout.
+      const asIs = unlessSent === true && !!personalFor && !wholeRequest;
       // The delivery itself lives in lib/garmin/push-week.ts — the athlete's own
       // one-tap push (POST /api/my-watch) calls the same function, so there is one
       // set of rules about when a delivery may be called a success.
@@ -475,6 +480,7 @@ export async function POST(req: NextRequest) {
           from: 'push-workouts',
           cleanDayOnce: true,
           sayHeld: true,
+          ...(asIs ? { unchanged: new Set((plannedWorkouts as ParsedWorkout[]).map((x) => x.dayOfWeek)), orWithAlarms: alarms } : {}),
           removedKeys,
           // Not when this request has two sends for the runner: the week is whole only after both, and each knows its own alone.
           ...(tasks.filter((t) => t.athlete.id === athlete.id).length === 1 ? { cancelled: 'take' as const } : {}),
@@ -497,7 +503,9 @@ export async function POST(req: NextRequest) {
         await send?.nothing?.(delivered.athleteId);
         return;
       }
-      results.push(delivered);
+      const has = asIs && delivered.status === 'success' && delivered.workoutIds?.length === 0 && (plannedWorkouts as ParsedWorkout[]).some(hasSteps)
+        && ![delivered.cancelledOff, delivered.notRemoved, delivered.oldStays, delivered.ranUnclear].some((d) => d?.length);
+      results.push(has ? { ...delivered, alreadySent: true } as PushResult : delivered);
       await send?.done(delivered as PushOutcome);
 
       // The athlete is no longer told here, on every failed delivery: one push at 20:00

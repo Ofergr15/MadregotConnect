@@ -4,6 +4,7 @@ import { APP_URL } from '@/lib/constants';
 import { ONBOARDING_V2_FOR_ALL, joinLinkV2 } from '@/lib/install/flag';
 import { notifyRegistrationApproved } from '@/lib/email';
 import { appApprovalMail } from '@/lib/onboarding/app-mail';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { groupDisplayName } from '@/lib/utils';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
 import { type PROTECTED, removedBackInRefusal } from './member-status';
@@ -79,6 +80,7 @@ export async function resendJoinLink(
     signupRequestId: id,
     v2,
     app: await appApprovalMail(supabase as never, id, reqRow.athlete_id),
+    appLink: await approvedAppLink(supabase as never, reqRow.athlete_id),
   });
   return {
     found: true,

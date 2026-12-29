@@ -79,9 +79,9 @@ describe('RegistrationsQueue copy', () => {
     for (const s of [
       'יומן ההרשמות', 'לאישור ולמעקב — מחכים להיכנס', 'חיפוש לפי שם או אימייל', 'אושרו ולא נכנסו',
       'צריך להריץ את <code dir="ltr">supabase/migrations/083_signup_requests.sql</code> ב-Supabase SQL editor.',
-      'ללא דבוקה · לפני 30 דק׳', 'ללא דבוקה · לפני יום', 'ללא דבוקה · לפני 3 ימים', 'לפני 3 שע׳', 'יש לו כבר חשבון',
+      'ללא דבוקה · לפני 30 דק׳', 'ללא דבוקה · לפני יום', 'ללא דבוקה · לפני 3 ימים', 'לפני 3 שע׳', 'כבר יש חשבון',
       'אישור שולח מייל עם קישור להשלמת ההרשמה.', 'אחד מאלה כבר בקבוצה?', 'התחברות דרך Strava בלי שם דומה בקבוצה',
-      'שם דומה', 'אושר ועוד לא נגע בקישור', 'התחיל ולא סיים', 'העתקת הקישור האישי', 'דחיית ההרשמה', 'פרופיל',
+      'שם דומה', 'יש אישור, והקישור עוד לא נפתח', 'הרשמה שלא הושלמה', 'העתקת הקישור האישי', 'דחיית ההרשמה', 'פרופיל',
       'צריך לבחור דבוקה לפני אישור', 'דבוקה 1', 'אין עדיין', 'כבר חבר',
     ]) expect(html).toContain(s);
   });
@@ -95,7 +95,7 @@ describe('RegistrationsQueue copy', () => {
   });
 
   it.each([
-    ['he', 'Roy Roth יחובר לחשבון של Roy R — האימונים, הדבוקה והתפקיד שלו יחזרו אליו, והרשומה הכפולה תימחק. רק חלק מהשם דומה — חובה לוודא שזה אותו אדם לפני החיבור.'],
+    ['he', 'Roy Roth — חיבור לחשבון של Roy R: האימונים, הדבוקה והתפקיד יחזרו, והרשומה הכפולה תימחק. רק חלק מהשם דומה — חובה לוודא שזה אותו אדם לפני החיבור.'],
     ['en', "Roy Roth will be linked to Roy R's account — their runs, pack and role come back to them, and the duplicate record is deleted. Only part of the name is similar — you must check that this is the same person before linking."],
   ] as const)('the merge sheet names both people and warns on a weak match (%s)', async (locale, text) => {
     h.registrations = { requests: ROWS };

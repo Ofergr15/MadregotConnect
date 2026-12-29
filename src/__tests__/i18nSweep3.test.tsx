@@ -132,7 +132,7 @@ describe('MoveInPanel', () => {
     expect(text()).toContain('מהמועדון');
     expect(text()).toContain('עוד לא באפליקציה');
     expect(text()).toContain('מי שכבר מתאמן איתנו ועובר לאפליקציה: בלי טופס, בלי שיחות, ישר כמתאמן.');
-    expect(text()).toContain('יש לו כרטיס במשפך · ייסגר כמתאמן קיים');
+    expect(text()).toContain('יש כרטיס במשפך · ייסגר כמתאמן קיים');
     expect(text()).toContain('היה באקדמיה · יחזור למאמן הקודם');
     expect(text()).toContain('צוות · יראה את מרכז האקדמיה, לא את מסך המתאמן');
     expect(text()).toContain('בלי דבוקה');

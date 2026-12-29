@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ChartColumn, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Minus, ListChecks, ClipboardCheck, Info } from 'lucide-react';
 import { cn, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
+import { BidiText } from '@/components/BidiText';
 import { formatPace } from '@/lib/garmin/pace';
 import { useApi } from '@/lib/api';
 import { Spinner, LoadError, LoadingBlock, EmptyState } from '@/components/ui';
@@ -700,11 +701,11 @@ function SegmentsPanel({ athleteId, date, runId, workoutName }: { athleteId: str
               {effortRows.map((r, i) => (
                 <div key={i} className="flex items-center gap-2 rounded-lg bg-page/50 px-2.5 py-1.5">
                   <span className="text-ink-400 flex-1 min-w-0 truncate" dir="auto">
-                    {t('repSpec', {
+                    <BidiText text={t('repSpec', {
                       count: String(r.needed),
                       meters: String(Math.round(r.distanceM)),
                       pace: paceBandLabel(r.paceMin, r.paceMax, t),
-                    })}
+                    })} />
                   </span>
                   <span className="text-ink-500 tabular-nums" dir="ltr">
                     {r.paces.map(p => formatPace(p)).join(' · ') || '—'}

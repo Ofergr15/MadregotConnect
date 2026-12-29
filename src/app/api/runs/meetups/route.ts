@@ -13,6 +13,7 @@ import { clubSpots, hostStarts, cancelRun } from '@/lib/runs/together-server';
 import { isYouthCaller } from '@/lib/youth/world';
 import { createFanout, changeFanout, distanceM, homeProximityWarning, jitterArea, parseVisibility, sortNear } from '@/lib/runs/together';
 import { errorCode } from '@/lib/errors/swallowed';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { clientIdOf } from '@/lib/api/client-id';
 
 export const dynamic = 'force-dynamic';
@@ -24,9 +25,16 @@ export const dynamic = 'force-dynamic';
  * never in a non-joiner's response); writes take the host from the session.
  */
 
+/** A count that may be missing. */
 async function safeRows<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
   const { data, error } = await q;
   return error ? [] : ((data || []) as T[]);
+}
+/** Who is in and who was invited decide which runs are shown and to whom: not read is an error. A table that is not there yet has nobody in it. */
+async function sureRows<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const { data, error } = await q;
+  if (error && !isMissingTable(error)) throw error;
+  return (data || []) as T[];
 }
 
 // GET /api/runs/meetups[?v=3&scope=squad|near|club&lat&lng]
@@ -57,8 +65,8 @@ export async function GET(request: Request) {
     const allRows = (rows || []) as MeetupRow[];
     const allIds = allRows.map((m) => m.id);
     const [reqsAll, invitesAll, msgs, testIds] = await Promise.all([
-      allIds.length ? safeRows<RequestRow>(db.from('run_meetup_requests').select('meetup_id, athlete_id, status, created_at').in('meetup_id', allIds)) : [],
-      allIds.length ? safeRows<{ meetup_id: string; athlete_id: string }>(db.from('run_meetup_invites').select('meetup_id, athlete_id').in('meetup_id', allIds)) : [],
+      allIds.length ? sureRows<RequestRow>(db.from('run_meetup_requests').select('meetup_id, athlete_id, status, created_at').in('meetup_id', allIds)) : [],
+      allIds.length ? sureRows<{ meetup_id: string; athlete_id: string }>(db.from('run_meetup_invites').select('meetup_id, athlete_id').in('meetup_id', allIds)) : [],
       allIds.length ? safeRows<{ meetup_id: string }>(db.from('run_meetup_messages').select('meetup_id').in('meetup_id', allIds)) : [],
       testAccountIds(db),
     ]);

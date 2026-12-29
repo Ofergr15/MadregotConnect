@@ -13,6 +13,7 @@ import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { packOn, readPackHistory } from '@/lib/groups/pack-history';
+import { hasNoGoal, NO_GOAL } from '@/lib/plans/no-pack-goal';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
@@ -36,6 +37,8 @@ export const dynamic = 'force-dynamic';
  * their pack on that week — instead of lane 1, so the kilometres and paces are the
  * ones they were asked to run. A trainee's own academy plan is already theirs and
  * is returned as is. Without the param nothing changes for the Program page.
+ * A teammate who trains in the academy with no pack has no club week: another member is
+ * answered "no plan". Staff read what they did.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -71,12 +74,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     }
     const whose = asTrainee ?? caller.athleteId;
+    const visitor = forOther && !asTrainee && !caller.isStaff && !caller.isSuperUser;
     // A week can have more than one row (e.g. a draft + a pushed version) —
     // prefer 'pushed', same precedence as /api/dashboard/weekly.
     // Everything this answer may need goes out at once (it was three waves in a row, on
     // every home and feed open): the row that says academy-only, the day sessions and the
     // reader's lane are read alongside the plan rows, and dropped when they turn out unused.
-    const [{ data: rowsRaw, error: rowsError }, ownCounts, whoseRead, daySessionsAll, laneRead, whoseYouth, ownFrom] = await Promise.all([
+    const [{ data: rowsRaw, error: rowsError }, ownCounts, whoseRead, daySessionsAll, laneRead, whoseYouth, ownFrom, visitedRead] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('id, parsed_workouts, status, created_at, athlete_id')
@@ -94,9 +98,14 @@ export async function GET(req: NextRequest) {
       youthPlanReader(whose),
       // On an easy week: after its last written week too, the pack's plan is not on their watch and not here.
       !forOther || asTrainee ? ownWeekOnlyFrom(createServerClient(), whose) : Promise.resolve(null),
+      visitor ? supabase.from('athletes').select('is_academy, group_id').eq('id', laneParam as string).maybeSingle() : Promise.resolve(null),
     ]);
     // Not `hasPlan: false`: that says the coach wrote nothing, and a phone keeps it as its saved copy.
     if (rowsError) throw rowsError;
+    const noPlan = { hasPlan: false, hasClubPlan: false, weekStart, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0 };
+    // The club's week is not theirs, and their own is not for a visitor. Not known whose it is: an error, as below.
+    if (visitedRead?.error) throw visitedRead.error;
+    if (isAcademyOnly(visitedRead?.data)) return NextResponse.json(noPlan);
     // No pack: no list is theirs. Null, and the week with every pack's pace, as the page that shows them all; lane 2 was pack 2's paces called their own. Only `mine`: the pack page reads a pack's week through a member, by its number.
     const noPack = laneParam === 'mine' && !!whoseRead?.data && 'group_id' in whoseRead.data && whoseRead.data.group_id === null
       // Out of a pack since the week began: it is still that pack's week. Moves not read: an error, as for the lane.
@@ -143,7 +152,7 @@ export async function GET(req: NextRequest) {
         const dayLane = readLane();
         return NextResponse.json({ hasPlan: true, hasClubPlan: false, weekStart, publishedAt: null, lane: dayLane, ownPlan: false, ...buildWeekBreakdown({ workouts: dayWorkouts }) });
       }
-      return NextResponse.json({ hasPlan: false, hasClubPlan: false, weekStart, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0, ...(await myPack()) });
+      return NextResponse.json({ ...noPlan, ...(await myPack()) });
     }
 
     let parsed = plan.parsed_workouts;
@@ -168,7 +177,8 @@ export async function GET(req: NextRequest) {
     // plan first went out — not athlete-specific (no per-athlete read state
     // exists), but a reasonable proxy since a coach typically pushes once.
     const publishedAt = plan.status === 'pushed' ? await firstPublishedAt(supabase, plan) : null;
-    return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt, lane, ...(lane === null ? await myPack() : {}), ownPlan: !!plan.athlete_id, ...breakdown });
+    return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt, lane, ...(lane === null ? await myPack() : {}), ownPlan: !!plan.athlete_id, ...breakdown,
+      ...(hasNoGoal({ noPack, plan, caller }) ? { ...NO_GOAL, weekRequiredMin: 0, weekRequiredMax: 0 } : {}) });
   } catch (error) {
     console.error('Plan week error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to fetch week plan' }, { status: 500 });

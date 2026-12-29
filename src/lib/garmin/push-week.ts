@@ -198,6 +198,8 @@ export interface PushWeekInput {
    * as it is only when the watch is known to hold it, word for word (`heldAsIs`); every other day of `plannedWorkouts` goes, as always.
    */
   unchanged?: ReadonlySet<number>;
+  /** With `unchanged`: a day the watch holds with pace alarms, and otherwise word for word, counts as the same though this send has none. */
+  orWithAlarms?: boolean;
   /**
    * Only says which days (0-6) this send would write, by our own records: Garmin is not asked, nothing is written, sent or told.
    * Not called when the send would fail before that point, or when a read failed. Called by `daysToSend` alone.
@@ -310,6 +312,7 @@ async function send({
   neverBeside = false,
   mayGo,
   unchanged,
+  orWithAlarms,
   forecast,
   from,
   since,
@@ -465,7 +468,7 @@ async function send({
     const whole = toSend;
     // Only here: whose day it is, what was run and what may be cleared were worked out of the whole week above, as always.
     if (unchanged?.size && planId) {
-      const asIs = await heldAsIs({ supabase, garmin: forecast ? null : garmin, athleteId: athlete.id, planId, weekStartDate, days: [...unchanged].filter((d) => toSend.some((w) => w.dayOfWeek === d)), built, isKept: (d) => toSend.every((w) => w.dayOfWeek !== d || kept(w)) });
+      const asIs = await heldAsIs({ supabase, garmin: forecast ? null : garmin, athleteId: athlete.id, planId, weekStartDate, days: [...unchanged].filter((d) => toSend.some((w) => w.dayOfWeek === d)), built, ...(orWithAlarms && !paceTarget ? { alarmed: new Map([...built.keys()].map((w) => [w, convertToGarminWorkout(w, paceProfile, { paceTarget: true, note: note(w) })])) } : {}), isKept: (d) => toSend.every((w) => w.dayOfWeek !== d || kept(w)) });
       toSend = toSend.filter((w) => !asIs.has(w.dayOfWeek));
     }
     if (forecast) {
@@ -1095,10 +1098,12 @@ async function alreadyThere(supabase: Supa, garmin: GarminClient, copies: Earlie
 
 /**
  * Of `days`, those the watch holds exactly as they would be sent now: each workout once on that day, confirmed, the same word for word, with
- * its paces and alarms, on no other day too, with nothing beside it that a send would take off, and Garmin has it. A day this send
+ * its paces and alarms, on no other day too, with nothing beside it that a send would take off, and Garmin has it: on that day of the
+ * runner's calendar (taken off there it can still be in their library), and in the library. The calendar is asked once for each
+ * month of the week, two at most; one that is not read sends its own days alone. A day this send
  * leaves alone anyway (`isKept`) is one of them. `garmin` null = Garmin is not asked (a forecast). Anything else, or anything not read = the day is sent, as always. Reads only.
  */
-async function heldAsIs(o: { supabase: Supa; garmin: GarminClient | null; athleteId: string; planId: string; weekStartDate: string; days: number[]; built: Map<ParsedWorkout, object>; isKept: (day: number) => boolean }): Promise<Set<number>> {
+async function heldAsIs(o: { supabase: Supa; garmin: GarminClient | null; athleteId: string; planId: string; weekStartDate: string; days: number[]; built: Map<ParsedWorkout, object>; /** The same with pace alarms, when that is the same too. */ alarmed?: Map<ParsedWorkout, object>; isKept: (day: number) => boolean }): Promise<Set<number>> {
   const out = new Set<number>(o.days.filter(o.isKept));
   const days = o.days.filter((d) => !out.has(d));
   if (!days.length) return out;
@@ -1109,6 +1114,16 @@ async function heldAsIs(o: { supabase: Supa; garmin: GarminClient | null; athlet
     if (error) throw error;
     const rows = ((data || []) as Array<OtherDelivery & { workout_data: unknown }>).filter((r) => !isOff(r) && (r.plan_id === o.planId || givesWay(r, o.planId)));
     const plain = (v: unknown) => JSON.parse(JSON.stringify(withoutAccountMark(v) ?? null)) as unknown;
+    const months = new Map<string, Set<string>>();
+    const calendarOf = async (garmin: GarminClient, date: string) => {
+      const month = date.slice(0, 7);
+      let read = months.get(month);
+      if (!read) {
+        const entries = await garmin.workoutsInMonthOf(date).catch((err) => { noteSwallowed('push-week.unchanged-calendar', err); return []; });
+        months.set(month, read = new Set(entries.map((e) => `${e.date} ${e.workoutId}`)));
+      }
+      return read;
+    };
     for (const d of days) {
       const date = planDayKey(o.weekStartDate, d);
       const there = rows.filter((r) => String(r.workout_date).slice(0, 10) === date);
@@ -1116,11 +1131,14 @@ async function heldAsIs(o: { supabase: Supa; garmin: GarminClient | null; athlet
       if (there.length !== due.length) continue;
       const mine = due.map(([w, now]) => {
         const same = rows.filter((r) => r.plan_id === o.planId && !!w.workoutKey && r.workout_key === w.workoutKey);
-        return same.length === 1 && there.includes(same[0]) && same[0].status === 'success' && isDeepStrictEqual(plain(same[0].workout_data), plain(now)) ? same[0] : null;
+        return same.length === 1 && there.includes(same[0]) && same[0].status === 'success' && [now, o.alarmed?.get(w)].some((x) => !!x && isDeepStrictEqual(plain(same[0].workout_data), plain(x))) ? same[0] : null;
       });
       if (new Set(mine).size !== due.length || mine.includes(null)) continue;
       let has = true;
-      for (const r of mine) has = has && (!o.garmin || await o.garmin.workoutExists(r!.garmin_workout_id!));
+      if (o.garmin && mine.length) {
+        const calendar = await calendarOf(o.garmin, date);
+        for (const r of mine) has = has && calendar.has(`${date} ${r!.garmin_workout_id}`) && await o.garmin.workoutExists(r!.garmin_workout_id!);
+      }
       if (has) out.add(d);
     }
   } catch (err) {

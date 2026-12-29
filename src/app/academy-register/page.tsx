@@ -1,5 +1,6 @@
 'use client';
 
+import { isFirstOfJanuary, useFirstJanAsk, usePublicFirstJanCheck } from '@/components/FirstJanAsk';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { JOIN_HANDOFF_KEY } from '@/lib/join/flag';
@@ -284,6 +285,8 @@ export default function AcademyRegisterPage() {
   // pages for one: `STEPS[1]` was undefined and the render threw, which crashed the page and
   // left the applicant unable to sign up. Clamped, they land on the one page, filled in.
   const step = Math.min(rawStep, STEPS.length - 1);
+  const born = STEPS.some(s => s.keys.includes('birthDate')) ? String(values.birthDate || '') : '';
+  const firstJan = useFirstJanAsk(usePublicFirstJanCheck(isFirstOfJanuary(born)));
   const [honeypot, setHoneypot] = useState('');
   // The phone's back goes one page of the form back.
   const { go: goStep, resume, finish } = useStepHistory<number>(0, (s) => { setError(null); setTried(null); setStep(s); window.scrollTo({ top: 0 }); });
@@ -427,18 +430,19 @@ export default function AcademyRegisterPage() {
   const next = () => {
     setError(null);
     if (problemOn(step)) { setTried(step); return; }
+    if (STEPS[step].keys.includes('birthDate') && firstJan.holds(born)) return;
     goStep(Math.min(step + 1, STEPS.length - 1));
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     // Enter on an early page moves on rather than submitting half a form.
     if (step < STEPS.length - 1) { next(); return; }
     for (let i = 0; i < STEPS.length; i++) {
       if (problemOn(i)) { goStep(i); setTried(i); return; }
     }
     setTried(null);
-    if (inFlight.current) return;
+    if (inFlight.current || firstJan.holds(born)) return;
     inFlight.current = true;
     let ok = false;
     setSubmitting(true);
@@ -750,11 +754,13 @@ export default function AcademyRegisterPage() {
                 חזרה
               </button>
             )}
-            <button type="submit" disabled={submitting}
-              className="flex h-[54px] flex-1 items-center justify-center gap-1.5 rounded-[15px] bg-brand-600 text-[16.5px] font-extrabold text-white active:bg-brand-700 disabled:opacity-60">
-              {submitting && <Spinner size={18} />}
-              {!last ? 'המשך' : submitting ? 'שולח…' : 'לשלוח'}
-            </button>
+            {firstJan.or(born, () => void submit(), (
+              <button type="submit" disabled={submitting}
+                className="flex h-[54px] flex-1 items-center justify-center gap-1.5 rounded-[15px] bg-brand-600 text-[16.5px] font-extrabold text-white active:bg-brand-700 disabled:opacity-60">
+                {submitting && <Spinner size={18} />}
+                {!last ? 'המשך' : submitting ? 'שולח…' : 'לשלוח'}
+              </button>
+            ))}
           </div>
         </div>
       </form>

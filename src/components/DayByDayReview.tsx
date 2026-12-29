@@ -11,7 +11,7 @@ import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import type { GroupedWeeklyPlans, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { mergeGroupsToUnified, packSession, packTwins, UNSURE } from '@/lib/ai/splitGroups';
 import type { ClubListState } from '@/lib/plans/club-list';
-import { textDir } from '@/lib/bidi';
+import { Figure } from '@/components/BidiText';
 import { cn } from '@/lib/utils';
 import {
   formatKm, reviewWeek, type DayCheck, type DayReview, type KmRange, type SessionReview,
@@ -402,7 +402,7 @@ function RailCell({
       </span>
       {km && unit && (
         <span className="block truncate text-2xs text-ink-400">
-          <bdi dir="ltr">{formatKm(km)} {unit}</bdi>
+          <Figure text={`${formatKm(km)} ${unit}`} />
         </span>
       )}
       <span
@@ -505,26 +505,26 @@ function DayScreen(props: DayScreenProps) {
         <Ledger
           label={t('ledgerHeader')}
           value={day.headerKm
-            ? <bdi dir="ltr">{formatKm(day.headerKm)} {units.km}</bdi>
+            ? <Figure text={`${formatKm(day.headerKm)} ${units.km}`} />
             : <span className="text-ink-400">{t('noValue')}</span>}
         />
         <Ledger
           label={t('ledgerDerived')}
           value={day.derivedKm
-            ? <bdi dir="ltr">{formatKm(day.derivedKm)} {units.km}</bdi>
+            ? <Figure text={`${formatKm(day.derivedKm)} ${units.km}`} />
             : <span className="text-ink-400">{t('noValue')}</span>}
         />
         <Ledger
           label={t('ledgerPublish')}
           value={day.publishKm
-            ? <bdi dir="ltr">{formatKm(day.publishKm)} {units.km}</bdi>
+            ? <Figure text={`${formatKm(day.publishKm)} ${units.km}`} />
             : <span className="text-ink-400">{t('noValue')}</span>}
         />
         <Ledger
           label={t('ledgerOptional')}
           tone={day.optionalKm ? undefined : 'quiet'}
           value={day.optionalKm
-            ? <bdi dir="ltr">+{formatKm(day.optionalKm)} {units.km}</bdi>
+            ? <Figure text={`+${formatKm(day.optionalKm)} ${units.km}`} />
             : <span className="text-ink-400">—</span>}
         />
       </div>
@@ -582,9 +582,9 @@ function DayScreen(props: DayScreenProps) {
                         )}
                       </span>
                       <span className="mt-1 block break-words text-13 text-ink-700">
-                        <bdi dir={textDir(w.name)}>{w.name}</bdi>
+                        <Figure text={w.name} />
                         {readHeadline(w.steps, words) && (
-                          <> · <bdi dir="ltr">{readHeadline(w.steps, words)}</bdi></>
+                          <> · <Figure text={readHeadline(w.steps, words)} /></>
                         )}
                       </span>
                     </button>
@@ -880,19 +880,19 @@ function WeekScreen({
         <Ledger
           label={t('weekHeaderTotal')}
           value={review.headerKm
-            ? <bdi dir="ltr">{formatKm(review.headerKm)} {units.km}</bdi>
+            ? <Figure text={`${formatKm(review.headerKm)} ${units.km}`} />
             : <span className="text-ink-400">{t('noValue')}</span>}
         />
         <Ledger
           label={t('weekDerivedTotal')}
           value={review.derivedKm
-            ? <bdi dir="ltr">{formatKm(review.derivedKm)} {units.km}</bdi>
+            ? <Figure text={`${formatKm(review.derivedKm)} ${units.km}`} />
             : <span className="text-ink-400">{t('noValue')}</span>}
         />
         <Ledger
           label={t('weekPublishTotal')}
           value={review.publishKm
-            ? <bdi dir="ltr">{formatKm(review.publishKm)} {units.km}</bdi>
+            ? <Figure text={`${formatKm(review.publishKm)} ${units.km}`} />
             : <span className="text-ink-400">{t('noValue')}</span>}
         />
         <Ledger
@@ -943,9 +943,7 @@ function WeekScreen({
               ) : (
                 <>
                   <span className="block break-words text-2xs text-ink-500">
-                    <bdi dir="ltr">
-                      {day.sessions.map((s) => readHeadline(s.workout.steps, words)).filter(Boolean).join(' + ')}
-                    </bdi>
+                    <Figure text={day.sessions.map((s) => readHeadline(s.workout.steps, words)).filter(Boolean).join(' + ')} />
                     {day.sessions.some((s) => s.workout.optional) && (
                       <span className="ms-1 rounded-pill bg-card px-1.5 py-0.5 text-3xs text-ink-400">
                         {tp('sessionOptional')}
@@ -958,7 +956,7 @@ function WeekScreen({
                   <span className="block text-2xs tabular-nums text-ink-500">
                     {day.publishFrom === 'derived' ? t('fromDerived') : t('ledgerHeader')}{' '}
                     <b className="font-bold text-ink-900">
-                      <bdi dir="ltr">{formatKm(day.publishKm) || '—'} {units.km}</bdi>
+                      <Figure text={`${formatKm(day.publishKm) || '—'} ${units.km}`} />
                     </b>
                   </span>
                   <span

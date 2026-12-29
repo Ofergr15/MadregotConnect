@@ -108,6 +108,8 @@ interface WeeklyData {
   currentWeekStart: string;
   /** False when no plan exists for `currentWeekStart` — everything above is then empty. */
   hasPlan?: boolean;
+  /** False when the week holds one-day sessions alone: the plan is not out, and an empty day is not a rest day. */
+  hasClubPlan?: boolean;
   publishedAt?: string | null;
 }
 
@@ -616,7 +618,7 @@ export default function DashboardPage() {
   // Workout, rest, or no plan at all (lib/academy/trainee-today.ts). A week WITH a plan
   // and nothing today or tomorrow is a rest day — it used to say "אין תוכנית" and offer
   // every runner the plan upload, which only staff can do.
-  const dayState = homeDayState({ hasPlan: !!weekly?.hasPlan, today: todayW, tomorrow: tomorrowW, isAcademy: false });
+  const dayState = homeDayState({ hasPlan: !!weekly?.hasPlan && weekly.hasClubPlan !== false, today: todayW, tomorrow: tomorrowW, isAcademy: false });
   const uploadCta = planUploadCta({ dayState, isStaff: isCoach, isAcademy: isAcademyMember });
 
   const todayFirst = todayFirstFlag && showTodayHome;

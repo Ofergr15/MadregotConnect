@@ -14,6 +14,7 @@ import { needsPack } from '@/lib/watch/needs-pack';
 import { CHOOSE_PACK } from '@/lib/watch/send-words';
 import { leftBehind, type LeftBehind } from '@/lib/watch/old-stays';
 import { SEND_RUNNING } from '@/lib/watch/send-lock';
+import { firstOpenDay } from '@/lib/watch/local-day';
 import { planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
@@ -33,7 +34,7 @@ type PlanRow = { id: string; parsed_workouts: unknown; status?: string; athlete_
 export type ResendDayResult =
   /** `movedByCoach`: nothing was sent, and a session of the day stands on another day, where a coach moved it. */
   | { status: 'ok'; sent: number; movedByCoach?: true; left?: LeftBehind }
-  | { status: 'garmin-not-connected' | 'no-workout' | typeof SEND_RUNNING }
+  | { status: 'garmin-not-connected' | 'no-workout' | 'day-passed' | typeof SEND_RUNNING }
   | { status: 'failed'; error: string };
 
 export async function resendOwnDay(athleteId: string, date: string, supabase: Db = createServerClient(), today?: string): Promise<ResendDayResult> {
@@ -97,8 +98,8 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   if (result?.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
   if (!result || result.nothingSent) {
     // What a coach moved to another day is on the watch there: nothing to send, and nothing wrong.
-    // Otherwise the day has passed, or it was already run.
-    return anyMoved ? { status: 'ok', sent: 0, movedByCoach: true } : { status: 'no-workout' };
+    // Otherwise the day has passed, which is said, or it was already run.
+    return anyMoved ? { status: 'ok', sent: 0, movedByCoach: true } : { status: date < firstOpenDay(today) ? 'day-passed' : 'no-workout' };
   }
   const sent = result.workoutIds?.length ?? out.workouts;
   return { status: 'ok', sent, ...(anyMoved && !sent ? { movedByCoach: true as const } : {}), left: leftBehind(result) };

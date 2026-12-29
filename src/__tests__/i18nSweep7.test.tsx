@@ -138,7 +138,7 @@ describe('the keys built at run time exist', () => {
   it('the strings with values', () => {
     expect(tr('he', 'roleTabs')('muted', { name: 'דנה' })).toBe('דנה (כיבה)');
     expect(tr('en', 'roleTabs')('inPractice', { names: 'Dana, Guy' })).toBe('In practice: Dana, Guy');
-    expect(tr('he', 'roleWelcome')('titleNamed', { name: 'נועה' })).toBe('ברוך הבא לצוות, נועה');
+    expect(tr('he', 'roleWelcome')('titleNamed', { name: 'נועה' })).toBe('ברוכים הבאים לצוות, נועה');
     expect(tr('he', 'memberSheet')('lastTest', { when: '5:10 · 12.8' })).toBe('אחרון: 5:10 · 12.8');
     expect(HE.academyThreadPanel.errFallback).toBe('לא הצלחנו לפתוח את השרשור. נסו לרענן בעוד רגע.');
     expect(HE.academyThreadPanel.errNotAcademy).toBe('השרשור נפתח למתאמני האקדמיה בלבד.');
@@ -195,7 +195,7 @@ describe('MemberSheet', () => {
     expect(t).toContain('השיחה');
     expect(t).toContain('התוכנית של השבוע');
     expect(t).toContain('אחרון: 5:10 · 1.12');
-    expect(t).toContain('לצפות כמו שהוא רואה');
+    expect(t).toContain('לראות מה רואים בחשבון הזה');
     expect(t).toContain('יציאה');
     expect(t).toContain('להוציא מהאקדמיה');
     expect(t).toContain('נשאר רץ במועדון. ההיסטוריה נשמרת, אפשר להחזיר');
@@ -359,12 +359,12 @@ describe('RoleWelcome', () => {
   beforeAll(async () => { await import('@/components/RoleWelcome'); }, 120_000);
   it('renders the Hebrew copy as before', async () => {
     const t = await roleWelcome('he', 'coach', [{ tab: 'dashboard', labelKey: 'dashboard' }]);
-    expect(t).toContain('ברוך הבא לצוות, Noa');
-    expect(t).toContain('עכשיו אתה גם מאמן. אתה בתצוגה החדשה, ונוספו לך:');
+    expect(t).toContain('ברוכים הבאים לצוות, Noa');
+    expect(t).toContain('נוסף לך התפקיד מאמן. זו התצוגה החדשה, ונוספו לך:');
     expect(t).toContain('האימונים שלך כרץ לא הלכו לשום מקום: לוחצים על העיגול עם האותיות שלך ← "התצוגה שלי" ← רץ.');
     expect(byText('הבנתי')).toBeTruthy();
     cleanup();
-    expect(await roleWelcome('he', 'academy_manager', [])).toContain('עכשיו אתה גם מנהל אקדמיה. אתה בתצוגה החדשה.');
+    expect(await roleWelcome('he', 'academy_manager', [])).toContain('נוסף לך התפקיד מנהל אקדמיה. זו התצוגה החדשה.');
   });
   it('speaks English with no Hebrew left', async () => {
     const t = await roleWelcome('en', 'coach', [{ tab: 'dashboard', labelKey: 'dashboard' }]);

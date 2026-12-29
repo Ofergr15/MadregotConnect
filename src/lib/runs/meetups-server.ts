@@ -8,6 +8,8 @@ import {
 } from './together';
 import { swallow } from '@/lib/errors/swallowed';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { COACH_ID } from '@/lib/constants';
+import { publishedClubWeek, publishedForRunner, type ClubWeekRow } from '@/lib/plans/published-week';
 
 // The reads behind "לרוץ ביחד" shared by /api/runs/meetups and /api/runs/meetups/:id
 // (a route file may export only its handlers).
@@ -33,19 +35,27 @@ export interface Roster {
   groupName: Map<string, string>;
 }
 
-/** Everyone's face and pack, once: a run shows a few people and the roster is small. */
+/** Everyone's face and pack, once: a run shows a few people and the roster is small. For a reminder: with a failed read it is sent without the name. */
 export async function roster(db: Db): Promise<Map<string, MeetupPerson>> {
-  return (await rosterFull(db)).people;
+  return (await readRoster(db)).people;
 }
 
+/** A failed read throws: without the packs a pack's run is hidden from its own people, and without the people everybody is nameless. */
 export async function rosterFull(db: Db): Promise<Roster> {
-  const [{ data: people }, { data: groups }] = await Promise.all([
+  const { error, ...got } = await readRoster(db);
+  if (error) throw error;
+  return got;
+}
+
+async function readRoster(db: Db): Promise<Roster & { error: unknown }> {
+  const [{ data: people, error: peopleError }, { data: groups, error: groupsError }] = await Promise.all([
     db.from('athletes').select('id, name, avatar_url, group_id, phone'),
     db.from('groups').select('id, name'),
   ]);
   const groupName = new Map(((groups || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
   const rows = (people || []) as AthleteRow[];
   return {
+    error: peopleError ?? groupsError ?? null,
     groupName,
     groupOf: new Map(rows.map((a) => [a.id, a.group_id])),
     people: new Map(rows.map((a) => {
@@ -54,6 +64,23 @@ export async function rosterFull(db: Db): Promise<Roster> {
       return [a.id, { id: a.id, name: (a.name || '').trim(), avatarUrl: a.avatar_url, pack: g && g.index >= 0 ? g.index + 1 : null, hasWhatsApp: !!waPhone(a.phone) }];
     })),
   };
+}
+
+/**
+ * One run with who asked and who was invited. A failed read throws: "no run", "nobody is in" and "never asked" are answers
+ * that people act on. An id that is no uuid is no run, and before migration 190 there are no invites.
+ */
+export async function readRun(db: Db, id: string): Promise<{ meetup: MeetupRow | null; reqs: RequestRow[]; invites: Array<{ meetup_id: string; athlete_id: string }> }> {
+  const [run, reqs, invites] = await Promise.all([
+    db.from('run_meetups').select('*').eq('id', id).maybeSingle(),
+    db.from('run_meetup_requests').select('id, meetup_id, athlete_id, status, created_at').eq('meetup_id', id),
+    db.from('run_meetup_invites').select('meetup_id, athlete_id').eq('meetup_id', id),
+  ]);
+  if (run.error?.code === '22P02') return { meetup: null, reqs: [], invites: [] };
+  if (run.error) throw run.error;
+  if (reqs.error) throw reqs.error;
+  if (invites.error && !isMissingTable(invites.error)) throw invites.error;
+  return { meetup: run.data as MeetupRow | null, reqs: (reqs.data || []) as RequestRow[], invites: (invites.data || []) as Array<{ meetup_id: string; athlete_id: string }> };
 }
 
 /** The area a non-joiner sees, for rows written before 190 had area_* filled. */
@@ -181,13 +208,19 @@ export function runBand(m: { planned_pace: string | null; planned_pace_to?: stri
 }
 
 /**
- * The plan block for a plan-linked run, in the VIEWER's lane: each joiner sees their
- * own group's pace. Null when the plan or day can't be read.
+ * The plan block for a plan-linked run, in the VIEWER's lane: each joiner sees their own group's pace. `plan_id` is what the
+ * host's request said, any id: the club's week is shown as it was published, a personal week only to the person it was given
+ * to, and a draft or a week taken back to nobody. Null when there is nothing to show; a failed read throws.
  */
-export async function planBlockFor(db: Db, planId: string | null, planDay: number | null, lane: number | null): Promise<{ title: string; description: string | null; pace: { min: number; max: number } | null; lane: number } | null> {
+export async function planBlockFor(db: Db, planId: string | null, planDay: number | null, lane: number | null, viewerId: string | null): Promise<{ title: string; description: string | null; pace: { min: number; max: number } | null; lane: number } | null> {
   if (!planId || planDay == null) return null;
-  const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('id', planId).maybeSingle();
-  const parsed = (data as { parsed_workouts?: Record<string, unknown> } | null)?.parsed_workouts;
+  const { data, error } = await db.from('weekly_plans').select('id, coach_id, athlete_id, week_start_date, status, parsed_workouts').eq('id', planId).maybeSingle();
+  if (error) throw error;
+  const row = data as (ClubWeekRow & { coach_id: string | null; athlete_id: string | null }) | null;
+  if (!row || (row.athlete_id ? row.athlete_id !== viewerId : row.coach_id !== COACH_ID)) return null;
+  const parsed = (row.athlete_id
+    ? (await publishedForRunner(db, [{ ...row, status: row.status ?? null }], viewerId))[0]?.parsed_workouts
+    : (await publishedClubWeek(db, row.week_start_date))?.parsed) as Record<string, unknown> | null | undefined;
   if (!parsed) return null;
   const l = lane && lane >= 1 && lane <= 3 ? lane : 1;
   type W = { dayOfWeek: number; name?: string; workoutName?: string; description?: string };

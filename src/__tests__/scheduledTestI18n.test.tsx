@@ -57,17 +57,17 @@ describe('ScheduledTest copy', () => {
     expect(text).toContain('הזמנים שהוצעו');
     expect(text).toContain('אישרתי — ');
     expect(text).toContain('אף אחד מהזמנים לא מסתדר?');
-    expect(text).toContain('המאמן שלך מנתח את הטסט, קובע לך ספים וקצבים, משבץ אותך לרמה וכותב את התוכנית הראשונה. תקבל סיכום כתוב.');
+    expect(text).toContain('אחרי הניתוח של המאמן שלך יהיו לך ספים וקצבים, רמה ותוכנית ראשונה, וגם סיכום כתוב.');
   });
 
   it('names the coach by first name', () => {
     const { container } = show('he', CASES.awaiting, { coachName: 'Roi Cohen' });
-    expect(container.textContent).toContain('Roi מנתח את הטסט');
+    expect(container.textContent).toContain('אחרי הניתוח של Roi');
   });
 
   it('says there is no watch', () => {
     const { container } = show('he', CASES.awaiting, { watch: false });
-    expect(container.textContent).toContain('אין שעון מחובר, אז אחרי הטסט תצטרך להזין את המרחק והזמן כאן בעצמך.');
+    expect(container.textContent).toContain('אין שעון מחובר, אז אחרי הטסט צריך להזין את המרחק והזמן כאן ידנית.');
   });
 
   it('confirmed and today', () => {
@@ -75,15 +75,15 @@ describe('ScheduledTest copy', () => {
     cleanup();
     const today = show('he', CASES.today).container.textContent ?? '';
     expect(today).toContain('הטסט שלך היום');
-    expect(today).toContain('זכור: הקצב שאתה פותח בו קובע אם הטסט שווה משהו. אם תפתח מהר מדי תצטרך להאט, והמספר שיצא יהיה נמוך מהיכולת האמיתית שלך.');
+    expect(today).toContain('חשוב לזכור: קצב הפתיחה קובע אם הטסט שווה משהו. אחרי פתיחה מהירה מדי צריך להאט, והמספר שיצא יהיה נמוך מהיכולת האמיתית שלך.');
   });
 
   it('overdue keeps the slot in an LTR bdi and reads as one sentence', () => {
     const { container } = show('he', CASES.overdue);
     const text = container.textContent ?? '';
     expect(text).toContain('הזמן שנקבע עבר');
-    expect(text).toMatch(/הטסט נקבע ל.+ ולא נרשם\. אם ביצעת אותו, אפשר להזין את המרחק והזמן למטה\. אם לא יצא, בקש זמן חדש ונקבע מחדש — אין בעיה\./);
-    expect(text).toContain('בקש זמן חדש');
+    expect(text).toMatch(/הטסט נקבע ל.+ ולא נרשם\. אם ביצעת אותו, אפשר להזין את המרחק והזמן למטה\. אם לא יצא, אפשר לבקש זמן חדש ונקבע מחדש — אין בעיה\./);
+    expect(text).toContain('לבקש זמן חדש');
     const note = [...container.querySelectorAll('p')].find((p) => p.textContent?.startsWith('הטסט נקבע ל'));
     expect(note?.querySelector('bdi')?.getAttribute('dir')).toBe('ltr');
   });
@@ -95,8 +95,8 @@ describe('ScheduledTest copy', () => {
     cleanup();
     const expired = show('he', CASES.expired).container.textContent ?? '';
     expect(expired).toContain('הזמנים שהוצעו עברו');
-    expect(expired).toContain('הזמנים שהוצעו לך כבר עברו. בקש זמנים חדשים ונקבע את הטסט מחדש.');
-    expect(expired).toContain('בקש זמנים חדשים');
+    expect(expired).toContain('הזמנים שהוצעו לך כבר עברו. אפשר לבקש זמנים חדשים ונקבע את הטסט מחדש.');
+    expect(expired).toContain('לבקש זמנים חדשים');
   });
 
   it('speaks English', () => {

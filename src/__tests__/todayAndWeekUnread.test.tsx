@@ -101,6 +101,17 @@ describe("today", () => {
     expect(text()).toContain(he.todayHome.packPace);
     expect(text()).toContain('4:20');
   });
+  it("a week of one-day sessions alone: today is not a rest day, the plan is not up yet", async () => {
+    h.byKey[WEEK] = { data: { hasPlan: true, hasClubPlan: false, sessions: [{ ...easy, dayOfWeek: 5 }], dailyDistances: [], lane: 2 } };
+    await show(<TodayCards athleteId="me" />);
+    expect(text()).toContain(he.todayHome.noPlanTitle);
+    expect(text()).not.toContain(he.todayHome.restTitle);
+  });
+  it("a week that is out, the club's or the runner's own: an empty day is a day with no workout", async () => {
+    h.byKey[WEEK] = { data: { hasPlan: true, hasClubPlan: true, sessions: [{ ...easy, dayOfWeek: 5 }], dailyDistances: [], lane: 2 } };
+    await show(<TodayCards athleteId="me" />);
+    expect(text()).toContain(he.todayHome.restTitle);
+  });
   it('the runs were not read: said beside the day, with a retry', async () => {
     h.byKey[RUNS] = FAILED;
     await show(<TodayCards athleteId="me" />);

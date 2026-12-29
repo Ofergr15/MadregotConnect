@@ -72,6 +72,8 @@ export interface BoardTrainee {
   reasons: Reason[];
   /** No week written for them this week, and the club's is not theirs (report.ts `noPlan`): not a rest day. */
   noPlan?: true;
+  /** This week's plan could not be read: `today.name` says so, and nothing planned is known. Neither a rest day nor `noPlan`. */
+  planNotRead?: true;
 }
 
 export interface BoardEvent {
@@ -95,6 +97,9 @@ export interface FeedbackRow {
   coach_reply: string | null;
 }
 
+/** Said in place of the day's workout: every installed app prints the name as it comes, and has no state for "not known". */
+export const PLAN_NOT_READ = 'לא הצלחנו לקרוא את התוכנית';
+
 const mid = (w: { planned: { distanceMin: number; distanceMax: number } }) =>
   Math.round((w.planned.distanceMin + w.planned.distanceMax) / 2);
 
@@ -114,7 +119,7 @@ const OFF_PLAN_DIRECTIONS = new Set(['too_fast', 'too_slow', 'mixed']);
 const PAIN_RECENT_DAYS = 3;
 
 /** What GET /api/academy/coach-today could not read (`missing`): the board leaves it out, which is not "nothing there". */
-export type CoachTodayPart = 'missed' | 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 'effort' | 'pain';
+export type CoachTodayPart = 'missed' | 'thisWeek' | 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 'effort' | 'pain';
 
 export function buildCoachBoard(input: {
   today: string;
@@ -167,6 +172,12 @@ export function buildCoachBoard(input: {
 
   const thisWeek = new Map((input.reports[0] ?? []).map((a) => [a.athleteId, a]));
 
+  // Weeks nobody can tell about, by the week's first day and whose.
+  const unread = new Set(input.reports.flatMap((r, i) => r.filter((a) => a.notRead).map((a) => `${a.athleteId}|${i}`)));
+  const thisWeekStart = planWeekStartOf(today);
+  /** This week's report is the first one, and last week's the second when it was read. */
+  const known = (athleteId: string, d: string) => !unread.has(`${athleteId}|${d >= thisWeekStart ? 0 : 1}`);
+
   for (const [athleteId, { name, rows, more, loose }] of byAthlete) {
     const planned = rows.filter(isPlanned);
     const onDay = (d: string) => planned.filter((w) => w.date === d);
@@ -208,6 +219,9 @@ export function buildCoachBoard(input: {
       }
       : { name: '', plannedM: 0, paceMin: null, paceMax: null, state: 'rest', actual: null, score: null, direction: null };
 
+    const notRead = !known(athleteId, today);
+    if (notRead) Object.assign(t, { name: PLAN_NOT_READ, state: 'notyet' }); // "rest" would be an answer
+
     const second = more.filter((w) => w.date === today);
     if (second.length) {
       t.sameDay = second.map((w) => ({
@@ -236,13 +250,13 @@ export function buildCoachBoard(input: {
     const back = input.back?.get(athleteId) ?? '';
     let streak = 0;
     for (let i = days.length - 2; i >= 0; i--) {
-      if (days[i] < back) break;
+      if (days[i] < back || !known(athleteId, days[i])) break; // not known ends the count
       const s = strip[i].state;
       if (s === 'rest') continue;
       if (s === 'missed') streak++;
       else break;
     }
-    if (todayState === 'notyet' && !main?.notJudged && streak > 0) streak++; // today not done yet extends a live streak
+    if (!notRead && todayState === 'notyet' && !main?.notJudged && streak > 0) streak++; // today not done yet extends a live streak
 
     // This plan week's km — the rows of the week that contains today. Done is every run of it, also one that no session
     // claims and one of an optional session, as in the member list and the club's week table (lib/coach/week-km.ts): G-02.
@@ -296,6 +310,7 @@ export function buildCoachBoard(input: {
       lastFeel: fb[0] ? { feel: fb[0].feel, difficulty: fb[0].difficulty } : null,
       reasons,
       ...(thisWeek.get(athleteId)?.noPlan ? { noPlan: true as const } : {}),
+      ...(notRead ? { planNotRead: true as const } : {}),
     });
 
     for (const w of planned) {

@@ -4,7 +4,7 @@ import { forMatching, piecesSince, type PieceRun } from '@/lib/plan-execution/pi
 import type { createServerClient } from '@/lib/supabase/server';
 import type { GroupedWeeklyPlans, ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
-import { loadPackLanes } from '@/lib/groups/pack-history';
+import { loadPackLanes, loadPackLanesOrNone } from '@/lib/groups/pack-history';
 import { matchByHourSince, speaks } from './match-by-hour';
 import { matchActivityParts, type MatchableActivity } from './activity-matcher';
 import { activityLocalDay } from '@/lib/utils';
@@ -250,6 +250,11 @@ export async function groupNumberForAthlete(
 ): Promise<number> {
   const laneOn = await loadPackLanes(supabase, [athleteId]);
   return laneOn(athleteId, date);
+}
+
+/** The same, or null for somebody with no pack that day: for what is said to them as theirs. */
+export async function packNumberForAthlete(supabase: SupabaseServer, athleteId: string, date: string): Promise<number | null> {
+  return (await loadPackLanesOrNone(supabase, [athleteId]))(athleteId, date);
 }
 
 /**

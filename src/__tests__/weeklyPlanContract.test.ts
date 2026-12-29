@@ -72,7 +72,7 @@ vi.mock('@/lib/auth-session', async (orig) => ({
   requireSession: async () => (caller ? { ok: true, user: { ...caller, email: 'x' } } : { ok: false, status: 401, error: 'Authentication required' }),
 }));
 vi.mock('@/lib/academy/pairing-server', () => ({ requireTraineeAccess: async () => ({ denied: new Response('{}', { status: accessStatus }) }), academyTraineesNotYours: async () => [] }));
-vi.mock('@/lib/plans/match-athlete-activities', () => ({ groupNumberForAthlete: async () => { if (laneDown) throw new Error('packs-not-read'); return 2; } }));
+vi.mock('@/lib/plans/match-athlete-activities', () => ({ groupNumberForAthlete: async () => { if (laneDown) throw new Error('packs-not-read'); return 2; }, packNumberForAthlete: async () => { if (laneDown) throw new Error('packs-not-read'); return 2; } }));
 let laneDown = false;
 let accessStatus = 403;
 

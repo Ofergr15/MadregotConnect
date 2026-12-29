@@ -17,8 +17,9 @@ import { academyOnlyReader, isManualPlan, ownPlanRowsCount, withoutOwnRows } fro
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { planCoachFor } from '@/lib/plans/plan-coach';
 import { todayChangeFor } from '@/lib/plans/today-change';
-import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
+import { packNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
+import { hasNoGoal, NO_GOAL } from '@/lib/plans/no-pack-goal';
 import { weekTargetRange } from '@/lib/plans/week-target';
 import type { Lane } from '@/lib/academy/group-lane';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -78,7 +79,7 @@ async function handleGET(request: Request) {
       // An academy-only trainee (no club group) gets no club rows: their week is their own or none.
       academyOnlyReader(me, () => { whoseUnread = true; }),
       daySessionWorkouts(currentWeekStart, me).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
-      me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
+      me ? packNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane | null }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
       // On an easy week: after its last written week too, the pack's plan is not on their watch and not here.
       ownWeekOnlyFrom(createServerClient(), me),
     ]);
@@ -140,14 +141,17 @@ async function handleGET(request: Request) {
     // arbitrary older week is not a week-over-week delta. No previous plan means
     // no comparison, which `weekDelta` already expresses as 0 (the pill hides).
     const prevPlan = uniquePlans.find(p => p.week_start_date === previousWeekStartStr);
+    // No pack = no goal, as in plans/week.
+    const noGoal = hasNoGoal({ noPack: !!me && laneRead.ok && laneRead.lane === null, plan: currentPlan, caller });
+    const lane: Lane | null = laneRead.ok ? laneRead.lane ?? (me && !noGoal ? 2 : null) : null;
     // Who wrote the displayed week's plan (X4): a staff author from the plan-builder versions, else null.
     const planCoachRead = planCoachFor(supabase as never, currentPlan?.id);
     const publishedRead = currentPlan?.status === 'pushed' ? firstPublishedAt(supabase as never, currentPlan) : Promise.resolve(null);
     // Switch native_today_screen: did the reader's own today change since it was published (lib/plans/today-change.ts). Not while an
     // admin views somebody, and not on a day whose workout is a one-day session, which is not of this plan.
     const today = israelToday(now);
-    const todayChangeRead = me && ownPlan !== undefined && currentPlan && laneRead.ok && laneRead.lane && !dayWorkouts.some((w) => w.daySession?.date === today)
-      ? todayChangeFor(createServerClient() as never, supabase as never, me, currentPlan, laneRead.lane, currentWeekStart, today) : Promise.resolve(null);
+    const todayChangeRead = me && ownPlan !== undefined && currentPlan && lane && !dayWorkouts.some((w) => w.daySession?.date === today)
+      ? todayChangeFor(createServerClient() as never, supabase as never, me, currentPlan, lane, currentWeekStart, today) : Promise.resolve(null);
 
     // Per-day distances/types + every session of the displayed week — shared
     // with /api/plans/week so the Program page's arbitrary-week view can never
@@ -159,8 +163,8 @@ async function handleGET(request: Request) {
     // at the long end), the same computation as the profile's planKm/planKmMax on /api/athletes/[id]/stats
     // (breakdownForLane), so השבוע and the profile print one plan number (Q-208). `weekTotalMax` above
     // stays the whole plan's ceiling for older builds. Null with no plan, or when the lane read failed.
-    const laneTarget = laneRead.ok && (currentPlan || dayWorkouts.length)
-      ? weekTargetRange({ hasPlan: true, ...breakdownForLane(currentPlan, laneRead.lane, dayWorkouts) })
+    const laneTarget = laneRead.ok && !noGoal && (currentPlan || dayWorkouts.length)
+      ? weekTargetRange({ hasPlan: true, ...breakdownForLane(currentPlan, lane, dayWorkouts) })
       : null;
     const weekTarget = laneTarget ? { min: laneTarget.min, max: laneTarget.max } : null;
 
@@ -213,6 +217,7 @@ async function handleGET(request: Request) {
       weekTotalMax: Math.round(weekTotalMax * 10) / 10,
       // Additive (Q-208): `{ min, max }` of the caller's lane — see `laneTarget` above.
       weekTarget,
+      ...(noGoal ? NO_GOAL : {}),
       weekDelta,
       prevWeekTotal: Math.round(prevWeekTotal * 10) / 10,
       // Whether the displayed week actually HAS a plan. Everything above is

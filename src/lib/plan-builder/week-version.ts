@@ -141,6 +141,6 @@ export function withoutCleared(seen: string, now: ParsedWorkout[], cleared: Arra
   return DAYS.flatMap((d) => (was.get(d) && !lost(d) ? [`${d}:${was.get(d)}`] : [])).join(',');
 }
 
-/** `source.kind` of a draft the clock wrote over, kept to be found again (./timed-beside). It was never anybody's week: no reader of the versions counts it. */
+/** `source.kind` of a draft that was written over (by the clock, by a publish, or by a save that named no version), kept to be found again (./timed-beside). It was never anybody's week: no reader of the versions counts it. */
 export const REPLACED_UNSENT = 'replaced_unsent';
 export const isKept = (v: { source?: unknown }): boolean => (v.source as { kind?: unknown } | null | undefined)?.kind === REPLACED_UNSENT;
