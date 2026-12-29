@@ -12,7 +12,8 @@ import { keyed, networkOf, STEP_DAY_SEND, STEP_DAY_TRY } from '@/lib/join-flow/l
  *   networks ask (rows timed just before others but saved just after the others' reads can add a few); a browser that has
  *   signed in to the address before (its server-signed device cookie names it) is not held by this one, so a crowd of
  *   other networks cannot keep the owner out of an address they have used before.
- * Requests the limit lets through count; a request it refuses leaves no row. A request let through is marked as such
+ * Requests the limit lets through count; a request it refuses leaves no row, except one refused only by the
+ * ceiling for a caller that passes `why`, which is kept as let through (see withinDay). A request let through is marked as such
  * once decided and is never decided again, so what the address has since doesn't change what it counted. Requests are
  * taken in the order they were made (time, then id): of many at once from one network, as many go on as the limits
  * allow (rows timed just before others but saved just after the others' reads can add a few). The quarter-hour limits of

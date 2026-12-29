@@ -37,9 +37,10 @@ const GUESSES_A_QUARTER = MAX_ATTEMPTS * CODE_LIMITS.addressQuarter;
 const QUARTER_MS = 15 * 60_000;
 
 /**
- * Is this the code? A try is made only while the device that asks has a live code of its own (lib/auth/code-binding).
- * It is charged to each of that device's live codes before anything is compared, only while each count is still the
- * one that was read, and is then compared with those it charged and with the address's newest live code. So no code
+ * Is this the code? A try is made only while the device's newest code (not one still being sent) is live and has tries
+ * left (lib/auth/code-binding). It is charged to each of that device's live codes before anything is compared, only
+ * while each count is still the one that was read, and only if it took a try of that newest code is it compared, with
+ * the codes it charged and with the address's newest live code. So no code
  * of a device meets more than MAX_ATTEMPTS of that device's tries, whatever comes at once; where the caller passes
  * `mayCompare` (the sign-in routes), the newest code is also bounded by the day's tries over every device
  * (lib/auth/day-limits). The charges of this device's last quarter of

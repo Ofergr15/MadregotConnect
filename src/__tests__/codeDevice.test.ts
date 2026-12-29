@@ -13,7 +13,7 @@ import { createMemoryDb } from './helpers/memory-db';
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const A = 'owner@example.com';
 const flags = vi.hoisted(() => ({ flow: false }));
-const mailed = vi.hoisted(() => ({ codes: [] as string[], closed: 0 }));
+const mailed = vi.hoisted(() => ({ codes: [] as string[], to: [] as string[], closed: 0 }));
 let seq = 0;
 const make = () => createMemoryDb({
   schema: {
@@ -32,8 +32,9 @@ vi.mock('@/lib/auth/neutral-answer', async (orig) => ({ ...(await orig<Any>()), 
 vi.mock('@/lib/join-flow/http', async (orig) => ({ ...(await orig<Any>()), joinFlowOnWithin: async () => flags.flow,
   joinRoute: (_n: string, f: Any) => async (req: Request) => f(db.client, await req.json(), req) }));
 vi.mock('@/lib/email', () => ({
-  notifyLoginCode: async ({ code }: { code: string }) => { mailed.codes.push(code); return { ok: true }; },
+  notifyLoginCode: async ({ code, email }: { code: string; email: string }) => { mailed.codes.push(code); mailed.to.push(email); return { ok: true }; },
   notifyAccountClosed: async () => { mailed.closed++; return { ok: true }; },
+  notifyAdminJoinCodeLoad: async () => ({ ok: true }),
 }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<Any>()), after: (f: () => unknown) => { void f(); } }));
 vi.mock('@/lib/auth/member-session', () => ({ mintMemberSession: async () => ({ ok: true, body: { ok: true, athleteId: 'a1' } }) }));
@@ -59,6 +60,7 @@ beforeEach(() => {
   db = make();
   db.tables.athletes.push({ id: 'a1', email: A, name: 'Owner', group_id: null, status: 'active', approved: true, role: 'runner', is_academy: false });
   mailed.codes = [];
+  mailed.to = [];
   mailed.closed = 0;
   vi.useFakeTimers({ toFake: ['Date'] });
   now = Date.parse('2026-12-28T08:00:00Z');
@@ -426,15 +428,18 @@ describe('the sign-up flow\'s request for a code', () => {
       later(16 * 60_000);
       for (const email of [A, other]) await call({ action: 'send', email, device: `fill-device-${n}-0123456789abcdef` }, `10.50.${n}.1`);
     }
-    const before = mailed.codes.length;
+    const before = mailed.to.length;
     later(16 * 60_000);
     const ask = (email: string) => joinCode(new Request('http://x/api/public/join/code', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.51.0.1' }, body: JSON.stringify({ email }) }));
     const member = await ask(A);
     const stranger = await ask(other);
     expect([member.status, await member.json()]).toEqual([stranger.status, await stranger.json()]);
     expect(member.status).toBe(200);
-    // Past the member's ceiling no code goes to the member's address.
-    expect(mailed.codes.length - before).toBeLessThanOrEqual(1);
+    // The mail is sent after the answer: let it finish.
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+    // Past the member's ceiling no code goes to the member's address; the other address still gets its own.
+    expect(mailed.to.slice(before).filter((e) => e === A)).toHaveLength(0);
+    expect(mailed.to.slice(before).filter((e) => e === other)).toHaveLength(1);
   });
 });
 
