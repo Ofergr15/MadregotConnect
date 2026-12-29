@@ -174,12 +174,15 @@ describe('Race Pace screen', () => {
   });
 
   it('sends no save and shows no "couldn\'t save" line when a run ends before 470 is pasted', async () => {
-    fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
+    // As the route answers then: the board read 503 with no run mark, and a save without a mark 400.
+    fetchMock.mockImplementation(async (_url: unknown, init?: RequestInit) =>
+      new Response('{}', { status: init?.method === 'POST' ? 400 : 503 }));
     const { findByText, getByText, queryByText } = wrap(<RacePaceGame />);
     await findByText(he.racePace.notSetUp);
     fireEvent.click(getByText(he.racePace.run));
     act(() => h.onState!('over', { meters: 300, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 30_000 }));
     await findByText(he.racePace.youRan);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
     expect(queryByText(he.racePace.saveFailed)).toBeNull();
   });
