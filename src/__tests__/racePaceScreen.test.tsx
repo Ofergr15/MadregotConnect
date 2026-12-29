@@ -172,6 +172,17 @@ describe('Race Pace screen', () => {
     fireEvent.click(getByText(he.racePace.run));
     expect(h.calls).toContain('start');
   });
+
+  it('sends no save and shows no "couldn\'t save" line when a run ends before 470 is pasted', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
+    const { findByText, getByText, queryByText } = wrap(<RacePaceGame />);
+    await findByText(he.racePace.notSetUp);
+    fireEvent.click(getByText(he.racePace.run));
+    act(() => h.onState!('over', { meters: 300, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 30_000 }));
+    await findByText(he.racePace.youRan);
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
+    expect(queryByText(he.racePace.saveFailed)).toBeNull();
+  });
 });
 
 describe('Race Pace home card', () => {

@@ -2,7 +2,7 @@
 
 // Race Pace host for the web app (flag `race_pace_game`). The engine (lib/games/race-pace/engine.ts) plays the game on
 // the canvas; this screen draws the menus around it, reads the bests from /api/games/race-pace and saves a finished
-// run there. While migration 470 is unapplied the API answers 503 and the game still plays, with nothing saved.
+// run there. While migration 470 is unapplied the board read answers 503 and the game still plays, with nothing saved.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -45,6 +45,9 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
   const [runner, setRunner] = useState<CharacterId>(readRunner);
   const [bests, setBests] = useState<Record<string, Bests>>({});
   const [saved, setSaved] = useState<Saved>('unknown');
+  // The same value for onEnd, which keeps the callback it was given when the run started.
+  const savedRef = useRef<Saved>('unknown');
+  const markSaved = (v: Saved) => { savedRef.current = v; setSaved(v); };
   const [result, setResult] = useState<{ meters: number; isPb: boolean; gelsUsed: number } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const courseRef = useRef(course);
@@ -63,9 +66,9 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
   const load = useCallback(async (c: CourseId) => {
     try {
       const res = await fetch(`/api/games/race-pace?course=${c}`, { headers: await bearerHeaders(false), cache: 'no-store' });
-      if (res.status === 503) { setSaved('not_set_up'); return; }
+      if (res.status === 503) { markSaved('not_set_up'); return; }
       if (!res.ok) return;
-      setSaved('on');
+      markSaved('on');
       const body = (await res.json()) as Bests & { runToken?: unknown };
       keepToken(body);
       setBests((b) => ({ ...b, [c]: body }));
@@ -81,15 +84,18 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
     sessionBest.current[c] = Math.max(sessionBest.current[c] ?? 0, i.meters);
     setSaveFailed(false);
     if (i.meters <= 0) return;
+    // Scores aren't switched on on the server yet (the board read answered 503): nothing to save, and the
+    // "not saved yet" note already says so, so no request and no "couldn't save" line.
+    if (savedRef.current === 'not_set_up') return;
     try {
       const res = await fetch('/api/games/race-pace', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({ course: c, meters: i.meters, durationMs: i.durationMs, gelsUsed: i.gelsUsed, runToken: runToken.current }),
       });
-      if (res.status === 503) { setSaved('not_set_up'); return; }
+      if (res.status === 503) { markSaved('not_set_up'); return; }
       if (!res.ok) { setSaveFailed(true); return; }
-      setSaved('on');
+      markSaved('on');
       const body = (await res.json()) as Bests & { newPersonalBest?: boolean; runToken?: unknown };
       keepToken(body);
       setBests((b) => ({ ...b, [c]: body }));
