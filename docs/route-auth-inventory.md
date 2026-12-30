@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (733 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (738 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -153,12 +153,14 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/online/season` | GET,PUT | onlineStaffGate | verified |
 | `/api/academy/online/track` | PUT | onlineStaffGate | verified |
 | `/api/academy/pace-update` | POST | buildCoachTools, notifyPaceUpdate, requireTraineeAccess, reresolveFuturePlans | verified |
+| `/api/academy/paces-in-force` | GET | requireSession | verified |
 | `/api/academy/payments` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/academy/plan-inputs` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/queue` | GET | requireStaffCaller | verified |
 | `/api/academy/race-plan` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/academy/read-nudge` | POST | notifyAthlete, requirePackLeader, resolveVerifiedCaller, staff | verified |
 | `/api/academy/readiness` | GET | buildCoachTools, requireCallerForAthlete, resolveVerifiedCaller | verified |
+| `/api/academy/run-match` | DELETE,GET,PUT | requireTraineeAccess | verified |
 | `/api/academy/register` | GET,POST | acceptImported, notifyStaff | allowlisted |
 | `/api/academy/registration` | GET,PUT | requireAcademyManager | verified |
 | `/api/academy/registrations` | GET | requireAcademyManager | verified |
@@ -339,6 +341,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/sponsors/logo` | POST | clubSponsorsGate | verified |
 | `/api/admin/sponsors` | GET,POST | clubSponsorsGate | verified |
 | `/api/admin/status` | GET | requireStaff | verified |
+| `/api/admin/super/roles` | POST | resolveVerifiedCaller | verified |
 | `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | verified |
 | `/api/admin/store/orders/[id]/email-preview` | GET | resolveVerifiedCaller | verified |
@@ -479,6 +482,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/cron/sync` | GET,POST | runScheduledHistoryBackfill | cron |
 | `/api/cron/tick` | GET,POST | afterPackMove, dispatchDueTestReminders, dispatchMorningReminders, dispatchScheduledMoments, gateState, notifyAthlete, notifyStaff, reconcileResolvedReports, runPainFollowups, runPendingReminders, runPodiumPushes, runScheduledPlanPublishes, runSessionPhotoFolders, sendDuePolls, sendEveningWatchReminders, sendMeetupReminders, sendPushLocalized, sendSoonReminders | cron |
 | `/api/cron/wellness` | GET,POST | - | cron |
+| `/api/cron/wellness-west` | GET,POST | - | cron |
 | `/api/cron/week-summary-push` | GET | - | cron (fails closed without CRON_SECRET; dry run, sends nothing) |
 | `/api/cron/workout-watch` | GET,POST | sendPushLocalized | cron |
 | `/api/cron/your-week` | GET | - | cron |
