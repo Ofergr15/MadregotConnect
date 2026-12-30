@@ -38,6 +38,7 @@ vi.mock('axios', () => ({
 import { POST } from '@/app/api/me/data-sources/garmin/ticket/route';
 import { GET as stravaCallback } from '@/app/api/strava/callback/route';
 import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
+import { resetOauthConsumerCache } from '@/lib/garmin/auth-mfa';
 import { BRAKE_MS, garminBrakeRemaining, resetGarminBrake, tripGarminBrake } from '@/lib/garmin/auth-guard';
 import { ALERT_EVERY_MS, connectFailureKey, parseConnectFailure, recordConnectFailure } from '@/lib/data-sources/connect-failure';
 import { noteGarminTryFailed, resetHeldTries, tryAnswer } from '@/lib/garmin/connect-tries';
@@ -63,7 +64,7 @@ beforeEach(() => {
   process.env.STRAVA_CLIENT_ID = 'c'; process.env.STRAVA_CLIENT_SECRET = 's';
   h.sent.length = 0; h.preauth.length = 0; h.calls.length = 0;
   h.me = ''; h.afterStrava = null; h.key = null;
-  resetGarminBrake(); resetHeldTries();
+  resetGarminBrake(); resetHeldTries(); resetOauthConsumerCache();
   db.tables.app_settings.length = 0; db.tables.athletes.length = 0; db.tables.onboarding_events.length = 0;
   for (const id of [ME, OTHER]) db.tables.athletes.push({ id, garmin_auth: null, garmin_auth_failed_at: null, garmin_last_sync_at: null, strava_auth: null, strava_auth_failed_at: null, strava_athlete_id: null, data_source: null });
   for (const m of ['error', 'info', 'warn'] as const) vi.spyOn(console, m).mockImplementation(() => {});

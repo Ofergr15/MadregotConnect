@@ -466,6 +466,27 @@ async function exchangeOrResume(
 }
 
 /**
+ * The public OAuth consumer key file (Garmin's mobile app key, hosted on S3), asked once per instance and kept CONSUMER_TTL_MS.
+ * It is not on Garmin's host and never what Garmin limits, but a connect asked for it every time: one more outbound hop before
+ * the call that is limited, and a way to fail (`oauth_consumer`). A failed read of a held copy falls back to it.
+ */
+const CONSUMER_TTL_MS = 6 * 60 * 60_000;
+let consumerHeld: { value: { consumer_key: string; consumer_secret: string }; at: number } | null = null;
+export const resetOauthConsumerCache = (): void => { consumerHeld = null; };
+async function consumerFile(quiet: boolean): Promise<{ consumer_key: string; consumer_secret: string }> {
+  if (consumerHeld && Date.now() - consumerHeld.at < CONSUMER_TTL_MS) return consumerHeld.value;
+  try {
+    const res = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, quiet, () => garminCall({ op: 'oauth_consumer', endpoint: OAUTH_CONSUMER_URL }, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin })));
+    const v = res.data;
+    if (v && typeof v.consumer_key === 'string' && typeof v.consumer_secret === 'string') consumerHeld = { value: v, at: Date.now() };
+    return v;
+  } catch (err) {
+    if (consumerHeld) return consumerHeld.value;
+    throw err;
+  }
+}
+
+/**
  * Ticket → OAuth1 → OAuth2. `loginUrl` must be the `service=` the ticket was
  * issued for: SSO tickets are bound to their service, so a ticket minted for the
  * native app's return URL is exchanged with that URL, not with `sso/embed`.
@@ -476,9 +497,8 @@ export async function exchangeTicketForTokens(
   /** `quiet`: no Sentry here; the thrown error carries `garminStep` / `garminPath` for the caller's own report. */
   { quiet = false }: { quiet?: boolean } = {},
 ): Promise<{ oauth1: any; oauth2: any }> {
-  // Fetch OAuth consumer credentials
-  const consumerRes = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, quiet, () => garminCall({ op: 'oauth_consumer', endpoint: OAUTH_CONSUMER_URL }, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin })));
-  const consumer = consumerRes.data;
+  // The OAuth consumer credentials: the same file every time, so read once per instance (see `consumerFile`).
+  const consumer = await consumerFile(quiet);
 
   // Get OAuth1 token
   const OAuth = require('oauth-1.0a');
