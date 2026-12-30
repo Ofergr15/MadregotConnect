@@ -54,10 +54,12 @@ export function isPlausibleGarminTicket(ticket: unknown): ticket is string {
  * (null). The values are credentials: this never logs or echoes them.
  */
 const TOKEN_VALUE = /^[A-Za-z0-9._~+/=:%-]{1,512}$/;
+/** Garmin's `mfa_expiration_timestamp` once URL-decoded: `2026-12-30 19:12:00.000` (one space). Only this key may carry it. */
+const MFA_STAMP = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?$/;
 export function parseAppOauth1(input: unknown): import('@/lib/garmin/auth-mfa').OAuth1Token | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const o = input as Record<string, unknown>;
-  const pick = (k: string): string | undefined => (typeof o[k] === 'string' && TOKEN_VALUE.test(o[k] as string) ? (o[k] as string) : undefined);
+  const pick = (k: string): string | undefined => (typeof o[k] === 'string' && (TOKEN_VALUE.test(o[k] as string) || (k === 'mfa_expiration_timestamp' && MFA_STAMP.test(o[k] as string))) ? (o[k] as string) : undefined);
   const oauth_token = pick('oauth_token');
   const oauth_token_secret = pick('oauth_token_secret');
   if (!oauth_token || !oauth_token_secret) return null;
