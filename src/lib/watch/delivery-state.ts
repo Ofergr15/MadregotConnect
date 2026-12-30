@@ -1,9 +1,3 @@
-import type { createServerClient } from '@/lib/supabase/server';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { errorCode } from '@/lib/errors/swallowed';
-
-type Db = Pick<ReturnType<typeof createServerClient>, 'from'>;
-
 /**
  * Where one workout of the trainee's week stands on its way to the watch, from what `workout_deliveries` already records
  * (status pending/success/failed, error_message, created_at, device_confirmed_at). Nothing new is stored.
@@ -77,15 +71,4 @@ export function deliveryStates(rows: DeliveryRow[], keyed: Map<string, Set<strin
   for (const [d, list] of dates) { const s = stateOf(list, now); if (s) out.byDate.set(d, s); }
   for (const [k, list] of keys) { const s = stateOf(list, now); if (s) out.byKey.set(k, s); }
   return out;
-}
-
-/** The trainee's own rows between two dates. Empty on any failure (it is an extra to the card, never the card). */
-export async function readDeliveryRows(db: Db, athleteId: string, from: string, to: string): Promise<DeliveryRow[]> {
-  try {
-    const q = (cols: string) => db.from('workout_deliveries').select(cols).eq('athlete_id', athleteId).gte('workout_date', from).lte('workout_date', to).order('created_at', { ascending: false }).limit(500);
-    let res = await q('workout_date, status, created_at, error_message, device_confirmed_at, workout_key');
-    if (res.error && isMissingColumn(res.error)) res = await q('workout_date, status, created_at, error_message');
-    if (res.error) { console.error('[watch] delivery states not read:', errorCode(res.error)); return []; }
-    return (res.data || []) as unknown as DeliveryRow[];
-  } catch (e) { console.error('[watch] delivery states not read:', errorCode(e)); return []; }
 }

@@ -51,7 +51,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
-    const { payload } = await loadTraineeToday(supabase, athleteId, { write: !caller.viewingAsBy, me });
+    const { payload } = await loadTraineeToday(supabase, athleteId, { write: !caller.viewingAsBy, me, deliveryState: new URL(request.url).searchParams.get('delivery') === '1' });
     // "View as" the trainee: no sleep and no resting HR, and nothing said about why.
     if ('body' in payload && viewingOwnOf(caller, athleteId)) payload.body = { sleep: null, rhr: null, missing: { sleep: null, rhr: null } };
     return NextResponse.json(payload);

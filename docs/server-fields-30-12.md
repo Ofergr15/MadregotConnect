@@ -63,7 +63,7 @@ Every day card (and each `sameDay` card) may now carry `watchDelivery`, beside t
 - `pending` = send started, not back yet ("ממתין לשליחה, עדיין לא התקבל"). A send pending over 1 hour reads `failed` + `retry: "resend"`.
 - `received` = Garmin Connect holds it (a `success` row). It is not proof the watch synced; `confirmed` is.
 - `failed.retry` is derived from the error text (401/403/token → `reconnect_garmin`; 429/timeout/5xx → `try_later`; else `resend`). **The raw error text never leaves the server.**
-- Absent when no send was recorded. A failed or missing extra read answers nothing and never breaks the card; a database without `workout_key`/`device_confirmed_at` falls back.
+- Absent when no send was recorded. **Opt-in: `GET /api/academy/today?delivery=1`.** It reads the deliveries the home already reads (two more columns, no extra query); without the parameter the payload and the query count are byte-identical to before.
 - Exposure: none new. Own data on the route's existing gate; the same rows already drive `onWatch`/`sentAt`. App name: `watchDelivery`.
 - Not stored today: a failure of the Garmin schedule call alone (after the workout was created) when no row is written for it; if the coach wants that visible, a `schedule_error` column on `workout_deliveries` would be needed (not written: no evidence yet that the push path skips the row).
 

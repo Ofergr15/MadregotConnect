@@ -15,7 +15,7 @@ import { loadShownPacks } from './book-server';
 import { clubOlderSent } from '@/lib/watch/older-version';
 import { dayCards, sentColumns, watchDates, watchKeys, type SentRow, type SentTimes } from './day-cards';
 import { sentDateOn } from './sent-date';
-import { deliveryStates, readDeliveryRows } from '@/lib/watch/delivery-state';
+import { deliveryStates } from '@/lib/watch/delivery-state';
 import { secondWorkouts } from './same-day';
 import { withoutTwins } from './twins';
 import { showsWorkoutsApart, tellsClubWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
@@ -89,6 +89,8 @@ export async function loadTraineeToday(
     write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean;
     /** `readTraineeRow(supabase, athleteId)` already started by the caller; read here when absent. */
     me?: Promise<unknown>;
+    /** `?delivery=1`: say where each workout is on its way to the watch (`watchDelivery`, lib/watch/delivery-state.ts). Off: the payload is what it was. */
+    deliveryState?: boolean;
   },
 ): Promise<{ payload: TraineeToday | { isMember: false }; parts: TodayParts | null }> {
   const now = opts.now ?? new Date();
@@ -134,7 +136,7 @@ export async function loadTraineeToday(
     loadShownPacks(supabase),
     sentOnP.then((on) => supabase
       .from('workout_deliveries')
-      .select(sentColumns(on))
+      .select((opts.deliveryState ? `${sentColumns(true)}, error_message, device_confirmed_at` : sentColumns(on)) as ReturnType<typeof sentColumns>)
       .eq('athlete_id', athleteId)
       // The whole weeks: one of these days' workouts may stand on another day (day-cards.ts plannedDate).
       .gte('workout_date', weekStarts[0])
@@ -233,13 +235,14 @@ export async function loadTraineeToday(
     sent,
   });
 
-  // Where each workout is on its way to the watch (pending / received / failed), from the rows already kept. An extra: never throws.
+  // Where each workout is on its way to the watch (pending / received / failed), from the rows already read above (no query of its own),
+  // and only when the caller asked (`deliveryState`), so the payload without it is what it was.
   const keyedDays = new Map<string, Set<string>>();
   for (const [date, c] of Object.entries(cards)) {
     const ks = (c.sameDay ?? []).map((o) => o.workoutKey).filter((k): k is string => !!k);
     if (ks.length) keyedDays.set(date, new Set(ks));
   }
-  const states = deliveryStates(await readDeliveryRows(supabase as never, athleteId, days[0], days[days.length - 1]), keyedDays);
+  const states = deliveryStates(opts.deliveryState ? (deliveries as unknown as Array<Parameters<typeof deliveryStates>[0][number]>).filter(r => String(r.workout_date).slice(0, 10) >= days[0] && String(r.workout_date).slice(0, 10) <= days[days.length - 1]) : [], keyedDays);
   for (const [date, c] of Object.entries(cards)) {
     const mine = states.byDate.get(date);
     if (mine) c.watchDelivery = mine;
