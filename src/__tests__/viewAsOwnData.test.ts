@@ -100,7 +100,7 @@ describe('sleep and resting HR', () => {
   it('/api/wellness has no nights', async () => {
     const { GET } = await import('@/app/api/wellness/route');
     const { viewed, own } = await both(() => json(GET(req('/api/wellness'))));
-    expect(viewed).toEqual({ nights: [] });
+    expect(viewed).toEqual({ nights: [], maxHr: null });
     expect(own.nights).toHaveLength(1);
   });
 
