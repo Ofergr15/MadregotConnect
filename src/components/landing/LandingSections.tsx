@@ -12,10 +12,10 @@ const BUSINESS_HREF = '/support';
 const PACKS = [['1', '2:27–2:29'], ['2', '2:32–2:34'], ['3', '2:38–2:39'], ['4', '2:48–2:49']] as const;
 
 const TRACKS = [
-  { key: 'teams', price: 550, href: ACADEMY_HREF },
-  { key: 'online', price: 700, href: ACADEMY_HREF },
-  { key: 'u21', price: 350, href: U21_HREF },
-  { key: 'business', price: null, href: BUSINESS_HREF },
+  { key: 'teams', href: ACADEMY_HREF },
+  { key: 'online', href: ACADEMY_HREF },
+  { key: 'u21', href: U21_HREF },
+  { key: 'business', href: BUSINESS_HREF },
 ] as const;
 
 const PILLARS = ['teamValue', 'pro', 'innovation', 'inspiration'] as const;
@@ -143,7 +143,7 @@ export function LandingSections() {
 
         <h3 id="tracks" className={`${H2} mb-6 mt-14 scroll-mt-16`}>{t('tracksTitle')}</h3>
         <div className="grid gap-4 lg:grid-cols-2">
-          {TRACKS.map(({ key, price, href }) => (
+          {TRACKS.map(({ key, href }) => (
             <article key={key} className="flex flex-col overflow-hidden rounded-card bg-brand-600/20">
               <header className="rounded-card bg-brand-600/30 p-5">
                 <h4 className="text-2xl font-normal uppercase leading-tight"><bdi>{t(`${key}Name`)}</bdi></h4>
@@ -155,9 +155,8 @@ export function LandingSections() {
                   {[1, 2, 3].map((i) => <li key={i} className="py-2">{t(`${key}${i}`)}</li>)}
                 </ul>
                 <div className="mt-auto">
-                  {price && <p className="mb-3 text-xl font-bold">{t('perMonth', { price })}</p>}
                   <a href={href} className={`${BTN} bg-brand-600 text-white active:bg-brand-700`}>
-                    {t(price ? 'detailsAndSignup' : 'contactUs')}
+                    {t(key === 'business' ? 'contactUs' : 'detailsAndSignup')}
                   </a>
                 </div>
               </div>
