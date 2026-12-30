@@ -102,7 +102,7 @@ describe('club summary: empty pack', () => {
     expect(s.packs).toEqual([]);
     expect(s.adherence.byPack).toEqual([]);
     expect(s.adherence.club).toEqual([...blank].map(() => null));
-    expect(s.km).toEqual({ weeks: ['2026-12-07', '2026-12-14'], club: { current: 0, previous: 0 }, byPack: [] });
+    expect(s.km).toEqual({ weeks: ['2026-12-07', '2026-12-14'], club: { current: 0, previous: 0 }, byPack: [], academy: { current: 0, previous: 0, members: 0, active: 0 } });
     expect(s.attendance.sessions).toEqual([]);
     expect(s.painReports).toEqual({
       total: 0, byPack: [], byArea: [], history: [...blank].map(() => 0), recurring: 0, reporters: [],

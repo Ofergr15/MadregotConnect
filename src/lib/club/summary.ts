@@ -28,10 +28,12 @@ import { runsOnceOn } from '@/lib/club/runs-once';
 import { filterQualifyingRuns, PR_RUN_TYPES, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { lateOf, readWorkoutTies, tallyAthleteWeek, tiesFor } from '@/lib/club/pack-week';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { publishedByWeek, type ClubWeekRow } from '@/lib/plans/published-week';
 import { countedMembers } from '@/lib/packs/counted';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isRunType } from '@/lib/activities/sport';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -40,6 +42,8 @@ export const HISTORY_WEEKS = 8;
 
 export interface ClubViewer {
   isStaff: boolean;
+  /** The verified caller's own athlete id (never a query value). Absent = no `mine` block. */
+  athleteId?: string | null;
   /** Whose pain this staff viewer may be named (lib/feedback/pain-server painEyes). Absent = nobody's. */
   painEyes?: (athleteIds: string[]) => Promise<(id: string) => boolean>;
 }
@@ -63,7 +67,18 @@ export interface ClubSummary {
     weeks: [string, string];
     club: { current: number; previous: number };
     byPack: Array<{ packId: string; current: number; previous: number }>;
+    /** Academy members' share of the club km this week (R-fields 30.12). Aggregate: no names. */
+    academy: { current: number; previous: number; members: number; active: number };
   };
+  /**
+   * The VIEWER's own pack and own day, nothing about anybody else (no names, no faces).
+   * Null when the caller has no athlete row in the club. `rank` is by this week's pack km
+   * (same numbers as `km.byPack`), ties share a place.
+   */
+  mine: {
+    packId: string; packName: string; rank: number; packsRanked: number;
+    ranToday: boolean; packRanToday: number; packSize: number;
+  } | null;
   attendance: {
     sessions: Array<{
       date: string;
@@ -97,7 +112,7 @@ export interface ClubSummary {
   };
 }
 
-interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; created_at: string | null; approved: boolean | null }
+interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; created_at: string | null; approved: boolean | null; is_academy?: boolean | null }
 interface ActRow {
   id: string; athlete_id: string; start_time: string; distance: number | null; duration: number | null;
   moving_duration: number | null; average_pace: number | null; average_hr: number | null; activity_type: string | null; source: string | null;
@@ -115,16 +130,18 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   const from = weeks[0];
   const to = addDaysToDateStr(planWeek, 6);
 
-  const [athRes, groupsRes, plansRes] = await Promise.all([
-    db.from('athletes').select('id, name, avatar_url, group_id, created_at, approved')
-      .eq('coach_id', COACH_ID).eq('status', 'active'),
+  const athleteQuery = (cols: string) => db.from('athletes').select(cols).eq('coach_id', COACH_ID).eq('status', 'active');
+  const [athRes0, groupsRes, plansRes] = await Promise.all([
+    athleteQuery('id, name, avatar_url, group_id, created_at, approved, is_academy'),
     db.from('groups').select('id, name'),
     db.from('weekly_plans').select('id, week_start_date, athlete_id, status, parsed_workouts, created_at')
       .eq('coach_id', COACH_ID).in('week_start_date', weeks).is('athlete_id', null)
       .order('created_at', { ascending: false }),
   ]);
+  // A database without `is_academy` still answers: the academy split is then zero.
+  const athRes = athRes0.error && isMissingColumn(athRes0.error) ? await athleteQuery('id, name, avatar_url, group_id, created_at, approved') : athRes0;
   if (athRes.error) throw athRes.error;
-  const athletes = ((athRes.data || []) as AthleteRow[]).filter((a) => a.approved !== false);
+  const athletes = ((athRes.data || []) as unknown as AthleteRow[]).filter((a) => a.approved !== false);
   const ids = athletes.map((a) => a.id);
 
   const packs: PackRef[] = ((groupsRes.data || []) as Array<{ id: string; name: string }>)
@@ -291,6 +308,40 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     return { packId: p.id, total: m.length, active: m.filter((a) => activeIds.has(a.id)).length, new: m.filter(isNew).length };
   });
 
+  // ── The academy's share of the km, aggregate only ──────────────────────────
+  const academyIds = athletes.filter((a) => a.is_academy === true);
+  let acadCur = 0; let acadPrev = 0;
+  for (const a of academyIds) {
+    const b = volume.byAthlete.get(a.id) || [];
+    acadPrev += b[0]?.meters || 0;
+    acadCur += b[1]?.meters || 0;
+  }
+  const academy = {
+    current: Math.round(acadCur / 1000), previous: Math.round(acadPrev / 1000),
+    members: academyIds.length, active: academyIds.filter((a) => activeIds.has(a.id)).length,
+  };
+
+  // ── The viewer's own pack and day (counts only) ────────────────────────────
+  const me = viewer.athleteId ? byId.get(viewer.athleteId) : undefined;
+  let mine: ClubSummary['mine'] = null;
+  if (me?.group_id) {
+    const myPack = packs.find((p) => p.id === me.group_id);
+    if (myPack) {
+      const myKm = kmByPack.find((k) => k.packId === myPack.id)?.current ?? 0;
+      const ranToday = new Set<string>();
+      for (const r of acts) {
+        if (copies.has(r.id) || !isRunType(r.activity_type) || !(Number(r.distance) > 0)) continue;
+        if (activityLocalDateStr(r.start_time) === today) ranToday.add(r.athlete_id);
+      }
+      const members = athletes.filter((a) => a.group_id === myPack.id);
+      mine = {
+        packId: myPack.id, packName: myPack.name,
+        rank: 1 + kmByPack.filter((k) => k.current > myKm).length, packsRanked: kmByPack.length,
+        ranToday: ranToday.has(me.id), packRanToday: members.filter((a) => ranToday.has(a.id)).length, packSize: members.length,
+      };
+    }
+  }
+
   return {
     planWeek,
     activityWeek,
@@ -301,7 +352,9 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       weeks: [volume.weeks[0], volume.weeks[1]] as [string, string],
       club: { current: kmByPack.reduce((s, p) => s + p.current, 0), previous: kmByPack.reduce((s, p) => s + p.previous, 0) },
       byPack: kmByPack,
+      academy,
     },
+    mine,
     attendance: { sessions },
     painReports: {
       total: thisWeek.length,

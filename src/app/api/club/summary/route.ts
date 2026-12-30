@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const isStaff = caller.isSuperUser || caller.isStaff;
     const db = createServerClient();
     const choice = weekChoiceOf(request);
-    const summary = await loadClubSummary(db, { isStaff, painEyes: (ids) => painEyes(db, caller, ids) }, new Date(), choice.startDay);
+    const summary = await loadClubSummary(db, { isStaff, athleteId: caller.viewingAsBy ? null : caller.athleteId, painEyes: (ids) => painEyes(db, caller, ids) }, new Date(), choice.startDay);
     return NextResponse.json({ ...summary, ...choice.echo });
   } catch (err: any) {
     console.error('GET /api/club/summary error:', errorCode(err));

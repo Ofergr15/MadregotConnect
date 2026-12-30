@@ -19,7 +19,7 @@ const P1 = 'pack-1';
 const P2 = 'pack-2';
 
 const ATHLETES = [
-  { id: 'a1', name: 'נועה', avatar_url: null, group_id: P1, created_at: '2025-01-01T00:00:00Z', approved: true },
+  { id: 'a1', name: 'נועה', avatar_url: null, group_id: P1, created_at: '2025-01-01T00:00:00Z', approved: true, is_academy: true },
   { id: 'a2', name: 'רון', avatar_url: null, group_id: P1, created_at: '2026-12-14T09:00:00Z', approved: true },
   { id: 'a3', name: 'שירה', avatar_url: null, group_id: P2, created_at: '2025-01-01T00:00:00Z', approved: true },
 ];
@@ -35,6 +35,7 @@ function rowsFor(op: Op): unknown[] {
     case 'weekly_plans': return [PLAN];
     case 'athlete_activities': return [
       { id: 'r1', athlete_id: 'a1', start_time: '2026-12-14T06:00:00Z', distance: 10000, duration: 3000, moving_duration: 3000, average_pace: 300, average_hr: 140, activity_type: 'running' },
+      { id: 'r3', athlete_id: 'a1', start_time: '2026-12-17T06:00:00Z', distance: 3000, duration: 900, moving_duration: 900, average_pace: 300, average_hr: 140, activity_type: 'running' },
       { id: 'r2', athlete_id: 'a1', start_time: '2026-12-08T06:00:00Z', distance: 8000, duration: 2400, moving_duration: 2400, average_pace: 300, average_hr: 140, activity_type: 'running' },
     ];
     case 'pain_reports': return [
@@ -110,7 +111,7 @@ describe('club summary', () => {
     expect(s.adherence.weeks).toHaveLength(9);
     expect(s.adherence.weeks.at(-1)).toBe('2026-12-13');
     expect(s.km.weeks).toEqual(['2026-12-07', '2026-12-14']);
-    expect(s.km.byPack.find((p) => p.packId === P1)).toEqual({ packId: P1, current: 10, previous: 8 });
+    expect(s.km.byPack.find((p) => p.packId === P1)).toEqual({ packId: P1, current: 13, previous: 8 });
     // Monday's session: a1 ran it, a2 joined that day and didn't → 50% for pack 1.
     expect(s.adherence.byPack.find((p) => p.packId === P1)?.pct.at(-1)).toBe(50);
     expect(ops.some((o) => o.table === 'weekly_km_snapshots')).toBe(false);
@@ -120,5 +121,22 @@ describe('club summary', () => {
     const s = await loadClubSummary(supabase, { isStaff: false }, NOW);
     expect(s.members).toMatchObject({ total: 3, active: 1, new: 1 });
     expect(s.members.byPack.find((p) => p.packId === P1)).toEqual({ packId: P1, total: 2, active: 1, new: 1 });
+  });
+
+  it('gives the viewer their own pack rank, ran-today and the academy split, with no names', async () => {
+    const s = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a2' }, NOW);
+    expect(s.mine).toEqual({ packId: P1, packName: expect.any(String), rank: 1, packsRanked: 2, ranToday: false, packRanToday: 1, packSize: 2 });
+    expect(s.km.academy).toEqual({ current: 13, previous: 8, members: 1, active: 1 });
+    const other = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a3' }, NOW);
+    expect(other.mine).toMatchObject({ packId: P2, rank: 2, ranToday: false, packRanToday: 0, packSize: 1 });
+    const runner = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a1' }, NOW);
+    expect(runner.mine?.ranToday).toBe(true);
+    const json = JSON.stringify(runner);
+    for (const a of ATHLETES) expect(json).not.toContain(a.name as string);
+  });
+
+  it('has no mine block without a verified athlete or for one outside the club', async () => {
+    expect((await loadClubSummary(supabase, { isStaff: false }, NOW)).mine).toBeNull();
+    expect((await loadClubSummary(supabase, { isStaff: false, athleteId: 'nobody' }, NOW)).mine).toBeNull();
   });
 });
