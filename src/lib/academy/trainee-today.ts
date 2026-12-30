@@ -92,6 +92,8 @@ export interface TodayCard {
   onWatch: boolean;
   /** When it was sent, by our own record (`watch_sent_date`). With `onWatch` only; absent = not said. */
   sentAt?: string;
+  /** Where this workout is on its way to the watch (lib/watch/delivery-state.ts). Absent: no send recorded for it. */
+  watchDelivery?: import('@/lib/watch/delivery-state').DeliveryState;
   /** ⚡ planned, at the threshold valid that day. Null without a test. */
   expectedLoad: number | null;
   /** Today's run is in. */

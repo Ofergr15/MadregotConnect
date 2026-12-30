@@ -15,6 +15,7 @@ import { loadShownPacks } from './book-server';
 import { clubOlderSent } from '@/lib/watch/older-version';
 import { dayCards, sentColumns, watchDates, watchKeys, type SentRow, type SentTimes } from './day-cards';
 import { sentDateOn } from './sent-date';
+import { deliveryStates, readDeliveryRows } from '@/lib/watch/delivery-state';
 import { secondWorkouts } from './same-day';
 import { withoutTwins } from './twins';
 import { showsWorkoutsApart, tellsClubWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
@@ -231,6 +232,22 @@ export async function loadTraineeToday(
     keys: sentKeys,
     sent,
   });
+
+  // Where each workout is on its way to the watch (pending / received / failed), from the rows already kept. An extra: never throws.
+  const keyedDays = new Map<string, Set<string>>();
+  for (const [date, c] of Object.entries(cards)) {
+    const ks = (c.sameDay ?? []).map((o) => o.workoutKey).filter((k): k is string => !!k);
+    if (ks.length) keyedDays.set(date, new Set(ks));
+  }
+  const states = deliveryStates(await readDeliveryRows(supabase as never, athleteId, days[0], days[days.length - 1]), keyedDays);
+  for (const [date, c] of Object.entries(cards)) {
+    const mine = states.byDate.get(date);
+    if (mine) c.watchDelivery = mine;
+    for (const o of c.sameDay ?? []) {
+      const st = o.workoutKey ? states.byKey.get(`${date}|${o.workoutKey}`) : undefined;
+      if (st) o.watchDelivery = st;
+    }
+  }
 
   // ── The invitation ──
   const inviteRow = inviteRes.error ? null : ((inviteRes.data || [])[0] as Record<string, unknown> | undefined) ?? null;
