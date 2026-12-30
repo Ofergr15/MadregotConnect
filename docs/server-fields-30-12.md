@@ -86,6 +86,9 @@ PATCH { "maxHrBpm": 120..230 | null [, "athleteId"] } → { "maxHr": {…as abov
 - Exposure: all own numbers; staff may read/write another athlete's (same as the profile and the run details). The one WRITE is `max_hr_bpm`, which also changes how the athlete's %-HR plan steps are graded (`academy/segments`): that is the reason it is self-or-staff, range-checked and refused in view-as. Youth: not special-cased (own data only).
 - Resting HR for 8 weeks is item 3 (`/api/wellness?days=56`).
 
+## 7. Event cover photo — nothing to add (verified read-only, 30.12)
+Already there since migration 184: `events.cover_image_url`. `GET /api/events` and `GET /api/events/[id]` return the whole row (`select('*')`), so the key is `cover_image_url` (snake_case: the app maps it to `coverURL`); `POST /api/events` accepts it and `PATCH /api/events/[id]` allows it; the upload is `POST /api/events/images` (multipart `file`, `slot=cover`, staff only, re-encoded to a 1600×900 WebP with EXIF stripped, public `event-images` bucket) and returns `{ url }` to store. No migration 471, no code change. The cover URL is club-visible, as the event itself is.
+
 ## Migrations
 Only `470_wellness_sleep_times.sql` (optional: everything works without it, bedtime/wake stay `null`). Items 5 and 6 need none.
 
