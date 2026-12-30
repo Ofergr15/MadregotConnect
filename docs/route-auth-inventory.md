@@ -578,6 +578,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/me/data-sources/sync` | POST | requireAthlete | verified |
 | `/api/me/data-sources` | GET | requireAthlete | verified |
 | `/api/me/email` | GET,POST | requireAthlete | verified |
+| `/api/me/my-data` | GET,PATCH | resolveVerifiedCaller, mayActFor | verified |
 | `/api/me/password` | GET,POST | requireAthlete | verified |
 | `/api/me/plan-history` | GET | requireAthlete | verified |
 | `/api/me/plan-scores` | GET | resolveVerifiedCaller | verified |
