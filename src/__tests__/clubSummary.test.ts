@@ -125,10 +125,11 @@ describe('club summary', () => {
 
   it('gives the viewer their own pack rank, ran-today and the academy split, with no names', async () => {
     const s = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a2' }, NOW);
-    expect(s.mine).toEqual({ packId: P1, packName: expect.any(String), rank: 1, packsRanked: 2, ranToday: false, packRanToday: 1, packSize: 2 });
-    expect(s.km.academy).toEqual({ current: 13, previous: 8, members: 1, active: 1 });
+    expect(s.mine).toEqual({ packId: P1, packName: expect.any(String), rank: 1, packsRanked: 2, ranToday: false, packRanToday: null, packSize: 2 });
+    // One academy member: a total of one person is withheld.
+    expect(s.km.academy).toBeNull();
     const other = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a3' }, NOW);
-    expect(other.mine).toMatchObject({ packId: P2, rank: 2, ranToday: false, packRanToday: 0, packSize: 1 });
+    expect(other.mine).toMatchObject({ packId: P2, rank: 2, ranToday: false, packRanToday: null, packSize: 1 });
     const runner = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a1' }, NOW);
     expect(runner.mine?.ranToday).toBe(true);
     const json = JSON.stringify(runner);
@@ -138,5 +139,15 @@ describe('club summary', () => {
   it('has no mine block without a verified athlete or for one outside the club', async () => {
     expect((await loadClubSummary(supabase, { isStaff: false }, NOW)).mine).toBeNull();
     expect((await loadClubSummary(supabase, { isStaff: false, athleteId: 'nobody' }, NOW)).mine).toBeNull();
+  });
+
+  it('gives the own-pack ran-today count and the academy total once more than two people are in them', async () => {
+    const extra = ['a4', 'a5'].map((id) => ({ id, name: id, avatar_url: null, group_id: P1, created_at: '2025-01-01T00:00:00Z', approved: true, is_academy: true }));
+    ATHLETES.push(...extra);
+    try {
+      const s = await loadClubSummary(supabase, { isStaff: false, athleteId: 'a2' }, NOW);
+      expect(s.mine).toMatchObject({ packSize: 4, packRanToday: 1 });
+      expect(s.km.academy).toEqual({ current: 13, previous: 8, members: 3, active: 1 });
+    } finally { ATHLETES.length -= extra.length; }
   });
 });

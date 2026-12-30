@@ -123,7 +123,7 @@ describe('GET /api/club/summary: empty club', () => {
         club: Array(9).fill(null),
         byPack: [],
       },
-      km: { weeks: ['2026-12-07', '2026-12-14'], club: { current: 0, previous: 0 }, byPack: [], academy: { current: 0, previous: 0, members: 0, active: 0 } },
+      km: { weeks: ['2026-12-07', '2026-12-14'], club: { current: 0, previous: 0 }, byPack: [], academy: null },
       mine: null,
       attendance: { sessions: [] },
       painReports: { total: 0, byPack: [], byArea: [], history: Array(9).fill(0), recurring: 0, reporters },

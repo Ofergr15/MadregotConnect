@@ -32,6 +32,7 @@ Gate unchanged (`resolveVerifiedCaller`, any verified member). New keys:
 - `mine.rank`: rank of the viewer's own pack by this week's pack km (same numbers as `km.byPack[].current`; Monday activity week, or Sunday with `week=plan`); ties share a place. Drawing "הדבוקה שלכם במקום N".
 - `mine.ranToday`: the viewer ran today (Israel date, runs only, a Strava copy of a Garmin run counted once). `mine.packRanToday`: how many of the viewer's OWN pack ran today, out of `packSize`. No other pack's today-count is sent.
 - `mine` is `null` with no verified athlete, in view-as, for someone outside the club or without a pack. Identity comes from the JWT, never a query value.
+- **Small groups (security review 30.12):** `mine.packRanToday` is `null` when the viewer's pack has 2 or fewer members, and `km.academy` is `null` while 2 or fewer members are academy (with the viewer's own run known, the count/total would name the other person). `mine.ranToday` is the viewer's own and always given.
 - `km.academy`: km this/previous week of members flagged `athletes.is_academy` ("מהם X מתוך Y": `active` of `members`; "+N ק״מ מהאקדמיה": `current`). Without the column: zeros.
 - App names: `mine.*`, `km.academy.*`.
 

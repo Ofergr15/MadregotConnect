@@ -19,6 +19,12 @@ export const dynamic = 'force-dynamic';
  * counts. Recorded exposure change, 2026-12-18. A staff caller is named only the reporters
  * whose pain they may see (staffMaySeePain); the counts stay the club's.
  * `week=plan`: the km weeks are Sunday to Saturday, like the plan weeks beside them.
+ *
+ * `mine` (2026-12-30): the VIEWER's own pack only: its km rank among the packs, whether they ran today, how many of that pack ran today.
+ * Identity is the JWT (null in view-as / no athlete row). No names, ids or faces. `packRanToday` is null for a pack of 2 or fewer: with
+ * their own run known, the count would name the other one.
+ * `km.academy` (2026-12-30): the academy's km and member/active counts, an aggregate for every member. Null while 2 or fewer members
+ * are academy, for the same reason.
  */
 export async function GET(request: Request) {
   try {

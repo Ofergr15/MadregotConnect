@@ -40,6 +40,9 @@ type Db = ReturnType<typeof createServerClient>;
 /** Plan weeks of adherence/pain history before the current one. */
 export const HISTORY_WEEKS = 8;
 
+/** An aggregate over this many people or fewer is not given: with the viewer's own run known, it names the others. */
+export const MIN_GROUP = 2;
+
 export interface ClubViewer {
   isStaff: boolean;
   /** The verified caller's own athlete id (never a query value). Absent = no `mine` block. */
@@ -67,8 +70,8 @@ export interface ClubSummary {
     weeks: [string, string];
     club: { current: number; previous: number };
     byPack: Array<{ packId: string; current: number; previous: number }>;
-    /** Academy members' share of the club km this week (R-fields 30.12). Aggregate: no names. */
-    academy: { current: number; previous: number; members: number; active: number };
+    /** Academy members' share of the club km this week (R-fields 30.12). Aggregate: no names. Null while 2 or fewer members are academy: a total of one or two people is theirs (MIN_GROUP). */
+    academy: { current: number; previous: number; members: number; active: number } | null;
   };
   /**
    * The VIEWER's own pack and own day, nothing about anybody else (no names, no faces).
@@ -77,7 +80,7 @@ export interface ClubSummary {
    */
   mine: {
     packId: string; packName: string; rank: number; packsRanked: number;
-    ranToday: boolean; packRanToday: number; packSize: number;
+    ranToday: boolean; packRanToday: number | null; packSize: number;
   } | null;
   attendance: {
     sessions: Array<{
@@ -316,7 +319,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     acadPrev += b[0]?.meters || 0;
     acadCur += b[1]?.meters || 0;
   }
-  const academy = {
+  const academy = academyIds.length <= MIN_GROUP ? null : {
     current: Math.round(acadCur / 1000), previous: Math.round(acadPrev / 1000),
     members: academyIds.length, active: academyIds.filter((a) => activeIds.has(a.id)).length,
   };
@@ -337,7 +340,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       mine = {
         packId: myPack.id, packName: myPack.name,
         rank: 1 + kmByPack.filter((k) => k.current > myKm).length, packsRanked: kmByPack.length,
-        ranToday: ranToday.has(me.id), packRanToday: members.filter((a) => ranToday.has(a.id)).length, packSize: members.length,
+        ranToday: ranToday.has(me.id), packRanToday: members.length <= MIN_GROUP ? null : members.filter((a) => ranToday.has(a.id)).length, packSize: members.length,
       };
     }
   }
