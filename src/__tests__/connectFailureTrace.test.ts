@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
-const h = vi.hoisted(() => ({ sent: [] as Array<{ msg: string; tags: Record<string, string> }>, preauth: [] as unknown[], calls: [] as string[], me: '', afterStrava: null as Error | null, key: null as unknown }));
+const h = vi.hoisted(() => ({ sent: [] as Array<{ msg: string; tags: Record<string, string> }>, preauth: [] as unknown[], exchange: [] as unknown[], calls: [] as string[], me: '', afterStrava: null as Error | null, key: null as unknown }));
 vi.mock('@sentry/nextjs', () => ({ captureMessage: (msg: string, o: { tags: Record<string, string> }) => { h.sent.push({ msg, tags: o.tags }); } }));
 
 const ME = '00000000-0000-4000-8000-000000000001';
@@ -30,7 +30,12 @@ vi.mock('axios', () => ({
       if (answer) throw answer;
       return { data: 'oauth_token=t&oauth_token_secret=ts' };
     },
-    post: async () => ({ data: { access_token: 'SECRETTOKEN' } }),
+    post: async (url: string) => {
+      h.calls.push(url.split('?')[0]);
+      const answer = h.exchange.shift();
+      if (answer) throw answer;
+      return { data: { access_token: 'SECRETTOKEN' } };
+    },
     create: () => ({ interceptors: { response: { use: () => {} } } }),
   },
 }));
@@ -62,7 +67,7 @@ beforeEach(() => {
   for (const k of ['ENCRYPTION_KEY', 'STRAVA_CLIENT_ID', 'STRAVA_CLIENT_SECRET']) env[k] = process.env[k];
   process.env.ENCRYPTION_KEY = 'ab'.repeat(32);
   process.env.STRAVA_CLIENT_ID = 'c'; process.env.STRAVA_CLIENT_SECRET = 's';
-  h.sent.length = 0; h.preauth.length = 0; h.calls.length = 0;
+  h.sent.length = 0; h.preauth.length = 0; h.exchange.length = 0; h.calls.length = 0;
   h.me = ''; h.afterStrava = null; h.key = null;
   resetGarminBrake(); resetHeldTries(); resetOauthConsumerCache();
   db.tables.app_settings.length = 0; db.tables.athletes.length = 0; db.tables.onboarding_events.length = 0;
@@ -303,5 +308,72 @@ describe('Strava link', () => {
     await back({ error: 'access_denied' }, `link.${Buffer.from(ME).toString('base64url')}.1.x.y`);
     await back({ error: 'access_denied' }, 'login');
     expect(db.tables.app_settings).toEqual([]);
+  });
+});
+
+describe('the app made the preauthorized call itself (oauth1 in the body)', () => {
+  const OAUTH1 = { oauth_token: 'APPTOKEN', oauth_token_secret: 'APPSECRET', mfa_token: 'MFA1', domain: 'garmin.com' };
+  const send = async (body: unknown) => {
+    const res = await POST(new Request('https://x/t', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: res.status, text: await res.text() };
+  };
+  const exchanges = () => h.calls.filter((u) => u.endsWith('/exchange/user/2.0')).length;
+
+  it('skips preauthorized, exchanges once, stores the credential, and returns no token', async () => {
+    const r = await send({ oauth1: OAUTH1 });
+    expect(r.status).toBe(200);
+    expect(preauths()).toBe(0);
+    expect(exchanges()).toBe(1);
+    expect(me().garmin_auth).toBeTruthy();
+    expect(r.text).not.toMatch(/APPTOKEN|APPSECRET|MFA1|SECRETTOKEN/);
+    expect(JSON.stringify([db.tables, h.sent])).not.toMatch(/APPTOKEN|APPSECRET|MFA1|SECRETTOKEN/);
+  });
+
+  it('the old ticket path is unchanged: preauthorized, then the exchange', async () => {
+    expect((await connect()).status).toBe(200);
+    expect(preauths()).toBe(1);
+    expect(exchanges()).toBe(1);
+  });
+
+  it.each([
+    ['nothing usable', { oauth1: {} }],
+    ['no secret', { oauth1: { oauth_token: 'a' } }],
+    ['a string, not an object', { oauth1: 'oauth_token=a&oauth_token_secret=b' }],
+    ['a value with a space', { oauth1: { oauth_token: 'a b', oauth_token_secret: 'c' } }],
+    ['a malformed optional key', { oauth1: { oauth_token: 'a', oauth_token_secret: 'c', mfa_token: '<x>' } }],
+    ['neither ticket nor oauth1', {}],
+  ])('400, Garmin not asked: %s', async (_n, body) => {
+    expect((await send(body)).status).toBe(400);
+    expect(h.calls).toEqual([]);
+  });
+
+  it('only the five known keys are kept', async () => {
+    const { parseAppOauth1 } = await import('@/lib/data-sources/native');
+    expect(parseAppOauth1({ ...OAUTH1, extra: 'zzz', __proto__x: 'q' })).toEqual({ oauth_token: 'APPTOKEN', oauth_token_secret: 'APPSECRET', mfa_token: 'MFA1', domain: 'garmin.com' });
+  });
+
+  it('a 429 on the exchange is the same garmin_busy the app already shows, and trips the brake', async () => {
+    h.exchange.push(http(429), http(429));
+    const r = await send({ oauth1: OAUTH1 });
+    expect(r.status).toBe(429);
+    expect(JSON.parse(r.text)).toMatchObject({ error: 'garmin_busy', code: 'garmin_busy', askedGarmin: true });
+    expect(garminBrakeRemaining()).toBeGreaterThan(0);
+    expect(r.text).not.toMatch(/APPTOKEN|APPSECRET/);
+    expect(JSON.stringify([db.tables, h.sent])).not.toMatch(/APPTOKEN|APPSECRET/);
+  });
+
+  it('a refusal is garmin_rejected 401; no answer twice is garmin_unreachable 502', async () => {
+    h.exchange.push(http(401));
+    expect((await send({ oauth1: OAUTH1 })).status).toBe(401);
+    h.exchange.push(http(), http());
+    expect((await send({ oauth1: OAUTH1 })).status).toBe(502);
+  });
+
+  it('while our brake holds, Garmin is not asked at all', async () => {
+    tripGarminBrake();
+    const r = await send({ oauth1: OAUTH1 });
+    expect(r.status).toBe(429);
+    expect(JSON.parse(r.text)).toMatchObject({ askedGarmin: false });
+    expect(h.calls).toEqual([]);
   });
 });

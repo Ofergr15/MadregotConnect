@@ -48,6 +48,29 @@ export function isPlausibleGarminTicket(ticket: unknown): ticket is string {
   return typeof ticket === 'string' && /^ST-[A-Za-z0-9._-]{8,200}$/.test(ticket);
 }
 
+/**
+ * The answer of Garmin's `preauthorized` call, made by the app from the member's phone and sent here for the OAuth2 exchange.
+ * Only the five keys Garmin gives are kept, each a short plain string; anything else, or a missing token or secret, is not one
+ * (null). The values are credentials: this never logs or echoes them.
+ */
+const TOKEN_VALUE = /^[A-Za-z0-9._~+/=:%-]{1,512}$/;
+export function parseAppOauth1(input: unknown): import('@/lib/garmin/auth-mfa').OAuth1Token | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const o = input as Record<string, unknown>;
+  const pick = (k: string): string | undefined => (typeof o[k] === 'string' && TOKEN_VALUE.test(o[k] as string) ? (o[k] as string) : undefined);
+  const oauth_token = pick('oauth_token');
+  const oauth_token_secret = pick('oauth_token_secret');
+  if (!oauth_token || !oauth_token_secret) return null;
+  // A key that is present but malformed is a refusal, not a silent drop.
+  for (const k of ['mfa_token', 'mfa_expiration_timestamp', 'domain']) if (o[k] != null && pick(k) === undefined) return null;
+  return {
+    oauth_token, oauth_token_secret,
+    ...(pick('mfa_token') ? { mfa_token: pick('mfa_token') } : {}),
+    ...(pick('mfa_expiration_timestamp') ? { mfa_expiration_timestamp: pick('mfa_expiration_timestamp') } : {}),
+    ...(pick('domain') ? { domain: pick('domain') } : {}),
+  };
+}
+
 /** Strava link state for the app: `app:<athleteId>`, or null when it isn't one. */
 export function nativeStravaAthleteId(state: string | null): string | null {
   if (!state || !state.startsWith(NATIVE_STRAVA_STATE_PREFIX)) return null;

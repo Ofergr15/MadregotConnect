@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { requireAthleteOrPending, requireAthleteOrPendingError } from '@/lib/auth/garmin-connect-gate';
-import { exchangeTicketForTokens } from '@/lib/garmin/auth-mfa';
+import { exchangeOauth1ForTokens, exchangeTicketForTokens } from '@/lib/garmin/auth-mfa';
 import {
   BRAKE_MS, errorStatus, garminBrakeRemaining, garminRetryAfterSec, reportGarminAuthFailure, type GarminAuthStep,
 } from '@/lib/garmin/auth-guard';
 import { connectFailureCode, recordConnectFailure, type ConnectFailureCode } from '@/lib/data-sources/connect-failure';
-import { GARMIN_RETURN, isPlausibleGarminTicket } from '@/lib/data-sources/native';
+import { GARMIN_RETURN, isPlausibleGarminTicket, parseAppOauth1 } from '@/lib/data-sources/native';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { failureAccountedFor } from '@/lib/sentry/report-route-error';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
@@ -26,6 +26,10 @@ export const dynamic = 'force-dynamic';
  * (lib/auth/garmin-connect-gate.ts; 403 code 'account_not_active' otherwise). Unlike /api/garmin/ticket-auth, the encrypted blob is NOT
  * returned — the response is the same status GET serves.
  *
+ * `{ oauth1: { oauth_token, oauth_token_secret, mfa_token?, mfa_expiration_timestamp?, domain? } }` instead of `ticket`: the app made
+ * Garmin's `preauthorized` call itself (Garmin limits our shared server address on it), so only `exchange/user/2.0` is made here.
+ * Same gate, same storage, same answers. The token and secret are never logged, reported or returned.
+ *
  * The ticket was issued for GARMIN_RETURN and is exchanged with the same address. No answer or a 5xx is
  * tried once more: Garmin has not looked at the ticket yet. A refusal is final, a ticket is single-use.
  *
@@ -42,9 +46,12 @@ export async function POST(request: Request) {
   const auth = await requireAthleteOrPending(request);
   if (!auth.ok) return requireAthleteOrPendingError(auth);
   const body = await request.json().catch(() => ({}));
+  // Either the ticket (older builds, and the fallback) or `oauth1`: the app already made the `preauthorized` call from the member's
+  // phone and only the OAuth2 exchange is left to us. Never both: a body that carries both is the ticket's, as before.
   const ticket = body?.ticket;
-  if (!isPlausibleGarminTicket(ticket)) {
-    return NextResponse.json({ error: 'invalid ticket' }, { status: 400 });
+  const appOauth1 = ticket === undefined && body?.oauth1 !== undefined ? parseAppOauth1(body.oauth1) : null;
+  if (appOauth1 === null && !isPlausibleGarminTicket(ticket)) {
+    return NextResponse.json({ error: ticket === undefined && body?.oauth1 !== undefined ? 'invalid oauth1' : 'invalid ticket' }, { status: 400 });
   }
 
   const athleteId = auth.user.athleteId;
@@ -57,7 +64,7 @@ export async function POST(request: Request) {
 
   let tokens: unknown;
   try {
-    tokens = await exchangeOnceMore(ticket);
+    tokens = appOauth1 ? await exchangeOauth1OnceMore(appOauth1) : await exchangeOnceMore(ticket);
   } catch (error) {
     const status = errorStatus(error);
     const at = error as { garminStep?: GarminAuthStep; garminPath?: string } | null;
@@ -85,6 +92,17 @@ export async function POST(request: Request) {
     if (!stored) await noteGarminTryFailed(athleteId, 'app', { code: 'save_failed', askedGarmin: true });
     await noteFailure(db, athleteId, 'save_failed', { step: 'connect_save', status: 500, path: String(error?.code ?? error?.name ?? 'unknown') });
     return NextResponse.json({ error: 'save_failed', code: 'save_failed' }, { status: 500 });
+  }
+}
+
+/** The app's own OAuth1 token: only the exchange is ours. A 5xx or no answer is asked once more; a 429 is final (retryOn429 inside already waited once). */
+async function exchangeOauth1OnceMore(oauth1: NonNullable<ReturnType<typeof parseAppOauth1>>): Promise<unknown> {
+  try {
+    return await exchangeOauth1ForTokens(oauth1, undefined, true);
+  } catch (error) {
+    const status = errorStatus(error);
+    if (status != null && status < 500) throw error;
+    return exchangeOauth1ForTokens(oauth1, undefined, true);
   }
 }
 

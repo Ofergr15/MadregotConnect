@@ -524,10 +524,27 @@ export async function exchangeTicketForTokens(
   })));
   const oauth1 = qs.parse(oauth1Res.data);
 
-  // Exchange for OAuth2
+  return exchangeOauth1ForTokens(oauth1 as unknown as OAuth1Token, consumer, quiet);
+}
+
+/** What the preauthorized call answers (its query string, parsed). Only these keys are ever kept. */
+export interface OAuth1Token { oauth_token: string; oauth_token_secret: string; mfa_token?: string; mfa_expiration_timestamp?: string; domain?: string }
+
+/**
+ * The second half of the sign-in: OAuth1 → OAuth2 (`exchange/user/2.0`). Used by the ticket path above, and by the app, which makes the
+ * `preauthorized` call itself from the member's phone (Garmin limits our shared server address on that one) and sends the answer here.
+ * Never logs the token or secret: only the path of a failed step.
+ */
+export async function exchangeOauth1ForTokens(
+  oauth1: OAuth1Token,
+  consumer?: { consumer_key: string; consumer_secret: string },
+  quiet = false,
+): Promise<{ oauth1: any; oauth2: any }> {
+  const OAuth = require('oauth-1.0a');
+  const file = consumer ?? await consumerFile(quiet);
   const exchangeUrl = `${OAUTH_URL}/exchange/user/2.0`;
   const exchangeOauth = new OAuth({
-    consumer: { key: consumer.consumer_key, secret: consumer.consumer_secret },
+    consumer: { key: file.consumer_key, secret: file.consumer_secret },
     signature_method: 'HMAC-SHA1',
     hash_function(baseString: string, key: string) {
       return crypto.createHmac('sha1', key).update(baseString).digest('base64');
@@ -548,5 +565,3 @@ export async function exchangeTicketForTokens(
 
   return { oauth1, oauth2: oauth2Res.data };
 }
-
-
