@@ -329,6 +329,35 @@ describe('the app made the preauthorized call itself (oauth1 in the body)', () =
     expect(JSON.stringify([db.tables, h.sent])).not.toMatch(/APPTOKEN|APPSECRET|MFA1|SECRETTOKEN/);
   });
 
+  const OAUTH2 = { access_token: 'AT.PHONE.TOKEN', refresh_token: 'RT-PHONE', token_type: 'Bearer', expires_in: 3600, refresh_token_expires_in: 7776000, scope: 'CONNECT_READ CONNECT_WRITE', jti: 'abc-123' };
+
+  it('with oauth2 too: Garmin is not asked at all, the credential is stored, no token comes back', async () => {
+    const r = await send({ oauth1: OAUTH1, oauth2: OAUTH2 });
+    expect(r.status).toBe(200);
+    expect(preauths()).toBe(0);
+    expect(exchanges()).toBe(0);
+    expect(me().garmin_auth).toBeTruthy();
+    expect(r.text).not.toMatch(/APPTOKEN|APPSECRET|AT\.PHONE|RT-PHONE/);
+  });
+
+  it('with oauth2 the brake does not matter: our address is not used', async () => {
+    h.exchange.push({ status: 429 });
+    await send({ oauth1: OAUTH1 }); // trips the brake
+    expect((await send({ oauth1: OAUTH1, oauth2: OAUTH2 })).status).toBe(200);
+  });
+
+  it.each([
+    ['no refresh token', { ...OAUTH2, refresh_token: undefined }],
+    ['expires_in a string', { ...OAUTH2, expires_in: '3600' }],
+    ['a token with a space', { ...OAUTH2, access_token: 'a b' }],
+    ['an array', [OAUTH2]],
+  ])('400 invalid oauth2, nothing asked: %s', async (_n, oauth2) => {
+    const r = await send({ oauth1: OAUTH1, oauth2 });
+    expect(r.status).toBe(400);
+    expect(r.text).toContain('invalid oauth2');
+    expect(exchanges()).toBe(0);
+  });
+
   it('the old ticket path is unchanged: preauthorized, then the exchange', async () => {
     expect((await connect()).status).toBe(200);
     expect(preauths()).toBe(1);

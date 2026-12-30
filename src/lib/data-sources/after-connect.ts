@@ -16,8 +16,21 @@ import { resendAfterConnect } from '@/lib/watch/after-connect';
  * Takes only the athlete id the caller resolved from the JWT, and the phone's own zone when it sent one
  * (lib/watch/local-day); never sees the credential.
  */
-export async function afterGarminConnect(athleteId: string, timeZone?: unknown): Promise<{ watchResent: number | null }> {
-  const watchResent = await resendAfterConnect(athleteId, runnerDay(timeZone));
+export async function afterGarminConnect(
+  athleteId: string, timeZone?: unknown,
+  /** The app made Garmin's calls itself (our address is limited): the resend goes after the response too, and may fail without the connect noticing. */
+  { background = false }: { background?: boolean } = {},
+): Promise<{ watchResent: number | null }> {
+  let watchResent: number | null = null;
+  if (background) {
+    try {
+      after(async () => {
+        try { await resendAfterConnect(athleteId, runnerDay(timeZone)); } catch (e) { console.error('garmin native connect: resend failed', (e as { code?: string })?.code ?? (e as Error)?.name); }
+      });
+    } catch { /* outside a request: nothing to schedule */ }
+  } else {
+    watchResent = await resendAfterConnect(athleteId, runnerDay(timeZone));
+  }
   try {
     after(async () => {
       try {

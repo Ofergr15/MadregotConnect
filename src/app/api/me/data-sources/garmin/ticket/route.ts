@@ -7,7 +7,7 @@ import {
   BRAKE_MS, errorStatus, garminBrakeRemaining, garminRetryAfterSec, reportGarminAuthFailure, type GarminAuthStep,
 } from '@/lib/garmin/auth-guard';
 import { connectFailureCode, recordConnectFailure, type ConnectFailureCode } from '@/lib/data-sources/connect-failure';
-import { GARMIN_RETURN, isPlausibleGarminTicket, parseAppOauth1 } from '@/lib/data-sources/native';
+import { GARMIN_RETURN, isPlausibleGarminTicket, parseAppOauth1, parseAppOauth2 } from '@/lib/data-sources/native';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { failureAccountedFor } from '@/lib/sentry/report-route-error';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
@@ -53,10 +53,13 @@ export async function POST(request: Request) {
   if (appOauth1 === null && !isPlausibleGarminTicket(ticket)) {
     return NextResponse.json({ error: ticket === undefined && body?.oauth1 !== undefined ? 'invalid oauth1' : 'invalid ticket' }, { status: 400 });
   }
+  // The phone made the exchange too: nothing is asked of Garmin here, so no brake and no 429 of ours.
+  const appOauth2 = appOauth1 && body?.oauth2 !== undefined ? parseAppOauth2(body.oauth2) : null;
+  if (appOauth1 && body?.oauth2 !== undefined && !appOauth2) return NextResponse.json({ error: 'invalid oauth2', code: 'invalid_oauth2' }, { status: 400 });
 
   const athleteId = auth.user.athleteId;
   const db = createServerClient();
-  const braked = garminBrakeRemaining();
+  const braked = appOauth2 ? 0 : garminBrakeRemaining();
   if (braked > 0) {
     await noteGarminTryFailed(athleteId, 'app', { code: 'rate_limited', askedGarmin: false });
     return busy(Math.ceil(braked / 1000), null, false);
@@ -64,7 +67,7 @@ export async function POST(request: Request) {
 
   let tokens: unknown;
   try {
-    tokens = appOauth1 ? await exchangeOauth1OnceMore(appOauth1) : await exchangeOnceMore(ticket);
+    tokens = appOauth2 ? { oauth1: appOauth1, oauth2: appOauth2 } : appOauth1 ? await exchangeOauth1OnceMore(appOauth1) : await exchangeOnceMore(ticket);
   } catch (error) {
     const status = errorStatus(error);
     const at = error as { garminStep?: GarminAuthStep; garminPath?: string } | null;
@@ -85,7 +88,7 @@ export async function POST(request: Request) {
     if (saved === 'removed') return accountNotActiveResponse();
     stored = true;
     await noteGarminConnectedInApp(athleteId);
-    const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
+    const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone, { background: !!appOauth2 });
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId, { done: true }), watchResent });
   } catch (error: any) {
     console.error('garmin native sso: store failed', error?.code);

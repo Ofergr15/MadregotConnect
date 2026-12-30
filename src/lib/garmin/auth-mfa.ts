@@ -539,7 +539,7 @@ export async function exchangeOauth1ForTokens(
   oauth1: OAuth1Token,
   consumer?: { consumer_key: string; consumer_secret: string },
   quiet = false,
-): Promise<{ oauth1: any; oauth2: any }> {
+): Promise<{ oauth1: OAuth1Token; oauth2: Record<string, unknown> }> {
   const OAuth = require('oauth-1.0a');
   const file = consumer ?? await consumerFile(quiet);
   const exchangeUrl = `${OAUTH_URL}/exchange/user/2.0`;

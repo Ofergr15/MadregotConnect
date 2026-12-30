@@ -73,6 +73,37 @@ export function parseAppOauth1(input: unknown): import('@/lib/garmin/auth-mfa').
   };
 }
 
+/** The OAuth2 answer of `exchange/user/2.0` as the phone relays it. Only these keys are kept; the expiry stamps are ours to compute. */
+export interface AppOauth2 {
+  access_token: string; refresh_token: string; token_type?: string; scope?: string; jti?: string;
+  expires_in: number; refresh_token_expires_in: number;
+}
+const JWTISH = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
+const SCOPE = /^[A-Za-z0-9_:. -]{1,512}$/;
+const TT = /^[A-Za-z]{1,32}$/;
+const JTI = /^[A-Za-z0-9._~-]{1,128}$/;
+const SECS = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 10 * 365 * 86400;
+
+/** Null when the shape is wrong. Never logs or echoes a value. */
+export function parseAppOauth2(input: unknown): (AppOauth2 & { expires_at: number; refresh_token_expires_at: number }) | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const o = input as Record<string, unknown>;
+  const str = (k: string, re: RegExp): string | undefined => (typeof o[k] === 'string' && re.test(o[k] as string) ? (o[k] as string) : undefined);
+  const access_token = str('access_token', JWTISH);
+  const refresh_token = str('refresh_token', JWTISH);
+  if (!access_token || !refresh_token || !SECS(o.expires_in) || !SECS(o.refresh_token_expires_in)) return null;
+  for (const [k, re] of [['token_type', TT], ['scope', SCOPE], ['jti', JTI]] as const) if (o[k] != null && str(k, re) === undefined) return null;
+  const now = Date.now() / 1000;
+  return {
+    access_token, refresh_token,
+    ...(str('token_type', TT) ? { token_type: str('token_type', TT) } : {}),
+    ...(str('scope', SCOPE) ? { scope: str('scope', SCOPE) } : {}),
+    ...(str('jti', JTI) ? { jti: str('jti', JTI) } : {}),
+    expires_in: o.expires_in, refresh_token_expires_in: o.refresh_token_expires_in,
+    expires_at: now + o.expires_in, refresh_token_expires_at: now + o.refresh_token_expires_in,
+  };
+}
+
 /** Strava link state for the app: `app:<athleteId>`, or null when it isn't one. */
 export function nativeStravaAthleteId(state: string | null): string | null {
   if (!state || !state.startsWith(NATIVE_STRAVA_STATE_PREFIX)) return null;

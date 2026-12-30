@@ -20,3 +20,11 @@
 - Errors (same bodies as the ticket path): `400 { error: "invalid oauth1" }` (nothing was asked of Garmin); `401 garmin_rejected` (Garmin refused the token: sign in again); `429 garmin_busy { retryAfter, askedGarmin, garminRetryAfterSec? }` (from the exchange: show the same "try in a bit, not your password" state; `askedGarmin: false` = our own 60 s brake, Garmin not asked); `502 garmin_unreachable`; `500 save_failed`; `403 account_not_active`.
 - A 429 from the phone's own `preauthorized` call never reaches us: the app shows the same busy state and may try again later; do not send us the ticket then (it would hit the same limit from our address). The ticket is single-use: if the app's preauthorized call succeeded but our exchange failed, the `oauth1` token can be sent again (it is not a ticket).
 - The token and secret are never logged, reported to Sentry, stored in a trace or returned (pinned by `connectFailureTrace.test.ts`). Exposure: none new. It is the member's own credential for their own Garmin account, sent over the same authenticated route that took the ticket; the consumer key is public.
+
+## Option (a2): the phone makes the exchange too (30.12 evening)
+
+Garmin also limits `exchange/user/2.0` from our address (Sentry MADREGOT-WEB-1C). `POST /api/me/data-sources/garmin/ticket` now takes
+`{ oauth1: {...as before}, oauth2: { access_token, refresh_token, expires_in, refresh_token_expires_in, token_type?, scope?, jti? }, timeZone? }`.
+With both, the server asks Garmin nothing (no brake either), stores `{oauth1, oauth2 + expires_at, refresh_token_expires_at}` encrypted, answers
+`200 { ok, status, watchResent: null }`. Bad oauth2 shape: 400 `invalid oauth2`. `oauth1` alone (server exchange) and `ticket` stay as fallbacks.
+After saving, the watch resend and the activity sync both run after the response and may fail without the connect noticing.
