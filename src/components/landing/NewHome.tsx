@@ -21,7 +21,7 @@ export function NewHome() {
               <span className="text-base font-black">{t('madregot')}</span>
             </div>
             <div className="flex items-center gap-1.5 text-ink-900">
-              <LocaleSwitcher />
+              <LocaleSwitcher onPhoto />
               <a href={SIGN_IN_HREF} className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-pill bg-card px-5 text-sm font-bold text-ink-900 transition active:scale-[0.98]">
                 {t('signIn')}
               </a>

@@ -10,7 +10,8 @@ function getLocaleFromCookie(): string {
   return match?.[1] || 'he';
 }
 
-export function LocaleSwitcher() {
+/** `onPhoto` draws it for a dark picture, where the grey-on-light default cannot be read. */
+export function LocaleSwitcher({ onPhoto = false }: { onPhoto?: boolean }) {
   // The labels name the OTHER language, in that language, so each catalogue
   // holds the opposite one ("EN" in he.json, the Hebrew in en.json). The rendered
   // locale is the same NEXT_LOCALE cookie read below (src/i18n/request.ts).
@@ -64,7 +65,7 @@ export function LocaleSwitcher() {
       // Apple's 44px floor, and this is the control a Hebrew-first app offers an
       // English reader in the top corner of the landing page — a target they miss
       // is a target they conclude does not work.
-      className="flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-bold rounded-lg border border-ink-300 text-ink-500 hover:text-ink-900 hover:border-ink-300 transition-colors disabled:opacity-50"
+      className={`flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-bold border transition-colors disabled:opacity-50 ${onPhoto ? 'rounded-pill border-white/60 bg-black/50 text-white active:bg-black/70' : 'rounded-lg border-ink-300 text-ink-500 hover:text-ink-900 hover:border-ink-300'}`}
       title={t('switchTitle')}
     >
       <Globe className="h-3.5 w-3.5" />
