@@ -17,7 +17,11 @@ export const USUAL_NIGHTS = 14;
 export const NIGHTS_READ = 30;
 
 export interface LoadRun { id: string; date: string; km: number; strava: boolean }
-export interface SleepNight { date: string; seconds: number }
+export interface SleepNight {
+  date: string; seconds: number;
+  /** 'HH:MM' on the athlete's own clock; absent before migration 470 or for a night Garmin gave no times for. */
+  bedtime?: string | null; wake?: string | null;
+}
 
 export type WeekWord = 'less' | 'usual' | 'bit_more' | 'more';
 export type LongestWord = 'within' | 'bit_more' | 'clear_step';
@@ -101,7 +105,7 @@ export function buildOwnNights(nights: SleepNight[], today: string): OwnNights {
   const known = withSleep(nights, today);
   const from = addDaysToDateStr(today, -6);
   return {
-    week: known.filter((n) => n.date >= from).reverse().map((n) => ({ date: n.date, seconds: n.seconds })),
+    week: known.filter((n) => n.date >= from).reverse().map((n) => ({ date: n.date, seconds: n.seconds, bedtime: n.bedtime ?? null, wake: n.wake ?? null })),
     lastDate: known[0]?.date ?? null,
   };
 }

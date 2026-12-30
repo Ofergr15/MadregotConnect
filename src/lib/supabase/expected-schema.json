@@ -742,8 +742,10 @@
     "date": "123_athlete_wellness.sql",
     "fetched_at": "123_athlete_wellness.sql",
     "resting_hr": "123_athlete_wellness.sql",
+    "sleep_end_local": "470_wellness_sleep_times.sql",
     "sleep_score": "405_athlete_wellness_daily_scores.sql",
     "sleep_seconds": "123_athlete_wellness.sql",
+    "sleep_start_local": "470_wellness_sleep_times.sql",
     "source": "123_athlete_wellness.sql",
     "steps": "405_athlete_wellness_daily_scores.sql",
     "stress_avg": "405_athlete_wellness_daily_scores.sql"

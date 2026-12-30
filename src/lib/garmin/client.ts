@@ -464,7 +464,19 @@ export class GarminClient {
 }
 
 // ── The daily-sleep payload, read ─────────────────────────────────────────────
-export type WellnessNight = { sleepSeconds: number | null; restingHr: number | null; sleepScore: number | null };
+export type WellnessNight = {
+  sleepSeconds: number | null; restingHr: number | null; sleepScore: number | null;
+  /** Bedtime / wake, the athlete's wall clock as 'YYYY-MM-DDTHH:MM:SS' (Garmin's *TimestampLocal, UTC-shaped). Null = not reported. */
+  sleepStartLocal: string | null; sleepEndLocal: string | null;
+};
+
+/** Garmin's `sleepStartTimestampLocal` (ms, local wall clock read as UTC) → 'YYYY-MM-DDTHH:MM:SS'. */
+export function localStamp(v: unknown): string | null {
+  const ms = Number(v);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 19);
+}
 
 /**
  * One `sleep-service/sleep/dailySleepData` answer → the night's numbers. Null for a value
@@ -477,7 +489,7 @@ export type WellnessNight = { sleepSeconds: number | null; restingHr: number | n
  * treated the same way.
  */
 export function parseSleepPayload(data: unknown): WellnessNight {
-  const d = data as { dailySleepDTO?: { sleepTimeSeconds?: unknown; sleepScores?: { overall?: { value?: unknown } } }; restingHeartRate?: unknown } | null;
+  const d = data as { dailySleepDTO?: { sleepTimeSeconds?: unknown; sleepStartTimestampLocal?: unknown; sleepEndTimestampLocal?: unknown; sleepScores?: { overall?: { value?: unknown } } }; restingHeartRate?: unknown } | null;
   const sleep = Number(d?.dailySleepDTO?.sleepTimeSeconds);
   const rhr = Number(d?.restingHeartRate);
   const rawScore = d?.dailySleepDTO?.sleepScores?.overall?.value;
@@ -486,6 +498,8 @@ export function parseSleepPayload(data: unknown): WellnessNight {
     sleepSeconds: Number.isFinite(sleep) && sleep > 0 ? Math.round(sleep) : null,
     restingHr: Number.isFinite(rhr) && rhr > 0 ? Math.round(rhr) : null,
     sleepScore: Number.isFinite(score) && score > 0 && score <= 100 ? Math.round(score) : null,
+    sleepStartLocal: localStamp(d?.dailySleepDTO?.sleepStartTimestampLocal),
+    sleepEndLocal: localStamp(d?.dailySleepDTO?.sleepEndTimestampLocal),
   };
 }
 

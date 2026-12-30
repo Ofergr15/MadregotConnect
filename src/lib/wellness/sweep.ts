@@ -119,7 +119,7 @@ export function deepPassPicks(candidates: Array<{ id: string; lastDeepPass: stri
 
 type WellnessRow = {
   athlete_id: string; date: string; sleep_seconds: number | null; resting_hr: number | null;
-  sleep_score?: number | null; fetched_at: string;
+  sleep_score?: number | null; sleep_start_local?: string | null; sleep_end_local?: string | null; fetched_at: string;
 };
 
 /**
@@ -131,17 +131,22 @@ type WellnessRow = {
 export async function upsertWellnessRows(
   supabase: SupabaseClient,
   rows: WellnessRow[],
-  state: { noScore?: boolean } = {},
+  state: { noScore?: boolean; noTimes?: boolean } = {},
 ): Promise<{ error: unknown; scoreStored: boolean }> {
-  const strip = () => rows.map(({ sleep_score: _drop, ...r }) => r);
-  if (!state.noScore) {
-    const { error } = await supabase.from('athlete_wellness').upsert(rows, { onConflict: 'athlete_id,date' });
-    if (!error) return { error: null, scoreStored: true };
-    if (!isMissingColumn(error, 'sleep_score')) return { error, scoreStored: false };
-    state.noScore = true;
+  // Each optional column (405 sleep_score, 470 bed/wake times) is dropped on its own when the database lacks it.
+  const strip = () => rows.map(({ sleep_score, sleep_start_local, sleep_end_local, ...r }) => ({
+    ...r,
+    ...(state.noScore ? {} : { sleep_score }),
+    ...(state.noTimes ? {} : { sleep_start_local, sleep_end_local }),
+  }));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { error } = await supabase.from('athlete_wellness').upsert(strip(), { onConflict: 'athlete_id,date' });
+    if (!error) return { error: null, scoreStored: !state.noScore };
+    if (!state.noScore && isMissingColumn(error, 'sleep_score')) { state.noScore = true; continue; }
+    if (!state.noTimes && (isMissingColumn(error, 'sleep_start_local') || isMissingColumn(error, 'sleep_end_local'))) { state.noTimes = true; continue; }
+    return { error, scoreStored: false };
   }
-  const { error } = await supabase.from('athlete_wellness').upsert(strip(), { onConflict: 'athlete_id,date' });
-  return { error: error ?? null, scoreStored: false };
+  return { error: new Error('wellness upsert: missing columns'), scoreStored: false };
 }
 
 export async function sweepWellness(
@@ -175,7 +180,7 @@ export async function sweepWellness(
   let nightErrors = 0;
   const failed: string[] = [];
   /** Shared by every upsert this run: set once the database says `sleep_score` is missing. */
-  const upsertState: { noScore?: boolean } = {};
+  const upsertState: { noScore?: boolean; noTimes?: boolean } = {};
 
   // ── What each athlete has, and who gets tonight's deep passes ──
   // Rotated past the last run's cursor, so athletes a cut-short run never reached go first.
@@ -227,6 +232,7 @@ export async function sweepWellness(
           rows.push({
             athlete_id: athlete.id, date,
             sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr, sleep_score: w.sleepScore ?? null,
+            sleep_start_local: w.sleepStartLocal ?? null, sleep_end_local: w.sleepEndLocal ?? null,
             fetched_at: new Date().toISOString(),
           });
         } catch (e) {
@@ -287,7 +293,7 @@ export async function fetchNight(
     if (!w) return null;
     const row = { sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr };
     await upsertWellnessRows(supabase, [
-      { athlete_id: athleteId, date, ...row, sleep_score: w.sleepScore ?? null, fetched_at: new Date().toISOString() },
+      { athlete_id: athleteId, date, ...row, sleep_score: w.sleepScore ?? null, sleep_start_local: w.sleepStartLocal ?? null, sleep_end_local: w.sleepEndLocal ?? null, fetched_at: new Date().toISOString() },
     ]);
     return row;
   } catch {

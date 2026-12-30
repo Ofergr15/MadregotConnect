@@ -41,15 +41,15 @@ describe('parseSleepPayload', () => {
   });
 
   it('reads the overall score when Garmin sends one', () => {
-    expect(parseSleepPayload(payload({ value: 82, qualifierKey: 'GOOD' }))).toEqual({ sleepSeconds: 26100, restingHr: 47, sleepScore: 82 });
+    expect(parseSleepPayload(payload({ value: 82, qualifierKey: 'GOOD' }))).toEqual({ sleepSeconds: 26100, restingHr: 47, sleepScore: 82, sleepStartLocal: null, sleepEndLocal: null });
   });
 
   it('null when the score is missing: no sleepScores, no overall, no value, or no payload', () => {
     expect(parseSleepPayload(payload(undefined)).sleepScore).toBeNull();
     expect(parseSleepPayload(payload({ qualifierKey: 'FAIR' })).sleepScore).toBeNull();
     expect(parseSleepPayload(payload(null)).sleepScore).toBeNull();
-    expect(parseSleepPayload(null)).toEqual({ sleepSeconds: null, restingHr: null, sleepScore: null });
-    expect(parseSleepPayload({})).toEqual({ sleepSeconds: null, restingHr: null, sleepScore: null });
+    expect(parseSleepPayload(null)).toEqual({ sleepSeconds: null, restingHr: null, sleepScore: null, sleepStartLocal: null, sleepEndLocal: null });
+    expect(parseSleepPayload({})).toEqual({ sleepSeconds: null, restingHr: null, sleepScore: null, sleepStartLocal: null, sleepEndLocal: null });
   });
 
   it('0 (a night Garmin could not score) and nonsense are null, never a real score', () => {
@@ -62,7 +62,7 @@ describe('parseSleepPayload', () => {
   });
 
   it('the score does not change how sleep and resting HR are read', () => {
-    expect(parseSleepPayload({ dailySleepDTO: { sleepTimeSeconds: 0 }, restingHeartRate: 0 })).toEqual({ sleepSeconds: null, restingHr: null, sleepScore: null });
+    expect(parseSleepPayload({ dailySleepDTO: { sleepTimeSeconds: 0 }, restingHeartRate: 0 })).toEqual({ sleepSeconds: null, restingHr: null, sleepScore: null, sleepStartLocal: null, sleepEndLocal: null });
   });
 });
 
@@ -90,8 +90,8 @@ describe('storing the score', () => {
       expect(rows).toHaveLength(LOOKBACK_DAYS);
       expect(rows.every(x => x.sleep_seconds === 25000 && !('sleep_score' in x))).toBe(true);
     }
-    // First athlete: one failed try + the retry; second athlete goes straight to the retry.
-    expect(d.log.filter(l => l.table === 'athlete_wellness' && l.op === 'upsert')).toHaveLength(3);
+    // First athlete: one failed try per missing column (405 score, 470 times) + the retry; the second goes straight to the retry.
+    expect(d.log.filter(l => l.table === 'athlete_wellness' && l.op === 'upsert')).toHaveLength(4);
   });
 
   it('a missing score is stored as null, not dropped', async () => {

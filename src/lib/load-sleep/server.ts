@@ -2,7 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { isRunType } from '@/lib/activities/sport';
 import { keptCopies } from '@/lib/academy/twins';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { DAYS_READ, NIGHTS_READ, buildOwnLoad, buildOwnNights, buildOwnSleep, type OwnLoad, type OwnNights, type OwnSleep, type SleepNight } from './model';
 
@@ -33,10 +33,27 @@ export async function loadOwnLoadSleep(db: Db, athleteId: string, now?: Date): P
   return { load: buildOwnLoad(runs, today), sleep: buildOwnSleep(nights, today), nights: buildOwnNights(nights, today) };
 }
 
+/** 'YYYY-MM-DDTHH:MM:SS' (or with a space) → 'HH:MM'. */
+export const clockOf = (v: unknown): string | null => {
+  const m = typeof v === 'string' ? /[T ](\d{2}:\d{2})/.exec(v) : null;
+  return m ? m[1] : null;
+};
+
 async function nightsOf(db: Db, athleteId: string, today: string): Promise<SleepNight[]> {
-  const { data, error } = await db.from('athlete_wellness').select('date, sleep_seconds')
-    .eq('athlete_id', athleteId).gte('date', addDaysToDateStr(today, 1 - NIGHTS_READ)).order('date', { ascending: true });
+  const since = addDaysToDateStr(today, 1 - NIGHTS_READ);
+  type R = { date: string; sleep_seconds: number | null; sleep_start_local?: string | null; sleep_end_local?: string | null };
+  let res = await db.from('athlete_wellness').select('date, sleep_seconds, sleep_start_local, sleep_end_local')
+    .eq('athlete_id', athleteId).gte('date', since).order('date', { ascending: true });
+  // Migration 470 not pasted yet: the same read without the times.
+  if (res.error && isMissingColumn(res.error)) {
+    res = await db.from('athlete_wellness').select('date, sleep_seconds')
+      .eq('athlete_id', athleteId).gte('date', since).order('date', { ascending: true }) as typeof res;
+  }
+  const { data, error } = res;
   if (error && isMissingTable(error)) return [];
   if (error) throw error;
-  return ((data || []) as Array<{ date: string; sleep_seconds: number | null }>).map((n) => ({ date: n.date.slice(0, 10), seconds: Number(n.sleep_seconds) || 0 }));
+  return ((data || []) as unknown as R[]).map((n) => ({
+    date: n.date.slice(0, 10), seconds: Number(n.sleep_seconds) || 0,
+    bedtime: clockOf(n.sleep_start_local), wake: clockOf(n.sleep_end_local),
+  }));
 }

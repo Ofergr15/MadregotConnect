@@ -72,7 +72,11 @@ describe('buildOwnSleep (pure)', () => {
 describe('buildOwnNights (pure)', () => {
   const night = (daysAgo: number, seconds = 25200) => ({ date: addDaysToDateStr(TODAY, -daysAgo), seconds });
   it('the nights of seven days, oldest first; an empty one is not a night', () => {
-    expect(buildOwnNights([night(0), night(3, 0), night(6), night(7), night(2, 21600)], TODAY)).toEqual({ week: [night(6), night(2, 21600), night(0)], lastDate: TODAY });
+    expect(buildOwnNights([night(0), night(3, 0), night(6), night(7), night(2, 21600)], TODAY)).toEqual({ week: [night(6), night(2, 21600), night(0)].map((n) => ({ ...n, bedtime: null, wake: null })), lastDate: TODAY });
+  });
+  it('carries the bedtime and wake time when the night has them, null when not', () => {
+    const n = { ...night(0), bedtime: '23:10', wake: '06:40' };
+    expect(buildOwnNights([n, night(1)], TODAY).week).toEqual([{ ...night(1), bedtime: null, wake: null }, n]);
   });
   it('a week with none is not a month with none', () => {
     expect(buildOwnNights([night(9), night(12), night(1, 0)], TODAY)).toEqual({ week: [], lastDate: '2026-12-07' });
@@ -150,11 +154,26 @@ describe('loadOwnLoadSleep', () => {
     expect(await read()).toMatchObject({
       load: { status: 'ready', week: { km: 10, usualKm: 10 }, longest: { km: 10, beforeKm: 10 }, stravaOnlyRuns: 1 },
       sleep: { date: TODAY, seconds: 24600, usualSeconds: null },
-      nights: { week: [{ date: TODAY, seconds: 24600 }], lastDate: TODAY },
+      nights: { week: [{ date: TODAY, seconds: 24600, bedtime: null, wake: null }], lastDate: TODAY },
     });
     missing = true;
     expect((await read()).sleep).toBeNull();
     missing = false;
     for (const t of ['athlete_activities', 'athlete_wellness']) { fails = t; await expect(read()).rejects.toBeTruthy(); }
+  });
+});
+
+import { parseSleepPayload } from '@/lib/garmin/client';
+import { clockOf } from '@/lib/load-sleep/server';
+
+describe('bedtime / wake from Garmin', () => {
+  it('reads the local timestamps (ms, wall clock as UTC) and leaves null what is missing', () => {
+    const r = parseSleepPayload({ dailySleepDTO: { sleepTimeSeconds: 25200, sleepStartTimestampLocal: Date.UTC(2026, 11, 29, 23, 10), sleepEndTimestampLocal: Date.UTC(2026, 11, 30, 6, 40) } });
+    expect(r.sleepStartLocal).toBe('2026-12-29T23:10:00');
+    expect(clockOf(r.sleepStartLocal)).toBe('23:10');
+    expect(clockOf(r.sleepEndLocal)).toBe('06:40');
+    const none = parseSleepPayload({ dailySleepDTO: { sleepTimeSeconds: 25200 } });
+    expect(none.sleepStartLocal).toBeNull();
+    expect(clockOf(null)).toBeNull();
   });
 });
