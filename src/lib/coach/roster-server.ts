@@ -55,6 +55,7 @@ import { stepLaps } from '@/lib/plan-execution/resolve';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { Lane } from '@/lib/academy/group-lane';
+import { effortOfDay } from '@/lib/coach/effort-today';
 import { ROUTED_KINDS, alertsByEveryRole, rolesOffered, routingMatrix } from '@/lib/notifications/routing';
 import {
   attentionRank, BAND_WEEKS, clubKmToDate, clubTotals, compareAttention, easyTooFast, isNewMember, isRepeatPain,
@@ -131,6 +132,9 @@ export interface RosterRunner {
   pain: { date: string; detail: string | null; where: string | null; rpe: number | null; repeat: boolean } | null;
   /** The caller may not see this runner's pain (lib/feedback/pain-view), so `pain: null` is not "no pain". */
   painHidden?: boolean;
+  /** How hard today's run was, 1 to 10, as the runner answered after it (lib/coach/effort-today). null = no answer; absent = not read.
+   *  Every reader of the roster gets it, for every pack (owner's yes, 31.12.2026): it is not pain, and `runnerWithoutPain` leaves it in. */
+  effortToday?: number | null;
   weekExec: { done: number; of: number; pct: number | null };
   /** Per graded plan week, oldest first: assessWeek.avgScore as %, null before the runner joined or when their pack's paces are not known. */
   accuracy: Array<{ week: string; pct: number | null; done: number; of: number }>;
@@ -485,6 +489,8 @@ export async function computeRoster(
   const fbByAthlete = new Map<string, FeedbackRow[]>();
   for (const f of feedbackRows) fbByAthlete.set(f.athlete_id, [...(fbByAthlete.get(f.athlete_id) || []), f]);
 
+  const efforts = await effortOfDay(db, today, runs.filter((x) => activityLocalDateStr(x.start_time) === today));
+
   const squadsSeen = new Map<number, { squad: number; pack: string; sub: string | null; groupId: string }>();
   let todaySession: string | null = null;
 
@@ -601,6 +607,7 @@ export async function computeRoster(
       offBand: easyTooFast(easy),
       slowBand: qualityTooSlow(quality),
       pain,
+      ...(efforts ? { effortToday: efforts.get(a.id) ?? null } : {}),
       weekExec,
       accuracy: allWeeks.map((g) => {
         const closed = [...g.adh.workouts, ...g.others].filter((w) => !w.planned.optional && (w.date < today || (w.date === today && w.completed)));
