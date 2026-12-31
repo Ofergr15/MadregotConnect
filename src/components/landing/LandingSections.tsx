@@ -1,25 +1,42 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { FlipCard } from './FlipCard';
 import { LandingPhoto } from './LandingPhoto';
 import { LINKS } from './links';
 
 const VALUES = ['excellence', 'team', 'professional', 'innovation', 'inspiration'] as const;
-const PACKS = [['1', '2:27–2:29'], ['2', '2:32–2:34'], ['3', '2:38–2:39'], ['4', '2:48–2:49']] as const;
-const WAYS = ['teams', 'online', 'u21'] as const;
 // Brand names are written the same in both languages; only the field is translated.
 const PARTNERS = [
   ['HOKA', 'partnerShoes'], ['Podium', 'partnerNutrition'],
   ['Physyou TLV', 'partnerPhysio'], ['LIFT', 'partnerGym'],
 ] as const;
 
-function Coach({ text }: { text: string }) {
+function Partners() {
   const t = useTranslations('landing');
   return (
-    <div className="coach"><span>{t('headCoach')}</span><b>{t('coachName')}</b><p>{text}</p></div>
+    <ul className="four partners">
+      {PARTNERS.map(([name, field]) => <li key={name}><b><bdi>{name}</bdi></b><small>{t(field)}</small></li>)}
+    </ul>
+  );
+}
+
+/** A phone gets the long sections as one closed row at the end; the wide sections are hidden there. */
+function PhoneMore() {
+  const t = useTranslations('landing');
+  return (
+    <details className="fold">
+      <summary>{t('aboutTitle')}<ChevronDown aria-hidden="true" /></summary>
+      <div className="open">
+        <p>{t('aboutFounded')}</p>
+        <p>{t('visionText')}</p>
+        <p><b>{t('coachName')}, {t('headCoach')}.</b> {t('seniorCoach')}</p>
+        <Partners />
+        <a className="link" href={LINKS.business}><bdi>{t('businessName')}</bdi></a>
+      </div>
+    </details>
   );
 }
 
@@ -32,12 +49,7 @@ export function LandingSections() {
   });
   return (
     <>
-      <section className="about">
-        <div><h2>{t('aboutTitle')}</h2><p className="lead">{t('aboutFounded')}</p></div>
-        <div><h2>{t('visionTitle')}</h2><p className="who">{t('visionLead')}</p><p className="lead">{t('visionText')}</p></div>
-      </section>
-
-      <section>
+      <section className="values">
         <div className="head"><h2>{t('valuesTitle')}</h2><span>{t('valuesHint')}</span></div>
         <div className="wall">
           {VALUES.map((v) => (
@@ -49,52 +61,16 @@ export function LandingSections() {
         </div>
       </section>
 
-      <section id="senior" className="split">
-        <div className="ph"><LandingPhoto name="senior" /></div>
-        <div className="tx">
-          <h2>{t('seniorName')}</h2>
-          <p className="lead">{t('seniorLead')}</p>
-          <ul className="packs">
-            {PACKS.map(([n, time]) => <li key={n}><span>{t('pack', { n })}</span><bdi dir="ltr">{time}</bdi></li>)}
-          </ul>
-          <div className="proof"><b>{t('proofValenciaTitle')}</b><p>{t('proofValenciaText')}</p></div>
-          <Coach text={t('seniorCoach')} />
-          <ul className="rows"><li>{t('seniorPlan')}</li><li>{t('seniorSupport')}</li></ul>
-          <a className="btn" href={LINKS.club}>{t('detailsAndSignup')}</a>
-        </div>
+      <PhoneMore />
+
+      <section className="support">
+        <h2>{t('academySupport')}</h2>
+        <Partners />
       </section>
 
-      <section id="academy" className="split rev">
-        <div className="ph"><LandingPhoto name="academy" /></div>
-        <div className="tx">
-          <h2>{t('academyName')}</h2>
-          <Coach text={t('academyCoach')} />
-          <p className="lead">{t('academyLead')}</p>
-          <div>
-            {WAYS.map((k) => (
-              <a key={k} className="way" href={LINKS[k]}>
-                <h3><bdi>{t(`${k}Name`)}</bdi></h3>
-                <p>{t(`${k}Text`)}</p>
-                <ChevronLeft aria-hidden="true" />
-              </a>
-            ))}
-          </div>
-          <div><h3>{t('academySupport')}</h3><p className="under">{t('partnersTitle')}</p></div>
-          <ul className="partners">
-            {PARTNERS.map(([name, field]) => <li key={name}><b><bdi>{name}</bdi></b><small>{t(field)}</small></li>)}
-          </ul>
-        </div>
-      </section>
-
-      <section id="business">
-        <div className="band">
-          <div>
-            <h2><bdi>{t('businessName')}</bdi></h2>
-            <p className="lead">{t('businessLead')}</p>
-          </div>
-          <ul className="rows">{(['businessRow1', 'businessRow2', 'businessRow3'] as const).map((k) => <li key={k}>{t(k)}</li>)}</ul>
-          <a className="btn" href={LINKS.business}>{t('contactUs')}</a>
-        </div>
+      <section id="business" className="end">
+        <div><h2><bdi>{t('businessName')}</bdi></h2><p className="lead">{t('businessLead')}</p></div>
+        <a className="link" href={LINKS.business}>{t('contactUs')}<ChevronLeft aria-hidden="true" /></a>
       </section>
     </>
   );

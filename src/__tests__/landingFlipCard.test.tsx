@@ -47,13 +47,6 @@ describe('landing page', () => {
     expect(isOpen(first)).toBe(false);
   });
 
-  it('the academy names its head coach before its tracks', () => {
-    const { container } = page();
-    const text = container.querySelector('#academy')!.textContent!;
-    expect(text.indexOf(he.landing.coachName)).toBeGreaterThan(-1);
-    expect(text.indexOf(he.landing.coachName)).toBeLessThan(text.indexOf(he.landing.teamsName));
-  });
-
   it('the first screen has who we are and one button; the four tracks come next, each to its own sign-up', () => {
     const { container } = page();
     const hero = container.querySelector('.hero')!;
@@ -61,7 +54,21 @@ describe('landing page', () => {
     const links = (el: Element) => [...el.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links(hero)).toEqual([LINKS.join]);
     expect(links(container.querySelector('.tracks')!)).toEqual([LINKS.club, LINKS.teams, LINKS.online, LINKS.u21]);
-    expect(container.querySelector('.about')!.textContent).toContain(he.landing.visionLead);
+    // The wide page keeps the rest: the vision, the packs, the head coach of both, business teams.
+    const L = he.landing;
+    for (const words of [L.visionLead, L.proofValenciaText, L.academyCoach]) {
+      expect(container.querySelector('.story')!.textContent).toContain(words);
+    }
+    expect(container.querySelector('#business a')!.getAttribute('href')).toBe(LINKS.business);
+  });
+
+  it('a phone gets the long sections as one closed row: who we are, the coach, the partners, business', () => {
+    const { container } = page();
+    const fold = container.querySelector<HTMLDetailsElement>('.fold')!;
+    expect(fold.open).toBe(false);
+    const L = he.landing;
+    for (const words of [L.aboutFounded, L.coachName, 'HOKA', L.businessName]) expect(fold.textContent).toContain(words);
+    expect(fold.querySelector('a')!.getAttribute('href')).toBe(LINKS.business);
   });
 
   it('every photo it names is in public/', () => {
