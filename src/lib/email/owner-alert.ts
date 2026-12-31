@@ -1,6 +1,7 @@
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { alertText, type AlertFacts } from '@/lib/sentry-alert/describe';
 import { SENTRY_ALERT_WINDOW_MS } from '@/lib/sentry-alert/hook';
+import { monitorLink } from '@/lib/sentry-alert/monitor-page';
 import { sendEmail } from './send';
 import { renderEmail } from './template';
 
@@ -34,7 +35,7 @@ export async function notifyOwnerAlert(p: { facts: AlertFacts; issue: { key: str
         preheader: [area, facts.version && `גרסה ${facts.version}`, time].filter(Boolean).join(' · '),
         paragraphs: facts.level ? [URGENCY[facts.level]] : [],
         rows: [['איפה', area], ['גרסה', facts.version], ['שעה', time], ['מספר התקלה', issue.shortId]],
-        cta: { label: 'לפרטי התקלה', href: `https://madregot.sentry.io/issues/${encodeURIComponent(issue.key)}/` },
+        cta: { label: 'לפתוח את התקלה', href: monitorLink(issue.key) },
       }),
     });
     return sent.ok;
