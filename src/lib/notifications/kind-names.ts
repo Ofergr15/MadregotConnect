@@ -53,6 +53,7 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   coach_message: '💬 הודעת מאמן',
   group_chat_message: '💬 צ׳אט הדבוקה',
   group_chat_mention: '💬 תיוג בצ׳אט הדבוקה',
+  member_message: '💬 הודעה פרטית מחבר מועדון',
   youth_message: '💬 הודעה בקבוצת הנוער',
   feed_post: '📣 פוסט חדש בפיד',
   custom: '✉️ הודעה מהמועדון',

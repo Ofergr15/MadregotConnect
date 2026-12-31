@@ -30,7 +30,7 @@ export const EXEMPT_KINDS: readonly string[] = [
   // Automatic, about one thing one person did.
   'like', 'kudos', 'comment', 'mention', 'follow', 'coach_kudos', 'coach_comment', 'kudos_activity', 'club_update_mention', 'photos_tagged',
   // A conversation. A staff message to a pack's chat is held by its sender (`groupSend`, lib/group-chat/push-server.ts).
-  'group_chat_message', 'group_chat_mention', 'youth_message', 'coach_message', 'feedback_reply', 'feedback_answer', 'academy_message', 'academy_feedback',
+  'group_chat_message', 'group_chat_mention', 'youth_message', 'member_message', 'coach_message', 'feedback_reply', 'feedback_answer', 'academy_message', 'academy_feedback',
   'pain_reply', 'workout_share', 'workout_share_response',
   // One runner's own training and watch. A send to many leaves `plan_pushed` and `watch_sync` unsaid (watchMessageHeld, send-approval.ts).
   'plan_pushed', 'watch_disconnected', 'watch_evening', 'watch_sync', 'workout_detected', 'activity_sync_editor', 'shoe_limit',

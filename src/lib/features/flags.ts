@@ -1810,6 +1810,10 @@ export const FEATURES = {
    *  group chats) and a choice opens that conversation. It opens nothing that the list does not. App only, no route reads it. Works only with
    *  native_messages_by_bell. Off = the list without the pen. */
   native_messages_new: { label: 'הודעות: כפתור "הודעה חדשה" ובחירה למי כותבים (אפליקציה)', defaultEnabled: false },
+  /** Private conversations between two members (owner, 31.12: every member to every member), with block and report. The server holds it for BOTH
+   *  people (lib/member-chat): whoever has it off is not listed and cannot be written to. Nobody under 21, and nobody whose birth date is not known.
+   *  Needs migration 471 (503 before it). Off = the routes answer 404 and the app shows nothing new. */
+  native_member_chat: { label: 'הודעות: שיחה פרטית עם כל חבר במועדון, עם חסימה ודיווח (אפליקציה)', defaultEnabled: false },
   /** Item 143, on the staff's screens alone: one set of words for a send to the watches ("נשלח", "ממתין לאייפון", "לא נשלח", "עוד לא ידוע") with one
    *  result line, and after a club week's send a page with everybody's name that updates by itself and sends again only to whoever did not get it.
    *  App only, no route reads it: what a send answers is the same with it. Off = the words and the screens as before. */

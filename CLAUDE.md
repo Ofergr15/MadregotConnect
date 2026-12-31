@@ -1145,6 +1145,15 @@ carries `ph-no-capture`. A list past 500 says how many are missing. The answer n
 
 Recorded exposure change, **2026-12-30** (native screens that needed fields the app never got; all additive, own data unless said): (1) `GET /api/load-sleep` nights carry `bedtime`/`wake` ("HH:MM", null when unknown) — new stored health data (migration 470, `athlete_wellness.sleep_start_local/sleep_end_local`, nullable, no backfill), same gate as before (flag `own_load_sleep`, 404 under 21 and in view-as). (2) `GET /api/club/summary` (any verified member) gains `km.academy` — bare aggregate numbers, **null while 2 or fewer members are academy** — and `mine`, the viewer's OWN pack only (id, name, rank, packsRanked, ranToday, packRanToday, packSize); `packRanToday` is **null for a pack of 2 or fewer**, because with the viewer's own `ranToday` it would say whether the one other member ran. No names, ids or faces of others. (3) `GET /api/wellness` days cap 31→56 and `maxHr {profileBpm, observedBpm}`, own data, no-store. (4) Academy trainee day cards carry `watchDelivery` (pending/received/failed + a retry hint enum, never the raw error), derived from `workout_deliveries` rows that already drove `onWatch`/`sentAt`. (5) `GET/PATCH /api/me/my-data` — max HR, zones, VO2 series, pace ranges; self-or-staff via `mayActFor`, 404 in view-as; the PATCH writes only `athletes.max_hr_bpm` (integer 120..230 or null) and changes only how that athlete's own %-HR plan steps are graded. Security-reviewed before merge; migration 470 is pasted by hand like all others.
 
+Recorded exposure change, **2026-12-31** (owner's choice 31.12; flag `native_member_chat`, **default off**; migration 471): `/api/member-chat*` are
+private conversations between **any two members**, the first adult-to-adult private text in the app. The server holds the switch for both people.
+- Only two people, and never through view-as (403, reading too). No route gives a conversation to staff; what staff read is one message its
+  recipient reported (`member_message`), and only an admin reads its words.
+- Both must be known to be 21 or more (`standingOf`): under 21, and a missing birth date, are refused and not listed. Staff are not an exception.
+- Block: whoever blocked cannot write (409) and does not see the conversation in the list. Whoever **was** blocked is never told: their message is
+  saved as `held` and never delivered. A failed read of blocks sends nothing. A new reader of the table must leave out `held`.
+- Contract `docs/native-contracts/member-chat.md`, pinned by `src/__tests__/memberChat.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

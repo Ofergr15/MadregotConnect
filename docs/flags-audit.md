@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**724 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **465 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**725 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **466 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -739,6 +739,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_trainee_health_rows` | עמוד השבוע של מתאמן: שורה לדיווח כאב פתוח, והמגבלה כהערה שקטה עם מי רשם ומתי (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_messages_by_bell` | ליד הפעמון, בכל לשונית: כפתור הודעות עם מספר ההודעות שלא נקראו, ורשימה אחת של כל השיחות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_messages_new` | הודעות: כפתור "הודעה חדשה" ובחירה למי כותבים (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_member_chat` | הודעות: שיחה פרטית עם כל חבר במועדון, עם חסימה ודיווח (אפליקציה) | off |  | — | — | `lib/member-chat/rules.ts`, `lib/member-chat/server.ts` | — | catalog-only |
 | `native_watch_send_words` | שליחה לשעונים, במסכי הצוות: מילים אחידות, ועמוד עם מי שקיבלו ומי שלא אחרי שליחת השבוע (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_watch_fix_send` | פרסום של שינוי בשבוע שכבר יצא שולח אותו גם לשעון, עם "בלי שעון" מתחת לכפתור (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_watch_send_ready` | אקדמיה, "השבוע בשעונים": שליחת השבוע השמור בכפתור אחד לכל מי שהוא מוכן בשבילם (אפליקציה) | off |  admin-only | `app/api/academy/members/route.ts` | — | `lib/academy/members.ts` | — | server-gated |

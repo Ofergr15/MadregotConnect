@@ -1512,6 +1512,19 @@
     "expires_at": "082_login_handoffs.sql"
    }
   },
+  "member_messages": {
+   "from": "471_member_messages.sql",
+   "columns": {
+    "body": "471_member_messages.sql",
+    "created_at": "471_member_messages.sql",
+    "held": "471_member_messages.sql",
+    "id": "471_member_messages.sql",
+    "pair_key": "471_member_messages.sql",
+    "read_at": "471_member_messages.sql",
+    "recipient_id": "471_member_messages.sql",
+    "sender_id": "471_member_messages.sql"
+   }
+  },
   "member_password_tries": {
    "from": "467_member_passwords.sql",
    "columns": {
