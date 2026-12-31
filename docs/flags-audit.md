@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**725 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **466 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**761 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **502 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -734,6 +734,42 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_trainee_week_ways` | עורך השבוע של מתאמן: "איך מתחילים?" בשבוע ריק, ואימון מהספר או משורה אחת, אל הטיוטה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_one_share_sheet` | שיתוף: גיליון אחד לכל מה שהאפליקציה משתפת, קודם לאן ואז תצוגה של מה שיוצא (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_share_simple` | שיתוף ריצה: תמונה אחת גדולה, רקע, פרטים וכפתור שיתוף אחד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_new_look` | כל שאר מסכי החברים בשפה החדשה: פרופיל, שיאים, המועדון במספרים, אירועים, הגדרות, התראות והטבות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_library_r3` | ספר האימונים: לפי סוג אימון, מיון אחד ושם מלא על כל כרטיס (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_run_lane` | עמוד ריצה: תכנון מול ביצוע, כל חזרה בעמודה של היעד שלה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_entry_tour` | סיור בכניסה הראשונה לאפליקציה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_profile_setup` | מקצועי: כרטיס למה שחסר בפרופיל ובחיבור (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_member_card_more` | כרטיס חבר: המידע הנוסף על רץ מהמועדון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_today_v28g` | היום: הכרטיס של אימון שבוצע, עם טבעת ההתאמה לתוכנית (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_day_detail_r17` | פירוט היום: האימון כמדרגות, גובה לפי מאמץ ורוחב לפי אורך (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_pro_subtabs_r4` | מקצועי: הלשוניות הפנימיות עם קו מתחת לנבחרת (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_postrun_sheet` | אחרי ריצה: "איך היה?" בשני שלבים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_postrun_v5` | אחרי ריצה: סימון השלב, מי רואה ומה קורה עכשיו (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_report_sheet_v28b` | דיווח: פציעה, לא רצתי וריצה בלי שעון בגיליון אחד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_pain_followup_r8` | הדיווחים שלי: שורות בכרטיסים, ומי רואה אותם (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_comments_r8` | תגובות בפיד: המצב שבו עוד אין תגובות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_feed_v13` | פיד: כרטיסי ריצה בלבד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_share_run_r15` | שיתוף ריצה: חלק נפרד לקצב, מוצג או מוסתר (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_profile_u21` | הפרופיל שלי: ריבועי השיאים, וציר בצד שמאל של הגרפים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_my_data` | פרופיל: "הנתונים שלי", דופק במנוחה, גובה ומשקל (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_sleep_nights` | פרופיל: שינה, 7 לילות, לילה אחר לילה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_teammate_r15` | עמוד של חבר: קו הממוצע בגרף השבועי, עם המספר שלו (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_club_flagship` | מועדון: המספרים, ק״מ המועדון והדבוקות בעמודות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_event_flagship` | עמוד אירוע: תמונה, כרטיס, מתי ואיפה, ולוח הזמנים של היום (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_event_editor_r19` | עריכת אירוע: תמונת האירוע, החלפה ובחירה מהספרייה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_sponsors_r5` | הטבות: קישור לשותף, בלי קוד ובלי הוראות מימוש (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_notifications_v4` | התראות: רשימה עם שעות השקט והכניסה להגדרות בתחתית (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_connections_flagship` | השעון והחיבורים: כרטיס ל-Garmin וכרטיס ל-Strava, והדרך של התוכנית לשעון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_strava_connected_r2` | חיבורים: עמוד של Strava מחובר (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_connect_staff_hint` | חיבור שנכשל: אפשר לפנות לצוות המועדון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_r5` | הגדרות: פרטיות בטבלה, היסטוריית שיאים ומצבי קורא ה-PDF (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_hub_r20` | הגדרות: שלושה ריבועים למעלה, Garmin, Strava והתראות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_personal_read` | הגדרות: הפרטים האישיים לקריאה, עם כפתור עריכה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_signout_sheet` | הגדרות: גיליון ליציאה מהחשבון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_help_about_r3` | עזרה ואודות: כותרת אחת וקבוצה "צריך עזרה?" (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_edge_states_r10` | השרת לא זמין, חשבון מושהה וצפייה בלבד: בתוך המסגרת של האפליקציה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_academy_home_order` | בית המתאמן באקדמיה: קודם היום, ואחריו הבקשות מהמאמן (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_coach_shell_r14` | מסך המאמן: מצבים ריקים ושורות פציעה והפסקה בעמוד הרץ (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `manager_share_run` | שיתוף ריצה של כל אחד על ידי מנהל, בלי שם ובלי תמונה | off |  admin-only | `app/api/activities/[id]/share/route.ts` | — | `lib/share/manager-run.ts` | — | server-gated |
 | `native_share_hidden_door` | שיתוף ריצה: מנתון שמוסתר בפיד לעמוד "מה מוצג בפיד" של אותה ריצה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_plan_detail` | מקצועי: האימון שלב אחר שלב, באותן שורות כמו בתוכנית המלאה (אפליקציה) | off |  | — | — | — | — | catalog-only |
