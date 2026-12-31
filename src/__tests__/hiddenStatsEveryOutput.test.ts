@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * One rule for hidden stats: a run with `hiddenFields: ['pace']`, asked of every output that is about it, as another member, as the
+ * One rule for hidden stats: a run with `hiddenFields: ['pace']` (31.12.2026: pace can no longer be hidden, so a stored entry is ignored by the run's own outputs; the record boards and the pack page still follow it), asked of every output that is about it, as another member, as the
  * runner and as staff. The run: 5000 m in 1111 s, 222 s/km. The numbers appear nowhere else. Synthetic people.
  */
 const RUN = '00000000-0000-4000-8000-0000000000c1', OLD = '00000000-0000-4000-8000-0000000000c2', EVENT = '00000000-0000-4000-8000-0000000000e1';
@@ -134,11 +134,11 @@ const execution = async (q: string) => ask((await import('@/app/api/plan-executi
 const scores = async () => (await ask((await import('@/app/api/me/plan-scores/route')).GET, '/api/me/plan-scores?weekStart=2026-11-08')).body.scores;
 
 describe('the feed', () => {
-  const none = { averagePace: null, paceBands: null, lapBands: null, stepBands: null, planVerdict: null };
-  it('list and item: no pace, no bands, no verdict; the totals of distance and time stay', async () => {
+  it('list and item: a stored pace entry is ignored (31.12.2026): pace, verdict and totals ship, no paceHidden', async () => {
     const item = (await feedList()).find((x) => x.id === ITEM)!;
     for (const x of [item, await feedItem(ITEM)]) {
-      expect(x).toMatchObject({ paceHidden: true, activity: { ...none, distance: 5000, duration: 1111 } });
+      expect(x.paceHidden).toBeFalsy();
+      expect(x).toMatchObject({ activity: { averagePace: 222.2, planVerdict: { score: 87 }, distance: 5000, duration: 1111 } });
     }
     hide();
     expect((await feedItem(ITEM)).activity).toMatchObject({ averagePace: 222.2, planVerdict: { score: 87 } });
@@ -172,11 +172,10 @@ describe('the feed', () => {
 });
 
 describe('the run', () => {
-  it('details: no pace, no split times, no stride; the runner and staff have all', async () => {
+  it('details: a stored pace entry is ignored (31.12.2026): pace, split times and stride ship to everybody', async () => {
     const seen = await details();
-    expect(seen.activity).toMatchObject({ average_pace: null, avg_stride_length: null, avg_cadence: 180, distance: 5000, duration: 1111 });
-    expect(seen.paceHidden).toBe(true);
-    expect(JSON.stringify(seen.splits)).not.toMatch(TELLS);
+    expect(seen.activity).toMatchObject({ average_pace: 222.2, avg_stride_length: 150, avg_cadence: 180, distance: 5000, duration: 1111 });
+    expect(seen.paceHidden).toBeUndefined();
     for (const who of [member('ann'), COACH]) expect((await as(who, details)).activity).toMatchObject({ average_pace: 222.2, avg_stride_length: 150 });
   });
 
@@ -188,10 +187,12 @@ describe('the run', () => {
     for (const who of [member('ann'), COACH]) expect((await as(who, () => execution(`activityId=${RUN}`))).body.verdict.score).toBe(87);
   });
 
-  it('the week\'s scores are the caller\'s own, and a run without pace has none', async () => {
+  it('the week\'s scores are the caller\'s own; a stored pace entry no longer blanks the score (31.12.2026)', async () => {
     expect(await scores()).toEqual([]);
     const mine = await as(member('ann'), scores);
-    expect(mine.find((s: Row) => s.activityId === RUN)).toEqual({ activityId: RUN, score: null, paceStatus: null, paceHidden: true });
+    const mineRun = mine.find((s: Row) => s.activityId === RUN);
+    expect(mineRun).toMatchObject({ activityId: RUN, score: 87 });
+    expect(mineRun.paceHidden).toBeFalsy();
   });
 });
 
@@ -235,17 +236,16 @@ describe('the record boards', () => {
 });
 
 describe('the stories and the race', () => {
-  it('a birthday story: no records and no run of the year for a teammate', async () => {
+  it('a birthday story: a stored pace entry is ignored (31.12.2026), so a teammate gets the records and the run of the year', async () => {
     const seen = await birthday();
-    expect(seen).toMatchObject({ stats: { hours: 100, bests: [], moment: null }, config: { momentSeconds: null, momentTitle: null } });
-    expect(JSON.stringify(seen)).not.toMatch(TELLS);
+    expect(seen.stats).toMatchObject({ hours: 100, bests: [{ seconds: 1111 }], moment: { seconds: 1111 } });
     for (const who of [member('ann'), COACH]) expect((await as(who, birthday)).stats).toMatchObject({ bests: [{ seconds: 1111 }], moment: { seconds: 1111 } });
     hide();
     expect((await as(member('ben'), birthday)).stats.moment.seconds).toBe(1111);
   });
 
-  it('race results: the time stays and the pace goes', async () => {
-    expect((await results()).official[0]).toMatchObject({ officialSec: 1111, paceSecPerKm: null, watch: { paceSecPerKm: null } });
+  it('race results: the time and the pace both stay for everybody (a stored pace entry is ignored, 31.12.2026)', async () => {
+    expect((await results()).official[0]).toMatchObject({ officialSec: 1111, paceSecPerKm: 222, watch: { paceSecPerKm: 222 } });
     for (const who of [member('ann'), COACH]) expect((await as(who, results)).official[0]).toMatchObject({ paceSecPerKm: 222, watch: { paceSecPerKm: 222 } });
   });
 });
@@ -259,6 +259,6 @@ describe('hidden with "hide my result from the pack"', () => {
     for (const who of [member('ben'), member('ann'), COACH]) {
       for (const [name, out] of Object.entries(outputs)) expect(JSON.stringify(await as(who, out)) ?? '', `${name} as ${who.athleteId}`).not.toContain('paceByPack');
     }
-    expect((await as(member('ben'), () => feedItem(ITEM))).activity.averagePace).toBeNull();
+    expect((await as(member('ben'), () => feedItem(ITEM))).activity.averagePace).toBe(222.2);
   });
 });

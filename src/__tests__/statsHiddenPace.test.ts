@@ -44,9 +44,10 @@ describe('stats hidden pace / calories', () => {
     feed = { data: [{ activity_id: 'hid', payload: { hiddenFields: ['pace', 'calories'] } }], error: null };
   });
 
-  it('a teammate gets null pace and no calories for the hidden run, real pace for the visible one', async () => {
+  it('a teammate gets pace for every run (a stored pace is ignored, 31.12.2026) but calories stay masked', async () => {
     const b = await call();
-    expect(run(b, 'hid')).toMatchObject({ paceSecPerKm: null, paceHidden: true, km: 10, durationSec: null });
+    expect(run(b, 'hid')).toMatchObject({ paceSecPerKm: 300, km: 10, durationSec: 3000 });
+    expect(run(b, 'hid').paceHidden).toBeUndefined();
     expect(run(b, 'vis').paceSecPerKm).toBe(300);
     expect(run(b, 'vis').paceHidden).toBeUndefined();
     expect(b.last7.calories).toBe(300);
@@ -62,34 +63,31 @@ describe('stats hidden pace / calories', () => {
     }
   });
 
-  it('?as=member gives the owner the masked view', async () => {
+  it('?as=member gives the owner the masked view (calories; pace is no longer maskable)', async () => {
     caller = { ...caller, athleteId: ME };
     const b = await call('?as=member');
-    expect(run(b, 'hid').paceSecPerKm).toBeNull();
+    expect(run(b, 'hid').paceSecPerKm).toBe(300);
     expect(b.last7.calories).toBe(300);
   });
 
-  it('a failed hiddenFields read masks every run', async () => {
+  it('a failed hiddenFields read masks calories for every run (pace is not in the fail-closed set any more)', async () => {
     feed = { data: null, error: { message: 'boom' } };
     const b = await call();
-    expect(run(b, 'hid').paceSecPerKm).toBeNull();
-    expect(run(b, 'vis').paceSecPerKm).toBeNull();
+    expect(run(b, 'hid').paceSecPerKm).toBe(300);
+    expect(run(b, 'vis').paceSecPerKm).toBe(300);
     expect(b.last7.calories).toBe(0);
   });
 
-  it('Q24-2: hidden pace is not derivable from weeks, last7 or planWeek; km totals stay', async () => {
+  it('Q24-2: a stored pace does not hide the run: weeks, last7 and planWeek carry it; km totals unchanged', async () => {
     const b = await call();
     const cur = b.weeks[b.weeks.length - 1];
     expect(cur.km).toBe(15);
-    expect(cur.paceSecPerKm).toBe(300); // visible run only; last7 time below proves the exclusion
     expect(b.last7.km).toBe(15);
-    expect(b.last7.seconds).toBe(1500);
-    expect(b.last7.paceSeconds).toBe(300);
+    expect(b.last7.seconds).toBe(4500);
+    expect(b.last7.paceHidden).toBeUndefined();
     const day = b.last7.days.find((d: any) => d.date === today);
-    expect(day).toMatchObject({ km: 15, seconds: 1500, paceHidden: true });
-    const pw = [...b.planWeek.dayRuns, ...b.planWeek.lastDayRuns].flat();
-    for (const r of pw) if (r.id === 'hid') expect(r.seconds).toBeNull();
-    expect(JSON.stringify(b.last7)).not.toContain('3000');
+    expect(day).toMatchObject({ km: 15, seconds: 4500 });
+    expect(day.paceHidden).toBeUndefined();
   });
 
   it('Q24-2: the owner keeps the hidden run in every pace aggregate', async () => {

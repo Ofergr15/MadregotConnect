@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // /api/search leaked two things the feed already withholds:
 // 1. a pending applicant (approved = false) in `members`;
-// 2. a run's pace the runner hid in the share sheet (feed_items.payload.hiddenFields).
+// 2. (until 31.12.2026) a run's pace the runner hid in the share sheet; pace can no longer be hidden, so a stored 'pace' is ignored.
 const today = new Date().toISOString();
 const ATHLETES = [
   { id: 'me', name: 'Ofer Me', avatar_url: null, group_id: null, approved: true },
@@ -57,8 +57,8 @@ describe('search privacy', () => {
     const r = await (await GET(new Request('http://x/api/search?q=Dan'))).json();
     expect(r.members.map((m: { name: string }) => m.name)).toEqual(['Dana Active']);
   });
-  it("runs: a teammate's hidden pace is null; my own stays", async () => {
-    expect(await paces({ athleteId: 'me' })).toEqual({ r1: null, r2: 300 });
+  it("runs: a stored 'pace' in hiddenFields is ignored (pace can no longer be hidden, 31.12.2026): a teammate's pace shows", async () => {
+    expect(await paces({ athleteId: 'me' })).toEqual({ r1: 270, r2: 300 });
   });
   it('runs: staff still see the pace', async () => {
     expect((await paces({ athleteId: 'me', isStaff: true })).r1).toBe(270);

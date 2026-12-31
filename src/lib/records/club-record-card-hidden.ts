@@ -1,4 +1,4 @@
-import { parseHiddenStats } from '@/lib/activities/hidden-stats';
+import { hasStoredPace } from '@/lib/packs/pace-owner';
 import { errorCode } from '@/lib/errors/swallowed';
 import type { createServerClient } from '@/lib/supabase/server';
 import { hidesPace } from './board';
@@ -32,7 +32,7 @@ export async function recordTimesHidden(db: Db, rows: unknown[], viewer: { athle
       ]);
       if (people.error || hidden.error) throw people.error ?? hidden.error;
       for (const a of (people.data ?? []) as Array<{ id: string; default_hidden_fields?: unknown }>) if (hidesPace(a.default_hidden_fields)) byDefault.add(a.id);
-      runs.push(...((hidden.data ?? []) as unknown as RunRow[]).filter((r) => parseHiddenStats(r.payload?.hiddenFields).has('pace')));
+      runs.push(...((hidden.data ?? []) as unknown as RunRow[]).filter((r) => hasStoredPace(r.payload as Record<string, unknown> | null)));
       read = runs.length < 1000;
     } catch (err) {
       console.error('Club record cards: hidden stats not read:', errorCode(err));

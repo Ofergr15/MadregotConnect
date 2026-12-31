@@ -62,13 +62,13 @@ describe('PATCH / GET /api/feed/items/[id]', () => {
   });
 
   // What a website tab from before the deploy sends on every save.
-  const oldTab = { body: 'כיתוב', visibility: 'club', media: [], hiddenFields: ['pace'], tag: null };
+  const oldTab = { body: 'כיתוב', visibility: 'club', media: [], hiddenFields: ['pace', 'calories'], tag: null };
   it.each(['strava', 'member'])('an old tab does not open a private run (made private by: %s), and the rest is saved', async (source) => {
     card('r', 'me', 'private', { visibility_source: source });
     const res = await patch(oldTab);
     expect(res.status).toBe(200);
     expect((await res.json()).item.visibility).toBe('private');
-    expect(h.db.tables.feed_items[0]).toMatchObject({ visibility: 'private', visibility_source: source, body: 'כיתוב', payload: { hiddenFields: ['pace'] } });
+    expect(h.db.tables.feed_items[0]).toMatchObject({ visibility: 'private', visibility_source: source, body: 'כיתוב', payload: { hiddenFields: ['calories'] } }); // the old tab's 'pace' is dropped on write (31.12.2026)
     expect((await patch({ visibility: 'club' })).status).toBe(200);
     expect(h.db.tables.feed_items[0].visibility).toBe('private');
   });

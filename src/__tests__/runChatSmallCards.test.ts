@@ -182,31 +182,34 @@ describe('Run chat: run cards, what they leave out', () => {
   };
   const actuals = () => [...h.sent, ...h.updated].filter((m) => m.run_chat_seed === 'actuals');
   const seeded = (m: Row): Row => ({ ...m, id: 'seed', user: { id: 'aicoach' } });
+  // Pace can no longer be hidden (31.12.2026): a stored 'pace' is ignored, so it neither leaves the card nor lands in `hidden`.
   const CASES = [
-    ['nothing', [], true, true], ['pace', ['pace'], false, true], ['heart rate', ['heart_rate'], true, false], ['both', ['pace', 'heart_rate'], false, false],
+    ['nothing', [], [], true, true], ['a stored pace (ignored)', ['pace'], [], true, true], ['heart rate', ['heart_rate'], ['heart_rate'], true, false],
+    ['both stored (pace ignored)', ['pace', 'heart_rate'], ['heart_rate'], true, false],
   ] as const;
 
   beforeEach(() => { h.rows = [run('now', { laps: LAPS, max_hr: 170 }), run('old', { laps: LAPS, max_hr: 170 })]; });
 
-  it.each(CASES)('the first card: %s', async (_n, fields, pace, hr) => {
+  it.each(CASES)('the first card: %s', async (_n, fields, kept, pace, hr) => {
     hide('now', ...fields);
     await open();
     const [{ attachments: [card] }] = actuals();
     expect(PACE.test(JSON.stringify(card))).toBe(pace);
     expect(HR.test(JSON.stringify(card))).toBe(hr);
-    expect(card).toMatchObject({ hidden: fields, laps_image_url: fields.length ? null : 'https://img.test/laps.png', run: { distance_km: 10, duration_s: 3000, lap_count: 2 } });
+    expect(card).toMatchObject({ hidden: kept, laps_image_url: kept.length ? null : 'https://img.test/laps.png', run: { distance_km: 10, duration_s: 3000, lap_count: 2 } });
   });
 
-  it.each(CASES)('a card with an answer: %s', async (_n, fields, pace, hr) => {
+  it.each(CASES)('a card with an answer: %s', async (_n, fields, kept, pace, hr) => {
     hide('old', ...fields);
     h.turn = async (tools) => { await tools.find((t) => t.name === 'get_recent_runs').run({}); };
     await ask();
     const [card] = h.sent.find((m) => m.text === 'the answer')!.attachments;
     expect(PACE.test(JSON.stringify(card))).toBe(pace);
     expect(HR.test(JSON.stringify(card))).toBe(hr);
-    expect(card).toMatchObject({ hidden: fields, laps_image_url: fields.length ? null : 'https://img.test/laps.png' });
+    expect(card).toMatchObject({ hidden: kept, laps_image_url: kept.length ? null : 'https://img.test/laps.png' });
   });
 
+  // NOTE: src/lib/run-chat/card-stats.ts still has CARD_STATS = ['pace', 'heart_rate'], so an unread list still closes pace on a run card.
   it('not read: both are left out', async () => {
     h.feedDown = true;
     await open();
@@ -217,14 +220,17 @@ describe('Run chat: run cards, what they leave out', () => {
   it('opened again: written once, and again only when the choice changes', async () => {
     hide('now', 'pace');
     await open();
-    const first = seeded(actuals()[0]);
-    h.sent.length = 0;
+    expect(actuals()[0].attachments[0]).toMatchObject({ hidden: [], run: { pace: '5:00/km' } }); // a stored pace is ignored
+    h.feed = []; hide('now', 'heart_rate');
+    await open();
+    const first = seeded(actuals().at(-1)!);
+    h.sent.length = 0; h.updated.length = 0;
     await open([first]);
     expect(actuals()).toEqual([]);
     h.feed = []; hide('now', 'pace', 'heart_rate');
     await open([first]);
-    expect(JSON.stringify(actuals())).not.toMatch(HR);
-    h.updated.length = 0; h.feed = [];
+    expect(actuals()).toEqual([]);
+    h.feed = [];
     await open([first]);
     expect(actuals()[0].attachments[0]).toMatchObject({ hidden: [], run: { pace: '5:00/km', average_hr: 150 } });
   });
@@ -251,8 +257,8 @@ describe('Run chat: run cards, what they leave out', () => {
       await open([old]);
       expect(h.sent.filter((m) => m.run_chat_seed === 'actuals')).toEqual([]);
       expect(actuals()).toHaveLength(1);
-      expect(actuals()[0]).toMatchObject({ id: 'seed', attachments: [{ hidden: ['pace', 'heart_rate'], laps_image_url: null }] });
-      expect(JSON.stringify(actuals())).not.toMatch(PACE);
+      expect(actuals()[0]).toMatchObject({ id: 'seed', attachments: [{ hidden: ['heart_rate'], laps_image_url: null }] });
+      expect(JSON.stringify(actuals())).toMatch(PACE); // a stored pace is ignored
       expect(JSON.stringify(actuals())).not.toMatch(HR);
       expect(h.options.at(-1)).toEqual({ skip_push: true });
       const next = seeded(actuals()[0]);
@@ -269,7 +275,7 @@ describe('Run chat: run cards, what they leave out', () => {
     });
     it('far back in a long chat: found, and no second one', async () => {
       const old = await before();
-      hide('now', 'pace');
+      hide('now', 'heart_rate');
       await open([old, ...Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, text: 'hi', user: { id: 'runner-1' } }))]);
       expect(h.sent.filter((m) => m.run_chat_seed === 'actuals')).toEqual([]);
       expect(actuals().map((m) => m.id)).toEqual(['seed']);
@@ -294,7 +300,7 @@ describe('Run chat: run cards, what they leave out', () => {
     it('from before, hidden now: left out once, with no notification', async () => {
       hide('old', 'pace', 'heart_rate');
       const [m] = await again(await settled());
-      expect(m.attachments[0]).toMatchObject({ hidden: ['pace', 'heart_rate'], laps_image_url: null, run: { id: 'old', pace: null, pace_s_per_km: null, average_hr: null, lap_count: 2 } });
+      expect(m.attachments[0]).toMatchObject({ hidden: ['heart_rate'], laps_image_url: null, run: { id: 'old', pace: '5:00/km', pace_s_per_km: 300, average_hr: null, lap_count: 2 } });
       expect(h.options.at(-1)).toEqual({ skip_push: true });
       h.updated.length = 0;
       expect(await again(m.attachments[0])).toEqual([]);
@@ -305,24 +311,24 @@ describe('Run chat: run cards, what they leave out', () => {
       expect(await again({ ...(await settled()), run: { id: 'old', lap_count: 0, pace: '5:00/km' } })).toEqual([]);
     });
     it('the same picture beside it goes too, and other photos stay', async () => {
-      hide('old', 'pace');
+      hide('old', 'heart_rate');
       const photo = { type: 'image', image_url: 'https://img.test/other.png' };
       await open([{ id: 'old-answer', text: 'an answer', user: { id: 'aicoach' }, attachments: [await settled(), { type: 'image', image_url: 'https://img.test/old/laps-v1-2.png' }, photo] }]);
-      expect(h.updated.find((m) => m.id === 'old-answer')!.attachments).toEqual([expect.objectContaining({ hidden: ['pace'] }), photo]);
+      expect(h.updated.find((m) => m.id === 'old-answer')!.attachments).toEqual([expect.objectContaining({ hidden: ['heart_rate'] }), photo]);
     });
     it('shown again and then hidden again: the picture goes each time', async () => {
-      hide('old', 'pace');
-      const [m] = await again({ ...(await settled()), hidden: ['pace'], run: { id: 'old', lap_count: 2, pace: null } });
-      expect(m.attachments[0]).toMatchObject({ hidden: ['pace'], laps_image_url: null });
+      hide('old', 'heart_rate');
+      const [m] = await again({ ...(await settled()), hidden: ['heart_rate'], run: { id: 'old', lap_count: 2, average_hr: null } });
+      expect(m.attachments[0]).toMatchObject({ hidden: ['heart_rate'], laps_image_url: null });
     });
     it('from now, hidden since: left out', async () => {
-      hide('old', 'pace');
+      hide('old', 'heart_rate');
       const [m] = await again(card({ hidden: [] }));
-      expect(m.attachments[0]).toMatchObject({ hidden: ['pace'], laps_image_url: null, run: { pace: null, pace_s_per_km: null, average_hr: 150, lap_count: 2 } });
+      expect(m.attachments[0]).toMatchObject({ hidden: ['heart_rate'], laps_image_url: null, run: { pace: '5:00/km', pace_s_per_km: 300, average_hr: null, lap_count: 2 } });
     });
     it('from now, hidden from the start: no picture comes later', async () => {
-      hide('old', 'pace');
-      expect(await again(card({ hidden: ['pace'], laps_image_url: null }))).toEqual([]);
+      hide('old', 'heart_rate');
+      expect(await again(card({ hidden: ['heart_rate'], laps_image_url: null, run: { id: 'old', lap_count: 2, pace: '5:00/km', pace_s_per_km: 300, average_hr: null } }))).toEqual([]);
     });
     it('laps that came later: no picture either', async () => {
       hide('old', 'heart_rate');

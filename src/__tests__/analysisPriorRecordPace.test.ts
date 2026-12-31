@@ -104,11 +104,11 @@ beforeEach(() => { h.calls = []; h.caller = MATE; h.hidden = []; h.marked = []; 
 
 describe('activities/analysis: the record beside a run', () => {
   it('nothing hidden on the run it is from: a teammate gets it, as before', async () => { expect(await record()).toEqual(SHOWN); });
-  it('its pace is hidden, or was not read: none for a teammate', async () => {
+  it('a stored pace on that run is ignored, and an unread hidden list no longer closes pace (31.12.2026): a teammate gets it', async () => {
     h.hidden = ['pace'];
-    expect(await record()).toBeNull();
+    expect(await record()).toEqual(SHOWN);
     h.hidden = null;
-    expect(await record()).toBeNull();
+    expect(await record()).toEqual(SHOWN);
   });
   it('the run it is from is marked "רק אני", or its mark was not read: none for a teammate, and no older one instead', async () => {
     const at = (activityId: string, seconds: number) => ({ date: '2026-09-01', seconds, activityId, activityName: null });

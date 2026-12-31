@@ -43,13 +43,18 @@ beforeEach(() => {
 
 describe('the change on the stored list', () => {
   it('hides and shows; a stored value this server does not know, the tag and the words stay; the answer has the final list', async () => {
-    const r = await save({ hiddenChange: { hide: ['pace'], show: ['calories'] } });
-    expect(r).toMatchObject({ status: 200, body: { hiddenFields: ['cadence_of_tomorrow', 'pace'], item: { id: POST, hiddenChangeKnown: true } } });
-    expect(row()).toMatchObject({ body: 'words', payload: { tag: 'easy', hiddenFields: ['cadence_of_tomorrow', 'pace'] } });
+    const r = await save({ hiddenChange: { hide: ['heart_rate'], show: ['calories'] } });
+    expect(r).toMatchObject({ status: 200, body: { hiddenFields: ['cadence_of_tomorrow', 'heart_rate'], item: { id: POST, hiddenChangeKnown: true } } });
+    expect(row()).toMatchObject({ body: 'words', payload: { tag: 'easy', hiddenFields: ['cadence_of_tomorrow', 'heart_rate'] } });
+  });
+  it('pace is no longer hideable: a change that hides it is dropped on write (31.12.2026)', async () => {
+    const r = await save({ hiddenChange: { hide: ['pace', 'heart_rate'] } });
+    expect(r.body.hiddenFields).toEqual(['calories', 'cadence_of_tomorrow', 'heart_rate']);
+    expect(stored()).not.toContain('pace');
   });
   it('the same save again changes nothing', async () => {
-    await save({ hiddenChange: { hide: ['pace', 'pace'] } });
-    expect((await save({ hiddenChange: { hide: ['pace'], show: ['power'] } })).body.hiddenFields).toEqual(['calories', 'cadence_of_tomorrow', 'pace']);
+    await save({ hiddenChange: { hide: ['heart_rate', 'heart_rate'] } });
+    expect((await save({ hiddenChange: { hide: ['heart_rate'], show: ['power'] } })).body.hiddenFields).toEqual(['calories', 'cadence_of_tomorrow', 'heart_rate']);
   });
   it.each([[null], [{}], [{ hiddenFields: null, tag: 'x' }]])('a post with no list yet: %j', async (payload) => {
     row().payload = payload;
@@ -66,13 +71,13 @@ describe('somebody else saved meanwhile', () => {
   const hides = (v: string) => () => { row().payload = { ...row().payload, hiddenFields: [...(stored() as string[]), v] }; };
   it('once: both stay', async () => {
     meanwhile = [hides('heart_rate')];
-    expect((await save({ hiddenChange: { hide: ['pace'] } })).body.hiddenFields).toEqual(['calories', 'cadence_of_tomorrow', 'heart_rate', 'pace']);
+    expect((await save({ hiddenChange: { hide: ['power'] } })).body.hiddenFields).toEqual(['calories', 'cadence_of_tomorrow', 'heart_rate', 'power']);
     expect(writes).toBe(2);
   });
   it('another key of the post: it stays', async () => {
     meanwhile = [() => { row().payload = { ...row().payload, tag: 'theirs' }; }];
-    await save({ hiddenChange: { hide: ['pace'] } });
-    expect(row().payload).toMatchObject({ tag: 'theirs', hiddenFields: expect.arrayContaining(['pace']) });
+    await save({ hiddenChange: { hide: ['heart_rate'] } });
+    expect(row().payload).toMatchObject({ tag: 'theirs', hiddenFields: expect.arrayContaining(['heart_rate']) });
   });
   it('twice: 409, and what they saved is there', async () => {
     meanwhile = [hides('heart_rate'), hides('power')];

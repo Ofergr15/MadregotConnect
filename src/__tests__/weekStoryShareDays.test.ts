@@ -45,16 +45,19 @@ beforeEach(() => { runs = []; down = false; });
 
 describe('the days the hidden stats are read for', () => {
   it('the day after the week counts, in the story and in the share answer', async () => {
+    runs = [{ start_time: `${SUNDAY}T07:00:00`, hiddenFields: ['heart_rate'] }];
+    expect(await both()).toEqual([{ list: ['heart_rate'], record: 2730 }, { list: ['heart_rate'], record: 2730 }]);
+    // A stored pace on that day is ignored (31.12.2026).
     runs = [{ start_time: `${SUNDAY}T07:00:00`, hiddenFields: ['pace'] }];
-    expect(await both()).toEqual([{ list: ['pace'], record: 0 }, { list: ['pace'], record: 0 }]);
-  });
-  it('two days after does not, and nothing hidden leaves the time', async () => {
-    runs = [{ start_time: '2026-12-21T07:00:00', hiddenFields: ['pace'] }, { start_time: `${SUNDAY}T07:00:00`, hiddenFields: [] }];
     expect(await both()).toEqual([{ list: [], record: 2730 }, { list: [], record: 2730 }]);
   });
-  it('a list that was not read hides everything', async () => {
+  it('two days after does not, and nothing hidden leaves the time', async () => {
+    runs = [{ start_time: '2026-12-21T07:00:00', hiddenFields: ['heart_rate'] }, { start_time: `${SUNDAY}T07:00:00`, hiddenFields: [] }];
+    expect(await both()).toEqual([{ list: [], record: 2730 }, { list: [], record: 2730 }]);
+  });
+  it('a list that was not read hides heart rate and calories (pace is no longer in the set)', async () => {
     down = true;
-    const all = { list: ['calories', 'heart_rate', 'pace'], record: 0 };
+    const all = { list: ['calories', 'heart_rate'], record: 2730 };
     expect(await both()).toEqual([all, all]);
   });
 });

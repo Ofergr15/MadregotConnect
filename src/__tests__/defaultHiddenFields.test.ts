@@ -6,8 +6,9 @@ describe('default hidden fields (migration 193)', () => {
   it('calories are hidden by default', () => {
     expect(DEFAULT_HIDDEN_DEFAULT).toEqual(['calories']);
   });
-  it('accepts only the existing hiddenFields keys, deduped and sorted', () => {
-    expect(cleanHiddenList(['pace', 'calories', 'pace'])).toEqual(['calories', 'pace']);
+  it('accepts only the existing hiddenFields keys, deduped and sorted; a pace entry is accepted from old apps and dropped', () => {
+    expect(cleanHiddenList(['pace', 'calories', 'pace'])).toEqual(['calories']);
+    expect(cleanHiddenList(['pace'])).toEqual([]);
     expect(cleanHiddenList([])).toEqual([]);
     expect(cleanHiddenList(['location'])).toBeNull();
     expect(cleanHiddenList('calories')).toBeNull();
@@ -19,7 +20,7 @@ describe('default hidden fields (migration 193)', () => {
     expect(await readDefaultHidden(db(() => ({ data: null, error: { code: '57014' } })), 'a')).toBeNull();
     expect(await readDefaultHidden(db(() => { throw new Error('gone'); }), 'a')).toBeNull();
     expect(await readDefaultHidden(db(() => ({ data: null, error: { code: '42703' } })), 'a')).toBeNull();
-    expect(await readDefaultHidden(db(() => ({ data: { default_hidden_fields: ['heart_rate', 'pace'] }, error: null })), 'a')).toEqual(['heart_rate', 'pace']);
+    expect(await readDefaultHidden(db(() => ({ data: { default_hidden_fields: ['heart_rate', 'pace'] }, error: null })), 'a')).toEqual(['heart_rate']);
     expect(await readDefaultHidden(db(() => ({ data: { default_hidden_fields: null }, error: null })), 'a')).toEqual(['calories']);
     vi.restoreAllMocks();
   });

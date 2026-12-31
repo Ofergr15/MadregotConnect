@@ -42,13 +42,31 @@ const cases: Record<string, () => void> = {
   'teammate-unhidden': () => { h.caller = { athleteId: 'teammate', isStaff: false, isSuperUser: false }; h.feed = { data: [], error: null }; },
   'teammate-hidden-calories-only': () => { h.caller = { athleteId: 'teammate', isStaff: false, isSuperUser: false }; h.feed = { data: [{ payload: { hiddenFields: ['calories'] } }], error: null }; },
   'owner-hidden-all': () => { h.caller = { athleteId: 'owner', isStaff: false, isSuperUser: false }; h.feed = { data: [{ payload: { hiddenFields: ['pace', 'heart_rate', 'calories'] } }], error: null }; },
+  // 31.12.2026: the server no longer hides pace, so a stored 'pace' ships it. The masked shape is built by hand below ('teammate-hidden-pace')
+  // so the run page keeps being checked against a body with no pace (an older server, or any other reason for it).
+  'teammate-stored-pace': () => { h.caller = { athleteId: 'teammate', isStaff: false, isSuperUser: false }; h.feed = { data: [{ payload: { hiddenFields: ['pace'] } }], error: null }; },
   'teammate-hidden-pace': () => { h.caller = { athleteId: 'teammate', isStaff: false, isSuperUser: false }; h.feed = { data: [{ payload: { hiddenFields: ['pace'] } }], error: null }; },
 };
 const got: Record<string, { stream: any; details: any }> = {};
-beforeAll(async () => { for (const [k, set] of Object.entries(cases)) { set(); got[k] = { stream: await call('stream'), details: await call('details') }; } if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(`${OUT}/responses.json`, JSON.stringify(got, null, 1)); } });
+beforeAll(async () => { for (const [k, set] of Object.entries(cases)) { set(); got[k] = { stream: await call('stream'), details: await call('details') }; }
+  // The body of an older server for a hidden pace, made by hand.
+  const m = got['teammate-hidden-pace'];
+  m.stream.paceHidden = true; m.details.paceHidden = true;
+  m.stream.stream.t = []; m.stream.stream.pace = m.stream.stream.pace.map(() => null);
+  for (const k of m.stream.kmSplits) { k.pace = null; k.duration = null; }
+  for (const l of m.stream.laps) { l.pace = null; l.duration = null; }
+  m.details.activity.average_pace = null;
+  for (const sp of m.details.splits) { sp.averagePace = null; sp.duration = null; } if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(`${OUT}/responses.json`, JSON.stringify(got, null, 1)); } });
 
 describe('payloads', () => {
-  it('hidden pace: no time axis and no pace, but distance, HR, cadence and elevation series stay full length; totals unchanged', () => {
+  it('a stored pace entry is ignored (31.12.2026): time axis, pace and per-km pace ship, no paceHidden', () => {
+    const s = got['teammate-stored-pace'].stream; const d = got['teammate-stored-pace'].details;
+    expect(s.stream.t.length).toBe(s.stream.d.length); expect(s.stream.pace.some((p: unknown) => p != null)).toBe(true);
+    expect(s.kmSplits.every((k: { pace: unknown }) => k.pace != null)).toBe(true);
+    expect(d.activity.average_pace).toBe(310);
+    expect(s.paceHidden).toBeUndefined(); expect(d.paceHidden).toBeUndefined();
+  });
+  it('a body with no pace (hand-made): no time axis and no pace, but distance, HR, cadence and elevation series stay full length; totals unchanged', () => {
     const s = got['teammate-hidden-pace'].stream.stream; const a = got['teammate-hidden-pace'].details.activity;
     expect(s.t).toEqual([]); expect(s.pace.every((p: unknown) => p == null)).toBe(true);
     for (const k of ['hr', 'cad', 'elev']) expect(s[k].length).toBe(s.d.length);
@@ -61,7 +79,7 @@ describe('payloads', () => {
 });
 
 describe('render with real components', () => {
-  it('hidden pace: RunCharts / KmSplitsList / KmSplits / Laps / PaceHrScatter render, by-distance and by-time', async () => {
+  it('a body with no pace (hand-made): RunCharts / KmSplitsList / KmSplits / Laps / PaceHrScatter render, by-distance and by-time', async () => {
     const React = await import('react'); const { createRoot } = await import('react-dom/client'); const { act } = await import('react');
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const { RunCharts } = await import('@/components/activity/RunCharts');

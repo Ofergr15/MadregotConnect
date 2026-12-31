@@ -197,9 +197,13 @@ describe("the runner's own choices", () => {
       mem.tables.feed_items.push({ activity_id: COPY, visibility: 'club', deleted_at: '2026-12-21T00:00:00Z', payload: { hiddenFields: f } });
     }],
   ];
-  it.each(places)('%s: a hidden pace takes the times with it', async (_n, hide) => {
+  it.each(places)('%s: a stored pace is ignored (31.12.2026): the times stay', async (_n, hide) => {
     hide(['pace']);
-    expect((await ask()).body.run).toMatchObject({ duration: null, movingDuration: null, averagePace: null, paceBands: null, lapBands: null, stepBands: null, averageHr: 152, distance: 3000 });
+    const run = (await ask()).body.run;
+    expect(run).toMatchObject({ duration: 900, movingDuration: 890, averagePace: 300, averageHr: 152, distance: 3000 });
+    expect(run.paceBands).not.toBeNull();
+    expect(run.lapBands).not.toBeNull();
+    expect(run.stepBands).not.toBeNull();
   });
   it.each(places)('%s: heart rate and calories', async (_n, hide) => {
     hide(['heart_rate', 'calories']);
@@ -207,9 +211,9 @@ describe("the runner's own choices", () => {
     expect(body.run).toMatchObject({ averageHr: null, maxHr: null, calories: null, averagePace: 300 });
     expect(text).not.toContain('"hr"');
   });
-  it('a list that is not a list hides everything', async () => {
+  it('a list that is not a list hides everything that can be hidden (heart rate, calories; not pace)', async () => {
     runner().default_hidden_fields = 'pace';
-    expect((await ask()).body.run).toMatchObject({ averagePace: null, averageHr: null, calories: null });
+    expect((await ask()).body.run).toMatchObject({ averagePace: 300, averageHr: null, calories: null });
   });
 });
 

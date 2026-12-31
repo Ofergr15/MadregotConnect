@@ -80,7 +80,10 @@ describe('pack pace', () => {
 
   it('a run that hides its pace keeps its distance and is out of the pace, its own and the pack\'s', () => {
     const S = initialState();
-    const hid = maskPackRun(run({ id: 'b', dist: 5000, dur: 1800, hr: 150, laps: [[1000, 200]] }), shareHiddenSet(['pace']));
+    // A stored 'pace' no longer reaches maskPackRun (shareHiddenSet drops it, 31.12.2026); the run's own masking is still how a run with no pace is drawn.
+    const same = run({ id: 'b', dist: 5000, dur: 1800, hr: 150, laps: [[1000, 200]] });
+    expect(maskPackRun(same, shareHiddenSet(['pace']))).toBe(same);
+    const hid = maskPackRun(same, new Set(['pace']) as ReturnType<typeof shareHiddenSet>);
     expect(hid).toMatchObject({ dist: 5000, dur: 0, pace: 0, laps: [], hr: 150 });
     expect(maskPackRun(hid, shareHiddenSet(['heart_rate'])).hr).toBeNull();
     const sess = session([run({ id: 'a', dist: 10000, dur: 3000 }), hid]);
@@ -90,12 +93,13 @@ describe('pack pace', () => {
     expect(slots(S, alone, 1).map(s => s.value)).toEqual(['5.00', '–', '–']);
   });
 
-  it('what each run hid is read by run; a failed read hides everything', async () => {
+  it('what each run hid is read by run; a failed read hides heart rate and calories', async () => {
     const db = (answer: unknown) => ({ from: () => ({ select: () => ({ in: async () => answer }) }) }) as never;
-    const read = await readRunsHidden(db({ data: [{ activity_id: 'a', payload: { hiddenFields: ['pace'] } }, { activity_id: 'b', payload: null }], error: null }), ['a', 'b']);
-    expect([...read.get('a')!]).toEqual(['pace']);
+    const read = await readRunsHidden(db({ data: [{ activity_id: 'a', payload: { hiddenFields: ['pace', 'heart_rate'] } }, { activity_id: 'b', payload: { hiddenFields: ['pace'] } }, { activity_id: 'c', payload: null }], error: null }), ['a', 'b', 'c']);
+    expect([...read.get('a')!]).toEqual(['heart_rate']); // a stored pace is ignored
     expect(read.has('b')).toBe(false);
-    expect((await readRunsHidden(db({ data: null, error: { code: '500' } }), ['a'])).get('a')?.size).toBe(3);
+    expect(read.has('c')).toBe(false);
+    expect([...(await readRunsHidden(db({ data: null, error: { code: '500' } }), ['a'])).get('a')!].sort()).toEqual(['calories', 'heart_rate']);
   });
 });
 

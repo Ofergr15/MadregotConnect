@@ -22,12 +22,11 @@ import { readClubEnablementRows } from '@/lib/features/server';
 import { visibleToViewer, type AudienceRow } from '@/lib/feed/audience';
 import { isMarked, readOnlyMeRuns } from '@/lib/feed/only-me';
 import { loadFeedPlanVerdicts, plannedFacts, type PackRead, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
-import { readHiddenFields } from '@/lib/feed/project';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { loadPackLane, PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { clubPacks, isMember } from '@/lib/groups/pack-manage-right';
 import { dayStatus, packWeekWorkouts, planDays } from '@/lib/packs/leader-status';
-import { isByPack } from '@/lib/packs/pace-owner';
+import { hasStoredPace, isByPack } from '@/lib/packs/pace-owner';
 import { paceRangeOf } from '@/lib/packs/pace-range';
 import { whoHidResult } from '@/lib/packs/result-hidden';
 import { pickPlanned, resolveRanLane } from '@/lib/plan-execution/ran-lane';
@@ -197,7 +196,7 @@ async function dayInFeed(db: Db, packId: string, date: string, callerId: string,
     const mine = cardsOf.get(r.id) ?? [];
     const kept = copies.get(r.id) ?? r.id;
     if (isMarked(marks.get(r.athlete_id), r.id, r.start_time) || mine.some((c) => c.visibility === 'private')) { unnamed.add(r.athlete_id); closed.add(kept); }
-    const noPace = mine.filter((c) => readHiddenFields(c.payload).has('pace'));
+    const noPace = mine.filter((c) => hasStoredPace(c.payload));
     if (noPace.length) unnamed.add(r.athlete_id);
     // Hidden with the result alone: showing the result again shows it too.
     if (noPace.some((c) => !isByPack(c.payload))) hidPace.add(r.athlete_id);

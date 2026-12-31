@@ -11,10 +11,10 @@ const row = { id: 'r1', calories: 640, average_hr: 151, max_hr: 172, average_pac
 const splits = [{ distance: 1000, duration: 270, averagePace: 270, averageHR: 150, elevationGain: null, elevationLoss: null, averageCadence: null, averagePower: null }];
 
 describe('activity detail honours hiddenFields for other viewers', () => {
-  it('hides exactly what was hidden', () => {
+  it('hides exactly what can be hidden; a stored pace entry is ignored (31.12.2026)', () => {
     const all = maskDetailForViewer(row, splits, readHiddenFields({ hiddenFields: ['calories', 'heart_rate', 'pace'] }));
-    expect(all.row).toMatchObject({ calories: null, average_hr: null, max_hr: null, average_pace: null, distance: 10000 });
-    expect(all.splits).toEqual([]);
+    expect(all.row).toMatchObject({ calories: null, average_hr: null, max_hr: null, average_pace: 275, distance: 10000 });
+    expect(all.splits[0]).toMatchObject({ averagePace: 270, averageHR: null });
   });
 
   it('heart rate only: splits keep pace, lose HR', () => {

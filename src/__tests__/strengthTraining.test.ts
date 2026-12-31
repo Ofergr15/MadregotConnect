@@ -133,7 +133,7 @@ describe('ingestion', () => {
 
 describe('privacy', () => {
   it('weights is a hidden-field key', () => {
-    expect([...readHiddenFields({ hiddenFields: ['weights', 'pace'] })].sort()).toEqual(['pace', 'weights']);
+    expect([...readHiddenFields({ hiddenFields: ['weights', 'pace'] })].sort()).toEqual(['weights']); // a stored pace is ignored (31.12.2026)
   });
 
   const item = (type: string) => ({

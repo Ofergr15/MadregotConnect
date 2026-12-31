@@ -495,14 +495,14 @@ describe('GET /api/academy/segments — hidden pace on the named run', () => {
   };
   const q = `athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`;
 
-  it('teammate: bands null, verdict null, paceHidden true; fits the iOS contract; never reads the run', async () => {
+  it('teammate, a stored pace (ignored since 31.12.2026): the bands stay, the verdict stays null (self-or-staff gate), no flag; fits the iOS contract', async () => {
     mayActFor.mockReturnValue(false);
     withFeed({ data: [{ payload: { hiddenFields: ['pace'] } }], error: null });
     const body = await (await call(q)).json();
     expectIosContract('academy.segments', body);
-    expect(body).toEqual({ bands: null, verdict: null, paceHidden: true });
-    expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
-    expect(ops.some(o => o.table === 'weekly_plans')).toBe(false);
+    expect(Array.isArray(body.bands)).toBe(true);
+    expect(body.verdict).toBeNull();
+    expect(body.paceHidden).toBeUndefined();
   });
 
   it('teammate, only heart rate hidden: the bands stay, no flag', async () => {
@@ -513,10 +513,12 @@ describe('GET /api/academy/segments — hidden pace on the named run', () => {
     expect(body.paceHidden).toBeUndefined();
   });
 
-  it('teammate, the hidden-fields read fails: fails closed', async () => {
+  it('teammate, the hidden-fields read fails: pace is no longer in the closed set, so no flag and the bands stay', async () => {
     mayActFor.mockReturnValue(false);
     withFeed({ data: null, error: { message: 'boom' } });
-    expect((await (await call(q)).json()).paceHidden).toBe(true);
+    const body = await (await call(q)).json();
+    expect(body.paceHidden).toBeUndefined();
+    expect(Array.isArray(body.bands)).toBe(true);
   });
 
   it('the runner (or staff — mayActFor) keeps the bands and the verdict; the hidden fields are not even read', async () => {

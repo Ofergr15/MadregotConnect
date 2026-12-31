@@ -56,8 +56,8 @@ describe('personalRecordCardAllowed', () => {
     expect(await ok({ athlete: { id: 'me', default_hidden_fields: ['pace'] } })).toBe(false);
   });
 
-  it('hid pace on this run, under any twin id: no card', async () => {
-    expect(await ok({ feed: [{ activity_id: 's-today', payload: { hiddenFields: ['pace'] } }] })).toBe(false);
+  it('a stored pace on this run is ignored (pace can no longer be hidden, 31.12.2026): the card stays', async () => {
+    expect(await ok({ feed: [{ activity_id: 's-today', payload: { hiddenFields: ['pace'] } }] })).toBe(true);
     expect(await ok({ feed: [{ activity_id: 'g-today', payload: { hiddenFields: ['calories'] } }] })).toBe(true);
     // Another run's hidden pace doesn't matter.
     expect(await ok({ feed: [{ activity_id: 'other', payload: { hiddenFields: ['pace'] } }] })).toBe(true);

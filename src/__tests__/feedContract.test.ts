@@ -317,7 +317,7 @@ describe('GET /api/feed — item shape', () => {
 });
 
 describe('GET /api/feed — hidden fields', () => {
-  it('payload.hiddenFields pace/heart_rate/calories → those stats null for EVERY viewer, the owner included', async () => {
+  it('payload.hiddenFields heart_rate/calories → those stats null for EVERY viewer, the owner included; a stored pace is ignored (31.12.2026)', async () => {
     verdicts = new Map([['act-1', { score: 92 }]]);
     feedRows = [ROW({ payload: { hiddenFields: ['pace', 'heart_rate', 'calories'] } })];
     for (const viewer of [member({ athleteId: MATE }), member(), member({ athleteId: null, isStaff: true })]) {
@@ -325,9 +325,12 @@ describe('GET /api/feed — hidden fields', () => {
       const { items } = await (await get()).json();
       const a = items[0].activity;
       expect(a).toMatchObject({
-        averagePace: null, paceBands: null, lapBands: null, stepBands: null, planVerdict: null,
         averageHr: null, maxHr: null, calories: null,
       });
+      // A stored 'pace' is ignored: pace, bands and the ring ship.
+      expect(a.averagePace).not.toBeNull();
+      expect(a.paceBands).not.toBeNull();
+      expect(a.planVerdict).not.toBeNull();
       // Distance/duration are never hideable.
       expect(a).toMatchObject({ distance: 4400, duration: 1218 });
       // The toggles themselves still ship, so the share sheet can render them.

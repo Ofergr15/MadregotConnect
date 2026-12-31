@@ -108,7 +108,7 @@ describe('GET /api/month-story', () => {
 });
 
 describe('loadMonthStory', () => {
-  it('reads one runner, drops the copy of a run, and hides everything when what is hidden was not read', async () => {
+  it('reads one runner, drops the copy of a run, and hides heart rate and calories when what is hidden was not read', async () => {
     vi.resetModules();
     vi.doUnmock('@/lib/month-story/server');
     vi.doUnmock('@/lib/coach/runner-month');
@@ -134,8 +134,8 @@ describe('loadMonthStory', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { loadMonthStory } = await import('@/lib/month-story/server');
     const s = await loadMonthStory(mem.client as never, 'me', '2026-11', new Date('2026-12-16T10:00:00Z'));
-    expect(s).toMatchObject({ km: 20, runs: 2, seconds: null, plan: null });
-    expect(s!.hidden).toEqual(expect.arrayContaining(['pace', 'heart_rate', 'calories']));
+    expect(s).toMatchObject({ km: 20, runs: 2, seconds: 6000, plan: null });
+    expect([...s!.hidden].sort()).toEqual(['calories', 'heart_rate']); // pace is no longer part of the fail-closed set
     expect(s!.records).toEqual([]);
     // As the alert writes them: the time is in the title, how much faster in the body.
     const { newRecordCopy } = await import('@/lib/notifications/copy');

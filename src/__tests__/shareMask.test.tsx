@@ -67,9 +67,11 @@ const report = withWellness(buildLast7Report([
 
 describe('which stats are hidden', () => {
   it('a list is read as it is; no list hides everything', () => {
-    expect([...shareHiddenSet(['pace', 'nonsense'])]).toEqual(['pace']);
+    // Pace can no longer be hidden (owner decision 31.12.2026): a stored 'pace' is dropped.
+    expect([...shareHiddenSet(['pace', 'nonsense'])]).toEqual([]);
+    expect([...shareHiddenSet(['pace', 'calories'])]).toEqual(['calories']);
     expect(shareHiddenSet([]).size).toBe(0);
-    expect([...shareHiddenSet(undefined)].sort()).toEqual(['calories', 'heart_rate', 'pace']);
+    expect([...shareHiddenSet(undefined)].sort()).toEqual(['calories', 'heart_rate']);
   });
 
   const db = (own: unknown, items: unknown) => ({
@@ -86,13 +88,13 @@ describe('which stats are hidden', () => {
   it('the default list, and what was hidden on a run of those days', async () => {
     const own = { data: { default_hidden_fields: ['calories'] }, error: null };
     expect(await readShareHidden(db(own, null), 'me')).toEqual(['calories']);
-    const items = { data: [{ payload: { hiddenFields: ['pace'] } }, { payload: {} }], error: null };
-    expect((await readShareHidden(db(own, items), 'me', span)).sort()).toEqual(['calories', 'pace']);
+    const items = { data: [{ payload: { hiddenFields: ['pace', 'heart_rate'] } }, { payload: {} }], error: null };
+    expect((await readShareHidden(db(own, items), 'me', span)).sort()).toEqual(['calories', 'heart_rate']);
   });
 
   it('a read that failed, was cut short or found nobody hides everything', async () => {
     const own = { data: { default_hidden_fields: [] }, error: null };
-    const all = ['calories', 'heart_rate', 'pace'];
+    const all = ['calories', 'heart_rate'];
     expect((await readShareHidden(db({ data: null, error: { code: '500' } }, null), 'me')).sort()).toEqual(all);
     expect((await readShareHidden(db({ data: null, error: null }, null), 'me')).sort()).toEqual(all);
     expect((await readShareHidden(db(own, { data: null, error: { code: '500' } }), 'me', span)).sort()).toEqual(all);
@@ -102,11 +104,15 @@ describe('which stats are hidden', () => {
 });
 
 describe('the week card', () => {
-  it('a hidden stat is not offered, and hidden pace takes the time with it', () => {
+  it('a hidden stat is not offered; a stored pace is ignored, so the time and pace stay', () => {
     const r = maskWeekReport(report, shareHiddenSet(['pace', 'calories', 'heart_rate']));
-    expect(availableNumbers(r)).toEqual(['km', 'runs', 'elev', 'sleep']);
-    expect(availableMetrics(r).map((m) => m.key)).toEqual(['km', 'runs', 'elev', 'sleep']);
-    expect(r.days.every((d) => d.seconds === 0 && d.calories === 0)).toBe(true);
+    expect(availableNumbers(r)).toEqual(expect.arrayContaining(['km', 'runs', 'time', 'pace', 'elev', 'sleep']));
+    expect(availableNumbers(r)).not.toEqual(expect.arrayContaining(['cal']));
+    expect(availableNumbers(r)).not.toContain('rhr');
+    expect(availableMetrics(r).map((m) => m.key)).toEqual(expect.arrayContaining(['km', 'runs', 'elev', 'sleep']));
+    expect(r.days.every((d) => d.calories === 0)).toBe(true);
+    expect(r.days.some((d) => d.seconds > 0)).toBe(true);
+    expect(r.seconds).toBe(3000);
     expect(r.km).toBe(10);
   });
 
@@ -136,10 +142,10 @@ describe('the week card', () => {
     fireEvent.click(first.getByLabelText((he as unknown as { common: Record<string, string> }).common.close));
     expect(closed).toHaveBeenCalledTimes(1);
     first.unmount();
-    api.data = { '/api/week-story?mode=share&from=2026-12-18&to=2026-12-24': { hidden: ['pace'] } };
+    api.data = { '/api/week-story?mode=share&from=2026-12-18&to=2026-12-24': { hidden: ['pace', 'calories'] } };
     render(wrap(<ShareSheet subject={{ kind: 'week', report, previous: report }} onClose={() => {}} />));
     await waitFor(() => expect(editor.week.length).toBeGreaterThan(0));
-    expect(editor.week.at(-1)).toMatchObject({ report: { km: 10, paceSeconds: null, seconds: 0, calories: 600 }, previous: { paceSeconds: null }, note: null });
+    expect(editor.week.at(-1)).toMatchObject({ report: { km: 10, seconds: 3000, calories: 0 }, note: null });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
@@ -148,7 +154,7 @@ describe('the week card', () => {
     api.error = new Error('500');
     render(wrap(<ShareSheet subject={{ kind: 'week', report }} onClose={() => {}} />));
     await waitFor(() => expect(editor.week.length).toBeGreaterThan(0));
-    expect(editor.week.at(-1)).toMatchObject({ report: { paceSeconds: null, seconds: 0, calories: 0, restingHr: null }, note: (he as unknown as { shareSheet: Record<string, string> }).shareSheet.hiddenUnknown });
+    expect(editor.week.at(-1)).toMatchObject({ report: { seconds: 3000, calories: 0, restingHr: null }, note: (he as unknown as { shareSheet: Record<string, string> }).shareSheet.hiddenUnknown });
   });
 
   it('every opening asks again: an earlier answer is not used, not while waiting and not after an error', async () => {
@@ -170,7 +176,7 @@ describe('the week card', () => {
     api.data = { [url]: { hidden: [] } }; api.error = new Error('500');
     open();
     await waitFor(() => expect(editor.week.length).toBeGreaterThan(0));
-    for (const p of editor.week) expect(p).toMatchObject({ report: { paceSeconds: null, seconds: 0, calories: 0, restingHr: null } });
+    for (const p of editor.week) expect(p).toMatchObject({ report: { seconds: 3000, calories: 0, restingHr: null } });
   });
 
   it('is not opened by somebody viewing as the person', async () => {
@@ -211,9 +217,10 @@ describe('the week story', () => {
     more: { now: { km: 62.4, seconds: 18_720, runs: 5, hr: 143, elev: 499, load: 900, sleep: 25_200, rhr: 40 }, last: null },
   } as unknown as WeekStoryData;
 
-  it('hidden pace leaves no time, no pace and no workout; the kilometres stay', () => {
+  it('a stored pace is ignored (31.12.2026): time, workout and records stay; the kilometres too', () => {
     const m = maskWeekStory(week, shareHiddenSet(['pace']));
-    expect(m).toMatchObject({ quality: null, workouts: [], workout: null, numbers: { km: 62.4, seconds: 0, records: [{ label: '10k', seconds: 0, previous: null }] }, long: { km: 20.4, kms: [] }, more: { now: { seconds: 0, hr: 143 } } });
+    expect(m).toMatchObject({ workout: 'quality', workouts: ['quality', 'long'], numbers: { km: 62.4, seconds: 18_720, records: [{ label: '10k', seconds: 2400, previous: 2500 }] }, long: { km: 20.4, kms: week.long!.kms }, more: { now: { seconds: 18_720, hr: 143 } } });
+    expect(m.quality).toBe(week.quality);
   });
 
   it('with nothing hidden only sleep, the resting pulse and the route\'s ends are out', () => {
@@ -225,7 +232,7 @@ describe('the week story', () => {
     expect(maskWeekStory(week, shareHiddenSet(['heart_rate'])).more!.now.hr).toBeNull();
   });
 
-  it('plays without a pace anywhere when the list is missing', async () => {
+  it('a missing list hides calories and heart rate only: paces still play', async () => {
     const { WeekStory } = await import('@/components/week-story/WeekStory');
     render(wrap(<WeekStory story={week} onClose={() => {}} />));
     let text = '';
@@ -238,7 +245,7 @@ describe('the week story', () => {
     }
     now.mockRestore();
     expect(text).toContain('62.4');
-    expect(text).not.toMatch(/\d:\d\d/);
+    expect(text).toMatch(/\d:\d\d/);
   });
 });
 
@@ -282,14 +289,13 @@ describe('a story played from a saved copy, when something was hidden since', ()
     expect(sent.pictures).toEqual([]);
     await act(async () => { give({ hidden: ['pace'] }); });
     await settled();
-    // The workout is all paces: it is gone, and no other slide is sent in its place.
-    expect(sent.pictures).toEqual([]);
-    expect(document.querySelector('.s-workout')).toBeNull();
-    goTo('s-summary');
-    expect(document.body.textContent).not.toMatch(/\d:\d\d/);
+    // A stored pace is ignored (31.12.2026): the workout stays, and the waiting send goes out with it.
+    await waitFor(() => expect(sent.pictures).toHaveLength(1));
+    expect(sent.pictures[0].text).toMatch(/\d:\d\d/);
+    expect(document.querySelector('.s-workout')).not.toBeNull();
   });
 
-  it('week: nothing hidden still sends the workout; a read that failed sends no pace at all', async () => {
+  it('week: nothing hidden sends the workout; a read that failed no longer closes pace, so the workout stays', async () => {
     const { WeekStory } = await import('@/components/week-story/WeekStory');
     api.data = { '/api/week-story?mode=share': { hidden: [] } };
     const first = render(wrap(<WeekStory story={week} onClose={() => {}} />));
@@ -303,8 +309,7 @@ describe('a story played from a saved copy, when something was hidden since', ()
     goTo('s-km');
     await tapShare();
     await waitFor(() => expect(sent.pictures).toHaveLength(1));
-    expect(sent.pictures[0].text).not.toMatch(/\d:\d\d/);
-    expect(document.querySelector('.s-workout')).toBeNull();
+    expect(document.querySelector('.s-workout')).not.toBeNull();
   });
 
   const year = {
@@ -318,7 +323,7 @@ describe('a story played from a saved copy, when something was hidden since', ()
     },
   } as unknown as BirthdayStory;
 
-  it('birthday: one picture and all of them wait, and leave out what is hidden now', async () => {
+  it('birthday: one picture and all of them wait, and leave out what is hidden now (calories; a stored pace is ignored)', async () => {
     const { YearStory } = await import('@/components/birthday/YearStory');
     const give = slow();
     render(wrap(<YearStory story={year} onClose={() => {}} />));
@@ -326,18 +331,18 @@ describe('a story played from a saved copy, when something was hidden since', ()
     goTo('s-moment');
     await tapShare();
     expect(sent.pictures).toEqual([]);
-    await act(async () => { give({ story: { shareHidden: ['pace'] } }); });
-    await waitFor(() => expect(document.querySelector('.ys-share')).toBeNull());
+    await act(async () => { give({ story: { shareHidden: ['pace', 'calories'] } }); });
+    await waitFor(() => expect(document.querySelector('.ys-share')).not.toBeNull());
     goTo('s-summary');
-    expect(sent.pictures).toEqual([]);
     await act(async () => { fireEvent.click([...shown().querySelectorAll('.acts button')].at(-1)!); });
     await waitFor(() => expect(sent.pictures.length).toBeGreaterThan(3));
     // Until the last of them, or it is drawn into the next test.
     await waitFor(() => expect(([...shown().querySelectorAll('.acts button')].at(-1) as HTMLButtonElement).disabled).toBe(false));
-    expect(sent.pictures.map((p) => p.text).join(' ')).not.toContain('3:10:00');
+    expect(sent.pictures.map((p) => p.text).join(' ')).toContain('3:10:00');
+    expect(sent.pictures.map((p) => p.text).join(' ')).not.toContain('150,000');
   });
 
-  it('birthday: a read that failed, or an answer without a list, hides everything in what is sent', async () => {
+  it('birthday: a read that failed, or an answer without a list, hides calories in what is sent', async () => {
     const { YearStory } = await import('@/components/birthday/YearStory');
     for (const answer of [() => Promise.reject(new Error('500')), () => Promise.resolve({ story: null })]) {
       api.answer = answer; sent.pictures = [];
@@ -346,7 +351,7 @@ describe('a story played from a saved copy, when something was hidden since', ()
       await act(async () => { fireEvent.click([...shown().querySelectorAll('.acts button')].at(-1)!); });
       await waitFor(() => expect(sent.pictures.some((p) => p.text.includes('2,450'))).toBe(true));
       await waitFor(() => expect(([...shown().querySelectorAll('.acts button')].at(-1) as HTMLButtonElement).disabled).toBe(false));
-      expect(sent.pictures.map((p) => p.text).join(' ')).not.toMatch(/3:10:00|150,000|210/);
+      expect(sent.pictures.map((p) => p.text).join(' ')).not.toMatch(/150,000/);
       unmount();
     }
   });
@@ -390,12 +395,12 @@ describe('the year story', () => {
         : { select: () => ({ in: async (_c: string, ids: string[]) => { asked.push(ids); return { data: rows, error }; } }) }),
     }) as never;
     const stats = { moment: { activityId: 'f1' }, bests: [{ activityId: 'f1' }, { activityId: 't1' }, { activityId: null }] };
-    expect(await readYearShareHidden(db([{ activity_id: 't1', payload: { hiddenFields: ['pace'] } }]), 'me', stats)).toEqual(['calories', 'pace']);
+    expect(await readYearShareHidden(db([{ activity_id: 't1', payload: { hiddenFields: ['pace'] } }]), 'me', stats)).toEqual(['calories']); // a stored pace on those runs is ignored
     expect(asked).toEqual([['f1', 't1']]);
     expect(await readYearShareHidden(db([]), 'me', stats)).toEqual(['calories']);
-    expect(await readYearShareHidden(db(null, { code: '500' }), 'me', stats)).toEqual(['calories', 'pace']);
+    expect(await readYearShareHidden(db(null, { code: '500' }), 'me', stats)).toEqual(['calories']); // the runs' fail-closed set no longer holds pace
     expect(await readYearShareHidden(db([]), 'me', undefined)).toEqual(['calories']);
-    expect((await readYearShareHidden({} as never, 'me', stats)).sort()).toEqual(['calories', 'heart_rate', 'pace']);
+    expect((await readYearShareHidden({} as never, 'me', stats)).sort()).toEqual(['calories', 'heart_rate']);
   });
 
   const year = (shareHidden?: string[]): BirthdayStory => ({
@@ -417,13 +422,13 @@ describe('the year story', () => {
     await act(async () => { fireEvent.click(buttons.at(-1)!); });
   };
 
-  it('is the app\'s rule: the run of the year and the records, when pace is hidden', () => {
+  it('is the app\'s rule: with a stored pace ignored, every slide is shareable, the run of the year and the records too', () => {
     const pace = shareHiddenSet(['pace']);
-    expect(['intro', 'km', 'days', 'streak', 'moment', 'prs', 'long', 'rhythm', 'climb', 'more', 'summary'].filter((k) => !yearSlideShareable(k, pace))).toEqual(['moment', 'prs']);
+    expect(['intro', 'km', 'days', 'streak', 'moment', 'prs', 'long', 'rhythm', 'climb', 'more', 'summary'].filter((k) => !yearSlideShareable(k, pace))).toEqual([]);
     expect(yearSlideShareable('moment', shareHiddenSet(['calories']))).toBe(true);
   });
 
-  it('hidden pace: those two are watched without a share button, and no picture carries a time', async () => {
+  it('a stored pace is ignored: the run of the year and the records keep their share button and carry their times; calories stay out', async () => {
     const { YearStory } = await import('@/components/birthday/YearStory');
     api.data = { '/api/birthday-year': { story: { shareHidden: ['pace', 'calories'] } } };
     render(wrap(<YearStory story={year(['pace', 'calories'])} onClose={() => {}} />));
@@ -432,17 +437,16 @@ describe('the year story', () => {
       share[[...show().classList].find((c) => c.startsWith('s-'))!] = !!document.querySelector('.ys-share');
       next();
     }
-    expect(share).toMatchObject({ 's-km': true, 's-moment': false, 's-prs': false });
+    expect(share).toMatchObject({ 's-km': true, 's-moment': true, 's-prs': true });
     expect(show().textContent).toContain('3:10:00');
     await saveAll();
-    await waitFor(() => expect(sent.pictures.length).toBe(Object.keys(share).length - 2));
-    expect(sent.pictures.map((p) => p.text).join(' ')).not.toMatch(/3:10:00|150,000/);
-    // The total hours beside the kilometres are a pace too: on the screen, on no picture.
+    await waitFor(() => expect(sent.pictures.length).toBe(Object.keys(share).length));
+    expect(sent.pictures.map((p) => p.text).join(' ')).toContain('3:10:00');
+    expect(sent.pictures.map((p) => p.text).join(' ')).not.toContain('150,000');
     expect(show().textContent).toContain('210');
-    expect(sent.pictures.map((p) => p.text).join(' ')).not.toContain('210');
   });
 
-  it('a teammate, who gets no list: all of it is watched, the two pace slides have no share button, and no picture carries what can be hidden', async () => {
+  it('a teammate, who gets no list: all of it is watched; calories and heart rate are the only things closed on a picture', async () => {
     const { YearStory } = await import('@/components/birthday/YearStory');
     const theirs = { ...year(), athleteId: 'other' };
     api.data = { '/api/birthday-year': { story: theirs } };
@@ -454,11 +458,11 @@ describe('the year story', () => {
       watched += show().textContent;
       next();
     }
-    expect(share).toMatchObject({ 's-km': true, 's-moment': false, 's-prs': false });
+    expect(share).toMatchObject({ 's-km': true, 's-moment': true, 's-prs': true });
     expect(watched).toContain('3:10:00');
     await saveAll();
-    await waitFor(() => expect(sent.pictures.length).toBe(Object.keys(share).length - 2));
-    expect(sent.pictures.map((p) => p.text).join(' ')).not.toMatch(/3:10:00|150,000|210/);
+    await waitFor(() => expect(sent.pictures.length).toBe(Object.keys(share).length));
+    expect(sent.pictures.map((p) => p.text).join(' ')).not.toMatch(/150,000/);
   });
 
   it('nothing hidden: every slide goes, the route without its start and finish', async () => {

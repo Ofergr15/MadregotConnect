@@ -45,23 +45,22 @@ const get = async (qs = '') => {
 
 beforeEach(() => { caller = MATE; hiddenOn = {}; feedFails = false; });
 
-describe('stats: the records of a runner who hid pace on one run', () => {
-  it('it holds the record: the distance stays; no time, date or run', async () => {
+// Owner decision 31.12.2026: pace can no longer be hidden on one run. A stored 'pace' in hiddenFields is ignored, so the records show.
+describe('stats: the records of a runner with a stored pace on one run (ignored)', () => {
+  it('it holds the record: time, date and run all show', async () => {
     hiddenOn = { fast: ['pace'] };
     const { b, five, history } = await get('?weeks=1&runs=1');
-    expect(five).toMatchObject({ seconds: null, activityId: null, date: null, paceHidden: true });
-    expect(history).toEqual([]);
-    expect(b.prYearBests['5k']).not.toBe(1200);
-    // The weekly cards hold no hidden run, and say nothing about one.
-    expect(b.last7).not.toHaveProperty('paceHidden');
+    expect(five).toMatchObject({ seconds: 1200, activityId: 'fast' });
+    expect(five).not.toHaveProperty('paceHidden');
+    expect(history).toEqual([1300, 1200]);
     expect(b.prsPaceHidden).toBeUndefined();
   });
 
-  it('it is an older break: out of the history, and the record stays', async () => {
+  it('it is an older break: the history and the record stay', async () => {
     hiddenOn = { slow: ['pace'] };
     const { five, history } = await get();
     expect(five).toMatchObject({ seconds: 1200, activityId: 'fast' });
-    expect(history).toEqual([1200]);
+    expect(history).toEqual([1300, 1200]);
   });
 
   it('nothing hidden: as before', async () => {
@@ -71,18 +70,18 @@ describe('stats: the records of a runner who hid pace on one run', () => {
     if (acts[1].start_time.startsWith(String(year))) expect(b.prYearBests['5k']).toBe(1200);
   });
 
-  it('what is hidden was not read: no time', async () => {
+  it('what is hidden was not read: pace is no longer in the fail-closed set, so the time shows', async () => {
     feedFails = true;
-    expect((await get()).five.seconds).toBeNull();
+    expect((await get()).five.seconds).toBe(1200);
   });
 
-  it('the runner and staff see it; ?as=member is a teammate\'s view', async () => {
+  it('the runner, staff and ?as=member all see the time', async () => {
     hiddenOn = { fast: ['pace'] };
     for (const c of [{ ...MATE, athleteId: ME }, { ...MATE, athleteId: 'staff', isStaff: true }]) {
       caller = c;
       expect((await get()).five.seconds).toBe(1200);
     }
     caller = { ...MATE, athleteId: ME };
-    expect((await get('?as=member')).five.seconds).toBeNull();
+    expect((await get('?as=member')).five.seconds).toBe(1200);
   });
 });

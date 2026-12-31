@@ -184,19 +184,18 @@ describe('what this viewer may see of a run', () => {
     expect(await month({ athleteId: A })).toBe(await month({ isStaff: true }));
   });
 
-  it('anyone else: a hidden pace is absent and its time stays; a run marked for its author only has neither', async () => {
+  it('anyone else: a stored pace is ignored (31.12.2026), pace and time show; a run marked for its author only has neither', async () => {
     const text = await month({});
     const steady = day(text, '2026-12-06');
-    expect(steady).toMatchObject({ plannedPace: 300, actualSec: 3050 });
-    expect(steady).not.toHaveProperty('actualPace');
-    expect(steady.runs[0]).toEqual({ id: 'steady', km: 10, durationSec: 3050 });
+    expect(steady).toMatchObject({ plannedPace: 300, actualSec: 3050, actualPace: 305 });
+    expect(steady.runs[0]).toEqual({ id: 'steady', km: 10, durationSec: 3050, pace: 305 });
     expect(only(day(text, '2026-12-08'))).toEqual({ plannedSec: 3000 });
     expect(only(day(text, '2026-12-08').runs[0])).toEqual({});
     expect(day(text, '2026-12-10').runs[0]).toMatchObject({ pace: 351 });
     expect(text).not.toMatch(/hidden|private|only.?me/i);
   });
 
-  it('marks that were not read: no pace of anyone', async () => {
+  it('marks that were not read: no pace of anyone (a run for its author only cannot be told apart)', async () => {
     broken = 'feed_items';
     const text = await month({});
     expect(days(text).flatMap((d) => [d, ...d.runs]).filter((o) => 'pace' in o || 'actualPace' in o)).toEqual([]);

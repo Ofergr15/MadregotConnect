@@ -1,7 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { parseHiddenStats } from '@/lib/activities/hidden-stats';
+import { hasStoredPace } from '@/lib/packs/pace-owner';
 import { readRoster } from './server';
 import { newClubRecords, clubRecordBody, CLUB_RECORD_KIND, type BucketLike } from './club-record-card';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -32,7 +32,7 @@ export async function postClubRecordCards(
       // A record run marked "רק אני" or with its pace hidden gets no club card; neither does one we can't tell about.
       if (rec.activityId) {
         const { data: run, error: runError } = await db.from('feed_items').select('visibility, payload').eq('activity_id', rec.activityId);
-        if (runError || (run || []).some((r) => r.visibility === 'private' || parseHiddenStats((r.payload as { hiddenFields?: unknown } | null)?.hiddenFields).has('pace'))) continue;
+        if (runError || (run || []).some((r) => r.visibility === 'private' || hasStoredPace(r.payload as Record<string, unknown> | null))) continue;
       }
       const { error } = await db.from('feed_items').insert({
         type: 'achievement', author_athlete_id: rec.athleteId, body: clubRecordBody(rec),

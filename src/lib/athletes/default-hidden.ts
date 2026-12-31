@@ -11,7 +11,7 @@ import type { HiddenFieldKey } from '@/lib/feed/project';
  * this row: `null` = not migrated, and the settings screen leaves the switches out. `null` too when it was
  * not read: the app sends the whole list back at the next tap, so a made-up one takes the runner's own off.
  */
-export const DEFAULT_HIDDEN_KEYS: readonly HiddenFieldKey[] = ['calories', 'heart_rate', 'pace'];
+export const DEFAULT_HIDDEN_KEYS: readonly HiddenFieldKey[] = ['calories', 'heart_rate', 'pace']; // 'pace' valid input, never kept
 export const DEFAULT_HIDDEN_DEFAULT: HiddenFieldKey[] = ['calories'];
 
 const missingColumn = (e: { code?: string } | null) => e?.code === '42703' || e?.code === 'PGRST204';
@@ -19,7 +19,8 @@ const missingColumn = (e: { code?: string } | null) => e?.code === '42703' || e?
 export function cleanHiddenList(v: unknown): HiddenFieldKey[] | null {
   if (!Array.isArray(v)) return null;
   if (!v.every((x) => typeof x === 'string' && (DEFAULT_HIDDEN_KEYS as readonly string[]).includes(x))) return null;
-  return [...new Set(v as HiddenFieldKey[])].sort();
+  // 'pace' is accepted from older apps and dropped (owner decision 31.12.2026).
+  return [...new Set((v as HiddenFieldKey[]).filter((x) => x !== 'pace'))].sort();
 }
 
 export async function readDefaultHidden(db: SupabaseClient, athleteId: string): Promise<HiddenFieldKey[] | null> {

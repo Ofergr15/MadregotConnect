@@ -517,14 +517,15 @@ describe('hiding the result hides the run\'s pace for others too', () => {
   const patch = async (body: Row) => expect((await call('feed/items/[id]', 'PATCH', body, { id: cardOf(ME).id })).status).toBe(200);
   const stored = () => cardOf(ME).payload?.hiddenFields ?? [];
   const again = async (paceHidden: boolean) => expect((await hide(mine(), false)).body).toEqual({ activityId: mine(), hidden: false, paceHidden });
-  it('hide: the card in the feed has no pace for another member; showing again brings it back as it was', async () => {
+  it('hide: the card in the feed keeps its pace for another member (31.12.2026: pace is no longer hideable there); showing again brings the card back as it was', async () => {
     Object.assign(cardOf(ME), { payload: { tag: 'x', hiddenFields: ['calories'] }, body: 'words' });
     const before = await item();
     expect(before.activity.averagePace).toBeGreaterThan(0);
     await hide(mine());
     const { activity } = await item();
-    expect([activity.averagePace, activity.paceBands, activity.lapBands, activity.stepBands, activity.planVerdict ?? null]).toEqual([null, null, null, null, null]);
-    expect(activity.distance).toBe(before.activity.distance);
+    // "Hide my result" is the pack view's and the records' alone now: the feed card and the run's page show the pace as before.
+    expect(activity).toEqual(before.activity);
+    expect(activity.averagePace).toBeGreaterThan(0);
     expect(cardOf(ME)).toMatchObject({ body: 'words', payload: { tag: 'x', hiddenFields: ['calories', 'pace'], paceByPack: true } });
     expect((await get()).body.you).toMatchObject({ seenAs: 'number', hide: { hidden: true, always: false } }); // so "show again" is offered
     await again(false);
@@ -546,14 +547,15 @@ describe('hiding the result hides the run\'s pace for others too', () => {
     await again(true);
     expect(cardOf(ME).payload).toEqual({ hiddenFields: ['pace'] });
   });
-  it.each<[string, Row]>([['the list', { hiddenFields: ['pace'] }], ['a change', { hiddenChange: { hide: ['pace'] } }]])('pace they hid themselves meanwhile (%s): theirs from then on', async (_n, body) => {
+  // 31.12.2026: the runner can no longer hide pace on the card themselves, so a save that says so writes no pace and the result's hide is taken back as before.
+  it.each<[string, Row]>([['the list', { hiddenFields: ['pace'] }], ['a change', { hiddenChange: { hide: ['pace'] } }]])('pace they try to hide themselves meanwhile (%s): not stored, showing again takes the result back', async (_n, body) => {
     await hide(mine());
-    // The marks can't be read at that moment, and the switch is off: the save is as ever, and it is known all the same.
+    // The marks can't be read at that moment, and the switch is off: the save is as ever.
     db.tables.feature_enablements.splice(0, 9); h.broken = (q) => q.table === 'app_settings';
     await patch(body);
     h.broken = null; turn(true);
-    await again(true);
-    expect(stored()).toEqual(['pace']);
+    await again(false);
+    expect(stored()).not.toContain('pace');
   });
   it.each<[string, Row]>([['the words', { body: 'new' }], ['a tag', { tag: 'x' }], ['another detail', { hiddenChange: { hide: ['calories'] } }]])('a save of %s says nothing about pace: showing again still takes it back', async (_n, body) => {
     await hide(mine()); await patch(body); await again(false);

@@ -142,16 +142,17 @@ describe('activities/analysis: the record line', () => {
       expect(body.recordLine).toEqual(IS);
       expect(JSON.stringify(body.recordLine)).not.toMatch(/older|2026/);
     });
-    it('that run hides its pace, is marked "רק אני", or was not read: a teammate gets the line without it, and no older one', async () => {
+    it('that run is marked "רק אני", or the mark was not read: a teammate gets the line without it, and no older one (a stored pace or an unread hidden list no longer counts)', async () => {
       readClubRecords.mockResolvedValue(three());
       h.caller = MATE;
       expect(await line()).toEqual(IS);
-      for (const [hidden, marked] of [[['pace'], []], [null, []], [[], ['older']], [[], null]] as Array<[string[] | null, string[] | null]>) {
+      for (const [hidden, marked] of [[[], ['older']], [[], null]] as Array<[string[] | null, string[] | null]>) {
         h.hidden = hidden; h.marked = marked;
         expect(await line()).toEqual(BARE);
       }
       h.hidden = ['heart_rate']; h.marked = ['oldest'];
       expect(await line()).toEqual(IS);
+      for (const hidden of [['pace'], null] as Array<string[] | null>) { h.hidden = hidden; h.marked = []; expect(await line()).toEqual(IS); }
     });
     it('the runner and staff get it, and nothing is read for it', async () => {
       h.hidden = ['pace']; h.marked = ['older'];

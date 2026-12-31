@@ -34,7 +34,7 @@ const { GET } = await import('@/app/api/athletes/[id]/stats/route');
 const pad = (n: number) => String(n).padStart(6, '0');
 const laps = (m: number) => Array.from({ length: Math.floor(m / 1000) }, (_, k) => ({ distance: 1000, duration: 290 + (k % 4) * 5, elapsedDuration: 300 }));
 
-/** `n` runs, one a day back from NOW, with a feed item per run (some with hidden stats). */
+/** `n` runs, one a day back from NOW, with a feed item per run (some with hidden stats; a stored 'pace' is ignored since 31.12.2026). */
 function seed(n: number) {
   const acts = Array.from({ length: n }, (_, i) => {
     const d = new Date(NOW.getTime() - (i + 1) * 86_400_000 + (i % 5) * 3_600_000);
@@ -123,6 +123,8 @@ describe('GET /api/athletes/[id]/stats: reads do not grow with weeks or runs', (
 describe('GET /api/athletes/[id]/stats: the response is byte-identical to before the batching', () => {
   // The files were written by the route BEFORE this change (origin/main 846d4bec5) and are
   // compared byte for byte: the masking, the weeks table, the PRs and the paging merge.
+  // The teammate and owner-as-member files were regenerated on 31.12.2026 when pace stopped being hideable (a stored 'pace' on every 6th
+  // run is now ignored); the owner's own file did not change.
   it.each([
     ['teammate, 52 weeks, 30 runs, 900 runs of history', MATE, '?weeks=52&runs=30', 900, 'mate-52w-900'],
     ['teammate, defaults, 2,600 runs of history (three pages)', MATE, '', 2600, 'mate-default-2600'],

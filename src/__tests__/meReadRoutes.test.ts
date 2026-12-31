@@ -101,7 +101,7 @@ describe('GET /api/me/plan-scores', () => {
     expect(loaderCalls[0][2]).toEqual({ athleteId: ATHLETE, isStaff: false });
   });
 
-  it('masks the score of a run whose pace is hidden', async () => {
+  it('a stored pace is ignored (31.12.2026): the score of that run shows', async () => {
     respond = (op) => {
       if (op.table === 'athlete_activities') return { data: [run('r1', '2026-09-08T06:00:00'), run('r2', '2026-09-09T06:00:00')], error: null };
       if (op.table === 'feed_items') return { data: [{ activity_id: 'r1', payload: { hiddenFields: ['pace'] } }], error: null };
@@ -113,7 +113,7 @@ describe('GET /api/me/plan-scores', () => {
     ]);
     const body = await (await planScores(req())).json();
     expect(body.scores).toEqual([
-      { activityId: 'r1', score: null, paceStatus: null, paceHidden: true },
+      { activityId: 'r1', score: 91, paceStatus: 'on_target' },
       { activityId: 'r2', score: 64, paceStatus: 'too_fast' },
     ]);
   });
@@ -177,10 +177,11 @@ describe('GET /api/me/plan-scores', () => {
       }
     });
 
-    it('a hidden pace hides them with the score', async () => {
+    it('a stored pace is ignored: the facts and the score stay', async () => {
       respond = db(['long']);
       const { scores } = await (await planScores(req())).json();
-      expect(scores[0]).toEqual({ activityId: 'long', score: null, paceStatus: null, paceHidden: true });
+      expect(scores[0]).not.toHaveProperty('paceHidden');
+      expect(scores[0]).toMatchObject({ activityId: 'long', plannedType: 'long_run', plannedKm: 10.5 });
       expect(scores[1]).toHaveProperty('plannedType', 'easy');
     });
   });

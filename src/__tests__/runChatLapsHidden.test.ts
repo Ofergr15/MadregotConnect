@@ -55,17 +55,17 @@ async function laps() {
 beforeEach(() => { h.feed = { data: [], error: null }; h.feedThrows = false; });
 
 describe('run-chat/laps — hidden pace and heart rate', () => {
-  it('teammate: hidden pace nulls speed and lap times; hidden HR nulls lap HR; neither max_speed nor max_heartrate is ever shipped; distance stays', async () => {
+  it('teammate: a stored pace is ignored (31.12.2026): speed and lap times stay; hidden HR nulls lap HR; neither max_speed nor max_heartrate is ever shipped; distance stays', async () => {
     as('teammate'); hide('pace', 'heart_rate');
     const { status, body } = await laps();
     expect(status).toBe(200);
-    expect(body.paceHidden).toBe(true);
+    expect(body.paceHidden).toBe(false);
     expect(body.hrHidden).toBe(true);
     for (const lap of body.laps) {
       expect(lap.distance).toBe(1000);
-      expect(lap.average_speed).toBeNull();
-      expect(lap.moving_time).toBeNull();
-      expect(lap.elapsed_time).toBeNull();
+      expect(lap.average_speed).not.toBeNull();
+      expect(lap.moving_time).not.toBeNull();
+      expect(lap.elapsed_time).not.toBeNull();
       expect(lap.average_heartrate).toBeNull();
       expect(lap).not.toHaveProperty('max_heartrate');
       expect(lap).not.toHaveProperty('max_speed');
@@ -99,19 +99,19 @@ describe('run-chat/laps — hidden pace and heart rate', () => {
     expect(body.laps[0].average_heartrate).toBe(160);
   });
 
-  it.each([['error', false], ['throw', true]] as const)('failed hidden-fields read (%s) masks everything for a teammate', async (_n, throws) => {
+  it.each([['error', false], ['throw', true]] as const)('failed hidden-fields read (%s) masks heart rate for a teammate; pace is no longer in the fail-closed set', async (_n, throws) => {
     as('teammate');
     h.feed = { data: null, error: { message: 'down' } };
     h.feedThrows = throws;
     const { body } = await laps();
-    expect(body.paceHidden).toBe(true);
+    expect(body.paceHidden).toBe(false);
     expect(body.hrHidden).toBe(true);
-    expect(body.laps[0].average_speed).toBeNull();
+    expect(body.laps[0].average_speed).toBe(4.17);
     expect(body.laps[0].average_heartrate).toBeNull();
   });
 
   it.each([
-    ['a teammate, both hidden', 'teammate', ['pace', 'heart_rate'], { pace: null, average_hr: null }],
+    ['a teammate, both stored (pace is ignored)', 'teammate', ['pace', 'heart_rate'], { pace: '5:00/km', average_hr: null }],
     ['a teammate, one hidden', 'teammate', ['heart_rate'], { pace: '5:00/km', average_hr: null }],
     ['the runner', OWNER, ['pace', 'heart_rate'], { pace: '5:00/km', average_hr: 150 }],
   ] as const)('the two figures of the run: %s', async (_n, id, fields, run) => {

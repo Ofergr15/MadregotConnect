@@ -104,17 +104,21 @@ describe('analysis on a structured workout — hidden heart rate', () => {
     expect(b.workout.reps.every((r: SegOut) => r.pace === 210)).toBe(true);
     expect(b.technique.length).toBe(5);
   });
-  it('teammate, pace and heart rate hidden: no workout, no HR anywhere', async () => {
+  it('teammate, a stored pace (ignored, 31.12.2026) and heart rate hidden: the workout stays, no HR anywhere', async () => {
     asTeammate(); hide('pace', 'heart_rate');
     const b = await analysis();
-    expect(b.workout).toBeNull();
+    expect(b.workout).not.toBeNull();
+    expect(b.workout.avgHr).toBeNull();
+    expect(allSegs(b.workout).every((s: SegOut) => s.hr === null && s.maxHr === null)).toBe(true);
+    expect(b.workout.reps.every((r: SegOut) => r.pace === 210)).toBe(true);
     expect(b.recovery).toEqual([]);
     expect(b.hrVisible).toBe(false);
   });
-  it('teammate, hidden-fields read fails: fails closed — no workout, HR closed', async () => {
+  it('teammate, hidden-fields read fails: fails closed on heart rate only — the workout (paces) stays, HR closed', async () => {
     asTeammate(); h.feed = { data: null as never, error: { message: 'boom' } };
     const b = await analysis();
-    expect(b.workout).toBeNull();
+    expect(b.workout).not.toBeNull();
+    expect(b.workout.avgHr).toBeNull();
     expect(b.hrVisible).toBe(false);
   });
 });

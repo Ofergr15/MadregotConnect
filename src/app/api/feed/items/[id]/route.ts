@@ -18,7 +18,6 @@ import { onlyMeOn, withoutOnlyMeCards, type CardRow } from '@/lib/feed/only-me';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { errorCode } from '@/lib/errors/swallowed';
 import { forgetEveningRun } from '@/lib/evening-map/store';
-import { withoutOwner } from '@/lib/packs/pace-owner';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,8 +66,10 @@ function readHiddenChange(raw: unknown): HiddenChange | null {
 type Payload = Record<string, unknown> | null;
 const storedHidden = (payload: Payload): unknown[] => (Array.isArray(payload?.hiddenFields) ? payload.hiddenFields : []);
 /** The change on the list as it is stored. A value this server does not know stays. */
+// Pace is no longer hideable (31.12.2026): a request to hide or show it changes nothing. A 'pace' already stored stays: it is the pack's
+// "hide my result" mark (lib/packs/run-pace), which the pack view and the records still read; the feed ignores it.
 const changedHidden = (payload: Payload, { hide, show }: HiddenChange): unknown[] =>
-  [...new Set([...storedHidden(payload).filter((v) => !(show as unknown[]).includes(v)), ...hide])];
+  [...new Set([...storedHidden(payload).filter((v) => v === 'pace' || !(show as unknown[]).includes(v)), ...hide.filter((v) => v !== 'pace')])];
 
 const MAX_ACTIVITY_NAME_LENGTH = 80;
 const MAX_TAG_LENGTH = 24;
@@ -272,12 +273,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (Array.isArray(payload?.hiddenFields) || tag !== undefined) {
       const existingPayload = (existing.payload as Record<string, unknown> | null) ?? {};
       const hiddenFields = Array.isArray(payload?.hiddenFields)
-        ? (payload.hiddenFields as unknown[]).filter(isHiddenField)
+        ? [...(payload.hiddenFields as unknown[]).filter(isHiddenField).filter((v) => v !== 'pace'), ...(storedHidden(existingPayload).includes('pace') ? ['pace'] : [])]
         : existingPayload.hiddenFields;
-      // The runner's own list: whatever pace is hidden in it is theirs from here on.
-      update.payload = { ...(Array.isArray(payload?.hiddenFields) ? withoutOwner(existingPayload) : existingPayload), hiddenFields, ...(tag !== undefined ? { tag } : {}) };
+      // A stored 'pace' (the pack's mark) is kept as it is, owner key too: the runner's list cannot carry pace any more.
+      update.payload = { ...existingPayload, hiddenFields, ...(tag !== undefined ? { tag } : {}) };
     }
-    const changedPayload = (stored: Payload, c: HiddenChange) => ({ ...([...c.hide, ...c.show].includes('pace') ? withoutOwner(stored) : stored), hiddenFields: changedHidden(stored, c), ...(tag !== undefined ? { tag } : {}) });
+    const changedPayload = (stored: Payload, c: HiddenChange) => ({ ...(stored), hiddenFields: changedHidden(stored, c), ...(tag !== undefined ? { tag } : {}) });
     if (change) update.payload = changedPayload(existing.payload as Payload, change);
 
     // The activity's own name — lives on athlete_activities (Garmin/Strava's

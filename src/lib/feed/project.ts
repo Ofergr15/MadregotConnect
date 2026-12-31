@@ -454,7 +454,8 @@ export function readHiddenFields(payload: Record<string, unknown> | null): Set<H
   const raw = payload?.hiddenFields;
   if (!Array.isArray(raw)) return new Set();
   return new Set(
-    raw.filter((v): v is HiddenFieldKey => (HIDDEN_FIELD_KEYS as readonly unknown[]).includes(v)),
+    // 'pace' is no longer hideable (owner decision 31.12.2026): a stored one is ignored here, so old rows show pace. Not rewritten.
+    raw.filter((v): v is HiddenFieldKey => v !== 'pace' && (HIDDEN_FIELD_KEYS as readonly unknown[]).includes(v)),
   );
 }
 

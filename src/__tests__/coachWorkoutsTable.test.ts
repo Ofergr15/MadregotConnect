@@ -129,21 +129,22 @@ describe('computeWorkoutsTable', () => {
       run('r2', A, '2026-12-12T05:00:00Z', 16000),
       run('r3', A, '2026-12-13T05:00:00Z', 9000),
     );
-    mem.tables.feed_items.push({ activity_id: 'r2', payload: { hiddenFields: ['pace'] } });
+    mem.tables.feed_items.push({ activity_id: 'r2', payload: { hiddenFields: ['heart_rate'] } }, { activity_id: 'r1', payload: { hiddenFields: ['pace'] } });
     const out = await computeWorkoutsTable(mem.client, query({ sort: 'plan', pageSize: '2' }), { scope: null, viewerId: null });
-    expect(out.rows.map((r) => [r.activityId, r.planPct])).toEqual([['r3', 45], ['r1', 20]]);
-    expect(graded.flat().sort()).toEqual(['r1', 'r3']); // r2 hid its pace: never graded
+    expect(out.rows.map((r) => [r.activityId, r.planPct])).toEqual([['r2', 80], ['r3', 45]]);
+    // r1 stored a pace (ignored since 31.12.2026): it is graded like the rest, and nothing is left ungraded.
+    expect(graded.flat().sort()).toEqual(['r1', 'r2', 'r3']);
   });
 
-  it('what the runner hid stays hidden, and a failed read hides it for everyone', async () => {
+  it('what the runner hid stays hidden (heart rate; a stored pace is ignored), and a failed read hides heart rate and the plan % for everyone', async () => {
     mem.tables.athletes.push(athlete(A));
     mem.tables.athlete_activities.push(run('r1', A, '2026-12-11T05:00:00Z', 4000), run('r2', A, '2026-12-12T05:00:00Z', 6000));
     mem.tables.feed_items.push({ activity_id: 'r1', payload: { hiddenFields: ['heart_rate'] } }, { activity_id: 'r2', payload: { hiddenFields: ['pace'] } });
     const out = await computeWorkoutsTable(mem.client, query({ sort: 'pace' }), { scope: null, viewerId: null });
     const byId = new Map(out.rows.map((r) => [r.activityId, r]));
     expect(byId.get('r1')).toMatchObject({ hr: null, paceSec: 290, planPct: 20 });
-    expect(byId.get('r2')).toMatchObject({ hr: 150, paceSec: null, planPct: null });
-    expect(out.rows.map((r) => r.activityId)).toEqual(['r1', 'r2']); // hidden pace sorts as unknown: last
+    expect(byId.get('r2')).toMatchObject({ hr: 150, paceSec: 290, planPct: 30 });
+    expect(out.rows.map((r) => r.activityId)).toEqual(['r2', 'r1']); // sorted by pace, both 290: ties by newest first
 
     const { feed_items: _drop, ...noFeed } = SCHEMA;
     const rows = mem.tables;
@@ -152,7 +153,7 @@ describe('computeWorkoutsTable', () => {
     mem.tables.groups.push(...rows.groups);
     mem.tables.athlete_activities.push(...rows.athlete_activities);
     const failed = await computeWorkoutsTable(mem.client, query(), { scope: null, viewerId: null });
-    expect(failed.rows.every((r) => r.paceSec === null && r.hr === null && r.planPct === null)).toBe(true);
+    expect(failed.rows.every((r) => r.hr === null)).toBe(true);
   });
 
   it('filters to one pack; an empty scope is an empty table', async () => {
@@ -191,9 +192,9 @@ describe('load (עומס)', () => {
     expect(mem.log.some((q) => q.table === 'activity_loads')).toBe(false);
   });
 
-  it('a hidden pace or heart rate hides the load made of it', async () => {
+  it('a hidden heart rate hides the load made of it; a stored pace is ignored', async () => {
     mem.tables.feed_items.push({ activity_id: 'r1', payload: { hiddenFields: ['heart_rate'] } }, { activity_id: 'r2', payload: { hiddenFields: ['pace'] } });
-    expect(await loadsOf({ loadIds: null })).toEqual({ r1: null, r2: null, r3: null });
+    expect(await loadsOf({ loadIds: null })).toEqual({ r1: null, r2: 72, r3: null });
   });
 
   it('a row the academy screens would price again is left out: old formula, a newer or corrected test, late laps', async () => {

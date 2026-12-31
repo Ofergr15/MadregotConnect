@@ -19,9 +19,9 @@ vi.mock('@/lib/feed/only-me', async (orig) => ({ ...(await orig<object>()), only
 
 const READ = 'select feed_items', WRITE = 'update feed_items';
 it.each<[string, Row, Row, string[]]>([
-  ['the whole list with pace', { hiddenFields: ['pace', 'calories'] }, { tag: 'x', hiddenFields: ['pace', 'calories'] }, [READ, WRITE]],
+  ['the whole list with a pace entry (dropped on write)', { hiddenFields: ['pace', 'calories'] }, { tag: 'x', hiddenFields: ['calories'] }, [READ, WRITE]],
   ['the whole list without pace', { hiddenFields: [] }, { tag: 'x', hiddenFields: [] }, [READ, WRITE]],
-  ['a change that hides pace', { hiddenChange: { hide: ['pace'] } }, { tag: 'x', hiddenFields: ['calories', 'pace'] }, [READ, WRITE]],
+  ['a change that hides pace (dropped on write)', { hiddenChange: { hide: ['pace'] } }, { tag: 'x', hiddenFields: ['calories'] }, [READ, WRITE]],
   ['a change that shows pace', { hiddenChange: { show: ['pace'] } }, { tag: 'x', hiddenFields: ['calories'] }, [READ, WRITE]],
   ['a tag', { tag: 'y' }, { tag: 'y', hiddenFields: ['calories'] }, [READ, WRITE]],
   ['the words', { body: 'new' }, { tag: 'x', hiddenFields: ['calories'] }, [READ, WRITE]],

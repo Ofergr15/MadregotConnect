@@ -4,7 +4,7 @@ import { matchesScope, paceAtHrOf } from '@/lib/run-analysis/similar';
 
 /**
  * GET /api/activities/similar through the REAL handler and the REAL workout reader; only
- * I/O is mocked. Pins: self-or-staff gate (teammate 403), pace hidden → empty + masked,
+ * I/O is mocked. Pins: self-or-staff gate (teammate 403), a stored pace is ignored; fail-closed read → heart rate closed,
  * heart rate hidden → HR null, scope filters, oldest→newest with today last, cap of 8.
  * Synthetic data only.
  */
@@ -103,14 +103,18 @@ describe('gate', () => {
 });
 
 describe('masking', () => {
-  it('pace hidden → empty and masked', async () => {
+  it('a stored pace is ignored (31.12.2026) → sessions listed, not masked', async () => {
     asOwner(); h.feed = { data: [{ payload: { hiddenFields: ['pace'] } }], error: null };
     const b = await ok();
-    expect(b).toMatchObject({ sessions: [], masked: true });
+    expect(b.masked).toBe(false);
+    expect(b.sessions.length).toBeGreaterThan(0);
   });
-  it('hidden-stats read fails → fails closed', async () => {
+  it('hidden-stats read fails → fails closed on heart rate (pace is no longer in the closed set), so pace stays listed', async () => {
     asOwner(); h.feed = { data: null as never, error: { message: 'boom' } };
-    expect((await ok()).masked).toBe(true);
+    const b = await ok('all');
+    expect(b.masked).toBe(false);
+    expect(b.sessions.length).toBeGreaterThan(0);
+    for (const s of b.sessions) { expect(s.avgHr).toBeNull(); expect(s.paceAtHr).toBeNull(); }
   });
   it('heart rate hidden → every avgHr and paceAtHr null', async () => {
     asOwner(); h.feed = { data: [{ payload: { hiddenFields: ['heart_rate'] } }], error: null };

@@ -77,12 +77,12 @@ async function stream() {
 beforeEach(() => { h.feed = { data: [], error: null }; h.pending = false; h.runnerAllowsHr = false; });
 
 describe('activities/details — hidden pace, heart rate, calories', () => {
-  it('teammate: hidden stats are null (avg pace, avg/max HR, calories, per-km pace/duration/HR); distance and time stay', async () => {
+  it('teammate: hidden HR and calories are null; a stored pace entry is ignored (31.12.2026), so pace and per-km pace/duration stay', async () => {
     asTeammate(); hide('pace', 'heart_rate', 'calories');
     const { status, body } = await details();
     expect(status).toBe(200);
-    expect(body.activity).toMatchObject({ average_pace: null, average_hr: null, max_hr: null, calories: null, distance: 5000, duration: 1500, moving_duration: 1500 });
-    for (const s of body.splits) { expect(s.averagePace).toBeNull(); expect(s.duration).toBeNull(); expect(s.averageHR).toBeNull(); expect(s.distance).toBeGreaterThan(0); }
+    expect(body.activity).toMatchObject({ average_pace: 300, average_hr: null, max_hr: null, calories: null, distance: 5000, duration: 1500, moving_duration: 1500 });
+    for (const s of body.splits) { expect(s.averagePace).not.toBeNull(); expect(s.duration).not.toBeNull(); expect(s.averageHR).toBeNull(); expect(s.distance).toBeGreaterThan(0); }
   });
   it('teammate: only the hidden key is masked', async () => {
     asTeammate(); hide('calories');
@@ -101,10 +101,10 @@ describe('activities/details — hidden pace, heart rate, calories', () => {
     const { body } = await details();
     expect(body.activity).toMatchObject({ average_pace: 300, average_hr: 151, calories: 410 });
   });
-  it('teammate when the hidden-fields read fails: fails closed (all three masked)', async () => {
+  it('teammate when the hidden-fields read fails: fails closed (HR and calories masked; pace is not a masked stat any more)', async () => {
     asTeammate(); h.feed = { data: null as never, error: { message: 'boom' } };
     const { body } = await details();
-    expect(body.activity).toMatchObject({ average_pace: null, average_hr: null, max_hr: null, calories: null, distance: 5000 });
+    expect(body.activity).toMatchObject({ average_pace: 300, average_hr: null, max_hr: null, calories: null, distance: 5000 });
   });
   it('pending runner still reads as 404 to a teammate (unchanged)', async () => {
     asTeammate(); h.pending = true;
@@ -113,15 +113,15 @@ describe('activities/details — hidden pace, heart rate, calories', () => {
 });
 
 describe('activities/stream — hidden pace and heart rate', () => {
-  it('teammate, pace hidden: no pace line, no elapsed-time axis, per-km and per-lap pace/duration null; distance axis stays', async () => {
+  it('teammate, a stored pace entry is ignored (31.12.2026): pace line, time axis, per-km and per-lap pace/duration all ship', async () => {
     asTeammate(); hide('pace');
     const { body } = await stream();
     expectIosContract('activities.stream', body);
-    expect(body.stream.pace.every((p: unknown) => p == null)).toBe(true);
-    expect(body.stream.t).toEqual([]);
+    expect(body.stream.pace.some((p: unknown) => p != null)).toBe(true);
+    expect(body.stream.t.length).toBeGreaterThan(0);
     expect(body.stream.d.length).toBeGreaterThan(0);
-    for (const k of body.kmSplits) { expect(k.pace).toBeNull(); expect(k.duration).toBeNull(); expect(k.distance).toBeGreaterThan(0); }
-    for (const l of body.laps) { expect(l.pace).toBeNull(); expect(l.duration).toBeNull(); expect(l.distance).toBeGreaterThan(0); }
+    for (const k of body.kmSplits) { expect(k.pace).not.toBeNull(); expect(k.duration).not.toBeNull(); expect(k.distance).toBeGreaterThan(0); }
+    for (const l of body.laps) { expect(l.pace).not.toBeNull(); expect(l.duration).not.toBeNull(); expect(l.distance).toBeGreaterThan(0); }
   });
   it('teammate, heart rate hidden: no HR line or zones (as before) AND per-km / per-lap HR null', async () => {
     asTeammate(); hide('heart_rate'); h.runnerAllowsHr = true;
@@ -146,7 +146,7 @@ describe('activities/stream — hidden pace and heart rate', () => {
     expect(body.hrVisible).toBe(false);
     expect(body.kmSplits.some((k: { hr: unknown }) => k.hr != null)).toBe(true);
   });
-  it.each([['owner', asOwner], ['staff', asStaff]])('%s sees pace and HR despite hidden stats', async (_n, as) => {
+  it.each([['owner', asOwner], ['staff', asStaff]])('%s sees pace and HR despite hidden HR', async (_n, as) => {
     as(); hide('pace', 'heart_rate');
     const { body } = await stream();
     expect(body.hrVisible).toBe(true);
@@ -168,14 +168,14 @@ describe('activities/stream — hidden pace and heart rate', () => {
     expect(body.zones).not.toBeNull();
     expect(body).not.toHaveProperty('hrTraceUnread');
   });
-  it('teammate when the hidden-fields read fails: fails closed (no pace, no HR)', async () => {
+  it('teammate when the hidden-fields read fails: fails closed (no HR; pace is not a masked stat any more)', async () => {
     asTeammate(); h.runnerAllowsHr = true; h.feed = { data: null as never, error: { message: 'boom' } };
     const { body } = await stream();
     expect(body.hrVisible).toBe(false);
-    expect(body.stream.t).toEqual([]);
+    expect(body.stream.t.length).toBeGreaterThan(0);
   });
   it('cache: private; a teammate keeps no copy (max-age=0) — S5, the runner can hide stats any time', async () => {
-    asTeammate(); hide('pace');
+    asTeammate(); hide('heart_rate');
     expect((await stream()).cache).toBe('private, max-age=0');
   });
   it('pending runner still reads as 404 to a teammate (unchanged)', async () => {

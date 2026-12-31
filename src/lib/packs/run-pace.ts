@@ -6,15 +6,14 @@
  *
  * Whose hide it is stands on the card itself (./pace-owner), written in the same write.
  */
-import { readHiddenFields } from '@/lib/feed/project';
-import { BY_PACK, isByPack, withoutOwner, type Payload } from '@/lib/packs/pace-owner';
+import { BY_PACK, hasStoredPace, isByPack, withoutOwner, type Payload } from '@/lib/packs/pace-owner';
 import { hidesPace } from '@/lib/records/board';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = ReturnType<typeof createServerClient>;
 interface Card { id: string; payload: Payload }
 
-const isHidden = (c: Card) => readHiddenFields(c.payload).has('pace');
+const isHidden = (c: Card) => hasStoredPace(c.payload);
 const listOf = (p: Payload): unknown[] => (Array.isArray(p?.hiddenFields) ? p.hiddenFields : []);
 
 async function cards(db: Db, athleteId: string, column: 'activity_id' | 'id', ids: string[]): Promise<Card[]> {

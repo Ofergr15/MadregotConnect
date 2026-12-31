@@ -43,7 +43,7 @@ export type RunShown = 'all' | 'noPace' | 'nothing';
 export async function runsShown(db: SupabaseClient, viewer: NumbersViewer, athleteId: string, ids: string[]): Promise<(id: string) => RunShown> {
   if (mayActFor(viewer, athleteId)) return () => 'all';
   const known = new Map(await Promise.all([...new Set(ids)].map(async (id): Promise<[string, RunShown]> => {
-    const [gone, hidden] = await Promise.all([runPrivateFromCaller(db, viewer, id, athleteId), readHiddenStats(db, id)]);
+    const [gone, hidden] = await Promise.all([runPrivateFromCaller(db, viewer, id, athleteId), readHiddenStats(db, id, { closePaceOnFailure: true })]);
     return [id, gone ? 'nothing' : hidden.has('pace') ? 'noPace' : 'all'];
   })));
   return (id) => known.get(id) ?? 'nothing';

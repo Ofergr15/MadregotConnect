@@ -200,10 +200,10 @@ describe('feed projection — payload.hiddenFields', () => {
       context,
     ).activity!;
 
-  it('flags paceHidden on the item when pace is hidden (distance + time still ship, so clients must not derive pace)', () => {
+  it('paceHidden is never set: a stored pace entry is ignored (owner decision 31.12.2026)', () => {
     const item = (hiddenFields: unknown) => projectFeedItem(
       { ...baseRow, type: 'activity', payload: { hiddenFields }, athlete_activities: activityRow }, context);
-    expect(item(['pace']).paceHidden).toBe(true);
+    expect(item(['pace']).paceHidden).toBe(false);
     expect(item(['calories']).paceHidden).toBe(false);
     expect(item([]).paceHidden).toBe(false);
   });
@@ -225,23 +225,23 @@ describe('feed projection — payload.hiddenFields', () => {
     expect(activity.maxHr).toBeNull();
   });
 
-  it('blanks pace when hidden', () => {
-    expect(project(['pace']).averagePace).toBeNull();
+  it('a stored pace entry is ignored: pace ships', () => {
+    expect(project(['pace']).averagePace).toBe(300);
   });
 
   // The thumbnail's pace heat map is drawn from these. They are pace at a finer
   // grain than the average, so hiding "pace" and shipping them would hand back
   // the number the athlete just hid — visibly in the colours, exactly in the JSON.
-  it('per-km paceBands ship with pace, and go when pace is hidden', () => {
+  it('per-km paceBands ship, also with a stored pace entry (ignored)', () => {
     expect(project([]).paceBands).toEqual([280, 300, 330]);
-    expect(project(['pace']).paceBands).toBeNull();
+    expect(project(['pace']).paceBands).toEqual([280, 300, 330]);
   });
 
   // The accuracy ring is a statement about pace among other things — "72%, slower
   // than the target band" is a pace disclosure, coarser but the same kind. An
   // athlete who hid their pace hid this too; their own score is still on the run's
   // detail page, where only they and staff can reach it.
-  it('the plan verdict ships with pace, and goes when pace is hidden', () => {
+  it('the plan verdict ships with pace, also with a stored pace entry (ignored)', () => {
     const withVerdict = (hiddenFields: unknown) =>
       projectFeedItem(
         { ...baseRow, type: 'activity', payload: { hiddenFields }, athlete_activities: activityRow },
@@ -265,9 +265,9 @@ describe('feed projection — payload.hiddenFields', () => {
 
     expect(withVerdict([])?.planVerdict).toMatchObject({ score: 72, workoutName: '6x400', plannedKm: 6.4, plannedType: 'intervals', mainBlock: { plannedKm: 2.4, ranKm: 2.4 } });
     expect(withVerdict([])?.planVerdict).toMatchObject({ reps: { inBand: 5, total: 6 }, blockPaceSec: 92, targetPaceSec: 90 });
-    // reps / blockPaceSec / targetPaceSec are pace: they go with the rest of the verdict.
-    expect(withVerdict(['pace']).planVerdict).toBeNull();
-    expect(withVerdict(['pace']).averagePace).toBeNull();
+    // A stored pace entry is ignored: the verdict and the pace ship.
+    expect(withVerdict(['pace']).planVerdict).toMatchObject({ score: 72, reps: { inBand: 5, total: 6 }, blockPaceSec: 92, targetPaceSec: 90 });
+    expect(withVerdict(['pace']).averagePace).toBe(300);
     // Hiding something else keeps them.
     expect(withVerdict(['heart_rate']).planVerdict).toMatchObject({ reps: { inBand: 5, total: 6 }, blockPaceSec: 92, targetPaceSec: 90 });
   });
@@ -276,13 +276,13 @@ describe('feed projection — payload.hiddenFields', () => {
     expect(project([]).planVerdict).toBeNull();
   });
 
-  it('hides everything asked for at once', () => {
+  it('hides everything that can still be hidden, at once (a stored pace entry is ignored)', () => {
     expect(project(['calories', 'heart_rate', 'pace'])).toMatchObject({
-      calories: null, averageHr: null, maxHr: null, averagePace: null,
+      calories: null, averageHr: null, maxHr: null, averagePace: 300,
     });
   });
 
-  it('masks the athlete\'s own card too — what they see is what the club sees', () => {
+  it('the athlete\'s own card: a stored pace entry is ignored too', () => {
     const item = projectFeedItem(
       {
         ...baseRow,
@@ -293,7 +293,7 @@ describe('feed projection — payload.hiddenFields', () => {
       },
       { ...context, viewerAthleteId: 'athlete-1' },
     );
-    expect(item.activity!.averagePace).toBeNull();
+    expect(item.activity!.averagePace).toBe(300);
   });
 
   it('still ships payload.hiddenFields, which is what the share sheet reads its toggles from', () => {
@@ -311,7 +311,7 @@ describe('feed projection — payload.hiddenFields', () => {
   // payload is opaque JSONB with no DB-level shape guarantee.
   it('tolerates a malformed hiddenFields (not an array, or mixed junk)', () => {
     expect(project('pace')).toMatchObject({ averagePace: 300 });
-    expect(project([null, 42, 'pace'])).toMatchObject({ averagePace: null, calories: 640 });
+    expect(project([null, 42, 'pace', 'calories'])).toMatchObject({ averagePace: 300, calories: null });
   });
 
   it('distance and duration are never maskable — the card would have nothing left', () => {
@@ -425,7 +425,7 @@ describe('feed projection — lapBands for the segments chart', () => {
     expect(toLapBands(null)).toBeNull();
   });
 
-  it('goes with pace when the athlete hides it', () => {
+  it('stays when a stored pace entry is present (ignored)', () => {
     const row = (hiddenFields: string[]) => projectFeedItem({
       ...baseRow, type: 'activity', payload: { hiddenFields },
       athlete_activities: {
@@ -435,7 +435,7 @@ describe('feed projection — lapBands for the segments chart', () => {
       },
     }, context).activity!;
     expect(row([]).lapBands).toHaveLength(3);
-    expect(row(['pace']).lapBands).toBeNull();
+    expect(row(['pace']).lapBands).toHaveLength(3);
   });
 
   it('carries each lap\'s heart rate, and drops it alone when heart rate is hidden', () => {
@@ -523,15 +523,14 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     return [];
   };
 
-  it.each(viewers)('pace hidden, %s: paceBands and planVerdict are null, and so are the lap/step bands', (_who, viewer) => {
+  it.each(viewers)('stored pace entry (ignored), %s: paceBands, planVerdict and the lap bands ship', (_who, viewer) => {
     const item = projectAs(['pace'], viewer);
     const a = item.activity!;
-    expect(item.paceHidden).toBe(true);
-    expect(a.paceBands).toBeNull();
-    expect(a.planVerdict).toBeNull();
-    expect(a.averagePace).toBeNull();
-    expect(a.lapBands).toBeNull();
-    expect(a.stepBands).toBeNull();
+    expect(item.paceHidden).toBe(false);
+    expect(a.paceBands).toEqual(KM_BANDS);
+    expect(a.planVerdict).toEqual(verdict);
+    expect(a.averagePace).toBe(293);
+    expect(a.lapBands).toEqual([{ m: 2000, pace: 307 }, { m: 400, pace: 193 }, { m: 200, pace: 355 }]);
   });
 
   it.each(viewers)('pace visible, %s: paceBands and planVerdict both ship', (_who, viewer) => {
@@ -561,6 +560,7 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     [['weights']],
     [['calories', 'heart_rate', 'power', 'weights']],
     [['location', 'distance', 'PACE', 'pace ']],
+    [['pace']],
   ])('hiding %j leaves paceBands and planVerdict alone', (hidden) => {
     const item = projectAs(hidden);
     expect(item.paceHidden).toBe(false);
@@ -569,17 +569,16 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     expect(item.activity!.averagePace).toBe(293);
   });
 
-  it('pace hidden alongside other stats still nulls both', () => {
+  it('a stored pace entry alongside other hidden stats still ships both (HR and calories go)', () => {
     const a = projectAs(['calories', 'pace', 'heart_rate']).activity!;
-    expect(a.paceBands).toBeNull();
-    expect(a.planVerdict).toBeNull();
+    expect(a.paceBands).toEqual(KM_BANDS);
+    expect(a.planVerdict).toEqual(verdict);
+    expect(a.averageHr).toBeNull();
   });
 
-  it('the plan ring is null when pace is hidden even though the caller resolved one for this viewer', () => {
-    // Staff resolve verdicts for the whole club; hidden pace must still win.
+  it('the plan ring ships for a viewer who resolved one, even with a stored pace entry', () => {
     const a = projectAs(['pace'], { viewerAthleteId: 'athlete-3', viewerIsStaff: true }).activity!;
-    expect(a.planVerdict).toBeNull();
-    expect(a).not.toHaveProperty('planVerdict.score');
+    expect(a.planVerdict).toEqual(verdict);
   });
 
   it('withoutHeartRate (pack story) keeps paceBands and the ring when only heart rate goes', () => {
@@ -589,19 +588,19 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     expect(a.planVerdict).toEqual(verdict);
   });
 
-  it('withoutHeartRate does not bring paceBands or the ring back on a pace-hidden item', () => {
+  it('withoutHeartRate keeps paceBands and the ring on an item with a stored pace entry (ignored)', () => {
     const a = withoutHeartRate(projectAs(['pace'])).activity!;
-    expect(a.paceBands).toBeNull();
-    expect(a.planVerdict).toBeNull();
+    expect(a.paceBands).toEqual(KM_BANDS);
+    expect(a.planVerdict).toEqual(verdict);
   });
 
-  // Leak probe: nothing pace-grained anywhere in the projected item, for any viewer.
-  // Distance and duration (2600, 762) still ship by design — the card's totals.
-  it.each(viewers)('leak probe, %s: no split/lap pace, average pace or ring score survives anywhere in the item', (_who, viewer) => {
+  // A stored pace entry is ignored, so the pace-grained numbers ship for every viewer.
+  it.each(viewers)('stored pace entry (ignored), %s: the split/lap pace and average pace are in the item', (_who, viewer) => {
     const nums = numbersIn(projectAs(['pace'], viewer));
-    for (const leaked of [281, 297, 333, 307, 247, 193, 355, 293, 68, 1.2, 291, 285]) {
-      expect(nums).not.toContain(leaked);
+    for (const shipped of [307, 193, 355, 293]) {
+      expect(nums).toContain(shipped);
     }
+    expect(nums).toEqual(expect.arrayContaining(KM_BANDS));
     expect(nums).toContain(2600);
     expect(nums).toContain(762);
   });

@@ -98,9 +98,11 @@ describe('switch on', () => {
     expect(json(await scores()).scores[1]).toMatchObject({ togetherKm: 10, togetherPieces: 2 });
   });
 
-  it('a hidden pace hides them with the score', async () => {
+  it('a stored pace is ignored (31.12.2026): the score and the pieces show', async () => {
     db.tables.feed_items.push({ id: uid(), activity_id: MAIN, athlete_id: RUNNER, payload: { hiddenFields: ['pace'] } });
-    expect(json(await scores()).scores[1]).toEqual({ activityId: 'main', score: null, paceStatus: null, paceHidden: true });
+    const row = json(await scores()).scores[1];
+    expect(row).toMatchObject({ activityId: 'main', score: 100, ...FACTS });
+    expect(row).not.toHaveProperty('paceHidden');
   });
 
   it('another runner gets none of it', async () => {

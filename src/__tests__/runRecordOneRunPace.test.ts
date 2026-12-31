@@ -40,17 +40,17 @@ const get = async (activityId = 'fast') =>
 beforeEach(() => { caller = MATE; hiddenOn = {}; feedFails = false; });
 
 describe('records/run: pace hidden on one run', () => {
-  it('a teammate gets the distance and no time', async () => {
+  // Owner decision 31.12.2026: pace can no longer be hidden on one run. A stored 'pace' is ignored; the time shows.
+  it('a stored pace on the run is ignored: a teammate gets the time (record times still follow the default list)', async () => {
     hiddenOn = { fast: ['pace'] };
     const b = await get();
-    expect(b.paceHidden).toBe(true);
-    expect(b.records).toEqual([{ bucket: '5k', seconds: null, current: true, instead: null, paceHidden: true }]);
-    expect(JSON.stringify(b)).not.toMatch(/1200|1300/);
+    expect(b.paceHidden).toBeUndefined();
+    expect(b.records[0]).toMatchObject({ seconds: 1200, current: true, instead: { seconds: 1300, activityId: 'slow' } });
   });
 
-  it('the record it stands before is another run: that one\'s hidden pace is kept too', async () => {
+  it('a stored pace on the record it stands before is ignored too', async () => {
     hiddenOn = { slow: ['pace'] };
-    expect((await get()).records[0]).toMatchObject({ seconds: 1200, instead: null });
+    expect((await get()).records[0]).toMatchObject({ seconds: 1200, instead: { seconds: 1300 } });
   });
 
   it('nothing hidden, or another detail hidden: as before', async () => {
@@ -61,9 +61,9 @@ describe('records/run: pace hidden on one run', () => {
     }
   });
 
-  it('what is hidden was not read: no time', async () => {
+  it('what is hidden was not read: pace is no longer part of the fail-closed set, so the time shows', async () => {
     feedFails = true;
-    expect((await get()).records[0]).toMatchObject({ seconds: null, instead: null });
+    expect((await get()).records[0]).toMatchObject({ seconds: 1200 });
   });
 
   it('the runner and staff see the times', async () => {

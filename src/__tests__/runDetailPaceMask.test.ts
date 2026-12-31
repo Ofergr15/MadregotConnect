@@ -82,15 +82,15 @@ async function stream() {
 beforeEach(() => { h.feed = { data: [], error: null }; h.pending = false; h.runnerAllowsHr = false; });
 
 describe('run detail mask — activities/details', () => {
-  it('teammate, pace hidden: paceHidden true, average/split pace and the reps\' target null; the body fits the contract', async () => {
+  it('teammate, a stored pace entry is ignored (31.12.2026): no paceHidden, average/split pace and the reps\' target ship; the body fits the contract', async () => {
     asTeammate(); hide('pace');
     const { status, body } = await details();
     expect(status).toBe(200);
     expectIosContract('activities.details', body);
-    expect(body.paceHidden).toBe(true);
-    expect(body.repTarget).toBeNull();
-    expect(body.activity.average_pace).toBeNull();
-    expect(body.splits.every((s: { averagePace: unknown; duration: unknown }) => s.averagePace == null && s.duration == null)).toBe(true);
+    expect(body.paceHidden).toBeUndefined();
+    expect(body.repTarget).not.toBeNull();
+    expect(body.activity.average_pace).toBe(300);
+    expect(body.splits.every((s: { averagePace: unknown; duration: unknown }) => s.averagePace != null && s.duration != null)).toBe(true);
     expect(body.activity).toMatchObject({ distance: 5000, moving_duration: 1500 });
   });
   it.each([['owner', asOwner], ['staff', asStaff]])('%s: no paceHidden, pace and the reps\' target kept', async (_n, as) => {
@@ -107,21 +107,21 @@ describe('run detail mask — activities/details', () => {
     expect(body.paceHidden).toBeUndefined();
     expect(body.repTarget).not.toBeNull();
   });
-  it('teammate, hidden-fields read fails: fails closed (paceHidden true)', async () => {
+  it('teammate, hidden-fields read fails: pace is not a masked stat any more, so no paceHidden', async () => {
     asTeammate(); h.feed = { data: null as never, error: { message: 'boom' } };
-    expect((await details()).body.paceHidden).toBe(true);
+    expect((await details()).body.paceHidden).toBeUndefined();
   });
 });
 
 describe('run detail mask — activities/stream', () => {
-  it('teammate, pace hidden: paceHidden true, no time axis, no pace; fits the contract', async () => {
+  it('teammate, a stored pace entry is ignored (31.12.2026): no paceHidden, time axis and pace ship; fits the contract', async () => {
     asTeammate(); hide('pace');
     const { body } = await stream();
     expectIosContract('activities.stream', body);
-    expect(body.paceHidden).toBe(true);
-    expect(body.stream.t).toEqual([]);
-    expect(body.stream.pace.every((p: unknown) => p == null)).toBe(true);
-    expect(body.kmSplits.every((k: { pace: unknown }) => k.pace == null)).toBe(true);
+    expect(body.paceHidden).toBeUndefined();
+    expect(body.stream.t.length).toBeGreaterThan(0);
+    expect(body.stream.pace.some((p: unknown) => p != null)).toBe(true);
+    expect(body.kmSplits.every((k: { pace: unknown }) => k.pace != null)).toBe(true);
   });
   it.each([['owner', asOwner], ['staff', asStaff]])('%s: no paceHidden, the pace line stays', async (_n, as) => {
     as(); hide('pace');

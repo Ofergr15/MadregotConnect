@@ -84,16 +84,14 @@ beforeEach(() => {
 });
 
 describe('activities/analysis — hidden stats', () => {
-  it('teammate, pace hidden: workout, efforts, records, similar and heat cost withheld; weather, cadence, HR recovery, training effect stay', async () => {
+  it('teammate, a stored pace entry is ignored (31.12.2026): workout, efforts, heat cost and the rest are shown', async () => {
     asTeammate(); hide('pace');
     const { status, body } = await analysis();
     expect(status).toBe(200);
-    expect(body.workout).toBeNull();
-    expect(body.efforts).toEqual([]);
-    expect(body.prs).toEqual({});
-    expect(body.similar).toEqual([]);
-    expect(body.conditions).toMatchObject({ tempC: 22, dewC: 16, costSec: null, calc: false });
-    expect(body.technique).toEqual([{ rep: 1, cadence: 182, stride: null }]);
+    expect(body.workout).not.toBeNull();
+    expect(body.efforts.length).toBeGreaterThan(0);
+    expect(body.conditions).toMatchObject({ tempC: 22, dewC: 16, costSec: 6 });
+    expect(body.technique).toEqual([{ rep: 1, cadence: 182, stride: 1.4 }]);
     expect(body.recovery.length).toBe(1);
     expect(body.trainingEffect).toEqual({ aerobic: 3.1 });
     expect(body.hrVisible).toBe(true);
@@ -114,7 +112,7 @@ describe('activities/analysis — hidden stats', () => {
     expect(body.efforts.length).toBeGreaterThan(0);
     expect(body.conditions.costSec).toBe(6);
   });
-  it.each([['owner', asOwner], ['staff', asStaff]])('%s sees everything despite hidden pace and HR', async (_n, as) => {
+  it.each([['owner', asOwner], ['staff', asStaff]])('%s sees everything despite hidden HR (and a stored pace)', async (_n, as) => {
     as(); hide('pace', 'heart_rate'); h.runnerAllowsHr = false;
     const { body } = await analysis();
     expect(body.workout).not.toBeNull();
@@ -122,10 +120,10 @@ describe('activities/analysis — hidden stats', () => {
     expect(body.technique[0].stride).toBe(1.4);
     expect(body.hrVisible).toBe(true);
   });
-  it('teammate when the hidden-fields read fails: fails closed (pace blocks withheld, HR closed)', async () => {
+  it('teammate when the hidden-fields read fails: fails closed on HR only (pace is not a masked stat any more)', async () => {
     asTeammate(); h.feed = { data: null as never, error: { message: 'boom' } };
     const { body } = await analysis();
-    expect(body.workout).toBeNull();
+    expect(body.workout).not.toBeNull();
     expect(body.hrVisible).toBe(false);
   });
   it('pending runner still reads as 404 to a teammate (unchanged)', async () => {
@@ -161,12 +159,12 @@ describe('activities/analysis — record times of a pace-hider', () => {
 
 // 01.12 (native run detail mask): the explicit flag, so a client never infers the mask.
 describe('activities/analysis — paceHidden flag', () => {
-  it('teammate, pace hidden: paceHidden true and the masked body fits the iOS contract', async () => {
+  it('teammate, a stored pace entry is ignored: no paceHidden and the body fits the iOS contract', async () => {
     asTeammate(); hide('pace');
     const { body } = await analysis();
     expectIosContract('activities.analysis', body);
-    expect(body.paceHidden).toBe(true);
-    expect(body.workout).toBeNull();
+    expect(body.paceHidden).toBeUndefined();
+    expect(body.workout).not.toBeNull();
   });
   it.each([['owner', asOwner], ['staff', asStaff]])('%s: no paceHidden', async (_n, as) => {
     as(); hide('pace');
