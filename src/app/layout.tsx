@@ -74,10 +74,11 @@ export const metadata: Metadata = {
     title: 'Madregot After 2KM',
     description: "Israel's leading running community. Redefining running culture since 2022.",
     siteName: 'Madregot After 2KM',
+    images: [{ url: 'https://www.madregot.app/images/share.png', width: 1200, height: 630, alt: 'MADREGOT CLUB' }],
   },
   icons: {
     icon: [
-      { url: '/images/favicon.png', sizes: '256x256', type: 'image/png' },
+      { url: '/images/favicon.png?v=2', sizes: '256x256', type: 'image/png' },
     ],
     apple: [{ url: '/images/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
