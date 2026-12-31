@@ -217,17 +217,42 @@ export function mainSourcePatch(
 export const SYNC_NOW_MIN_INTERVAL_MS = 60_000;
 
 /**
- * One manual sync a minute. Keyed by athlete; the map is per-instance, so the
- * DB's own `*_last_sync_at` is checked too — together they stop a held-down button
- * from fanning out serial Garmin calls under the 300 s ceiling.
+ * How long after a connect a sync stamp is taken to be the connect's own. The connect starts a sync
+ * by itself (after-connect.ts), and its stamp lands late: up to 25 s of workouts re-sent to the watch,
+ * then up to 45 s for Garmin's list.
+ */
+export const CONNECT_SYNC_MS = 120_000;
+
+/** When the newest source that is still connected was connected (migration 192), or null when not known. */
+export function lastConnectedAt(row: AthleteSourceRow): number | null {
+  const times = [row.garmin_auth ? row.garmin_connected_at : null, row.strava_auth ? row.strava_connected_at : null]
+    .map((s) => (s ? Date.parse(s) : NaN))
+    .filter((t) => Number.isFinite(t));
+  return times.length ? Math.max(...times) : null;
+}
+
+/**
+ * Whose minute a press takes. The connect is part of it, so a press from before a source was
+ * connected does not hold back the first one after.
+ */
+export const syncNowKey = (athleteId: string, connectedAt: number | null) => `sync-now:${athleteId}:${connectedAt ?? 0}`;
+
+/**
+ * One manual sync a minute: seconds left to wait, 0 = go. The last press is per instance (the route
+ * also holds a lease for the others); the DB's `*_last_sync_at` say that a sync has just run anyway.
+ *
+ * A stamp from before a connect, or from the sync the connect started, does not count: it used to
+ * refuse the first press of a member who had only just connected, whatever that sync brought.
  */
 export function syncNowRetryAfter(
   lastManualAt: number | undefined,
   lastSyncIso: Array<string | null | undefined>,
   now: number,
+  connectedAt: number | null = null,
 ): number {
-  const stamps = [lastManualAt ?? NaN, ...lastSyncIso.map((s) => (s ? Date.parse(s) : NaN))]
-    .filter((t) => Number.isFinite(t));
+  const synced = lastSyncIso.map((s) => (s ? Date.parse(s) : NaN))
+    .filter((t) => connectedAt == null || t >= connectedAt + CONNECT_SYNC_MS);
+  const stamps = [lastManualAt ?? NaN, ...synced].filter((t) => Number.isFinite(t));
   const latest = stamps.length ? Math.max(...stamps) : -Infinity;
   const wait = latest + SYNC_NOW_MIN_INTERVAL_MS - now;
   return wait > 0 ? Math.ceil(wait / 1000) : 0;

@@ -649,7 +649,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/me/data-sources/garmin/ticket` | POST |  | dyn 300s | POST /api/me/data-sources/garmin/ticket { ticket } Exchanges a Garmin SSO ticket and writes athletes.garmin_auth server-side. |
 | `/api/me/data-sources` | GET |  | dyn | GET /api/me/data-sources — the native "watch & data sources" status. |
 | `/api/me/data-sources/strava` | GET |  | dyn | GET /api/me/data-sources/strava — the authorize URL for the app's Strava sheet. |
-| `/api/me/data-sources/sync` | POST |  | dyn 300s | Per-instance; the DB stamps below cover a cold instance. |
+| `/api/me/data-sources/sync` | POST |  | dyn 300s | POST /api/me/data-sources/sync — "סנכרון עכשיו". |
 | `/api/me/email` | GET,POST |  | dyn | GET /api/me/email: may the signed-in member give a real mail address here? |
 | `/api/me/plan-history` | GET |  | dyn | GET /api/me/plan-history?weeks=12 — the CALLER's own past plan weeks (night queue #80). |
 | `/api/me/plan-scores` | GET | mayActFor, resolveVerifiedCaller | dyn | Activity ids whose feed item hides pace. |

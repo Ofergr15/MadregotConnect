@@ -1,19 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
 import { runSyncRequest } from '@/app/api/garmin/sync-activities/route';
 import { runStravaSyncRequest } from '@/app/api/strava/sync-activities/route';
-import { syncNowRetryAfter } from '@/lib/data-sources/native';
+import type { LockDb } from '@/lib/cron/lock';
+import { SYNC_NOW_MIN_INTERVAL_MS, lastConnectedAt, syncNowKey, syncNowRetryAfter } from '@/lib/data-sources/native';
 import { loadDataSourcesStatus, readSourceRow } from '@/lib/data-sources/server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-/** Per-instance; the DB stamps below cover a cold instance. */
+// This instance's presses, by syncNowKey. The lease (takeMinute) covers the other instances.
 const lastManual = new Map<string, number>();
 
 /**
- * POST /api/me/data-sources/sync — "סנכרון עכשיו". Self-only (JWT), one a minute.
+ * POST /api/me/data-sources/sync — "סנכרון עכשיו". Self-only (JWT), one a minute;
+ * the first press after connecting a source always goes through (lib/data-sources/native syncNowRetryAfter).
  * Runs the caller's own Garmin and/or Strava sync in-process (the same functions
  * the per-athlete routes and crons use) and answers with the fresh status plus
  * `syncError` per provider when one failed for a reason other than auth — that is
@@ -28,11 +31,12 @@ export async function POST(request: Request) {
   if (!row) return NextResponse.json({ error: 'athlete not found' }, { status: 404 });
 
   const now = Date.now();
-  const retryAfter = syncNowRetryAfter(lastManual.get(athleteId), [row.garmin_last_sync_at, row.strava_last_sync_at], now);
-  if (retryAfter > 0) {
-    return NextResponse.json({ error: 'rate_limited', retryAfter }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
-  }
-  lastManual.set(athleteId, now);
+  const connectedAt = lastConnectedAt(row);
+  const key = syncNowKey(athleteId, connectedAt);
+  const retryAfter = syncNowRetryAfter(lastManual.get(key), [row.garmin_last_sync_at, row.strava_last_sync_at], now, connectedAt);
+  if (retryAfter > 0) return rateLimited(retryAfter);
+  lastManual.set(key, now);   // before the await: two presses at once meet here
+  if (!(await takeMinute(db, key))) return rateLimited(SYNC_NOW_MIN_INTERVAL_MS / 1000);
 
   const internal = (body: object) =>
     new Request('http://internal/sync', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
@@ -58,4 +62,26 @@ export async function POST(request: Request) {
     strava,
     status: await loadDataSourcesStatus(db, athleteId),
   });
+}
+
+/**
+ * Takes this press's minute for every instance, in the lease table the crons use (migration 355).
+ * Never released: it ends by itself, and that is the limit. False only when another press holds it;
+ * where the table does not answer the press goes ahead, limited by this instance and the stamps.
+ */
+async function takeMinute(db: unknown, key: string): Promise<boolean> {
+  try {
+    const { data, error } = await (db as LockDb).rpc('cron_lock_acquire', {
+      p_name: key, p_holder: randomUUID(), p_ttl_seconds: SYNC_NOW_MIN_INTERVAL_MS / 1000,
+    });
+    if (error) console.error('sync now: no lease, limited by this instance only:', error.code ?? '');
+    return data !== false;
+  } catch (e) {
+    console.error('sync now: no lease, limited by this instance only:', (e as Error)?.name);
+    return true;
+  }
+}
+
+function rateLimited(retryAfter: number) {
+  return NextResponse.json({ error: 'rate_limited', retryAfter }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
 }
