@@ -75,6 +75,6 @@ function isAppShell(url: string): boolean {
     path.startsWith('static/') ||
     path === 'offline.html' ||
     path === 'manifest.json' ||
-    /^images\/(icon-|apple-touch-icon|favicon|logo)/.test(path)
+    /^images\/(icon-|apple-touch-icon|favicon|logo|madregot-club-logo|opening-map)/.test(path)
   );
 }
