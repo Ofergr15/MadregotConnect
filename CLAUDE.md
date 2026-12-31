@@ -845,6 +845,11 @@ manager every academy member, an academy coach their **own** trainees.
 Screens in the app: `native_mgmt_v4_parity`, `native_mgmt_registrations`, `native_mgmt_onboarding_funnel`,
 `native_mgmt_numbers`, `native_mgmt_control_room`. A runner, a pack leader and a signed-out caller get none of them.
 
+Recorded staff read, **2026-12-31** (flag `native_pack_vs_plan`, **default off**, admin-only to switch): `GET /api/coach/pack-runs` gives
+staff one pack's runs of one day, each with the watch's steps and laps (pace per part), so the app can draw the whole pack against the
+workout. Scoped by `staffAthleteScope`; the same staff already read each of these runs on its own page. Ids only: no name, heart rate or
+notes. Members 403, switch off 404. Pinned by `src/__tests__/coachPackRuns.test.ts`.
+
 Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
 unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
 workout saved into `weekly_plans` — including academy trainees' personal weeks — once per pack
