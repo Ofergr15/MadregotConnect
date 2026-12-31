@@ -4,8 +4,8 @@ import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { HANDOFF_TTL_MS, challengeFor } from '@/lib/auth/login-handoff';
 import { isClosedLogin } from '@/lib/auth/closed-row';
-import { claimHandoff, normalizeHandoffCode } from '@/lib/auth/login-handoff-server';
-import { PARKED_FRESH_MS } from '@/lib/auth/sign-in-record';
+import { claimHandoff, isAppGrant, normalizeHandoffCode } from '@/lib/auth/login-handoff-server';
+import { PARKED_FRESH_MS, memberAt } from '@/lib/auth/sign-in-record';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +23,8 @@ export const dynamic = 'force-dynamic';
  *
  * A Strava login also needs the code the page at the end of that login showed
  * (lib/auth/login-handoff-server): without it the answer is 409 `code_required`, and a
- * wrong one is 403 `wrong_code` with the tries left. An install-key row needs no code.
+ * wrong one is 403 `wrong_code` with the tries left. The iPhone app sends the grant its sign-in
+ * sheet was handed in the same field (lib/auth/native-login). An install-key row needs no code.
  * 503 means the database did not answer: the login may still be there, so the app asks again.
  */
 export async function POST(req: NextRequest) {
@@ -76,7 +77,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
 
-  const session = await createSyntheticSession(admin, claimed.auth_email, {},
+  // The iPhone app reads its member's id from the session itself; the website asks for it.
+  const athleteId = isAppGrant(code) ? await memberAt(admin, claimed.auth_email).catch(() => null) : null;
+  const session = await createSyntheticSession(admin, claimed.auth_email, athleteId ? { athlete_id: athleteId } : {},
     !justFromStrava(claimed) ? { way: 'parked_login', headers: req.headers } : { way: 'strava_parked', headers: req.headers });
   if (session.error || !session.session) {
     // The row is already spent. Deliberate: a verifier that failed here must not

@@ -34,6 +34,7 @@ import { rightsNow, rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { parseLoginState } from '@/lib/auth/login-handoff';
 import { parkStravaLogin } from '@/lib/auth/login-handoff-server';
+import { nativeLoginAnswer, nativeLoginFailed, nativeLoginParked, readNativeLoginState } from '@/lib/auth/native-login';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { askStravaStays, whileSame, type StravaAsked } from '@/lib/account/email-added';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
@@ -110,8 +111,28 @@ async function noteLinkFailure(athleteId: string | null, code: ConnectFailureCod
  *
  * Activity import deliberately does not run here. It can take tens of seconds,
  * so the dashboard starts it after the browser session is established.
+ *
+ * A login the iPhone app started (lib/auth/native-login) goes through the same steps and always
+ * ends on the app's own address, whichever way it went.
  */
 export async function GET(request: Request) {
+  const native = readNativeLoginState(new URL(request.url).searchParams.get('state'));
+  if (!native) return answerCallback(request, null);
+  if (native.expired) {
+    console.info('[strava/callback] native login state expired');
+    return NextResponse.redirect(nativeLoginFailed('expired'));
+  }
+  let location: string | null = null;
+  try {
+    location = (await answerCallback(request, native.challenge)).headers.get('location');
+  } catch (err) {
+    console.error('[strava/callback] native login failed', err);
+  }
+  return NextResponse.redirect(nativeLoginAnswer(location));
+}
+
+/** `nativeChallenge`: the challenge of a login the iPhone app started, already verified; null for every other state. */
+async function answerCallback(request: Request, nativeChallenge: string | null): Promise<NextResponse> {
   const debugId = randomUUID().slice(0, 8);
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
@@ -120,7 +141,9 @@ export async function GET(request: Request) {
   // challenge means the login began in a standalone PWA, which cannot see a
   // session established here — park it in login_handoffs and let the app collect
   // it instead.
-  const { isLogin, challenge, joinToken } = parseLoginState(state);
+  const { isLogin, challenge, joinToken } = nativeChallenge
+    ? { isLogin: true, challenge: nativeChallenge, joinToken: null }
+    : parseLoginState(state);
   // A connect started from the native app (/api/me/data-sources/strava, self-only) is an
   // ordinary SIGNED link state whose reservation says return 'app': same verification and
   // link write as below, then back to the app's scheme instead of a web page. Read before
@@ -141,7 +164,7 @@ export async function GET(request: Request) {
   // `state` is logged by its kind only: it can carry an invite token.
   const query = callbackQueryShape(searchParams);
   console.info(`[auth-debug:${debugId}] callback:start`, {
-    stateKind: joinToken ? 'join' : challenge ? 'login:pwa' : isLogin ? 'login' : state ? 'link' : null,
+    stateKind: joinToken ? 'join' : nativeChallenge ? 'login:native' : challenge ? 'login:pwa' : isLogin ? 'login' : state ? 'link' : null,
     hasCode: !!code,
     queryKeys: query.keys,
     stravaError: query.error,
@@ -803,15 +826,18 @@ export async function GET(request: Request) {
       // The page that ends the login shows a code, and the app types it in before it can
       // collect the login (lib/auth/login-handoff-server). It travels in the fragment, so
       // it never reaches a server log.
-      const handoffCode = await parkStravaLogin(admin, challenge, email);
+      const handoffCode = await parkStravaLogin(admin, challenge, email, nativeChallenge ? 'app' : 'page');
       if (handoffCode) {
         console.info(`[auth-debug:${debugId}] callback:handoff_parked`);
+        if (nativeChallenge) return NextResponse.redirect(nativeLoginParked(handoffCode));
         return NextResponse.redirect(`${origin}/auth/handoff?debug=${debugId}#code=${handoffCode}`);
       }
       // Migration 082 or 469 not applied yet, or the insert genuinely failed. Fall
       // through to establishing the session right here — which is the behaviour
       // this branch improves on, not a broken state.
       console.error(`[auth-debug:${debugId}] callback:handoff_failed`);
+      // The iPhone app can only collect a parked login, so for it no session is made here.
+      if (nativeChallenge) return NextResponse.redirect(nativeLoginFailed('session_failed'));
     }
 
     const authResult = await createSyntheticSession(admin, email, {

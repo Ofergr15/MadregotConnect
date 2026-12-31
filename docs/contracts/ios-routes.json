@@ -7508,7 +7508,7 @@
     "auth.claim-login": {
       "method": "POST",
       "path": "/api/auth/claim-login",
-      "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer. 409 code_required = send the code shown at the end of the login; 403 wrong_code { attemptsLeft }; 503 unavailable = ask again.",
+      "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer. 409 code_required = send the code shown at the end of the login, or for the iPhone app the grant its sign-in sheet was handed; 403 wrong_code { attemptsLeft }; 503 unavailable = ask again.",
       "response": {
         "type": "object",
         "required": [
@@ -7536,7 +7536,7 @@
     "strava.login": {
       "method": "GET",
       "path": "/api/strava",
-      "note": "mode=login&challenge=<b64url sha256>. The callback itself is a browser redirect, not JSON.",
+      "note": "mode=login&native=2&challenge=<b64url sha256>; docs/native-contracts/strava-signin.md. The callback itself is a browser redirect, not JSON.",
       "response": {
         "type": "object",
         "required": [

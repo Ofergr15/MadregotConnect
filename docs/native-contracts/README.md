@@ -47,6 +47,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | coach stats: nothing sent = `deliverySuccessRate: null` + `deliveryCount: 0` (14.12) | #606 | `dashboard-stats.md` | — (additive; null was already the app's "no data") |
 | youth coach registration queue + approve / hold (Y4, 14.12) | #599 | `youth-coach-queue.md` | `youth_u21` (club scope) |
 | parent sign-off in the queue + enforced on approve (Y7, 14.12) | #600 | `youth-coach-queue.md` § guardian | `youth_u21` (club scope) |
+| sign in with Strava: ends on the app, collected with a grant (28.12) | this PR | `strava-signin.md` | `native_strava_signin` |
 | youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
 | youth photos: no location, closed world (Y3, 14.12) | this PR | `youth-media.md` | — (data-based, `athletes.is_youth`) |
 | own track: `auth/me?setup=1` `academyTrack` `online` / `frontal`; an academy member nobody marked is `frontal`; absent = not read, null = under 21, no label (item 152, 25.12) | this PR | — (this row) | — (own row only) |

@@ -24,7 +24,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/adherence` | GET | requireCallerForAthlete | dyn | GET /api/academy/adherence?weekStart=YYYY-MM-DD&athleteId=xxx Per-academy-athlete compliance for a week: planned vs actual (distance/dura… |
 | `/api/academy/bands` | PATCH,PUT | requireAcademyManager | dyn | Sanity bound on a band's own offset — the same range a trainee's override allows. |
 | `/api/academy/benchmark-zones` | GET | resolveVerifiedCaller | dyn | GET /api/academy/benchmark-zones?athleteId=&time=7:41&prev=7:58 — PROPOSED zones from a 2000 m result. |
-| `/api/academy/benchmarks` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | GET /api/academy/benchmarks?test=&athleteId=&name=&status= status defaults to 'approved' (the club board). |
+| `/api/academy/benchmarks` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | The caller's own row: the only runner a runner may post a result for, under its own name. |
 | `/api/academy/body` | GET | requireCallerForAthlete | dyn | Answers read for the feel row: the newest 4 that carry a feel, with room for blanks. |
 | `/api/academy/candidates` | GET,PATCH,POST | resolveVerifiedCaller | dyn | The intake funnel. |
 | `/api/academy/characterization` | GET,PUT | resolveVerifiedCaller | dyn | The characterization call's answers. |
@@ -1083,7 +1083,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/strava/account-check` | GET | requireCallerForAthlete | dyn | GET /api/strava/account-check?athleteId=<uuid> Is the Strava account linked to this athlete plausibly THEIRS? |
 | `/api/strava/callback` | GET |  | dyn 60s | Why a code exchange failed, as a code. |
 | `/api/strava/disconnect` | POST | requireCallerForAthlete | dyn | POST /api/strava/disconnect Body: { athleteId: string } Unlinks a Strava account from an athlete. |
-| `/api/strava` | GET | requireCallerForAthlete | dyn | GET /api/strava?mode=login[&challenge=<base64url sha256>] GET /api/strava?athleteId=<uuid> (link Strava onto an existing athlete) GET /ap… |
+| `/api/strava` | GET | requireCallerForAthlete | dyn | GET /api/strava?mode=login[&challenge=<base64url sha256>] GET /api/strava?mode=login&native=2&challenge=<base64url sha256> (the iPhone ap… |
 | `/api/strava/sync-activities` | PATCH,POST | requireCallerForAthlete, resolveVerifiedCaller | dyn 300s | POST /api/strava/sync-activities Body: { athleteId?: string, recentOnly?: boolean, secondSource?: boolean, suppressPush?: boolean } Syncs… |
 | `/api/strava/webhook` | GET,POST |  | dyn 300s | For tests. |
 

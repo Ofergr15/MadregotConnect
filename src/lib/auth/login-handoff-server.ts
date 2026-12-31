@@ -1,4 +1,4 @@
-import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
 
 /**
@@ -9,6 +9,9 @@ import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
  * login shows it, and the app types it in before it can collect the login. The code
  * never travels anywhere else: only its hash is stored (`grant_hash`, migration 469),
  * and a few wrong tries end the parked login for good (`grant_attempts`).
+ *
+ * A login the iPhone app started is the same, except that nobody types anything: its sign-in sheet
+ * hands the app a long random grant in place of the short code (lib/auth/native-login).
  *
  * Rows that `/api/auth/install-key` parks have no code: the member was already signed
  * in when the row was made, and the verifier is the server's own. `grant_hash` null
@@ -29,9 +32,17 @@ export function newHandoffCode(): string {
   return String(randomInt(0, 10 ** HANDOFF_CODE_LENGTH)).padStart(HANDOFF_CODE_LENGTH, '0');
 }
 
-/** Digits only, exactly HANDOFF_CODE_LENGTH of them after spaces and dashes are dropped. */
+/** What the iPhone app gets in place of a code: 32 random bytes, as 64 hex digits. */
+export function newAppGrant(): string {
+  return randomBytes(32).toString('hex');
+}
+
+export const isAppGrant = (raw: unknown): boolean => typeof raw === 'string' && /^[0-9a-f]{64}$/.test(raw);
+
+/** The app's grant as it is, or a typed code: HANDOFF_CODE_LENGTH digits after spaces and dashes are dropped. */
 export function normalizeHandoffCode(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
+  if (isAppGrant(raw)) return raw;
   const s = raw.replace(/[\s-]/g, '');
   return new RegExp(`^\\d{${HANDOFF_CODE_LENGTH}}$`).test(s) ? s : null;
 }
@@ -48,15 +59,15 @@ function sameHash(a: string, b: string): boolean {
 }
 
 /**
- * Parks a finished Strava login under `challenge` and returns the code the member types
- * in the app, or null when it could not be parked (the caller then signs in right here).
+ * Parks a finished Strava login under `challenge` and returns what collects it: the code a page shows
+ * and the member types, or the grant the iPhone app is handed (`to`). Null when it could not be parked.
  */
-export async function parkStravaLogin(db: Db, challenge: string, authEmail: string, now = Date.now()): Promise<string | null> {
+export async function parkStravaLogin(db: Db, challenge: string, authEmail: string, to: 'page' | 'app' = 'page', now = Date.now()): Promise<string | null> {
   try {
     // Self-cleaning, so no cron has to remember this table exists.
     await db.from('login_handoffs').delete().lt('expires_at', new Date(now).toISOString());
   } catch { /* the insert below still decides */ }
-  const code = newHandoffCode();
+  const code = to === 'app' ? newAppGrant() : newHandoffCode();
   try {
     const { error } = await db.from('login_handoffs').insert({
       challenge,
