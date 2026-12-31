@@ -31,8 +31,9 @@ beforeEach(() => {
   ];
   db.tables.athlete_devices = [
     { id: '1', athlete_id: 'ana', app_version: '2.41.505', last_seen_at: '2026-12-01T00:00:00Z', revoked_at: null },
-    { id: '2', athlete_id: 'ana', app_version: '2.41.506', last_seen_at: '2027-01-01T00:00:00Z', revoked_at: null },
+    { id: '2', athlete_id: 'ana', app_version: '2.41.506(55)', last_seen_at: '2027-01-01T00:00:00Z', revoked_at: null },
     { id: '3', athlete_id: 'ben', app_version: "Ben's phone", last_seen_at: '2027-01-01T00:00:00Z', revoked_at: null },
+    { id: '5', athlete_id: 'ana', app_version: '2.41.506(x)', last_seen_at: '2026-12-30T00:00:00Z', revoked_at: null },
     { id: '4', athlete_id: 'tester', app_version: '9.9', last_seen_at: '2027-01-01T00:00:00Z', revoked_at: null },
   ];
   db.tables.signup_requests = [
@@ -45,7 +46,7 @@ beforeEach(() => {
 it('counts members by the Israeli day, without test accounts, removed people and whoever waits', async () => {
   expect(await clubCounts(db.client as never, NOW)).toEqual({
     members: 3, joined_today: 1, active_today: 1, active_week: 2, never_opened: 1, garmin: 1, push: 1,
-    signups_today: 2, signups_waiting: 2, app_versions: '2.41.506:1',
+    signups_today: 2, signups_waiting: 2, app_versions: '2.41.506+55:1',
   });
 });
 it('one line, numbers and versions alone', async () => {
