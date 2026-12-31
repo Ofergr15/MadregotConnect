@@ -101,6 +101,15 @@ export default function HomePage() {
     setResolveError(loginErrorText(params.get('reason'), params.get('debug')));
     window.history.replaceState({}, '', '/');
   }, []);
+  // Closing the sign-in is done with its reason too, or the sheet would stay open.
+  const onSheet = (o: boolean) => {
+    setShowEmailCode(o);
+    if (!o) setResolveError(null);
+  };
+  // The installed app is for members: it opens on the sign-in itself.
+  useEffect(() => {
+    if (detectInstallPlatform() === 'standalone') setShowEmailCode(true);
+  }, []);
   const displayError = resolveError?.text;
   const displayDebug = resolveError ? resolveError.debug : null;
 
@@ -291,13 +300,13 @@ export default function HomePage() {
     );
   }
 
-  // A visitor on the website gets the club's landing page. The installed app keeps the page below,
-  // and so does a failed sign-in, whose reason is written there.
-  if (!displayError && detectInstallPlatform() !== 'standalone') {
+  // A visitor on the website gets the club's landing page, and a failed sign-in opens the sign-in over it
+  // with its reason. The installed app keeps the page below.
+  if (detectInstallPlatform() !== 'standalone') {
     return (
       <>
         <NewHome onSignIn={() => setShowEmailCode(true)} />
-        <EmailCodeSheet open={showEmailCode} onOpenChange={setShowEmailCode} />
+        <EmailCodeSheet open={showEmailCode || !!resolveError} onOpenChange={onSheet} notice={resolveError} />
       </>
     );
   }
@@ -356,7 +365,7 @@ export default function HomePage() {
         )}
 
         {/* Admin Login Sheet (triggered from footer) */}
-        <EmailCodeSheet open={showEmailCode} onOpenChange={setShowEmailCode} />
+        <EmailCodeSheet open={showEmailCode} onOpenChange={onSheet} notice={resolveError} />
         <Sheet open={showAdminLogin} onOpenChange={setShowAdminLogin} title={th('adminLogin')}>
           <form onSubmit={handleAdminLogin} className="space-y-3 pb-2">
             <input

@@ -14,6 +14,7 @@ import { clearDraft, readDraft, saveDraft, withoutMedical } from '@/lib/form-dra
 import { useStepHistory } from '@/lib/use-step-history';
 import { numberOnly } from '@/lib/academy/intake';
 import { trackOnb } from '@/lib/onboarding/track';
+import { DOOR_GRID, DoorSide, FOCUS, INPUT, PRIMARY, WhoWeAre } from './door';
 import { TrackIcon } from './TrackIcon';
 import {
   EMPTY, HEALTH_STORED, PACK_RANGES, TRACK_NAME, academyBody, ageNow, clubBody, isAcademy, isMinor, problemsIn, stepsOf, u21Body,
@@ -38,9 +39,6 @@ const LINE = '#CFCDC6';
 const INK = '#1D1E26';
 const RED = '#B42318';
 const CARD = 'rounded-[25px] bg-white shadow-[0_0_0_.5px_rgba(29,30,38,.08),0_1px_2px_rgba(29,30,38,.04),0_4px_14px_rgba(29,30,38,.05)]';
-const FOCUS = 'focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-1 focus-visible:outline-[#D9A400]/60';
-const INPUT = cn('w-full rounded-2xl border-[1.5px] bg-white px-4 text-lg font-medium text-ink-900 placeholder:font-normal placeholder:text-[#6B6B70]', FOCUS);
-const PRIMARY = cn('flex min-h-[56px] w-full items-center justify-center rounded-[18px] bg-[#1D1E26] px-5 text-[17px] font-bold text-white disabled:opacity-60', FOCUS);
 const TIME = 'w-full bg-transparent text-center text-[40px] font-extrabold leading-tight tracking-tight text-ink-900 placeholder:text-[#9A9890] focus:outline-none';
 /** The academy asks for a half marathon or 10 km, the club for the marathon first. */
 const startOf = (track: Track | null): Answers => (isAcademy(track) ? { ...EMPTY, dist: 'half' } : EMPTY);
@@ -48,8 +46,6 @@ const pick = (on: boolean) => cn('rounded-[20px] border-2 bg-white font-bold tex
 
 export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; u21: boolean }) {
   const t = useTranslations('signupFlow');
-  // "Who we are" is the landing page's own words, from one place.
-  const about = useTranslations('landing');
   const locale = useLocale();
   const asked = initialTrack === 'u21' && !u21 ? null : initialTrack;
   const first: FlowStep = asked === 'u21' ? 'contact' : asked ? 'details' : 'track';
@@ -235,14 +231,6 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     <section className={cn(CARD, 'mx-6 mt-[18px] px-5 pb-[22px] pt-5')}><h2 className="text-xl font-bold leading-tight text-ink-900">{words}</h2>{body}</section>
   );
 
-  const whoWeAre = (cls: string) => (
-    <section aria-label={about('aboutTitle')} className={cls}>
-      <h2 className="text-xl font-bold leading-tight text-ink-900 lg:text-[26px]">{about('aboutTitle')}</h2>
-      <p className="mt-2 text-base leading-snug text-[#3A3B44] lg:text-lg">{about('aboutFounded')}</p>
-      <p className="mt-1.5 text-base leading-snug text-[#3A3B44] lg:text-lg">{about('aboutToday')}</p>
-    </section>
-  );
-
   const draw: Record<FlowStep, () => React.ReactNode> = {
     track: () => (
       <>
@@ -411,7 +399,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   const signIn = '/?signin=1';
 
   return (
-    <div className="ph-no-capture min-h-viewport bg-[#F6F5F1] font-normal text-ink-900 lg:grid lg:grid-cols-[minmax(480px,520px)_1fr]" data-signup data-testid="signup-flow">
+    <div className={cn('ph-no-capture min-h-viewport bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)} data-signup data-testid="signup-flow">
       <div className="mx-auto flex min-h-viewport w-full max-w-[520px] flex-col">
         <div className="relative h-[calc(84px+env(safe-area-inset-top))] shrink-0 overflow-hidden lg:hidden">
           <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="520px" className="object-cover object-[50%_40%]" />
@@ -441,7 +429,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
                 ))}
               </ol>
               {/* On a phone, on the screen they landed on. A computer has it beside the form, on every step. */}
-              {step === first && whoWeAre('mx-6 mt-5 lg:hidden')}
+              {step === first && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
               {draw[step]()}
             </>
           )}
@@ -463,10 +451,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
           </div>
         </form>
       </div>
-      <div className="sticky top-0 hidden h-screen flex-col lg:flex">
-        <div className="relative min-h-0 flex-1"><Image src="/images/signup-stairs.jpg" alt="" fill sizes="60vw" className="object-cover object-[50%_40%]" /></div>
-        {whoWeAre('shrink-0 bg-white px-10 py-8')}
-      </div>
+      <DoorSide />
     </div>
   );
 }
