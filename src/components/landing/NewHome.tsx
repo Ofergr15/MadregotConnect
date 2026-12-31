@@ -10,15 +10,21 @@ import './landing.css';
 
 const LOGO = '/images/landing/logo.png';
 
-export function NewHome() {
+/** On `/` the sign-in opens over the page (onSignIn); on /new-home it goes to `/?signin=1`. */
+export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
   const t = useTranslations('landing');
+  const signIn = (e: React.MouseEvent) => {
+    if (!onSignIn) return;
+    e.preventDefault();
+    onSignIn();
+  };
   return (
     <div className="lp">
       <header>
         <a className="home" href="#top"><img className="logo" src={LOGO} alt={t('madregot')} /></a>
         <nav>
           <LocaleSwitcher />
-          <a href={LINKS.signIn}>{t('signIn')}</a>
+          <a href={LINKS.signIn} onClick={signIn}>{t('signIn')}</a>
         </nav>
       </header>
       <main id="top">
@@ -42,7 +48,7 @@ export function NewHome() {
           <div className="go">
             <h2>{t('readyToRun')}</h2>
             <a className="btn" href="#activity">{t('chooseTrack')}</a>
-            <a className="link" href={LINKS.signIn}>{t('alreadyMember')}</a>
+            <a className="link" href={LINKS.signIn} onClick={signIn}>{t('alreadyMember')}</a>
           </div>
         </section>
       </main>

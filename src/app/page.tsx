@@ -18,6 +18,7 @@ import { InstallGuide } from '@/components/install/InstallGuide';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { detectInstallPlatform } from '@/lib/install/platform';
 import { PrimaryButton, SecondaryButton } from '@/components/onboarding/journey-ui';
+import { NewHome } from '@/components/landing/NewHome';
 import { normalizePublicStats, type PublicStats } from '@/lib/public-stats';
 
 function fmtMonthYear(dateStr: string | undefined, locale: string): string {
@@ -275,6 +276,17 @@ export default function HomePage() {
       <div className="min-h-viewport bg-[#f0f0f0] flex items-center justify-center">
         <LoadingBlock tone="ink" />
       </div>
+    );
+  }
+
+  // A visitor on the website gets the club's landing page. The installed app keeps the page below,
+  // and so does a failed sign-in, whose reason is written there.
+  if (!displayError && detectInstallPlatform() !== 'standalone') {
+    return (
+      <>
+        <NewHome onSignIn={() => setShowEmailCode(true)} />
+        <EmailCodeSheet open={showEmailCode} onOpenChange={setShowEmailCode} />
+      </>
     );
   }
 
