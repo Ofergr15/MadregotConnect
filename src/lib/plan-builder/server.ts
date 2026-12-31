@@ -2091,7 +2091,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
   if (turn.stop) return turn.stop;
   const { saved, existing, parsed, back } = turn;
   if (saved.error || !saved.data) return not(saved.error?.message ?? 'save failed', writeUnanswered(saved.error) ? { unclear: true } : {});
-  const planId = String((saved.data as any).id);
+  const planId = String((saved.data as { id: unknown }).id);
   // T122 (flag workout_library): the trainee's workouts into the library. Best effort, never throws.
   await saveWorkoutsToLibrary(db, { planId, parsed, by: w.by ?? w.enteredBy ?? null, personal: true });
   // A re-price that kept the row's status (setStatusOnUpdate:false, nothing sent) is not a
