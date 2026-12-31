@@ -455,6 +455,8 @@ const NATIVE_KEYS = [
   'native_one_share_sheet',
   'native_share_simple',
   'native_new_look',
+  'native_outside_switches',
+  'native_release_tester',
   'native_library_r3',
   'native_run_lane',
   'native_entry_tour',
