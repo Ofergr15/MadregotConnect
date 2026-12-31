@@ -4,7 +4,7 @@ import en from '../../../messages/en.json';
 import { getLocaleFromCookie } from '@/i18n/locale';
 
 // ═════════════════════════════════════════════════════════════════════════════
-// /privacy and /support — the two public pages App Store Connect links to.
+// /privacy, /support and /terms — the public pages App Store Connect and the app link to.
 //
 // Public, no login (lib/public-paths). The copy lives in messages/{he,en}.json under
 // `legalPages`, and both languages are always reachable by URL: `?lang=en` / `?lang=he`
@@ -31,7 +31,15 @@ export interface LegalCopy {
   privacyLink?: string;
 }
 
-type Messages = { legalPages: { privacy: LegalCopy; support: LegalCopy; brand: string; contactEmail: string; contactLabel: string } };
+type Messages = { legalPages: { privacy: LegalCopy; support: LegalCopy; terms: LegalCopy; brand: string; contactEmail: string; contactLabel: string; draftLabel: string } };
+
+export type LegalPageKey = 'privacy' | 'support' | 'terms';
+
+/**
+ * Pages whose wording the owner has not approved yet: they carry a "טיוטה" banner at the
+ * top of the body. Remove a page from this set once its wording is approved.
+ */
+export const LEGAL_DRAFTS: ReadonlySet<LegalPageKey> = new Set(['privacy', 'support', 'terms']);
 
 export async function resolveLegalLocale(lang: string | string[] | undefined): Promise<LegalLocale> {
   const q = Array.isArray(lang) ? lang[0] : lang;
@@ -44,7 +52,7 @@ export function legalCopy(locale: LegalLocale): Messages['legalPages'] {
 }
 
 /** Plain, readable, both directions. The contact address is a mailto link, not hidden in prose. */
-export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: 'privacy' | 'support'; path: string }) {
+export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: LegalPageKey; path: string }) {
   const all = legalCopy(locale);
   const copy = all[page];
   const other: LegalLocale = locale === 'he' ? 'en' : 'he';
@@ -57,6 +65,9 @@ export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: '
             {copy.switchTo}
           </Link>
         </div>
+        {LEGAL_DRAFTS.has(page) && (
+          <p role="note" data-testid="legal-draft" className="mb-4 rounded-[12px] bg-[#FFF4D6] px-3 py-2 text-[14px] font-bold text-[#6B4E00]">{all.draftLabel}</p>
+        )}
         <h1 className="text-[28px] font-black leading-tight text-[#1D1E26]">{copy.title}</h1>
         <p className="mt-1 text-[13px] text-[#5B5F73]">{copy.updated}</p>
         <p className="mt-4 text-[16px] leading-relaxed">{copy.intro}</p>
