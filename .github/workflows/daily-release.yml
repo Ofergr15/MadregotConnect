@@ -82,6 +82,10 @@ jobs:
             echo "Approved commit $SHA is not on main — refusing."
             exit 1
           fi
+          # Q-166: warn only, never block. version-bump.yml normally keeps main ahead.
+          if [ "$(git show "$SHA:package.json" | jq -r .version)" = "$(git show origin/production:package.json | jq -r .version)" ]; then
+            echo "::warning::Approved commit $SHA carries the live version — /api/version will not move (Q-166)."
+          fi
           git push origin "$SHA:refs/heads/production" --force
           echo "production → $SHA"
           echo "shipped=true" >> "$GITHUB_OUTPUT"

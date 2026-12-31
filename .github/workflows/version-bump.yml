@@ -1,0 +1,41 @@
+# Q-166: keep main one version ahead of production, so /api/version moves on every release.
+# daily-release.yml ships the approved main SHA verbatim, so the bump has to be on main
+# already. `--if-live` is a no-op until main's version is live on `production`, so this
+# bumps exactly once per release (scripts/bump-version.mjs, scripts/version-bump-logic.mjs).
+# A push made with GITHUB_TOKEN does not trigger workflows, so this cannot loop.
+# This never deploys: production moves only through daily-release.yml.
+name: Version bump
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bump once per release
+        run: |
+          OUT=$(node scripts/bump-version.mjs --if-live)
+          echo "$OUT"
+          case "$OUT" in skip:*) exit 0 ;; esac
+          git config user.name "github-actions[bot]"
+          git config user.email "41898599+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $OUT"
+          # Losing a race with a concurrent merge is fine: that merge's own run bumps instead.
+          git push origin HEAD:main
