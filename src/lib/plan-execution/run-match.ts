@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -140,11 +141,15 @@ export async function saveResolvedLane(
 ): Promise<void> {
   if (!stored) return; // no match row to write onto
   if (stored.resolvedLane === resolved.lane && stored.laneSource === resolved.source) return;
-  try {
-    await supabase.from('activity_plan_matches')
-      .update({ resolved_lane: resolved.lane, lane_source: resolved.source })
-      .eq('activity_id', activityId);
-  } catch { /* best effort */ }
+  const write = async () => {
+    try {
+      await supabase.from('activity_plan_matches')
+        .update({ resolved_lane: resolved.lane, lane_source: resolved.source })
+        .eq('activity_id', activityId);
+    } catch { /* best effort */ }
+  };
+  // After the answer went out: the feed and the run page don't wait for a write that changes nothing in them.
+  try { after(write); } catch { await write(); } // outside a request there is no "after"
 }
 
 /** Of these runs, the copies the grids drop, each with the recording that is kept, when both began on one day. Not read: none (`orThrow`: it throws). */

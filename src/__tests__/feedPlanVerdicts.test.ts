@@ -193,10 +193,11 @@ describe('loadFeedPlanVerdicts', () => {
     // + the `athlete_workout_pieces` flag row (off here, so nothing more is read)
     // + the switch of "their plan is written outside" (off here, so no mark is read)
     // + the review group's test accounts, once for the packs and once for the marks. Not 12 of anything.
+    // Switches asked in the same tick are one read (features/server.ts `enablementRows`), so the three above are two.
     // From the day before the first day in plan-execution/grade-dates.ts, the switches of its rules: one read for row 90, one
     // for the two score rules (rows 115 and 180).
     expect(ops.map(o => o.table).sort()).toEqual(
-      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athlete_pack_history', 'athletes', 'athletes', 'athletes', 'athletes', 'athletes', 'feature_enablements', 'feature_enablements', 'feature_enablements', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans', ...Array(forNewRules).fill('feature_enablements')].sort(),
+      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athlete_pack_history', 'athletes', 'athletes', 'athletes', 'athletes', 'athletes', 'feature_enablements', 'feature_enablements', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans', ...Array(forNewRules).fill('feature_enablements')].sort(),
     );
     // And that fifth one asks for the whole page at once, not a row at a time.
     const executed = ops.find(o => o.table === 'athlete_activities')!;
