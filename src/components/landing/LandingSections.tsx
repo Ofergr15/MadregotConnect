@@ -9,11 +9,6 @@ import { LINKS } from './links';
 
 const VALUES = ['excellence', 'team', 'professional', 'innovation', 'inspiration'] as const;
 const PACKS = [['1', '2:27–2:29'], ['2', '2:32–2:34'], ['3', '2:38–2:39'], ['4', '2:48–2:49']] as const;
-const TRACKS = [
-  { id: 'senior', items: ['seniorCard1', 'seniorCard2', 'seniorCard3'] },
-  { id: 'academy', items: ['seniorCard3', 'teamsName', 'onlineName', 'u21Name'] },
-  { id: 'business', items: ['businessCard1', 'businessCard2', 'businessCard3'] },
-] as const;
 const WAYS = ['teams', 'online', 'u21'] as const;
 // Brand names are written the same in both languages; only the field is translated.
 const PARTNERS = [
@@ -38,20 +33,8 @@ export function LandingSections() {
   return (
     <>
       <section className="about">
-        <div className="tx">
-          <h2>{t('aboutTitle')}</h2>
-          <p className="lead">{t('aboutFounded')}</p>
-          <p className="lead">{t('aboutToday')}</p>
-        </div>
-        <div className="ph"><LandingPhoto name="about" /></div>
-      </section>
-
-      <section className="vision">
-        <div className="ph"><LandingPhoto name="vision" /></div>
-        <div className="tx">
-          <h2>{t('visionTitle')}</h2>
-          <div><p className="big">{t('visionLead')}</p><p className="lead">{t('visionText')}</p></div>
-        </div>
+        <div><h2>{t('aboutTitle')}</h2><p className="lead">{t('aboutFounded')}</p></div>
+        <div><h2>{t('visionTitle')}</h2><p className="lead">{t('visionText')}</p></div>
       </section>
 
       <section>
@@ -66,18 +49,6 @@ export function LandingSections() {
         </div>
       </section>
 
-      <section id="activity">
-        <div className="head"><h2>{t('activityTitle')}</h2></div>
-        <div className="trio">
-          {TRACKS.map(({ id, items }) => (
-            <FlipCard key={id} photo={`${id}Card`} title={t(`${id}Name`)} subtitle={t(`${id}Tag`)} {...turn(id)}>
-              <ul>{items.map((k) => <li key={k}>{t(k)}</li>)}</ul>
-              <a className="btn" href={`#${id}`}>{t('details')}</a>
-            </FlipCard>
-          ))}
-        </div>
-      </section>
-
       <section id="senior" className="split">
         <div className="ph"><LandingPhoto name="senior" /></div>
         <div className="tx">
@@ -86,9 +57,7 @@ export function LandingSections() {
           <ul className="packs">
             {PACKS.map(([n, time]) => <li key={n}><span>{t('pack', { n })}</span><bdi dir="ltr">{time}</bdi></li>)}
           </ul>
-          <div className="proof">
-            {(['proofSub3', 'proofValencia'] as const).map((k) => <div key={k}><b>{t(`${k}Title`)}</b><p>{t(`${k}Text`)}</p></div>)}
-          </div>
+          <div className="proof"><b>{t('proofValenciaTitle')}</b><p>{t('proofValenciaText')}</p></div>
           <Coach text={t('seniorCoach')} />
           <ul className="rows"><li>{t('seniorPlan')}</li><li>{t('seniorSupport')}</li></ul>
           <a className="btn" href={LINKS.club}>{t('detailsAndSignup')}</a>
@@ -106,7 +75,6 @@ export function LandingSections() {
               <a key={k} className="way" href={LINKS[k]}>
                 <h3><bdi>{t(`${k}Name`)}</bdi></h3>
                 <p>{t(`${k}Text`)}</p>
-                <span className="link">{t('detailsAndSignup')}</span>
                 <ChevronLeft aria-hidden="true" />
               </a>
             ))}
@@ -118,11 +86,12 @@ export function LandingSections() {
         </div>
       </section>
 
-      <section id="business" className="split">
-        <div className="ph"><LandingPhoto name="business" /></div>
-        <div className="tx">
-          <h2><bdi>{t('businessName')}</bdi></h2>
-          <p className="lead">{t('businessLead')}</p>
+      <section id="business">
+        <div className="band">
+          <div>
+            <h2><bdi>{t('businessName')}</bdi></h2>
+            <p className="lead">{t('businessLead')}</p>
+          </div>
           <ul className="rows">{(['businessRow1', 'businessRow2', 'businessRow3'] as const).map((k) => <li key={k}>{t(k)}</li>)}</ul>
           <a className="btn" href={LINKS.business}>{t('contactUs')}</a>
         </div>
