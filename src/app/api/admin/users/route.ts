@@ -280,7 +280,8 @@ export async function PUT(request: Request) {
       if (kept.length) {
         const back = await putBack();
         console.error('Users: trainees not released:', kept, back ? 'role put back' : 'role NOT put back');
-        return NextResponse.json({ ...(back ? ROLE_STAYS : ROLE_GONE), code: 'trainees_not_released' }, { status: 500 });
+        const said = back ? ROLE_STAYS : ROLE_GONE;
+        return NextResponse.json({ ...said, error: said.error, code: 'trainees_not_released' }, { status: 500 });
       }
     }
 
