@@ -492,6 +492,7 @@ const NATIVE_KEYS = [
   "native_trainee_week_ways",
   "native_one_share_sheet",
   "native_share_simple",
+  "native_member_card_more",
   "native_share_hidden_door",
   "native_plan_detail",
   "native_injured_pack",
