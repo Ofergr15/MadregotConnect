@@ -21,6 +21,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/program-weeks` | program-plans | upload (upsert), getPublicUrl | service role |
 | `api/run-chat` | run-chat | list, remove | service role |
 | `lib/run-chat/seed-chat.ts`, `lib/run-chat/run-artifacts.ts` | run-chat | getBucket/createBucket, upload (upsert), getPublicUrl | service role (passed in) |
+| `api/admin/hero-photo` | feed-media | upload (new `hero/<uuid>.jpg` per upload), getPublicUrl, remove (the previous one) | service role |
 | `api/admin/birthdays/photo` | feed-media | upload, getPublicUrl | service role |
 | `api/feed/media`, `api/feed/posts`, `api/feed/items/[id]` | feed-media | upload, getPublicUrl | service role |
 | `api/quality-session/photos`, `lib/quality-session/album-fetch.ts` | feed-media | upload, getPublicUrl | service role |

@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-28 (738 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (740 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -272,6 +272,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/health-declaration/[athleteId]` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/health-declaration/[athleteId]/file` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/health-declaration/[athleteId]/review` | POST | resolveVerifiedCaller | verified |
+| `/api/admin/hero-photo` | DELETE,POST | resolveVerifiedCaller | verified |
 | `/api/admin/join-requests/[id]/decision` | POST | requireSession | verified |
 | `/api/admin/join-requests` | GET | requireSession | verified |
 | `/api/admin/joiners/in-progress` | GET | joinersGate, requireStaffCaller | verified |
@@ -566,6 +567,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/groups/standings` | GET | requireMember | verified |
 | `/api/groups` | DELETE,GET,POST,PUT | requireSession, requireStaff | verified |
 | `/api/health` | GET | - | allowlisted |
+| `/api/hero-photo` | GET | requireMember | verified |
 | `/api/health-declaration` | GET,POST | memberGate, resolveVerifiedCaller | verified |
 | `/api/health-declaration/file` | GET | memberGate, resolveVerifiedCaller | verified |
 | `/api/join/groups` | GET | - | allowlisted |

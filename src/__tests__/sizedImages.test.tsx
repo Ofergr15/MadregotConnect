@@ -131,6 +131,7 @@ describe('uploads whose URL never changes content are cached for a year', () => 
     'src/app/api/feed/media/route.ts',
     'src/app/api/events/images/route.ts',
     'src/app/api/admin/birthdays/photo/route.ts',
+    'src/app/api/admin/hero-photo/route.ts',
     'src/app/api/admin/badges/icon/route.ts',
     'src/app/api/admin/notifications/image/route.ts',
     'src/app/api/admin/perks/image/route.ts',
