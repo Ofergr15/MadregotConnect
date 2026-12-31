@@ -1,7 +1,9 @@
 import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { releaseBeforeLeaving, releaseTrainees } from '@/lib/academy/release-trainees';
+import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
+import { COACHING_ROLES, heldRoles, STAFF_HOLDING_ROLES } from '@/lib/auth/roles';
 import { anotherAdmin, keepLastAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
@@ -27,6 +29,10 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 const ROLE_HE: Record<string, string> = { admin: 'מנהל', coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה', runner: 'חבר מועדון', core_runner: 'גרעין', viewer: 'צפייה' };
+
+/** A trainee of theirs could not be released, and the role change was taken back, or could not be. */
+const ROLE_STAYS = { error: 'לא הצלחנו לשחרר את כל המתאמנים של החשבון הזה, ולכן התפקיד לא השתנה. אפשר לנסות שוב.' };
+const ROLE_GONE = { error: 'התפקיד השתנה, אבל לא כל המתאמנים של החשבון הזה שוחררו. צריך להעביר אותם למאמן אחר מאזור האקדמיה.' };
 
 type UserRole = 'admin' | 'coach' | 'runner' | 'core_runner' | 'viewer';
 
@@ -160,13 +166,13 @@ export async function GET(request: Request) {
 }
 
 /** Into the permissions log, as the roles screen writes it: ids and the change. It never fails a save. */
-async function logRole(supabase: ReturnType<typeof createServerClient>, caller: { athleteId: string | null }, athleteId: string, was: string | null, role: string, takesAdmin: boolean) {
+async function logRole(supabase: ReturnType<typeof createServerClient>, caller: { athleteId: string | null }, athleteId: string, was: string | null, role: string, dropped: string[]) {
   try {
     const { data } = await supabase.from('athletes').select('id, name').in('id', [athleteId, ...(caller.athleteId ? [caller.athleteId] : [])]);
     const name = (id: string | null) => ((data ?? []) as Array<{ id: string; name: string | null }>).find((r) => r.id === id)?.name ?? null;
     await appendLog(supabase, {
       by: caller.athleteId, byName: name(caller.athleteId), athleteId, name: name(athleteId),
-      what: `${ROLE_HE[was ?? 'runner'] ?? was} ← ${ROLE_HE[role]}${takesAdmin && was !== 'admin' ? ` · − ${ROLE_HE.admin}` : ''}`,
+      what: `${ROLE_HE[was ?? 'runner'] ?? was} ← ${ROLE_HE[role]}${dropped.map((r) => ` · − ${ROLE_HE[r] ?? r}`).join('')}`,
     });
   } catch (err) { noteSwallowed('admin.users.log', err); }
 }
@@ -236,33 +242,49 @@ export async function PUT(request: Request) {
       return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
-    // Off as the role and off beside it, in the same write. Their other roles stay.
+    // Admin goes off beside the main role too, in the same write. This list shows one role a person: a staff account that is
+    // made a member here gives up its other staff roles as well, or it would go on coaching while the list says "runner".
+    // From one member role to another (runner to גרעין) nothing beside it is touched: an academy manager keeps that role.
     const held = Array.isArray(athlete.extra_roles) ? (athlete.extra_roles as string[]) : [];
-    const besides = takesAdmin && held.includes('admin') ? held.filter((r) => r !== 'admin') : null;
-    const { error: updateError } = await supabase
-      .from('athletes')
-      .update(besides ? { role, extra_roles: besides } : { role })
-      .eq('id', athlete.id);
+    const toMember = !STAFF_HOLDING_ROLES.includes(role) && STAFF_HOLDING_ROLES.includes(athlete.role ?? '');
+    const besides = held.filter((r) => !(toMember ? STAFF_HOLDING_ROLES.includes(r) : takesAdmin && r === 'admin'));
+    const dropped = held.filter((r) => !besides.includes(r) && r !== athlete.role);
+    const update = dropped.length || besides.length !== held.length ? { role, extra_roles: besides } : { role };
+    // No longer able to coach in the academy: their trainees go with the role, as on the roles screen. Who they are is read
+    // before the save: when it is not known, nothing changes.
+    const coaches = (roles: string[]) => roles.some((r) => COACHING_ROLES.includes(r));
+    const stopsCoaching = coaches(heldRoles(athlete.role, held)) && !coaches(heldRoles(role, besides));
+    const trainees = stopsCoaching ? await traineeIdsOfCoach(supabase, athlete.id, { orThrow: true }) : [];
+    const { error: updateError } = await supabase.from('athletes').update(update).eq('id', athlete.id);
 
     if (updateError) throw updateError;
-    if (takesAdmin) {
-      const putBack = async () => {
-        // Only while the row still holds everything this save wrote, the roles beside the main one too.
-        const write = () => {
-          const q = supabase.from('athletes').update(besides ? { role: athlete.role, extra_roles: held } : { role: athlete.role }).eq('id', athlete.id).eq('role', role);
-          return (besides ? q.eq('extra_roles', `{${besides.join(',')}}`) : q).select('id');
-        };
-        let res = await write();
-        if (res.error) res = await write();
-        // No row: it does not hold what this save wrote any more, so nothing was put back.
-        return !res.error && !!res.data?.length;
+    const putBack = async () => {
+      // Only while the row still holds everything this save wrote, the roles beside the main one too.
+      const beside = 'extra_roles' in update;
+      const write = () => {
+        const q = supabase.from('athletes').update(beside ? { role: athlete.role, extra_roles: held } : { role: athlete.role }).eq('id', athlete.id).eq('role', role);
+        return (beside ? q.eq('extra_roles', `{${besides.join(',')}}`) : q).select('id');
       };
+      let res = await write();
+      if (res.error) res = await write();
+      // No row: it does not hold what this save wrote any more, so nothing was put back.
+      return !res.error && !!res.data?.length;
+    };
+    if (takesAdmin) {
       const end = await keepLastAdmin(supabase, athlete.id, putBack);
       if (end === 'put_back') return NextResponse.json(LAST_ADMIN, { status: 400 });
       if (end === 'not_put_back') throw new Error('the admin role was not put back');
     }
+    if (stopsCoaching) {
+      const { kept } = await releaseTrainees(supabase, { id: athlete.id }, trainees, caller.athleteId, 'coach_role_removed');
+      if (kept.length) {
+        const back = await putBack();
+        console.error('Users: trainees not released:', kept, back ? 'role put back' : 'role NOT put back');
+        return NextResponse.json({ ...(back ? ROLE_STAYS : ROLE_GONE), code: 'trainees_not_released' }, { status: 500 });
+      }
+    }
 
-    if (athlete.role !== role || besides) await logRole(supabase, caller, athlete.id, athlete.role, role, takesAdmin);
+    if (athlete.role !== role || 'extra_roles' in update) await logRole(supabase, caller, athlete.id, athlete.role, role, dropped);
 
     // As in /api/admin/roles: a Strava nobody can vouch for is said, never blocked.
     const gained = ['admin', 'coach'].includes(role) && athlete.role !== role;
