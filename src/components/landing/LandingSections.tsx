@@ -34,7 +34,7 @@ export function LandingSections() {
     <>
       <section className="about">
         <div><h2>{t('aboutTitle')}</h2><p className="lead">{t('aboutFounded')}</p></div>
-        <div><h2>{t('visionTitle')}</h2><p className="lead">{t('visionText')}</p></div>
+        <div><h2>{t('visionTitle')}</h2><p className="who">{t('visionLead')}</p><p className="lead">{t('visionText')}</p></div>
       </section>
 
       <section>
