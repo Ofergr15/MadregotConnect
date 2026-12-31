@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**767 enablement keys**: 244 server-gated, 16 read only by web UI, 0 read only on the native branch, **507 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**769 enablement keys**: 245 server-gated, 16 read only by web UI, 0 read only on the native branch, **508 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -741,6 +741,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_outside_switches` | גרסאות: Firebase יכול לסגור כל מסך ולפתוח מסכים חדשים; כבוי = שום דבר לא נשלח ל-Google (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_release_tester` | גרסאות: בודק או בודקת של גרסאות, לפי אדם; לא פותח שום מסך (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_library_r3` | ספר האימונים: לפי סוג אימון, מיון אחד ושם מלא על כל כרטיס (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `group_weeks` | מתכנן אחד: שבוע לדבוקה אחת או לקבוצה באקדמיה, והעתקת שבוע ממתאמן אחר | off |  admin-only | `app/api/plan-builder/weeks/[week]/copy-last/route.ts`, `lib/plan-builder/group-week-gate.ts` | — | `app/api/plan-builder/group-week/route.ts`, `lib/plan-builder/group-week.ts` +2 | — | server-gated |
+| `native_one_planner` | מתכנן אחד לכולם: קודם למי השבוע, ואז אותם עמודים למועדון ולמתאמן (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_run_lane` | עמוד ריצה: תכנון מול ביצוע, כל חזרה בעמודה של היעד שלה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_entry_tour` | סיור בכניסה הראשונה לאפליקציה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_profile_setup` | מקצועי: כרטיס למה שחסר בפרופיל ובחיבור (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |

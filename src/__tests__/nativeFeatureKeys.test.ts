@@ -496,6 +496,7 @@ const NATIVE_KEYS = [
   "native_outside_switches",
   "native_release_tester",
   "native_library_r3",
+  "native_one_planner",
   "native_run_lane",
   "native_entry_tour",
   "native_profile_setup",

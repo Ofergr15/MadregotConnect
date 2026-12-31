@@ -1,5 +1,6 @@
 import type { GroupedWeeklyPlans, ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { mergeGroupsToUnified, splitIntoGroups } from '@/lib/ai/splitGroups';
+import { bodyOfRow } from './pack-weeks';
 
 /**
  * A WEB-PLANNER WEEK, AS THE BUILDER HOLDS ONE.
@@ -57,6 +58,8 @@ const uneven = (steps: WorkoutStep[]): boolean => steps.some((s) => [
 export function unifyPacks(stored: unknown): ParsedWeeklyPlan | 'differ' | null {
   if (!stored || typeof stored !== 'object') return null;
   if (Array.isArray((stored as { workouts?: unknown }).workouts)) return stored as ParsedWeeklyPlan;
+  const layered = bodyOfRow(stored, sameWeek);
+  if (layered) return layered;
   const lists = ([1, 2, 3] as const).map((n) => (stored as Record<string, { workouts?: ParsedWorkout[] } | undefined>)[`group${n}`]?.workouts);
   const first = lists.find(Array.isArray);
   if (!first) return null;
