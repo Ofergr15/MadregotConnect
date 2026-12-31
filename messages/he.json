@@ -5052,6 +5052,7 @@
     "statCalories": "קלוריות",
     "statEffort": "מאמץ",
     "viewDetails": "לצפייה בריצה המלאה",
+    "cardBy": "מאת {name}",
     "whenToday": "היום ב-{time}",
     "whenYesterday": "אתמול ב-{time}",
     "whenOn": "{date} ב-{time}",
