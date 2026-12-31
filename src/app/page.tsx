@@ -110,8 +110,6 @@ export default function HomePage() {
   useEffect(() => {
     if (detectInstallPlatform() === 'standalone') setShowEmailCode(true);
   }, []);
-  const displayError = resolveError?.text;
-  const displayDebug = resolveError ? resolveError.debug : null;
 
   // A member who is already in the app must never be shown the login screen.
   // Supabase sessions expire routinely — and iOS evicts them from a standalone
@@ -300,14 +298,13 @@ export default function HomePage() {
     );
   }
 
-  // A visitor on the website gets the club's landing page, and a failed sign-in opens the sign-in over it
-  // with its reason. The installed app keeps the page below.
+  // The sign-in takes the whole page. A failed one opens it with its reason.
+  if (showEmailCode || resolveError) return <EmailCodeSheet open onOpenChange={onSheet} notice={resolveError} />;
+
+  // A visitor on the website gets the club's landing page. The installed app keeps the page below.
   if (detectInstallPlatform() !== 'standalone') {
     return (
-      <>
-        <NewHome onSignIn={() => setShowEmailCode(true)} />
-        <EmailCodeSheet open={showEmailCode || !!resolveError} onOpenChange={onSheet} notice={resolveError} />
-      </>
+      <NewHome onSignIn={() => setShowEmailCode(true)} />
     );
   }
 
@@ -350,22 +347,7 @@ export default function HomePage() {
           </div>
         </nav>
 
-        {/* The sign-in error, right under the bar (#83). It used to sit under the
-            big button further down, which at 375 is below the fold: a member who
-            came back from Strava saw the hero and no reason. */}
-        {displayError && (
-          <div role="alert" dir="rtl" className="relative z-10 mx-4 mt-4 rounded-card border border-accent-red/20 bg-accent-red/5 px-4 py-3 sm:mx-8 lg:mx-20">
-            <p className="text-sm font-semibold text-accent-red">{displayError}</p>
-            {displayDebug && (
-              <p className="mt-1 text-2xs text-ink-400">
-                קוד לדיווח: <bdi dir="ltr">{displayDebug}</bdi>
-              </p>
-            )}
-          </div>
-        )}
-
         {/* Admin Login Sheet (triggered from footer) */}
-        <EmailCodeSheet open={showEmailCode} onOpenChange={onSheet} notice={resolveError} />
         <Sheet open={showAdminLogin} onOpenChange={setShowAdminLogin} title={th('adminLogin')}>
           <form onSubmit={handleAdminLogin} className="space-y-3 pb-2">
             <input

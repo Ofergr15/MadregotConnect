@@ -9,8 +9,8 @@ import { postLoginPath } from '@/lib/auth/landing';
 
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import Image from 'next/image';
-import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { getSupabase } from '@/lib/supabase/client';
@@ -42,6 +42,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
 
   const send = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!email.trim()) return setError(t('missingEmail'));
     setError(null);
     setBusy(true);
     try {
@@ -63,6 +64,8 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
 
   const verify = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    // Said here, so a short code never costs one of the tries.
+    if (code.length !== 6) return setError(t('missingCode'));
     setError(null);
     setBusy(true);
     try {
@@ -103,20 +106,20 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
       <ChevronRight className="h-6 w-6 ltr:rotate-180" aria-hidden="true" />{t('back')}
     </button>
   );
-  const h1 = 'mt-5 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
+  const h1 = 'mt-4 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
   const small = 'text-[15px] leading-relaxed text-[#55555B]';
 
+  // Another screen takes the place of this one, and its scroll with it.
+  useEffect(() => { if (open) window.scrollTo(0, 0); }, [open, step]);
   if (!open) return null;
   return (
-    // A top-anchored full-screen layer, not a bottom sheet: on iOS the keyboard pushed the
-    // bottom drawer off-screen ("everything jumps up", 25.11). Content at the top never sits
-    // under the keyboard.
-    <div role="dialog" aria-modal="true" aria-label={t('title')} dir={locale === 'he' ? 'rtl' : 'ltr'}
-      className={cn('fixed inset-0 z-[310] overflow-y-auto overscroll-contain bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)}>
-      <div className="mx-auto flex min-h-full w-full max-w-[520px] flex-col">
-        {/* Taller where the button still stands above the keyboard. */}
-        <div className="relative h-[calc(84px+env(safe-area-inset-top))] shrink-0 overflow-hidden lg:hidden [@media(min-height:740px)]:h-[calc(150px+env(safe-area-inset-top))]">
-          <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="520px" className="object-cover object-[50%_40%]" />
+    // A page of its own in the normal flow, not a layer over another page: Safari's floating bar shows what lies
+    // under a fixed layer, and a bottom drawer was pushed off-screen by the keyboard ("everything jumps up", 25.11).
+    <main dir={locale === 'he' ? 'rtl' : 'ltr'} className={cn('min-h-viewport bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)}>
+      <div className="mx-auto flex min-h-viewport w-full max-w-[520px] flex-col">
+        {/* The photo takes the height the form leaves free, on every phone. */}
+        <div className="relative h-[clamp(96px,calc(100svh-530px),300px)] shrink-0 overflow-hidden lg:hidden">
+          <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="520px" className="object-cover object-[50%_60%]" />
           <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-[#FBF6EC]/95 to-[#FBF6EC]/0 px-2 pb-3 pt-[calc(6px+env(safe-area-inset-top))]">{backButton}</div>
         </div>
         <div className="relative -mt-6 flex flex-1 flex-col rounded-t-[28px] bg-[#F6F5F1] px-6 pt-[26px] lg:mt-0 lg:justify-center lg:rounded-none lg:px-10 lg:pt-4">
@@ -131,16 +134,16 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
                   {notice.debug && <p className="mt-1 text-sm font-normal">{t.rich('reportCode', { code: notice.debug, bdi: (c) => <bdi dir="ltr">{c}</bdi> })}</p>}
                 </div>
               )}
-              <label htmlFor="signin-email" className="mb-2 mt-6 block text-[17px] font-semibold leading-tight">{t('emailLabel')}</label>
+              <label htmlFor="signin-email" className="mb-2 mt-5 block text-[17px] font-semibold leading-tight">{t('emailLabel')}</label>
               <input
-                id="signin-email" type="email" inputMode="email" autoComplete="email" dir="ltr" required autoFocus
+                id="signin-email" type="email" inputMode="email" autoComplete="email" dir="ltr" required
                 value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@mail.com"
                 aria-invalid={!!wrong} aria-describedby={wrong ? 'signin-wrong' : undefined}
                 className={cn(INPUT, 'h-14')} style={edge}
               />
               {alert}
-              <button type="submit" disabled={busy || !email.trim()} className={cn(PRIMARY, 'mt-3.5')}>{busy ? t('sending') : t('sendCode')}</button>
-              <div className="my-5 flex items-center gap-3 text-[15px] text-[#55555B]"><span className="h-px flex-1 bg-[#DAD8D1]" />{t('or')}<span className="h-px flex-1 bg-[#DAD8D1]" /></div>
+              <button type="submit" disabled={busy} className={cn(PRIMARY, 'mt-3.5')}>{busy ? t('sending') : t('sendCode')}</button>
+              <div className="my-4 flex items-center gap-3 text-[15px] text-[#55555B]"><span className="h-px flex-1 bg-[#DAD8D1]" />{t('or')}<span className="h-px flex-1 bg-[#DAD8D1]" /></div>
               {/* 12 of 62 members joined through Strava and have no real email on file (25.11), so
                   Strava sign-in stays available here as the fallback for them. */}
               <button type="button" disabled={busy || strava.loading} onClick={strava.signIn}
@@ -163,25 +166,28 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
                 style={{ borderColor: wrong ? '#B42318' : '#1D1E26' }}
               />
               {alert}
-              <button type="submit" disabled={busy || code.length !== 6} className={cn(PRIMARY, 'mt-3.5')}>{busy ? t('checking') : t('signIn')}</button>
+              <button type="submit" disabled={busy} className={cn(PRIMARY, 'mt-3.5')}>{busy ? t('checking') : t('signIn')}</button>
               <div className="mt-2 flex justify-between">
                 <button type="button" onClick={() => send()} disabled={busy} className={LINK}>{t('resend')}</button>
                 <button type="button" onClick={back} className={LINK}>{t('otherEmail')}</button>
               </div>
               {/* Nothing comes for an address the club doesn't have — say what to do then,
-                  rather than leave them waiting (Chen Becher, 2026-10-20). */}
-              <p className={cn(small, 'mt-4')}>
-                {!neutral && t('notArrived')}
-                {help && <> <a href={help} target="_blank" rel="noopener noreferrer" className={cn('font-semibold text-ink-900 underline', FOCUS)}>{t('whatsapp')}</a></>}
-              </p>
-              <p className={cn(small, 'mt-1.5')}>{t('waitingApproval')}</p>
+                  rather than leave them waiting (Chen Becher, 2026-10-20). Folded, so the screen stays the code alone. */}
+              <details className={cn(small, 'mt-3 rounded-2xl bg-white px-4')}>
+                <summary className={cn('flex min-h-[48px] cursor-pointer list-none items-center justify-between text-base font-semibold text-ink-900 [&::-webkit-details-marker]:hidden', FOCUS)}>
+                  {t('noCode')}<ChevronDown className="h-5 w-5" aria-hidden="true" />
+                </summary>
+                {!neutral && <p>{t('notArrived')}</p>}
+                <p className="mt-1.5">{t('waitingApproval')}</p>
+                {help && <a href={help} target="_blank" rel="noopener noreferrer" className={cn('inline-flex min-h-[44px] items-center font-semibold text-ink-900 underline', FOCUS)}>{t('whatsapp')}</a>}
+              </details>
             </form>
           )}
           {/* For everybody, whatever the address: the screen never says whether it is known. */}
-          <div className="mt-6 pb-[max(14px,env(safe-area-inset-bottom))] text-center"><a href="/register" className={LINK}>{t('toJoin')}</a></div>
+          <div className="mt-3 pb-[max(14px,env(safe-area-inset-bottom))] text-center"><a href="/register" className={LINK}>{t('toJoin')}</a></div>
         </div>
       </div>
       <DoorSide />
-    </div>
+    </main>
   );
 }
