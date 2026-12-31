@@ -1,17 +1,21 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { SENTRY_ALERT_KEY_PREFIX, alertBody, issueFromPayload, verifySentrySignature, withinWindow } from '@/lib/sentry-alert/hook';
+import { SENTRY_ALERT_KEY_PREFIX, issueFromPayload, stampOf, verifySentrySignature, withinWindow } from '@/lib/sentry-alert/hook';
+import { alertFacts, alertText } from '@/lib/sentry-alert/describe';
+import { notifyOwnerAlert } from '@/lib/email/owner-alert';
 import { pushToOwner } from '@/lib/patrick/watchdog';
 import { asOwnHook } from '@/lib/sentry/own-hook';
 
 export const dynamic = 'force-dynamic';
 
-// POST /api/sentry/alert-hook — Sentry alert webhook → ONE push to the owner (Q-108).
+// POST /api/sentry/alert-hook: a Sentry alert, sent to the owner alone as a push AND a mail (owner's ask, 31.12).
 // Gate: Sentry-Hook-Signature (HMAC-SHA256 of the raw body, secret SENTRY_WEBHOOK_SECRET);
-// unset secret or bad signature → 401 and nothing happens. The recipient is fixed in
-// pushToOwner (the super-user's own devices) — nothing in the request can choose it.
-// Text is generic ("תקלה בשרת: <short id>"): no stack, message or user data leaves Sentry here.
-// At most one push per issue per 10 minutes (app_settings `sentry_alert:<issue>`).
+// unset secret or bad signature → 401 and nothing happens. The recipient is fixed (the super-user's own devices in
+// pushToOwner, their address in notifyOwnerAlert): nothing in the request can choose it.
+// The text is made of fixed words, the level, the version and the short id (lib/sentry-alert/describe): no stack,
+// message or user data leaves Sentry here. At most one per issue and urgency per 10 minutes (app_settings
+// `sentry_alert:<issue>`). When that can't be read or written the database is down, which is when the owner needs it
+// most: the mail still goes, and Resend's own key keeps it to one per 10 minutes.
 //
 // It never fails out loud: an error here would itself be an alert, and call it again (lib/sentry/own-hook).
 // A signed alert it could not handle is answered 200 `skipped` with one log line; the 401 stays a 401.
@@ -41,21 +45,28 @@ async function handle(request: Request): Promise<Response> {
   const issue = issueFromPayload(body);
   if (!issue) return NextResponse.json({ ok: true, skipped: 'no-issue' });
 
-  const db = createServerClient();
-  const key = `${SENTRY_ALERT_KEY_PREFIX}${issue.key}`;
+  const facts = alertFacts(body);
   const now = new Date();
+  const mail = () => notifyOwnerAlert({ facts, issue, at: now });
+
+  const db = createServerClient({ shortReads: true });
+  const key = `${SENTRY_ALERT_KEY_PREFIX}${issue.key}`;
   const { data: row, error: unread } = await db.from('app_settings').select('value').eq('key', key).maybeSingle();
-  // Not read is not "never pushed": without the time of the last one there is no limit on the next.
-  if (unread) return NextResponse.json({ ok: true, skipped: 'state-unreadable' });
-  if (withinWindow((row as { value?: string } | null)?.value, now.getTime())) {
+  // Not read is not "never sent": without the time of the last one there is no limit on the next push.
+  if (unread) return NextResponse.json({ ok: true, skipped: 'state-unreadable', mailed: await mail() });
+  if (withinWindow((row as { value?: string } | null)?.value, now.getTime(), facts.level)) {
     return NextResponse.json({ ok: true, skipped: 'rate-limited' });
   }
-  // Stamp first: a failed push must not turn into a push per webhook retry.
-  const { error } = await db.from('app_settings').upsert({ key, value: now.toISOString() }, { onConflict: 'key' });
-  if (error) return NextResponse.json({ ok: true, skipped: 'state-unwritable' });
+  // Stamp first: a failed send must not turn into one per webhook retry.
+  const { error } = await db.from('app_settings').upsert({ key, value: stampOf(now.toISOString(), facts.level) }, { onConflict: 'key' });
+  if (error) return NextResponse.json({ ok: true, skipped: 'state-unwritable', mailed: await mail() });
 
-  const sent = await pushToOwner(db, 'sentry.alert-hook', (locale) => ({
-    kind: 'patrick', ...alertBody(issue.shortId, locale), url: '/patrick', tag: `sentry-${issue.key}`,
-  }), 'exempt');
-  return NextResponse.json({ ok: true, sent });
+  // Side by side: neither waits for the other, and one that fails does not stop the other.
+  const [sent, mailed] = await Promise.all([
+    pushToOwner(db, 'sentry.alert-hook', (locale) => ({
+      kind: 'patrick', ...alertText(facts, issue.shortId, locale), url: '/patrick', tag: `sentry-${issue.key}`,
+    }), 'exempt'),
+    mail(),
+  ]);
+  return NextResponse.json({ ok: true, sent, mailed });
 }
