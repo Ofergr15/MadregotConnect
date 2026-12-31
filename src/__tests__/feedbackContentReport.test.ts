@@ -82,7 +82,7 @@ describe('POST /api/feedback: a content report from the app', () => {
     await post(report());
     expect(h.pushes[0].he).toMatchObject({ title: 'דיווח על תוכן', body: 'דווח תוכן (ספאם) — לבדוק תוך 24 שעות.', url: '/dashboard/review', tag: 'content-report-group_chat_message-msg-9' });
     expect(h.pushes[0].en).toMatchObject({ title: 'Content reported', body: 'Something was reported (spam). Review within 24 hours.' });
-    expect(h.mails[0].subject).toBe('🛠️ דיווח על תוכן #7');
+    expect(h.mails[0].subject).toBe('דיווח על תוכן #7');
     expect(h.mails[0].html).toContain('quoted words');
   });
 
@@ -151,6 +151,6 @@ describe('POST /api/feedback: ordinary feedback is unchanged', () => {
     expect(heard()).toEqual([REPORTED, STAFF]);
     expect(h.pushes[0].he).toMatchObject({ title: '🐞 דיווח חדש על תקלה', body: `${MY_NAME}: broken button`, tag: `problem-report-${ME}` });
     expect(h.inbox.map((r) => r.actorAthleteId)).toEqual([ME, ME]);
-    expect(h.mails[0].subject).toBe(`🛠️ דיווח תקלה #7 — ${MY_NAME}`);
+    expect(h.mails[0].subject).toBe(`דיווח תקלה #7 — ${MY_NAME}`);
   });
 });

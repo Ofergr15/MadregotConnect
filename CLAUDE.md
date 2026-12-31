@@ -902,6 +902,11 @@ website's new sign-up (`components/join/SignupFlow.tsx`, rules in `lib/join/sign
 never a proof of the address), so the nightly erase covers them. Whoever approves reads the age and the parent's phone (`webJoinerLines`);
 only the gender is copied, onto an account that approval opened. Under 16 is refused. Pinned by `src/__tests__/signupFlow.test.tsx`.
 
+Recorded exposure change, **2026-12-31** (the new mail pack): the approvers' mail on a new club request
+(`notifyAdminNewSignupRequest`, recipients unchanged) also carries the applicant's phone, best time and how they heard of
+the club; the applicant's own receipt repeats their name, pack and phone. Never the birth date, gender or a parent's phone.
+Every mail renders through `renderEmail` (`lib/email/template.ts`); a new one never hand-rolls its HTML.
+
 Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):
 `POST /api/public/signup/status` — public, keyed by the applicant's own secret — now also answers
 `assignment` (`pack` + `packId` / `academy_frontal` / `academy_online`, a reason and the marathon

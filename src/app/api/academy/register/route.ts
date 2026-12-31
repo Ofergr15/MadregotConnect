@@ -323,7 +323,7 @@ export async function POST(request: Request) {
               ...(cardEmail ? { cardEmail } : {}),
             });
           }, NOTICE_MS),
-          first && alone('receipt mail', async () => notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee }), NOTICE_MS),
+          first && alone('receipt mail', async () => notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee, phone, focus: intakeObj?.focus }), NOTICE_MS),
           // The push is the way into the app: on an iPhone the email's button can only
           // open Safari, but a tapped notification opens the installed app on the card.
           first && alone('staff push', async () => {

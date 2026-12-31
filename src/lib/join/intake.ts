@@ -48,7 +48,7 @@ export function cleanIntake(raw: unknown): Intake | null {
   };
 }
 
-const DISTANCE_HE: Record<Distance, string> = { marathon: 'מרתון', half: 'חצי מרתון', '10k': '10 ק״מ', '5k': '5 ק״מ' };
+export const DISTANCE_HE: Record<Distance, string> = { marathon: 'מרתון', half: 'חצי מרתון', '10k': '10 ק״מ', '5k': '5 ק״מ' };
 
 /**
  * The sign-up's answers as short Hebrew lines for the approval queue — who this person

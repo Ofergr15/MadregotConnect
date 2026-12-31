@@ -43,16 +43,18 @@ describe('sign in first, install last: the circles agree with the text', () => {
   it('the mails before it draw the same order', async () => {
     expect(circles(academyExistingFormEmail({ name: 'Dana', url: 'https://x' }).html)).toEqual(SIGN_IN_FIRST);
     expect(circles(academyExistingFormReceivedEmail({ name: 'Dana' }).html)).toEqual(SIGN_IN_FIRST);
-    await notifyRegistrationReceived({ email: 'a@example.com' });
-    expect(circles(last().html)).toEqual(SIGN_IN_FIRST);
-    expect(last().text).toContain('קישור אישי');
   });
   it('somebody already signed in only installs: that order stays, and no personal link is promised', async () => {
     await notifyUserApproved({ name: 'Dana', email: 'a@example.com', via: 'strava' });
     expect(circles(last().html)).toEqual(INSTALL_FIRST);
-    await notifyRegistrationReceived({ email: 'a@example.com', via: 'strava' });
-    expect(circles(last().html)).toEqual(INSTALL_FIRST);
-    expect(last().text).not.toContain('קישור אישי');
+  });
+  it('"we got it" says what was sent and promises nothing', async () => {
+    for (const via of [undefined, 'strava', 'app'] as const) {
+      await notifyRegistrationReceived({ email: 'a@example.com', name: 'Dana Levi', groupName: 'Group 2', phone: '050-000-0000', via });
+      expect(last().subject).toBe('קיבלנו את הבקשה שלכם להצטרף למדרגות');
+      for (const s of ['Dana Levi', 'דבוקה 2', '050-000-0000', 'a@example.com']) expect(last().text).toContain(s);
+      expect(last().text).not.toMatch(/תוך יום|קישור אישי|נתקשר/);
+    }
   });
   it('an academy member with an account has nothing left to do, in the preview line too', () => {
     const t = text(academyAcceptedEmail({ name: 'Dana', token: null }).html);
@@ -88,7 +90,7 @@ describe('a pack is "דבוקה", and only for somebody who has one', () => {
 describe('staff mails', () => {
   it('a new joiner: no Google, no made-up address, neutral', async () => {
     await notifyAdminNewUser({ name: 'Dana', email: 'strava_1@strava.madregot.local', onboardingStatus: 'google_authed' });
-    expect(last().subject).toBe('🏃 הצטרפות חדשה מחכה לאישור: Dana');
+    expect(last().subject).toBe('בקשת הרשמה חדשה: Dana');
     expect(last().html).not.toMatch(/Google|madregot\.local|משתמש/);
     expect(last().text).toContain('עוד לא חובר');
     await notifyAdminNewUser({ name: 'Dana', email: 'a@example.com', onboardingStatus: 'garmin_authed' });
@@ -111,7 +113,7 @@ describe('staff mails', () => {
   });
   it('the academy applicant mail is neutral', () => {
     const p = { name: 'Dana Levi', email: 'a@example.com', href: 'https://x', intake: { focus: 'רק און ליין', runningHistory: 'שנה', hearAbout: 'חברים' } };
-    expect(newApplicantSubject(p)).toBe('🎓 מועמדות חדשה: Dana Levi · רק און ליין');
+    expect(newApplicantSubject(p)).toBe('בקשת הרשמה חדשה לאקדמיה: Dana Levi · רק און ליין');
     for (const extra of [{}, { existingMember: true }, { existingTrainee: true }, { removedBefore: true }, { likelyMember: 'Tal' }]) {
       expect(text(renderAcademyNewApplicant({ ...p, ...extra }))).not.toMatch(/מועמד חדש|אותו|שלו|מתאמן קיים|מילא את|הגיע דרך|לרץ|שכבר רץ/);
     }
