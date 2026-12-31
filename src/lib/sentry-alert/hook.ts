@@ -27,20 +27,25 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
  * MADREGOT-4F) for the text. Covers the issue resource (`data.issue`) and the alert-rule
  * action (`data.event`). Only these two fields are read — nothing else from the payload
  * (stack, message, user, tags) can reach the push. The short id is shape-checked so a
- * crafted value cannot carry text into it.
+ * crafted value cannot carry text into it, and must start with a letter (MADREGOT-4F), so a
+ * bare number is never mistaken for one.
+ *
+ * `shortId` is null when there is no usable short id. The numeric id is then kept only as the
+ * rate-limit key and the tag; it is not shown, because a bare '#123456789' tells the owner
+ * nothing (O-31).
  */
-export function issueFromPayload(body: unknown): { key: string; shortId: string } | null {
+export function issueFromPayload(body: unknown): { key: string; shortId: string | null } | null {
   const data = obj(obj(body)?.data);
   if (!data) return null;
   const issue = obj(data.issue);
   const event = obj(data.event);
   const id = str(issue?.id) ?? str(event?.issue_id) ?? str(obj(event?.issue)?.id);
   const rawShort = str(issue?.shortId) ?? str(issue?.short_id) ?? str(obj(event?.issue)?.shortId) ?? str(event?.issue_short_id);
-  const shortId = rawShort && /^[A-Z0-9][A-Z0-9_-]{0,40}$/i.test(rawShort) ? rawShort.toUpperCase() : null;
+  const shortId = rawShort && /^[A-Z][A-Z0-9_-]{0,40}$/i.test(rawShort) ? rawShort.toUpperCase() : null;
   const safeId = id && /^[0-9A-Za-z_-]{1,40}$/.test(id) ? id : null;
   const key = safeId ?? shortId;
   if (!key) return null;
-  return { key, shortId: shortId ?? `#${safeId}` };
+  return { key, shortId };
 }
 
 /** True when this issue was pushed less than SENTRY_ALERT_WINDOW_MS ago. */
@@ -50,8 +55,15 @@ export function withinWindow(lastIso: string | null | undefined, nowMs: number):
   return Number.isFinite(t) && nowMs - t < SENTRY_ALERT_WINDOW_MS;
 }
 
-export function alertBody(shortId: string, locale: string): { title: string; body: string } {
-  return locale === 'en'
+/** The push text. With no short id it says so in words instead of showing a bare number. */
+export function alertBody(shortId: string | null, locale: string): { title: string; body: string } {
+  const en = locale === 'en';
+  if (!shortId) {
+    return en
+      ? { title: 'Madregot', body: 'Server error (no Sentry short id)' }
+      : { title: 'מדרגות', body: 'תקלה בשרת (אין מזהה Sentry)' };
+  }
+  return en
     ? { title: 'Madregot', body: `Server error: ${shortId}` }
     : { title: 'מדרגות', body: `תקלה בשרת: ${shortId}` };
 }
