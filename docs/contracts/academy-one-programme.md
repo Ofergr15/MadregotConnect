@@ -78,10 +78,11 @@ row in the "not getting" list, with neutral words and no reason. Without it the 
   "questions": [ Question ],
   "marks": [ { "kind": "warmup", "dayOfWeek": 2, "partIndex": 1 } ],  // warmup | cooldown: not written. Said, stops nothing
   "notRead": [ "בכל שבת: מתיחות" ],   // lines for all levels that were not put in a workout. Show them
-  "gets": [ { "id", "name" } ], "ownWeek": [ { "id", "name" } ]
+  "gets": [ { "id", "name", "watch": true } ], "ownWeek": [ { "id", "name" } ]
 }
 ```
 
+`watch` of a person in `gets`: a watch is connected now, so the send reaches it. Without one the week is in the app alone.
 A level with nobody in `gets` can be kept as a draft; it needs no approval and is never published.
 
 ### Question

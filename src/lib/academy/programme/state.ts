@@ -57,7 +57,8 @@ export function stateOf(week: string, row: DraftRow | null, scope: Scope, approv
       questions: l && !l.leftOut ? l.questions.map(({ inSet: _s, ...q }) => { void _s; return { ...q, answer: l.answers[q.id] ?? null }; }) : [],
       marks: l && !l.leftOut ? l.marks : [],
       notRead: l?.notRead ?? [],
-      gets: groups.gets.filter((p) => levelOf(p) === b.number).map(who),
+      /** `watch`: is a watch connected now. */
+      gets: groups.gets.filter((p) => levelOf(p) === b.number).map((p) => ({ ...who(p), watch: p.hasGarmin })),
       ownWeek: groups.ownWeek.filter((p) => p.level === b.number).map(who),
       ...levelOut(b.number),
     };

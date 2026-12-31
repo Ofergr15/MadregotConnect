@@ -117,6 +117,7 @@ describe('before the publish', () => {
     const s = await get();
     expect(s).toMatchObject({ state: 'draft', scope: 'all', trainees: 8, canPublish: false, blocked: [{ code: 'not_approved', levels: [4, 5] }], counts: { gets: 4, notGetting: 4, approved: 0, toApprove: 2 }, publication: null });
     expect(s.levels.map((l: any) => [l.level, l.name, l.state, names(l.gets), names(l.ownWeek)])).toEqual([[4, 'רמה 4', 'to_check', ['c'], []], [5, 'רמה 5', 'to_check', ['a', 'b', 'other'], ['own']], [9, 'רמה 9', 'none', [], []]]);
+    expect([4, 5].map((n) => level(s, n).gets.map((p: any) => p.watch))).toEqual([[false], [true, true, true]]);
     expect(Object.fromEntries(Object.entries(s.notGetting).map(([k, v]) => [k, names(v as any[])]))).toEqual({ ownWeek: ['own'], levelWithoutPlan: ['d'], noLevel: ['none'], online: ['net'], away: [] });
     expect(s.unknownLevels).toMatchObject([{ name: '10', placedIn: null }]);
     expect(level(s, 5).marks.map((m: any) => m.kind)).toEqual(['warmup', 'cooldown']);
