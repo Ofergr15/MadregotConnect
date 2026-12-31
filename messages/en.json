@@ -13804,7 +13804,13 @@
     "webCut": "There are more website openings than were read, so the website numbers are partial.",
     "failed": "Could not load. Please try again.",
     "off": "This screen is off.",
-    "roles": { "admin": "Admin", "coach": "Club coach", "academy_manager": "Academy manager", "academy_coach": "Academy coach", "runner": "Member" }
+    "roles": {
+      "admin": "Admin",
+      "coach": "Club coach",
+      "academy_manager": "Academy manager",
+      "academy_coach": "Academy coach",
+      "runner": "Member"
+    }
   },
   "dataCheckPage": {
     "title": "Trainee data check",
@@ -16104,5 +16110,162 @@
     "markFailed": "The mark was not saved. You can try again.",
     "eraseFailed": "The request was not erased. You can try again.",
     "alreadyOpen": "The same details are already waiting in another request."
+  },
+  "signupFlow": {
+    "title": "Join Madregot",
+    "back": "Back",
+    "next": "Continue",
+    "send": "Send",
+    "sending": "Sending…",
+    "sendDetails": "Send details",
+    "change": "Change",
+    "changeTrack": "Change track",
+    "trackChosen": "Your track",
+    "memberAsk": "Already a member? Sign in",
+    "signIn": "Sign in",
+    "progress": "Step {n} of {total}: {name}",
+    "stepDone": "Done",
+    "sub": {
+      "club": "The club",
+      "teams": "In-person academy",
+      "online": "Online academy",
+      "u21": "For young runners"
+    },
+    "bar": {
+      "track": "Track",
+      "details": "Your details",
+      "contact": "Details",
+      "marathon": "Background",
+      "fallback": "Background",
+      "pack": "Pack",
+      "run": "Running",
+      "health": "Health"
+    },
+    "who": "About you",
+    "contactTitle": "Contact details",
+    "heardTitle": "How did you find us?",
+    "heardOther": "Where did you hear about us?",
+    "heard": {
+      "club-member": "Club members",
+      "saw-us": "Saw you running",
+      "race": "A race",
+      "instagram": "Instagram",
+      "facebook": "Facebook",
+      "other": "Other"
+    },
+    "first": "First name",
+    "last": "Last name",
+    "firstLatin": "First name (in English)",
+    "lastLatin": "Last name (in English)",
+    "firstExample": "Dana",
+    "lastExample": "Cohen",
+    "fullName": "Full name",
+    "fullNameExample": "Dana Cohen",
+    "birth": "Date of birth",
+    "day": "Day",
+    "month": "Month",
+    "year": "Year",
+    "gender": "Gender (optional)",
+    "male": "Male",
+    "female": "Female",
+    "weight": "Weight (kg)",
+    "height": "Height (cm)",
+    "city": "Where you live",
+    "cityExample": "Tel Aviv",
+    "email": "Email",
+    "phone": "Mobile",
+    "phoneOptional": "Mobile (optional)",
+    "parentPhone": "A parent's mobile (under 18)",
+    "u21Title": "How can we reach you?",
+    "u21Sub": "The staff will call and tell you about the group",
+    "marathonTitle": "What is your marathon time?",
+    "marathonLabel": "Your best marathon in the last year",
+    "noMarathon": "I haven't run a marathon in the last year",
+    "fallbackTitle": "What is your best time in the last year?",
+    "noRace": "I haven't raced in the last year",
+    "distance": {
+      "half": "Half marathon",
+      "10k": "10 km",
+      "5k": "5 km"
+    },
+    "timeIn": "Time in {distance}",
+    "packTitle": "Which pack?",
+    "yourEmail": "Your email:",
+    "packName": "Pack {n}",
+    "packGoal": "Marathon goal",
+    "unsure": "Not sure",
+    "unsureSub": "The coach will decide",
+    "packsLoading": "Loading the packs…",
+    "packsFailed": "The packs didn't load",
+    "packsFailedSub": "Try again, or choose \"Not sure\".",
+    "runTitle": "What is your result?",
+    "runLabel": "Your time, in the last year",
+    "history": "Your running background in the last year",
+    "healthTitle": "Medical history",
+    "healthOption": {
+      "0": "Completely healthy",
+      "1": "A chronic medical condition",
+      "2": "Taking medication regularly",
+      "3": "Past problems, not current"
+    },
+    "healthMore": {
+      "1": "What is it, and does it affect running?",
+      "2": "Which medication?",
+      "3": "What was it, and when?"
+    },
+    "typoAsk": "Did you mean <ltr>{email}</ltr>?",
+    "typoFix": "Yes, fix it",
+    "typoKeep": "The address is right",
+    "missingMany": "{n} details are missing",
+    "problem": {
+      "firstMissing": "First name is missing",
+      "lastMissing": "Last name is missing",
+      "nameLatin": "In English letters, please",
+      "nameLetters": "The name needs letters",
+      "fullNameMissing": "Full name is missing",
+      "birthMissing": "Date of birth is missing",
+      "birthNoSuchDay": "There is no such date",
+      "birthUnder16": "Sign-up is open from age 16",
+      "weightMissing": "Weight is missing",
+      "heightMissing": "Height is missing",
+      "numberWrong": "Not a valid number",
+      "cityMissing": "Where you live is missing",
+      "emailMissing": "Email is missing",
+      "emailWrong": "The email isn't valid",
+      "phoneMissing": "Mobile is missing",
+      "phoneWrong": "The number isn't valid",
+      "parentMissing": "A parent's mobile is missing",
+      "parentWrong": "The parent's number isn't valid",
+      "timeMissing": "Time is missing",
+      "timeWrong": "The time doesn't look right",
+      "packMissing": "Choose a pack",
+      "historyMissing": "Running background is missing",
+      "healthMissing": "Choose an answer",
+      "healthMoreMissing": "Details are missing"
+    },
+    "failure": {
+      "tooMany": "Too many attempts. Try again in a few minutes.",
+      "closed": "Sign-up for this track is closed right now. Your details were not sent.",
+      "failed": "Your details were not sent. They are still here, and you can send again."
+    },
+    "academyClosed": "Academy sign-up is closed right now",
+    "end": {
+      "new": {
+        "title": "We got it",
+        "line": "You'll get an email from us"
+      },
+      "pending": {
+        "title": "We already have your request",
+        "line": "It is being reviewed"
+      },
+      "member": {
+        "title": "You already have an account",
+        "line": "This address is already registered with Madregot"
+      },
+      "u21": {
+        "title": "The staff have your details",
+        "line": "We'll call you."
+      }
+    }
   }
 }

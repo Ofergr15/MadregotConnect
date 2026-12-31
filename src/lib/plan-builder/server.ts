@@ -1724,7 +1724,7 @@ export async function pushSummary(db: Db, versionId: string) {
   if (rows.length) {
     try {
       const { data } = await db.from('athletes').select('id, name, is_academy').in('id', rows.map((r) => r.athlete_id));
-      for (const a of (data || []) as any[]) who.set(a.id, a);
+      for (const a of (data || []) as Array<{ id: string; name?: string; is_academy?: boolean }>) who.set(a.id, a);
     } catch { /* names stay blank */ }
   }
   const athletes = rows.map((r) => ({ athleteId: r.athlete_id, name: who.get(r.athlete_id)?.name ?? '', academy: !!who.get(r.athlete_id)?.is_academy, state: r.state, errorCode: reasonCode(r.state, r.error_code), attempts: r.attempts, retryAt: r.retry_at,

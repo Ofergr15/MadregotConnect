@@ -1,5 +1,6 @@
 import { errorCode } from '@/lib/errors/swallowed';
-import { cleanIntake } from '@/lib/join/intake';
+import { cleanIntake, type Intake } from '@/lib/join/intake';
+import { webJoiner, withJoiner } from '@/lib/join-flow/joiner';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -108,7 +109,7 @@ async function invitedWaits(supabase: ReturnType<typeof createServerClient>, ath
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; request?: unknown };
+    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; personal?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; request?: unknown };
     const email = normaliseEmail(body.email || '');
     const ip = clientIp(request.headers);
     // A hall on one Wi-Fi: past the usual number the switch is asked, and only then (lib/onboarding/shared-address).
@@ -127,7 +128,11 @@ export async function POST(request: Request) {
     };
     // The unified sign-up's answers (lib/join/intake.ts, migration 158) — best time,
     // how they came, academy interest. Stored apart so a missing column drops only them.
-    const intake = cleanIntake(body.intake);
+    // The website's new form (lib/join/signup-flow) also asks a birth date, a parent's phone under 18 and the gender: kept apart inside it.
+    const personal = webJoiner(body.personal);
+    if (personal && 'error' in personal) return NextResponse.json({ error: personal.error, code: personal.error }, { status: 400 });
+    const answers = cleanIntake(body.intake);
+    const intake = personal ? withJoiner(answers, personal) as unknown as Intake : answers;
     // Which door the request came through (migration 207): an allowlist, default 'web'.
     const channel = signupChannel(body.channel, request.headers.get('user-agent'));
 

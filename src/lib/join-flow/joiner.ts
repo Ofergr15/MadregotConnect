@@ -20,6 +20,8 @@ export interface Joiner {
   /** The proof that made this request, so using it again finds the same one. */
   via?: string;
   birthDateChanged?: true;
+  /** As picked on the website's form. Goes onto the account at the approval, when nothing is there yet. */
+  gender?: 'male' | 'female';
   /** Sent from today's form with Apple: only the address is proven, and nothing else of the new form is known. */
   todaysForm?: true;
   /** It took the place of a request somebody else had sent with this address. */
@@ -97,6 +99,25 @@ export function checkAge(birth: unknown, guardian: unknown, now = new Date()): {
   if (age >= ADULT) return { birthDate, guardianPhone: null };
   const guardianPhone = cleanPhone(guardian);
   return guardianPhone ? { birthDate, guardianPhone } : { error: 'guardian-phone' };
+}
+
+/**
+ * The same private answers from the website's form (components/join/SignupFlow), where no code was typed: `proven` is empty, so it never
+ * counts as a proof of the address. null = the form sent none.
+ */
+export function webJoiner(raw: unknown, now = new Date()): { error: AgeError } | Joiner | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const age = checkAge(r.birthDate, r.guardianPhone, now);
+  if ('error' in age) return age;
+  return { ...age, proven: '', ...(r.gender === 'male' || r.gender === 'female' ? { gender: r.gender } : {}) };
+}
+
+/** What staff who approve see of a request from the website's form: the age, and a parent's phone under 18. */
+export function webJoinerLines(intake: unknown, now = new Date()): string[] {
+  const j = readJoiner(intake);
+  if (!j || j.proven || !j.birthDate) return [];
+  return [`גיל ${ageOn(j.birthDate, israelToday(now))}`, ...(j.guardianPhone ? [`נייד של הורה: ${j.guardianPhone}`] : [])];
 }
 
 /** The addresses that waiting Strava sign-ins left, lowercased. Nobody proved them: only a hint for staff. */
