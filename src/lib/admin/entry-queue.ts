@@ -1,3 +1,4 @@
+import type { Connection, GarminStanding } from '@/lib/onboarding/native-setup';
 import { maintenanceBlocks, type MaintenanceState } from '@/lib/maintenance-rule';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -55,6 +56,10 @@ export interface EntryQueueMember {
   blocked: boolean;
   /** Credentials present — NOT `data_source`, which is set for all 28 members. */
   hasGarmin: boolean;
+  /** `none` = they said that they have no Garmin (garminStanding): not missing. */
+  garmin?: GarminStanding;
+  /** Full, or partial and what is left (connectionOf). Left out when the devices were not read. */
+  connection?: Connection;
   hasStrava: boolean;
   /** A browser subscription or the iPhone app: whether they can be told anything. */
   hasPush: boolean;

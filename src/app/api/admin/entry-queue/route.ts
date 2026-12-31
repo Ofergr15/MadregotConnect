@@ -10,6 +10,7 @@ import { decidesOnPeople, waitingNames } from '@/lib/admin/inquiries-access';
 import { OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readMaintenance } from '@/lib/maintenance';
+import { connectionOf, garminStanding, type SetupProgress } from '@/lib/onboarding/native-setup';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import {
   entryStage,
@@ -61,6 +62,8 @@ const PRE_100_COLUMNS = `${BASE_COLUMNS}, approved, approved_at, last_seen_at, a
 // straight to BASE would also drop `approved`, and this route reads a missing
 // `approved` as "everyone is approved" — a wrong answer on the approval screen.
 const FULL_COLUMNS = `${PRE_100_COLUMNS}, ${KIT_SIZE_COLUMNS_100}`;
+// Asked for first, and dropped alone where 189 is not applied: `garmin` then reads as connected or missing.
+const SAID_COLUMNS = `${FULL_COLUMNS}, setup_progress`;
 
 /** '42703' = Postgres undefined_column; 'PGRST204' = PostgREST's schema cache. */
 function isMissingColumn(code?: string) {
@@ -239,15 +242,14 @@ export async function GET(request: Request) {
     // skeleton for seconds: opened from the "new sign-up" push it read as a white
     // screen (Ofer, 2026-10-20). None of these depends on another.
     const athletesP = (async () => {
-      let { data: rows, error } = await supabase.from('athletes').select(FULL_COLUMNS);
-      if (isMissingColumn(error?.code)) {
-        ({ data: rows, error } = await supabase.from('athletes').select(PRE_100_COLUMNS));
-        if (isMissingColumn(error?.code)) {
-          ({ data: rows, error } = await supabase.from('athletes').select(BASE_COLUMNS));
-        }
+      const read = (columns: string) => supabase.from('athletes').select(columns);
+      let { data: rows, error } = await read(SAID_COLUMNS);
+      for (const columns of [FULL_COLUMNS, PRE_100_COLUMNS, BASE_COLUMNS]) {
+        if (!isMissingColumn(error?.code)) break;
+        ({ data: rows, error } = await read(columns));
       }
       if (error) throw error;
-      return (rows || []) as Array<Record<string, unknown>>;
+      return (rows || []) as unknown as Array<Record<string, unknown>>;
     })();
     const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
     const [state, everybody, { data: groups, error: groupsError }, reach, { data: left, error: leftError }, authFacts, { orphans: orphanRequests, onRows, joinFlow }] = await Promise.all([
@@ -340,6 +342,8 @@ export async function GET(request: Request) {
       const lastSeenAt = (a.last_seen_at as string) || null;
       const hasWatch = !!a.garmin_auth || !!a.strava_auth;
       const hasPush = pushed.has(id);
+      const garmin = garminStanding({ garminConnected: !!a.garmin_auth, progress: a.setup_progress as SetupProgress | null });
+      const connection = connectionOf({ opened: !!lastSeenAt, garmin, notifications: reach ? hasPush : null, photo: !!a.avatar_url });
       // The auth row is matched on the RAW address, synthetic included: the Strava
       // shell's `strava_<id>@strava.madregot.local` is the email its GoTrue user
       // carries, so stripping it first would lose the login of every Strava member.
@@ -365,6 +369,8 @@ export async function GET(request: Request) {
         createdAt: (a.created_at as string) || null,
         blocked,
         hasGarmin: !!a.garmin_auth,
+        garmin,
+        ...(connection ? { connection } : {}),
         hasStrava: !!a.strava_auth,
         hasPush,
         setupDone: setup.doneCount,
