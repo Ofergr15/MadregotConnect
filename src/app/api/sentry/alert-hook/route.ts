@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { SENTRY_ALERT_KEY_PREFIX, issueFromPayload, stampOf, verifySentrySignature, withinWindow } from '@/lib/sentry-alert/hook';
 import { alertFacts, alertText } from '@/lib/sentry-alert/describe';
+import { monitorLink } from '@/lib/sentry-alert/monitor-page';
 import { notifyOwnerAlert } from '@/lib/email/owner-alert';
 import { pushToOwner } from '@/lib/patrick/watchdog';
 import { asOwnHook } from '@/lib/sentry/own-hook';
@@ -64,7 +65,7 @@ async function handle(request: Request): Promise<Response> {
   // Side by side: neither waits for the other, and one that fails does not stop the other.
   const [sent, mailed] = await Promise.all([
     pushToOwner(db, 'sentry.alert-hook', (locale) => ({
-      kind: 'patrick', ...alertText(facts, issue.shortId, locale), url: '/patrick', tag: `sentry-${issue.key}`,
+      kind: 'patrick', ...alertText(facts, issue.shortId, locale), url: monitorLink(issue.key), tag: `sentry-${issue.key}`,
     }), 'exempt'),
     mail(),
   ]);

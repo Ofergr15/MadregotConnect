@@ -26,7 +26,7 @@ const { GET: COACH } = await import('@/app/api/coach/health-declaration/route');
 
 const STAFF = uid(), MINE = uid(), SHARED = uid(), THEIRS = uid(), CLUB = uid(), YOUNG = uid(), YOUTH = uid(), UNDATED = uid(), EMPTY = uid(), LEFT = uid(), OVER = uid(), ELSE = uid();
 const NAMES: Record<string, string> = { [MINE]: 'mine', [SHARED]: 'shared', [THEIRS]: 'theirs', [CLUB]: 'club', [YOUNG]: 'young', [YOUTH]: 'youth', [UNDATED]: 'undated', [EMPTY]: 'empty', [LEFT]: 'left', [OVER]: 'over' };
-const twenty = `${new Date().getUTCFullYear() - 20}-01-01`;
+const twenty = `${new Date(Date.now() + 2 * 3_600_000).getUTCFullYear() - 20}-01-01`;
 
 beforeEach(() => {
   clearYouthCache();

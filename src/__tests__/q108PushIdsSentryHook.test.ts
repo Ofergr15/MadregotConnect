@@ -174,7 +174,7 @@ const settings = new Map<string, string>();
 let dbDown = false;
 const mails: Array<{ to: string[]; subject: string; html: string; idempotencyKey: string }> = [];
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: (typeof mails)[number]) => { mails.push(m); return { ok: true }; } }));
-const pushes: Array<{ where: string; body: string; quiet: string }> = [];
+const pushes: Array<{ where: string; body: string; url: string; quiet: string }> = [];
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => {
@@ -190,8 +190,8 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/patrick/watchdog', () => ({
-  pushToOwner: async (_db: unknown, where: string, push: (l: string) => { body: string }, quiet: string) => {
-    pushes.push({ where, body: push('he').body, quiet }); return true;
+  pushToOwner: async (_db: unknown, where: string, push: (l: string) => { body: string; url: string }, quiet: string) => {
+    pushes.push({ where, body: push('he').body, url: push('he').url, quiet }); return true;
   },
 }));
 
@@ -231,8 +231,13 @@ describe('Q-108 POST /api/sentry/alert-hook', () => {
     expect(mails[0].to).toEqual([SUPER_USER_EMAIL]);
     expect(mails[0].subject).toBe('P1 · תקלה ב-Garmin');
     expect(mails[0].html).toContain('54');
-    expect(mails[0].html).toContain('https://madregot.sentry.io/issues/7/');
+    expect(mails[0].html).toContain('https://claude.ai/artifact/NHyFVCSDYKHuYqv73ysZDp#issue-7"');
+    expect(pushes[0].url).toBe('https://claude.ai/artifact/NHyFVCSDYKHuYqv73ysZDp#issue-7');
     expect(mails[0].html).not.toMatch(/dana|other@x/i);
+  });
+  it('an id that is not a plain number opens the screen itself, with nothing of it in the link', async () => {
+    await call({ data: { issue: { id: 'x"y?z', shortId: 'M-1' } } });
+    expect(pushes[0].url).toBe('https://claude.ai/artifact/NHyFVCSDYKHuYqv73ysZDp');
   });
   it('a P0 on an issue just sent as P1 goes out at once', async () => {
     const at = (rule: string) => call({ data: { triggered_rule: rule, event: { issue_id: '7' } } });
