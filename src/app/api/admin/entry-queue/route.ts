@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { intakeLines } from '@/lib/join/intake';
 import { joinFlowOn } from '@/lib/join-flow/http';
-import { leftAddresses, staffJoiner } from '@/lib/join-flow/joiner';
+import { leftAddresses, staffJoiner, webJoinerLines } from '@/lib/join-flow/joiner';
 import { createServerClient } from '@/lib/supabase/server';
 import { pushReach } from '@/lib/push';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -120,7 +120,7 @@ async function readOrphanRequests(
       : withIntake.data;
     for (const n of (named || []) as Array<{ id: string; full_name: string | null; intake?: unknown }>) {
       if (n.full_name?.trim()) fullNames.set(n.id, n.full_name.trim());
-      const lines = intakeLines(n.intake);
+      const lines = [...webJoinerLines(n.intake), ...intakeLines(n.intake)];
       if (lines.length) intakes.set(n.id, lines);
       if (joinFlow) joiners.set(n.id, staffJoiner(n.intake, orphans.find((r) => r.id === n.id)?.email as string | undefined));
     }

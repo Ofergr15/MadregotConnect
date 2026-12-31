@@ -458,7 +458,7 @@ export default function RegisterPage() {
     const path = q.get('path');
     setAsked({ join: q.get('join') === '1', path: path === 'club' || path === 'academy' ? path : null });
   }, []);
-  if (JOIN_UNIFIED_FOR_ALL || v2 || asked.join) return <JoinFlow initialPath={asked.path} />;
+  if (JOIN_UNIFIED_FOR_ALL || v2 || asked.join) return <JoinFlow key={asked.path ?? 'any'} initialPath={asked.path} />;
   return <LegacyRegister />;
 }
 

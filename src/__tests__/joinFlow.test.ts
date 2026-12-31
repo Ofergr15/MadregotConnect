@@ -659,7 +659,7 @@ const READERS = [
   'lib/account/leftovers.ts', 'lib/auth/apple-signup.ts', 'lib/auth/member-password.ts', 'lib/auth/one-account.ts',
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',
-  'lib/join-flow/requests.ts', 'lib/lifecycle/sources.ts',
+  'lib/join-flow/requests.ts', 'lib/join/copy-gender.ts', 'lib/lifecycle/sources.ts',
   'lib/onboarding/app-link.ts', 'lib/onboarding/signup-correction.ts',
 ];
 
