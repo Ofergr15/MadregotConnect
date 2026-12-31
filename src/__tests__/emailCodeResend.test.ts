@@ -22,8 +22,9 @@ vi.mock('@/lib/supabase/server', () => ({
       let patch: Record<string, unknown> | null = null;
       let del = false;
       let wantRows = false;
+      let inserted: Row | null = null;
       const match = (r: Record<string, unknown>) => filters.every(([op, c, v]) =>
-        op === 'eq' ? r[c] === v : op === 'lt' ? (r[c] as any) < (v as any) : (r[c] as any) > (v as any));
+        op === 'eq' ? r[c] === v : op === 'lt' ? (r[c] as any) < (v as any) : op === 'gte' ? (r[c] as any) >= (v as any) : (r[c] as any) > (v as any));
       const live = () => (table === 'login_codes' ? rows : []).filter((r) => match(r as any))
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
       const run = async () => {
@@ -40,9 +41,12 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => { if (patch || del) wantRows = true; return chain; },
         update: (p: Record<string, unknown>) => { patch = p; return chain; },
         delete: () => { del = true; return chain; },
+        insert: (r: Record<string, unknown>) => { const made = { id: `n${rows.length}`, attempts: 0, created_at: new Date().toISOString(), ...r } as Row; rows.push(made); inserted = made; return chain; },
+        single: async () => ({ data: inserted ? { id: inserted.id } : null, error: null }),
         eq: (c: string, v: unknown) => { filters.push(['eq', c, v]); return chain; },
         lt: (c: string, v: unknown) => { filters.push(['lt', c, v]); return chain; },
         gt: (c: string, v: unknown) => { filters.push(['gt', c, v]); return chain; },
+        gte: (c: string, v: unknown) => { filters.push(['gte', c, v]); return chain; },
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => {
@@ -61,6 +65,8 @@ vi.mock('@/lib/auth/member-session', () => ({
 }));
 vi.mock('@/lib/email', () => ({ notifyLoginCode: vi.fn(), notifyAccountClosed: vi.fn() }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: vi.fn(), deviceFromUa: () => 'test' }));
+const day = vi.hoisted(() => ({ ok: true, asked: [] as Array<[string, string]> }));
+vi.mock('@/lib/auth/day-limits', async (orig) => ({ ...(await orig<object>()), withinDay: async (_d: unknown, kind: string, route: string) => { day.asked.push([kind, route]); return day.ok; } }));
 
 import { POST } from '@/app/api/auth/email-code/route';
 import { hashCode, MAX_ATTEMPTS } from '@/lib/auth/email-code';
@@ -76,7 +82,7 @@ const row = (id: string, code: string, createdAgo: number, over: Partial<Row> = 
 });
 
 beforeAll(() => { process.env.ENCRYPTION_KEY = 'k'.repeat(40); });
-beforeEach(() => { minted.mockClear(); });
+beforeEach(() => { minted.mockClear(); day.ok = true; day.asked = []; });
 
 describe('email-code verify after a resend', () => {
   it('the code from the FIRST mail still signs in once a second one was sent', async () => {
@@ -107,3 +113,25 @@ describe('email-code verify after a resend', () => {
     expect(minted).not.toHaveBeenCalled();
   });
 });
+
+describe('the day of an address (lib/auth/day-limits)', () => {
+  const send = () => POST(new Request('http://x/api/auth/email-code', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'send', email: EMAIL }),
+  }));
+  it('a code typed past the day is refused, also the right one', async () => {
+    rows = [row('new', '444444', 10_000)];
+    day.ok = false;
+    expect((await verify('444444')).status).toBe(429);
+    expect(minted).not.toHaveBeenCalled();
+    expect(day.asked).toEqual([['try', 'email-code']]);
+  });
+  it('no code is mailed past the day', async () => {
+    rows = [];
+    day.ok = false;
+    expect((await send()).status).toBe(429);
+    expect(rows).toHaveLength(0);
+    expect(day.asked).toEqual([['send', 'email-code']]);
+  });
+});
+

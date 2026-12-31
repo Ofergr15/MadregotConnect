@@ -20,18 +20,30 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
+      let made: Record<string, unknown> | null = null;
+      let del = false;
+      const codes = () => inserted.filter((r) => r.table === 'login_codes' && filters.every(([c, v]) => r[c] === v));
       const chain: Record<string, unknown> = {
         select: () => chain,
         eq: (c: string, v: unknown) => { filters.push([c, v]); return chain; },
         gte: () => chain,
-        insert: (row: Record<string, unknown>) => { inserted.push({ table, ...row }); return Promise.resolve({ error: null }); },
+        order: () => chain,
+        limit: () => chain,
+        delete: () => { del = true; return chain; },
+        update: () => chain,
+        // A code row is kept only if it is among the first of its quarter hour (read back after the write).
+        insert: (row: Record<string, unknown>) => { made = { table, id: `r${inserted.length}`, created_at: new Date().toISOString(), ...row }; inserted.push(made); return chain; },
+        single: () => Promise.resolve({ data: made ? { id: made.id } : null, error: null }),
         maybeSingle: () => {
           const rows = table === 'athletes' ? athletes : [];
           const hit = rows.find(r => filters.every(([c, v]) => r[c] === v));
           return Promise.resolve({ data: hit ?? null, error: null });
         },
         // The send-window count: select('id', { count, head }) awaited directly.
-        then: (res: (v: unknown) => unknown) => Promise.resolve({ count: 0, data: null, error: null }).then(res),
+        then: (res: (v: unknown) => unknown) => {
+          if (del) { const gone = new Set(codes()); inserted = inserted.filter((r) => !gone.has(r)); return Promise.resolve({ error: null }).then(res); }
+          return Promise.resolve({ count: 0, data: table === 'login_codes' ? codes() : null, error: null }).then(res);
+        },
       };
       return chain;
     },
@@ -39,6 +51,9 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 const notifyLoginCode = vi.fn();
+// The day's count is its own test (codeDayLimits.test.ts); here a send is within the day.
+const day = vi.hoisted(() => ({ ok: true }));
+vi.mock('@/lib/auth/day-limits', async (orig) => ({ ...(await orig<object>()), withinDay: async () => day.ok }));
 const notifyAccountClosed = vi.fn();
 vi.mock('@/lib/email', () => ({
   notifyLoginCode: (...a: unknown[]) => notifyLoginCode(...a),
@@ -61,6 +76,7 @@ const SKIPPED = { ok: false, status: 'skipped', code: 'email-not-configured', re
 beforeEach(() => {
   process.env.ENCRYPTION_KEY = 'k'.repeat(40);
   inserted = [];
+  day.ok = true;
   notifyLoginCode.mockReset();
   notifyAccountClosed.mockReset();
   athletes = [
@@ -121,4 +137,15 @@ describe("POST /api/auth/email-code action 'send' — provider failure (T110)", 
     expect(await closed.json()).toEqual({ ok: true });
     expect(notifyAccountClosed).toHaveBeenCalledTimes(1);
   });
+  it('a closed account\'s notice is within the day too: past it, no mail and the same { ok: true }', async () => {
+    notifyAccountClosed.mockResolvedValue(SENT);
+    day.ok = false;
+    const closed = await send(CLOSED);
+    const stranger = await send('nobody@example.com');
+    expect(closed.status).toBe(200);
+    expect(await closed.text()).toBe(await stranger.text());
+    expect(notifyAccountClosed).not.toHaveBeenCalled();
+    expect(inserted.filter((r) => r.table === 'login_codes')).toEqual([]);
+  });
 });
+

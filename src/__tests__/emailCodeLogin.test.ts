@@ -22,7 +22,7 @@ describe('sign in with a code by email', () => {
     const r = read('app/api/auth/email-code/route.ts');
     // A stranger and a removed member get the same { ok } (the removed one is told why
     // by mail — gap 6, see emailCodeClosedAccount.test.ts).
-    const noMember = r.slice(r.indexOf('if (!member) {'), r.indexOf('const since', r.indexOf('return NextResponse.json({ ok: true });')));
+    const noMember = r.slice(r.indexOf('if (!member) {'), r.indexOf('if (await quarterFull(', r.indexOf('return NextResponse.json({ ok: true });')));
     expect(noMember).toMatch(/return NextResponse\.json\(\{ ok: true \}\);\n +\}\n/);
     expect(noMember).not.toMatch(/status: 4\d\d/);
     expect(r).toMatch(/data\.approved !== true \|\| data\.status === 'removed'/);
@@ -30,7 +30,7 @@ describe('sign in with a code by email', () => {
 
   it('caps sends and tries, burns codes on use, and lets an approved invitee in as active', () => {
     const r = read('app/api/auth/email-code/route.ts');
-    expect(r).toMatch(/\(count \?\? 0\) >= MAX_SENDS/);
+    expect(r).toMatch(/\(await quarterRows\(supabase, email, key\)\)\.length >= MAX_SENDS/);
     expect(r).toMatch(/row\.attempts >= MAX_ATTEMPTS/);
     expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\)\s+\.select\(/);
     expect(r).toMatch(/if \(takeError\) \{/);

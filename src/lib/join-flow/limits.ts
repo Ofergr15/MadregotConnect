@@ -20,8 +20,9 @@ const setting = (name: string, byDefault: number) => {
 export const CODE_LIMITS = {
   addressOnNetworkQuarter: 3,
   addressOnNetworkDay: 10,
-  /** Over all networks. A short window on purpose: a stranger's flood at a member's address ends for the member soon after it ends.
-   *  Small on purpose too: with five tries a code (lib/join-flow/codes) it is what bounds guessing a member's code. */
+  /** Over all networks and devices. A short window on purpose: a stranger's flood at a member's address ends for the member soon
+   *  after it ends. (Guessing is bounded by the tries of each device's own codes and the day's ceiling, lib/auth/day-limits.
+   *  This count is still one per address: counting it per device too is for when an app uses this route.) */
   addressQuarter: 6,
   networkHour: 40,
   get unknownAddressDay() { return setting('JOIN_CODES_NEW_ADDRESS_DAY', 3); },
@@ -32,8 +33,10 @@ export const CODE_LIMITS = {
 export const STEP_ASKED = 'join_code_asked';
 export const STEP_UNKNOWN = 'join_code_unknown';
 export const STEP_HALF = 'join_code_half';
-/** Rows that only count. The nightly job deletes them after two days (lib/retention/policy). */
-export const LIMIT_STEPS = [STEP_ASKED, STEP_UNKNOWN, STEP_HALF] as const;
+/** Rows that only count, these and the day's counts of lib/auth/day-limits. The nightly job deletes them after two days (lib/retention/policy). */
+export const STEP_DAY_SEND = 'code_day_send';
+export const STEP_DAY_TRY = 'code_day_try';
+export const LIMIT_STEPS = [STEP_ASKED, STEP_UNKNOWN, STEP_HALF, STEP_DAY_SEND, STEP_DAY_TRY] as const;
 
 /** A keyed hash: the counting rows never hold an address or a network. Throws without a key. */
 export function keyed(label: string, value: string): string {

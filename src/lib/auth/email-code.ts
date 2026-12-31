@@ -5,7 +5,9 @@
 // The code is never stored, only an HMAC of it under ENCRYPTION_KEY (own label,
 // like the device token), bound to the address so a hash cannot be replayed for
 // someone else. Five wrong tries burn a code; three sends per quarter hour per
-// address stop the form from being used to flood an inbox.
+// address and device. A code belongs to the device that asked for it
+// (lib/auth/code-binding). Over a day, mails and tries are counted per address and
+// network, with a ceiling over all networks (lib/auth/day-limits).
 
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 

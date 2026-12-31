@@ -26,8 +26,11 @@ vi.mock('@/lib/supabase/server', () => ({
       const filters: Array<[string, string, unknown]> = [];
       let patch: Record<string, unknown> | null = null;
       let wantRows = false;
+      let siblings = false;
       const apply = async () => {
         await tick();
+        // The newest-code read answers the one row; the live-siblings read after a mismatch answers none.
+        if (table === 'login_codes' && !patch) return { data: siblings ? [] : [{ ...row }], error: null };
         if (table !== 'login_codes' || !patch) return { data: null, error: null };
         const r = row as unknown as Record<string, unknown>;
         const ok = filters.every(([op, c, v]) => (op === 'eq' ? r[c] === v : (r[c] as number) < (v as number)));
@@ -40,7 +43,8 @@ vi.mock('@/lib/supabase/server', () => ({
         delete: () => { patch = null; return chain; },
         eq: (c: string, v: unknown) => { filters.push(['eq', c, v]); return chain; },
         lt: (c: string, v: unknown) => { filters.push(['lt', c, v]); return chain; },
-        gt: () => chain, // the live-siblings read after a mismatch (resolves to no rows here)
+        gt: () => { siblings = true; return chain; }, // the live-siblings read after a mismatch (resolves to no rows here)
+        gte: () => chain,
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => {

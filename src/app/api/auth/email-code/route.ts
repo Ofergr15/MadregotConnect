@@ -3,11 +3,14 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
-import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { withinDay } from '@/lib/auth/day-limits';
+import { beingSent, boundHash, deviceKey, deviceOf, signedInHereBefore, storedCodeMatches } from '@/lib/auth/code-binding';
+import { clientIp } from '@/lib/academy/intake';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
-import { matchCode } from '@/lib/join-flow/codes';
+import { matchCode, mayTryCode, triesBoundedWhenUncounted } from '@/lib/join-flow/codes';
 import { joinFlowOnWithin } from '@/lib/join-flow/http';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
@@ -16,9 +19,13 @@ import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 export const dynamic = 'force-dynamic';
 
 // POST /api/auth/email-code
-//   { action: 'send', email }          -> { ok: true }   (see below; 502 send-failed only
-//                                         when the mail to a member could not be sent)
-//   { action: 'verify', email, code }  -> { ok, session, athleteId, … } | 401
+//   { action: 'send', email, device? }          -> { ok: true }   (see below; 502 send-failed only
+//                                                  when the mail to a member could not be sent)
+//   { action: 'verify', email, code, device? }  -> { ok, session, athleteId, … } | 401
+//
+// `device`: the app's own random key for this device (lib/auth/code-binding). A try is charged only to the codes this
+// device asked for, and compared with those and with the address's newest code. Requests without a key are one device. A day's limit answers 429 with
+// `code: 'day_limit'`; the quarter hour's answers 429 without it.
 //
 // Sign in with a 6-digit code (lib/auth/email-code). Only to an address that is
 // on an APPROVED athlete row, which is the identity requireSession resolves a
@@ -77,38 +84,134 @@ function maskEmail(email: string): string {
   return `${user.slice(0, 1)}•••@${domain}`;
 }
 
+/** The day's limit refuses: said apart from the quarter hour's, so the screen can say "tomorrow" and not "in 15 minutes". */
+const DAY_LIMIT = () => NextResponse.json({ error: 'too-many', code: 'day_limit' }, { status: 429 });
+
+interface CodeAsk { key: string | null; signedInBefore: boolean }
+
+/** This device's codes of the last quarter of an hour, oldest first (codes without a key are one device). `all`: every
+ * device's. */
+async function quarterRows(supabase: Db, email: string, key: string | null, all = false): Promise<Array<{ id: string; created_at: string }>> {
+  const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
+  const { data, error } = await supabase.from('login_codes').select('id, code_hash, created_at').eq('email', email).gte('created_at', since)
+    .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1000);
+  if (error) throw error;
+  const mine = deviceOf(email, key);
+  return ((data ?? []) as Array<{ id: string; code_hash: string; created_at: string }>).filter((r) => all || mine(r.code_hash));
+}
+
+/** Read before anything is written, so a request it refuses writes nothing. A failed read lets the request on, as the
+ * count has always done: the check after the write still holds. */
+async function quarterFull(supabase: Db, email: string, key: string | null): Promise<boolean> {
+  try {
+    return (await quarterRows(supabase, email, key)).length >= MAX_SENDS;
+  } catch (err) {
+    console.error('[email-code] the quarter hour was not read', (err as { code?: string } | null)?.code ?? 'failed');
+    return false;
+  }
+}
+
+/**
+ * Writes a code row, then keeps it only if it is among this device's first MAX_SENDS of the quarter hour, so many
+ * requests at once cannot all pass the count read before them (a row timed just before another but saved just after
+ * the others' reads can add a few). 'over' (the row is gone) when it is not. A failed read back keeps the row, as the
+ * count before the write would have.
+ */
+async function keptInQuarter(supabase: Db, email: string, key: string | null, row: Record<string, unknown>): Promise<{ kept: string } | 'over' | { error: { code?: string } }> {
+  const { data, error } = await supabase.from('login_codes').insert({ email, ...row }).select('id').single();
+  if (error) return { error };
+  const id = String((data as { id: string }).id);
+  let at: number;
+  try {
+    at = (await quarterRows(supabase, email, key)).findIndex((r) => String(r.id) === id);
+  } catch (err) {
+    console.error('[email-code] the quarter hour was not read back', (err as { code?: string } | null)?.code ?? 'failed');
+    return { kept: id };
+  }
+  if (at >= 0 && at < MAX_SENDS) return { kept: id };
+  await dropCode(supabase, id);
+  return 'over';
+}
+
+async function dropCode(supabase: Db, id: string): Promise<void> {
+  const { error } = await supabase.from('login_codes').delete().eq('id', id);
+  if (error) console.error('[email-code] a code that was not sent was not deleted', error.code);
+}
+
+/**
+ * When the day cannot be counted (lib/auth/day-limits), the address's quarter hour over every device holds instead, as
+ * before the device key, so nothing goes unbounded. `held` records that this bound, not the day's, said no, so the
+ * answer is the quarter hour's.
+ */
+interface Uncounted { held: boolean }
+/** Mails: this row among the address's first MAX_SENDS of the quarter hour, every device's together. */
+const sendsWhenUncounted = (supabase: Db, email: string, id: string, said: Uncounted) => async () => {
+  // Not readable either: no mail, as for tries.
+  const at = (await quarterRows(supabase, email, null, true).catch(() => [])).findIndex((r) => String(r.id) === id);
+  const ok = at >= 0 && at < MAX_SENDS;
+  if (!ok) said.held = true;
+  return ok;
+};
+/** Tries (lib/join-flow/codes, triesBoundedWhenUncounted). */
+const triesWhenUncounted = (supabase: Db, email: string, said: Uncounted) => async () => {
+  // Not readable either: no comparison, which costs the device one of its own tries.
+  const ok = await triesBoundedWhenUncounted(supabase as never, email).catch(() => false);
+  if (!ok) said.held = true;
+  return ok;
+};
+const QUARTER_LIMIT = () => NextResponse.json({ error: 'too-many' }, { status: 429 });
+
 /** Makes a code and mails it, for a member. */
-async function sendCode(supabase: Db, email: string, request: Request): Promise<Response> {
+async function sendCode(supabase: Db, email: string, request: Request, ask: CodeAsk): Promise<Response> {
+  const said: Uncounted = { held: false };
+  const day = (id: string) => ({ signedInBefore: ask.signedInBefore, whenUncounted: sendsWhenUncounted(supabase, email, id, said) });
   const member = await memberFor(supabase, email);
   if (!member) {
     // Gap 6: a removed member is told why — in their inbox, never on this screen,
     // which answers the same { ok } as for a stranger. The send window still
-    // applies (a placeholder row with an unusable hash counts it), so the form
-    // cannot be used to flood that inbox either.
+    // applies (a placeholder row with an unusable hash counts it), and so do the
+    // day's limits, so the form cannot fill that inbox past them either.
     const closed = await closedMemberFor(supabase, email);
-    if (closed) {
-      const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
-      const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
-      if ((count ?? 0) < MAX_SENDS) {
-        const placeholder = hashCode(email, `closed:${newCode()}:${Date.now()}`);
-        if (placeholder) await supabase.from('login_codes').insert({ email, code_hash: placeholder, expires_at: new Date().toISOString(), attempts: MAX_ATTEMPTS });
-        const mail = await notifyAccountClosed({ email, name: closed.name, athleteId: closed.id });
-        if (!mail.ok) console.error('[email-code] closed-account mail not sent', mail.code, mail.reason);
+    if (closed && !(await quarterFull(supabase, email, ask.key))) {
+      // The day's mails count here too, and a refused one is skipped without a word: the answer stays { ok: true }.
+      const placeholder = hashCode(email, `closed:${newCode()}:${Date.now()}`);
+      const kept = placeholder
+        ? await keptInQuarter(supabase, email, ask.key, { code_hash: boundHash(email, placeholder, ask.key), expires_at: new Date().toISOString(), attempts: MAX_ATTEMPTS })
+        : 'over';
+      if (typeof kept === 'object' && 'kept' in kept) {
+        if (await withinDay(supabase as never, 'send', 'email-code', email, clientIp(request.headers), day(kept.kept))) {
+          const mail = await notifyAccountClosed({ email, name: closed.name, athleteId: closed.id });
+          if (!mail.ok) console.error('[email-code] closed-account mail not sent', mail.code, mail.reason);
+        } else await dropCode(supabase, kept.kept);
       }
     }
     return NextResponse.json({ ok: true });
   }
-  const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
-  const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
-  if ((count ?? 0) >= MAX_SENDS) return NextResponse.json({ error: 'too-many' }, { status: 429 });
+  if (await quarterFull(supabase, email, ask.key)) return NextResponse.json({ error: 'too-many' }, { status: 429 });
   // Gap 1: dev project + seeded test address only (lib/auth/dev-login). Never prod.
   const code = devFixedCodeFor(email) ?? newCode();
   const hash = hashCode(email, code);
   if (!hash) return NextResponse.json({ error: 'not-configured' }, { status: 500 });
-  const { error } = await supabase.from('login_codes').insert({ email, code_hash: hash, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() });
+  // The quarter hour is taken first, so a request it refuses uses nothing of the day. The row is written already
+  // ended, and made live only once the day lets the mail go: a row the day refuses is never a code.
+  const kept = await keptInQuarter(supabase, email, ask.key, { code_hash: boundHash(email, hash, ask.key), expires_at: new Date().toISOString() });
   // Migration 132 not pasted yet: say so, rather than fail as if the address were wrong.
-  if (error && (error.code === '42P01' || error.code === 'PGRST205')) return NextResponse.json({ error: 'not-ready' }, { status: 503 });
-  if (error) throw error;
+  if (typeof kept === 'object' && 'error' in kept && (kept.error.code === '42P01' || kept.error.code === 'PGRST205')) return NextResponse.json({ error: 'not-ready' }, { status: 503 });
+  if (typeof kept === 'object' && 'error' in kept) throw kept.error;
+  if (kept === 'over') return NextResponse.json({ error: 'too-many' }, { status: 429 });
+  // The day's mails, per address and network, and over all networks (lib/auth/day-limits). Refused: the code goes.
+  if (!(await withinDay(supabase as never, 'send', 'email-code', email, clientIp(request.headers), day(kept.kept)))) {
+    await dropCode(supabase, kept.kept);
+    return said.held ? QUARTER_LIMIT() : DAY_LIMIT();
+  }
+  const { data: made, error: liveError } = await supabase.from('login_codes').update({ expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() })
+    .eq('id', kept.kept).select('id');
+  if (liveError) {
+    await dropCode(supabase, kept.kept);
+    throw liveError;
+  }
+  // Gone meanwhile (a sign-in took every code of the address): nothing is mailed, and the screen asks again.
+  if (!made?.length) return NextResponse.json({ error: 'send-failed', code: 'unavailable' }, { status: 502 });
   // Dev backend only (no mail service there): print the code to the local server log.
   // Needs BOTH an explicit flag and a non-production build, so it can never run live.
   if (process.env.DEV_LOGIN_CODE_LOG === '1' && process.env.NODE_ENV !== 'production') {
@@ -130,6 +233,9 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
   return NextResponse.json({ ok: true });
 }
 
+/** More rows than an address has in the life of a code, its other devices' included (a few per quarter hour each). */
+const MAX_RECENT = 200;
+
 interface SpentCode { id: string; email: string; code_hash: string; expires_at: string; attempts: number; created_at: string }
 
 /**
@@ -147,26 +253,44 @@ async function putCodeBack(supabase: Db, code: SpentCode): Promise<void> {
   }
 }
 
-async function verifyCode(supabase: Db, email: string, typed: unknown, request: Request): Promise<Response> {
+async function verifyCode(supabase: Db, email: string, typed: unknown, request: Request, ask: CodeAsk): Promise<Response> {
   const code = normaliseCode(typed);
   if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
   // Read next to the code, not before it, and given up on after a moment: then it is as if off.
   const joinFlow = joinFlowOnWithin(supabase as never, 300);
-  const { data: row } = await supabase
+  // This device's newest code (lib/auth/code-binding): a try is made only while the device has one, and is charged
+  // to it. Another device's codes are never charged here.
+  const mine = deviceOf(email, ask.key);
+  const { data: recent } = await supabase
     .from('login_codes')
-    .select('id, code_hash, expires_at, attempts')
+    .select('id, code_hash, expires_at, attempts, created_at')
     .eq('email', email)
+    .gte('created_at', new Date(Date.now() - CODE_TTL_MS).toISOString())
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order('id', { ascending: false })
+    .limit(MAX_RECENT);
+  // The newest one that is not still being sent (written ended, made live only once the day lets it go). It ended or
+  // spent: no try, as it has always been, so a device's tries stay MAX_ATTEMPTS a set of codes.
+  const row = ((recent ?? []) as Array<{ id: string; code_hash: string; expires_at: string; attempts: number; created_at: string }>)
+    .find((r) => mine(r.code_hash) && !beingSent(r));
   if (!row || Date.parse(row.expires_at) < Date.now() || row.attempts >= MAX_ATTEMPTS) {
     return NextResponse.json({ error: 'expired' }, { status: 401 });
   }
+  const flowOn = await joinFlow;
+  // The quarter-hour limits answer first; a try they refuse uses nothing of the day.
+  if (flowOn && (await mayTryCode(supabase as never, email, ask.key)) === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
+  // The day's tries, per address and network and over all networks (lib/auth/day-limits). Only a try that has taken
+  // one of this device's own tries counts towards the day, and it is counted before anything is compared.
+  const said: Uncounted = { held: false };
+  const withinTheDay = () => withinDay(supabase as never, 'try', 'email-code', email, clientIp(request.headers),
+    { signedInBefore: ask.signedInBefore, whenUncounted: triesWhenUncounted(supabase, email, said) });
+  const refusedForTheDay = () => (said.held ? QUARTER_LIMIT() : DAY_LIMIT());
   // While the new sign-up flow is on, more codes of one address can live at once: a wrong try is charged to
   // all of them, with one total over both routes (lib/join-flow/codes). Off: as it always was.
   let matchedId: string | null = null;
-  if (await joinFlow) {
-    const checked = await matchCode(supabase as never, email, code);
+  if (flowOn) {
+    const checked = await matchCode(supabase as never, email, code, ask.key, withinTheDay);
+    if (checked.answer === 'held') return refusedForTheDay();
     if (checked.answer === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
     if (checked.answer === 'right') matchedId = checked.id;
   } else {
@@ -184,13 +308,15 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
     if (!claimed || claimed.length === 0) {
       return NextResponse.json({ error: 'too-many' }, { status: 429 });
     }
+    if (!(await withinTheDay())) return refusedForTheDay();
     // A resend does not void the earlier mail. Members tap "send" again while the first
     // mail is still on its way (or the PWA and the app each send one), then type the
     // code from the mail that arrived first — which is not always the newest row. Only
-    // checking the newest told them a code we had just mailed was wrong. Every live
-    // code for the address counts; the attempt slot claimed above (on the newest row)
-    // still bounds the guesses, and the send window caps live codes at MAX_SENDS.
-    if (codeMatches(email, code, row.code_hash)) matchedId = row.id;
+    // checking the newest told them a code we had just mailed was wrong. This device's
+    // live codes count, and the address's newest live one (the app and the browser may
+    // each have asked); the attempt slot claimed above, always on this device's newest
+    // row, bounds the guesses to MAX_ATTEMPTS a set of codes.
+    if (storedCodeMatches(email, code, row.code_hash)) matchedId = row.id;
     else {
       const { data: siblings } = await supabase
         .from('login_codes')
@@ -199,8 +325,12 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
         .gt('expires_at', new Date().toISOString())
         .lt('attempts', MAX_ATTEMPTS)
         .order('created_at', { ascending: false })
-        .limit(MAX_SENDS + 1);
-      matchedId = (siblings ?? []).find((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash))?.id ?? null;
+        .order('id', { ascending: false })
+        .limit(MAX_RECENT);
+      const live = (siblings ?? []) as Array<{ id: string; code_hash: string }>;
+      const newest = live[0] && !mine(live[0].code_hash) ? [live[0]] : [];
+      matchedId = [...live.filter((s) => mine(s.code_hash)).slice(0, MAX_SENDS + 1), ...newest]
+        .find((s) => s.id !== row.id && storedCodeMatches(email, code, s.code_hash))?.id ?? null;
     }
   }
   if (!matchedId) {
@@ -268,18 +398,19 @@ export async function POST(request: Request) {
   // Read next to the check of a code, not before it: a slow answer is waited for once, not twice.
   const neutral = !token && (body?.action === 'send' || body?.action === 'verify') ? neutralAnswerOn(supabase as never) : Promise.resolve(false);
 
+  const ask: CodeAsk = { key: deviceKey(body?.device), signedInBefore: signedInHereBefore(request, email) };
   try {
     if (body?.action === 'send') {
-      if (!(await neutral)) return await sendCode(supabase, email, request);
+      if (!(await neutral)) return await sendCode(supabase, email, request, ask);
       await afterAnswer(async () => {
-        const res = await sendCode(supabase, email, request);
+        const res = await sendCode(supabase, email, request, ask);
         if (!res.ok) console.error('[email-code] no code went out', res.status);
       });
       return NextResponse.json({ ok: true, neutral: true });
     }
 
     if (body?.action === 'verify') {
-      const res = await verifyCode(supabase, email, body?.code, request);
+      const res = await verifyCode(supabase, email, body?.code, request, ask);
       if ((res.status !== 401 && res.status !== 429) || !(await neutral)) return res;
       await noSoonerThan(startedAt);
       return NextResponse.json({ error: 'expired' }, { status: 401 });
