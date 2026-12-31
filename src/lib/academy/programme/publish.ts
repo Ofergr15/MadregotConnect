@@ -59,7 +59,7 @@ async function weekFor(db: Db, p: Person, week: string, plan: ParsedWorkout[], t
 }
 
 /** Writes and sends. Throws only before anything was written (RevChanged, a read that failed). The answer is in the row it returns, and `recorded: false` = the row could not be written at the end. */
-export async function publishProgramme(db: Db, caller: VerifiedCaller, week: string, row: DraftRow, scope: Scope, opts: { send: boolean; notify: boolean; levels?: number[] }): Promise<{ row: DraftRow; recorded: boolean }> {
+export async function publishProgramme(db: Db, caller: VerifiedCaller, week: string, row: DraftRow, scope: Scope, opts: { send: boolean; notify: boolean; levels?: number[]; /** Another draft's own question to the owner (./group-week.ts). */ askKey?: string }): Promise<{ row: DraftRow; recorded: boolean }> {
   const startedAt = Date.now(), late = () => Date.now() - startedAt >= STOP_AFTER_MS;
   const today = israelToday(), me = caller.athleteId!;
   let doc: ProgrammeDoc = settled(row, scope);
@@ -150,7 +150,7 @@ export async function publishProgramme(db: Db, caller: VerifiedCaller, week: str
           days: planOf(doc.levels[g.level]).filter((w) => daysFrom(week, today).includes(w.dayOfWeek)).length }),
         updated: false, weeks: [week],
       });
-      const { waits, lost } = await askForMany(db, list, { packKey: `academy-programme:${week}:${me}${opts.levels ? `:${opts.levels.join(',')}` : ''}`, askAs: academyWeekAsk([week]), own: { today } });
+      const { waits, lost } = await askForMany(db, list, { packKey: opts.askKey ?? `academy-programme:${week}:${me}${opts.levels ? `:${opts.levels.join(',')}` : ''}`, askAs: academyWeekAsk([week]), own: { today } });
       for (const [id, g] of toTell) g.message = waits.has(id) ? 'waits' : lost.has(id) ? 'lost' : 'sent';
     } else for (const [, g] of toTell) g.message = 'not_yet';
   }

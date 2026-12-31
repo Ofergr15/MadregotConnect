@@ -1151,6 +1151,11 @@ carries `ph-no-capture`. A list past 500 says how many are missing. The answer n
 
 Recorded exposure change, **2026-12-30** (native screens that needed fields the app never got; all additive, own data unless said): (1) `GET /api/load-sleep` nights carry `bedtime`/`wake` ("HH:MM", null when unknown) — new stored health data (migration 470, `athlete_wellness.sleep_start_local/sleep_end_local`, nullable, no backfill), same gate as before (flag `own_load_sleep`, 404 under 21 and in view-as). (2) `GET /api/club/summary` (any verified member) gains `km.academy` — bare aggregate numbers, **null while 2 or fewer members are academy** — and `mine`, the viewer's OWN pack only (id, name, rank, packsRanked, ranToday, packRanToday, packSize); `packRanToday` is **null for a pack of 2 or fewer**, because with the viewer's own `ranToday` it would say whether the one other member ran. No names, ids or faces of others. (3) `GET /api/wellness` days cap 31→56 and `maxHr {profileBpm, observedBpm}`, own data, no-store. (4) Academy trainee day cards carry `watchDelivery` (pending/received/failed + a retry hint enum, never the raw error), derived from `workout_deliveries` rows that already drove `onWatch`/`sentAt`. (5) `GET/PATCH /api/me/my-data` — max HR, zones, VO2 series, pace ranges; self-or-staff via `mayActFor`, 404 in view-as; the PATCH writes only `athletes.max_hr_bpm` (integer 120..230 or null) and changes only how that athlete's own %-HR plan steps are graded. Security-reviewed before merge; migration 470 is pasted by hand like all others.
 
+Recorded change, **2026-12-31** (flag `group_weeks`, admin-only, **default off**; no migration): one week for one pack, for a level of the academy or
+for one coach's trainees, and another trainee's week as a draft (`/api/plan-builder/group-week`, `docs/contracts/group-weeks.md`). A pack's own week is
+`body.packWeeks[n]` on the club's version, and `weekly_plans` then holds three lists plus `builder`: read a club week by lane, never `workouts` alone, and
+write the row only through `rowOf` (`lib/plan-builder/pack-weeks.ts`). A coach reads and writes only their own trainees; no new personal data is read.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

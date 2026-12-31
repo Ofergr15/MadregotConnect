@@ -53,6 +53,7 @@ import { shiftPaces } from './schedule';
 import { keepOverwritten, keepReplaced } from './timed-beside';
 import { carryMark, lacksMark } from '@/lib/plans/carry-mark';
 import { hasDayWithoutNumbers, keepSavedKeys, lostNumbers } from '@/lib/plans/keep-keys';
+import { ownPacks, rowOf, withOwnPacks } from './pack-weeks';
 import { claimTold, firstTelling, mayTellOfVersion, nextRoundHour, onlyMarks, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
 import { hourPeople } from './week-told-clock';
 import { errorCode, noteSwallowed, swallow } from '@/lib/errors/swallowed';
@@ -108,6 +109,7 @@ export interface VersionRow {
 }
 export interface PublishOpts { notify: boolean; push: boolean; overwriteWatch: boolean; message?: string | null; scope?: 'affected' | 'everyone';
   /** Switch saturday_plan_push: 'hour' = the coach chose neither "now" nor a time, so it is told at the next round hour (./week-told). */ announce?: 'now' | 'hour';
+  /** Only one pack's own week changed (./pack-week-publish): nobody else is sent to or told, also when the watches had nothing yet. */ packAlone?: true;
   /** "Week X of the preparation", as the coach typed it: before the number by the club's dates (./prep). */ prepWeek?: number }
 
 // ── Parse jobs ──────────────────────────────────────────────────────────────
@@ -121,6 +123,9 @@ const READING_ENDS_MS = 6 * 60_000;
 const OPEN = ['queued', 'running'];
 /** A draft of lib/academy/programme: not listed or opened as a reading of the week. */
 export const ACADEMY_PROGRAMME_STAGE = 'academy_programme';
+/** The same for a draft of ./group-week.ts. */
+export const GROUP_WEEK_STAGE = 'group_week';
+export const isCoachDraft = (stage: unknown) => stage === ACADEMY_PROGRAMME_STAGE || stage === GROUP_WEEK_STAGE;
 /**
  * For how long the same file is given the reading that has it. Shorter than READING_ENDS_MS: the app stops waiting after 5
  * minutes, and its "try again" must not meet a dead one. A reading starts right after the reply, so one that is still
@@ -163,7 +168,7 @@ export async function listParseJobs(db: Db, weekStart: string, by: string) {
     .eq('created_by', by).eq('week_start', weekStart).neq('status', 'cancelled').gte('created_at', since(READINGS_KEPT_MS))
     .order('created_at', { ascending: false }).limit(20)) as any[];
   // One programme for the academy (item 156) is a row of this table too, and not a reading of this week.
-  return rows.filter((r) => r.stage !== ACADEMY_PROGRAMME_STAGE).filter((r) => !OPEN.includes(r.status) || Date.parse(r.created_at) > Date.now() - READING_ENDS_MS).map((r) => {
+  return rows.filter((r) => !isCoachDraft(r.stage)).filter((r) => !OPEN.includes(r.status) || Date.parse(r.created_at) > Date.now() - READING_ENDS_MS).map((r) => {
     const { id, status, stage, inputKind, elapsedSec } = jobView(r);
     return { id, status, stage, inputKind, elapsedSec, createdAt: new Date(r.created_at).toISOString() };
   });
@@ -410,7 +415,7 @@ async function groupSeed(db: Db, week: string, who: string, opts: { liveOnly?: b
 }
 /** The week with every pack's paces: a web-planner week recorded with pack 1's list alone is read from its plan row. */
 async function packsOf(db: Db, v: VersionRow): Promise<unknown> {
-  if (!recordedFrom(v) || !v.plan_id) return v.body;
+  if (!recordedFrom(v) || !v.plan_id) return ownPacks(v.body).length ? rowOf(v.body) : v.body;
   const row = check(await db.from('weekly_plans').select('parsed_workouts').eq('id', v.plan_id).maybeSingle()) as { parsed_workouts?: { group1?: ParsedWeeklyPlan } } | null;
   const first = row?.parsed_workouts?.group1?.workouts;
   return Array.isArray(first) && sameWeek(first, v.body?.workouts ?? []) ? row!.parsed_workouts : v.body;
@@ -460,6 +465,8 @@ export async function weekState(db: Db, week: string, me: string, who: Who = nul
     week, published, draft: draft && isLatePublish(draft) ? { ...draft, late: true } : draft, ...await audienceOrUnread(db, who),
     diff: { changes, groups: affectedGroups(changes), message: changeMessage(changes) },
     lock: lockView(lock, me), push, lastWeek,
+    // The packs a publish of this week leaves as they are.
+    ...(!who && ownPacks(published?.body).length ? { ownPacks: ownPacks(published?.body) } : {}),
     ...(noWatchYet ? { noWatchHasWeek: true } : {}), ...(prepWeek ? { prepWeek } : {}),
     ...(published && isTaken(published) ? { publishing: isCut(published) ? 'cut' : 'running' } : draft?.source?.cutAt ? { publishing: 'cut' } : {}),
     ...(who ? { athleteId: who, fromClub } : {}),
@@ -873,7 +880,7 @@ const inTurn = <T>(db: Db, who: Who, week: string, write: () => Promise<T>) => (
 async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, status: string, who: Who, by: string | null) {
   if (!who) await assertOneWeek(db, week);
   const row: { coach_id: string; week_start_date: string; parsed_workouts: any; status: string; athlete_id?: string; original_input?: string } =
-    { coach_id: COACH_ID, week_start_date: week, parsed_workouts: normalizeParsedWorkouts(body), status };
+    { coach_id: COACH_ID, week_start_date: week, parsed_workouts: rowOf(body), status };
   const existing = await legacyRowOf(db, week, who);
   const saved = existing
     ? check(await db.from('weekly_plans').update(row).eq('id', existing).select('id').single())
@@ -995,7 +1002,7 @@ async function giveBackHand(db: Db, v: VersionRow): Promise<void> {
  */
 const whileItsRow = (db: Db, v: VersionRow, planId: string, who: Who, write: () => Promise<unknown>) => inWeekTurn(db, who ?? CLUB, v.week_start, async () => {
   const row = check(await db.from('weekly_plans').select('parsed_workouts').eq('id', planId).maybeSingle()) as { parsed_workouts: unknown } | null;
-  if (!row || stableJson(row.parsed_workouts) !== stableJson(normalizeParsedWorkouts(v.body))) return false;
+  if (!row || stableJson(row.parsed_workouts) !== stableJson(rowOf(v.body))) return false;
   await write();
   return true;
 });
@@ -1218,7 +1225,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   const everyone = await athletesForPush(db, null, who).catch(release);
   const targets = everyone.filter((a) => !scope || (a.groupNo && scope.includes(a.groupNo)));
   // Who hears of it stays whoever it changed; the watches may be everybody's.
-  const firstOnWatch = !who && prev && opts.push ? await firstWatchSend(db, v.week_start, prev, () => everyone) : null;
+  const firstOnWatch = !who && prev && opts.push && !opts.packAlone ? await firstWatchSend(db, v.week_start, prev, () => everyone) : null;
   const watches = !firstOnWatch ? targets
     : [...firstOnWatch.to, ...targets.filter((a) => !firstOnWatch.to.includes(a) && !firstOnWatch.youth.has(a.id))];
 
@@ -1227,6 +1234,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
   const write = async () => {
     if (await clubRow() !== clubWas) throw new ClubWeekWritten();
+    if (!who && prev) v = { ...v, body: withOwnPacks(v.body, prev.body) };
     v = await withRowMarks(db, v, who); // first: a mark that is kept is no change of the week
     v = await withRowKeys(db, v, who);
     if (who) v = await draftOnWeekNow(db, v, who);
@@ -1292,7 +1300,8 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   const ofPrev = prev ? await closeWaiting(db, prev.id) : [];
   waited.push(...ofPrev);
   // Only marks: it is still the week they are waiting for, so nobody loses their turn, also with nothing sent to watches.
-  const marks = !!prev && sameWorkouts(prev, v);
+  // So is a pack's own week without the watches: the others still wait for theirs.
+  const marks = !!prev && (sameWorkouts(prev, v) || (!!opts.packAlone && !opts.push));
   // A real change that goes to watches: who waits to be tried again waits for this week instead. Without the watch: as before.
   const carries = marks || (!!prev && !!opts.push);
   const carried = !carries ? [] : await carryRetries(db, prev!.id, v.id, marks ? undefined : new Set(everyone.map((a) => a.id as string)));
@@ -1318,6 +1327,8 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   let announceAt: string | null = null, toldNow = 0, notTold = false;
   const soFar = tells ? await versionsFor(db, v.week_start, who).catch(() => []) : [];
   const waits = tellAt(soFar, israelToday()), waiting = !!waits && waits.getTime() > Date.now();
+  // The club's first message still waits for its hour: the pack hears of its week then, with everybody.
+  if (opts.packAlone && waiting) opts = { ...opts, notify: false };
   let first = tells && (!changes || firstTelling(soFar)?.id === v.id || waiting);
   // Without a message of its own it may still wait: the coach only marked workouts, and the first message stands.
   let later = first && (opts.announce === 'hour' || (!opts.notify && waiting));
@@ -1645,10 +1656,16 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
   const quiet = v.publish_opts?.announce === 'hour' || (v.publish_opts?.notify === false && await messageWaits(db, v))
     || (!v.athlete_id && !opts.toOne && await watchMessageHeld());
   const workouts = normalizeWorkoutParts(v.body).workouts;
+  const own = v.athlete_id ? undefined : normalizeParsedWorkouts(v.body).packWeeks;
   // The club week: each runner their own pack's paces, all three in the step's text, as every other
   // sender of it (lib/plans/watch-paces). A trainee's week is one person's and goes as written.
   const packs = v.athlete_id ? null : splitIntoGroups({ workouts });
-  const weekOf = (a: { pack?: PaceGroupKey | null }) => (packs ? withGroupPaces(packs[a.pack ?? 'group2'].workouts, packs) : workouts);
+  // A pack with a week of its own (./pack-weeks): that one, with no other pack's paces.
+  const alone = own ? splitIntoGroups({ workouts, packWeeks: own }) : null;
+  const weekOf = (a: { pack?: PaceGroupKey | null }) => {
+    const pack = a.pack ?? 'group2';
+    return !packs ? workouts : own?.[Number(pack.slice(-1)) as GroupNo] ? alone![pack].workouts : withGroupPaces(packs[pack].workouts, packs);
+  };
   const queue = [...athletes];
   let gone = false;
   const work = async () => {
