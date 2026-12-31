@@ -190,9 +190,6 @@ html:has(.lp) {
 [dir=rtl] .lp h1 {
   text-align: right;
 }
-.lp h1 .narrow {
-  display: none;
-}
 .lp .go {
   display: grid;
   justify-self: end;
@@ -530,8 +527,10 @@ html:has(.lp) {
   min-height: 44px;
 }
 
-/* Phone only: the long sections as rows that open in place. */
-.lp .folds {
+/* Phone only: the second photo, the times beside the names, and the closed row at the end. */
+.lp .phone-ph,
+.lp .tracks .time,
+.lp .fold {
   display: none;
 }
 
@@ -561,7 +560,7 @@ html:has(.lp) {
   .lp header {
     height: calc(60px + env(safe-area-inset-top, 0px));
     grid-template-columns: auto 1fr;
-    padding: env(safe-area-inset-top, 0px) 20px 0;
+    padding: env(safe-area-inset-top, 0px) 24px 0;
   }
   .lp header .logo {
     height: 28px;
@@ -575,11 +574,55 @@ html:has(.lp) {
   .lp header nav a {
     padding-inline-end: 0;
   }
-  /* A phone gets the team photo alone and the line in three rows. The photo is as tall as leaves
-     room for the button; at its tallest it keeps everybody and drops the edge of the flag. */
+  /* Two screens on a phone. The first says who: the line across the page, the whole team, one
+     button. The second asks which: a running photo, which peeks in under the button, and the four
+     tracks, a line each. Everything else is one closed row. */
+  .lp .about,
+  .lp .values,
+  .lp .split,
+  .lp #business,
+  .lp .end,
+  .lp .go .who,
+  .lp .tracks small,
+  .lp footer img {
+    display: none;
+  }
+  .lp .hero {
+    display: flex;
+    flex-direction: column;
+    --w: min(100vw - 48px, 460px);
+  }
+  .lp .hero .say,
+  .lp .go {
+    display: contents;
+  }
+  .lp h1 {
+    order: -1;
+    padding: 10px 24px 26px;
+    font-size: 1px;
+    line-height: .98;
+  }
+  .lp h1 br {
+    display: none;
+  }
+  /* Each line fills the width: the factors are Heebo Black's width of that line. */
+  .lp h1 span {
+    display: block;
+    font-size: calc(var(--w)*var(--k));
+    letter-spacing: -.02em;
+  }
+  .lp h1 span:nth-of-type(1) {
+    --k: .1955;
+  }
+  .lp h1 span:nth-of-type(2) {
+    --k: .125;
+  }
+  .lp h1 span:nth-of-type(3) {
+    --k: .1428;
+  }
   .lp .band-ph {
     display: block;
-    height: clamp(170px, calc(100svh - 378px), 74vw);
+    height: clamp(170px, calc(100svh - 236px - 46vw), 70vw);
   }
   .lp .band-ph img:not([width]) {
     display: none;
@@ -589,67 +632,62 @@ html:has(.lp) {
     aspect-ratio: auto;
     object-position: 0 78%;
   }
-  .lp .hero .say {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    min-height: 0;
-    padding: 20px 20px 0;
+  .lp .hero .btn {
+    margin: 24px 24px 0;
+    min-height: 56px;
+    width: auto;
   }
-  .lp h1 {
-    font-size: min(10.8vw, 60px);
+  .lp .activity {
+    padding: 36px 0 0;
   }
-  .lp h1 .narrow {
-    display: inline;
+  .lp .activity h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .lp .go {
-    gap: 20px;
+  .lp .phone-ph {
+    display: block;
+    height: 76vw;
+    max-height: 420px;
   }
-  .lp .who {
-    font-size: 18px;
+  .lp .phone-ph img {
+    object-position: 50% 80%;
   }
   .lp .tracks {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
+    margin: 18px 24px 0;
   }
   .lp .tracks a {
-    border-top: 1px solid var(--line);
-    padding: 12px 0;
+    border-top: 0;
+    padding: 0;
+    min-height: 58px;
     align-items: center;
   }
-  /* The page is short on a phone: what the club is, the tracks, the values. The rest is closed rows. */
-  .lp .about,
-  .lp .split,
-  .lp #business,
-  .lp .end {
-    display: none;
+  .lp .tracks a > span {
+    flex: 1;
   }
-  .lp section {
-    padding-top: 36px;
+  .lp .tracks b {
+    font-size: min(21px, 5.2vw);
   }
-  .lp h2 {
-    font-size: 28px;
-  }
-  .lp .head {
-    margin-bottom: 14px;
-  }
-  .lp .tracks {
-    margin-top: 10px;
-  }
-  .lp .folds {
+  .lp .tracks .time {
     display: block;
-    padding-top: 8px;
-    padding-bottom: 28px;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
   }
-  .lp details {
+  .lp .fold {
+    display: block;
+    margin: 18px 24px 0;
     border-top: 1px solid var(--line);
   }
   .lp summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
     min-height: 60px;
-    padding: 10px 0;
+    font-weight: 700;
     cursor: pointer;
     list-style: none;
     -webkit-tap-highlight-color: transparent;
@@ -657,20 +695,7 @@ html:has(.lp) {
   .lp summary::-webkit-details-marker {
     display: none;
   }
-  .lp summary b {
-    display: block;
-    font-weight: 900;
-    font-size: 19px;
-    line-height: 1.25;
-  }
-  .lp summary small {
-    display: block;
-    font-size: 16px;
-    line-height: 1.4;
-    color: var(--soft);
-  }
   .lp summary svg {
-    flex: none;
     width: 24px;
     color: var(--blue);
     transition: transform .2s ease-out;
@@ -680,24 +705,13 @@ html:has(.lp) {
   }
   .lp .open {
     display: grid;
-    gap: 12px;
-    padding: 2px 0 22px;
+    gap: 14px;
+    padding: 2px 0 20px;
   }
-  /* The five values are one row to swipe; the next card peeks in so it is clear there are more. */
-  .lp .wall {
-    display: flex;
-    gap: 10px;
-    margin: 0 calc(var(--gut)*-1);
-    padding: 2px var(--gut) 26px;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: var(--gut);
-    scrollbar-width: none;
-  }
-  .lp .wall .flip {
-    flex: 0 0 min(58vw, 260px);
-    height: min(74vw, 330px);
-    scroll-snap-align: start;
+  .lp footer {
+    border-top-color: transparent;
+    padding: 0 24px 14px;
+    justify-content: center;
   }
   .lp .btn {
     width: 100%;

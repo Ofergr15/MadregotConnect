@@ -32,42 +32,20 @@ function Partners() {
   );
 }
 
-function BusinessRows() {
-  const t = useTranslations('landing');
-  return <ul className="rows">{(['businessRow1', 'businessRow2', 'businessRow3'] as const).map((k) => <li key={k}>{t(k)}</li>)}</ul>;
-}
-
-/** A row that opens in place. The shared name lets the browser keep one open at a time. */
-function Fold({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
-  return (
-    <details name="landing-more">
-      <summary><span><b><bdi>{title}</bdi></b>{note && <small>{note}</small>}</span><ChevronDown aria-hidden="true" /></summary>
-      <div className="open">{children}</div>
-    </details>
-  );
-}
-
-/** A phone gets the long sections as four closed rows; the wide sections are hidden there. */
+/** A phone gets the long sections as one closed row at the end; the wide sections are hidden there. */
 function PhoneMore() {
   const t = useTranslations('landing');
   return (
-    <section className="folds">
-      <Fold title={t('aboutTitle')}>
-        <p>{t('aboutFounded')}</p>
-        <p><b>{t('visionTitle')}:</b> {t('visionLead')}</p>
+    <details className="fold">
+      <summary>{t('aboutTitle')}<ChevronDown aria-hidden="true" /></summary>
+      <div className="open">
+        <p><b>{t('aboutToday')}</b></p>
         <p>{t('visionText')}</p>
-        <p><b>{t('proofValenciaTitle')}:</b> {t('proofValenciaText')}</p>
-      </Fold>
-      <Fold title={t('coachName')} note={t('headCoach')}>
-        <p>{t('seniorCoach')}</p>
-        <p>{t('academyCoach')}</p>
-      </Fold>
-      <Fold title={t('academySupport')} note={t('partnersTitle')}><Partners /></Fold>
-      <Fold title={t('businessName')} note={t('businessLead')}>
-        <BusinessRows />
-        <a className="btn" href={LINKS.business}>{t('contactUs')}</a>
-      </Fold>
-    </section>
+        <p><b>{t('coachName')}, {t('headCoach')}.</b> {t('seniorCoach')}</p>
+        <Partners />
+        <a className="link" href={LINKS.business}><bdi>{t('businessName')}</bdi></a>
+      </div>
+    </details>
   );
 }
 
@@ -85,7 +63,7 @@ export function LandingSections() {
         <div><h2>{t('visionTitle')}</h2><p className="who">{t('visionLead')}</p><p className="lead">{t('visionText')}</p></div>
       </section>
 
-      <section>
+      <section className="values">
         <div className="head"><h2>{t('valuesTitle')}</h2><span>{t('valuesHint')}</span></div>
         <div className="wall">
           {VALUES.map((v) => (
@@ -140,7 +118,7 @@ export function LandingSections() {
             <h2><bdi>{t('businessName')}</bdi></h2>
             <p className="lead">{t('businessLead')}</p>
           </div>
-          <BusinessRows />
+          <ul className="rows">{(['businessRow1', 'businessRow2', 'businessRow3'] as const).map((k) => <li key={k}>{t(k)}</li>)}</ul>
           <a className="btn" href={LINKS.business}>{t('contactUs')}</a>
         </div>
       </section>

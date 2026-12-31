@@ -64,13 +64,13 @@ describe('landing page', () => {
     expect(container.querySelector('.about')!.textContent).toContain(he.landing.visionLead);
   });
 
-  it('a phone gets the long sections as closed rows that say who we are, the coach, the partners and business', () => {
+  it('a phone gets the long sections as one closed row: who we are, the coach, the partners, business', () => {
     const { container } = page();
-    const rows = [...container.querySelectorAll<HTMLDetailsElement>('.folds details')];
-    expect(rows.map((r) => r.open)).toEqual([false, false, false, false]);
+    const fold = container.querySelector<HTMLDetailsElement>('.fold')!;
+    expect(fold.open).toBe(false);
     const L = he.landing;
-    [L.visionLead, L.academyCoach, 'HOKA', L.businessRow1].forEach((words, i) => expect(rows[i].textContent).toContain(words));
-    expect(rows[3].querySelector('a')!.getAttribute('href')).toBe(LINKS.business);
+    for (const words of [L.aboutToday, L.coachName, 'HOKA', L.businessName]) expect(fold.textContent).toContain(words);
+    expect(fold.querySelector('a')!.getAttribute('href')).toBe(LINKS.business);
   });
 
   it('every photo it names is in public/', () => {
