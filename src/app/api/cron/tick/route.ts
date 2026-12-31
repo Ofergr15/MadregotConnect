@@ -1,6 +1,7 @@
 import { errorCode } from '@/lib/errors/swallowed';
 import * as Sentry from '@sentry/nextjs';
 import { monitorCron } from '@/lib/sentry/cron';
+import { reportClubCounts } from '@/lib/monitor/club-counts';
 import { LATE_PUBLISH_HOURS, TICK_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
@@ -1113,6 +1114,9 @@ async function run(request: Request) {
   } catch (err) {
     cron.fail('session photo folders closing', err);
   }
+
+  // How many members, sign-ups and versions, for the owner's monitoring screen (lib/monitor/club-counts): numbers only.
+  after(() => reportClubCounts(supabase));
 
   // "מדרגות במספרים" kept warm (lib/club-numbers/access): recomputed when 10+ minutes old, after the
   // reply, so the admin's home never waits on the year's runs. Never fails the tick.
