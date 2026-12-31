@@ -45,6 +45,8 @@ export interface ProgrammeDoc {
   source: { kind: 'text' | 'image' | 'pdf'; text: string | null };
   levels: Record<string, LevelDraft>;
   unknown: UnknownLevel[];
+  /** The club's group days when it was read: where the "אימון קבוצתי" switches start (./group-marks.ts). */
+  groupDays?: number[];
   publication: Publication | null;
 }
 export interface DraftRow { id: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; error_code: string | null; created_at: string; result: ProgrammeDoc }
