@@ -109,7 +109,9 @@ const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_co
   // From the app of 28.12.
   'native_packs_both', 'native_watch_send_words', 'native_watch_fix_send', 'native_watch_send_ready', 'native_first_week_connect', 'native_online_home_more', 'native_trainee_contact_more', 'native_trainee_menu_page', 'native_trainee_week_ways', 'native_one_share_sheet', 'native_share_hidden_door', 'native_plan_detail', 'native_injured_pack', 'native_trainee_health_rows', 'native_messages_by_bell',
   // App 33, and the feed's pack card after it.
-  'native_academy_one_programme', 'native_feed_pack_card'] as const;
+  'native_academy_one_programme', 'native_feed_pack_card',
+  // Every runner's own races, with an emoji (31.12).
+  'native_next_race'] as const;
 const ADDED: readonly string[] = [...ADDED_ON, ...ADDED_OFF];
 
 type Row = Record<string, unknown>;
