@@ -5,15 +5,24 @@ import { postLoginPath } from '@/lib/auth/landing';
 // Strava (lib/auth/email-code). Two steps in one sheet: the address, then the six
 // digits. `autocomplete="one-time-code"` lets iOS offer the code from the mail
 // notification, so on an iPhone it is usually one tap.
+// Drawn like the website's sign-up (components/join/SignupFlow), since 31.12.
 
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
+import Image from 'next/image';
+import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { getSupabase } from '@/lib/supabase/client';
 import { useStravaLogin } from '@/lib/auth/use-strava-login';
+import type { LoginErrorText } from '@/lib/auth/login-error';
+import { cn } from '@/lib/utils';
+import { DOOR_GRID, DoorSide, FOCUS, INPUT, PRIMARY } from '@/components/join/door';
 
-export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+const LINK = cn('inline-flex min-h-[44px] items-center rounded-xl px-1 text-base text-[#55555B] underline disabled:opacity-60', FOCUS);
+
+/** `notice`: why a sign-in that left this page (Strava) came back without a session. */
+export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; onOpenChange: (o: boolean) => void; notice?: LoginErrorText | null }) {
   const t = useTranslations('emailCodeSheet');
   const locale = useLocale();
   const help = helpWhatsAppHref(t('helpMessage'));
@@ -81,75 +90,98 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
     }
   };
 
-  // For everybody, whatever the address: the screen never says whether it is known.
-  const toJoin = <a href="/register" className="flex min-h-[44px] items-center justify-center text-sm font-bold text-brand-600 underline">{t('toJoin')}</a>;
+  const back = () => {
+    if (step === 'email') return onOpenChange(false);
+    setStep('email');
+    setError(null);
+  };
+  const wrong = error || (step === 'email' ? strava.error : null);
+  const alert = wrong && <p id="signin-wrong" role="alert" className="mt-2 text-[15px] font-semibold leading-snug text-[#B42318]">{wrong}</p>;
+  const edge = { borderColor: wrong ? '#B42318' : '#CFCDC6' };
+  const backButton = (
+    <button type="button" onClick={back} className={cn('inline-flex h-12 items-center gap-1 rounded-xl px-3 text-[17px] font-semibold text-ink-900', FOCUS)}>
+      <ChevronRight className="h-6 w-6 ltr:rotate-180" aria-hidden="true" />{t('back')}
+    </button>
+  );
+  const h1 = 'mt-5 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
+  const small = 'text-[15px] leading-relaxed text-[#55555B]';
 
+  if (!open) return null;
   return (
     // A top-anchored full-screen layer, not a bottom sheet: on iOS the keyboard pushed the
     // bottom drawer off-screen ("everything jumps up", 25.11). Content at the top never sits
     // under the keyboard.
-    !open ? null : (
     <div role="dialog" aria-modal="true" aria-label={t('title')} dir={locale === 'he' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[310] overflow-y-auto bg-page px-5 pb-[env(safe-area-inset-bottom)] pt-[calc(env(safe-area-inset-top)+16px)]">
-      <div className="mx-auto flex max-w-md items-center justify-between pb-4">
-        <h2 className="text-xl font-black text-ink-700">{t('title')}</h2>
-        <button type="button" aria-label={t('close')} onClick={() => onOpenChange(false)} className="min-h-[44px] min-w-[44px] text-2xl text-ink-500">×</button>
+      className={cn('fixed inset-0 z-[310] overflow-y-auto overscroll-contain bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)}>
+      <div className="mx-auto flex min-h-full w-full max-w-[520px] flex-col">
+        {/* Taller where the button still stands above the keyboard. */}
+        <div className="relative h-[calc(84px+env(safe-area-inset-top))] shrink-0 overflow-hidden lg:hidden [@media(min-height:740px)]:h-[calc(150px+env(safe-area-inset-top))]">
+          <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="520px" className="object-cover object-[50%_40%]" />
+          <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-[#FBF6EC]/95 to-[#FBF6EC]/0 px-2 pb-3 pt-[calc(6px+env(safe-area-inset-top))]">{backButton}</div>
+        </div>
+        <div className="relative -mt-6 flex flex-1 flex-col rounded-t-[28px] bg-[#F6F5F1] px-6 pt-[26px] lg:mt-0 lg:justify-center lg:rounded-none lg:px-10 lg:pt-4">
+          <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto self-start" />
+          <div className="-ms-3 mt-3 hidden lg:block">{backButton}</div>
+          {step === 'email' ? (
+            <form noValidate onSubmit={send}>
+              <h1 className={h1}>{t('title')}</h1>
+              {notice && (
+                <div role="alert" className="mt-4 rounded-xl bg-[#FBE9E7] px-3.5 py-2.5 text-base font-semibold leading-snug text-[#A12A1B]">
+                  {notice.text}
+                  {notice.debug && <p className="mt-1 text-sm font-normal">{t.rich('reportCode', { code: notice.debug, bdi: (c) => <bdi dir="ltr">{c}</bdi> })}</p>}
+                </div>
+              )}
+              <label htmlFor="signin-email" className="mb-2 mt-6 block text-[17px] font-semibold leading-tight">{t('emailLabel')}</label>
+              <input
+                id="signin-email" type="email" inputMode="email" autoComplete="email" dir="ltr" required autoFocus
+                value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@mail.com"
+                aria-invalid={!!wrong} aria-describedby={wrong ? 'signin-wrong' : undefined}
+                className={cn(INPUT, 'h-14')} style={edge}
+              />
+              {alert}
+              <button type="submit" disabled={busy || !email.trim()} className={cn(PRIMARY, 'mt-3.5')}>{busy ? t('sending') : t('sendCode')}</button>
+              <div className="my-5 flex items-center gap-3 text-[15px] text-[#55555B]"><span className="h-px flex-1 bg-[#DAD8D1]" />{t('or')}<span className="h-px flex-1 bg-[#DAD8D1]" /></div>
+              {/* 12 of 62 members joined through Strava and have no real email on file (25.11), so
+                  Strava sign-in stays available here as the fallback for them. */}
+              <button type="button" disabled={busy || strava.loading} onClick={strava.signIn}
+                className={cn('flex min-h-[56px] w-full items-center justify-center rounded-[18px] border-[1.5px] border-[#1D1E26] bg-white px-5 text-[17px] font-bold text-ink-900 disabled:opacity-60', FOCUS)}>
+                {t('strava')}
+              </button>
+              <p className={cn(small, 'mt-2.5 text-center')}>{t('stravaHint')}</p>
+            </form>
+          ) : (
+            <form noValidate onSubmit={verify}>
+              <h1 className={h1}>{t('codeTitle')}</h1>
+              <p className="mt-2 text-base leading-normal text-[#55555B]">
+                {t.rich(neutral ? 'neutral' : 'sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-900">{chunks}</bdi> })}
+              </p>
+              <input
+                aria-label={t('codeLabel')} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} dir="ltr" required autoFocus
+                value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))} placeholder="000000"
+                aria-invalid={!!wrong} aria-describedby={wrong ? 'signin-wrong' : undefined}
+                className={cn('mt-[18px] h-[76px] w-full rounded-[20px] border-2 bg-white pl-2.5 text-center text-4xl font-bold tracking-[10px] text-ink-900 placeholder:text-[#9A9890]', FOCUS)}
+                style={{ borderColor: wrong ? '#B42318' : '#1D1E26' }}
+              />
+              {alert}
+              <button type="submit" disabled={busy || code.length !== 6} className={cn(PRIMARY, 'mt-3.5')}>{busy ? t('checking') : t('signIn')}</button>
+              <div className="mt-2 flex justify-between">
+                <button type="button" onClick={() => send()} disabled={busy} className={LINK}>{t('resend')}</button>
+                <button type="button" onClick={back} className={LINK}>{t('otherEmail')}</button>
+              </div>
+              {/* Nothing comes for an address the club doesn't have — say what to do then,
+                  rather than leave them waiting (Chen Becher, 2026-10-20). */}
+              <p className={cn(small, 'mt-4')}>
+                {!neutral && t('notArrived')}
+                {help && <> <a href={help} target="_blank" rel="noopener noreferrer" className={cn('font-semibold text-ink-900 underline', FOCUS)}>{t('whatsapp')}</a></>}
+              </p>
+              <p className={cn(small, 'mt-1.5')}>{t('waitingApproval')}</p>
+            </form>
+          )}
+          {/* For everybody, whatever the address: the screen never says whether it is known. */}
+          <div className="mt-6 pb-[max(14px,env(safe-area-inset-bottom))] text-center"><a href="/register" className={LINK}>{t('toJoin')}</a></div>
+        </div>
       </div>
-      <div className="mx-auto max-w-md pb-4">
-        {step === 'email' ? (
-          <form onSubmit={send} className="flex flex-col gap-3">
-            <p className="text-sm leading-relaxed text-ink-500">{t('intro')}</p>
-            <input
-              type="email" inputMode="email" autoComplete="email" dir="ltr" required autoFocus
-              value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
-              className="h-[52px] rounded-xl border border-page bg-card px-4 text-base text-ink-700 focus:border-brand-600 focus:outline-none"
-            />
-            {(error || strava.error) && <p className="text-sm font-semibold text-accent-red">{error || strava.error}</p>}
-            <button type="submit" disabled={busy || !email.trim()} className="min-h-[52px] rounded-pill bg-brand-600 text-base font-black text-white disabled:opacity-50">
-              {busy ? t('sending') : t('sendCode')}
-            </button>
-            <div className="flex items-center gap-3 py-1 text-sm font-bold text-ink-500"><span className="h-px flex-1 bg-current opacity-30" />{t('or')}<span className="h-px flex-1 bg-current opacity-30" /></div>
-            {/* 12 of 62 members joined through Strava and have no real email on file (25.11), so
-                Strava sign-in stays available here as the fallback for them. */}
-            {/* text-ink-900, not white: white on #FC4C02 is 3.40:1 (under AA); ink-900 on the
-                true brand orange is 4.87:1. */}
-            <button type="button" disabled={busy || strava.loading} onClick={strava.signIn}
-              className="min-h-[52px] rounded-pill bg-[#FC4C02] text-base font-black text-ink-900 disabled:opacity-50">
-              {t('strava')}
-            </button>
-            <p className="text-center text-[13px] text-ink-500">{t('stravaHint')}</p>
-            {toJoin}
-          </form>
-        ) : (
-          <form onSubmit={verify} className="flex flex-col gap-3">
-            <p className="text-sm leading-relaxed text-ink-500">
-              {t.rich(neutral ? 'neutral' : 'sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-700">{chunks}</bdi> })}
-            </p>
-            {/* Nothing comes for an address the club doesn't have — say what to do then,
-                rather than leave them waiting (Chen Becher, 2026-10-20). */}
-            <p className="text-[13px] leading-relaxed text-ink-500">
-              {!neutral && t('notArrived')}
-              {help && <> <a href={help} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-600 underline">{t('whatsapp')}</a></>}
-            </p>
-            <p className="text-[13px] leading-relaxed text-ink-500">{t('waitingApproval')}</p>
-            <input
-              inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} dir="ltr" required autoFocus
-              value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))} placeholder="123456"
-              className="h-[60px] rounded-xl border border-page bg-card px-4 text-center text-[28px] font-black tracking-[0.3em] text-ink-700 focus:border-brand-600 focus:outline-none"
-            />
-            {error && <p className="text-sm font-semibold text-accent-red">{error}</p>}
-            <button type="submit" disabled={busy || code.length !== 6} className="min-h-[52px] rounded-pill bg-brand-600 text-base font-black text-white disabled:opacity-50">
-              {busy ? t('checking') : t('signIn')}
-            </button>
-            <div className="flex justify-between text-sm font-bold text-brand-600">
-              <button type="button" onClick={() => { setStep('email'); setError(null); }}>{t('otherEmail')}</button>
-              <button type="button" onClick={() => send()} disabled={busy}>{t('resend')}</button>
-            </div>
-            {toJoin}
-          </form>
-        )}
-      </div>
+      <DoorSide />
     </div>
-    )
   );
 }
