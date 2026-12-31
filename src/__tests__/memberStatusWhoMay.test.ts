@@ -4,7 +4,8 @@ import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID, SUPER_USER_EMAIL } from '@/lib/constants';
 
 const db = createMemoryDb({ schema: {
-  athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'name', 'email', 'approved', 'role', 'extra_roles', 'is_super_user', 'removed_at', 'created_at', 'last_seen_at', 'pending_group_id', 'pending_group_from'],
+  academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
+  athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'name', 'email', 'approved', 'role', 'extra_roles', 'is_super_user', 'removed_at', 'created_at', 'last_seen_at', 'pending_group_id', 'pending_group_from', 'academy_coach_id'],
   app_settings: ['key', 'value', 'updated_at'],
 } });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -15,7 +16,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), canGrantAdmin: (e?: string | null) => e === 'granter@example.test' }));
 vi.mock('@/lib/plans/easy-week-end', () => ({ easyWeekEnds: async () => async () => {} }));
-vi.mock('@/lib/academy/release-trainees', () => ({ releaseBeforeLeaving: async () => null }));
+vi.mock('@/lib/academy/release-trainees', () => ({ releaseTrainees: async () => ({ released: 0, orphaned: 0, kept: [] }), releaseBeforeLeaving: async () => null }));
 vi.mock('@/lib/lifecycle/events', () => ({ endLeaveOnRecord: async () => {} }));
 vi.mock('@/lib/stream/end-chat', () => ({ endChatSession: async () => {} }));
 vi.mock('@/lib/follows/club-sync', () => ({ syncClubFollows: async () => {} }));
@@ -164,10 +165,10 @@ describe('PUT /api/admin/users and an admin beside another role', () => {
     expect((await setRole('target@example.test', 'runner')).status).toBe(403);
     expect(row('target')).toMatchObject({ role: 'coach', extra_roles: ['academy_manager', 'admin'] });
   });
-  it('who may take admin takes both, leaves the other roles, and it is written down', async () => {
+  it('who may take admin takes both, and as a runner no staff role is left; it is written down', async () => {
     as('admin', { email: 'granter@example.test' });
     expect((await setRole('target@example.test', 'runner')).status).toBe(200);
-    expect(row('target')).toMatchObject({ role: 'runner', extra_roles: ['academy_manager'] });
+    expect(row('target')).toMatchObject({ role: 'runner', extra_roles: [] });
     const log = JSON.parse(db.tables.app_settings.find((r) => r.key === 'access_log')!.value as string);
     expect(log[0]).toMatchObject({ by: 'me-admin', athleteId: 'target', what: expect.stringContaining('− מנהל') });
   });
