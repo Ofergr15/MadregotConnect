@@ -530,6 +530,11 @@ html:has(.lp) {
   min-height: 44px;
 }
 
+/* Phone only: the long sections as rows that open in place. */
+.lp .folds {
+  display: none;
+}
+
 @media (max-width:1000px) {
   .lp .band-ph {
     height: 38vw;
@@ -608,24 +613,82 @@ html:has(.lp) {
   }
   .lp .tracks a {
     border-top: 1px solid var(--line);
-    padding: 16px 0;
+    padding: 12px 0;
     align-items: center;
   }
+  /* The page is short on a phone: what the club is, the tracks, the values. The rest is closed rows. */
   .lp .about,
-  .lp .band,
   .lp .split,
-  .lp .split.rev {
-    grid-template-columns: minmax(0, 1fr);
+  .lp #business,
+  .lp .end {
+    display: none;
   }
-  .lp .about .lead {
-    font-size: 17px;
+  .lp section {
+    padding-top: 36px;
+  }
+  .lp h2 {
+    font-size: 28px;
+  }
+  .lp .head {
+    margin-bottom: 14px;
+  }
+  .lp .tracks {
+    margin-top: 10px;
+  }
+  .lp .folds {
+    display: block;
+    padding-top: 8px;
+    padding-bottom: 28px;
+  }
+  .lp details {
+    border-top: 1px solid var(--line);
+  }
+  .lp summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 60px;
+    padding: 10px 0;
+    cursor: pointer;
+    list-style: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lp summary::-webkit-details-marker {
+    display: none;
+  }
+  .lp summary b {
+    display: block;
+    font-weight: 900;
+    font-size: 19px;
+    line-height: 1.25;
+  }
+  .lp summary small {
+    display: block;
+    font-size: 16px;
+    line-height: 1.4;
+    color: var(--soft);
+  }
+  .lp summary svg {
+    flex: none;
+    width: 24px;
+    color: var(--blue);
+    transition: transform .2s ease-out;
+  }
+  .lp details[open] summary svg {
+    transform: rotate(180deg);
+  }
+  .lp .open {
+    display: grid;
+    gap: 12px;
+    padding: 2px 0 22px;
   }
   /* The five values are one row to swipe; the next card peeks in so it is clear there are more. */
   .lp .wall {
     display: flex;
     gap: 10px;
     margin: 0 calc(var(--gut)*-1);
-    padding: 2px var(--gut) 24px;
+    padding: 2px var(--gut) 26px;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scroll-padding-inline: var(--gut);
@@ -635,15 +698,6 @@ html:has(.lp) {
     flex: 0 0 min(58vw, 260px);
     height: min(74vw, 330px);
     scroll-snap-align: start;
-  }
-  .lp .split>.ph,
-  .lp .split.rev>.ph {
-    order: 0;
-    position: static;
-    aspect-ratio: 16/9;
-    margin: 0 calc(var(--gut)*-1);
-    width: auto;
-    max-height: none;
   }
   .lp .btn {
     width: 100%;
@@ -655,7 +709,8 @@ html:has(.lp) {
     scroll-behavior: auto;
   }
   .lp .in,
-  .lp .btn {
+  .lp .btn,
+  .lp summary svg {
     transition: none;
   }
 }

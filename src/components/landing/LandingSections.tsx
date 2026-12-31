@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { FlipCard } from './FlipCard';
 import { LandingPhoto } from './LandingPhoto';
@@ -20,6 +20,54 @@ function Coach({ text }: { text: string }) {
   const t = useTranslations('landing');
   return (
     <div className="coach"><span>{t('headCoach')}</span><b>{t('coachName')}</b><p>{text}</p></div>
+  );
+}
+
+function Partners() {
+  const t = useTranslations('landing');
+  return (
+    <ul className="partners">
+      {PARTNERS.map(([name, field]) => <li key={name}><b><bdi>{name}</bdi></b><small>{t(field)}</small></li>)}
+    </ul>
+  );
+}
+
+function BusinessRows() {
+  const t = useTranslations('landing');
+  return <ul className="rows">{(['businessRow1', 'businessRow2', 'businessRow3'] as const).map((k) => <li key={k}>{t(k)}</li>)}</ul>;
+}
+
+/** A row that opens in place. The shared name lets the browser keep one open at a time. */
+function Fold({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <details name="landing-more">
+      <summary><span><b><bdi>{title}</bdi></b>{note && <small>{note}</small>}</span><ChevronDown aria-hidden="true" /></summary>
+      <div className="open">{children}</div>
+    </details>
+  );
+}
+
+/** A phone gets the long sections as four closed rows; the wide sections are hidden there. */
+function PhoneMore() {
+  const t = useTranslations('landing');
+  return (
+    <section className="folds">
+      <Fold title={t('aboutTitle')}>
+        <p>{t('aboutFounded')}</p>
+        <p><b>{t('visionTitle')}:</b> {t('visionLead')}</p>
+        <p>{t('visionText')}</p>
+        <p><b>{t('proofValenciaTitle')}:</b> {t('proofValenciaText')}</p>
+      </Fold>
+      <Fold title={t('coachName')} note={t('headCoach')}>
+        <p>{t('seniorCoach')}</p>
+        <p>{t('academyCoach')}</p>
+      </Fold>
+      <Fold title={t('academySupport')} note={t('partnersTitle')}><Partners /></Fold>
+      <Fold title={t('businessName')} note={t('businessLead')}>
+        <BusinessRows />
+        <a className="btn" href={LINKS.business}>{t('contactUs')}</a>
+      </Fold>
+    </section>
   );
 }
 
@@ -48,6 +96,8 @@ export function LandingSections() {
           ))}
         </div>
       </section>
+
+      <PhoneMore />
 
       <section id="senior" className="split">
         <div className="ph"><LandingPhoto name="senior" /></div>
@@ -80,9 +130,7 @@ export function LandingSections() {
             ))}
           </div>
           <div><h3>{t('academySupport')}</h3><p className="under">{t('partnersTitle')}</p></div>
-          <ul className="partners">
-            {PARTNERS.map(([name, field]) => <li key={name}><b><bdi>{name}</bdi></b><small>{t(field)}</small></li>)}
-          </ul>
+          <Partners />
         </div>
       </section>
 
@@ -92,7 +140,7 @@ export function LandingSections() {
             <h2><bdi>{t('businessName')}</bdi></h2>
             <p className="lead">{t('businessLead')}</p>
           </div>
-          <ul className="rows">{(['businessRow1', 'businessRow2', 'businessRow3'] as const).map((k) => <li key={k}>{t(k)}</li>)}</ul>
+          <BusinessRows />
           <a className="btn" href={LINKS.business}>{t('contactUs')}</a>
         </div>
       </section>
