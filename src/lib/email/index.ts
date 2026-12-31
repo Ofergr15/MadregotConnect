@@ -2,8 +2,7 @@ import { APP_URL } from '@/lib/constants';
 import { SETUP_GATE_FOR_ALL } from '@/lib/setup/flag';
 import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
-import { renderEmail, renderSetupProgress, renderJourney, renderSteps, renderScanOnPhone, renderSecondWay, renderTip, renderNextUp, renderBig, renderCall, esc, FONT, type SetupProgressRow } from './template';
-import { gapNames } from '@/lib/notifications/copy';
+import { renderEmail, renderJourney, renderSteps, renderScanOnPhone, renderSecondWay, renderTip, renderNextUp, renderBig, renderCall, esc, FONT } from './template';
 import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
 import { dayKey } from './day-key';
@@ -95,20 +94,20 @@ export async function notifyAdminNewUser(user: {
 }
 
 /**
- * The way in through the iPhone app, for whom there is a download link (lib/onboarding/app-link): the
- * download is the mail's one button, then the QR, the steps, and the browser for whoever has no iPhone.
+ * The way in once the iPhone app may be downloaded (lib/onboarding/app-link): one button that says it is for
+ * iPhone, and apart from it the home-screen app for Android (Ofer, 2026-12-31). `web` opens that one.
  */
 function iphoneWayIn(appLink: string, web: string, qr: string) {
   const testFlight = appLink.includes('testflight.apple.com');
   return {
     ctaOnTop: true,
-    cta: { label: 'הורדת האפליקציה', href: appLink },
+    cta: { label: 'להורדה לאייפון', href: appLink },
     bodyHtml: renderSteps([
-      { title: 'פותחים את הקישור באייפון' },
-      ...(testFlight ? [{ title: 'מורידים את TestFlight' }] : []),
-      { title: 'מתקינים את מדרגות' },
-      { title: 'נכנסים לחשבון' },
-    ]) + renderScanOnPhone(qr) + renderSecondWay('אין אייפון? נכנסים מהדפדפן.', { label: 'כניסה מהדפדפן', href: web }),
+      { title: 'פותחים את הכפתור באייפון' },
+      ...(testFlight ? [{ title: 'מורידים את TestFlight', sub: 'האפליקציה של Apple שממנה מתקינים' }] : []),
+      { title: 'מתקינים את מדרגות ונכנסים' },
+    ]) + renderSecondWay('יש לכם אנדרואיד? פותחים בטלפון ומוסיפים למסך הבית.', { label: 'לכניסה מאנדרואיד', href: web })
+      + renderScanOnPhone(qr),
   };
 }
 const WEEK_PLAN_NOTE = 'התוכנית השבועית מופיעה באפליקציה ברגע שהמאמן מפרסם אותה.';
@@ -282,8 +281,9 @@ export async function notifyAdminNewSignupRequest(req: {
  * v2, lib/onboarding/join-reminder): back to their own link, which opens the
  * install guide, with the same QR and Safari tip as the approval mail.
  */
-export async function notifyJoinReminder(user: { email: string; token: string; groupName?: string | null; athleteId?: string | null }): Promise<SendResult> {
+export async function notifyJoinReminder(user: { appLink?: string; email: string; token: string; groupName?: string | null; athleteId?: string | null }): Promise<SendResult> {
   const link = joinLinkV2(APP_URL, user.token, true);
+  const qr = `${APP_URL}/api/public/qr?t=${encodeURIComponent(user.token)}`;
   return sendEmail({
     template: 'join_reminder',
     to: user.email,
@@ -294,11 +294,12 @@ export async function notifyJoinReminder(user: { email: string; token: string; g
       eyebrow: 'תזכורת קטנה',
       title: 'עוד צעד אחד, ואתם בפנים',
       preheader: 'הכניסה לוקחת שלוש דקות, ואנחנו כאן אם משהו לא עובד.',
-      paragraphs: [`ראינו שעוד לא נכנסתם${user.groupName ? ` (${memberPackName(user.groupName)})` : ''}. זה לוקח שלוש דקות: נכנסים, ואז מוסיפים את האפליקציה למסך הבית. המסך יראה בדיוק איך.`],
-      bodyHtml: renderJourney(2, 'signInFirst'),
-      cta: { label: 'להתחלה', href: link },
-      afterCtaHtml: renderScanOnPhone(`${APP_URL}/api/public/qr?t=${encodeURIComponent(user.token)}`)
-        + renderTip('באייפון ההתקנה עובדת רק דרך <b>Safari</b>.'),
+      paragraphs: [`ראינו שעוד לא נכנסתם${user.groupName ? ` (${memberPackName(user.groupName)})` : ''}.`],
+      ...(user.appLink ? iphoneWayIn(user.appLink, `${APP_URL}/join/${user.token}`, qr) : {
+        bodyHtml: renderJourney(2, 'signInFirst'),
+        cta: { label: 'להתחלה', href: link },
+        afterCtaHtml: renderScanOnPhone(qr) + renderTip('באייפון ההתקנה עובדת רק דרך <b>Safari</b>.'),
+      }),
       notes: ['משהו לא עובד? פשוט תשיבו למייל הזה עם מספר טלפון, ונעזור.'],
     }),
   });
@@ -718,6 +719,8 @@ export async function notifyAthleteClaim(claim: {
  * the worst case being a member 73 days past approval who had logged in once and
  * never seen the app open.
  *
+ * Only for somebody who never got in: once they are in, no mail (Ofer, 2026-12-31).
+ *
  * That is also who it is for, in Ofer's words: the academy runners and the people
  * we sent an invitation to. Both gave us an address; a Strava-only sign-in never
  * did, and `realEmail()` at the call site is what keeps this off those rows.
@@ -733,32 +736,18 @@ export async function notifyAthleteClaim(claim: {
 export async function notifyEntryNudge(user: {
   email: string;
   name?: string | null;
-  /**
-   * Open setup-task keys, or `['login']` for somebody who never landed in the app.
-   * Resolved from the athlete row by the caller, never from a request body — this
-   * mail names things about a person.
-   */
-  gaps: string[];
   athleteId?: string | null;
-  /**
-   * The whole scored checklist, when the caller has it — and the entry-queue route
-   * does, because it computes computeSetupState() to derive `gaps` in the first place.
-   * With it this mail shows the same marked list as the snapshot instead of naming
-   * the missing items in a sentence; without it (or for somebody who never got in,
-   * where there is nothing to score yet) it falls back to the sentence.
-   */
-  setup?: { doneCount: number; total: number; rows: SetupProgressRow[] };
   /** Their personal join link: somebody who never got in is sent the way in, step by step. */
   token?: string | null;
+  appLink?: string;
   /** They are in a pack; without it the mail doesn't say so. */
   placed?: boolean;
 }): Promise<SendResult> {
   const who = (user.name || '').trim();
   const hey = who ? `${who}, ` : '';
-  const neverGotIn = user.gaps.includes('login');
-  // Never got in and has a personal link (Chen Becher, 2026-10-20): the simple way in —
+  // With a personal link (Chen Becher, 2026-10-20): the simple way in —
   // their link and the steps — instead of the generic sign-in page.
-  if (neverGotIn && user.token) {
+  if (user.token) {
     return sendEmail({
       template: 'entry_nudge',
       to: user.email,
@@ -770,7 +759,7 @@ export async function notifyEntryNudge(user: {
         title: `${hey}ככה נכנסים`,
         preheader: 'החשבון מאושר ומחכה. שלוש דקות מהטלפון, וזה מאחוריכם.',
         paragraphs: [`החשבון שלכם במדרגות מאושר${user.placed ? ', ואתם משובצים לדבוקה' : ''}. נשאר רק להיכנס.`],
-        ...(SETUP_GATE_FOR_ALL ? setupWayInBlocks(user.token, 'plural') : {
+        ...(SETUP_GATE_FOR_ALL ? setupWayInBlocks(user.token, 'plural', user.appLink) : {
           bodyHtml: renderSteps([
             { title: 'פותחים את הקישור בטלפון', sub: 'באייפון — ב-Safari' },
             { title: '"הכול נכון, ממשיכים" ואז Strava', sub: 'החשבון שכבר יש לכם' },
@@ -782,90 +771,18 @@ export async function notifyEntryNudge(user: {
       }),
     });
   }
-  // Hebrew only, like every other member-facing mail here: the club reads Hebrew and
-  // the notification-language setting is a push setting, not an inbox one.
-  const missing = gapNames('he', user.gaps);
-
   return sendEmail({
     template: 'entry_nudge',
     to: user.email,
     athleteId: user.athleteId ?? null,
-    subject: neverGotIn ? 'האפליקציה של מדרגות מחכה לכם' : 'נשאר לסדר כמה דברים באפליקציה',
+    subject: 'האפליקציה של מדרגות מחכה לכם',
     html: renderEmail({
-      eyebrow: neverGotIn ? 'החשבון שלכם מחכה' : 'כמעט שם',
-      title: neverGotIn ? `${hey}האפליקציה מחכה לכם` : `${hey}כמעט סיימתם`,
-      preheader: neverGotIn
-        ? 'החשבון מאושר, אבל האפליקציה עוד לא נפתחה אצלכם. הקישור כאן פותר את זה.'
-        : `נשאר ${missing.length > 1 ? 'כמה דברים קטנים' : 'דבר קטן אחד'} בפרופיל.`,
-      paragraphs: neverGotIn
-        ? [
-            'החשבון שלכם במדרגות מאושר וממתין — אבל עוד לא נכנסתם לאפליקציה.',
-            'הסיבה הנפוצה: התחברות מתוך אפליקציה אחרת (אינסטגרם, ווטסאפ) נפתחת בדפדפן פנימי שהאפליקציה לא רואה, ואז ההתחברות מצליחה והאפליקציה נשארת סגורה. הקישור למטה נפתח בדפדפן הרגיל של הטלפון, וזה פותר את זה.',
-          ]
-        : [
-            `נכנסתם לאפליקציה, ונשאר עוד ${missing.length > 1 ? 'כמה דברים קטנים' : 'דבר קטן אחד'} כדי שהיא תעבוד בשבילכם במלואה.`,
-            // The list itself is drawn below when the caller passed the state. Only
-            // when it didn't does it have to be said in a sentence.
-            ...(user.setup
-              ? []
-              : [missing.length ? `חסר: ${missing.join(', ')}.` : 'נשאר להשלים את ההגדרה בפרופיל.']),
-            'דקה בפרופיל וסיימנו.',
-          ],
-      bodyHtml: !neverGotIn && user.setup ? renderSetupProgress(user.setup) : undefined,
-      cta: neverGotIn
-        ? { label: 'להתחברות לאפליקציה', href: `${APP_URL}/login` }
-        : { label: 'להשלמת הפרופיל', href: `${APP_URL}/dashboard/profile` },
-      notes: neverGotIn
-        ? ['אם זה לא נפתח — פתחו את הקישור ישירות ב-Safari או ב-Chrome.']
-        : ['אם כבר סידרתם את זה — אין צורך לעשות כלום.'],
-    }),
-  });
-}
-
-// ── The 15-minute setup snapshot ─────────────────────────────────────────────────
-
-/**
- * "A quarter of an hour in — here is what's set and what isn't."
- *
- * The same snapshot as the push in lib/notifications/copy.ts, for the members with
- * no subscription to push to. One channel each, decided by snapshotChannel(), and
- * neither is sent to somebody who finished.
- *
- * Every row is MARKED — a green tick or a red cross — because that is the whole
- * request this mail answers: not "you have things left" but "these two are done,
- * these three are not, and here is why each one matters". The marks are text
- * glyphs on coloured discs rather than images: an inline `<img>` in a mail is a
- * tracking pixel to most clients and gets stripped, which would leave a checklist
- * with no checks in it.
- */
-export async function notifySetupSnapshot(user: {
-  email: string;
-  name?: string | null;
-  athleteId?: string | null;
-  doneCount: number;
-  total: number;
-  /** Already ordered (done first) and already localised — see snapshotRowCopy. */
-  rows: Array<{ name: string; hint: string; done: boolean }>;
-}): Promise<SendResult> {
-  const who = (user.name || '').trim();
-  const hey = who ? `${who}, ` : '';
-  const left = user.total - user.doneCount;
-
-  return sendEmail({
-    template: 'setup_snapshot',
-    to: user.email,
-    athleteId: user.athleteId ?? null,
-    subject: `${user.doneCount} מתוך ${user.total} — מה נשאר לכם באפליקציה`,
-    html: renderEmail({
-      eyebrow: 'רבע שעה בפנים',
-      title: `${hey}ככה זה נראה אצלכם עכשיו`,
-      preheader: `${user.doneCount} מתוך ${user.total} מסודרים${left ? `, נשאר ${left}` : ''} — הכל מסומן כאן בפנים.`,
-      paragraphs: [
-        'נכנסתם לאפליקציה לפני רבע שעה — הנה מה שכבר מסודר ומה שלא, כדי שלא תישארו עם חצי אפליקציה.',
-      ],
-      bodyHtml: renderSetupProgress(user),
-      cta: { label: 'להשלמת מה שנשאר', href: `${APP_URL}/dashboard/profile` },
-      notes: ['נשלח פעם אחת בלבד, ורק אם משהו חסר. אם כבר סידרתם הכל — לא יישלח כלום.'],
+      eyebrow: 'החשבון שלכם מחכה',
+      title: `${hey}האפליקציה מחכה לכם`,
+      preheader: 'החשבון מאושר, אבל האפליקציה עוד לא נפתחה אצלכם. הקישור כאן פותר את זה.',
+      paragraphs: ['החשבון שלכם מאושר, ועוד לא נכנסתם. הכפתור נפתח בדפדפן של הטלפון.'],
+      cta: { label: 'להתחברות לאפליקציה', href: `${APP_URL}/login` },
+      notes: ['אם זה לא נפתח, פתחו את הקישור ישירות ב-Safari או ב-Chrome.'],
     }),
   });
 }
@@ -1018,13 +935,12 @@ function setupWayInBlocks(token: string, you: 'plural' | 'single', appLink?: str
   return {
     bodyHtml: renderJourney(2, 'signInFirst')
       + renderSteps([
-        { title: 'פותחים את הקישור בטלפון', sub: 'באייפון — ב-Safari' },
+        { title: 'פותחים את הקישור בטלפון', sub: 'באייפון: ב-Safari' },
         { title: 'מאשרים את הפרטים ונכנסים', sub: p ? 'עם Strava, או עם קוד למייל הזה אם אין לכם' : 'עם Strava, או עם קוד למייל הזה אם אין לך' },
-        { title: 'מוסיפים למסך הבית', sub: 'סרטון קצר מראה איך, והאפליקציה נפתחת מחוברת' },
+        { title: 'מוסיפים למסך הבית', sub: 'סרטון קצר מראה איך' },
       ]),
     cta: { label: 'להתחלה', href: `${APP_URL}/join/${token}` },
-    afterCtaHtml: renderScanOnPhone(qr)
-      + renderTip('באייפון ההתקנה עובדת רק דרך <b>Safari</b>. אם המייל נפתח בתוך Gmail, המסך הראשון יסביר איך לעבור.'),
+    afterCtaHtml: renderScanOnPhone(qr),
     notes: [personal, p ? 'נתקעתם? פשוט תשיבו למייל הזה.' : 'נתקעת? פשוט להשיב למייל הזה.'],
   };
 }
@@ -1034,8 +950,8 @@ const academyWayInPreheader = SETUP_GATE_FOR_ALL
   ? 'נשארו שלוש דקות: להיכנס לאפליקציה ולהוסיף אותה למסך הבית.'
   : 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.';
 
-function academyInstallBlocks(token: string) {
-  if (SETUP_GATE_FOR_ALL) return setupWayInBlocks(token, 'single');
+function academyInstallBlocks(token: string, appLink?: string) {
+  if (SETUP_GATE_FOR_ALL) return setupWayInBlocks(token, 'single', appLink);
   return {
     bodyHtml: renderJourney(2)
       + renderNextUp('הבא בתור', 'מתקינים את האפליקציה בטלפון', 'דקה אחת, והמסך יראה לך בדיוק איך.')
@@ -1052,7 +968,7 @@ function academyInstallBlocks(token: string) {
 }
 
 
-export function academyAcceptedEmail(p: { name?: string | null; token: string | null; coachName?: string | null; coachCount?: number }): BuiltEmail {
+export function academyAcceptedEmail(p: { appLink?: string; name?: string | null; token: string | null; coachName?: string | null; coachCount?: number }): BuiltEmail {
   const who = firstName(p.name);
   if (p.token) {
     return {
@@ -1064,7 +980,7 @@ export function academyAcceptedEmail(p: { name?: string | null; token: string | 
         preheader: academyWayInPreheader,
         // No coach by name: several send these, and the mail is the academy's (Ofer, 2026-10-19).
         paragraphs: ['התוכנית, האימונים והמשוב מהמאמן שלך יגיעו אליך באפליקציה.'],
-        ...academyInstallBlocks(p.token),
+        ...academyInstallBlocks(p.token, p.appLink),
       }),
     };
   }
@@ -1093,7 +1009,7 @@ export function academyAcceptedEmail(p: { name?: string | null; token: string | 
 }
 
 export async function notifyAcademyAccepted(p: {
-  email: string; name?: string | null; token: string | null; coachName?: string | null; coachCount?: number; athleteId?: string | null; candidateId?: string | null; reminder?: boolean;
+  appLink?: string; email: string; name?: string | null; token: string | null; coachName?: string | null; coachCount?: number; athleteId?: string | null; candidateId?: string | null; reminder?: boolean;
 }): Promise<SendResult> {
   const built = remindered(academyAcceptedEmail(p), p.reminder);
   return sendEmail({
@@ -1141,7 +1057,7 @@ export async function notifyAcademyExistingForm(p: {
  * The existing trainee's way in, once the manager approved their form: the academy is
  * moving into the app. Same install section as a new trainee's acceptance.
  */
-export function academyMoveInEmail(p: { name?: string | null; token: string; coachName?: string | null; coachCount?: number }): BuiltEmail {
+export function academyMoveInEmail(p: { appLink?: string; name?: string | null; token: string; coachName?: string | null; coachCount?: number }): BuiltEmail {
   const who = firstName(p.name);
   return {
     subject: `${who ? `${who}, ` : ''}הכל מוכן — ככה נכנסים לאפליקציה`,
@@ -1152,13 +1068,13 @@ export function academyMoveInEmail(p: { name?: string | null; token: string; coa
       paragraphs: [
         'קיבלנו את הפרטים שלך, תודה. באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
       ],
-      ...academyInstallBlocks(p.token),
+      ...academyInstallBlocks(p.token, p.appLink),
     }),
   };
 }
 
 export async function notifyAcademyMoveIn(p: {
-  email: string; name?: string | null; token: string; coachName?: string | null; coachCount?: number; athleteId?: string | null; candidateId?: string | null; reminder?: boolean;
+  appLink?: string; email: string; name?: string | null; token: string; coachName?: string | null; coachCount?: number; athleteId?: string | null; candidateId?: string | null; reminder?: boolean;
 }): Promise<SendResult> {
   const built = remindered(academyMoveInEmail(p), p.reminder);
   return sendEmail({ template: p.reminder ? 'academy_install_reminder' : 'academy_move_in', to: p.email, fromName: ACADEMY_SENDER, replyTo: ADMIN_EMAIL, athleteId: p.athleteId ?? null, candidateId: p.candidateId ?? null, ...built });
@@ -1176,8 +1092,9 @@ export async function notifyAcademyApproved(user: {
   /** Null = they have an account and are signed in: nothing to join, the button opens the app. */
   token: string | null;
   athleteId?: string | null;
+  appLink?: string;
 }): Promise<SendResult> {
-  const built = academyAcceptedEmail({ name: user.name, token: user.token });
+  const built = academyAcceptedEmail({ name: user.name, token: user.token, appLink: user.appLink });
   return sendEmail({ template: 'academy_approved', to: user.email, fromName: ACADEMY_SENDER, replyTo: ADMIN_EMAIL, athleteId: user.athleteId ?? null, ...built });
 }
 

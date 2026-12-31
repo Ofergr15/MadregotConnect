@@ -21,7 +21,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import {
   trainingDayBeforeCopy, trainingEveningBeforeCopy, RSVP_ACTION_LABELS, newWeekProgramCopy,
   eventTomorrowCopy, eventClosingCopy, weeklyRecapCopy, syncStalledCopy,
-  setupSnapshotCopy, snapshotRowCopy, approvalRequestCopy, pushNotSentCopy,
+  setupSnapshotCopy, approvalRequestCopy, pushNotSentCopy,
 } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { reconcileResolvedReports } from '@/lib/feedback-notify';
@@ -32,11 +32,9 @@ import { NOTIFY_FANOUT_CONCURRENCY } from '@/lib/push';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import {
   SNAPSHOT_DELAY_MINUTES, SNAPSHOT_LATEST_MINUTES, snapshotChannel, snapshotDue,
-  snapshotLedgerTag, snapshotRows, snapshotWorthSending, type SnapshotChannel,
+  snapshotLedgerTag, snapshotWorthSending, type SnapshotChannel,
 } from '@/lib/onboarding/setup-snapshot';
 import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
-import { realEmail } from '@/lib/admin/entry-queue';
-import { notifySetupSnapshot } from '@/lib/email';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
@@ -1756,15 +1754,14 @@ async function run(request: Request) {
 //
 // Three guarantees, one each from setup-snapshot.ts:
 //   · silence for anybody who finished (snapshotWorthSending)
-//   · one channel, push or mail, never both (snapshotChannel)
+//   · a push or nothing, never a mail (snapshotChannel)
 //   · once ever, on a per-athlete ledger row (snapshotLedgerTag)
 // ═════════════════════════════════════════════════════════════════════════════
 
 const SNAPSHOT_SETTING_KEY = 'setup_snapshot';
 /**
  * S93, off unless the row says exactly 'on'. On: a new member with only the iPhone app counts as
- * having push, so they get the push instead of the mail, or instead of nothing when there is no
- * real address. That is a wider send, so the owner turns it on, separately from the snapshot.
+ * having push, so they get the push instead of nothing. That is a wider send, so the owner turns it on, separately from the snapshot.
  */
 const SNAPSHOT_IPHONE_KEY = 'setup_snapshot_iphone';
 
@@ -1780,7 +1777,7 @@ interface SnapshotOutcome {
   total: number;
   missing: string[];
   /** What actually happened — 'dry' means it was only computed. */
-  result: 'sent' | 'emailed' | 'unreachable' | 'dry' | 'already' | 'complete' | 'failed';
+  result: 'sent' | 'unreachable' | 'dry' | 'already' | 'complete' | 'failed';
 }
 
 async function runSetupSnapshots(
@@ -1862,10 +1859,8 @@ async function runSetupSnapshots(
         hasActiveShoe: !!athlete.active_shoe_id,
       });
 
-      const rowsForMail = snapshotRows(setup);
       const missing = setup.tasks.filter((t) => !t.done).map((t) => t.key as string);
-      const address = realEmail(athlete.email as string | null);
-      const channel = snapshotChannel({ hasPush, email: address });
+      const channel = snapshotChannel({ hasPush });
       const record = (result: SnapshotOutcome['result']) =>
         outcomes.push({
           athleteId,
@@ -1886,39 +1881,22 @@ async function runSetupSnapshots(
 
       if (!live) { record('dry'); continue; }
 
-      if (channel === 'push') {
-        await notifyAthlete({
-          athleteId,
-          kind: 'setup_snapshot',
-          copy: (locale) => setupSnapshotCopy(locale, {
-            name: athlete.name as string,
-            doneCount: setup.doneCount,
-            total: setup.totalCount,
-            gaps: missing,
-          }),
-          // Straight to the checklist the message is about.
-          url: '/dashboard/profile',
-          tag: 'setup-snapshot',
-        });
-        record('sent');
-      } else {
-        // Hebrew, like every member-facing mail here: the notification-language
-        // setting is a push setting, not an inbox one.
-        const result = await notifySetupSnapshot({
-          email: address as string,
+      await notifyAthlete({
+        athleteId,
+        kind: 'setup_snapshot',
+        copy: (locale) => setupSnapshotCopy(locale, {
           name: athlete.name as string,
-          athleteId,
           doneCount: setup.doneCount,
           total: setup.totalCount,
-          rows: rowsForMail.map((r) => ({ ...snapshotRowCopy('he', r), done: r.done })),
-        });
-        record(result.ok ? 'emailed' : 'failed');
-      }
+          gaps: missing,
+        }),
+        // Straight to the checklist the message is about.
+        url: '/dashboard/profile',
+        tag: 'setup-snapshot',
+      });
+      record('sent');
 
-      // The ledger goes in even for a mail Resend refused. This is a "we already
-      // reached out about your first quarter of an hour" record, and retrying it
-      // on the next tick would be the one thing worse than not sending it: the
-      // same stranger's message twice.
+      // Once ever, also for a push that was not taken.
       await supabase.from('scheduled_notifications').insert({
         kind: 'setup_snapshot',
         title_he: 'setup snapshot', body_he: tag,

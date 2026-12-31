@@ -905,6 +905,7 @@ only the gender is copied, onto an account that approval opened. Under 16 is ref
 Recorded exposure change, **2026-12-31** (the new mail pack): the approvers' mail on a new club request
 (`notifyAdminNewSignupRequest`, recipients unchanged) also carries the applicant's phone, best time and how they heard of
 the club; the applicant's own receipt repeats their name, pack and phone. Never the birth date, gender or a parent's phone.
+Owner's rule, same day: **no mail to somebody who is already in** about what is left to set up (a notification only), and none after a declined request (`signup_rejection_mail` stays off).
 Every mail renders through `renderEmail` (`lib/email/template.ts`); a new one never hand-rolls its HTML.
 
 Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):

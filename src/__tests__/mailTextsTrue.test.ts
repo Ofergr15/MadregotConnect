@@ -29,7 +29,7 @@ describe('sign in first, install last: the circles agree with the text', () => {
     ['approval', async () => { await notifyRegistrationApproved({ email: 'a@example.com', token: 't', groupName: 'Group 2' }); return last().html; }],
     ['academy acceptance', async () => academyAcceptedEmail({ name: 'Dana', token: 't' }).html],
     ['academy "all ready"', async () => academyMoveInEmail({ name: 'Dana', token: 't' }).html],
-    ['never came in', async () => { await notifyEntryNudge({ email: 'a@example.com', gaps: ['login'], token: 't', placed: true }); return last().html; }],
+    ['never came in', async () => { await notifyEntryNudge({ email: 'a@example.com', token: 't', placed: true }); return last().html; }],
     ['48-hour reminder', async () => { await notifyJoinReminder({ email: 'a@example.com', token: 't' }); return last().html; }],
   ];
   it.each(wayIn)('%s', async (_n, build) => {
@@ -80,9 +80,9 @@ describe('a pack is "דבוקה", and only for somebody who has one', () => {
   it('no pack, no such sentence', async () => {
     await notifyRegistrationApproved({ email: 'a@example.com', token: 't' });
     expect(last().text).not.toContain('שובצתם');
-    await notifyEntryNudge({ email: 'a@example.com', gaps: ['login'], token: 't' });
+    await notifyEntryNudge({ email: 'a@example.com', token: 't' });
     expect(last().text).not.toContain('דבוקה');
-    await notifyEntryNudge({ email: 'a@example.com', gaps: ['login'], token: 't', placed: true });
+    await notifyEntryNudge({ email: 'a@example.com', token: 't', placed: true });
     expect(last().text).toContain('משובצים לדבוקה');
   });
 });

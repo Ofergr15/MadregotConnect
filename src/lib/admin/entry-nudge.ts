@@ -1,11 +1,11 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete, pushReach } from '@/lib/push';
-import { entryGapsCopy, snapshotRowCopy } from '@/lib/notifications/copy';
+import { entryGapsCopy } from '@/lib/notifications/copy';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
-import { snapshotRows } from '@/lib/onboarding/setup-snapshot';
 import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
 import { realEmail } from '@/lib/admin/entry-queue';
 import { notifyEntryNudge } from '@/lib/email';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 
 // The entry reminder (push first, email when there is no device to push to), moved out of
 // POST /api/admin/entry-queue/nudge so POST /api/admin/joiners/remind sends the very same thing.
@@ -49,7 +49,7 @@ export async function nudgeOne(
   // about a member, so what it names has to come from the row, not from whatever
   // a client posted. Same rule as memberGaps — never landed inside the app is the
   // only gap worth mentioning to somebody who cannot get in.
-  const setupWith = (devices: boolean) => computeSetupState({
+  const setup = computeSetupState({
     hasGarminAuth: !!athlete.garmin_auth,
     hasStravaAuth: !!athlete.strava_auth,
     dataSource: (athlete.data_source as string) || null,
@@ -60,11 +60,10 @@ export async function nudgeOne(
     shirtSize: (athlete.shirt_size as string) || null,
     ...kitSizeSetupInput(athlete as unknown as Record<string, unknown>),
     shoeSize: (athlete.shoe_size as string) || null,
-    pushSubscriptions: devices ? 1 : 0,
+    pushSubscriptions: reachable ? 1 : 0,
     groupName: athlete.group_id ? 'set' : null,
     hasActiveShoe: !!athlete.active_shoe_id,
   });
-  let setup = setupWith(reachable);
   const gaps = athlete.last_seen_at
     ? setup.tasks
         .filter((t) => !t.done)
@@ -96,31 +95,19 @@ export async function nudgeOne(
   //
   // Never throws (lib/email/send.ts rule 2) and the push is already away, so a
   // Resend outage can only make this `false`.
-  if (reachable && push.subscriptions > 0 && push.delivered === 0 && !push.unsure) {
-    reachable = false;
-    setup = setupWith(false); // the mail says that notifications are still to be turned on
-  }
+  if (reachable && push.subscriptions > 0 && push.delivered === 0 && !push.unsure) reachable = false;
   let emailed = false;
   const address = realEmail(athlete.email as string | null);
-  if (!reachable && address) {
+  // Whoever got in once gets no mail about what is left, only the notice (Ofer, 2026-12-31).
+  if (!reachable && address && !athlete.last_seen_at) {
     const result = await notifyEntryNudge({
       email: address,
       name: athlete.name as string,
-      gaps,
       athleteId,
-      // Somebody who never got in gets their own link and the steps, not the generic sign-in.
+      // Their own link and the steps, not the generic sign-in.
       token: (athlete as { invite_token?: string | null }).invite_token ?? null,
       placed: !!athlete.group_id,
-      // The same marked checklist the snapshot mail draws, from the state that was
-      // computed above anyway. Note this list DOES include 'notifications', which
-      // `gaps` deliberately drops: a push cannot ask you to turn on push, but this
-      // is the inbox — and the only way this mail is being sent at all is that
-      // there was no device, which makes it the truest row in the list.
-      setup: {
-        doneCount: setup.doneCount,
-        total: setup.totalCount,
-        rows: snapshotRows(setup).map((row) => ({ ...snapshotRowCopy('he', row), done: row.done })),
-      },
+      appLink: await approvedAppLink(supabase as never, athleteId),
     });
     emailed = result.ok;
   }
