@@ -1423,8 +1423,17 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
 }
 
 export async function pushSummary(db: Db, versionId: string) {
-  const rows = (check(await db.from('plan_push_status').select('athlete_id, state, error_code, error, attempts, retry_at, updated_at, athletes!athlete_id(name, is_academy)').eq('version_id', versionId)) as any[]) || [];
-  const athletes = rows.map((r) => ({ athleteId: r.athlete_id, name: r.athletes?.name ?? '', academy: !!r.athletes?.is_academy, state: r.state, errorCode: reasonCode(r.state, r.error_code), attempts: r.attempts, retryAt: r.retry_at,
+  // No embed: plan_push_status.athlete_id has no foreign key (migration 187), so `athletes!athlete_id(...)` cannot resolve and the
+  // week answered 503 "migration pending". The names are read on their own; a failed read leaves them blank, never the summary.
+  const rows = (check(await db.from('plan_push_status').select('athlete_id, state, error_code, error, attempts, retry_at, updated_at').eq('version_id', versionId)) as any[]) || [];
+  const who = new Map<string, { name?: string; is_academy?: boolean }>();
+  if (rows.length) {
+    try {
+      const { data } = await db.from('athletes').select('id, name, is_academy').in('id', rows.map((r) => r.athlete_id));
+      for (const a of (data || []) as any[]) who.set(a.id, a);
+    } catch { /* names stay blank */ }
+  }
+  const athletes = rows.map((r) => ({ athleteId: r.athlete_id, name: who.get(r.athlete_id)?.name ?? '', academy: !!who.get(r.athlete_id)?.is_academy, state: r.state, errorCode: reasonCode(r.state, r.error_code), attempts: r.attempts, retryAt: r.retry_at,
     ...(r.state === 'sent' || r.error_code === 'nothing_to_send' ? besideSent(r.error_code, r.error) : {}), ...(sentNoWorkout(r.state, r.error) ? { nothingNew: true as const } : {}) }));
   const count = (s: string) => athletes.filter((a) => a.state === s).length;
   // Of those counted as sent: whose send put no workout on the watch. Not there when there is nobody.
