@@ -6,6 +6,8 @@ import { internalErrorBody } from '@/lib/api-error';
 import { cronPaused } from '@/lib/cron-pause';
 import { isSunday, shouldSend, yourWeekCopy, yourWeekNumbers, yourWeekWindows, YOUR_WEEK_URL } from '@/lib/weekly-summary/your-week';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { isAuthorizedCron } from '@/lib/cron/auth';
+import { monitorCron } from '@/lib/sentry/cron';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,15 +20,12 @@ export const dynamic = 'force-dynamic';
  * the audience is only athletes with the default-off `your_week_push` flag enabled (opt-in).
  * Turning it into a real send is a separate, reviewed change.
  */
-export async function GET(request: Request) {
-  return run(request);
-}
+export const GET = monitorCron('/api/cron/your-week', (request) => run(request));
 
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   try {
-    const secret = process.env.CRON_SECRET;
-    if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+    if (!isAuthorizedCron(request)) {
       return NextResponse.json({ error: 'Unauthorized', code: 'unauthorized' }, { status: 401 });
     }
     const url = new URL(request.url);

@@ -4,6 +4,8 @@ import { cronPaused } from '@/lib/cron-pause';
 import { internalErrorBody } from '@/lib/api-error';
 import { summaryPushWindow } from '@/lib/weekly-summary/summary-push';
 import { dryRunWeekSummaryPush } from '@/lib/weekly-summary/summary-push-server';
+import { isAuthorizedCron } from '@/lib/cron/auth';
+import { monitorCron } from '@/lib/sentry/cron';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -22,14 +24,11 @@ export const maxDuration = 60;
  * Auth: `Authorization: Bearer <CRON_SECRET>`; fails CLOSED when CRON_SECRET is unset —
  * the answer lists member ids and their weekly numbers.
  */
-export async function GET(request: Request) {
-  return run(request);
-}
+export const GET = monitorCron('/api/cron/week-summary-push', (request) => run(request));
 
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+  if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: 'Unauthorized', code: 'unauthorized' }, { status: 401 });
   }
   const atRaw = new URL(request.url).searchParams.get('at');
