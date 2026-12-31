@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**725 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **466 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**766 enablement keys**: 244 server-gated, 16 read only by web UI, 0 read only on the native branch, **506 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -105,7 +105,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `valencia_v4` | ולנסיה v4 — עיצוב מלא חדש | off |  | — | — | — | — | catalog-only |
 | `valencia_v4_extras` | ולנסיה v4 — מסלול, לו״ז ומידע בעיצוב החדש | off |  | — | — | — | — | catalog-only |
 | `race_live_phone` | שיתוף מיקום מהטלפון במרוץ | off |  | `app/api/race-live/[eventId]/position/route.ts` | — | `lib/dev-seed/review-demo.ts` | — | server-gated |
-| `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/academy/progress/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +15 | — | catalog-only |
+| `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/academy/progress/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +16 | — | catalog-only |
 | `coach_workouts_table` | צוות: טבלת כל האימונים בטווח תאריכים | on |  | `app/api/coach/workouts/route.ts` | — | — | — | server-gated |
 | `garmin_reauth_banner` | באנר: לחבר מחדש את גרמין | on |  | — | `components/GarminReauthBanner.tsx` | — | — | web-read |
 | `garmin_account_change` | חיבור חשבון גרמין אחר: לשלוח שוב את הימים הקרובים | off |  admin-only | `lib/garmin/account-change.ts` | — | — | — | server-gated |
@@ -129,7 +129,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
 | `u21_entry` | הרשמה ל-U21 (מאמן אישי) | off | yes | `lib/u21/flag.ts`, `lib/youth/world.ts` | `app/register/U21RegisterEntry.tsx` | `app/api/u21/register/route.ts`, `app/u21/U21Frame.tsx` +2 | — | server-gated |
-| `u21_contact_only` | U21: השארת פרטים והצוות מתקשר, בלי חשבון (לכל המועדון) | off | yes admin-only | `lib/u21/contact-server.ts` | `components/admin/AdminControlRoom.tsx` | `app/api/u21/contact/route.ts`, `app/api/u21/register/route.ts` +5 | — | server-gated |
+| `u21_contact_only` | U21: השארת פרטים והצוות מתקשר, בלי חשבון (לכל המועדון) | off | yes admin-only | `lib/join/signup-flow-server.ts`, `lib/u21/contact-server.ts` | `components/admin/AdminControlRoom.tsx` | `app/api/u21/contact/route.ts`, `app/api/u21/register/route.ts` +5 | — | server-gated |
 | `youth_no_weather_point` | נוער: בלי שליחת נקודת ההתחלה לשירות מזג האוויר | off |  | `app/api/activities/analysis/route.ts`, `lib/youth/no-weather-point.ts` | — | — | — | server-gated |
 | `youth_u21` | U21: אפליקציית הנוער (מעטפת נוער) | off |  | `app/api/youth/messages/route.ts`, `app/api/youth/registrations/[id]/approve/route.ts`, `app/api/youth/registrations/[id]/hold/route.ts` +4 | — | `lib/youth/messages-server.ts` | — | server-gated |
 | `youth_no_ai` | נוער: בלי מאמן AI בצ׳אט הריצה | off |  | `app/api/run-chat/[chatId]/ai/route.ts`, `lib/youth/flag-guard.ts`, `lib/youth/no-ai.ts` | — | `lib/ai-coach/service.ts` | — | server-gated |
@@ -568,7 +568,10 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `day_session_second` | אימון ליום אחד: אימון שני באותו תאריך, לדבוקות אחרות (מוצג, לא נשלח לשעון) | off |  admin-only | `lib/day-session/second.ts` | — | `app/api/day-session/route.ts`, `app/api/day-session/second/route.ts` +7 | — | server-gated |
 | `native_day_session_second` | אימון שני באותו תאריך: המסכים של המאמן באפליקציה (להפעיל יחד עם "אימון ליום אחד: אימון שני באותו תאריך") | off |  admin-only | — | — | — | — | catalog-only |
 | `native_prep_week_dates` | תכנון: מספר השבוע בהכנה והתאריכים שלו (אפליקציה) | off |  admin-only | `lib/plan-builder/prep.ts` | — | `app/api/plan-builder/config/route.ts` | — | server-gated |
+| `native_opening_film` | פתיחת האפליקציה המצוירת (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_today_screen` | מסך "היום" בראש השבוע: האימון של היום, והאם הוא ב-Garmin (אפליקציה) | off |  admin-only | `lib/plans/today-change.ts` | — | — | — | server-gated |
+| `native_trainee_pro` | מקצועי למתאמן: העיצוב החדש, עם תמונה למעלה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_coach_pro` | מקצועי למאמן: תמונת מצב לפי דבוקה, ומסך ריצה עם מפה וגרפים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `no_run_alert_handled` | צוות: התראת "בלי ריצה" אפשר לסמן "בטיפול", עם מי ומתי | off |  admin-only | — | — | `app/api/academy/members/route.ts`, `app/api/coach/alerts/handled/route.ts` +4 | — | catalog-only |
 | `plan_kept_outside` | אקדמיה: סימון "התוכנית נכתבת מחוץ למערכת", מעקב בלבד בלי שליחה לשעון (לכל המועדון) | off |  admin-only | — | — | `lib/watch/monitor-only.ts` | — | catalog-only |
 | `plan_kept_outside_person` | הסימון של מי שהתוכנית שלהם נכתבת מחוץ למערכת (נקבע בעמוד המתאמנים) | off |  admin-only | — | — | `lib/watch/monitor-only.ts` | — | catalog-only |
@@ -733,6 +736,43 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_trainee_menu_page` | ניהול › אקדמיה: תפריט שלוש הנקודות של המתאמן בעמוד הראשי במקום בעמוד השבוע (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_trainee_week_ways` | עורך השבוע של מתאמן: "איך מתחילים?" בשבוע ריק, ואימון מהספר או משורה אחת, אל הטיוטה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_one_share_sheet` | שיתוף: גיליון אחד לכל מה שהאפליקציה משתפת, קודם לאן ואז תצוגה של מה שיוצא (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_share_simple` | שיתוף ריצה: תמונה אחת גדולה, רקע, פרטים וכפתור שיתוף אחד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_new_look` | כל שאר מסכי החברים בשפה החדשה: פרופיל, שיאים, המועדון במספרים, אירועים, הגדרות, התראות והטבות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_library_r3` | ספר האימונים: לפי סוג אימון, מיון אחד ושם מלא על כל כרטיס (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_run_lane` | עמוד ריצה: תכנון מול ביצוע, כל חזרה בעמודה של היעד שלה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_entry_tour` | סיור בכניסה הראשונה לאפליקציה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_profile_setup` | מקצועי: כרטיס למה שחסר בפרופיל ובחיבור (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_member_card_more` | כרטיס חבר: המידע הנוסף על רץ מהמועדון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_today_v28g` | היום: הכרטיס של אימון שבוצע, עם טבעת ההתאמה לתוכנית (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_day_detail_r17` | פירוט היום: האימון כמדרגות, גובה לפי מאמץ ורוחב לפי אורך (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_pro_subtabs_r4` | מקצועי: הלשוניות הפנימיות עם קו מתחת לנבחרת (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_postrun_sheet` | אחרי ריצה: "איך היה?" בשני שלבים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_postrun_v5` | אחרי ריצה: סימון השלב, מי רואה ומה קורה עכשיו (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_report_sheet_v28b` | דיווח: פציעה, לא רצתי וריצה בלי שעון בגיליון אחד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_pain_followup_r8` | הדיווחים שלי: שורות בכרטיסים, ומי רואה אותם (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_comments_r8` | תגובות בפיד: המצב שבו עוד אין תגובות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_feed_v13` | פיד: כרטיסי ריצה בלבד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_share_run_r15` | שיתוף ריצה: חלק נפרד לקצב, מוצג או מוסתר (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_profile_u21` | הפרופיל שלי: ריבועי השיאים, וציר בצד שמאל של הגרפים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_my_data` | פרופיל: "הנתונים שלי", דופק במנוחה, גובה ומשקל (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_sleep_nights` | פרופיל: שינה, 7 לילות, לילה אחר לילה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_teammate_r15` | עמוד של חבר: קו הממוצע בגרף השבועי, עם המספר שלו (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_club_flagship` | מועדון: המספרים, ק״מ המועדון והדבוקות בעמודות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_event_flagship` | עמוד אירוע: תמונה, כרטיס, מתי ואיפה, ולוח הזמנים של היום (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_event_editor_r19` | עריכת אירוע: תמונת האירוע, החלפה ובחירה מהספרייה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_sponsors_r5` | הטבות: קישור לשותף, בלי קוד ובלי הוראות מימוש (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_notifications_v4` | התראות: רשימה עם שעות השקט והכניסה להגדרות בתחתית (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_connections_flagship` | השעון והחיבורים: כרטיס ל-Garmin וכרטיס ל-Strava, והדרך של התוכנית לשעון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_strava_connected_r2` | חיבורים: עמוד של Strava מחובר (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_connect_staff_hint` | חיבור שנכשל: אפשר לפנות לצוות המועדון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_r5` | הגדרות: פרטיות בטבלה, היסטוריית שיאים ומצבי קורא ה-PDF (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_hub_r20` | הגדרות: שלושה ריבועים למעלה, Garmin, Strava והתראות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_personal_read` | הגדרות: הפרטים האישיים לקריאה, עם כפתור עריכה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_settings_signout_sheet` | הגדרות: גיליון ליציאה מהחשבון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_help_about_r3` | עזרה ואודות: כותרת אחת וקבוצה "צריך עזרה?" (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_edge_states_r10` | השרת לא זמין, חשבון מושהה וצפייה בלבד: בתוך המסגרת של האפליקציה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_academy_home_order` | בית המתאמן באקדמיה: קודם היום, ואחריו הבקשות מהמאמן (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_coach_shell_r14` | מסך המאמן: מצבים ריקים ושורות פציעה והפסקה בעמוד הרץ (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `manager_share_run` | שיתוף ריצה של כל אחד על ידי מנהל, בלי שם ובלי תמונה | off |  admin-only | `app/api/activities/[id]/share/route.ts` | — | `lib/share/manager-run.ts` | — | server-gated |
 | `native_share_hidden_door` | שיתוף ריצה: מנתון שמוסתר בפיד לעמוד "מה מוצג בפיד" של אותה ריצה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_plan_detail` | מקצועי: האימון שלב אחר שלב, באותן שורות כמו בתוכנית המלאה (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -757,6 +797,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `signup_approved_mail_app` | הרשמה: מייל האישור למי ששלח מהאפליקציה, בלי הוראות התקנה (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | — | — | server-gated |
 | `approved_app_link` | הרשמה: קישור להורדת האפליקציה לאייפון במייל האישור ובדף ההצטרפות (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | `lib/onboarding/app-link.ts` | — | server-gated |
 | `signup_pending_words` | הרשמה באתר: שתי שורות הסבר במסך ההמתנה (לכל המועדון) | off | yes admin-only | — | — | `components/onboarding/SignupPendingWords.tsx` | — | catalog-only |
+| `web_signup_v3` | הרשמה באתר: העיצוב החדש, ארבעה מסלולים בדף אחד (לכל המועדון) | on |  admin-only | `lib/join/signup-flow-server.ts` | — | `app/register/layout.tsx`, `app/u21/page.tsx` +2 | — | server-gated |
 | `signup_mail_follows_routing` | הרשמה: המייל על בקשה חדשה נשלח למי שנבחר במסך ההתראות (לכל המועדון) | off |  admin-only | `lib/notifications/signup-mail.ts` | — | `lib/email/index.ts` | — | server-gated |
 | `shared_address_room` | הרשמה: מקום להרבה אנשים מאותה רשת, לשעות של אירוע (לכל המועדון) | off |  admin-only | `lib/onboarding/shared-address.ts` | — | — | — | server-gated |
 | `club_week_club_staff_only` | השבוע של המועדון: רק צוות המועדון שומר, מפרסם, מוחק ושולח אותו (לכל המועדון) | off |  admin-only | `lib/plans/write-gate.ts` | — | `lib/plan-builder/route-helpers.ts` | — | server-gated |

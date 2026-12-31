@@ -19,7 +19,7 @@ const MOST_TEXT = 30_000;
  *
  *   GET    ?week=                                  the draft, its levels, and who will get it
  *   POST   { week, text?, image?, replace? }       reads a plan (202, `state: "reading"`)
- *   PUT    { week, rev, action, … }                answer | approve | edit | take_from | leave_out | place
+ *   PUT    { week, rev, action, … }                answer | approve | edit | mark | take_from | leave_out | place
  *   DELETE ?week=&rev=                             start over: the draft is cancelled, not deleted
  */
 export async function GET(req: Request) {

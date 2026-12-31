@@ -1,3 +1,4 @@
+import { copySignupGender } from '@/lib/join/copy-gender';
 import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { accountOfRequest, forgetDeclinedPassword } from '@/lib/join-flow/account';
@@ -377,6 +378,9 @@ export async function POST(request: Request) {
     // Sign in with Apple joiner (migration 422): the verified sub captured at signup goes
     // onto the athlete, unless another athlete already holds it. Never fails the approval.
     if (athleteId) await carryAppleSubToAthlete(supabase, id, athleteId);
+
+    // What they picked on the website's form, only onto the account this approval opened. Never fails it either.
+    if (!existing) await copySignupGender(supabase, id, athleteId);
 
     // Approved is not yet in while a maintenance window is open. Never fails the approval: the card keeps its release button.
     let letThrough: { released: boolean; maintenance: boolean } | null = null;

@@ -126,7 +126,8 @@ describe('GET /api/race-live/{eventId}/status', () => {
     const text = JSON.stringify(body);
     expect(text).not.toContain('Secret');
     expect(text).not.toContain(HIDER);
-    expect(text).not.toContain('39.4');
+    // The place, not the clock: a time such as 15:32:39.497Z also holds 39.4.
+    expect(text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '')).not.toContain('39.4');
     expect(body.errors).toEqual([]);
   });
 

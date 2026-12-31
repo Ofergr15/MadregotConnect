@@ -1724,7 +1724,7 @@ export async function pushSummary(db: Db, versionId: string) {
   if (rows.length) {
     try {
       const { data } = await db.from('athletes').select('id, name, is_academy').in('id', rows.map((r) => r.athlete_id));
-      for (const a of (data || []) as any[]) who.set(a.id, a);
+      for (const a of (data || []) as Array<{ id: string; name?: string; is_academy?: boolean }>) who.set(a.id, a);
     } catch { /* names stay blank */ }
   }
   const athletes = rows.map((r) => ({ athleteId: r.athlete_id, name: who.get(r.athlete_id)?.name ?? '', academy: !!who.get(r.athlete_id)?.is_academy, state: r.state, errorCode: reasonCode(r.state, r.error_code), attempts: r.attempts, retryAt: r.retry_at,
@@ -2091,7 +2091,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
   if (turn.stop) return turn.stop;
   const { saved, existing, parsed, back } = turn;
   if (saved.error || !saved.data) return not(saved.error?.message ?? 'save failed', writeUnanswered(saved.error) ? { unclear: true } : {});
-  const planId = String((saved.data as any).id);
+  const planId = String((saved.data as { id: unknown }).id);
   // T122 (flag workout_library): the trainee's workouts into the library. Best effort, never throws.
   await saveWorkoutsToLibrary(db, { planId, parsed, by: w.by ?? w.enteredBy ?? null, personal: true });
   // A re-price that kept the row's status (setStatusOnUpdate:false, nothing sent) is not a

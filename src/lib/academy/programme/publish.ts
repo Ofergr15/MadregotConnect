@@ -9,6 +9,8 @@
  * A week of their own is never written over: it is looked for before, and once more in the write itself (`firstBy`), also when it has the very
  * same days: two people may publish one file at one moment, and only the one whose week it is tells the trainee.
  *
+ * `levels`: these alone. Nobody on another level is written, sent to or told, and nothing that failed there is tried again.
+ *
  * Whoever is away gets nothing at all: no week, and for one who had it before they were away, no watch and no message.
  */
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -57,14 +59,14 @@ async function weekFor(db: Db, p: Person, week: string, plan: ParsedWorkout[], t
 }
 
 /** Writes and sends. Throws only before anything was written (RevChanged, a read that failed). The answer is in the row it returns, and `recorded: false` = the row could not be written at the end. */
-export async function publishProgramme(db: Db, caller: VerifiedCaller, week: string, row: DraftRow, scope: Scope, opts: { send: boolean; notify: boolean }): Promise<{ row: DraftRow; recorded: boolean }> {
+export async function publishProgramme(db: Db, caller: VerifiedCaller, week: string, row: DraftRow, scope: Scope, opts: { send: boolean; notify: boolean; levels?: number[] }): Promise<{ row: DraftRow; recorded: boolean }> {
   const startedAt = Date.now(), late = () => Date.now() - startedAt >= STOP_AFTER_MS;
   const today = israelToday(), me = caller.athleteId!;
   let doc: ProgrammeDoc = settled(row, scope);
   const people: Record<string, PersonGave> = Object.fromEntries(Object.entries(doc.publication?.people ?? {}).map(([id, g]) =>
     // A publish that was cut while its messages went out.
     [id, g.message === 'sending' ? { ...g, message: 'unknown' as const } : { ...g }]));
-  const { left } = readiness(doc, scope);
+  const { left } = readiness(doc, scope, opts.levels);
   const byId = new Map(scope.people.map((p) => [p.id, p]));
 
   // What each is about to get, before anybody gets anything.
@@ -110,7 +112,7 @@ export async function publishProgramme(db: Db, caller: VerifiedCaller, week: str
   await note(claim);
 
   // 2. the watches
-  const mine = Object.entries(people).filter(([id, g]) => g.saved && byId.has(id) && !byId.get(id)!.away);
+  const mine = Object.entries(people).filter(([id, g]) => g.saved && (!opts.levels || opts.levels.includes(g.level)) && byId.has(id) && !byId.get(id)!.away);
   const handed = new Map<string, Handed>();
   let failed = 0, sent = 0;
   await eachOf(mine, async ([id, g]) => {
@@ -148,7 +150,7 @@ export async function publishProgramme(db: Db, caller: VerifiedCaller, week: str
           days: planOf(doc.levels[g.level]).filter((w) => daysFrom(week, today).includes(w.dayOfWeek)).length }),
         updated: false, weeks: [week],
       });
-      const { waits, lost } = await askForMany(db, list, { packKey: `academy-programme:${week}:${me}`, askAs: academyWeekAsk([week]), own: { today } });
+      const { waits, lost } = await askForMany(db, list, { packKey: `academy-programme:${week}:${me}${opts.levels ? `:${opts.levels.join(',')}` : ''}`, askAs: academyWeekAsk([week]), own: { today } });
       for (const [id, g] of toTell) g.message = waits.has(id) ? 'waits' : lost.has(id) ? 'lost' : 'sent';
     } else for (const [, g] of toTell) g.message = 'not_yet';
   }

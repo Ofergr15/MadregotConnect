@@ -12,7 +12,6 @@
   "app/academy/page.tsx",
   "app/auth/handoff/page.tsx",
   "app/open/page.tsx",
-  "app/page.tsx",
   "app/preview/academy-admin/page.tsx",
   "app/preview/academy-analysis/page.tsx",
   "app/preview/academy-areas/page.tsx",
