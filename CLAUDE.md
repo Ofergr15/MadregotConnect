@@ -896,7 +896,7 @@ the one `signup/status` already takes. Decided → 409 `already-decided`; an add
 Without `request` the route is as before. Contract `docs/native-contracts/signup-correction.md`, pinned by
 `src/__tests__/publicSignupCorrection.test.ts`.
 
-Recorded exposure change, **2026-12-31** (flag `web_signup_v3`, club scope, default off; `/register?signup=new` shows it while off): the
+Recorded exposure change, **2026-12-31** (flag `web_signup_v3`, club scope, on by default by the owner's decision of 31.12; an off club row brings the old form back): the
 website's new sign-up (`components/join/SignupFlow.tsx`, rules in `lib/join/signup-flow.ts`) also asks a birth date, a parent's phone under
 18 and an optional gender. `POST /api/public/signup` takes them as `personal` and keeps them only in `intake.joiner` (`webJoiner`, `proven: ''`:
 never a proof of the address), so the nightly erase covers them. Whoever approves reads the age and the parent's phone (`webJoinerLines`);

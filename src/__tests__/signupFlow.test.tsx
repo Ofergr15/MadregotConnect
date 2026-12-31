@@ -116,12 +116,12 @@ describe('the club\'s route', () => {
 });
 
 describe('the switch', () => {
-  it('is off until the club\'s row is on, and the answer is read again after half a minute', async () => {
+  it('is on, a club row that is off brings the old form back within half a minute, and U21 stays closed', async () => {
     forgetSignupSwitches();
-    expect(await signupFlowSwitches(0)).toEqual({ on: false, u21: false });
-    db.tables.feature_enablements.push({ feature: 'web_signup_v3', scope_type: 'club', scope_id: '*', enabled: true });
-    expect((await signupFlowSwitches(1_000)).on).toBe(false);
-    expect(await signupFlowSwitches(40_000)).toEqual({ on: true, u21: false });
+    expect(await signupFlowSwitches(0)).toEqual({ on: true, u21: false });
+    db.tables.feature_enablements.push({ feature: 'web_signup_v3', scope_type: 'club', scope_id: '*', enabled: false });
+    expect((await signupFlowSwitches(1_000)).on).toBe(true);
+    expect(await signupFlowSwitches(40_000)).toEqual({ on: false, u21: false });
   });
 });
 

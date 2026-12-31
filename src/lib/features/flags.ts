@@ -1862,8 +1862,8 @@ export const FEATURES = {
   signup_pending_words: { label: 'הרשמה באתר: שתי שורות הסבר במסך ההמתנה (לכל המועדון)', defaultEnabled: false },
   /** the website's sign-up in the 31.12 design (components/join/SignupFlow.tsx): four tracks on one page, birth date, and the academy's questions
    *  in the same flow. Read by the server alone (app/register/layout.tsx, app/u21/page.tsx); `?signup=new` shows it while this is off. Only the
-   *  club-wide row counts; admin-only. Off = the sign-up as before. */
-  web_signup_v3: { label: 'הרשמה באתר: העיצוב החדש, ארבעה מסלולים בדף אחד (לכל המועדון)', defaultEnabled: false },
+   *  club-wide row counts; admin-only. On since 31.12.2026 (owner); a club row that is off brings the sign-up as before. */
+  web_signup_v3: { label: 'הרשמה באתר: העיצוב החדש, ארבעה מסלולים בדף אחד (לכל המועדון)', defaultEnabled: true },
   /** who is mailed about a new join request, and about who still waits in the evening: the people chosen in התראות for "בקשת הרשמה", as the
    *  push, instead of the fixed list of approvers (lib/notifications/signup-mail.ts). Only the club-wide row counts; admin-only: it decides
    *  who gets an applicant's name and address. Off = the fixed list, as before. */
