@@ -41,7 +41,9 @@ export async function POST(request: Request) {
       const res = await fn(internal({ athleteId }));
       const json: any = await res.json().catch(() => ({}));
       const mine = Array.isArray(json?.results) ? json.results.find((r: any) => r?.athleteId === athleteId) : null;
-      const err = !res.ok ? `http_${res.status}` : mine?.error ? 'provider_error' : null;
+      // "No runs" / "No activities" are a sync that worked and found nothing new: not a failure to show the member.
+      const benign = typeof mine?.error === 'string' && /^(No runs|No activities returned)/.test(mine.error);
+      const err = !res.ok ? `http_${res.status}` : mine?.error && !benign ? 'provider_error' : null;
       return { synced: Number(mine?.synced ?? json?.synced ?? 0) || 0, error: err, ...(mine?.remaining ? { remaining: Number(mine.remaining) } : {}) };
     } catch {
       return { synced: 0, error: 'provider_error' };
