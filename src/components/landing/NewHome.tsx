@@ -14,6 +14,7 @@ const TRACKS = [
   { name: 'seniorName', text: 'seniorCard1', href: LINKS.club },
   { name: 'teamsName', text: 'teamsCard', href: LINKS.teams },
   { name: 'onlineName', text: 'onlineText', href: LINKS.online },
+  { name: 'u21Name', text: 'u21Text', href: LINKS.u21 },
 ] as const;
 
 /** On `/` the sign-in opens over the page (onSignIn); on /new-home it goes to `/?signin=1`. */

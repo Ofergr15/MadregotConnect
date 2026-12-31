@@ -57,11 +57,11 @@ describe('landing page', () => {
   it('the first screen says who, why and what, with a way to sign up for each', () => {
     const { container } = page();
     const hero = container.querySelector('.hero')!;
-    for (const key of ['aboutToday', 'visionLead', 'seniorName', 'teamsName', 'onlineName'] as const) {
+    for (const key of ['aboutToday', 'visionLead', 'seniorName', 'teamsName', 'onlineName', 'u21Name'] as const) {
       expect(hero.textContent).toContain(he.landing[key]);
     }
     expect([...hero.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
-      LINKS.join, LINKS.club, LINKS.teams, LINKS.online,
+      LINKS.join, LINKS.club, LINKS.teams, LINKS.online, LINKS.u21,
     ]);
   });
 

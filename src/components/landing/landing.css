@@ -153,13 +153,14 @@ html:has(.lp) {
    The photo file is 1280 px wide, so it is never drawn wider than 660: sharp on a 2x screen. */
 .lp .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 660px);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   gap: clamp(20px, 3vw, 36px) clamp(28px, 4vw, 60px);
   align-items: center;
   padding-top: clamp(16px, 3vh, 40px);
 }
 .lp .hero .ph {
   order: 2;
+  max-width: 660px;
 }
 .lp .hero .ph img {
   height: auto;
@@ -172,7 +173,7 @@ html:has(.lp) {
 }
 .lp h1 {
   font-weight: 900;
-  font-size: clamp(36px, 4.1vw, 56px);
+  font-size: clamp(30px, 4.1vw, 56px);
   line-height: 1;
   letter-spacing: -.02em;
   text-transform: uppercase;
@@ -204,12 +205,12 @@ html:has(.lp) {
   order: 3;
   grid-column: 1/-1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(16px, 2.4vw, 36px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px clamp(16px, 2vw, 28px);
 }
 .lp .tracks a {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   height: 100%;
@@ -549,14 +550,15 @@ html:has(.lp) {
   }
   .lp .hero .ph {
     order: 0;
+    max-width: none;
     margin: 0 calc(var(--gut)*-1);
   }
   .lp .hero .ph img {
-    aspect-ratio: 2.35;
+    aspect-ratio: 2.42;
     object-position: 50% 76%;
   }
   .lp .hero .say {
-    gap: 10px;
+    gap: 8px;
   }
   .lp h1 {
     font-size: min(6.7vw, 44px);
@@ -571,8 +573,14 @@ html:has(.lp) {
     font-size: 16px;
     line-height: 1.4;
   }
+  .lp .aim b {
+    display: inline;
+  }
+  .lp .aim b::after {
+    content: ":";
+  }
   .lp .hero .btn {
-    min-height: 50px;
+    min-height: 48px;
   }
   .lp .tracks {
     grid-template-columns: minmax(0, 1fr);
@@ -580,7 +588,8 @@ html:has(.lp) {
   }
   .lp .tracks a {
     border-top: 1px solid var(--line);
-    padding: 5px 0;
+    padding: 4px 0;
+    align-items: center;
   }
   .lp .tracks b {
     font-size: 17px;
