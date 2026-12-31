@@ -28,13 +28,13 @@ describe('EmailCodeSheet copy', () => {
   it('keeps the Hebrew email step and rtl direction', async () => {
     const body = await show('he');
     for (const s of ['התחברות', 'שליחת קוד', 'כניסה עם Strava', 'או']) expect(body.textContent).toContain(s);
-    expect(body.querySelector('[role=dialog]')!.getAttribute('dir')).toBe('rtl');
+    expect(body.querySelector('main')!.getAttribute('dir')).toBe('rtl');
   });
 
   it('renders English with ltr direction and no Hebrew', async () => {
     const body = await show('en');
     for (const s of ['Sign in', 'Send code', 'Sign in with Strava']) expect(body.textContent).toContain(s);
-    expect(body.querySelector('[role=dialog]')!.getAttribute('dir')).toBe('ltr');
+    expect(body.querySelector('main')!.getAttribute('dir')).toBe('ltr');
     expect(body.textContent).not.toMatch(/[\u0590-\u05FF]/);
   });
 
@@ -65,5 +65,21 @@ describe('EmailCodeSheet copy', () => {
     expect(document.querySelector('[role=alert]')!.textContent).toBe('לא הצלחנוקוד לדיווח: ab12');
     fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'חזרה')!);
     expect(close).toHaveBeenCalledWith(false);
+  });
+
+  it('an empty address or a short code is said on the screen and never sent', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const body = await show('he');
+    const submit = async () => { await act(async () => { fireEvent.submit(body.querySelector('form')!); }); };
+    await submit();
+    expect(body.textContent).toContain('חסר אימייל');
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(body.querySelector('input')!, { target: { value: 'a@example.com' } });
+    await submit();
+    fireEvent.change(body.querySelector('input')!, { target: { value: '123' } });
+    await submit();
+    expect(body.textContent).toContain('צריך את כל 6 הספרות');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
