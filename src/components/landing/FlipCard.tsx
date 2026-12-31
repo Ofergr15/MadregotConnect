@@ -11,9 +11,9 @@ import type { PhotoName } from './photos';
  * open, so only one is turned at a time.
  */
 export function FlipCard({
-  photo, title, subtitle, open, onOpenChange, children,
+  photo, title, open, onOpenChange, children,
 }: {
-  photo: PhotoName; title: string; subtitle?: string;
+  photo: PhotoName; title: string;
   open: boolean; onOpenChange: (open: boolean) => void; children: React.ReactNode;
 }) {
   const front = useRef<HTMLButtonElement>(null);
@@ -42,7 +42,7 @@ export function FlipCard({
         <button ref={front} type="button" className="side front" aria-expanded={open}>
           <span className="ph"><LandingPhoto name={photo} /></span>
           <span className="cap">
-            <span><b>{title}</b>{subtitle && <small>{subtitle}</small>}</span>
+            <b>{title}</b>
             <RefreshCw aria-hidden="true" />
           </span>
         </button>

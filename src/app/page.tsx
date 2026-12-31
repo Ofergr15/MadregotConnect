@@ -45,6 +45,15 @@ function fmtNum(n: number, locale: string): string {
 // /register reads `?onb=v2` (lib/install/v2) — the new joining journey.
 const JOIN_HREF = '/register?onb=v2';
 
+/** Any trace of a member on this browser: our identity keys, or Supabase's own session. */
+function hasBeenSignedIn(): boolean {
+  try {
+    return Object.keys(localStorage).some((k) => k === 'athlete_id' || k === 'coach_email' || k.startsWith('sb-'));
+  } catch {
+    return false;
+  }
+}
+
 export default function HomePage() {
   const router = useRouter();
   const t = useTranslations('home');
@@ -189,6 +198,9 @@ export default function HomePage() {
       }
     };
 
+    // A first-time visitor to the website sees the club's page at once; the check for a session
+    // goes on behind it. Whoever has been signed in on this browser still waits for the answer.
+    if (detectInstallPlatform() !== 'standalone' && !hasBeenSignedIn()) setChecking(false);
     void settle();
 
     // The sheet closes → the app is visible again → the login is waiting.

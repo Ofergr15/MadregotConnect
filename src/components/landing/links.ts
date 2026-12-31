@@ -5,6 +5,7 @@
  */
 export const LINKS = {
   signIn: '/?signin=1',
+  join: '/register?onb=v2',
   club: '/register?onb=v2&path=club',
   teams: '/register?onb=v2&path=academy&track=teams',
   online: '/register?onb=v2&path=academy&track=online',

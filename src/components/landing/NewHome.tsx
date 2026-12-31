@@ -1,14 +1,21 @@
 'use client';
 
+import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
-import { LandingPhoto } from './LandingPhoto';
 import { LandingSections } from './LandingSections';
 import { LINKS } from './links';
 import { PHOTOS } from './photos';
 import './landing.css';
 
 const LOGO = '/images/landing/logo.png';
+/** The ways in that the first screen shows, each straight to its own sign-up. */
+const TRACKS = [
+  { name: 'seniorName', text: 'seniorCard1', href: LINKS.club },
+  { name: 'teamsName', text: 'teamsCard', href: LINKS.teams },
+  { name: 'onlineName', text: 'onlineText', href: LINKS.online },
+  { name: 'u21Name', text: 'u21Text', href: LINKS.u21 },
+] as const;
 
 /** On `/` the sign-in opens over the page (onSignIn); on /new-home it goes to `/?signin=1`. */
 export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
@@ -29,27 +36,29 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
       </header>
       <main id="top">
         <section className="hero">
-          <div className="ph">
-            <picture>
-              <source media="(max-width: 760px)" srcSet={PHOTOS.heroPhone.src} />
-              <img src={PHOTOS.hero.src} alt={t('heroAlt')} fetchPriority="high" />
-            </picture>
-          </div>
+          <div className="ph"><img src={PHOTOS.hero.src} alt={t('heroAlt')} width={1280} height={853} fetchPriority="high" /></div>
           <div className="say">
-            <h1>Train like professionals.<br />Live real life.</h1>
-            <a className="btn" href="#activity">{t('chooseTrack')}</a>
+            <h1>Train like <br className="wide" />professionals.<br />Live real life.</h1>
+            <p className="who">{t('aboutToday')}</p>
+            <p className="aim"><b>{t('visionTitle')}</b> {t('visionLead')}</p>
+            <a className="btn" href={LINKS.join}>{t('join')}</a>
           </div>
+          <ul className="tracks">
+            {TRACKS.map(({ name, text, href }) => (
+              <li key={name}>
+                <a href={href}>
+                  <span><b><bdi>{t(name)}</bdi></b><small>{t(text)}</small></span>
+                  <ChevronLeft aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
         <LandingSections />
         <section className="end">
-          <div className="strip">
-            <LandingPhoto name="end1" /><LandingPhoto name="end2" /><LandingPhoto name="end3" />
-          </div>
-          <div className="go">
-            <h2>{t('readyToRun')}</h2>
-            <a className="btn" href="#activity">{t('chooseTrack')}</a>
-            <a className="link" href={LINKS.signIn} onClick={signIn}>{t('alreadyMember')}</a>
-          </div>
+          <h2>{t('readyToRun')}</h2>
+          <a className="btn" href={LINKS.join}>{t('join')}</a>
+          <a className="link" href={LINKS.signIn} onClick={signIn}>{t('alreadyMember')}</a>
         </section>
       </main>
       <footer>
