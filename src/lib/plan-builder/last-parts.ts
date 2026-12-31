@@ -40,7 +40,7 @@ async function readUsedParts(db: Db, versions: VersionRow[], who: Who, rowId: st
       if (v.state !== 'published' && !v.published_at) continue;
       const body = normalizeParsedWorkouts(v.body) as unknown as Record<string, unknown> | null;
       // One list, or a list per pack. A row with no steps (rest) is not sent: its number was not used.
-      for (const w of [body, body?.group1, body?.group2, body?.group3].flatMap(workoutsOf)) if (w.steps?.length) { note(w.dayOfWeek, w.partIndex ?? 1); noteKey(w.workoutKey); }
+      for (const w of [body, body?.group1, body?.group2, body?.group3, ...Object.values(body?.packWeeks ?? {})].flatMap(workoutsOf)) if (w.steps?.length) { note(w.dayOfWeek, w.partIndex ?? 1); noteKey(w.workoutKey); }
     }
 
     const plans = [...new Set([rowId, ...versions.map((v) => v.plan_id)].filter((x): x is string => !!x))];

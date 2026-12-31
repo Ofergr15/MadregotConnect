@@ -494,6 +494,7 @@ const NATIVE_KEYS = [
   "native_share_simple",
   "native_new_look",
   "native_library_r3",
+  "native_one_planner",
   "native_run_lane",
   "native_entry_tour",
   "native_profile_setup",

@@ -246,7 +246,7 @@ describe('who the club week reaches', () => {
 
   it('the confirm shows the same numbers', async () => {
     const { audience } = await (await weekRoute.GET(new Request('http://x/w') as never, { params: Promise.resolve({ week: W }) })).json();
-    expect(audience).toEqual({ runners: 4, garmin: 3, academy: 1 });
+    expect(audience).toEqual({ runners: 4, garmin: 3, academy: 1, packs: { 1: 2, 2: 1, 3: 1 } });
   });
 
   it('counted = sent to: a break or an injury still gets the week, whoever is not active is in neither', async () => {
@@ -254,9 +254,13 @@ describe('who the club week reaches', () => {
     more('injured', { availability: 'injured' }); more('on-a-break', { availability: 'paused' });
     for (const status of ['removed', 'disconnected', 'paused', 'invited']) more(status, { status });
     const counts = await S.audience(db.client);
-    const to = (await S.athletesForPush(db.client, null)) as Array<{ id: string; garmin_auth: unknown; is_academy: boolean }>;
+    const to = (await S.athletesForPush(db.client, null)) as Array<{ id: string; garmin_auth: unknown; is_academy: boolean; groupNo: number }>;
+    const inPack = (all: typeof to, n: number) => all.filter((a) => a.groupNo === n).length;
     expect(to.map((a) => a.id).sort()).toEqual([P1, P2, P3, NOWATCH, 'injured', 'on-a-break'].sort());
-    expect(counts).toEqual({ runners: to.length, garmin: to.filter((a) => a.garmin_auth).length, academy: to.filter((a) => a.is_academy).length });
+    expect(counts).toEqual({ runners: to.length, garmin: to.filter((a) => a.garmin_auth).length, academy: to.filter((a) => a.is_academy).length, packs: counts.packs });
+    // Each in the pack the send takes them in, and together they are everybody.
+    expect(counts.packs).toEqual({ 1: inPack(to, 1), 2: inPack(to, 2), 3: inPack(to, 3) });
+    expect(Object.values(counts.packs!).reduce((a, b) => a + b, 0)).toBe(counts.runners);
   });
 
   it("each on their own pack's paces, and no pace alarms on the club's week, the trainee in a pack included", async () => {
