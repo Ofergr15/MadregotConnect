@@ -156,6 +156,30 @@ describe('before the publish', () => {
     expect(level(await put({ action: 'leave_out', level: 9 }), 9)).toMatchObject({ state: 'left_out', workouts: [] });
   });
 
+  it('the group workouts start marked on the group days, the coach changes one, and the approval stays', async () => {
+    const on = async (n = 4) => level(await get(), n).workouts.map((x: any) => [x.dayOfWeek, x.important]);
+    await ready();
+    expect(await on()).toEqual([[0, false], [2, true]]);
+    const s = await put({ action: 'mark', level: 4, dayOfWeek: 0, partIndex: 1, on: true });
+    expect([s.status, level(s, 4).state, await on(), await on(5)]).toEqual([200, 'approved', [[0, true], [2, true]], [[0, false], [2, true]]]);
+    for (const [b, code] of [[{ level: 4, dayOfWeek: 1, partIndex: 1, on: true }, 'bad_body'], [{ level: 4, dayOfWeek: 0, partIndex: 1 }, 'bad_body'], [{ level: 9, dayOfWeek: 0, partIndex: 1, on: true }, 'bad_level']] as const)
+      expect(await put({ action: 'mark', ...b })).toMatchObject({ status: 400, code });
+    // The whole week from the editor: the switch as it was sent, a new workout as its day is, and the questions of an untouched day stay.
+    const sent = level(await get(), 4).workouts.map((x: any) => ({ ...x, important: false }));
+    const e = await put({ action: 'edit', level: 4, workouts: [...sent, { dayOfWeek: 5, name: 'קל', steps: sent[0].steps }, { dayOfWeek: 6, name: 'קל', steps: sent[0].steps }] });
+    expect([await on(), level(e, 4).questions.length > 0]).toEqual([[[0, false], [2, false], [5, true], [6, false]], true]);
+  });
+
+  it('the marks go out with the week, by the days the club set, and a level that is out is not marked any more', async () => {
+    w.tables.app_settings.push({ key: 'reminder_config', value: JSON.stringify({ teamDays: [0] }) });
+    await ready();
+    expect((await publish({ levels: [5] })).status).toBe(200);
+    const mine = w.tables.weekly_plans.find((p) => p.athlete_id === 'a')!.parsed_workouts.workouts;
+    expect(mine.filter((x: any) => x.important).every((x: any) => x.dayOfWeek === 0)).toBe(true);
+    expect(mine.every((x: any) => typeof x.important === 'boolean')).toBe(true);
+    expect(await put({ action: 'mark', level: 5, dayOfWeek: 2, partIndex: 1, on: true })).toMatchObject({ status: 409, code: 'already_published' });
+  });
+
   it('start over asks first, and deletes nothing', async () => {
     await ready();
     expect(await post()).toMatchObject({ status: 409, code: 'draft_exists', state: { counts: { approved: 2 } } });

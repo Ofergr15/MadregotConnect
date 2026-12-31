@@ -109,11 +109,19 @@ Answers: `rest`: `{ "seconds": 90 }` (5–1800) · `{ "metres": 200 }` (50–500
 | `answer` | `level` (or `levels: [6, 7]`, both with the same plan), `answers: { [questionId]: answer \| null }` | null takes an answer back |
 | `approve` | `levels: [6, 7]` | all of them or none |
 | `edit` | `level`, `workouts: ParsedWorkout[]` | the level's whole week from the editor ("write it now" too). A day that did not change keeps its questions; a day that did is the coach's own and has none, except a set still without a rest, which is asked |
+| `mark` | `level`, `dayOfWeek`, `partIndex`, `on: boolean` | one switch "אימון קבוצתי". The approval stays |
 | `take_from` | `level`, `from` | copies the plan **with its paces**; it has to be approved for this level too |
 | `leave_out` | `level` | "leave without a plan" / "do not keep". Its plan goes from the draft |
 | `place` | `id` (of `unknownLevels`), `level` or `null` ("do not put in"), `replace?` | |
 
-Every change of a level takes its approval off.
+Every change of a level takes its approval off, except `mark`.
+
+**`mark`, "אימון קבוצתי"** (added 31.12.2026, Ofer: the group workouts are the quality workouts, set on Saturday before the send). Every workout in `workouts`
+carries `important: true | false`, the same field as "אימון חשוב" in the plan entry. It starts true for the first workout that is not optional on each of the
+club's group days (`reminder_config.teamDays`; Tuesday and Friday when they are not set or not read) and false for the rest. It goes out with the
+week, and nothing a trainee runs changes by it. What it starts elsewhere (the question after the run, the staff's summary) waits for `important_workout_mark`.
+A workout without the field = a server that does not have this: show no switch. A level that is out can not be marked here (`409 already_published`). `edit`
+takes the marks as they are sent. Two levels with the same runs and other marks are not `sameAs`.
 
 ## Publish
 

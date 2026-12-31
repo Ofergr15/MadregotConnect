@@ -9,6 +9,7 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { TimeoutError, withTimeout } from '@/lib/with-timeout';
 import type { LineReader } from '../line-reader';
 import { saveDraftDoc, type Db, type DraftRow, type LevelDraft, type ProgrammeDoc } from './draft';
+import { groupDays, withGroupMarks } from './group-marks';
 import { onePace, questionsOf, withoutUnreadKm } from './questions';
 import { UNREAD_KM, daysToRead, forAllLevels, oneDayALine, splitLevels, type DayText } from './text';
 
@@ -112,7 +113,12 @@ export async function runReading(db: Db, row: DraftRow, input: { text?: string; 
       return readProgramme(text, levels, reader);
     })();
     const read = await withTimeout(work, ALL_MS, 'academy programme').catch((e) => { throw e instanceof TimeoutError ? new ParseTimeoutError() : e; });
-    await saveDraftDoc(db, row, { ...row.result, source, ...read }, 'done');
+    const days = await groupDays(db);
+    const mark = (l: LevelDraft): LevelDraft => ({ ...l, base: withGroupMarks(l.base, days) });
+    await saveDraftDoc(db, row, {
+      ...row.result, source, groupDays: days,
+      levels: Object.fromEntries(Object.entries(read.levels).map(([n, l]) => [n, mark(l)])), unknown: read.unknown.map((u) => ({ ...u, plan: mark(u.plan) })),
+    }, 'done');
   } catch (err) {
     const code = codeOf(err);
     if (code === 'parse_failed') reportRouteError('academy-programme', err, { code: errorCode(err) }, 500);
