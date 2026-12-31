@@ -50,15 +50,18 @@ describe('landing page', () => {
   it('the first screen has who we are and one button; the four tracks come next, each to its own sign-up', () => {
     const { container } = page();
     const hero = container.querySelector('.hero')!;
-    expect(hero.textContent).toContain(he.landing.aboutToday);
+    expect(hero.textContent).toContain(he.landing.heroLine);
     const links = (el: Element) => [...el.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links(hero)).toEqual([LINKS.join]);
     expect(links(container.querySelector('.tracks')!)).toEqual([LINKS.club, LINKS.teams, LINKS.online, LINKS.u21]);
     // The wide page keeps the rest: the vision, the packs, the head coach of both, business teams.
     const L = he.landing;
     for (const words of [L.visionLead, L.proofValenciaText, L.academyCoach]) {
-      expect(container.querySelector('.story')!.textContent).toContain(words);
+      expect(container.querySelector('main')!.textContent).toContain(words);
     }
+    // Roi's order, 1.1.2027: who we are, the vision, the values, the activity, its details, the partners.
+    const heads = [...container.querySelectorAll('main h2')].map((h) => h.textContent);
+    expect(heads.slice(0, 7)).toEqual([L.aboutTitle, L.visionTitle, L.valuesTitle, L.activityTitle, L.seniorName, L.academyName, L.academySupport]);
     expect(container.querySelector('#business a')!.getAttribute('href')).toBe(LINKS.business);
   });
 

@@ -1,9 +1,10 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
-import { LandingSections } from './LandingSections';
+import { LandingSections, Milestones, Values } from './LandingSections';
 import { LINKS } from './links';
 import { PHOTOS } from './photos';
 import { Story } from './Story';
@@ -27,8 +28,18 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
     e.preventDefault();
     onSignIn();
   };
+  // Once the first screen's button is scrolled away, joining stays in reach: a button in the
+  // header on a computer, a bar at the bottom on a phone.
+  const button = useRef<HTMLAnchorElement>(null);
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    if (!button.current || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver(([e]) => setPast(!e.isIntersecting && e.boundingClientRect.top < 200), { rootMargin: '-72px 0px 0px' });
+    watch.observe(button.current);
+    return () => watch.disconnect();
+  }, []);
   return (
-    <div className="lp">
+    <div className={past ? 'lp past' : 'lp'}>
       <header>
         <a className="home" href="#top"><img className="logo" src={LOGO} alt={t('madregot')} /></a>
         <nav>
@@ -38,17 +49,29 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
         </nav>
       </header>
       <main id="top">
-        <Story photos={['hero', 'tracks', 'vision', 'packs', 'coach']}>
+        <Story photos={['hero', 'about', 'vision']}>
           <section className="hero">
             <img className="team" src={PHOTOS.hero.src} alt={t('heroAlt')} width={1280} height={853} fetchPriority="high" />
             <div className="say">
               <h1><span>Train like </span><span>professionals.</span><br /><span>Live real life.</span></h1>
               <div className="go">
-                <p className="who">{t('aboutToday')}</p>
-                <a className="btn" href={LINKS.join}>{t('join')}</a>
+                <p className="who">{t('heroLine')}</p>
+                <a className="btn" ref={button} href={LINKS.join}>{t('join')}</a>
               </div>
             </div>
           </section>
+          <section className="wide">
+            <h2>{t('aboutTitle')}</h2>
+            <Milestones />
+          </section>
+          <section className="wide">
+            <h2>{t('visionTitle')}</h2>
+            <p className="big">{t('visionLead')}</p>
+            <p className="lead">{t('visionText')}</p>
+          </section>
+        </Story>
+        <Values />
+        <Story photos={['tracks', 'packs', 'coach']}>
           <section className="activity">
             <h2>{t('activityTitle')}</h2>
             <ul className="tracks">
@@ -65,25 +88,22 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
             </ul>
           </section>
           <section className="wide">
-            <h2>{t('visionTitle')}</h2>
-            <p className="big">{t('visionLead')}</p>
-            <p className="lead">{t('visionText')}</p>
-          </section>
-          <section className="wide">
             <h2>{t('seniorName')}</h2>
             <ul className="packs">
               {PACKS.map(([n, time]) => <li key={n}><span>{t('pack', { n })}</span><bdi dir="ltr">{time}</bdi></li>)}
             </ul>
-            <p className="lead">{t('proofValenciaText')}</p>
+            <p className="lead">{t('seniorPlan')}</p>
           </section>
-          <section className="wide coach">
-            <h2><small>{t('headCoach')}</small>{t('coachName')}</h2>
-            <p className="lead">{t('seniorCoach')}</p>
+          <section className="wide">
+            <h2>{t('academyName')}</h2>
+            <p className="big">{t('headCoach')}: {t('coachName')}</p>
             <p className="lead">{t('academyCoach')}</p>
+            <p className="lead">{t('academyLead')}</p>
           </section>
         </Story>
         <LandingSections />
       </main>
+      <div className="bar"><a className="btn" href={LINKS.join}>{t('join')}</a></div>
       <footer>
         <img src={LOGO} alt="" />
         <span>{t('photosBy')} <a href="https://www.nofar-shayman.com/" target="_blank" rel="noopener noreferrer"><bdi>Nofar Shayman</bdi></a></span>
