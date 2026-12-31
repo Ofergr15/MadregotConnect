@@ -1806,6 +1806,10 @@ export const FEATURES = {
    *  conversation still needs its own switch; nobody under 21, and nobody without a conversation, gets it. App only, no route reads it. Off =
    *  nothing is read and nothing moves. */
   native_messages_by_bell: { label: 'ליד הפעמון, בכל לשונית: כפתור הודעות עם מספר ההודעות שלא נקראו, ורשימה אחת של כל השיחות (אפליקציה)', defaultEnabled: false },
+  /** The pen on that list: "a new message" opens a sheet of whom to write to (the coach, an academy coach's own trainees, the member's own
+   *  group chats) and a choice opens that conversation. It opens nothing that the list does not. App only, no route reads it. Works only with
+   *  native_messages_by_bell. Off = the list without the pen. */
+  native_messages_new: { label: 'הודעות: כפתור "הודעה חדשה" ובחירה למי כותבים (אפליקציה)', defaultEnabled: false },
   /** Item 143, on the staff's screens alone: one set of words for a send to the watches ("נשלח", "ממתין לאייפון", "לא נשלח", "עוד לא ידוע") with one
    *  result line, and after a club week's send a page with everybody's name that updates by itself and sends again only to whoever did not get it.
    *  App only, no route reads it: what a send answers is the same with it. Off = the words and the screens as before. */
