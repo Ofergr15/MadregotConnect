@@ -10,7 +10,7 @@
  *    Somebody filling in the academy form from an Instagram link is not using the
  *    app, and a reload after they come back from WhatsApp loses every field.
  */
-export const PUBLIC_PATHS = ['/', '/login', '/auth', '/garmin-callback', '/join', '/register', '/academy', '/academy-register', '/u21', '/claim', '/pending-approval', '/welcome', '/privacy', '/support'];
+export const PUBLIC_PATHS = ['/', '/login', '/auth', '/garmin-callback', '/join', '/register', '/academy', '/academy-register', '/u21', '/claim', '/pending-approval', '/welcome', '/privacy', '/support', '/new-home'];
 
 export const isPublicPath = (p: string) =>
   PUBLIC_PATHS.some((pub) => p === pub || p.startsWith(pub + '/'));
