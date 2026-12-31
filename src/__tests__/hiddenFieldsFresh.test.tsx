@@ -37,27 +37,27 @@ beforeEach(() => { Object.assign(h, { reads: 0, fail: false, itemId: 'card' }); 
 afterEach(cleanup);
 
 it('nothing changed here: the list is not sent, so what was hidden meanwhile stays hidden', async () => {
-  await open(['pace']);
-  h.hidden = ['pace', 'heart_rate'];
+  await open(['calories']);
+  h.hidden = ['calories', 'heart_rate'];
   await click(t.done);
   expect(h.saved).toHaveBeenCalledTimes(1);
   expect(h.saved.mock.calls[0][1]).not.toHaveProperty('hiddenFields');
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 it('a change goes on top of what is hidden now, and only the change', async () => {
-  await open(['pace']);
-  h.hidden = ['pace', 'heart_rate'];
+  await open(['calories']);
+  h.hidden = ['calories', 'power'];
+  await click(t.hideHeartRate);
   await click(t.hideCalories);
-  await click(t.hidePace);
   await click(t.done);
   expect(h.reads).toBe(2);
-  expect(sent()).toEqual([['heart_rate', 'calories']]);
+  expect(sent()).toEqual([['power', 'heart_rate']]);
 });
 it('hidden and shown again here is no change', async () => {
   await open([]);
-  h.hidden = ['pace'];
-  await click(t.hidePace);
-  await click(t.hidePace);
+  h.hidden = ['calories'];
+  await click(t.hideCalories);
+  await click(t.hideCalories);
   await click(t.done);
   expect(sent()).toEqual([undefined]);
 });
@@ -68,7 +68,7 @@ it('a value this page does not draw is kept', async () => {
   expect(sent()).toEqual([['weights', 'later', 'power']]);
 });
 it('shown meanwhile elsewhere, and not touched here: stays shown; no list at all is an empty one', async () => {
-  await open(['pace']);
+  await open(['calories']);
   h.hidden = null;
   await click(t.hideHeartRate);
   await click(t.done);
@@ -77,14 +77,14 @@ it('shown meanwhile elsewhere, and not touched here: stays shown; no list at all
 it.each([['no answer', { fail: true }], ['another post', { itemId: 'other' }]])('%s: nothing is saved, it is said, and what was chosen stays for another try', async (_n, now) => {
   await open([]);
   Object.assign(h, now);
-  await click(t.hidePace);
+  await click(t.hideCalories);
   await click(t.done);
   expect(h.saved).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain(t.hiddenNotRead);
-  expect(button(t.hidePace).getAttribute('aria-pressed')).toBe('true');
+  expect(button(t.hideCalories).getAttribute('aria-pressed')).toBe('true');
   Object.assign(h, { fail: false, itemId: 'card', hidden: ['heart_rate'] });
   await click(t.done);
-  expect(sent()).toEqual([['heart_rate', 'pace']]);
+  expect(sent()).toEqual([['heart_rate', 'calories']]);
   expect(onClose).toHaveBeenCalledTimes(1);
 });

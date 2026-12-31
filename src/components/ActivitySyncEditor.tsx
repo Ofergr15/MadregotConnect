@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
   X, Loader2, ImagePlus, ChevronRight, Globe, Lock, Users,
-  Flame, Heart, Gauge, Zap, Share2, Pencil, Tag as TagIcon,
+  Flame, Heart, Zap, Share2, Pencil, Tag as TagIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
@@ -66,7 +66,6 @@ function formatDuration(seconds: number): string {
 const HIDDEN_FIELD_DEFS: Array<{ key: FeedHiddenField; labelKey: string; icon: typeof Flame }> = [
   { key: 'calories', labelKey: 'hideCalories', icon: Flame },
   { key: 'heart_rate', labelKey: 'hideHeartRate', icon: Heart },
-  { key: 'pace', labelKey: 'hidePace', icon: Gauge },
   { key: 'power', labelKey: 'hidePower', icon: Zap },
 ];
 
