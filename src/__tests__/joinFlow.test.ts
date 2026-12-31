@@ -358,7 +358,7 @@ describe('sending the form', () => {
   it.each([
     ['name', { fullName: 'נועה' }], ['name', { fullName: '' }], ['phone', { phone: '12' }],
     ['birth-date', { birthDate: undefined }], ['birth-date', { birthDate: '2001-02-30' }], ['birth-date', { birthDate: '1890-01-01' }],
-    ['birth-date', { birthDate: `${new Date().getFullYear()}-01-01` }], ['birth-date', { birthDate: '2999-01-01' }],
+    ['birth-date', { birthDate: `${new Date(Date.now() + 2 * 3_600_000).getUTCFullYear()}-01-01` }], ['birth-date', { birthDate: '2999-01-01' }],
   ])('%s', async (error, more) => {
     const { proof } = await verified();
     expect(await call('request', { proof, ...FORM, ...more })).toMatchObject({ status: 422, json: { error } });
@@ -547,7 +547,7 @@ describe('where does it stand', () => {
 });
 
 describe('correcting', () => {
-  const minor = { birthDate: `${new Date().getFullYear() - 17}-01-01`, guardianPhone: '050-000-0001' };
+  const minor = { birthDate: `${new Date(Date.now() + 2 * 3_600_000).getUTCFullYear() - 17}-01-01`, guardianPhone: '050-000-0001' };
   it('only what is sent; nobody is alerted again; nothing private comes back', async () => {
     const { key } = await sendForm(NOA, { phone: '050-000-0000' });
     const told = sent.length;
@@ -566,7 +566,7 @@ describe('correcting', () => {
   it('an error changes nothing', async () => {
     const { key } = await sendForm();
     const before = JSON.stringify(rows()[0]);
-    for (const [error, more] of [['guardian-phone', { birthDate: minor.birthDate }], ['no-program', { birthDate: `${new Date().getFullYear() - 10}-01-01` }], ['name', { fullName: 'נועה' }], ['phone', { phone: '1' }]] as const) {
+    for (const [error, more] of [['guardian-phone', { birthDate: minor.birthDate }], ['no-program', { birthDate: `${new Date(Date.now() + 2 * 3_600_000).getUTCFullYear() - 10}-01-01` }], ['name', { fullName: 'נועה' }], ['phone', { phone: '1' }]] as const) {
       expect(await call('correct', { key, ...more })).toMatchObject({ status: 422, json: { error } });
     }
     expect(await call('correct', { key, proof: 'x' })).toMatchObject({ status: 401, json: { error: 'proof' } });
