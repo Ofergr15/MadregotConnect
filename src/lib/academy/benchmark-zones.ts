@@ -34,8 +34,13 @@ export function proposedZones(total2000Sec: number): Zone[] | null {
   }));
 }
 
-/** Seconds per km to shift the trainee's plan by: new − previous 2000 m pace (negative = faster). */
+/**
+ * Seconds per km to shift the trainee's plan by: new − previous 2000 m pace (negative = faster).
+ * Both times must be finite and positive; anything else (NaN, ±Infinity, 0) is no offset (null),
+ * so a NaN or infinite shift can never reach repaceWeek.
+ */
 export function repaceOffset(prev2000Sec: number | null, next2000Sec: number): number | null {
-  if (prev2000Sec == null || prev2000Sec <= 0) return null;
+  if (prev2000Sec == null || !Number.isFinite(prev2000Sec) || prev2000Sec <= 0) return null;
+  if (next2000Sec == null || !Number.isFinite(next2000Sec) || next2000Sec <= 0) return null;
   return Math.round(pacePerKmFrom2000(next2000Sec) - pacePerKmFrom2000(prev2000Sec));
 }

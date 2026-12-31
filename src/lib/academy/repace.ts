@@ -115,6 +115,8 @@ export function shiftWorkoutPaces(workout: ParsedWorkout, offsetSec: number): Pa
  * plan saves as an untouched plan.
  */
 export function repaceWeek(workouts: ParsedWorkout[], offsetSec: number | null): ParsedWorkout[] {
-  if (offsetSec === null || offsetSec === 0) return workouts;
+  // A non-finite shift (NaN, ±Infinity) is treated like no shift: clampPace keeps NaN, so it
+  // would otherwise be written into every pace.
+  if (offsetSec === null || offsetSec === 0 || !Number.isFinite(offsetSec)) return workouts;
   return workouts.map((w) => shiftWorkoutPaces(w, offsetSec));
 }
