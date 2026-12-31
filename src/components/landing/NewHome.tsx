@@ -3,13 +3,14 @@
 import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
+import { LandingPhoto } from './LandingPhoto';
 import { LandingSections } from './LandingSections';
 import { LINKS } from './links';
 import { PHOTOS } from './photos';
 import './landing.css';
 
 const LOGO = '/images/landing/logo.png';
-/** The ways in that the first screen shows, each straight to its own sign-up. */
+/** The tracks, each straight to its own sign-up. */
 const TRACKS = [
   { name: 'seniorName', text: 'seniorCard1', href: LINKS.club },
   { name: 'teamsName', text: 'teamsCard', href: LINKS.teams },
@@ -36,13 +37,21 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
       </header>
       <main id="top">
         <section className="hero">
-          <div className="ph"><img src={PHOTOS.hero.src} alt={t('heroAlt')} width={1280} height={853} fetchPriority="high" /></div>
-          <div className="say">
-            <h1>Train like <br className="wide" />professionals.<br />Live real life.</h1>
-            <p className="who">{t('aboutToday')}</p>
-            <p className="aim"><b>{t('visionTitle')}</b> {t('visionLead')}</p>
-            <a className="btn" href={LINKS.join}>{t('join')}</a>
+          <div className="band-ph">
+            <LandingPhoto name="heroStart" />
+            <img src={PHOTOS.hero.src} alt={t('heroAlt')} width={1280} height={853} fetchPriority="high" />
+            <LandingPhoto name="heroEnd" />
           </div>
+          <div className="say">
+            <h1>Train like <br className="narrow" />professionals.<br />Live real life.</h1>
+            <div className="go">
+              <p className="who">{t('aboutToday')}</p>
+              <a className="btn" href={LINKS.join}>{t('join')}</a>
+            </div>
+          </div>
+        </section>
+        <section>
+          <h2>{t('activityTitle')}</h2>
           <ul className="tracks">
             {TRACKS.map(({ name, text, href }) => (
               <li key={name}>

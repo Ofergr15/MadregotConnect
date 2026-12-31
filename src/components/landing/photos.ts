@@ -8,6 +8,8 @@ const at = (file: string, position?: string): Photo => ({ src: `/images/landing/
 
 export const PHOTOS = {
   hero: at('everyone'),
+  heroStart: at('pack-front', '50% 62%'),
+  heroEnd: at('pack-sun', '50% 78%'),
   excellence: at('pack-line', '50% 60%'),
   team: at('backs', '50% 30%'),
   professional: at('start-line', '50% 60%'),

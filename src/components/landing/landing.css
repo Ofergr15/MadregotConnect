@@ -149,61 +149,68 @@ html:has(.lp) {
   align-items: center;
   min-height: 44px;
 }
-/* The first screen: who, what, why and the way in, beside the whole team.
-   The photo file is 1280 px wide, so it is never drawn wider than 660: sharp on a 2x screen. */
+/* The first screen: the whole team between two running photos, edge to edge, then the line, who we
+   are and one button. The files are about 1280 px (team) and 890 px (sides) wide, so the three share
+   the width: one photo stretched across it was blurred on a sharp screen. */
 .lp .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: clamp(20px, 3vw, 36px) clamp(28px, 4vw, 60px);
-  align-items: center;
-  padding-top: clamp(16px, 3vh, 40px);
+  padding: 0;
 }
-.lp .hero .ph {
-  order: 2;
-  max-width: 660px;
+.lp .band-ph {
+  display: flex;
+  gap: 6px;
+  height: clamp(260px, calc(100svh - 72px - 236px), min(38vw, 620px));
 }
-.lp .hero .ph img {
-  height: auto;
+.lp .band-ph img {
+  flex: 1 1 0;
+  width: 0;
+}
+.lp .band-ph img[width] {
+  flex: none;
+  width: auto;
   aspect-ratio: 1280/853;
 }
 .lp .hero .say {
   display: grid;
-  justify-items: start;
-  gap: 18px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px 48px;
+  min-height: 236px;
+  padding: 28px max(20px, 3vw);
 }
 .lp h1 {
   font-weight: 900;
-  font-size: clamp(30px, 4.1vw, 56px);
+  font-size: min(4.8vw, 92px);
   line-height: 1;
   letter-spacing: -.02em;
   text-transform: uppercase;
+  white-space: nowrap;
   direction: ltr;
-  justify-self: stretch;
   text-align: left;
 }
 [dir=rtl] .lp h1 {
   text-align: right;
 }
+.lp h1 .narrow {
+  display: none;
+}
+.lp .go {
+  display: grid;
+  justify-self: end;
+  max-width: 400px;
+  justify-items: start;
+  gap: 18px;
+}
 .lp .who {
   font-weight: 700;
-  font-size: clamp(20px, 1.75vw, 24px);
+  font-size: clamp(19px, 1.6vw, 24px);
   line-height: 1.35;
   text-wrap: pretty;
 }
-.lp .aim {
-  color: var(--soft);
-  text-wrap: pretty;
-}
-.lp .aim b {
-  display: block;
-  color: var(--ink);
-}
-.lp .hero .btn {
-  min-width: 190px;
+.lp .go .btn {
+  min-width: 200px;
 }
 .lp .tracks {
-  order: 3;
-  grid-column: 1/-1;
+  margin-top: clamp(16px, 2vw, 28px);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px clamp(16px, 2vw, 28px);
@@ -221,7 +228,7 @@ html:has(.lp) {
 .lp .tracks b {
   display: block;
   font-weight: 900;
-  font-size: 20px;
+  font-size: clamp(20px, 1.65vw, 24px);
   line-height: 1.25;
 }
 .lp .tracks small {
@@ -241,7 +248,8 @@ html:has(.lp) {
   grid-template-columns: 1fr 1fr;
   gap: 36px clamp(28px, 4vw, 60px);
 }
-.lp .about .lead {
+.lp .about .lead,
+.lp .about .who {
   margin-top: 12px;
   font-size: 19px;
 }
@@ -522,6 +530,25 @@ html:has(.lp) {
   min-height: 44px;
 }
 
+@media (max-width:1000px) {
+  .lp .band-ph {
+    height: 38vw;
+  }
+  .lp .hero .say {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp h1 {
+    font-size: 6.8vw;
+  }
+  .lp .go {
+    justify-self: stretch;
+    max-width: none;
+  }
+  .lp .tracks {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @media (max-width:760px) {
   .lp {
     font-size: 17px;
@@ -543,44 +570,37 @@ html:has(.lp) {
   .lp header nav a {
     padding-inline-end: 0;
   }
-  .lp .hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding-top: 0;
+  /* A phone gets the team photo alone and the line in three rows. The photo is as tall as leaves
+     room for the button; at its tallest it keeps everybody and drops the edge of the flag. */
+  .lp .band-ph {
+    display: block;
+    height: clamp(170px, calc(100svh - 378px), 74vw);
   }
-  .lp .hero .ph {
-    order: 0;
-    max-width: none;
-    margin: 0 calc(var(--gut)*-1);
+  .lp .band-ph img:not([width]) {
+    display: none;
   }
-  .lp .hero .ph img {
-    aspect-ratio: 2.42;
-    object-position: 50% 76%;
+  .lp .band-ph img[width] {
+    width: 100%;
+    aspect-ratio: auto;
+    object-position: 0 78%;
   }
   .lp .hero .say {
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    min-height: 0;
+    padding: 20px 20px 0;
   }
   .lp h1 {
-    font-size: min(6.7vw, 44px);
+    font-size: min(10.8vw, 60px);
   }
-  .lp h1 .wide {
-    display: none;
+  .lp h1 .narrow {
+    display: inline;
+  }
+  .lp .go {
+    gap: 20px;
   }
   .lp .who {
     font-size: 18px;
-  }
-  .lp .aim {
-    font-size: 16px;
-    line-height: 1.4;
-  }
-  .lp .aim b {
-    display: inline;
-  }
-  .lp .aim b::after {
-    content: ":";
-  }
-  .lp .hero .btn {
-    min-height: 48px;
   }
   .lp .tracks {
     grid-template-columns: minmax(0, 1fr);
@@ -588,16 +608,8 @@ html:has(.lp) {
   }
   .lp .tracks a {
     border-top: 1px solid var(--line);
-    padding: 4px 0;
+    padding: 16px 0;
     align-items: center;
-  }
-  .lp .tracks b {
-    font-size: 17px;
-  }
-  .lp .tracks small {
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.3;
   }
   .lp .about,
   .lp .band,

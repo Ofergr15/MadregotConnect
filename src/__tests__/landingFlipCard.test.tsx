@@ -54,15 +54,14 @@ describe('landing page', () => {
     expect(text.indexOf(he.landing.coachName)).toBeLessThan(text.indexOf(he.landing.teamsName));
   });
 
-  it('the first screen says who, why and what, with a way to sign up for each', () => {
+  it('the first screen has who we are and one button; the four tracks come next, each to its own sign-up', () => {
     const { container } = page();
     const hero = container.querySelector('.hero')!;
-    for (const key of ['aboutToday', 'visionLead', 'seniorName', 'teamsName', 'onlineName', 'u21Name'] as const) {
-      expect(hero.textContent).toContain(he.landing[key]);
-    }
-    expect([...hero.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
-      LINKS.join, LINKS.club, LINKS.teams, LINKS.online, LINKS.u21,
-    ]);
+    expect(hero.textContent).toContain(he.landing.aboutToday);
+    const links = (el: Element) => [...el.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(links(hero)).toEqual([LINKS.join]);
+    expect(links(container.querySelector('.tracks')!)).toEqual([LINKS.club, LINKS.teams, LINKS.online, LINKS.u21]);
+    expect(container.querySelector('.about')!.textContent).toContain(he.landing.visionLead);
   });
 
   it('every photo it names is in public/', () => {
