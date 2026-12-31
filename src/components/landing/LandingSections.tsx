@@ -39,7 +39,7 @@ function PhoneMore() {
     <details className="fold">
       <summary>{t('aboutTitle')}<ChevronDown aria-hidden="true" /></summary>
       <div className="open">
-        <p><b>{t('aboutToday')}</b></p>
+        <p>{t('aboutFounded')}</p>
         <p>{t('visionText')}</p>
         <p><b>{t('coachName')}, {t('headCoach')}.</b> {t('seniorCoach')}</p>
         <Partners />

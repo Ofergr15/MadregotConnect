@@ -51,7 +51,6 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
           </div>
         </section>
         <section className="activity">
-          <div className="phone-ph"><LandingPhoto name="heroStart" /></div>
           <h2>{t('activityTitle')}</h2>
           <ul className="tracks">
             {TRACKS.map(({ name, text, time, href }) => (

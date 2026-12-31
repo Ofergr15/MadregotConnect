@@ -69,7 +69,7 @@ describe('landing page', () => {
     const fold = container.querySelector<HTMLDetailsElement>('.fold')!;
     expect(fold.open).toBe(false);
     const L = he.landing;
-    for (const words of [L.aboutToday, L.coachName, 'HOKA', L.businessName]) expect(fold.textContent).toContain(words);
+    for (const words of [L.aboutFounded, L.coachName, 'HOKA', L.businessName]) expect(fold.textContent).toContain(words);
     expect(fold.querySelector('a')!.getAttribute('href')).toBe(LINKS.business);
   });
 

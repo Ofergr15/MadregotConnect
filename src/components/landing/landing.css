@@ -527,8 +527,7 @@ html:has(.lp) {
   min-height: 44px;
 }
 
-/* Phone only: the second photo, the times beside the names, and the closed row at the end. */
-.lp .phone-ph,
+/* Phone only: the times beside the names, and the closed row at the end. */
 .lp .tracks .time,
 .lp .fold {
   display: none;
@@ -574,15 +573,13 @@ html:has(.lp) {
   .lp header nav a {
     padding-inline-end: 0;
   }
-  /* Two screens on a phone. The first says who: the line across the page, the whole team, one
-     button. The second asks which: a running photo, which peeks in under the button, and the four
-     tracks, a line each. Everything else is one closed row. */
+  /* A phone gets the line across the page, the whole team as one small print, one button and the
+     four tracks, a line each. Everything else is one closed row. */
   .lp .about,
   .lp .values,
   .lp .split,
   .lp #business,
   .lp .end,
-  .lp .go .who,
   .lp .tracks small,
   .lp footer img {
     display: none;
@@ -598,7 +595,7 @@ html:has(.lp) {
   }
   .lp h1 {
     order: -1;
-    padding: 10px 24px 26px;
+    padding: 14px 24px 12px;
     font-size: 1px;
     line-height: .98;
   }
@@ -620,25 +617,32 @@ html:has(.lp) {
   .lp h1 span:nth-of-type(3) {
     --k: .1428;
   }
+  .lp .go .who {
+    order: -1;
+    padding: 0 24px 20px;
+    font-weight: 500;
+  }
   .lp .band-ph {
     display: block;
-    height: clamp(170px, calc(100svh - 236px - 46vw), 70vw);
+    height: auto;
+    margin: 0 24px;
   }
   .lp .band-ph img:not([width]) {
     display: none;
   }
   .lp .band-ph img[width] {
     width: 100%;
-    aspect-ratio: auto;
-    object-position: 0 78%;
+    height: auto;
+    aspect-ratio: 16/9;
+    object-position: 0 82%;
   }
   .lp .hero .btn {
-    margin: 24px 24px 0;
+    margin: 22px 24px 0;
     min-height: 56px;
     width: auto;
   }
   .lp .activity {
-    padding: 36px 0 0;
+    padding: 22px 0 0;
   }
   .lp .activity h2 {
     position: absolute;
@@ -647,18 +651,10 @@ html:has(.lp) {
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .lp .phone-ph {
-    display: block;
-    height: 76vw;
-    max-height: 420px;
-  }
-  .lp .phone-ph img {
-    object-position: 50% 80%;
-  }
   .lp .tracks {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    margin: 18px 24px 0;
+    margin: 0 24px;
   }
   .lp .tracks a {
     border-top: 0;
@@ -715,6 +711,16 @@ html:has(.lp) {
   }
   .lp .btn {
     width: 100%;
+  }
+}
+
+/* A short phone: a lower photo keeps the button on the first screen. */
+@media (max-width:760px) and (max-height:600px) {
+  .lp .band-ph img[width] {
+    aspect-ratio: 2.1;
+  }
+  .lp .hero .btn {
+    margin-top: 16px;
   }
 }
 
