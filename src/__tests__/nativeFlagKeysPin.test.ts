@@ -429,6 +429,7 @@ const NATIVE_KEYS = [
   'native_day_session_second',
   'native_prep_week_dates',
   'native_today_screen',
+  'native_trainee_pro',
   'native_profile_one_page',
   'native_training_log',
   'native_week_vs_plan',
