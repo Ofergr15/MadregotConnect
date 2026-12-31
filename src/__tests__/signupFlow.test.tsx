@@ -49,6 +49,7 @@ describe('the rules', () => {
   });
   it('the club: a Latin name, a real birth date from 16, a parent under 18, and the phone only if it is one', () => {
     expect(wrong('details', 'club')).toEqual({});
+    expect(wrong('details', 'club', { gender: null })).toEqual({ gender: 'genderMissing' });
     expect(wrong('details', 'club', { first: 'דנה' })).toEqual({ first: 'nameLatin' });
     expect(wrong('details', 'club', { month: '' })).toEqual({ birth: 'birthMissing' });
     expect(wrong('details', 'club', { day: '31', month: '2' })).toEqual({ birth: 'birthNoSuchDay' });
@@ -151,8 +152,8 @@ describe('the page', () => {
     show(null);
     fireEvent.click(screen.getByText('MADREGOT CLUB'));
     press(w.next);
-    expect(screen.getByRole('alert').textContent).toBe('חסרים 4 פרטים');
-    type(/שם פרטי/, 'Dana'); type(/שם משפחה/, 'Cohen'); birth('1994'); type(/אימייל/, 'dana@example.test');
+    expect(screen.getByRole('alert').textContent).toBe('חסרים 5 פרטים');
+    press(w.female); type(/שם פרטי/, 'Dana'); type(/שם משפחה/, 'Cohen'); birth('1994'); type(/אימייל/, 'dana@example.test');
     press(w.next);
     type(w.marathonLabel, '24120');
     press(w.next);

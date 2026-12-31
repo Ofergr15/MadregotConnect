@@ -48,6 +48,8 @@ const pick = (on: boolean) => cn('rounded-[20px] border-2 bg-white font-bold tex
 
 export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; u21: boolean }) {
   const t = useTranslations('signupFlow');
+  // "Who we are" is the landing page's own words, from one place.
+  const about = useTranslations('landing');
   const locale = useLocale();
   const asked = initialTrack === 'u21' && !u21 ? null : initialTrack;
   const first: FlowStep = asked === 'u21' ? 'contact' : asked ? 'details' : 'track';
@@ -129,7 +131,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     setTrack(next);
     go(next === 'u21' ? 'contact' : 'details');
   };
-  const focusFirst = () => setTimeout(() => document.querySelector<HTMLElement>('[data-signup] [aria-invalid="true"]')?.focus(), 0);
+  const focusFirst = () => setTimeout(() => document.querySelector<HTMLElement>('[data-signup] :is([aria-invalid="true"], [data-invalid] button)')?.focus(), 0);
 
   const next = () => {
     if (!track) return;
@@ -210,10 +212,10 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
       {under('birth')}
     </div>
   );
-  const chip = (on: boolean, words: string, onClick: () => void, key: string) => (
+  const chip = (on: boolean, words: string, onClick: () => void, key: string, bad = false) => (
     <button key={key} type="button" aria-pressed={on} onClick={onClick}
       className={cn('min-h-[48px] rounded-full border-[1.5px] bg-white px-[18px] text-[17px] text-ink-900', FOCUS, on ? 'font-bold' : 'font-medium')}
-      style={{ borderColor: on ? INK : LINE, boxShadow: on ? `inset 0 0 0 1px ${INK}` : undefined }}>{words}</button>
+      style={{ borderColor: on ? INK : bad ? RED : LINE, boxShadow: on ? `inset 0 0 0 1px ${INK}` : undefined }}>{words}</button>
   );
   const timeBox = (label: string, example: string) => (
     <div className="rounded-[20px] border-2 bg-white p-4 text-center focus-within:outline focus-within:outline-[3px] focus-within:outline-[#D9A400]/60" style={{ borderColor: problems.time ? RED : INK }}>
@@ -231,6 +233,14 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   );
   const section = (words: string, body: React.ReactNode) => (
     <section className={cn(CARD, 'mx-6 mt-[18px] px-5 pb-[22px] pt-5')}><h2 className="text-xl font-bold leading-tight text-ink-900">{words}</h2>{body}</section>
+  );
+
+  const whoWeAre = (cls: string) => (
+    <section aria-label={about('aboutTitle')} className={cls}>
+      <h2 className="text-xl font-bold leading-tight text-ink-900 lg:text-[26px]">{about('aboutTitle')}</h2>
+      <p className="mt-2 text-base leading-snug text-[#3A3B44] lg:text-lg">{about('aboutFounded')}</p>
+      <p className="mt-1.5 text-base leading-snug text-[#3A3B44] lg:text-lg">{about('aboutToday')}</p>
+    </section>
   );
 
   const draw: Record<FlowStep, () => React.ReactNode> = {
@@ -271,9 +281,10 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
             : <>{field('first', t('firstLatin'), { required: true, example: 'Dana', auto: 'given-name', ltr: true })}{field('last', t('lastLatin'), { required: true, example: 'Cohen', auto: 'family-name', ltr: true })}</>}
           {birth}
           {minor && field('parentPhone', t('parentPhone'), { required: true, type: 'tel', example: '050-0000000', ltr: true })}
-          <div role="group" aria-labelledby="su-gender" className="mt-[18px]">
-            <div id="su-gender" className="mb-2 text-[17px] font-semibold leading-tight text-ink-900">{t('gender')}</div>
-            <div className="flex gap-2.5">{(['female', 'male'] as const).map((g) => chip(a.gender === g, t(g), () => set('gender', a.gender === g ? null : g), g))}</div>
+          <div role="group" aria-labelledby="su-gender" aria-describedby={problems.gender ? 'su-gender-wrong' : undefined} data-invalid={problems.gender ? '' : undefined} className="mt-[18px]">
+            <div id="su-gender" className="mb-2 text-[17px] font-semibold leading-tight text-ink-900">{t('gender')} *</div>
+            <div className="flex gap-2.5">{(['female', 'male'] as const).map((g) => chip(a.gender === g, t(g), () => set('gender', g), g, !!problems.gender))}</div>
+            {under('gender')}
           </div>
           {academy && <>
             <div className="grid grid-cols-2 gap-3">
@@ -429,6 +440,8 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
                   </li>
                 ))}
               </ol>
+              {/* On a phone, on the screen they landed on. A computer has it beside the form, on every step. */}
+              {step === first && whoWeAre('mx-6 mt-5 lg:hidden')}
               {draw[step]()}
             </>
           )}
@@ -450,7 +463,10 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
           </div>
         </form>
       </div>
-      <div className="sticky top-0 hidden h-screen lg:block"><Image src="/images/signup-stairs.jpg" alt="" fill sizes="60vw" className="object-cover object-[50%_40%]" /></div>
+      <div className="sticky top-0 hidden h-screen flex-col lg:flex">
+        <div className="relative min-h-0 flex-1"><Image src="/images/signup-stairs.jpg" alt="" fill sizes="60vw" className="object-cover object-[50%_40%]" /></div>
+        {whoWeAre('shrink-0 bg-white px-10 py-8')}
+      </div>
     </div>
   );
 }

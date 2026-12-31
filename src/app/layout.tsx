@@ -7,6 +7,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
 import { Providers } from './providers';
 import { AppSplash } from '@/components/AppSplash';
+import { OPENING_LOGO, OPENING_MAP } from '@/components/splash/OpeningArt';
 import { LEGACY_POLYFILLS } from './legacy-polyfills';
 import { MaintenanceGate } from '@/components/MaintenanceGate';
 import { ImpersonationBar } from '@/components/ImpersonationBar';
@@ -91,11 +92,11 @@ export default async function RootLayout({
   const messages = await getMessages();
   const dir = locale === 'he' ? 'rtl' : 'ltr';
 
-  // AppSplash paints on the very first frame and needs logo.png twice over — an
-  // <img> and a CSS mask — so don't leave the browser to discover it from the
-  // stylesheet. React's own API rather than a rendered <link rel="preload">:
+  // AppSplash paints these two on the very first frame, so don't leave the browser
+  // to discover them. React's own API rather than a rendered <link rel="preload">:
   // that emitted the tag into <head> twice.
-  preload('/images/logo.png', { as: 'image' });
+  preload(OPENING_LOGO, { as: 'image' });
+  preload(OPENING_MAP, { as: 'image' });
 
   return (
     // suppressHydrationWarning: the update boot script below may add a class to
