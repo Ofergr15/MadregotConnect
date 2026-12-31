@@ -1,4 +1,4 @@
-import { google, type drive_v3 } from 'googleapis';
+import { google, type drive_v3 } from './api';
 
 // Drive, writable — for the quality session's photo folders (#106 follow-up,
 // Ofer 2026-10-18: "the evening before each quality day, a folder for its photos").

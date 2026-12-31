@@ -44,7 +44,7 @@ const fakeDrive = {
   },
 };
 
-vi.mock('googleapis', () => ({
+vi.mock('@/lib/google-drive/api', () => ({
   google: {
     auth: { JWT: class { async getAccessToken() { return { token: 'tok-1' }; } } },
     drive: () => fakeDrive,

@@ -1,4 +1,4 @@
-import { google, type drive_v3 } from 'googleapis';
+import { google, type drive_v3 } from '@/lib/google-drive/api';
 import { createServerClient } from '@/lib/supabase/server';
 import { readKind, readTags, type FolderKind } from './folder-kind';
 import { cleanTitle, folderDay, isPinned, isScratchFolder } from './folder-names';
