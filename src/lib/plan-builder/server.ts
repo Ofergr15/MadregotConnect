@@ -725,14 +725,19 @@ export async function readWeekFreed<T extends ParsedWeeklyPlan>(db: Db, week: st
 /**
  * Who a publish reaches: the sentence above the publish button. Counts only — never the credential.
  * The club week's counts are of the runners it goes to (clubPackOf), the same filter as the send.
+ * `packs`: the club week's runners by pack, 1 to 3. They add up to `runners`. A trainee's own week has none.
  * Throws when the runners were not read: "0 watches" is an answer the app acts on (it then sends nothing).
  */
-export async function audience(db: Db, who: Who = null) {
+export async function audience(db: Db, who: Who = null): Promise<{ runners: number; garmin: number; academy: number; packs?: Record<GroupNo, number> }> {
   let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy, group_id');
   q = who ? q.eq('id', who) : q.eq('status', 'active');
   const [read, packOf] = await Promise.all([q, who ? null : clubPackOf(db)]);
   const rows = ((check(read) as any[]) || []).filter((r) => !packOf || packOf(r.group_id) !== null);
-  return { runners: rows.length, garmin: rows.filter((r) => !!r.garmin_auth).length, academy: rows.filter((r) => r.is_academy).length };
+  const counts = { runners: rows.length, garmin: rows.filter((r) => !!r.garmin_auth).length, academy: rows.filter((r) => r.is_academy).length };
+  if (!packOf) return counts;
+  const packs: Record<GroupNo, number> = { 1: 0, 2: 0, 3: 0 };
+  for (const r of rows) packs[Number(String(packOf(r.group_id)).slice(-1)) as GroupNo] += 1;
+  return { ...counts, packs };
 }
 
 /** The counts beside the week. Not read, after one more try: null and a mark, and the week itself still opens (R119-02). */
