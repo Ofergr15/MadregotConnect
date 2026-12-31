@@ -79,10 +79,10 @@ export interface AppOauth2 {
   expires_in: number; refresh_token_expires_in: number;
 }
 const JWTISH = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
-const SCOPE = /^[A-Za-z0-9_:. -]{1,512}$/;
+const SCOPE = /^[A-Za-z0-9_:.,\s-]{1,4096}$/;
 const TT = /^[A-Za-z]{1,32}$/;
 const JTI = /^[A-Za-z0-9._~-]{1,128}$/;
-const SECS = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 10 * 365 * 86400;
+const SECS = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 10 * 365 * 86400;
 
 /** Null when the shape is wrong. Never logs or echoes a value. */
 export function parseAppOauth2(input: unknown): (AppOauth2 & { expires_at: number; refresh_token_expires_at: number }) | null {
@@ -92,7 +92,7 @@ export function parseAppOauth2(input: unknown): (AppOauth2 & { expires_at: numbe
   const access_token = str('access_token', JWTISH);
   const refresh_token = str('refresh_token', JWTISH);
   if (!access_token || !refresh_token || !SECS(o.expires_in) || !SECS(o.refresh_token_expires_in)) return null;
-  for (const [k, re] of [['token_type', TT], ['scope', SCOPE], ['jti', JTI]] as const) if (o[k] != null && str(k, re) === undefined) return null;
+  // token_type, scope and jti are only kept for the record: a value of an unexpected shape is dropped, never a reason to refuse the connect.
   const now = Date.now() / 1000;
   return {
     access_token, refresh_token,
