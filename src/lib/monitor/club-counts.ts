@@ -31,7 +31,7 @@ export interface ClubCounts {
   /** Sign-up forms sent today, whatever became of them. */
   signups_today: number;
   signups_waiting: number;
-  /** Members by the version their newest iPhone reported: "2.41.506:12,2.41.505:3". Only digits, dots and "+". */
+  /** Members by the version their newest iPhone reported: "2.41.506+55:12,2.41.506+53:3". Only digits, dots and "+". */
   app_versions: string;
 }
 
@@ -42,7 +42,12 @@ interface Member {
 interface Phone { athlete_id: string; app_version: string | null; last_seen_at: string | null }
 
 const DAY = 86_400_000;
-const VERSION = /^\d+(?:\.\d+){0,3}(?:\+\d{1,6})?$/;
+/** What the iPhone registers with: "2.41.506(55)", the build in brackets. Older rows may hold "2.41.506" or "2.41.506+55". */
+const VERSION = /^(\d+(?:\.\d+){0,3})(?:\+(\d{1,6}(?:\.\d{1,6})?)| ?\((\d{1,6}(?:\.\d{1,6})?)\))?$/;
+const versionOf = (raw: string | null): string | null => {
+  const m = VERSION.exec(raw?.trim() ?? '');
+  return m && (m[2] || m[3] ? `${m[1]}+${m[2] || m[3]}` : m[1]);
+};
 
 /** Throws when any part was not read: a number that is quietly too small would be read as people leaving. */
 export async function clubCounts(db: Db, now = new Date()): Promise<ClubCounts> {
@@ -68,7 +73,10 @@ export async function clubCounts(db: Db, now = new Date()): Promise<ClubCounts> 
     if (ids.has(p.athlete_id) && (p.last_seen_at ?? '') >= (newest.get(p.athlete_id)?.last_seen_at ?? '')) newest.set(p.athlete_id, p);
   }
   const versions = new Map<string, number>();
-  for (const { app_version: v } of newest.values()) if (v && VERSION.test(v)) versions.set(v, (versions.get(v) ?? 0) + 1);
+  for (const { app_version } of newest.values()) {
+    const v = versionOf(app_version);
+    if (v) versions.set(v, (versions.get(v) ?? 0) + 1);
+  }
 
   return {
     members: members.length,

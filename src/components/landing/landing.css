@@ -145,6 +145,31 @@ html:has(.lp) {
 }
 .lp header nav .join {
   color: var(--blue);
+  padding: 0 20px;
+  border-radius: 22px;
+  transition: background .2s ease-out, color .2s ease-out;
+}
+.lp.past header nav .join {
+  background: var(--ink);
+  color: #fff;
+}
+/* How the club grew: the year, then what happened. */
+.lp .miles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: clamp(18px, 2vw, 28px);
+}
+.lp .miles b {
+  font-weight: 900;
+  font-size: clamp(22px, 2.1vw, 30px);
+  line-height: 1.2;
+}
+.lp .miles p {
+  font-size: clamp(18px, 1.6vw, 22px);
+  line-height: 1.45;
+  color: var(--soft);
 }
 .lp header .home {
   grid-column: 2;
@@ -331,13 +356,6 @@ html:has(.lp) {
 [dir=rtl] .lp .packs bdi {
   text-align: right;
 }
-.lp .coach h2 small {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 400;
-  font-size: 18px;
-  color: var(--soft);
-}
 .lp p.lead + p.lead {
   margin-top: 16px;
 }
@@ -489,8 +507,9 @@ html:has(.lp) {
   min-height: 44px;
 }
 
-/* Phone only: the times beside the names, and the closed row at the end. */
+/* Phone only: the times beside the names, the closed row at the end, and the join bar. */
 .lp .tracks .time,
+.lp .bar,
 .lp .fold {
   display: none;
 }
@@ -650,9 +669,38 @@ html:has(.lp) {
     gap: 14px;
     padding: 2px 0 20px;
   }
+  .lp .miles {
+    gap: 12px;
+  }
+  .lp .miles b {
+    font-size: 19px;
+  }
+  .lp .miles p {
+    font-size: 17px;
+  }
+  .lp .bar {
+    display: block;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 4;
+    padding: 10px 24px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--page);
+    border-top: 1px solid var(--line);
+    visibility: hidden;
+    transform: translateY(100%);
+    transition: transform .25s ease-out, visibility .25s;
+  }
+  .lp.past .bar {
+    visibility: visible;
+    transform: none;
+  }
+  .lp .open .four {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 20px;
+  }
   .lp footer {
     border-top-color: transparent;
-    padding: 0 24px 14px;
+    padding: 0 24px calc(84px + env(safe-area-inset-bottom, 0px));
     justify-content: center;
   }
   .lp .btn {
@@ -663,10 +711,17 @@ html:has(.lp) {
 /* A short phone: a lower photo keeps the button on the first screen. */
 @media (max-width:760px) and (max-height:600px) {
   .lp .hero .team {
-    aspect-ratio: 2.1;
+    aspect-ratio: 2.4;
+  }
+  .lp h1 {
+    padding-block: 6px 8px;
+  }
+  .lp .go .who {
+    padding-bottom: 14px;
+    font-size: 16px;
   }
   .lp .hero .btn {
-    margin-top: 16px;
+    margin-top: 12px;
   }
 }
 
@@ -676,6 +731,7 @@ html:has(.lp) {
   }
   .lp .in,
   .lp .btn,
+  .lp .bar,
   .lp .shots span,
   .lp summary svg {
     transition: none;
