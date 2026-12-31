@@ -40,6 +40,7 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *     (lib/account/proven-address). None, or not known: no form is looked for and none is erased.
  *  02a. What they signed about their health (health_declarations). Fails → stop, the account as it was.
  *  02b. What was decided about their results, with the admins' notes (result_approvals, its log goes along). Fails → stop, the same.
+ *  02c. Their session and week feedback (session_reviews: RPE, a note, answers). Fails → stop, the same.
  *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
@@ -375,6 +376,12 @@ export async function eraseResultApprovals(db: SupabaseClient, athleteId: string
   return error && !missing(error) ? `result_approvals: ${error.message}` : null;
 }
 
+/** Their feedback on sessions and weeks (migration 453): RPE, a note, answers. The person's row stays, so nothing cascades. */
+export async function eraseSessionReviews(db: SupabaseClient, athleteId: string): Promise<string | null> {
+  const { error } = await db.from('session_reviews').delete().eq('athlete_id', athleteId);
+  return error && !missing(error) ? `session_reviews: ${error.message}` : null;
+}
+
 /** The packs they lead. Their own rows only; who leads a pack with them stays. */
 export async function dropPackLeader(db: SupabaseClient, athleteId: string): Promise<string | null> {
   const { error } = await db.from('pack_leaders').delete().eq('athlete_id', athleteId);
@@ -427,6 +434,9 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   const approvalError = await eraseResultApprovals(db, row.id) && await eraseResultApprovals(db, row.id); // asked again once
   if (approvalError && !opts.resume) return { ok: false, error: approvalError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: [approvalError], ...(opts.everything ? { youthFormsKept: forms.kept, youthFormsErased: youth.erased } : {}) };
   if (approvalError) failed.push(approvalError);
+  const reviewError = await eraseSessionReviews(db, row.id) && await eraseSessionReviews(db, row.id); // asked again once
+  if (reviewError && !opts.resume) return { ok: false, error: reviewError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: [reviewError], ...(opts.everything ? { youthFormsKept: forms.kept, youthFormsErased: youth.erased } : {}) };
+  if (reviewError) failed.push(reviewError);
   const leaderError = opts.everything ? await dropPackLeader(db, row.id) && await dropPackLeader(db, row.id) : null; // asked again once
   if (leaderError && !opts.resume) return { ok: false, error: leaderError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: [leaderError], youthFormsKept: forms.kept, youthFormsErased: youth.erased };
   if (leaderError) failed.push(leaderError);

@@ -112,6 +112,12 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 468 | `supabase/migrations/468_result_approvals.sql` | result approval | `result_approvals` (a result and what was decided about it), `result_approval_events` (who decided, when), function `decide_result_approvals` | **A draft; not applied.** No order with other files. Before it: the switch acts as off and every table is as today; a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.result_approvals');` |
 
+## Session feedback — after quality sessions, long runs and the week (switch `session_review`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 453 | `supabase/migrations/453_session_reviews.sql` | #924 | `session_reviews` (one answer per runner per review), `session_review_questions` (admins' extra questions) | **Not applied.** No order with other files. Paste before switching it on: until then keep the switch off (with it on, the review form, its save and the staff summary fail, and the push stops each tick). Service role only. Verify: `SELECT to_regclass('public.session_reviews');` |
+
 ## Strava sign-in from the installed web app (no switch)
 
 | # | File | From PR | Adds | Notes |

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { PUSH_TARGETS, matchPushTarget } from '@/lib/notifications/push-targets';
+import { reviewUrl } from '@/lib/session-review/model';
 import * as academy from '@/lib/academy/deep-links';
 import { planPushedUrl, programWeekUrl } from '@/lib/academy/member-links';
 import { REMINDER_URL } from '@/lib/academy/testReminders';
@@ -52,6 +53,7 @@ const OTHERS: Record<string, string[]> = {
   shareUrl: [shareUrl('s')], groupChatUrl: [groupChatUrl('g')],
   editorUrl: [editorUrl('2026-12-20')], YOUR_WEEK_URL: [YOUR_WEEK_URL], WEEK_SUMMARY_PUSH_URL: [WEEK_SUMMARY_PUSH_URL],
   PODIUM_URL: [PODIUM_URL], PODIUM_ADMIN_URL: [PODIUM_ADMIN_URL], PENDING_REMINDER_URL: [PENDING_REMINDER_URL],
+  reviewUrl: [reviewUrl('session', '2026-12-22'), reviewUrl('week', '2026-12-20')],
   GARMIN_RECONNECT_URL: [GARMIN_RECONNECT_URL], PLAN_RUNNER_URL: [PLAN_RUNNER_URL], PLAN_STAFF_URL: [PLAN_STAFF_URL],
 };
 

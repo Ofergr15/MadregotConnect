@@ -38,6 +38,8 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/feedback` | `runnerFeedback` | Staff: runner feedback |  |
 | `/dashboard/workout-feedback` | `workoutFeedback` | Post-workout feedback (optionally ?feedback=<id>) |  |
 | `/dashboard/quality-session` | `qualitySession` | Quality session |  |
+| `/dashboard/session-review` | `sessionReview` | Session / week feedback (?kind=week&date=) |  |
+| `/dashboard/session-reviews` | `sessionReviews` | Staff: session feedback answers |  |
 | `/dashboard/staff/daily-summary` | `dailySummary` | Staff: numbers of a day with a marked workout (?date=) |  |
 | `/dashboard/push-health` | `pushHealth` | Staff: push health |  |
 | `/dashboard/photos` | `photos` | Photos gallery |  |

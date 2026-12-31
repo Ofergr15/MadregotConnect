@@ -110,6 +110,8 @@ DELETE FROM academy_characterizations WHERE candidate_id IN (SELECT id FROM acad
 
 Nor what they signed about their health (after migration 466): `DELETE FROM health_declarations WHERE athlete_id = '<id>';`
 
+Nor their session and week feedback (after migration 453): `DELETE FROM session_reviews WHERE athlete_id = '<id>';`
+
 A join request that never got an
 `athlete_id` can be found only by the address, so run this just before the function:
 
