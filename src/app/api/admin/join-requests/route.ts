@@ -4,7 +4,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { intakeLines } from '@/lib/join/intake';
 import { joinFlowOn } from '@/lib/join-flow/http';
-import { leftAddresses, staffJoiner } from '@/lib/join-flow/joiner';
+import { leftAddresses, staffJoiner, webJoinerLines } from '@/lib/join-flow/joiner';
 import { suggestGroup } from '@/lib/join/suggest-group';
 import { lifecycleOn } from '@/lib/lifecycle/events';
 import { isOldJoin } from '@/lib/lifecycle/extras';
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         fullName: r.full_name ?? null,
         requestedGroupId: r.group_id,
         createdAt: r.created_at,
-        intake: intakeLines(r.intake),
+        intake: [...webJoinerLines(r.intake), ...intakeLines(r.intake)],
         suggestion: suggestGroup(r.intake, groups),
         // Approvers only, like this whole route: the birth date, the parent's phone, was the address proven.
         ...(joinFlow ? { joiner: staffJoiner(r.intake, r.email, left) } : {}),
