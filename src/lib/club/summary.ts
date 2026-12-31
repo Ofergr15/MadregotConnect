@@ -45,6 +45,8 @@ export const MIN_GROUP = 2;
 
 export interface ClubViewer {
   isStaff: boolean;
+  /** Asked for the extra staff counts (`counts=1`). Changes nothing for a runner. */
+  counts?: boolean;
   /** The verified caller's own athlete id (never a query value). Absent = no `mine` block. */
   athleteId?: string | null;
   /** Whose pain this staff viewer may be named (lib/feedback/pain-server painEyes). Absent = nobody's. */
@@ -98,6 +100,10 @@ export interface ClubSummary {
     byArea: Array<{ area: string; count: number }>;
     /** Report counts per plan week, aligned with adherence.weeks. */
     history: number[];
+    /** STAFF ONLY and only with `counts` (2026-12-31): how many of each week's reports are academy members'. Counts, no names. */
+    historyAcademy?: number[];
+    /** STAFF ONLY and only with `counts` (2026-12-31): the reports of all these weeks by area, the most reported first. */
+    areasAllWeeks?: Array<{ area: string; count: number }>;
     /** This week's reports on an area the same runner reported in an earlier week. */
     recurring: number;
     /**
@@ -281,12 +287,16 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   // ── Pain reports, bucketed by the Israel date they were sent ───────────────
   const weekIndex = (iso: string) => weeks.indexOf(planWeekStartOf(israelToday(new Date(iso))));
   const history = weeks.map(() => 0);
+  const historyAcademy = weeks.map(() => 0);
+  const areasAll = new Map<string, number>();
   const thisWeek: PainRow[] = [];
   const earlier: PainRow[] = [];
   for (const r of painRows) {
     const i = weekIndex(r.created_at);
     if (i < 0) continue;
     history[i] += 1;
+    if (byId.get(r.athlete_id)?.is_academy === true) historyAcademy[i] += 1;
+    areasAll.set(r.area, (areasAll.get(r.area) || 0) + 1);
     (i === weeks.length - 1 ? thisWeek : earlier).push(r);
   }
   const areaCounts = new Map<string, number>();
@@ -364,6 +374,10 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       byPack: packs.map((p) => ({ packId: p.id, count: thisWeek.filter((r) => packOf.get(r.athlete_id) === p.id).length })),
       byArea: [...areaCounts].map(([area, count]) => ({ area, count })).sort((a, b) => b.count - a.count),
       history,
+      ...(viewer.isStaff && viewer.counts ? {
+        historyAcademy,
+        areasAllWeeks: [...areasAll].map(([area, count]) => ({ area, count })).sort((a, b) => b.count - a.count),
+      } : {}),
       recurring,
       reporters,
     },
