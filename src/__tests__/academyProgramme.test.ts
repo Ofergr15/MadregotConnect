@@ -406,6 +406,59 @@ describe('the publish', () => {
     });
   });
 
+  describe('one level at a time', () => {
+    const of = (s: any) => s.levels.map((l: any) => [l.level, l.out, l.canPublish]);
+
+    it('only that level is written, sent and told; the next one goes after it, and the first is not touched again', async () => {
+      expect(of(await ready())).toEqual([[4, false, true], [5, false, true], [9, false, false]]);
+      const s = await publish({ levels: [5] });
+      expect([names(s.publication.got), of(s)]).toEqual([['a', 'b', 'other'], [[4, false, true], [5, true, false], [9, false, false]]]);
+      expect([plans(), told(), garmin.creates]).toEqual([['a', 'b', 'other', 'own'], ['a', 'b', 'other'], 6]);
+      expect(of(await publish({ levels: [4] }))).toEqual([[4, true, false], [5, true, false], [9, false, false]]);
+      expect([plans(), told(), garmin.creates]).toEqual([['a', 'b', 'c', 'other', 'own'], ['a', 'b', 'c', 'other'], 6]);
+    });
+
+    it('a level that is not approved holds up only itself, and can still be changed after another is out', async () => {
+      await ready();
+      await put({ action: 'answer', level: 4, answers: { [level(await get(), 4).questions[0].id]: { seconds: 60 } } });
+      expect(await publish({ levels: [4] })).toMatchObject({ status: 409, code: 'not_ready', blocked: [{ code: 'not_approved', levels: [4] }] });
+      expect(await publish({ levels: [5] })).toMatchObject({ status: 200 });
+      expect(await put({ action: 'leave_out', level: 5 })).toMatchObject({ status: 409, code: 'already_published' });
+      expect(level(await put({ action: 'approve', levels: [4] }), 4)).toMatchObject({ state: 'approved', out: false, canPublish: true });
+      expect(names((await publish({ levels: [4] })).publication.got)).toEqual(['a', 'b', 'c', 'other']);
+    });
+
+    it('a watch that failed on another level is not tried again', async () => {
+      await ready();
+      garmin.fail = 'down'; await publish({ levels: [5] }); garmin.fail = null;
+      const before = garmin.creates;
+      expect(of(await publish({ levels: [4] }))).toEqual([[4, true, false], [5, true, true], [9, false, false]]);
+      expect(garmin.creates).toBe(before);
+      expect(await publish({ levels: [5] })).toMatchObject({ publication: { watches: { sent: 3, failed: 0 } } });
+      expect(told()).toEqual(['a', 'b', 'c', 'other']);
+    });
+
+    it('while the owner approves group messages each level is a question of its own', async () => {
+      flags('academy_one_programme', 'send_approval_gate');
+      await ready();
+      await publish({ levels: [5] }); await publish({ levels: [4] });
+      const waiting = (await A.readHeld(w.client as never)).filter((h) => h.held.state === 'waiting');
+      expect(waiting).toHaveLength(2);
+      expect((await get()).publication.messages).toMatchObject({ waits: 4, lost: 0 });
+    });
+
+    it.each([[[]], [['5']], [5], [null], [[77]], [[5, 77]]])('%j is refused, and never read as all of them', async (levels) => {
+      await ready();
+      expect(await publish({ levels })).toMatchObject({ status: 400, code: 'bad_level' });
+      expect([plans(), told()]).toEqual([['own'], []]);
+    });
+
+    it('a level with nobody on it', async () => {
+      await ready();
+      expect(await publish({ levels: [9] })).toMatchObject({ status: 409, code: 'not_ready', blocked: [{ code: 'nobody' }] });
+    });
+  });
+
   it('without the watches and without a message', async () => {
     await ready();
     expect(await publish({ send: false, notify: false })).toMatchObject({ state: 'published', publication: { watches: { notAsked: 4 }, messages: { notAsked: 4 } } });

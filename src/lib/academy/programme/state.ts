@@ -3,7 +3,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { weekVersionOf } from '@/lib/plan-builder/week-version';
 import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import { levelName } from '../bands';
-import { isPublishing, readingCut, type DraftRow, type LevelDraft, type MessageState, type PersonGave, type ProgrammeDoc, type WatchState } from './draft';
+import { isPublishing, levelSaved, readingCut, type DraftRow, type LevelDraft, type MessageState, type PersonGave, type ProgrammeDoc, type WatchState } from './draft';
 import { groupsOf, settled, type Person, type Scope } from './people';
 import { kmOf, withAnswers } from './questions';
 
@@ -15,10 +15,10 @@ const who = (p: Person) => ({ id: p.id, name: p.name });
 const unfinished = (g: PersonGave): boolean => g.watch === 'not_yet' || g.message === 'not_yet' || g.watch === undefined || g.message === undefined;
 
 export interface Blocked { code: 'not_approved' | 'nobody' | 'reading'; levels?: number[] }
-/** May it be published now, and what is still to be given. */
-export function readiness(doc: ProgrammeDoc, scope: Scope): { blocked: Blocked[]; left: Person[]; toDo: boolean } {
-  const { gets } = groupsOf(scope, doc, (n) => planOf(doc.levels[n]).length > 0);
+/** May it be published now, and what is still to be given. `only`: these levels alone, as if there were no others; without it, all of them. */
+export function readiness(doc: ProgrammeDoc, scope: Scope, only?: number[]): { blocked: Blocked[]; left: Person[]; toDo: boolean } {
   const given = doc.publication?.people ?? {};
+  const gets = groupsOf(scope, doc, (n) => planOf(doc.levels[n]).length > 0).gets.filter((p) => !only || only.includes((given[p.id]?.saved ? given[p.id].level : p.level)!));
   const left = gets.filter((p) => !given[p.id]?.saved);
   const waiting = [...new Set(left.map((p) => p.level!))].filter((n) => !doc.levels[n]?.approved).sort((a, b) => a - b);
   const retry = gets.some((p) => !p.away && given[p.id]?.saved && (unfinished(given[p.id]) || given[p.id].watch === 'failed'));
@@ -37,6 +37,13 @@ export function stateOf(week: string, row: DraftRow | null, scope: Scope, approv
   const levelOf = (p: Person) => given[p.id]?.level ?? p.level;
   const same = (n: number) => { const l = ready?.levels[n]; return l && !l.leftOut && l.base.length ? `${weekVersionOf(l.base)}|${JSON.stringify(Object.entries(l.answers).sort(([a], [b]) => (a < b ? -1 : 1)))}` : null; };
 
+  const publishing = !!ready && isPublishing(ready);
+  /** For a publish of this level alone: did somebody on it get the week, and is there something to send now. */
+  const levelOut = (n: number) => {
+    const one = ready ? readiness(ready, scope, [n]) : null;
+    return { out: !!ready && levelSaved(ready, n), canPublish: !publishing && !!one?.toDo && !one.blocked.length };
+  };
+
   const levels = scope.bands.map((b) => {
     const l = ready?.levels[b.number], workouts = plans.get(b.number) ?? [];
     const key = same(b.number);
@@ -52,6 +59,7 @@ export function stateOf(week: string, row: DraftRow | null, scope: Scope, approv
       notRead: l?.notRead ?? [],
       gets: groups.gets.filter((p) => levelOf(p) === b.number).map(who),
       ownWeek: groups.ownWeek.filter((p) => p.level === b.number).map(who),
+      ...levelOut(b.number),
     };
   });
 
