@@ -387,7 +387,7 @@ export const heatCostSec = (tempC: number, dewC: number, pace: number) => Math.r
 
 /**
  * What the run was, as a searchable line ("10 × 1600"), or null for a run that was not
- * a workout with repeats. Stored at sync (athlete_activities.workout_title, migration 165)
+ * a workout with repeats. Stored at sync (athlete_activities.workout_title, migration 182)
  * so search finds a run by its workout, not by the name the watch gave it ("שלישי").
  * The pack only moves the targets, never the title, so any pack index reads the same.
  */

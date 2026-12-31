@@ -98,7 +98,7 @@ describe('the reconciliation pass', () => {
 
 describe('resolved_at is stamped by the database', () => {
   const migration = readFileSync(
-    join(SRC, '../supabase/migrations/105_feedback_resolved_at.sql'),
+    join(SRC, '../supabase/migrations/124_feedback_resolved_at.sql'),
     'utf8',
   );
 

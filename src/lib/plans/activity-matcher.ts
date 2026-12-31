@@ -7,7 +7,7 @@ export interface MatchableActivity {
   start_time: string;
   distance: number | null;
   activity_name?: string | null;
-  /** "10 × 1600" when the watch ran a workout with repeats (migration 165). */
+  /** "10 × 1600" when the watch ran a workout with repeats (migration 182). */
   workout_title?: string | null;
 }
 

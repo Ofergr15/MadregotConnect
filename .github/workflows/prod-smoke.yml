@@ -16,6 +16,10 @@ name: Prod smoke
 on:
   workflow_call:      # from daily-release.yml, only after it moved production
   workflow_dispatch:
+  # Every finished Production deploy, however it got there: the release train, a neutral-commit push to
+  # production, or a redeploy. Vercel's Git integration reports each deploy as a GitHub deployment; the job's
+  # `if` below keeps only a successful Production one (Preview deploys of PRs are skipped).
+  deployment_status:
   schedule:
     - cron: '17 * * * *'   # hourly, off the top of the hour
 
@@ -23,8 +27,12 @@ permissions:
   contents: read
   deployments: read
 
+# A release by the train can start two runs (daily-release's call and the deploy it caused). Both are GETs
+# against the same live site, so the second is a harmless repeat; no concurrency group, which would cancel
+# a waiting run.
 jobs:
   smoke:
+    if: ${{ github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

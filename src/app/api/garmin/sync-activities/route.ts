@@ -582,7 +582,7 @@ export async function runSyncRequest(request: Request) {
               // What the run did, by Garmin's own reading (migration 160): shown on the run page's
               // plan against execution (components/activity/RunAnalysis).
               ...(trainingEffectOf(a) ? { training_effect: trainingEffectOf(a) } : {}),
-              // "10 × 1600" — what search finds the run by (migration 165).
+              // "10 × 1600" — what search finds the run by (migration 182).
               ...(workoutTitle ? { workout_title: workoutTitle } : {}),
               ...enriched,
             });

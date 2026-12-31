@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 
 /**
- * b23 "coach is late" on a day session (migration 213). Staff-only (requireStaff's gate,
+ * b23 "coach is late" on a day session (migration 204). Staff-only (requireStaff's gate,
  * with the caller so a view-as session cannot post).
  *
  * POST   { date, minutes (5–30), note? } -> { session, late, recipients, notified }

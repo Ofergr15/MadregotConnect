@@ -1,3 +1,4 @@
+-- 204 (was 213; renumbered 2026-12-25 so every migration number is unique, see docs/migrations.md).
 -- b23 "coach is late": a notice on the day session — how many minutes, an optional line,
 -- and when it was posted. One per session: a second notice REPLACES the first, so three
 -- nullable columns on the row rather than a table of notices.

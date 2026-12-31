@@ -26,7 +26,7 @@ export const LATE_MIN = 5;
 export const LATE_MAX = 30;
 export const LATE_NOTE_MAX = 200;
 
-/** The late notice off a row, or null when there is none (or migration 213 is not pasted). */
+/** The late notice off a row, or null when there is none (or migration 204 is not pasted). */
 export function lateOfRow(r: Record<string, unknown>): LateNotice | null {
   const minutes = Number(r.late_minutes);
   if (r.late_minutes == null || !Number.isFinite(minutes) || minutes <= 0) return null;
@@ -125,8 +125,8 @@ export interface DaySession {
   notifiedAt: string | null;
   updatedAt: string | null;
   /**
-   * b23 "coach is late" (migration 213): minutes 5–30, an optional line, when it was
-   * posted. Null = no notice (or 213 not pasted). A second notice replaces the first.
+   * b23 "coach is late" (migration 204): minutes 5–30, an optional line, when it was
+   * posted. Null = no notice (or 204 not pasted). A second notice replaces the first.
    */
   late: LateNotice | null;
   /** The coach's name, for the nutrition sheet's "מ־… · עודכן …". */

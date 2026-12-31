@@ -1,4 +1,4 @@
--- 157_run_meetups_v2.sql
+-- 181_run_meetups_v2.sql (was 157; renumbered 2026-12-25 so every migration number is unique, see docs/migrations.md)
 --
 -- "לרוץ ביחד" v2 (mockup ~/.cache/madregot/run-together-v2.html, Ofer 2026-10-19):
 -- a run says what it is and where exactly, who it is for, and the people going can
