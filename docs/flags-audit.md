@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**724 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **465 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**725 enablement keys**: 243 server-gated, 16 read only by web UI, 0 read only on the native branch, **466 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -733,6 +733,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_trainee_menu_page` | ניהול › אקדמיה: תפריט שלוש הנקודות של המתאמן בעמוד הראשי במקום בעמוד השבוע (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_trainee_week_ways` | עורך השבוע של מתאמן: "איך מתחילים?" בשבוע ריק, ואימון מהספר או משורה אחת, אל הטיוטה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_one_share_sheet` | שיתוף: גיליון אחד לכל מה שהאפליקציה משתפת, קודם לאן ואז תצוגה של מה שיוצא (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_share_simple` | שיתוף ריצה: תמונה אחת גדולה, רקע, פרטים וכפתור שיתוף אחד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `manager_share_run` | שיתוף ריצה של כל אחד על ידי מנהל, בלי שם ובלי תמונה | off |  admin-only | `app/api/activities/[id]/share/route.ts` | — | `lib/share/manager-run.ts` | — | server-gated |
 | `native_share_hidden_door` | שיתוף ריצה: מנתון שמוסתר בפיד לעמוד "מה מוצג בפיד" של אותה ריצה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_plan_detail` | מקצועי: האימון שלב אחר שלב, באותן שורות כמו בתוכנית המלאה (אפליקציה) | off |  | — | — | — | — | catalog-only |
