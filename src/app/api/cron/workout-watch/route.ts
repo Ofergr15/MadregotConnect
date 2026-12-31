@@ -149,6 +149,9 @@ async function run(request: Request) {
           url,
           tag: `workout-detected-${a.garmin_activity_id}`,
           category: 'workouts' as const,
+          // Judged by quiet hours as the runner's own post-run prompt (breaks through, see
+          // lib/notifications/quiet-hours); without it the 06:30-07:00 ticks dropped it.
+          quietKind: 'workout_detected',
         });
         // notif_unified_senders (d0112). The dry run never gets here (no devices), as before.
         const unified = await unifiedSendersOn();
