@@ -64,27 +64,22 @@ describe('AdmitSheets copy', () => {
   });
 
   it('reads the invite sheet in Hebrew, and the copy fallback', async () => {
-    stubFetch((b) => (b.preview ? { html: '<p>mail</p>', to: 'noa@example.com' } : { url: 'https://x.test/f' }));
+    stubFetch(() => ({ url: 'https://x.test/f' }));
     vi.stubGlobal('navigator', { clipboard: { writeText: async () => { throw new Error('no'); } } });
     await mount('he', invite());
     for (const s of [
       '<h2>הזמנה לטופס · Noa</h2>',
-      'קישור אישי לטופס, עם השם, המייל והטלפון כבר ממולאים. השליחה מסמנת את הכרטיס, והטופס כשימולא יסמן ״טופס ✓״ לבד.',
-      'מילה אישית (לא חובה)', 'placeholder="היי, היה כיף לדבר…"', 'אל: ', 'title="תצוגה מקדימה של המייל"', 'שליחה במייל', 'העתקת קישור',
+      'קישור אישי לטופס, עם השם, המייל והטלפון כבר ממולאים. מעתיקים ושולחים בוואטסאפ. ההעתקה מסמנת את הכרטיס, והטופס כשימולא יסמן ״טופס ✓״ לבד.',
+      'העתקת קישור',
     ]) expect(html()).toContain(s);
     await act(async () => { fireEvent.click(button('העתקת קישור')); });
     expect(html()).toContain('העתיקו את הקישור מכאן:');
   });
 
   it('reads the invite error for an unpasted migration in Hebrew', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => {
-      const b = JSON.parse(String(init.body));
-      return b.preview
-        ? new Response(JSON.stringify({ html: '<p>mail</p>', to: 'noa@example.com' }))
-        : new Response(JSON.stringify({ code: 'needs-126' }), { status: 409 });
-    }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'needs-126' }), { status: 409 })));
     await mount('he', invite());
-    await act(async () => { fireEvent.click(button('שליחה במייל')); });
+    await act(async () => { fireEvent.click(button('העתקת קישור')); });
     expect(html()).toContain('צריך קודם להריץ את מיגרציה 126.');
   });
 
@@ -156,7 +151,7 @@ describe('AdmitSheets copy', () => {
     expect(html()).not.toMatch(HEBREW);
     cleanup();
 
-    stubFetch((b) => (b.preview ? { html: '<p>mail</p>', to: 'noa@example.com' } : { url: 'https://x.test/f' }));
+    stubFetch(() => ({ url: 'https://x.test/f' }));
     await mount('en', invite());
     expect(html()).toContain('<h2>Form invitation · Noa</h2>');
     expect(html()).not.toMatch(HEBREW);

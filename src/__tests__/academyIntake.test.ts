@@ -5,7 +5,7 @@ import {
   sourceFromParam, splitName, HONEYPOT_FIELD,
 } from '@/lib/academy/intake';
 import { recordFormCandidate, invitePrefill } from '@/lib/academy/intake-server';
-import { academyAcceptedEmail, academyInviteEmail } from '@/lib/email';
+import { academyAcceptedEmail } from '@/lib/email';
 import { canAdmitToAcademy } from '@/lib/academy/pairing-server';
 
 /**
@@ -191,13 +191,6 @@ describe('invitePrefill', () => {
 });
 
 describe('academy mails', () => {
-  it('puts the personal link in the invite and escapes the coach’s note', () => {
-    const { html } = academyInviteEmail({ name: 'Dana', url: `https://x/academy-register?i=${TOKEN}`, note: '<b>hi</b>', senderName: 'Yossi' });
-    expect(html).toContain(`academy-register?i=${TOKEN}`);
-    expect(html).not.toContain('<b>hi</b>');
-    expect(html).toContain('&lt;b&gt;hi&lt;/b&gt;');
-  });
-
   it('sends a new trainee to /join and an existing member to the app', () => {
     expect(academyAcceptedEmail({ name: 'Dana', token: TOKEN, coachName: 'Yossi' }).html).toContain(`/join/${TOKEN}`);
     const member = academyAcceptedEmail({ name: 'Dana', token: null }).html;

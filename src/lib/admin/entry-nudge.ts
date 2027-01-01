@@ -106,7 +106,6 @@ export async function nudgeOne(
       athleteId,
       // Their own link and the steps, not the generic sign-in.
       token: (athlete as { invite_token?: string | null }).invite_token ?? null,
-      placed: !!athlete.group_id,
       appLink: await approvedAppLink(supabase as never, athleteId),
     });
     emailed = result.ok;

@@ -1337,10 +1337,10 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('join reminders', err);
     }
-    // The academy's two on the way in: the details form, the install (lib/academy/onboarding-reminders).
+    // The academy's one on the way in: the install (lib/academy/onboarding-reminders).
     try {
       const academy = await runAcademyOnboardingReminders(supabase, now, { already, sendOnce });
-      if (academy.form || academy.install) fired.push(`academyReminders → form ${academy.form}, install ${academy.install}`);
+      if (academy.install) fired.push(`academyReminders → install ${academy.install}`);
     } catch (err) {
       cron.fail('academy reminders', err);
     }

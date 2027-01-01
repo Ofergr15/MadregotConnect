@@ -1725,6 +1725,9 @@ export const FEATURES = {
   /** ניהול › תוכן as a page of its own with the polls on it: written on the card the members get, shown before it goes out, and with a choice of who
    *  gets the additional notification. App only, no route reads it; who may publish is unchanged. Needs native_mgmt_two_tabs. Off = the page as before. */
   native_polls_page: { label: 'ניהול: עמוד תוכן עם יצירת סקרים על הכרטיס עצמו (אפליקציה)', defaultEnabled: false },
+  /** The card of an academy applicant in the quiet look: WhatsApp and a call, the next step, and for the academy manager and admins the track and
+   *  the level. App only; the writes have their own gate (api/academy/candidates, `canPlace`). Admin-only. Off = the page as before. */
+  native_mgmt_applicant_card: { label: 'ניהול: הכרטיס החדש של מי שנרשם לאקדמיה (אפליקציה)', defaultEnabled: false },
   /** The feed's filter is one choice of three: the whole club, my pack, favorites (item 173, app c2/v317-feed-filter). Each part only narrows
    *  the feed this account reads today. OFF until the owner decides, as in the app. */
   native_feed_filter_simple: { label: 'הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה)', defaultEnabled: false },

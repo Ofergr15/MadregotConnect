@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**770 enablement keys**: 245 server-gated, 16 read only by web UI, 0 read only on the native branch, **509 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**771 enablement keys**: 245 server-gated, 16 read only by web UI, 0 read only on the native branch, **510 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -709,6 +709,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `pro_white_papers_pdf` | מקצועי: סיכומים גם כקובצי PDF | off |  admin-only | `lib/pro/white-papers.ts` | — | `app/api/pro/white-papers/route.ts` | — | server-gated |
 | `native_mgmt_one_group` | ניהול: ניהול מקצועי מציג קבוצה אחת בכל פעם (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_two_tabs` | ניהול: שני טאבים, מקצועי ומועדון, עם חיפוש אדם או פעולה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_mgmt_applicant_card` | ניהול: הכרטיס החדש של מי שנרשם לאקדמיה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_feed_filter_simple` | הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_feed_levels_staff` | הפיד: סינון לפי רמה באקדמיה, לצוות בלבד (אפליקציה) | off |  | `lib/academy/feed-levels.ts` | — | — | — | server-gated |
 | `native_runner_card_week_row` | ניהול: התוכנית של השבוע גם בכרטיס הרץ של מתאמן אקדמיה (אפליקציה) | off |  | — | — | — | — | catalog-only |

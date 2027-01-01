@@ -119,13 +119,12 @@ describe('flow 2 — a new academy applicant: the form → the manager\'s funnel
 });
 
 describe('flow 3 — "כבר מתאמנים": invite → the one-page form → submitted', () => {
-  it('mails the details form to the test address with a working link, and the form opens prefilled', async () => {
+  it('hands back a working link and mails nobody, and the form opens prefilled', async () => {
     const res = await invite.POST(new Request('http://x/api/academy/members/invite', { method: 'POST', body: JSON.stringify({ name: 'Test Movein', email: TEST_EMAILS.movein, phone: '0500000003', coachIds: [COACH_S] }) }));
     expect(res.status).toBe(200);
-    out('flow3-invite-res', await res.clone().json());
-    expect(mail.form).toHaveBeenCalledTimes(1);
-    const sent = mail.form.mock.calls[0][0] as { email: string; url: string };
-    expect(sent.email).toBe(TEST_EMAILS.movein);
+    const sent = await res.clone().json() as { url: string };
+    out('flow3-invite-res', sent);
+    expect(mail.form).not.toHaveBeenCalled();
     expect(sent.url).toMatch(/\/academy-register\?i=/);
     expect(routeExists(sent.url)).toBe(true);
     const token = new URL(sent.url).searchParams.get('i')!;
@@ -156,9 +155,9 @@ describe('flow 4 — the import test card: invite → "הפרטים שלך" pref
     out('flow4-board', board);
     const r = await call('POST', { action: 'invite', cardIds: [card.id] });
     out('flow4-invite-res', r);
-    expect(r.results).toEqual([{ cardId: card.id, ok: true, emailed: true }]);
-    const sent = mail.form.mock.calls.at(-1)![0] as { email: string; url: string };
-    expect(sent.email).toBe(TEST_EMAILS.import);
+    expect(r.results).toEqual([{ cardId: card.id, ok: true, emailed: false }]);
+    const sent = { url: (await call('GET')).rows.find((r: { cardId: string }) => r.cardId === card.id).formUrl as string };
+    expect(mail.form).not.toHaveBeenCalled();
     expect(routeExists(sent.url)).toBe(true);
     const token = new URL(sent.url).searchParams.get('i')!;
     const pre = await (await register.GET(new Request(`http://x/api/academy/register?i=${token}`))).json();

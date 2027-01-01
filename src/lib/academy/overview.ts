@@ -72,14 +72,12 @@ export function agoLabel(days: number): string {
 /** One word per stage, for a bar label ~34px wide. The long wording lives in STAGES. */
 export const STAGE_SHORT: Record<string, string> = {
   form: 'טופס',
-  intro_call: 'היכרות',
   characterization: 'אפיון',
   signup: 'הרשמה',
   test: 'טסט',
   analysis: 'ניתוח',
   first_plan: 'תוכנית',
   whatsapp: 'וואטסאפ',
-  standing_order: 'הו״ק',
 };
 
 export interface StageBar {
