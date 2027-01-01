@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID, SUPER_USER_EMAIL } from '@/lib/constants';
+import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { createMemoryDb, type QueryLog } from './helpers/memory-db';
 
 /**
@@ -785,7 +786,7 @@ describe('the owner sees every word that goes out', () => {
     expect(askOf(h, 'he').copy.body).toContain('נכון לעכשיו');
   });
   it('a poll reminder has its English words', async () => {
-    row({ kind: 'survey_reminder', title_he: 'שאלה', body_he: 'עוד לא ענית' });
+    row({ kind: 'survey_reminder', title_he: 'שאלה', body_he: SURVEY_REMIND_BODY.he });
     await run(61);
     expect((await items())[0].bodyEn).toContain("haven't answered");
   });

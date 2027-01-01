@@ -1722,6 +1722,9 @@ export const FEATURES = {
   /** The first page of ניהול in two tabs, מקצועי and מועדון, with a search for a person or an action. App only, no route reads it. While it is on,
    *  `native_mgmt_one_group` has nothing to draw. Admin-only. Off = the page as before. */
   native_mgmt_two_tabs: { label: 'ניהול: שני טאבים, מקצועי ומועדון, עם חיפוש אדם או פעולה (אפליקציה)', defaultEnabled: false },
+  /** ניהול › תוכן as a page of its own with the polls on it: written on the card the members get, shown before it goes out, and with a choice of who
+   *  gets the additional notification. App only, no route reads it; who may publish is unchanged. Needs native_mgmt_two_tabs. Off = the page as before. */
+  native_polls_page: { label: 'ניהול: עמוד תוכן עם יצירת סקרים על הכרטיס עצמו (אפליקציה)', defaultEnabled: false },
   /** The feed's filter is one choice of three: the whole club, my pack, favorites (item 173, app c2/v317-feed-filter). Each part only narrows
    *  the feed this account reads today. OFF until the owner decides, as in the app. */
   native_feed_filter_simple: { label: 'הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה)', defaultEnabled: false },
