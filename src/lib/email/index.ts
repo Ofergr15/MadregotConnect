@@ -136,6 +136,7 @@ export async function notifyUserApproved(user: {
     to: user.email,
     subject: approvedSubject(user.groupName),
     html: renderEmail({
+      photo: 'pack',
       eyebrow: 'MADREGOT CLUB',
       title: first ? `ברוכים הבאים, ${first}` : 'ברוכים הבאים',
       lead: placed || 'ההצטרפות אושרה.',
@@ -291,6 +292,7 @@ export async function notifyJoinReminder(user: { appLink?: string; email: string
     replyTo: ADMIN_EMAIL,
     athleteId: user.athleteId ?? null,
     html: renderEmail({
+      photo: 'pack',
       eyebrow: 'תזכורת קטנה',
       title: 'עוד צעד אחד, ואתם בפנים',
       preheader: 'הכניסה לוקחת שלוש דקות, ואנחנו כאן אם משהו לא עובד.',
@@ -319,6 +321,7 @@ export async function notifyPhoneLink(user: { email: string; token: string; name
     replyTo: ADMIN_EMAIL,
     athleteId: user.athleteId ?? null,
     html: renderEmail({
+      photo: 'stairs',
       eyebrow: first ? `${first}, זה הקישור שביקשתם` : 'הקישור שביקשתם',
       title: 'פותחים את המייל הזה בטלפון',
       preheader: 'לחיצה אחת בטלפון, והמסך ידריך אתכם בהתקנה.',
@@ -503,6 +506,7 @@ export async function notifyRegistrationReceived(user: {
     ...(user.via === 'app' && user.signupRequestId ? { idempotencyKey: `registration-received-${user.signupRequestId}` } : {}),
     replyTo: ADMIN_EMAIL,
     html: renderEmail({
+      photo: 'stairs',
       eyebrow: 'MADREGOT CLUB',
       title: 'קיבלנו את הבקשה',
       preheader: 'הבקשה אצלנו. אין צורך לעשות שום דבר בינתיים.',
@@ -574,6 +578,7 @@ export async function notifyRegistrationApproved(user: {
       athleteId: user.athleteId ?? null,
       signupRequestId: user.signupRequestId ?? null,
       html: renderEmail({
+        photo: 'pack',
         eyebrow: 'MADREGOT CLUB',
         title: 'ברוכים הבאים',
         lead: placed || 'ההצטרפות אושרה.',
@@ -601,6 +606,7 @@ export async function notifyRegistrationApproved(user: {
       athleteId: user.athleteId ?? null,
       signupRequestId: user.signupRequestId ?? null,
       html: renderEmail({
+        photo: 'pack',
         eyebrow: 'MADREGOT CLUB',
         title: 'ברוכים הבאים',
         lead: placed || 'ההצטרפות אושרה.',
@@ -620,6 +626,7 @@ export async function notifyRegistrationApproved(user: {
       athleteId: user.athleteId ?? null,
       signupRequestId: user.signupRequestId ?? null,
       html: renderEmail({
+        photo: 'pack',
         eyebrow: 'MADREGOT CLUB',
         title: 'ברוכים הבאים',
         lead: placed || 'ההצטרפות אושרה.',
@@ -645,6 +652,7 @@ export async function notifyRegistrationApproved(user: {
     athleteId: user.athleteId ?? null,
     signupRequestId: user.signupRequestId ?? null,
     html: renderEmail({
+      photo: 'pack',
       eyebrow: 'MADREGOT CLUB',
       title: 'ברוכים הבאים',
       lead: placed || 'ההצטרפות אושרה.',
@@ -755,6 +763,7 @@ export async function notifyEntryNudge(user: {
       athleteId: user.athleteId ?? null,
       subject: 'ככה נכנסים לאפליקציה של מדרגות',
       html: renderEmail({
+        photo: 'pack',
         eyebrow: 'החשבון שלכם מחכה',
         title: `${hey}ככה נכנסים`,
         preheader: 'החשבון מאושר ומחכה. שלוש דקות מהטלפון, וזה מאחוריכם.',
@@ -777,6 +786,7 @@ export async function notifyEntryNudge(user: {
     athleteId: user.athleteId ?? null,
     subject: 'האפליקציה של מדרגות מחכה לכם',
     html: renderEmail({
+      photo: 'pack',
       eyebrow: 'החשבון שלכם מחכה',
       title: `${hey}האפליקציה מחכה לכם`,
       preheader: 'החשבון מאושר, אבל האפליקציה עוד לא נפתחה אצלכם. הקישור כאן פותר את זה.',
@@ -845,6 +855,7 @@ export function academyInviteEmail(p: { name?: string | null; url: string; note?
   return {
     subject: 'האקדמיה של מדרגות — הטופס שלך מחכה',
     html: renderEmail({
+      photo: 'sprint',
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `${who}, שמחים שפנית אלינו` : 'שמחים שפנית אלינו',
       preheader: 'טופס קצר, כמה דקות, והפרטים שלך כבר מולאו.',
@@ -875,6 +886,7 @@ export function academyFormReceivedEmail(p: { name?: string | null; email?: stri
   return {
     subject: 'קיבלנו את הבקשה שלכם לאקדמיה',
     html: renderEmail({
+      photo: 'stairs',
       eyebrow: track,
       title: 'קיבלנו את הבקשה',
       preheader: 'הבקשה אצלנו. אין צורך לעשות שום דבר בינתיים.',
@@ -890,6 +902,7 @@ export function academyExistingFormReceivedEmail(p: { name?: string | null }): B
   return {
     subject: `${who ? `${who}, ` : ''}קיבלנו את הפרטים שלך`,
     html: renderEmail({
+      photo: 'stairs',
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `תודה, ${who}!` : 'תודה!',
       preheader: 'הקישור להתקנת האפליקציה יגיע במייל בקרוב.',
@@ -933,8 +946,7 @@ function setupWayInBlocks(token: string, you: 'plural' | 'single', appLink?: str
   const personal = 'הקישור אישי, אל תעבירו אותו לאף אחד.';
   if (appLink) return { ...iphoneWayIn(appLink, `${APP_URL}/join/${token}`, qr), notes: [WEEK_PLAN_NOTE, personal, 'נתקעתם? פשוט תשיבו למייל הזה.'] };
   return {
-    bodyHtml: renderJourney(2, 'signInFirst')
-      + renderSteps([
+    bodyHtml: renderSteps([
         { title: 'פותחים את הקישור בטלפון', sub: 'באייפון: ב-Safari' },
         { title: 'מאשרים את הפרטים ונכנסים', sub: p ? 'עם Strava, או עם קוד למייל הזה אם אין לכם' : 'עם Strava, או עם קוד למייל הזה אם אין לך' },
         { title: 'מוסיפים למסך הבית', sub: 'סרטון קצר מראה איך' },
@@ -974,6 +986,7 @@ export function academyAcceptedEmail(p: { appLink?: string; name?: string | null
     return {
       subject: 'ההצטרפות לאקדמיה אושרה',
       html: renderEmail({
+        photo: 'sprint',
         eyebrow: 'האקדמיה של מדרגות',
         title: who ? `${who}, ברוכים הבאים לאקדמיה` : 'ברוכים הבאים לאקדמיה',
         lead: 'ההצטרפות אושרה.',
@@ -987,6 +1000,7 @@ export function academyAcceptedEmail(p: { appLink?: string; name?: string | null
   return {
     subject: 'ההצטרפות לאקדמיה אושרה',
     html: renderEmail({
+      photo: 'sprint',
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `${who}, ברוכים הבאים לאקדמיה` : 'ברוכים הבאים לאקדמיה',
       lead: 'ההצטרפות אושרה.',
@@ -1028,6 +1042,7 @@ export function academyExistingFormEmail(p: { name?: string | null; url: string 
   return {
     subject: `${who ? `${who}, ` : ''}האקדמיה עוברת לאפליקציה — נשאר רק למלא פרטים`,
     html: renderEmail({
+      photo: 'sprint',
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `${who}, עוברים לאפליקציה` : 'עוברים לאפליקציה',
       preheader: 'כמה פרטים עליך, ואז האפליקציה. 3 דקות.',
@@ -1062,6 +1077,7 @@ export function academyMoveInEmail(p: { appLink?: string; name?: string | null; 
   return {
     subject: `${who ? `${who}, ` : ''}הכל מוכן — ככה נכנסים לאפליקציה`,
     html: renderEmail({
+      photo: 'sprint',
       eyebrow: 'האקדמיה של מדרגות',
       title: who ? `${who}, הכל מוכן` : 'הכל מוכן',
       preheader: academyWayInPreheader,

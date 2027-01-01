@@ -34,8 +34,10 @@ describe('sign in first, install last: the circles agree with the text', () => {
   ];
   it.each(wayIn)('%s', async (_n, build) => {
     const html = await build();
-    expect(circles(html)).toEqual(SIGN_IN_FIRST);
-    expect(html.match(/✓/g)).toHaveLength(2);
+    // Three short steps say it all; only the reminder, which has no steps, draws the circles (Ofer, 2027-01-01: lighter).
+    expect(circles(html)).toEqual(_n === '48-hour reminder' ? SIGN_IN_FIRST : []);
+    if (_n === '48-hour reminder') expect(html.match(/✓/g)).toHaveLength(2);
+    else expect(text(html)).toMatch(/פותחים את הקישור בטלפון.*מאשרים את הפרטים ונכנסים.*מוסיפים למסך הבית/);
     // One length for the same three steps, wherever it is said.
     expect(text(html)).toContain('שלוש דקות');
     expect(text(html)).not.toMatch(/דקה אחת|לוקח(ת)? דקה|להתקין את האפליקציה ולהיכנס/);
