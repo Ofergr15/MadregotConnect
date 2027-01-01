@@ -364,7 +364,7 @@ describe('AdminManage', () => {
     await mount('he', <AdminManage />);
     for (const s of ['ניהול', 'אזור המאמן', 'כבוי למאמנים · תצוגה מקדימה', 'אקדמיה', 'מתאמנים, מועמדים ולוח', 'דיווחים', '3 חדשים', 'גרסאות', 'חנות', 'אין הזמנה פתוחה',
       'חדר בקרה', 'בדיקות הרשמה', 'גם באפליקציה', 'תמונות', 'לרוץ ביחד', 'שיאי המועדון', 'הטבות', 'חיפוש', 'דיווח על תקלה']) expect(text()).toContain(s);
-    expect(attrs()).toContain('חיפוש כלי, הגדרה או רץ');
+    expect(attrs()).toContain('חיפוש נרשמים, כלים או הגדרות');
     await act(async () => { fireEvent.change(document.querySelector('input')!, { target: { value: 'ג׳לים' } }); });
     expect(text()).toContain('הזמנת פודיום');
     expect(text()).toContain('לחפש "ג׳לים" באנשים');

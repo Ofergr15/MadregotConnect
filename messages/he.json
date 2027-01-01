@@ -5956,7 +5956,7 @@
   "entryQueue": {
     "title": "מחכים להיכנס",
     "subtitle": "{waiting} מחכים לך · {total} חברי מועדון",
-    "searchPlaceholder": "חיפוש לפי שם או אימייל",
+    "searchPlaceholder": "חיפוש לפי שם, אימייל או טלפון",
     "flowTitle": "המסלול של {total} חברי המועדון",
     "step_signedUp": "נרשמו",
     "step_approved": "אושרו",
@@ -13120,7 +13120,7 @@
     "reports_sub": "מה לא עובד לאנשים",
     "searchLabel": "חיפוש בניהול",
     "searchPeople": "לחפש \"{q}\" באנשים",
-    "searchPlaceholder": "חיפוש כלי, הגדרה או רץ",
+    "searchPlaceholder": "חיפוש נרשמים, כלים או הגדרות",
     "signupTests_sub": "מה לעשות בכל שלב, וסטטוס חי",
     "title": "ניהול",
     "versions_sub": "מה יצא, ואישור השחרור הבא"
@@ -16326,5 +16326,35 @@
         "line": "ניצור איתכם קשר בטלפון."
       }
     }
+  },
+  "signupSearch": {
+    "title": "נרשמים",
+    "titleMore": "עוד נרשמים שנמצאו",
+    "none": "לא נמצא אף נרשם",
+    "noneHint": "אפשר לחפש לפי שם בעברית או באנגלית, מייל או טלפון.",
+    "more": "מוצגים {shown} מתוך {total}. כדאי לחדד את החיפוש.",
+    "noU21": "נרשמים ל־UNDER 21 מופיעים רק למנהלי המועדון.",
+    "call": "שיחה אל {name}",
+    "whatsapp": "WhatsApp אל {name}",
+    "track_club": "CLUB",
+    "track_academy": "ACADEMY",
+    "track_u21": "UNDER 21",
+    "state_waiting": "ממתינים לאישור",
+    "state_approved": "אושרו, עוד לא נכנסו",
+    "state_in": "באפליקציה",
+    "state_blocked": "אושרו, הכניסה סגורה כרגע",
+    "state_joined": "הצטרפו",
+    "state_contacted": "כבר יצרנו קשר",
+    "state_file": "בקובץ האקדמיה, עוד לא נרשמו",
+    "state_rejected": "הבקשה נדחתה",
+    "state_archived": "בארכיון",
+    "state_removed": "הוסרו מהמועדון",
+    "step_form": "ממתינים לטופס הרשמה",
+    "step_characterization": "ממתינים לשיחת אפיון",
+    "step_signup": "ממתינים לחיבור לאפליקציה",
+    "step_test": "ממתינים לטסט",
+    "step_analysis": "ממתינים לניתוח הטסט",
+    "step_first_plan": "ממתינים לתוכנית ראשונה",
+    "step_whatsapp": "ממתינים לקבוצות WhatsApp"
   }
 }

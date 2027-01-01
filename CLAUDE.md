@@ -1196,6 +1196,14 @@ the card, and may move them to the club and back (`place`, `to_club`, `from_club
 Written in the form's own answers, kept apart in `intake.staffPlace`; only the account the academy's form opened is written, never a member's. The
 intake has **seven** stages: read events through `lib/academy/funnel.ts`, where an old `intro_call` is the call. Pinned by `src/__tests__/academyPlace.test.ts`.
 
+Recorded exposure change, **2027-01-01** (Ofer asked for a search over everybody who signed up): `POST /api/admin/signup-search`
+`{ q }` (writes nothing; a POST so that a typed phone or mail stays out of request logs) finds one person by name, mail or phone over every form and every state (`lib/admin/signup-search-server.ts`). It is not behind the
+personal `inquiries_access` list, so its rule is its own, and no track is open to anybody who does not already handle it
+(`signupSearchScope`): club = whoever lets people in, academy = the academy manager and admins, **UNDER 21 = an admin or the super
+user, never in view-as**. Anybody else gets nobody under 21 by any mark (the form, `is_youth`, or the same mail), and a failed read of
+that is a 503. Phones: an admin, or the academy manager for an academy person. Never the answers of a form, a birth date or a parent's
+phone. `no-store`, and kept in no cache on the device. Pinned by `src/__tests__/signupSearch.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
