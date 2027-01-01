@@ -2,6 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { bandMeaning, toBand } from '@/lib/academy/bands';
+import { mayEditPack, mayOpenPack, openPacksOn } from '@/lib/academy/open-packs';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { isRosterTrainee } from '@/lib/academy/roster-trainee';
 import { surelyNotU21 } from '@/lib/academy/surely-adult';
@@ -123,10 +124,11 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
   const bands = ((data ?? []) as unknown as BandRow[]).sort((a, b) => a.band_number - b.band_number);
   const byId = new Map(bands.map((b) => [b.id, b]));
   const ids = mine.map((p) => p.id);
-  const [testRows, groupRows, injured] = await Promise.all([
+  const [testRows, groupRows, injured, opens] = await Promise.all([
     ids.length ? db.from('academy_tests').select('athlete_id, status').in('athlete_id', ids) : { data: [], error: null },
     db.from('groups').select('id, name').eq('coach_id', COACH_ID),
     academyInjured(db, caller, mine, coaches),
+    mayOpenPack(caller) ? openPacksOn(db, caller.athleteId) : false,
   ]);
   const tested = testRows.error ? null : new Set(((testRows.data ?? []) as Array<{ athlete_id: string; status?: string | null }>)
     .filter((r) => (r.status ?? 'approved') === 'approved').map((r) => r.athlete_id));
@@ -134,7 +136,9 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
   const small = (b: BandRow) => ({ id: b.id, bandNumber: b.band_number, name: b.name });
   return {
     scope: manager ? 'academy' as const : 'coach' as const,
-    bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id) })),
+    bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id),
+      ...(opens && mayEditPack(caller, b) ? { mayEdit: true } : {}),
+    })),
     members: mine.map((p) => {
       const b = p.academy_band_id ? byId.get(p.academy_band_id) : undefined;
       const open = !!b && b.active !== false;
@@ -148,7 +152,7 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
       };
     }),
     ...(injured ? { injured } : {}),
-    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy },
+    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}) },
   };
 }
 

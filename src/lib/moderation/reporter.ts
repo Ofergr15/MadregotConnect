@@ -23,7 +23,7 @@ const AUTHOR_OF: Record<string, { table: string; column: string } | undefined> =
 const low = (v: unknown) => (typeof v === 'string' && v ? v.toLowerCase() : null);
 
 /** Written from one person to another, or in the chat of one run: with nobody known behind it, it may be about any coach, so only an admin gets it. */
-export const TWO_PERSON_TYPES: readonly string[] = ['academy_message', 'workout_share', 'run_chat_message'];
+export const TWO_PERSON_TYPES: readonly string[] = ['academy_message', 'workout_share', 'run_chat_message', 'member_message'];
 
 /** 'named me': only the reporter's phone says it is the caller. */
 type About = 'me' | 'named me' | 'other' | 'nobody known' | 'not read' | 'not read, named me';

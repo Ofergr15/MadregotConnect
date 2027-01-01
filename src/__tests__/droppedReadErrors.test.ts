@@ -115,7 +115,7 @@ it("a trainee's tests, not read: an error for the caller that asks for it, \"non
 
 it('an invitation is sent again: a card that was not read is not a card that is gone, and nothing is sent', async () => {
   const { resendInviteMail } = await import('@/lib/academy/invite-email');
-  const send = () => resendInviteMail(db.client as never, { athleteId: 'mgr' } as never, 'c1', 'form', NOW);
+  const send = () => resendInviteMail(db.client as never, { athleteId: 'mgr' } as never, 'c1', 'install', NOW);
   expect(await send()).toMatchObject({ status: 404 });
   down('academy_candidates');
   await expect(send()).rejects.toMatchObject({ code: '57014' });

@@ -81,6 +81,25 @@ export function duplicateInstalls(rows: SubDevice[], now: number = Date.now()): 
   return skip;
 }
 
+/** The app registers again at least once a week while it is opened. Not heard of for longer = it may be gone from the phone. */
+export const APP_FRESH_DAYS = 10;
+
+/**
+ * The website's own subscriptions on an iPhone, for whoever also has the iPhone app: the app gets the push, and the website on
+ * the home screen of the same phone would show it a second time (the two run side by side since 1.1.2027). Skipped for this
+ * send, never deleted. Apple goes on accepting pushes for a while after an app is removed, so only an app that was heard of in
+ * the last APP_FRESH_DAYS counts: after that the website gets them again. Android and computers are never touched.
+ */
+export function websiteBesideIphoneApp(
+  web: Array<Pick<SubDevice, 'id' | 'athlete_id' | 'user_agent'>>,
+  apps: Array<{ athlete_id: string; last_seen_at: string | null }>,
+  now: number = Date.now(),
+): string[] {
+  const since = now - APP_FRESH_DAYS * 86_400_000;
+  const withApp = new Set(apps.filter((a) => a.last_seen_at && Date.parse(a.last_seen_at) >= since).map((a) => a.athlete_id));
+  return web.filter((r) => withApp.has(r.athlete_id) && /\biPhone\b/.test(r.user_agent ?? '')).map((r) => r.id);
+}
+
 // ── Club-wide sweep of endpoints that take pushes and show none (R22 G1) ───────────
 //
 // Feedback 196,195,194,191,157,154,151 (detector push_orphan): both prunes above only run for an

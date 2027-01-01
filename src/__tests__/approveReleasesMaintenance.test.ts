@@ -95,7 +95,6 @@ vi.mock('@/lib/auth-session', () => ({
 // Email and push are the approval's side channels; neither is what this pins.
 vi.mock('@/lib/email', () => ({
   notifyUserApproved: async () => {},
-  notifyAdminUserApproved: async () => {},
   notifyAcademyApproved: async () => {},
 }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => {} }));

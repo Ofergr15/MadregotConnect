@@ -11,7 +11,7 @@ import { approveRefusal } from '@/lib/academy/approve-refusal';
  * same link, to this one person (POST /api/academy/members/invite/resend).
  */
 export function InviteMailFailed({ cardId, kind, error, onResent }: {
-  cardId: string; kind: 'form' | 'install'; error: string | null; onResent?: () => void | Promise<void>;
+  cardId: string; kind: 'install'; error: string | null; onResent?: () => void | Promise<void>;
 }) {
   const t = useTranslations('inviteMailFailed');
   const [busy, setBusy] = useState(false);
@@ -35,7 +35,7 @@ export function InviteMailFailed({ cardId, kind, error, onResent }: {
     <div className="mx-4 mb-3 rounded-xl bg-[#FEE2E2] px-3 py-2.5" role="alert">
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[13.5px] font-extrabold text-[#B91C1C]">
-          {kind === 'form' ? t('formFailed') : t('installFailed')}
+          {t('installFailed')}
         </p>
         <button type="button" onClick={() => void resend()} disabled={busy}
           className="min-h-[36px] shrink-0 rounded-lg bg-white px-3 text-[13px] font-extrabold text-[#B91C1C] disabled:opacity-50">

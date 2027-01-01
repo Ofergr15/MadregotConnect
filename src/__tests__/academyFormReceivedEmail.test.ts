@@ -8,8 +8,8 @@ describe('academyFormReceivedEmail', () => {
 
   it('says it arrived, on which track, and what was sent', () => {
     const { subject, html } = academyFormReceivedEmail(p);
-    expect(subject).toBe('קיבלנו את הבקשה שלכם לאקדמיה');
-    for (const s of ['קיבלנו את הבקשה', 'ONLINE PERSONAL COACHING', p.name, p.email, p.phone]) expect(html).toContain(s);
+    expect(subject).toBe('קיבלנו את הבקשה שלך לאקדמיה');
+    for (const s of ['הבקשה שלך אצלנו', 'ONLINE PERSONAL COACHING', p.name, p.email, p.phone]) expect(html).toContain(s);
     expect(academyFormReceivedEmail({ ...p, focus: 'שילוב של תכנית און ליין עם מפגשים פיזיים' }).html).toContain('ACADEMY TEAMS');
     expect(html).not.toMatch(/נתקשר|מבחן|שיחת היכרות/);
     expect(html).toContain('/images/mail-logo.png');

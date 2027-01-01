@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyPhoneLink } from '@/lib/email';
 import { deviceFromUa } from '@/lib/onboarding/events';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { claimPhoneLink, phoneLinkMailed, releasePhoneLink } from '@/lib/onboarding/phone-link-claim';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     if (claim.why === 'too-many') return NextResponse.json({ error: 'too-many' }, { status: 429 });
     return NextResponse.json({ error: 'not-ready' }, { status: 503 });
   }
-  const r = await notifyPhoneLink({ email: athlete.email, token, name: athlete.name, athleteId: athlete.id });
+  const r = await notifyPhoneLink({ email: athlete.email, token, name: athlete.name, athleteId: athlete.id, appLink: await approvedAppLink(db as never, athlete.id) });
   if (!r.ok) {
     // 'failed' = no answer from the mail service: it may have gone, so it still counts.
     if (r.status !== 'failed') await releasePhoneLink(db, claim.id);

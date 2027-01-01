@@ -4,7 +4,6 @@ import { COACH_ID } from '@/lib/constants';
 import { setPairCoaches } from './pairing-server';
 import { canTakeTrainees } from './coaches';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { notifyAcademyExistingForm } from '@/lib/email';
 import { addressCarriesPowers } from '@/lib/auth/invite-token';
 import { inviteUrl } from './intake';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -13,7 +12,7 @@ import { errorCode } from '@/lib/errors/swallowed';
 /**
  * The move-in invitation (somebody who ALREADY trains in the academy and is not in the app):
  * a row waiting for the form and the approval, with the coaches already on it, and a funnel
- * card that says 'existing'. The trainee gets the details form by email.
+ * card that says 'existing'. Staff send the trainee the form's link.
  *
  * One function for both doors: the manager's one-by-one form (POST /api/academy/members/invite)
  * and the import from the academy's file (POST /api/academy/import, action 'invite'), which
@@ -29,7 +28,6 @@ export interface MoveInInput {
   bandId?: string | null;
   groupId?: string | null;
   trainingSince?: string | null;
-  sendEmail?: boolean;
   /** An existing card to use (the import's), instead of opening a new one. */
   cardId?: string | null;
   /** Columns the file already filled (height_cm, weight_kg, sizes, academy_intake). */
@@ -131,20 +129,10 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
     if (coachesNotSet) console.warn('academy invite: coaches not set for', athleteId);
   }
 
-  // The details form, by email, unless the manager asked for the link only. The coaches hear
+  // The details form goes by link only, sent by whoever invites (Ofer, 2027-01-01). The coaches hear
   // nothing yet: at the approval, and when the trainee signs in.
   const url = inviteUrl(formToken);
-  // The invitation exists either way; whether its mail went out is reported apart
-  // (`emailed`, `emailError`), so a failed send is never shown as a sent one.
-  let emailed = false;
-  let emailError: string | null = null;
-  if (input.sendEmail !== false) {
-    const sent = await notifyAcademyExistingForm({ email, name, url, candidateId, athleteId })
-      .catch((err: unknown) => { console.error('academy invite: form email failed:', errorCode(err)); return null; });
-    emailed = !!sent && sent.ok;
-    if (!emailed) emailError = (sent && !sent.ok ? sent.reason : null) || 'send_failed';
-  }
-  return { status: 200, body: { athleteId, candidateId, url, invitedBy: caller.athleteId, emailed, emailError, ...(coachesNotSet ? { coachesNotSet } : {}) } };
+  return { status: 200, body: { athleteId, candidateId, url, invitedBy: caller.athleteId, emailed: false, emailError: null, ...(coachesNotSet ? { coachesNotSet } : {}) } };
 }
 
 /**

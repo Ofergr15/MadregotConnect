@@ -4,7 +4,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { getStreamServerClient } from '@/lib/stream/server';
-import { moderationUnmigrated, TYPES_462, unmigratedResponse, UUID_RE } from '@/lib/moderation/blocks';
+import { moderationUnmigrated, CHAT_TYPES, unmigratedResponse, UUID_RE } from '@/lib/moderation/blocks';
 import {
   LIST_PAGE_DEFAULT, LIST_PAGE_MAX, STATUS_AFTER, auditModeration, cursorOf, hideTarget, isHideable, isPackChatTarget, parseAction, parseCursor,
 } from '@/lib/moderation/actions';
@@ -65,7 +65,7 @@ export async function GET(request: Request) {
     if (moderationUnmigrated(error)) return unmigratedResponse();
     if (error) return NextResponse.json(internalErrorBody(), { status: 500 });
     const rows = (data || []) as unknown as Array<{ id: string; author_verified?: boolean | null; target_type: string; target_id: string; created_at: string; reporter_athlete_id: string | null; author_athlete_id: string | null }>;
-    const page = await withoutMyReporters(db, caller, await withSaid(db, rows.slice(0, limit), TYPES_462, isAdminCaller(caller)));
+    const page = await withoutMyReporters(db, caller, await withSaid(db, rows.slice(0, limit), CHAT_TYPES, isAdminCaller(caller)));
 
     const names = new Map<string, string>();
     const authors = [...new Set(page.flatMap((r) => (r.author_verified && r.author_athlete_id ? [r.author_athlete_id] : [])))];
