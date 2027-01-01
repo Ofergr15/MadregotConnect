@@ -908,6 +908,7 @@ the club; the applicant's own receipt repeats their name, pack and phone. Never 
 Owner's rule, same day: **no mail to somebody who is already in** about what is left to set up (a notification only), and none after a declined request (`signup_rejection_mail` stays off).
 Ofer, 01.01.2027: a mail to a person opens with "היי" and their name (`hi`), speaks to one person, and welcomes by the gender they wrote, never guessed (`mailPerson`). Same day: **rare cases are mailed to the owner alone, never to the person** (`ownerCase` in `lib/email/index.ts`): a closed account that asks for a code or fills the form,
 and "I already have an account" from Strava, whose one-use link (a week) joins two accounts, so it goes to nobody else. The academy's form is never mailed: staff copy its personal link (`lib/academy/form-mail-off.ts`). The academy's weekly mail goes out only while `report.on` is true in the academy's settings (off by default).
+Same day: whoever asks for a sign-in code and cannot sign in yet is mailed why (`lib/auth/why-no-code.ts`): the request still waits (3 a day), or nobody joined with this address and here is the form (the small totals of `lib/join-flow/limits.ts`, logged without the address). The answer and the screen stay the same for every address; a declined person gets nothing.
 Every mail renders through `renderEmail` (`lib/email/template.ts`); a new one never hand-rolls its HTML.
 
 Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):

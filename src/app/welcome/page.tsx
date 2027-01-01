@@ -211,7 +211,7 @@ export default function WelcomePage() {
               {/* The same for every typed address. A personal link's person has joined already. */}
               {unknown && (
                 <>
-                  <p className="text-center text-[13px]" style={{ color: JOURNEY.soft }}>לא הגיע קוד? אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.</p>
+                  <p className="text-center text-[13px]" style={{ color: JOURNEY.soft }}>{tCode('waitingApproval')}</p>
                   <SecondaryButton href="/register">עוד לא הצטרפתם? לבקשת הצטרפות</SecondaryButton>
                 </>
               )}

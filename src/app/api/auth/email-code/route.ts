@@ -8,6 +8,7 @@ import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/aut
 import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
+import { mailWhyNoCode } from '@/lib/auth/why-no-code';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { matchCode } from '@/lib/join-flow/codes';
 import { joinFlowOnWithin } from '@/lib/join-flow/http';
@@ -97,6 +98,9 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
         const mail = await notifyAccountClosed({ email, name: closed.name, athleteId: closed.id });
         if (!mail.ok) console.error('[email-code] closed-account mail not sent', mail.code);
       }
+    } else {
+      // Not approved yet, or never joined: a mail says why there is no code. The answer here stays the same.
+      await mailWhyNoCode(supabase as never, email);
     }
     return NextResponse.json({ ok: true });
   }
