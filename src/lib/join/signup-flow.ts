@@ -107,6 +107,7 @@ export function problemsIn(step: FlowStep, track: Track, a: Answers, today: stri
     }
     birth();
     parent();
+    if (!a.gender) p.gender = 'genderMissing';
     if (isAcademy(track)) {
       if (!between(a.weight, 25, 250)) p.weight = a.weight.trim() ? 'numberWrong' : 'weightMissing';
       if (!between(a.height, 100, 250)) p.height = a.height.trim() ? 'numberWrong' : 'heightMissing';

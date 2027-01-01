@@ -13,8 +13,35 @@ type Db = SupabaseClient<any, any, any>;
 export const ENABLEMENTS_TABLE = 'feature_enablements';
 export const ENABLEMENT_AUDIT_TABLE = 'feature_enablement_audit';
 
-/** Every row for one feature. A missing table (migration 191 not pasted) is "no rows" = off. */
-export async function enablementRows(feature: FeatureKey, db: Db = createServerClient()): Promise<EnablementRow[] | null> {
+/** What callers asked for in the same tick, per client (callers that pass none share one). Emptied before the read leaves. */
+const OWN_CLIENT = {};
+const askedRows = new WeakMap<object, { features: Set<FeatureKey>; read: Promise<EnablementRow[] | null> }>();
+const askedFacts = new WeakMap<object, Map<string, { failed: Array<() => void>; read: Promise<AthleteFacts | null> }>>();
+
+/**
+ * Every row for one feature. A missing table (migration 191 not pasted) is "no rows" = off.
+ * A route asks for many switches side by side (up to 13 on one screen, 31.12): those asked in the same tick go out as ONE
+ * read. Nothing is kept after it is sent, so nobody is answered from before their own question.
+ */
+export async function enablementRows(feature: FeatureKey, db?: Db): Promise<EnablementRow[] | null> {
+  const key: object = db ?? OWN_CLIENT;
+  let asked = askedRows.get(key);
+  if (!asked) {
+    const features = new Set<FeatureKey>();
+    const read = Promise.resolve().then(() => {
+      askedRows.delete(key);
+      const list = [...features];
+      return list.length === 1 ? rowsOfOne(list[0], db) : enablementRowsFor(list, db);
+    });
+    asked = { features, read };
+    askedRows.set(key, asked);
+  }
+  asked.features.add(feature);
+  const rows = await asked.read;
+  return rows && rows.filter((r) => !r.feature || r.feature === feature);
+}
+
+async function rowsOfOne(feature: FeatureKey, db: Db = createServerClient()): Promise<EnablementRow[] | null> {
   try {
     const { data, error } = await db
       .from(ENABLEMENTS_TABLE)
@@ -117,8 +144,26 @@ export async function readClubEnablementRows(
   }
 }
 
-/** Null = no such athlete, or not read; `onFailed` is told when it is the second. */
-export async function athleteFacts(athleteId: string, db: Db = createServerClient(), onFailed?: () => void): Promise<AthleteFacts | null> {
+/** Null = no such athlete, or not read; `onFailed` is told when it is the second. One read for whoever asks in the same tick. */
+export async function athleteFacts(athleteId: string, db?: Db, onFailed?: () => void): Promise<AthleteFacts | null> {
+  const key: object = db ?? OWN_CLIENT;
+  const people = askedFacts.get(key) ?? new Map<string, { failed: Array<() => void>; read: Promise<AthleteFacts | null> }>();
+  askedFacts.set(key, people);
+  let asked = people.get(athleteId);
+  if (!asked) {
+    const failed: Array<() => void> = [];
+    const read = Promise.resolve().then(() => {
+      people.delete(athleteId);
+      return readAthleteFacts(athleteId, db, () => failed.forEach((tell) => tell()));
+    });
+    asked = { failed, read };
+    people.set(athleteId, asked);
+  }
+  if (onFailed) asked.failed.push(onFailed);
+  return asked.read;
+}
+
+async function readAthleteFacts(athleteId: string, db: Db = createServerClient(), onFailed?: () => void): Promise<AthleteFacts | null> {
   const { data } = await db
     .from('athletes')
     .select('id, group_id, role, extra_roles, is_academy')
@@ -141,7 +186,7 @@ export async function athleteFacts(athleteId: string, db: Db = createServerClien
 }
 
 /** The resolver every gated route calls. Fails CLOSED: any doubt is "off". */
-export async function featureResolution(feature: FeatureKey, athleteId: string, db: Db = createServerClient()): Promise<Resolution> {
+export async function featureResolution(feature: FeatureKey, athleteId: string, db?: Db): Promise<Resolution> {
   const [rows, facts] = await Promise.all([enablementRows(feature, db), athleteFacts(athleteId, db)]);
   if (!rows || !facts) return { enabled: false, source: null };
   return resolveFeature(feature, rows, facts);
@@ -154,7 +199,7 @@ export async function featureResolution(feature: FeatureKey, athleteId: string, 
  * It is told `true` when a read failed, and `false` when there is no such athlete.
  */
 export async function featureResolutions(
-  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(), onUnread?: (failed: boolean) => void,
+  features: readonly FeatureKey[], athleteId: string, db?: Db, onUnread?: (failed: boolean) => void,
 ): Promise<Record<string, Resolution>> {
   let factsFailed = false;
   const [{ rows, failed }, facts] = await Promise.all([readEnablementRows(features, db), athleteFacts(athleteId, db, () => { factsFailed = true; })]);
@@ -165,7 +210,7 @@ export async function featureResolutions(
 }
 
 /** isFeatureEnabled for a caller that must not take a failed read for "off": null = not known. With no row on for anybody, one read. */
-export async function featureKnown(feature: FeatureKey, athleteId: string, db: Db = createServerClient()): Promise<boolean | null> {
+export async function featureKnown(feature: FeatureKey, athleteId: string, db?: Db): Promise<boolean | null> {
   const { rows, failed } = await readEnablementRows([feature], db);
   if (failed) return null;
   if (!rows?.some((r) => r.enabled)) return false;

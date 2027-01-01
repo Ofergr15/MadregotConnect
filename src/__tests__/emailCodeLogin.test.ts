@@ -43,7 +43,7 @@ describe('sign in with a code by email', () => {
 
   it('is THE sign-in on the landing page: no Strava/Google sign-in buttons (2026-11-25)', () => {
     const page = read('app/page.tsx');
-    expect(page).toMatch(/<EmailCodeSheet open=\{showEmailCode\}/);
+    expect(page).toMatch(/if \(showEmailCode \|\| resolveError\) return <EmailCodeSheet open /);
     expect(page).not.toMatch(/useStravaLogin|signInWithStrava|strava\?mode=login|showSignIn/);
     // Header "כניסה", both "כבר חברים? כניסה" and ?signin=1 open the code sheet.
     expect(page.match(/onClick=\{\(\) => setShowEmailCode\(true\)\}/g)?.length).toBeGreaterThanOrEqual(3);

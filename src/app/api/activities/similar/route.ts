@@ -7,7 +7,8 @@
  *
  * - A quality run (the watch's workout has reps, lib/run-analysis/workout):
  *   `same` = rep length within 25% AND rep count ±1; `type` = rep length within 25%;
- *   `all` = any quality run.
+ *   `all` = any quality run. In `same` and `type` a run with no rest between its rounds is
+ *   compared only with others like it.
  * - An easy / long run (no reps): `same` = distance ±15%; `type` = ±30%;
  *   `all` = any non-quality run of at least 60% of today's distance.
  *
@@ -88,8 +89,9 @@ export async function GET(request: Request) {
     const read = (r: Row) => readWorkout(normalizeStoredLaps(r.laps as never) as never, r.executed_workout as { steps?: WStep[] } | null, packOf?.(String(r.start_time)) ?? 0);
     const facts = (r: Row, w: Workout | null) => ({
       quality: !!w && w.reps.length > 0,
-      repLen: w?.reps[0]?.meters ?? 0,
-      repCount: w?.reps.length ?? 0,
+      repLen: w?.set.meters ?? 0,
+      repCount: w?.set.count ?? 0,
+      continuous: w?.set.continuous ?? false,
       distanceM: Number(r.distance) || 0,
     });
 

@@ -117,6 +117,7 @@ describe('before the publish', () => {
     const s = await get();
     expect(s).toMatchObject({ state: 'draft', scope: 'all', trainees: 8, canPublish: false, blocked: [{ code: 'not_approved', levels: [4, 5] }], counts: { gets: 4, notGetting: 4, approved: 0, toApprove: 2 }, publication: null });
     expect(s.levels.map((l: any) => [l.level, l.name, l.state, names(l.gets), names(l.ownWeek)])).toEqual([[4, 'רמה 4', 'to_check', ['c'], []], [5, 'רמה 5', 'to_check', ['a', 'b', 'other'], ['own']], [9, 'רמה 9', 'none', [], []]]);
+    expect([4, 5].map((n) => level(s, n).gets.map((p: any) => p.watch))).toEqual([[false], [true, true, true]]);
     expect(Object.fromEntries(Object.entries(s.notGetting).map(([k, v]) => [k, names(v as any[])]))).toEqual({ ownWeek: ['own'], levelWithoutPlan: ['d'], noLevel: ['none'], online: ['net'], away: [] });
     expect(s.unknownLevels).toMatchObject([{ name: '10', placedIn: null }]);
     expect(level(s, 5).marks.map((m: any) => m.kind)).toEqual(['warmup', 'cooldown']);
@@ -153,6 +154,30 @@ describe('before the publish', () => {
     const s = await put({ action: 'place', id: 'u1', level: 9, replace: true });
     expect([level(s, 9).km, level(s, 9).takenFrom, s.unknownLevels[0].placedIn]).toEqual([4, null, 9]);
     expect(level(await put({ action: 'leave_out', level: 9 }), 9)).toMatchObject({ state: 'left_out', workouts: [] });
+  });
+
+  it('the group workouts start marked on the group days, the coach changes one, and the approval stays', async () => {
+    const on = async (n = 4) => level(await get(), n).workouts.map((x: any) => [x.dayOfWeek, x.important]);
+    await ready();
+    expect(await on()).toEqual([[0, false], [2, true]]);
+    const s = await put({ action: 'mark', level: 4, dayOfWeek: 0, partIndex: 1, on: true });
+    expect([s.status, level(s, 4).state, await on(), await on(5)]).toEqual([200, 'approved', [[0, true], [2, true]], [[0, false], [2, true]]]);
+    for (const [b, code] of [[{ level: 4, dayOfWeek: 1, partIndex: 1, on: true }, 'bad_body'], [{ level: 4, dayOfWeek: 0, partIndex: 1 }, 'bad_body'], [{ level: 9, dayOfWeek: 0, partIndex: 1, on: true }, 'bad_level']] as const)
+      expect(await put({ action: 'mark', ...b })).toMatchObject({ status: 400, code });
+    // The whole week from the editor: the switch as it was sent, a new workout as its day is, and the questions of an untouched day stay.
+    const sent = level(await get(), 4).workouts.map((x: any) => ({ ...x, important: false }));
+    const e = await put({ action: 'edit', level: 4, workouts: [...sent, { dayOfWeek: 5, name: 'קל', steps: sent[0].steps }, { dayOfWeek: 6, name: 'קל', steps: sent[0].steps }] });
+    expect([await on(), level(e, 4).questions.length > 0]).toEqual([[[0, false], [2, false], [5, true], [6, false]], true]);
+  });
+
+  it('the marks go out with the week, by the days the club set, and a level that is out is not marked any more', async () => {
+    w.tables.app_settings.push({ key: 'reminder_config', value: JSON.stringify({ teamDays: [0] }) });
+    await ready();
+    expect((await publish({ levels: [5] })).status).toBe(200);
+    const mine = w.tables.weekly_plans.find((p) => p.athlete_id === 'a')!.parsed_workouts.workouts;
+    expect(mine.filter((x: any) => x.important).every((x: any) => x.dayOfWeek === 0)).toBe(true);
+    expect(mine.every((x: any) => typeof x.important === 'boolean')).toBe(true);
+    expect(await put({ action: 'mark', level: 5, dayOfWeek: 2, partIndex: 1, on: true })).toMatchObject({ status: 409, code: 'already_published' });
   });
 
   it('start over asks first, and deletes nothing', async () => {
@@ -403,6 +428,59 @@ describe('the publish', () => {
       const r = await ask(out.POST(body('POST', { rev: s.rev, send: true, notify: true })));
       mend();
       expect([r.status, r.code, plans(), told()]).toEqual([503, 'not_read', ['own'], []]);
+    });
+  });
+
+  describe('one level at a time', () => {
+    const of = (s: any) => s.levels.map((l: any) => [l.level, l.out, l.canPublish]);
+
+    it('only that level is written, sent and told; the next one goes after it, and the first is not touched again', async () => {
+      expect(of(await ready())).toEqual([[4, false, true], [5, false, true], [9, false, false]]);
+      const s = await publish({ levels: [5] });
+      expect([names(s.publication.got), of(s)]).toEqual([['a', 'b', 'other'], [[4, false, true], [5, true, false], [9, false, false]]]);
+      expect([plans(), told(), garmin.creates]).toEqual([['a', 'b', 'other', 'own'], ['a', 'b', 'other'], 6]);
+      expect(of(await publish({ levels: [4] }))).toEqual([[4, true, false], [5, true, false], [9, false, false]]);
+      expect([plans(), told(), garmin.creates]).toEqual([['a', 'b', 'c', 'other', 'own'], ['a', 'b', 'c', 'other'], 6]);
+    });
+
+    it('a level that is not approved holds up only itself, and can still be changed after another is out', async () => {
+      await ready();
+      await put({ action: 'answer', level: 4, answers: { [level(await get(), 4).questions[0].id]: { seconds: 60 } } });
+      expect(await publish({ levels: [4] })).toMatchObject({ status: 409, code: 'not_ready', blocked: [{ code: 'not_approved', levels: [4] }] });
+      expect(await publish({ levels: [5] })).toMatchObject({ status: 200 });
+      expect(await put({ action: 'leave_out', level: 5 })).toMatchObject({ status: 409, code: 'already_published' });
+      expect(level(await put({ action: 'approve', levels: [4] }), 4)).toMatchObject({ state: 'approved', out: false, canPublish: true });
+      expect(names((await publish({ levels: [4] })).publication.got)).toEqual(['a', 'b', 'c', 'other']);
+    });
+
+    it('a watch that failed on another level is not tried again', async () => {
+      await ready();
+      garmin.fail = 'down'; await publish({ levels: [5] }); garmin.fail = null;
+      const before = garmin.creates;
+      expect(of(await publish({ levels: [4] }))).toEqual([[4, true, false], [5, true, true], [9, false, false]]);
+      expect(garmin.creates).toBe(before);
+      expect(await publish({ levels: [5] })).toMatchObject({ publication: { watches: { sent: 3, failed: 0 } } });
+      expect(told()).toEqual(['a', 'b', 'c', 'other']);
+    });
+
+    it('while the owner approves group messages each level is a question of its own', async () => {
+      flags('academy_one_programme', 'send_approval_gate');
+      await ready();
+      await publish({ levels: [5] }); await publish({ levels: [4] });
+      const waiting = (await A.readHeld(w.client as never)).filter((h) => h.held.state === 'waiting');
+      expect(waiting).toHaveLength(2);
+      expect((await get()).publication.messages).toMatchObject({ waits: 4, lost: 0 });
+    });
+
+    it.each([[[]], [['5']], [5], [null], [[77]], [[5, 77]]])('%j is refused, and never read as all of them', async (levels) => {
+      await ready();
+      expect(await publish({ levels })).toMatchObject({ status: 400, code: 'bad_level' });
+      expect([plans(), told()]).toEqual([['own'], []]);
+    });
+
+    it('a level with nobody on it', async () => {
+      await ready();
+      expect(await publish({ levels: [9] })).toMatchObject({ status: 409, code: 'not_ready', blocked: [{ code: 'nobody' }] });
     });
   });
 

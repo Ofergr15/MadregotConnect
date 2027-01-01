@@ -11,6 +11,7 @@ import { inviteUrl } from './intake';
 import { firedTags } from '@/lib/cron/tick-batch';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
 import { isSynthetic, REMIND_AFTER_MS, REMIND_UNTIL_MS } from '@/lib/onboarding/join-reminder';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { notifyAcademyExistingForm, notifyAcademyAccepted, notifyAcademyMoveIn } from '@/lib/email';
 import type { createServerClient } from '@/lib/supabase/server';
 
@@ -57,7 +58,7 @@ export async function runAcademyOnboardingReminders(supabase: Db, now: Date, led
       const tag = `academyInstallReminder:${a.id}`;
       if (installFired.has(tag) || (await ledger.already(tag)) !== false) continue;
       const name = r.name || a.name;
-      const p = { email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true };
+      const p = { appLink: await approvedAppLink(supabase as never, a.id), email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true };
       const told = await ledger.sendOnce(tag, async () => ((r.source === 'existing' ? await notifyAcademyMoveIn(p) : await notifyAcademyAccepted(p)).ok ? 1 : 0));
       if (told) install++;
     }

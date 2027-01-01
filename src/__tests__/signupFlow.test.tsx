@@ -49,6 +49,7 @@ describe('the rules', () => {
   });
   it('the club: a Latin name, a real birth date from 16, a parent under 18, and the phone only if it is one', () => {
     expect(wrong('details', 'club')).toEqual({});
+    expect(wrong('details', 'club', { gender: null })).toEqual({ gender: 'genderMissing' });
     expect(wrong('details', 'club', { first: 'דנה' })).toEqual({ first: 'nameLatin' });
     expect(wrong('details', 'club', { month: '' })).toEqual({ birth: 'birthMissing' });
     expect(wrong('details', 'club', { day: '31', month: '2' })).toEqual({ birth: 'birthNoSuchDay' });
@@ -91,8 +92,8 @@ describe('the club\'s route', () => {
   beforeEach(() => { db.tables.signup_requests.length = 0; db.tables.athletes.length = 0; vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); });
 
   it('keeps the birth date apart, proves nothing by it, and tells whoever approves the age and the parent', async () => {
-    const year = String(new Date().getFullYear() - 17);
-    expect((await send(clubBody({ ...DANA, year, month: '1', day: '1', parentPhone: '050-3334444' }, `${new Date().getFullYear()}-06-01`))).json).toMatchObject({ ok: true, state: 'new' });
+    const year = String(new Date(Date.now() + 2 * 3_600_000).getUTCFullYear() - 17);
+    expect((await send(clubBody({ ...DANA, year, month: '1', day: '1', parentPhone: '050-3334444' }, `${new Date(Date.now() + 2 * 3_600_000).getUTCFullYear()}-06-01`))).json).toMatchObject({ ok: true, state: 'new' });
     expect(cleanIntake(row().intake)).toMatchObject({ bestSeconds: 9680 });
     expect(JSON.stringify(cleanIntake(row().intake))).not.toContain(year);
     expect(addressProven(row().intake, 'dana@example.test')).toBe(false);
@@ -151,8 +152,8 @@ describe('the page', () => {
     show(null);
     fireEvent.click(screen.getByText('MADREGOT CLUB'));
     press(w.next);
-    expect(screen.getByRole('alert').textContent).toBe('חסרים 4 פרטים');
-    type(/שם פרטי/, 'Dana'); type(/שם משפחה/, 'Cohen'); birth('1994'); type(/אימייל/, 'dana@example.test');
+    expect(screen.getByRole('alert').textContent).toBe('חסרים 5 פרטים');
+    press(w.female); type(/שם פרטי/, 'Dana'); type(/שם משפחה/, 'Cohen'); birth('1994'); type(/אימייל/, 'dana@example.test');
     press(w.next);
     type(w.marathonLabel, '24120');
     press(w.next);

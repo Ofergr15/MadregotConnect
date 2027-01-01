@@ -246,14 +246,14 @@ describe('opening a row', () => {
     expect(board.columns.find(c => c.spec.key === 'form')!.candidates.map(c => c.name)).toEqual(['רון לוי']);
   });
 
-  it('puts a form applicant in the intro-call column instead', async () => {
+  it('puts a form applicant in the characterization column instead', async () => {
     // The whole difference between the two doors. Getting this wrong parks every form
     // applicant in a column nobody needs to act on.
     await post({ name: 'מיכל כהן', source: 'form', formFilled: true });
     const body = await (await get()).json();
     const board = buildFunnel({ candidates: body.candidates, events: body.events, now: '2026-09-19T09:00:00Z' });
     expect(board.columns.find(c => c.spec.key === 'form')!.candidates).toEqual([]);
-    expect(board.columns.find(c => c.spec.key === 'intro_call')!.candidates.map(c => c.name)).toEqual(['מיכל כהן']);
+    expect(board.columns.find(c => c.spec.key === 'characterization')!.candidates.map(c => c.name)).toEqual(['מיכל כהן']);
   });
 
   it('normalises the email and records who is responsible for the first step', async () => {
@@ -276,7 +276,7 @@ describe('recording a step', () => {
 
     const body = await (await get()).json();
     const board = buildFunnel({ candidates: body.candidates, events: body.events, now: '2026-09-19T09:00:00Z' });
-    expect(board.columns.find(c => c.spec.key === 'characterization')!.candidates.map(c => c.name))
+    expect(board.columns.find(c => c.spec.key === 'signup')!.candidates.map(c => c.name))
       .toEqual(['דור אלון']);
     const event = (body.events as CandidateEvent[]).find(e => e.stage === 'intro_call')!;
     expect(event.note).toBe('מאוד מתלהב');
@@ -380,7 +380,7 @@ describe('a club member who came through the form', () => {
 
 describe('becoming a trainee', () => {
   it('links the athlete row without ending the funnel', async () => {
-    // Signup is step 4 of nine. The link is bookkeeping; the test, the analysis, the plan and
+    // Signup is step 3 of seven. The link is bookkeeping; the test, the analysis, the plan and
     // the standing order are all still ahead, and that is where people are lost.
     const body = await (await post({ name: 'נועה', formFilled: true })).json();
     const id = body.candidate.id;

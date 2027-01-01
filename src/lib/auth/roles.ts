@@ -41,6 +41,9 @@ export interface RolePerson {
 /** Every role that makes an account staff — the three single-role ones plus the manager. */
 export const STAFF_HOLDING_ROLES = ['admin', 'coach', 'academy_coach', 'academy_manager'];
 
+/** Roles that may hold academy trainees: the coach, and the managers above them. */
+export const COACHING_ROLES: readonly string[] = ['academy_coach', 'academy_manager', 'admin'];
+
 /** Non-staff primary roles, kept as they are when the admin screen saves. */
 const MEMBER_ROLES = ['runner', 'core_runner', 'academy_user', 'viewer'];
 

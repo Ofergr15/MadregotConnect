@@ -16,8 +16,8 @@ const { EmailCodeSheet } = await import('@/components/auth/EmailCodeSheet');
 const { default: Welcome } = await import('@/app/welcome/page');
 const { JoinFlow } = await import('@/components/join/JoinFlow');
 
-const JOIN = 'עוד לא הצטרפתם? לבקשת הצטרפות';
-const WAITING = 'לא הגיע קוד? אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.';
+const JOIN = ['עוד לא הצטרפתם? לבקשת הצטרפות', 'עוד לא חברים? הצטרפות'];
+const WAITING = 'אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.';
 const RETRY = 'הקוד לא נכון או שפג תוקפו. אפשר לנסות שוב, או לבקש קוד חדש. כדאי לבדוק שהמייל נכון.';
 
 let answers: Record<string, { status: number; body: object }> = {};
@@ -29,7 +29,7 @@ const fill = async (el: Element, value: string) => { await act(async () => { fir
 const press = async (label: string) => { await act(async () => { fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!); }); };
 const submit = async () => { await act(async () => { fireEvent.submit(document.querySelector('form')!); }); };
 const toCode = async () => { await fill(document.querySelector('input[type=email]')!, 'dana@example.test'); await submit(); };
-const joinLinks = () => [...document.querySelectorAll('a')].filter((a) => a.textContent === JOIN).map((a) => a.getAttribute('href'));
+const joinLinks = () => [...document.querySelectorAll('a')].filter((a) => JOIN.includes(a.textContent ?? '')).map((a) => a.getAttribute('href'));
 
 beforeEach(() => {
   answers = { send: { status: 200, body: { ok: true } } };

@@ -114,11 +114,15 @@ describe('what staff see', () => {
     expect(Object.fromEntries(counts)).toEqual({ web: 1, iphone: 1, revoked: 0, notoken: 0, none: 0, invited: 0 });
     expect(text).not.toMatch(secret);
   });
+  // The mail is only for somebody who never got in.
+  const never = () => h.tables.athletes.forEach((a) => { a.last_seen_at = null; });
   it('a reminder to somebody whose iPhone is signed out goes by mail', async () => {
     // A phone that took the push, and one that did not: entryQueueNudge.test.ts.
+    never();
     expect(await nudgeOne(createServerClient(), { athleteId: 'boss' }, 'revoked')).toMatchObject({ reachable: false, emailed: true });
   });
   it.each(['a browser', 'only the iPhone app'])('not active yet, with %s: the push skips them, so the mail goes', async (what) => {
+    never();
     if (what !== 'a browser') { h.tables.push_subscriptions = [web('web')]; h.tables.athlete_devices.push(ios('invited', T('a'))); }
     expect(await nudgeOne(createServerClient(), { athleteId: 'boss' }, 'invited')).toMatchObject({ reachable: false, emailed: true });
     expect(h.mails).toHaveLength(1);

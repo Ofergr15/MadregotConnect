@@ -47,7 +47,7 @@ describe('GET /api/admin/store/orders/:id/email-preview', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ dryRun: true, status: 'fulfilled', currentStatus: 'paid', wouldEmail: true, memberHasEmail: true });
-    expect(body.subject).toBe('🛒 ההזמנה מוכנה · #1a2b3c');
+    expect(body.subject).toBe('ההזמנה מוכנה · #1a2b3c');
     expect(body.html).toContain('חולצת מועדון (M · כחול)');
     expect(body.html).toContain('240 ₪');
     expect(body.html).toContain('היי דנה,');
@@ -56,7 +56,7 @@ describe('GET /api/admin/store/orders/:id/email-preview', () => {
     expect(h.writes).toEqual([]);
   });
   it('defaults to the order’s current status', async () => {
-    expect((await (await get()).json()).subject).toBe('🛒 התשלום על ההזמנה התקבל · #1a2b3c');
+    expect((await (await get()).json()).subject).toBe('התשלום על ההזמנה התקבל · #1a2b3c');
   });
   it('pending_payment: no mail', async () => {
     expect(await (await get('?status=pending_payment')).json()).toMatchObject({ wouldEmail: false, html: null, subject: null });
@@ -100,7 +100,7 @@ describe('orderStatusEmail (pure)', () => {
     const m = orderStatusEmail({ ...base, status: 'cancelled' })!;
     expect(m.html).toContain('כוס &lt;b&gt;');
     expect(m.html).not.toContain('כוס <b>');
-    expect(m.subject).toBe('🛒 ההזמנה בוטלה · #abcdef');
+    expect(m.subject).toBe('ההזמנה בוטלה · #abcdef');
     expect(m.html).toContain('99.5 ₪');
   });
   it('helpers', () => {

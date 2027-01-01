@@ -14,6 +14,7 @@ import { clearDraft, readDraft, saveDraft, withoutMedical } from '@/lib/form-dra
 import { useStepHistory } from '@/lib/use-step-history';
 import { numberOnly } from '@/lib/academy/intake';
 import { trackOnb } from '@/lib/onboarding/track';
+import { DOOR_GRID, DoorSide, FOCUS, INPUT, PRIMARY, WhoWeAre } from './door';
 import { TrackIcon } from './TrackIcon';
 import {
   EMPTY, HEALTH_STORED, PACK_RANGES, TRACK_NAME, academyBody, ageNow, clubBody, isAcademy, isMinor, problemsIn, stepsOf, u21Body,
@@ -38,9 +39,6 @@ const LINE = '#CFCDC6';
 const INK = '#1D1E26';
 const RED = '#B42318';
 const CARD = 'rounded-[25px] bg-white shadow-[0_0_0_.5px_rgba(29,30,38,.08),0_1px_2px_rgba(29,30,38,.04),0_4px_14px_rgba(29,30,38,.05)]';
-const FOCUS = 'focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-1 focus-visible:outline-[#D9A400]/60';
-const INPUT = cn('w-full rounded-2xl border-[1.5px] bg-white px-4 text-lg font-medium text-ink-900 placeholder:font-normal placeholder:text-[#6B6B70]', FOCUS);
-const PRIMARY = cn('flex min-h-[56px] w-full items-center justify-center rounded-[18px] bg-[#1D1E26] px-5 text-[17px] font-bold text-white disabled:opacity-60', FOCUS);
 const TIME = 'w-full bg-transparent text-center text-[40px] font-extrabold leading-tight tracking-tight text-ink-900 placeholder:text-[#9A9890] focus:outline-none';
 /** The academy asks for a half marathon or 10 km, the club for the marathon first. */
 const startOf = (track: Track | null): Answers => (isAcademy(track) ? { ...EMPTY, dist: 'half' } : EMPTY);
@@ -129,7 +127,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     setTrack(next);
     go(next === 'u21' ? 'contact' : 'details');
   };
-  const focusFirst = () => setTimeout(() => document.querySelector<HTMLElement>('[data-signup] [aria-invalid="true"]')?.focus(), 0);
+  const focusFirst = () => setTimeout(() => document.querySelector<HTMLElement>('[data-signup] :is([aria-invalid="true"], [data-invalid] button)')?.focus(), 0);
 
   const next = () => {
     if (!track) return;
@@ -210,10 +208,10 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
       {under('birth')}
     </div>
   );
-  const chip = (on: boolean, words: string, onClick: () => void, key: string) => (
+  const chip = (on: boolean, words: string, onClick: () => void, key: string, bad = false) => (
     <button key={key} type="button" aria-pressed={on} onClick={onClick}
       className={cn('min-h-[48px] rounded-full border-[1.5px] bg-white px-[18px] text-[17px] text-ink-900', FOCUS, on ? 'font-bold' : 'font-medium')}
-      style={{ borderColor: on ? INK : LINE, boxShadow: on ? `inset 0 0 0 1px ${INK}` : undefined }}>{words}</button>
+      style={{ borderColor: on ? INK : bad ? RED : LINE, boxShadow: on ? `inset 0 0 0 1px ${INK}` : undefined }}>{words}</button>
   );
   const timeBox = (label: string, example: string) => (
     <div className="rounded-[20px] border-2 bg-white p-4 text-center focus-within:outline focus-within:outline-[3px] focus-within:outline-[#D9A400]/60" style={{ borderColor: problems.time ? RED : INK }}>
@@ -271,9 +269,10 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
             : <>{field('first', t('firstLatin'), { required: true, example: 'Dana', auto: 'given-name', ltr: true })}{field('last', t('lastLatin'), { required: true, example: 'Cohen', auto: 'family-name', ltr: true })}</>}
           {birth}
           {minor && field('parentPhone', t('parentPhone'), { required: true, type: 'tel', example: '050-0000000', ltr: true })}
-          <div role="group" aria-labelledby="su-gender" className="mt-[18px]">
-            <div id="su-gender" className="mb-2 text-[17px] font-semibold leading-tight text-ink-900">{t('gender')}</div>
-            <div className="flex gap-2.5">{(['female', 'male'] as const).map((g) => chip(a.gender === g, t(g), () => set('gender', a.gender === g ? null : g), g))}</div>
+          <div role="group" aria-labelledby="su-gender" aria-describedby={problems.gender ? 'su-gender-wrong' : undefined} data-invalid={problems.gender ? '' : undefined} className="mt-[18px]">
+            <div id="su-gender" className="mb-2 text-[17px] font-semibold leading-tight text-ink-900">{t('gender')} *</div>
+            <div className="flex gap-2.5">{(['female', 'male'] as const).map((g) => chip(a.gender === g, t(g), () => set('gender', g), g, !!problems.gender))}</div>
+            {under('gender')}
           </div>
           {academy && <>
             <div className="grid grid-cols-2 gap-3">
@@ -400,7 +399,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   const signIn = '/?signin=1';
 
   return (
-    <div className="ph-no-capture min-h-viewport bg-[#F6F5F1] font-normal text-ink-900 lg:grid lg:grid-cols-[minmax(480px,520px)_1fr]" data-signup data-testid="signup-flow">
+    <div className={cn('ph-no-capture min-h-viewport bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)} data-signup data-testid="signup-flow">
       <div className="mx-auto flex min-h-viewport w-full max-w-[520px] flex-col">
         <div className="relative h-[calc(84px+env(safe-area-inset-top))] shrink-0 overflow-hidden lg:hidden">
           <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="520px" className="object-cover object-[50%_40%]" />
@@ -429,6 +428,8 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
                   </li>
                 ))}
               </ol>
+              {/* On a phone, on the screen they landed on. A computer has it beside the form, on every step. */}
+              {step === first && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
               {draw[step]()}
             </>
           )}
@@ -450,7 +451,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
           </div>
         </form>
       </div>
-      <div className="sticky top-0 hidden h-screen lg:block"><Image src="/images/signup-stairs.jpg" alt="" fill sizes="60vw" className="object-cover object-[50%_40%]" /></div>
+      <DoorSide />
     </div>
   );
 }

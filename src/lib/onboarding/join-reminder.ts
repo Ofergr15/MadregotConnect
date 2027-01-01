@@ -12,6 +12,7 @@
 import { readAllRows } from '@/lib/supabase/paginate';
 import { groupDisplayName } from '@/lib/utils';
 import { notifyJoinReminder } from '@/lib/email';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { firedTags } from '@/lib/cron/tick-batch';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
 import type { createServerClient } from '@/lib/supabase/server';
@@ -71,7 +72,7 @@ export async function runJoinReminders(
       const { data: g } = await supabase.from('groups').select('name').eq('id', a.group_id).maybeSingle();
       groupName = g?.name ? groupDisplayName(g.name) : null;
     }
-    if (await ledger.sendOnce(tag, async () => ((await notifyJoinReminder({ email: a.email as string, token: a.invite_token as string, groupName, athleteId: a.id })).ok ? 1 : 0))) sent++;
+    if (await ledger.sendOnce(tag, async () => ((await notifyJoinReminder({ appLink: await approvedAppLink(supabase as never, a.id), email: a.email as string, token: a.invite_token as string, groupName, athleteId: a.id })).ok ? 1 : 0))) sent++;
   }
   return sent;
 }
