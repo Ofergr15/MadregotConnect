@@ -17,7 +17,7 @@ const { default: Welcome } = await import('@/app/welcome/page');
 const { JoinFlow } = await import('@/components/join/JoinFlow');
 
 const JOIN = ['עוד לא הצטרפתם? לבקשת הצטרפות', 'עוד לא חברים? הצטרפות'];
-const WAITING = 'אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.';
+const WAITING = 'קוד נשלח רק אחרי הרשמה ואישור. עוד אין אישור? יגיע מייל שמסביר מה עושים.';
 const RETRY = 'הקוד לא נכון או שפג תוקפו. אפשר לנסות שוב, או לבקש קוד חדש. כדאי לבדוק שהמייל נכון.';
 
 let answers: Record<string, { status: number; body: object }> = {};

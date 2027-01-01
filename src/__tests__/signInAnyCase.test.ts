@@ -67,6 +67,8 @@ describe('capital letters in the address', () => {
     add(NOA, 'Noa_B@Example.test');
     await send();
     expect(mails).toEqual([]);
+    // The send itself also looks for a waiting request, in any letters (lib/auth/why-no-code): only the session is counted here.
+    db.log.length = 0;
     expect(await session()).toBe(NOBODY);
     expect(db.log.some((q) => q.filters.some((f) => f.includes('ilike')))).toBe(false);
   });

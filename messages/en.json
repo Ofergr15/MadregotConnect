@@ -13924,7 +13924,7 @@
     "sentTo": "If <bdi>{email}</bdi> is registered with us, a code is on its way. Check your spam folder too.",
     "neutral": "If <bdi>{email}</bdi> is registered with us, a code is on its way. If nothing comes, write to the staff.",
     "notArrived": "Not here after a minute? Maybe you registered with another address. Still nothing? Write to us.",
-    "waitingApproval": "If your sign-up is still waiting for approval, a code is sent only after it is approved.",
+    "waitingApproval": "A code is sent only after you join and are approved. Not approved yet? An email will say what to do.",
     "toJoin": "Not a member yet? Join",
     "whatsapp": "Message us on WhatsApp",
     "checking": "Checking…",
