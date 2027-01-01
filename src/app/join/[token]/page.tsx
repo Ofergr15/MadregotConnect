@@ -6,7 +6,7 @@ import { nameProblem } from '@/lib/names/latin';
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { CheckCircle2, Loader2, Shield, Watch, Smartphone, Calendar, Check,  Mail } from 'lucide-react';
+import { CheckCircle2, Loader2, Shield, Watch, Smartphone, Calendar, Check, Mail, User, Users } from 'lucide-react';
 import { InsetSection, InsetRow, Button } from '@/components/ui';
 import { cn, resolveGroup } from '@/lib/utils';
 import { InstallGuide, INSTALL_GUIDE_SEEN_KEY } from '@/components/install/InstallGuide';
@@ -15,6 +15,7 @@ import { useIsComputer } from '@/lib/install/use-computer';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { isIosDevice, isStandalone } from '@/lib/pwa';
 import { trackOnb } from '@/lib/onboarding/track';
+import { PACK_RANGES } from '@/lib/join/signup-flow';
 import { JOIN_TOKEN_KEY } from '@/lib/auth/sessionless';
 import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
@@ -68,8 +69,11 @@ function groupNameHe(name: string, t: T): string {
 }
 
 /** "SUB 2:30" → "יעד מרתון תת 2:30"; empty when the group has no goal set. */
-function goalHe(goal: string | undefined, t: T): string {
-  const g = (goal || '').trim();
+/** The pack's marathon range, as on the sign-up page; its own goal when it has no range there. */
+function goalHe(pack: { name: string; marathonGoal?: string }, t: T): string {
+  const range = PACK_RANGES[resolveGroup(pack.name).index];
+  if (range) return t('goal', { goal: `\u2066${range}\u2069` });
+  const g = (pack.marathonGoal || '').trim();
   return g ? t('goal', { goal: g.replace(/^sub\s*/i, t('subPrefix') + ' ') }) : '';
 }
 
@@ -616,8 +620,8 @@ export default function JoinPage() {
         {tracker}
         {downloadLine}
         <JourneyCard>
-          <JourneyRow icon="👤" title={<bdi>{name}</bdi>} sub={<bdi dir="ltr">{email}</bdi>} />
-          {selected && <JourneyRow icon="🏃" title={groupNameHe(selected.name, t)} sub={goalHe(selected.marathonGoal, t)} />}
+          <JourneyRow icon={<User className="h-5 w-5" />} title={<bdi>{name}</bdi>} sub={<bdi dir="ltr">{email}</bdi>} />
+          {selected && <JourneyRow icon={<Users className="h-5 w-5" />} title={groupNameHe(selected.name, t)} sub={goalHe(selected, t)} />}
         </JourneyCard>
         {errorBox(error)}
       </JourneyScreen>
@@ -677,7 +681,7 @@ export default function JoinPage() {
               <div className="flex flex-col gap-2">
                 {groups.map(g => {
                   const isSelected = selectedGroup === g.id;
-                  const goal = goalHe(g.marathonGoal, t);
+                  const goal = goalHe(g, t);
                   return (
                     <label
                       key={g.id}
