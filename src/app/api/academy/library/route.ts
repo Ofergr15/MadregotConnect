@@ -13,6 +13,7 @@ import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { shelvesSeenBy } from '@/lib/academy/book-shelves';
 import { changeGuarded, hasName, saveGuarded, type Existing, type GuardedChange } from '@/lib/workouts/book-duplicates';
 import { librarySwitchOn, stable } from '@/lib/workouts/library';
+import { tidyShelf } from '@/lib/workouts/book-tidy';
 
 export const dynamic = 'force-dynamic';
 
@@ -169,8 +170,11 @@ export async function GET(request: Request) {
       }
     }
 
+    // Beside each entry and never in its place: an edit is checked against the name and the type that are stored.
+    const tidy = (await librarySwitchOn(supabase, 'workout_book_tidy', caller.athleteId)) ? tidyShelf(entries) : null;
+
     return NextResponse.json({
-      entries,
+      entries: tidy ? entries.map(e => ({ ...e, tidy: tidy.get(e.id) })) : entries,
       favourites,
       favouritesStored,
       viewer: {

@@ -42,6 +42,7 @@ import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { keepsPause } from '@/lib/auth/pause';
 import { isClosedRow } from '@/lib/auth/closed-row';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
+import { signupFlowSwitches } from '@/lib/join/signup-flow-server';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 
 export const dynamic = 'force-dynamic';
@@ -747,6 +748,12 @@ export async function GET(request: Request) {
       }
       await clearConnectFailure(admin, 'strava', athleteId);
       await keepOrTakeStravaPhoto(admin, athleteId, tokenData.athlete ?? null);
+    } else if ((await signupFlowSwitches()).on) {
+      // Nobody the club knows. They fill the one sign-up form like everybody else, so staff get a request with a name and an
+      // address, and not an empty one under a made-up address. Nothing is written here and no session is opened: the club's
+      // approval is the only way in, and Strava is connected from inside the app.
+      console.info(`[auth-debug:${debugId}] callback:no_account_to_signup`);
+      return NextResponse.redirect(new URL('/register?from=login', origin));
     } else {
       // Ensure club coach row exists (athletes.coach_id FK) — create placeholder if missing.
       await admin.from('coaches').upsert(
