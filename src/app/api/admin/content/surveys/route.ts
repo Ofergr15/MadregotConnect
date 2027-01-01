@@ -4,6 +4,8 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { israelToday } from '@/lib/utils';
 import { israelDayOf } from '@/lib/content/hub';
+import { laterPolls } from '@/lib/week-setup/planned-polls';
+import { loadPlannedPolls } from '@/lib/week-setup/planned-polls-server';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -50,8 +52,11 @@ export async function GET(request: Request) {
       for (const f of (feed || []) as Array<{ id: string; payload: { surveyId?: string } | null }>) if (f.payload?.surveyId) posts.set(f.payload.surveyId, f.id);
     }
     const now = Date.now();
+    // The polls that go up at a later time. Not read = null, never "none". An app that sees this field knows that a later time can be chosen.
+    const later = await loadPlannedPolls(db).then(laterPolls).catch((err: unknown) => { console.error('[admin/content/surveys] the later ones were not read:', errorCode(err)); return null; });
     return NextResponse.json({
       today: israelToday(),
+      later,
       surveys: rows.map((r) => {
         const v = votes.get(r.id) ?? [];
         return {

@@ -19,3 +19,14 @@
 Stored with no migration: `scheduled_notifications.kind` is `survey_reminder` (not answered), `survey_reminder_answered` or `survey_reminder_all`.
 
 App switch: `native_polls_page` (default off). No route reads it. Pinned by `src/__tests__/surveyReminderTarget.test.ts`.
+
+## A poll that goes up later
+
+Through the route of the week's planned polls, sent by the 5-minute job. No migration.
+
+- `POST /api/week-setup/polls { week, poll }`: `week` is the Sunday of the day it goes up, `poll.sendAt` the time (ISO). New, optional: `audienceType: 'academy'`,
+  `push: false` (no notification when it goes up), `pinned: true` (first on the feed until it closes), `reminders { picked, custom, who, text }`.
+  A field that is not sent keeps its value on an existing poll. The same `id` edits it until it is sent; 409 `poll_already_sent` / `poll_unsure` after.
+- `DELETE /api/week-setup/polls { week, id }` takes it back.
+- `GET /api/admin/content/surveys` has `later`: what still waits, the next one first. `null` = not read. The field missing = an older server: don't offer a later time.
+- The gate of `week-setup/polls` is unchanged (the polls' owners who may also publish).
