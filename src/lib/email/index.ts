@@ -297,8 +297,8 @@ export async function notifyLoginCode(user: {
   toConfirm?: 'password' | 'connect';
 }): Promise<SendResult> {
   const line = `הקוד שלך הוא ${user.code}`;
-  const how = user.toConfirm ? `מקלידים את הקוד באפליקציה כדי ${user.toConfirm === 'password' ? 'לבחור סיסמה חדשה' : 'לחבר עוד דרך כניסה לחשבון'}. הוא בתוקף לעשר דקות.`
-    : user.toSave ? 'מקלידים את הקוד באפליקציה כדי לשמור את הכתובת הזאת בחשבון. הוא בתוקף לעשר דקות.' : 'מקלידים את הקוד באפליקציה. הוא בתוקף לעשר דקות.';
+  const how = user.toConfirm ? `מקלידים את הקוד במדרגות כדי ${user.toConfirm === 'password' ? 'לבחור סיסמה חדשה' : 'לחבר עוד דרך כניסה לחשבון'}. הוא בתוקף לעשר דקות.`
+    : user.toSave ? 'מקלידים את הקוד במדרגות כדי לשמור את הכתובת הזאת בחשבון. הוא בתוקף לעשר דקות.' : 'מקלידים את הקוד במסך הכניסה. הוא בתוקף לעשר דקות.';
   const notYou = user.toSave || user.toConfirm ? 'לא ביקשת קוד? אפשר להתעלם מהמייל. לא מעבירים את הקוד לאף אחד.' : 'לא ביקשת קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.';
   const font = `font-family: ${FONT};`;
   return sendEmail({
@@ -309,7 +309,7 @@ export async function notifyLoginCode(user: {
     athleteId: user.athleteId ?? null,
     text: `${line}\n\n${how}\n${notYou}\n\nצוות מדרגות`,
     html: renderEmail({
-      eyebrow: user.toConfirm ? 'שינוי בכניסה לחשבון' : user.toSave ? 'הוספת כתובת מייל' : 'כניסה לאפליקציה',
+      eyebrow: user.toConfirm ? 'שינוי בכניסה לחשבון' : user.toSave ? 'הוספת כתובת מייל' : 'כניסה למדרגות',
       // To save an address: whoever reads it may be somebody else, so no name (codeMail.test).
       title: user.toSave ? 'קוד אישור' : hi(user.name, user.toConfirm ? 'קוד אישור' : 'קוד כניסה'),
       preheader: line,
@@ -335,7 +335,7 @@ export async function notifySignInChanged(user: { email: string; name?: string |
     replyTo: ADMIN_EMAIL,
     athleteId: user.athleteId,
     html: renderEmail({
-      eyebrow: 'כניסה לאפליקציה',
+      eyebrow: 'כניסה למדרגות',
       title: first ? `היי ${first}` : what[0],
       preheader: what[0],
       paragraphs: [what[1], 'זה לא נעשה על ידך? פשוט משיבים למייל הזה, והצוות יעזור.'],
@@ -353,7 +353,7 @@ export async function notifyPasswordLink(user: { email: string; name?: string | 
     replyTo: ADMIN_EMAIL,
     athleteId: user.athleteId,
     html: renderEmail({
-      eyebrow: 'כניסה לאפליקציה',
+      eyebrow: 'כניסה למדרגות',
       title: first ? `היי ${first}` : 'בחירת סיסמה',
       preheader: 'הקישור בתוקף לשעה',
       paragraphs: ['צוות מדרגות שלח לך קישור לבחירת סיסמה. הוא בתוקף לשעה ונועד לשימוש אחד.'],
@@ -420,6 +420,9 @@ export async function notifyFormAccountClosed(user: { email: string; name?: stri
   });
 }
 
+/** What happens after the form, for the club and the academy. The form's last screen on the site says the same. */
+const RECEIVED_LEAD = 'כיף שבחרת במדרגות. הבקשה שלך מחכה עכשיו לאישור של מנהל. אחרי האישור יגיע עוד מייל, וממנו נכנסים. בינתיים אין מה לעשות.';
+
 /**
  * The applicant's "we got it" mail (onboarding v2): sent the moment the public form
  * lands: that it arrived, and what they wrote. No button, there is nothing for them to
@@ -447,8 +450,8 @@ export async function notifyRegistrationReceived(user: {
       photo: 'stairs',
       eyebrow: 'MADREGOT CLUB',
       title: hi(user.name, 'קיבלנו את הבקשה'),
-      lead: 'כיף שבחרת במדרגות. הבקשה שלך אצלנו.',
-      preheader: 'הבקשה אצלנו. אין צורך לעשות שום דבר בינתיים.',
+      lead: RECEIVED_LEAD,
+      preheader: 'הבקשה מחכה לאישור של מנהל. בינתיים אין מה לעשות.',
       rows: [
         ...(user.name ? ([['שם', user.name]] as Array<[string, string]>) : []),
         ...(pack ? ([['הדבוקה שביקשת', pack]] as Array<[string, string]>) : []),
@@ -790,8 +793,8 @@ export function academyFormReceivedEmail(p: { name?: string | null; email?: stri
       photo: 'stairs',
       eyebrow: track,
       title: hi(p.name, 'קיבלנו את הבקשה'),
-      lead: 'כיף שבחרת במדרגות. הבקשה שלך אצלנו.',
-      preheader: 'הבקשה אצלנו. אין צורך לעשות שום דבר בינתיים.',
+      lead: RECEIVED_LEAD,
+      preheader: 'הבקשה מחכה לאישור של מנהל. בינתיים אין מה לעשות.',
       rows,
       notes: ['זו לא הבקשה שלך? אפשר להתעלם מהמייל.'],
     }),
