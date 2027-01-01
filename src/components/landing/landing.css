@@ -1,6 +1,6 @@
 /* The landing page (NewHome). Everything is scoped to .lp.
    Photos are drawn as prints: no text and no dark layer over them, the words sit on paper beside
-   them or on the back of a card. Which photo goes where is in photos.ts. */
+   them. Which photo goes where is in photos.ts. */
 
 /* The app's opening splash still draws the old badge, and it would hold a
    first-time visitor for two seconds before the page. */
@@ -85,8 +85,7 @@ html:has(.lp) {
   text-decoration: none;
   transition: transform .2s ease-out;
 }
-.lp .btn:active,
-.lp .flip:active .in {
+.lp .btn:active {
   scale: 0.98;
 }
 .lp .link {
@@ -269,19 +268,20 @@ html:has(.lp) {
 .lp .go .btn {
   min-width: 220px;
 }
+.lp .app {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  margin-top: -18px;
+  font-size: 16px;
+  color: var(--soft);
+}
 .lp .story h2 {
   margin-bottom: clamp(16px, 1.8vw, 28px);
 }
-.lp .head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 20px;
+.lp .values h2 {
   margin-bottom: clamp(20px, 2.4vw, 36px);
-}
-.lp .head span {
-  color: var(--soft);
-  font-size: 18px;
 }
 /* The tracks: a line each. */
 .lp .tracks a {
@@ -371,107 +371,29 @@ html:has(.lp) {
   font-size: 16px;
 }
 
-/* A print: photo and caption on the front, the words on its back. */
-.lp .flip {
-  perspective: 1600px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.lp .in {
-  position: relative;
-  height: 100%;
-  transform-style: preserve-3d;
-  transition: transform .5s cubic-bezier(.3, .7, .2, 1), scale .2s ease-out;
-}
-.lp .on .in {
-  transform: rotateY(180deg);
-}
-.lp .side {
-  position: absolute;
-  inset: 0;
-  background: var(--card);
-  display: flex;
-  flex-direction: column;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  box-shadow: 0 1px 2px #1d1e2614, 0 10px 30px #1d1e260f;
-  padding: 10px;
-}
-.lp .front {
-  border: 0;
-  font: inherit;
-  color: inherit;
-  text-align: start;
-  width: 100%;
-  cursor: pointer;
-  margin: 0;
-}
-.lp .front .ph {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  width: 100%;
-}
-.lp .cap {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 6px 4px;
-  width: 100%;
-}
-.lp .cap b {
-  display: block;
-  font-weight: 900;
-  font-size: 19px;
-  line-height: 1.2;
-}
-.lp .cap svg {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  color: var(--blue);
-}
-.lp .back {
-  transform: rotateY(180deg);
-  padding: clamp(18px, 2vw, 28px);
-  gap: 12px;
-}
-.lp .back h3 {
-  font-size: 22px;
-}
-.lp .back p {
-  font-size: clamp(18px, 1.6vw, 22px);
-  line-height: 1.4;
-}
-.lp .back .stamp {
-  margin-top: auto;
-  width: 96px;
-  height: auto;
-  object-fit: contain;
-  opacity: 0.9;
-}
-.lp .wall .side {
-  container-type: inline-size;
-}
-.lp .wall .back p {
-  font-weight: 700;
-  font-size: clamp(17px, 9.4cqi, 22px);
-  line-height: 1.3;
-  text-wrap: pretty;
-}
-.lp .wall .back h3 {
-  font-size: 18px;
-  font-weight: 500;
-  color: var(--soft);
-}
+/* The values: five prints, each a photo and its word. */
 .lp .wall {
   display: grid;
   gap: 14px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
-.lp .wall .flip {
+.lp .wall li {
+  display: flex;
+  flex-direction: column;
   height: clamp(280px, 25vw, 330px);
+  padding: 10px;
+  background: var(--card);
+  box-shadow: 0 1px 2px #1d1e2614, 0 10px 30px #1d1e260f;
+}
+.lp .wall div {
+  flex: 1;
+  min-height: 0;
+}
+.lp .wall b {
+  padding: 12px 6px 4px;
+  font-weight: 900;
+  font-size: 19px;
+  line-height: 1.2;
 }
 [dir=ltr] .lp .link svg,
 [dir=ltr] .lp .tracks svg {
@@ -604,6 +526,10 @@ html:has(.lp) {
     min-height: 56px;
     width: auto;
   }
+  .lp .app {
+    justify-content: center;
+    margin: 6px 24px 0;
+  }
   .lp .story .activity {
     padding: 22px 0 0;
   }
@@ -729,7 +655,6 @@ html:has(.lp) {
   html:has(.lp) {
     scroll-behavior: auto;
   }
-  .lp .in,
   .lp .btn,
   .lp .bar,
   .lp .shots span,
