@@ -80,8 +80,8 @@ export default function HomePage() {
   useEffect(() => {
     const { open, rest } = consumeSigninFlag(window.location.search);
     if (!open) return;
-    askedToSignIn.current = detectInstallPlatform() === 'standalone';
     setShowEmailCode(true);
+    askedToSignIn.current = detectInstallPlatform() === 'standalone';
     window.history.replaceState({}, '', rest);
   }, []);
   const v2 = usePreviewOnboardingV2();

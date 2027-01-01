@@ -33,9 +33,9 @@ import {
 type Who = { firstName: string | null; maskedEmail: string; mine?: boolean };
 
 /** Whose link this is; null when nobody's. Signed in, the answer also says whether it is this account's. */
-async function askWho(token: string, signedIn: boolean): Promise<Who | null> {
+async function askWho(t: string, signedIn: boolean): Promise<Who | null> {
   const headers = signedIn ? await apiHeaders(true) : { 'Content-Type': 'application/json' };
-  const res = await fetch('/api/auth/email-code', { method: 'POST', headers, body: JSON.stringify({ action: 'who', token }) });
+  const res = await fetch('/api/auth/email-code', { method: 'POST', headers, body: JSON.stringify({ action: 'who', token: t }) });
   return res.ok ? res.json() : null;
 }
 
