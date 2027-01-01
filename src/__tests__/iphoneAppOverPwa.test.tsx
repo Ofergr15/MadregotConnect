@@ -13,8 +13,8 @@ vi.mock('@/lib/pwa', async (o) => ({ ...(await o<object>()), isIosDevice: () => 
 vi.mock('@/lib/install/app-download', () => ({ useAppDownload: (wanted = true) => (wanted ? now.link : null) }));
 
 const { FirstStep, androidSteps } = await import('@/components/setup/SetupGate');
-const draw = (birthDate: string | null = null) => renderToStaticMarkup(
-  <NextIntlClientProvider locale="he" messages={he}><FirstStep birthDate={birthDate} onSkip={() => {}} /></NextIntlClientProvider>);
+const draw = (birthDate: string | null = null, under21 = false) => renderToStaticMarkup(
+  <NextIntlClientProvider locale="he" messages={he}><FirstStep birthDate={birthDate} under21={under21} onSkip={() => {}} /></NextIntlClientProvider>);
 
 beforeEach(() => { now.ios = true; now.link = LINK; });
 
@@ -37,6 +37,7 @@ describe('the first step after the approval', () => {
   });
   it('known to be under 21, or not an iPhone: the website', () => {
     expect(draw(`${new Date().getFullYear() - 18}-01-01`)).not.toContain('setup-iphone-app');
+    expect(draw(null, true)).not.toContain('setup-iphone-app');
     expect(draw('1990-05-01')).toContain('setup-iphone-app');
     now.ios = false;
     expect(draw()).not.toContain('setup-iphone-app');

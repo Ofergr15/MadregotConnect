@@ -63,39 +63,30 @@ export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, 
   );
 }
 
-const STEPS = ['register', 'approval', 'install', 'signIn'] as const;
+const STEPS = ['register', 'approval', 'signIn', 'install'] as const;
 const STEP_LABEL = { register: 'stepRegister', approval: 'stepApproval', install: 'stepInstall', signIn: 'stepSignIn' } as const;
 
 /**
  * The one progress tracker of the journey. `done` counts on the 4-step scale
- * (2 = registered + approved). `computer`: there is nothing to install on a
- * computer, so that step is not drawn (and the count shifts past it).
- * `installSkipped`: a phone signing in from a browser tab. The step stays (the
- * tracker keeps one shape on a phone) but is drawn neutral, never ticked.
+ * (2 = registered + approved). The sign-in comes before the install, on both phones. `computer`: there is
+ * nothing to install on a computer, so that step is not drawn.
  */
-export function JourneyTracker({ done, computer = false, installSkipped = false, labels }: {
-  done: number; computer?: boolean; installSkipped?: boolean;
+export function JourneyTracker({ done, computer = false, labels }: {
+  done: number; computer?: boolean;
   /** Another journey's steps (the academy's: form → intro call → coach call → start). */
   labels?: readonly string[];
 }) {
   const t = useTranslations('journeyUi');
-  // `id` is the default journey's step (null for another journey's labels), so
-  // "is this the install step" never depends on the display language.
-  const steps: { id: (typeof STEPS)[number] | null; label: string }[] = labels
-    ? labels.map((label) => ({ id: null, label }))
-    : (computer ? STEPS.filter((s) => s !== 'install') : [...STEPS]).map((id) => ({ id, label: t(STEP_LABEL[id]) }));
-  const at = !labels && computer && done > 2 ? done - 1 : done;
+  const steps = labels ?? STEPS.filter((s) => !computer || s !== 'install').map((s) => t(STEP_LABEL[s]));
   return (
-    <ol className="flex gap-1" aria-label={t('stepOf', { current: Math.min(at + 1, steps.length), total: steps.length })}>
-      {steps.map(({ id, label }, i) => {
-        const skipped = installSkipped && id === 'install' && i < at;
-        const isDone = i < at && !skipped, isAt = i === at;
+    <ol className="flex gap-1" aria-label={t('stepOf', { current: Math.min(done + 1, steps.length), total: steps.length })}>
+      {steps.map((label, i) => {
+        const isDone = i < done, isAt = i === done;
         return (
           <li key={label} aria-current={isAt ? 'step' : undefined} className="min-w-0 flex-1 text-center">
             <span aria-hidden className="block h-1.5 rounded-[3px]" style={{ background: isDone ? JOURNEY.ink : isAt ? '#D9A400' : '#E2DFD6' }} />
             <span className={cn('mt-1.5 flex items-center justify-center gap-1 whitespace-nowrap text-[13px] leading-tight', isAt ? 'font-bold' : 'font-medium')} style={{ color: isAt ? JOURNEY.ink : JOURNEY.soft }}>
               {isDone && <Check className="h-3 w-3" style={{ color: JOURNEY.sun }} strokeWidth={3.5} aria-hidden />}
-              {skipped && <span aria-hidden>–</span>}
               {label}
             </span>
           </li>

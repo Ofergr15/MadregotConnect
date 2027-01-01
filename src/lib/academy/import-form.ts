@@ -14,7 +14,7 @@ export function genderColumn(v: unknown): 'male' | 'female' | null {
   return v === 'גבר' ? 'male' : v === 'אישה' ? 'female' : null;
 }
 
-function wholeDate(v: unknown): string | null {
+export function wholeDate(v: unknown): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? ''));
   if (!m) return null;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
