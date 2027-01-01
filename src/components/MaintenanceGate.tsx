@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { isPublicPath } from '@/lib/public-paths';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
+import Image from 'next/image';
 import Link from 'next/link';
 import { Eye, LogIn, Wrench } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase/client';
@@ -135,15 +136,18 @@ export function MaintenanceGate() {
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex flex-col items-center text-ink-700 text-center px-6 pt-24 pb-8 safe-top safe-bottom overflow-hidden"
+      className="fixed inset-0 z-[200] flex flex-col text-ink-700 text-center overflow-y-auto"
       // The look of the way in (components/onboarding/journey-ui): with maintenance on, this is the first thing most people see.
       style={{ background: '#F6F5F1' }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto" />
+      <div className="relative h-[calc(84px+env(safe-area-inset-top))] flex-none overflow-hidden md:h-[140px]">
+        <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="100vw" className="object-cover object-[50%_40%]" />
+      </div>
+      <div className="relative -mt-6 flex flex-1 flex-col items-center rounded-t-[28px] bg-[#F6F5F1] px-6 pt-[26px] pb-[max(24px,env(safe-area-inset-bottom))]">
+      <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto" />
 
       {/* copy — standard for everyone, a custom private message for Asaf */}
-      <div className="relative z-[3] mt-7">
+      <div className="relative z-[3] mt-4">
         {isAsaf ? (
           <>
             <h1 className="text-[30px] font-bold leading-[1.15] text-ink-900" dir={dir}>{t('asafTitle')}</h1>
@@ -212,6 +216,7 @@ export function MaintenanceGate() {
         <div className="flex items-center justify-center text-[13px] font-semibold text-[#55555B]" dir={dir}>
           <span>{t('updating')}</span>
         </div>
+      </div>
       </div>
     </div>
   );
