@@ -129,9 +129,9 @@ export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount 
     if (!draftRead || end || track === 'u21') return;
     const { history: _h, health: _x, healthMore: _m, parentPhone: _p, ...kept } = withoutMedical(a as unknown as Record<string, unknown>);
     saveDraft(DRAFT, { track, a: kept, noMarathon }, [a.first, a.last, a.email, a.phone, a.heard, a.time]);
-  }, [draftRead, end, track, a, noMarathon]);
+  }, [draftRead, end, track, a, noMarathon, DRAFT]);
 
-  const steps = stepsOf(track, noMarathon);
+  const steps = stepsOf(track ?? (invite ? 'teams' : null), noMarathon);
   const at = steps.indexOf(step);
   const academy = isAcademy(track);
   const minor = !academy && isMinor(ageNow(a, today));

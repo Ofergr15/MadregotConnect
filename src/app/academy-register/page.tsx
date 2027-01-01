@@ -555,10 +555,9 @@ export default function AcademyRegisterPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F5F1]" dir="rtl">
-      {/* v3's header: the academy's name and the step on the right, the club's logo on
-          the left, on a soft blue that fades to white. Then the step's title, a thin bar
+      {/* The club's logo, the academy's name and the step, centred. Then the step's title, a thin bar
           in four parts, and the four step names: done ones green with a tick. */}
-      <header className="safe-top sticky top-0 z-20 border-b border-[#CFCDC6] bg-[#F6F5F1]">
+      <header className="safe-top border-b border-[#CFCDC6] bg-[#F6F5F1]">
         <div className="mx-auto max-w-lg px-[18px] pb-3.5 pt-2" aria-live="polite">
           <img src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto mb-3 h-11 w-auto" />
           <div className="text-center">

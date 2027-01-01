@@ -80,12 +80,13 @@ export default function WelcomePage() {
     setToken(t);
     trackOnb('welcome_open', { token: t || null, once: true });
     // This IS the new flow's app: the rest of v2 (the notifications picture) follows it here.
-    // Not for the setup's icon: the required setup (components/setup/SetupGate) owns that run.
-    if (!k) { try { localStorage.setItem(ONBOARDING_V2_KEY, '1'); } catch { /* private mode */ } }
+    // Not for a visit that only passes on to the sign-in, which would then be held at the install guide. Not for the setup's icon: the required setup (components/setup/SetupGate) owns that run.
+    const newFlow = () => { if (!k) { try { localStorage.setItem(ONBOARDING_V2_KEY, '1'); } catch { /* private mode */ } } };
     (async () => {
       const supabase = getSupabase();
       const { data } = await supabase.auth.getSession();
       if (data.session && localStorage.getItem('athlete_id')) {
+        newFlow();
         // Android opens every link in the installed app, where somebody else may be signed in: then
         // they choose. A link nobody knows, or no answer, goes in as before. So does an iPhone's icon, which
         // may carry an old link and never receives a new one.
@@ -109,6 +110,7 @@ export default function WelcomePage() {
       if (!t) { router.replace(SIGN_IN); return; }
       const link = await askWho(t, false);
       if (!link) { router.replace(SIGN_IN); return; }
+      newFlow();
       setWho(link);
     })().catch(() => router.replace(SIGN_IN));
   }, [router]);
@@ -170,8 +172,11 @@ export default function WelcomePage() {
 
   if (otherIn) return <AccountChoice {...otherIn} next={`/welcome?t=${encodeURIComponent(token)}`} onStay={() => void goIn.current()} />;
 
-  // The address the code goes to: masked by the link, or the one they typed.
-  const to = who?.maskedEmail || '';
+  // Not known yet whose link this is, or on the way to the sign-in.
+  if (!who) return <div className="min-h-viewport bg-[#F6F5F1]" aria-busy="true" />;
+
+  // The address the code goes to: masked by the link.
+  const to = who.maskedEmail;
   const tip = computer ? 'אפשר להעתיק מהמייל ולהדביק כאן' : ios ? 'באייפון הוא יופיע מעל המקלדת, לוחצים עליו' : null;
   // A phone browser tab installed nothing: the step stays, drawn neutral, no ✓ on it.
   const installSkipped = !computer && !standalone;
@@ -179,7 +184,7 @@ export default function WelcomePage() {
   const hero = (
     <JourneyHero
       eyebrow={standalone && !computer ? 'ההתקנה הצליחה 🎉' : 'מועדון הריצה של מדרגות'}
-      title={who?.firstName ? `שלום, ${who.firstName} 👋` : 'ברוכים הבאים 👋'}
+      title={who.firstName ? `שלום, ${who.firstName} 👋` : 'ברוכים הבאים 👋'}
       subtitle="נשאר רק להיכנס, פעם אחת"
     />
   );
@@ -234,7 +239,7 @@ export default function WelcomePage() {
         hero={hero}
         actions={
           <>
-            <PrimaryButton type="submit" disabled={busy || !who}>{busy ? 'שולחים…' : 'שלחו לי קוד'}</PrimaryButton>
+            <PrimaryButton type="submit" disabled={busy}>{busy ? 'שולחים…' : 'שלחו לי קוד'}</PrimaryButton>
             {/* Another address = the site's own sign-in. */}
             <SecondaryButton href={SIGN_IN}>נכנסים עם מייל אחר</SecondaryButton>
           </>
@@ -243,7 +248,7 @@ export default function WelcomePage() {
         <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
         <JourneyCard className="text-center">
           <p className="text-[14px]" style={{ color: JOURNEY.soft }}>נשלח לכם קוד של 6 ספרות אל</p>
-          {who && <bdi dir="ltr" className="mt-0.5 block text-[16px] font-bold" style={{ color: JOURNEY.ink }}>{who.maskedEmail}</bdi>}
+          <bdi dir="ltr" className="mt-0.5 block text-[16px] font-bold" style={{ color: JOURNEY.ink }}>{who.maskedEmail}</bdi>
           {error && <p role="alert" className="mt-2 text-[14px] font-bold" style={{ color: JOURNEY.red }}>{error}</p>}
         </JourneyCard>
       </JourneyScreen>
