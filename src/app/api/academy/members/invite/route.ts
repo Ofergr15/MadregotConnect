@@ -15,7 +15,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * The same road as a new trainee, without the "who are you" (Ofer, 2026-10-19,
  * academy-onboarding/existing-trainee-flow.html): a row waiting for the form and the
  * approval, with the coaches, the band and the pace group already on it, and a funnel card
- * that says 'existing'. The trainee gets the details form by email; the manager is told the
+ * that says 'existing'. Staff send the trainee the form's link (no mail); the manager is told the
  * form came back from an existing trainee; accepting (one tap — the coaches are preset)
  * sends the install mail. The email is required: it is how they sign in.
  *
@@ -41,7 +41,6 @@ export async function POST(request: Request) {
       bandId: typeof b.bandId === 'string' && UUID_RE.test(b.bandId) ? b.bandId : null,
       groupId: typeof b.groupId === 'string' && UUID_RE.test(b.groupId) ? b.groupId : null,
       trainingSince: /^\d{4}-\d{2}(-\d{2})?$/.test(since) ? (since.length === 7 ? `${since}-01` : since) : null,
-      sendEmail: b.sendEmail !== false,
     });
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {

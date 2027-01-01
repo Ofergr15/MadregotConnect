@@ -10,7 +10,6 @@
 // the same person lost (Chen Becher, approved 10-16, never opened it).
 
 import { readAllRows } from '@/lib/supabase/paginate';
-import { groupDisplayName } from '@/lib/utils';
 import { notifyJoinReminder } from '@/lib/email';
 import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { firedTags } from '@/lib/cron/tick-batch';
@@ -44,7 +43,7 @@ export async function runJoinReminders(
 
   const { data: athletes } = await supabase
     .from('athletes')
-    .select('id, email, status, last_seen_at, invite_token, group_id')
+    .select('id, name, email, status, last_seen_at, invite_token')
     .in('id', [...new Set(requests.map(r => r.athlete_id as string))]);
   const approvedAt = new Map(requests.map(r => [r.athlete_id as string, Date.parse(r.approved_at as string)]));
   // Both reminders of everyone in the window in one read, not one or two per person on every
@@ -67,12 +66,7 @@ export async function runJoinReminders(
       if (fired.has(tag)) continue;
       if ((await ledger.already(tag)) !== false) continue;
     }
-    let groupName: string | null = null;
-    if (a.group_id) {
-      const { data: g } = await supabase.from('groups').select('name').eq('id', a.group_id).maybeSingle();
-      groupName = g?.name ? groupDisplayName(g.name) : null;
-    }
-    if (await ledger.sendOnce(tag, async () => ((await notifyJoinReminder({ appLink: await approvedAppLink(supabase as never, a.id), email: a.email as string, token: a.invite_token as string, groupName, athleteId: a.id })).ok ? 1 : 0))) sent++;
+    if (await ledger.sendOnce(tag, async () => ((await notifyJoinReminder({ appLink: await approvedAppLink(supabase as never, a.id), email: a.email as string, token: a.invite_token as string, name: a.name, athleteId: a.id })).ok ? 1 : 0))) sent++;
   }
   return sent;
 }

@@ -64,29 +64,24 @@ const EVENTS: CandidateEvent[] = [
   STEP('fresh', 'form', 0, { recordedBy: 'yossi@madregot.app' }),
 
   STEP('chars', 'form', 12),
-  STEP('chars', 'intro_call', 5, { recordedBy: 'yossi@madregot.app', note: 'מאוד מתלהב, רץ לבד שנתיים' }),
 
   STEP('test', 'form', 20),
-  STEP('test', 'intro_call', 18, { recordedBy: 'yossi@madregot.app' }),
   STEP('test', 'characterization', 16, { recordedBy: 'ofer@madregot.app', note: 'אכילס לפני חצי שנה — להתחיל זהיר' }),
   STEP('test', 'signup', 4, { recordedBy: 'ofer@madregot.app' }),
 
   STEP('late-test', 'form', 30),
-  STEP('late-test', 'intro_call', 28),
   STEP('late-test', 'characterization', 25),
   STEP('late-test', 'signup', 9),
 
   STEP('analysis', 'form', 40),
-  STEP('analysis', 'intro_call', 38),
   STEP('analysis', 'characterization', 36),
   STEP('analysis', 'signup', 30),
   STEP('analysis', 'test', 2, { recordedBy: 'ofer@madregot.app', note: '6.42 ק״מ ב-30 דקות' }),
 
   STEP('gone', 'form', 25),
-  STEP('gone', 'intro_call', 24, { recordedBy: 'yossi@madregot.app', note: 'ביקש לחשוב על זה' }),
+  STEP('gone', 'characterization', 24, { recordedBy: 'yossi@madregot.app', note: 'ביקש לחשוב על זה' }),
 
   STEP('faded', 'form', 60),
-  STEP('faded', 'intro_call', 58, { recordedBy: 'yossi@madregot.app' }),
   STEP('faded', 'characterization', 55, { recordedBy: 'ofer@madregot.app' }),
   STEP('faded', 'signup', 50),
   STEP('faded', 'test', 40, { recordedBy: 'ofer@madregot.app' }),

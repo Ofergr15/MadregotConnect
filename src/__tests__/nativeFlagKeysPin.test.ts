@@ -398,6 +398,7 @@ const NATIVE_KEYS = [
   'native_white_papers',
   'native_mgmt_one_group',
   'native_mgmt_two_tabs',
+  'native_mgmt_applicant_card',
   'native_feed_filter_simple',
   'native_feed_levels_staff',
   'native_runner_card_week_row',

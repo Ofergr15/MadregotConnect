@@ -57,7 +57,7 @@ describe('the invitation card was not saved', () => {
     expect(people()).toEqual([]);
     expect(db.tables.academy_candidates[0]).toMatchObject({ athlete_id: null, invite_token: null, invited_at: null });
     fail = () => null;
-    expect((await invite({ cardId: 'card' })).body).toMatchObject({ candidateId: 'card', emailed: true });
+    expect((await invite({ cardId: 'card' })).body).toMatchObject({ candidateId: 'card', emailed: false });
   });
 
   it('a card that is gone by now is a failure too', async () => {

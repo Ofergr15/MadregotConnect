@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Step 1 of the existing-trainee flow (POST /api/academy/members/invite): the details form
- * by email, the coaches preset on the row, and nobody else told yet. And step 6's one door:
+ * Step 1 of the existing-trainee flow (POST /api/academy/members/invite): the details form's
+ * link, the coaches preset on the row, and nobody else told yet. And step 6's one door:
  * the coach hears it when the app first opens for the trainee.
  */
 
@@ -47,18 +47,13 @@ const post = (b: unknown) => POST(new Request('http://x', { method: 'POST', body
 beforeEach(() => { mail.mockClear(); pair.mockClear(); inserts.length = 0; unread = null; });
 
 describe('step 1 · name, email, coach', () => {
-  it('mails the details form, presets the coach, and the row waits for the approval', async () => {
+  it('hands back the form\'s link and mails nobody, presets the coach, and the row waits for the approval', async () => {
     const body = await (await post({ name: 'Yossi Levi', email: 'yossi@example.com', coachIds: [COACH] })).json();
-    expect(body).toMatchObject({ emailed: true, candidateId: 'card-1', url: expect.stringMatching(/\/academy-register\?i=[0-9a-f]{32}$/) });
-    expect(mail).toHaveBeenCalledWith(expect.objectContaining({ email: 'yossi@example.com', url: body.url, candidateId: 'card-1' }));
+    expect(body).toMatchObject({ emailed: false, emailError: null, candidateId: 'card-1', url: expect.stringMatching(/\/academy-register\?i=[0-9a-f]{32}$/) });
+    expect(mail).not.toHaveBeenCalled();
     expect(pair).toHaveBeenCalledWith('new-athlete', [COACH]);
     expect(inserts.find((i) => i.table === 'athletes')!.row).toMatchObject({ approved: false, onboarding_status: 'academy_pending', is_academy: true });
     expect(inserts.find((i) => i.table === 'academy_candidates')!.row).toMatchObject({ source: 'existing', athlete_id: 'new-athlete', invited_at: expect.any(String) });
-  });
-  it('the link only, when asked', async () => {
-    const body = await (await post({ name: 'Yossi Levi', email: 'yossi@example.com', coachIds: [COACH], sendEmail: false })).json();
-    expect(body.emailed).toBe(false);
-    expect(mail).not.toHaveBeenCalled();
   });
 });
 
@@ -72,7 +67,7 @@ describe('what did not go well is said', () => {
       pair.mockImplementationOnce(fail);
       const res = await send();
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ coachesNotSet: true, emailed: true, athleteId: 'new-athlete', candidateId: 'card-1' });
+      expect(await res.json()).toMatchObject({ coachesNotSet: true, athleteId: 'new-athlete', candidateId: 'card-1' });
     }
   });
   it('the address or the coach not read: an error with nothing written, not a second account and not "no such coach"', async () => {

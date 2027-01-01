@@ -3,8 +3,8 @@ import { reopenForInvite } from '@/lib/auth/account-inactive';
 import { removedBackInRefusal } from '@/lib/admin/member-status';
 import { createServerClient } from '@/lib/supabase/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
-import { notifyAcademyExistingForm, notifyAcademyMoveIn } from '@/lib/email';
-import { inviteUrl } from './intake';
+import { FORM_MAIL_OFF_BODY } from './form-mail-off';
+import { notifyAcademyMoveIn } from '@/lib/email';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -13,8 +13,8 @@ type Db = ReturnType<typeof createServerClient>;
  * Did the invitation's email actually go out? (Ofer, 11-17: an invite counted as done even
  * when its mail failed, and the only retry was the 48h reminder.)
  *
- * Two mails per move-in card: the details form (before the form is filled) and the install
- * mail (after the manager accepts). The state is read from email_log — the card's latest
+ * One mail per move-in card: the install mail, after the manager accepts. (The details form was
+ * mailed too until 2027-01-01; its old rows are still in the log.) The state is read from email_log — the card's latest
  * send of that mail — so it stays true after a reload, and the resend below is the same
  * mail, to the same person, with the same link.
  */
@@ -72,22 +72,22 @@ export async function loadMailStates(supabase: Db, cardIds: string[]): Promise<M
   return out;
 }
 
-/** The mail that matters for the card now: the install mail once accepted, else the form's. */
+/** The mail that matters for the card now: the install mail, once accepted. The form has none (Ofer, 2027-01-01). */
 export function currentMail(states: Partial<Record<InviteMailKind, MailState>> | undefined, accepted: boolean): MailState | null {
   if (!states) return null;
-  return (accepted ? states.install : states.form) ?? null;
+  return (accepted ? states.install : null) ?? null;
 }
 
 export interface ResendResult { status: number; body: Record<string, unknown> }
 
 /**
- * "שליחה חוזרת": the SAME mail again (same template, same link — the card's invite_token for
- * the form, the athlete's invite_token for the install mail) to that one person. Creates no
+ * "שליחה חוזרת": the SAME mail again (same template, same link: the athlete's invite_token) to that one person. Creates no
  * account, mints no token. The install mail to somebody who was removed also reopens their row, so its link works. A send of the same mail for the same card
  * that went out in the last minute refuses (a double tap); one that went out earlier is
  * allowed, and logged.
  */
 export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, cardId: string, kind: InviteMailKind, now = Date.now()): Promise<ResendResult> {
+  if (kind === 'form') return { status: 409, body: FORM_MAIL_OFF_BODY };
   const { data: c, error: cardError } = await supabase.from('academy_candidates')
     .select('id, name, email, athlete_id, invite_token, accepted_at, archived_at').eq('id', cardId).maybeSingle();
   if (cardError) throw cardError;
@@ -104,15 +104,10 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   const email = (card.email || athlete?.email || '').trim();
   if (!email) return { status: 400, body: { error: 'no_email' } };
 
-  if (kind === 'form') {
-    if (card.accepted_at) return { status: 409, body: { error: 'already_accepted' } };
-    if (!card.invite_token) return { status: 409, body: { error: 'not_invited' } };
-  } else {
-    if (!card.accepted_at) return { status: 409, body: { error: 'not_accepted' } };
-    if (!athlete?.invite_token) return { status: 409, body: { error: 'no_join_token' } };
-    const refused = athlete.status === 'removed' && await removedBackInRefusal(supabase, caller, { id: athlete.id });
-    if (refused) return { status: 403, body: refused };
-  }
+  if (!card.accepted_at) return { status: 409, body: { error: 'not_accepted' } };
+  if (!athlete?.invite_token) return { status: 409, body: { error: 'no_join_token' } };
+  const refused = athlete.status === 'removed' && await removedBackInRefusal(supabase, caller, { id: athlete.id });
+  if (refused) return { status: 403, body: refused };
 
   // The double-tap guard, and the "it already went out" note.
   const { data: recent, error: recentError } = await supabase.from('email_log')
@@ -125,12 +120,10 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   }
   if (lastOk) console.info(`academy resend: ${kind} mail for card ${card.id} already went out at ${lastOk.created_at}; resent by ${caller.athleteId}`);
 
-  if (kind !== 'form' && athlete!.status === 'removed') await reopenForInvite(supabase, { id: athlete!.id });
-  const name = card.name || athlete?.name || null;
-  const sent = await (kind === 'form'
-    ? notifyAcademyExistingForm({ email, name, url: inviteUrl(card.invite_token!), candidateId: card.id, athleteId: card.athlete_id })
-    : notifyAcademyMoveIn({ email, name, token: athlete!.invite_token!, athleteId: athlete!.id, candidateId: card.id })
-  ).catch((err: unknown) => { console.error('academy resend: send threw:', errorCode(err)); return null; });
+  if (athlete.status === 'removed') await reopenForInvite(supabase, { id: athlete.id });
+  const name = card.name || athlete.name || null;
+  const sent = await notifyAcademyMoveIn({ email, name, token: athlete.invite_token, athleteId: athlete.id, candidateId: card.id })
+    .catch((err: unknown) => { console.error('academy resend: send threw:', errorCode(err)); return null; });
 
   const emailed = !!sent && sent.ok;
   const fail = sent && !sent.ok ? sent : null;
