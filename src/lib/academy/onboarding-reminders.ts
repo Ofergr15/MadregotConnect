@@ -7,6 +7,7 @@
 //   install — accepted (form-first, so a token waits) and the app never opened for them
 //             (first_seen_at, the one signal that means it really opened)
 
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { inviteUrl } from './intake';
 import { firedTags } from '@/lib/cron/tick-batch';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
@@ -58,7 +59,7 @@ export async function runAcademyOnboardingReminders(supabase: Db, now: Date, led
       const tag = `academyInstallReminder:${a.id}`;
       if (installFired.has(tag) || (await ledger.already(tag)) !== false) continue;
       const name = r.name || a.name;
-      const p = { appLink: await approvedAppLink(supabase as never, a.id), email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true };
+      const p = { appLink: await approvedAppLink(supabase as never, a.id), email: email as string, name, gender: (await mailPerson(supabase as never, a.id)).gender, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true };
       const told = await ledger.sendOnce(tag, async () => ((r.source === 'existing' ? await notifyAcademyMoveIn(p) : await notifyAcademyAccepted(p)).ok ? 1 : 0));
       if (told) install++;
     }

@@ -66,7 +66,7 @@ describe.each(['removed', 'disconnected'])('%s', (who) => {
     expect(await send(who)).toEqual(NEW);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ template: 'signup_account_closed', to: `${who}@example.test`, replyTo: expect.stringContaining('@') });
-    for (const w of ['Dana, החשבון שלכם לא פעיל', 'לא נפתחה בקשה חדשה', 'משיבים למייל הזה', 'אפשר להתעלם מהמייל']) expect(sent[0].html).toContain(w);
+    for (const w of ['היי Dana', 'הוא לא פעיל', 'לא נפתחה בקשה חדשה', 'משיבים למייל הזה', 'אפשר להתעלם מהמייל']) expect(sent[0].html).toContain(w);
   });
 
   it('opens no request: only the note that a member sent the form, as before', async () => {

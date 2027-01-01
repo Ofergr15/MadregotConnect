@@ -1,3 +1,4 @@
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
@@ -241,7 +242,8 @@ export async function POST(req: NextRequest) {
             // Already signed in: the "you're in, open the app" mail. Somebody who
             // has not signed in got the link mail from the sync above instead.
             const appLink = await approvedAppLink(supabase as never, athleteId);
-            mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email, appLink }))?.ok;
+            const { gender } = await mailPerson(supabase as never, athleteId);
+            mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email, appLink, gender }))?.ok;
             let nowhere = !athlete.email;
             // A Strava member's address is synthetic, so the mail above is skipped;
             // the address they left on the waiting screen is the one that reaches
@@ -256,7 +258,7 @@ export async function POST(req: NextRequest) {
                 const { data: g } = athlete.group_id
                   ? await supabase.from('groups').select('name').eq('id', athlete.group_id).maybeSingle()
                   : { data: null };
-                mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, appLink, via: 'strava' }))?.ok;
+                mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, appLink, gender, via: 'strava' }))?.ok;
               }
             }
             own = { emailed: mailed, emailReason: mailed ? null : nowhere ? 'no-address' : 'failed' };

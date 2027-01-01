@@ -8,7 +8,7 @@ import { cronAt, plannedWeek, seed, world } from './helpers/academy-report-club'
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => world.db.client }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('@/lib/academy/report', async (orig) => ({ ...(await orig<object>()), computeAcademyWeekAdherence: plannedWeek }));
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { recipients: ['one@example.com', 'two@example.com'], day: world.day } }) }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { on: true, recipients: ['one@example.com', 'two@example.com'], day: world.day } }) }));
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => [] }));
 vi.mock('@/lib/academy/load-server', () => ({ sweepActivityLoads: async () => ({ athletes: 0, priced: 0, pending: 0, timedOut: false }) }));
 vi.mock('@/lib/email/transport', () => ({ activeTransport: () => ({ name: 'dev-log', send: async (m: { subject: string; html: string; to: string[] }) => { world.mails.push({ subject: m.subject, html: m.html, to: m.to }); return world.answer; } }) }));

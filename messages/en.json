@@ -491,6 +491,7 @@
     "remove": "Remove {name}",
     "reportDay": "Sent on",
     "reportDesc": "Who receives the adherence report, and on which day.",
+    "reportOn": "Send the report by email",
     "reportTitle": "Weekly report",
     "save": "Save settings",
     "saved": "Saved",

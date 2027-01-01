@@ -1,3 +1,4 @@
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { randomBytes } from 'crypto';
 import { importProfileColumns } from '@/lib/academy/import-form';
 import { approvedAppLink } from '@/lib/onboarding/app-link';
@@ -382,12 +383,13 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   opts.mailTo?.(to);
   // After the account was let in and its details were filled in: the link asks for both.
   const appLink = needsJoin ? await approvedAppLink(supabase as never, athlete.id) : undefined;
+  const { gender } = await mailPerson(supabase as never, athlete.id);
   const [email] = await Promise.all([
     to
       // Somebody who already trains with us is not "accepted" — the academy is moving them in.
       ? (card.source === 'existing' && token
         ? notifyAcademyMoveIn({ email: to, name: card.name || athlete.name, token, appLink, athleteId: athlete.id, candidateId: id })
-        : notifyAcademyAccepted({ email: to, name: card.name || athlete.name, token, appLink, coachName, coachCount: coaches.length, athleteId: athlete.id, candidateId: id }))
+        : notifyAcademyAccepted({ email: to, name: card.name || athlete.name, token, appLink, gender, coachName, coachCount: coaches.length, athleteId: athlete.id, candidateId: id }))
       : Promise.resolve(null),
     notifyAthlete({
       athleteId: athlete.id,

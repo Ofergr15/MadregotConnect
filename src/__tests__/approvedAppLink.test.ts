@@ -95,7 +95,7 @@ describe('on, with a link', () => {
     expect(html.split(`href="${LINK}"`)).toHaveLength(2);
     // The download says iPhone; Android has its own line and button, to the home-screen app.
     expect(html.indexOf(LINK)).toBeLessThan(html.indexOf('/join/TOKEN"'));
-    expect(html).toContain('יש לכם אנדרואיד? פותחים בטלפון ומוסיפים למסך הבית.');
+    expect(html).toContain('יש לך אנדרואיד? נכנסים מהטלפון ומוסיפים למסך הבית.');
     expect(html).toContain('לכניסה מאנדרואיד');
     expect(html).not.toContain('Safari');
     expect({ ...on.mail, html: '' }).toEqual({ ...off.mail, html: '' });

@@ -15,7 +15,7 @@ export interface AcademySettings {
   // (Ofer, 25.12): a setting that is missing or was not read never makes a watch beep.
   paceAlerts: boolean;
   // Weekly report delivery.
-  report: { recipients: string[]; day: number }; // day: 0=Sun..6=Sat (default Mon=1)
+  report: { on: boolean; recipients: string[]; day: number }; // on: the weekly mail goes out at all (off until staff turn it on, Ofer 2027-01-01); day: 0=Sun..6=Sat (default Mon=1)
   // How many trainees one coach takes (1:1 training). Drives "N פנויים", the
   // recommended coach in every coach picker, and the home's smart suggestions.
   coachCapacity: number;
@@ -37,7 +37,7 @@ export const DEFAULT_ACADEMY_SETTINGS: AcademySettings = {
   tests: ['2000m'],
   tolerances: { ...DEFAULT_TOLERANCES, hrBpm: DEFAULT_HR_TOLERANCE_BPM },
   paceAlerts: false,
-  report: { recipients: [], day: 1 },
+  report: { on: false, recipients: [], day: 1 },
   coachCapacity: DEFAULT_COACH_CAPACITY,
   packCapacity: DEFAULT_PACK_CAPACITY,
   missedStreak: { on: false, count: 3 },
@@ -59,6 +59,7 @@ export function normalizeSettings(raw: any): AcademySettings {
     },
     paceAlerts: typeof r.paceAlerts === 'boolean' ? r.paceAlerts : d.paceAlerts,
     report: {
+      on: r.report?.on === true,
       recipients: Array.isArray(r.report?.recipients)
         ? r.report.recipients.map((s: any) => String(s).trim()).filter(Boolean)
         : [...d.report.recipients],

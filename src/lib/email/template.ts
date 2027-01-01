@@ -296,7 +296,7 @@ export function renderScanOnPhone(qrSrc: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${PAGE}" style="border-radius: 16px; margin: 14px 0 0; text-align: right;"><tr>
     <td width="112" style="width: 112px; padding: 14px 14px 14px 0;"><img src="${esc(qrSrc)}" width="88" height="88" alt="קוד QR" style="display: block; width: 88px; height: 88px; border: 0; background: #ffffff; border-radius: 10px;" /></td>
     <td style="padding: 14px 0 14px 14px; font-family: ${FONT};">
-      <div style="font-size: 16px; font-weight: 700; color: ${INK};">פתחתם את המייל במחשב?</div>
+      <div style="font-size: 16px; font-weight: 700; color: ${INK};">המייל פתוח במחשב?</div>
       <div style="font-size: 14px; color: ${SOFT}; line-height: 1.5; margin-top: 2px;">סורקים את הקוד במצלמה של הטלפון, וזה נפתח שם.</div>
     </td></tr></table>`;
 }
