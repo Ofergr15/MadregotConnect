@@ -20,11 +20,9 @@ const fx: Record<string, number> = {};
 const count = (k: string) => async () => { fx[k] = (fx[k] ?? 0) + 1; return {}; };
 vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: count('release') }));
 let userMail: { ok: boolean };
-let toldMailed: unknown[] = [];
 let academyMails: Array<{ email: string; link: boolean }> = [];
 vi.mock('@/lib/email', () => ({
   notifyUserApproved: async () => { await count('mailUser')(); return userMail; },
-  notifyAdminUserApproved: async (_a: unknown, _u: unknown, mailed: unknown) => { toldMailed.push(mailed); return count('mailAdmin')(); },
   notifyAcademyApproved: async (u: { email: string; token: string | null }) => { academyMails.push({ email: u.email, link: !!u.token }); await count('mailAcademy')(); return userMail; } }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: count('push') }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: count('onb'), deviceFromUa: () => null }));
@@ -47,7 +45,7 @@ beforeEach(() => {
     { id: 'nogroup', name: 'N', email: 'n@example.test', approved: false, is_academy: false, group_id: null, status: 'active' },
   );
   session = approver;
-  userMail = { ok: true }; toldMailed = []; academyMails = [];
+  userMail = { ok: true }; academyMails = [];
 });
 
 describe('POST /api/admin/approve contract', () => {
@@ -76,16 +74,16 @@ describe('POST /api/admin/approve contract', () => {
     expect(row('p')).toMatchObject({ approved: true, approved_by: 'c@example.test' });
     expect(outbound()).toBeGreaterThanOrEqual(1);
   });
-  it("the approver's own mail is told whether a mail really went", async () => {
+  it("the approver is told in the answer whether a mail really went", async () => {
     Object.assign(row('p'), { first_seen_at: '2026-12-01T00:00:00Z' });
-    await call({ athleteId: 'p' });
+    const told = [(await call({ athleteId: 'p' })).body.sync.emailed];
     Object.assign(row('p'), { approved: false });
     userMail = { ok: false };
-    await call({ athleteId: 'p' });
+    told.push((await call({ athleteId: 'p' })).body.sync.emailed);
     // Not signed in yet: the joiner sync is what mails, and here it mailed nothing.
     Object.assign(row('p'), { approved: false, first_seen_at: null });
-    await call({ athleteId: 'p' });
-    expect(toldMailed).toEqual([true, false, false]);
+    told.push((await call({ athleteId: 'p' })).body.sync.emailed);
+    expect(told.map(Boolean)).toEqual([true, false, false]);
   });
   it('REPLAY: a second approve is 200 "Already approved", with no second approval mail or push', async () => {
     await call({ athleteId: 'p' });
@@ -145,7 +143,6 @@ describe('an academy applicant who came in through Strava', () => {
     await call({ athleteId: 'p' });
     await call({ athleteId: 'p' });
     expect(academyMails).toEqual([{ email: 'dana@example.com', link: false }]);
-    expect(toldMailed).toEqual([true]);
   });
   it('two approvals at once are one mail', async () => {
     applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');
@@ -154,9 +151,9 @@ describe('an academy applicant who came in through Strava', () => {
   });
   it('left no address: no mail, and the approver is told so', async () => {
     applicant(); left(null, '2026-12-01T00:00:00Z');
-    await call({ athleteId: 'p' });
+    const r = await call({ athleteId: 'p' });
     expect(academyMails).toEqual([]);
-    expect(toldMailed).toEqual([false]);
+    expect(r.body).toMatchObject({ sync: { emailed: false, emailReason: 'no-address' } });
   });
   it.each(['academy_approved', 'academy_accepted'])('already had an acceptance mail (%s): not a second one', async (template) => {
     applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');

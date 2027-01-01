@@ -19,14 +19,13 @@ let db = make();
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const sent = vi.hoisted(() => [] as Array<{ template: string; to: string | string[] }>);
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: { template: string; to: string | string[] }) => { sent.push(m); return { ok: true, status: 'sent' }; } }));
-const { notifyAdminNewSignupRequest, notifyAdminPendingDigest } = await import('@/lib/email');
+const { notifyAdminNewSignupRequest } = await import('@/lib/email');
 
 const ask = () => notifyAdminNewSignupRequest({ email: 'dana@example.test', name: 'Dana', signupRequestId: 'r1' });
-const evening = () => notifyAdminPendingDigest({ names: ['Dana'], count: 1, oldestDays: 3, day: '2026-12-28' });
 const person = (id: string, over = {}) => db.tables.athletes.push({ id, name: id, email: `${id}@example.test`, status: 'active', role: 'admin', extra_roles: [], is_approver: true, is_super_user: false, ...over });
 const route = (role: string, enabled: boolean) => db.tables.notification_routing.push({ kind: 'signup_request', role, enabled });
 const turnOn = (over = {}) => db.tables.feature_enablements.push({ feature: FLAG, scope_type: 'club', scope_id: '*', enabled: true, ...over });
-const to = async () => { sent.length = 0; await ask(); await evening(); expect(sent.map((m) => m.template)).toEqual(['admin_new_signup_request', 'admin_pending_digest']); expect(sent[1].to).toEqual(sent[0].to); return sent[0].to; };
+const to = async () => { sent.length = 0; await ask(); expect(sent.map((m) => m.template)).toEqual(['admin_new_signup_request']); return sent[0].to; };
 
 beforeEach(() => {
   db = make(); broken = ''; sent.length = 0;
@@ -88,7 +87,6 @@ describe('on: the people of the push', () => {
   it('nobody was chosen: no mail, and the caller is told why', async () => {
     route('admin', false); route('coach', false);
     expect(await ask()).toMatchObject({ ok: false, status: 'skipped', code: 'routed-to-nobody' });
-    expect(await evening()).toMatchObject({ code: 'routed-to-nobody' });
     expect(sent).toEqual([]);
   });
 

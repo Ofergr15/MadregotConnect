@@ -13,7 +13,7 @@ vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: async (a: 
   h.released.push(a.email); h.approvedAtRelease.push(row().approved); return { on: true, released: true };
 } }));
 vi.mock('@/lib/email', async (orig) => Object.fromEntries(Object.entries(await orig<Record<string, unknown>>()).map(([k, v]) => [k, k.startsWith('notify')
-  ? async (m: { email: string }) => { if (k !== 'notifyAdminUserApproved') h.mails.push(m.email); return { ok: true }; } : v])));
+  ? async (m: { email: string }) => { h.mails.push(m.email); return { ok: true }; } : v])));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => {} }));
 vi.mock('@/lib/watch/after-approval', () => ({ sendWaitingAfterApproval: () => {} }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => null }));

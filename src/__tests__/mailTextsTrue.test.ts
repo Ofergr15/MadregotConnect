@@ -9,8 +9,8 @@ const h = vi.hoisted(() => ({ sent: [] as Array<{ template: string; subject: str
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: { template: string; subject: string; html: string }) => { h.sent.push(m); return { ok: true }; } }));
 
 import {
-  academyAcceptedEmail, academyExistingFormEmail, academyExistingFormReceivedEmail, academyMoveInEmail,
-  notifyAdminNewSignupRequest, notifyAdminNewUser, notifyAdminPendingDigest, notifyAdminUserApproved, notifyEntryNudge, notifyJoinReminder,
+  academyAcceptedEmail, academyExistingFormEmail, academyInviteEmail, academyMoveInEmail,
+  notifyAdminNewSignupRequest, notifyAdminNewUser, notifyEntryNudge, notifyJoinReminder,
   notifyRegistrationApproved, notifyRegistrationReceived, notifyUserApproved,
 } from '@/lib/email';
 import { newApplicantSubject, renderAcademyNewApplicant } from '@/lib/email/academy-new-applicant';
@@ -19,7 +19,6 @@ const text = (html: string) => html.replace(/<style[\s\S]*?<\/style>/g, ' ').rep
 const last = () => { const m = h.sent[h.sent.length - 1]; return { subject: m.subject, html: m.html, text: text(m.html) }; };
 /** The circles, in the order they are drawn. */
 const circles = (html: string) => [...html.matchAll(/margin-top: 8px; line-height: 1\.35;">([^<]+)<\/div>/g)].map((m) => m[1]);
-const SIGN_IN_FIRST = ['הרשמה', 'אישור', 'כניסה', 'התקנה'];
 
 beforeEach(() => { h.sent = []; });
 
@@ -35,13 +34,18 @@ describe('sign in first, install last: the circles agree with the text', () => {
     const html = await build();
     // Three short steps say it all, and the reminder is one line and one button (Ofer, 2027-01-01).
     expect(circles(html)).toEqual([]);
-    if (_n !== '48-hour reminder') expect(text(html)).toMatch(/לוחצים על הכפתור בטלפון.*מאשרים את הפרטים ונכנסים.*מוסיפים למסך הבית/);
+    if (!['48-hour reminder', 'never came in'].includes(_n)) expect(text(html)).toMatch(/לוחצים על הכפתור בטלפון.*מאשרים את הפרטים ונכנסים.*מוסיפים למסך הבית/);
     // One length for the same three steps, wherever it is said.
     expect(text(html)).toContain('שלוש דקות');
     expect(text(html)).not.toMatch(/דקה אחת|לוקח(ת)? דקה|להתקין את האפליקציה ולהיכנס/);
   });
-  it('the mails before it draw the same order', async () => {
-    expect(circles(academyExistingFormReceivedEmail({ name: 'Dana' }).html)).toEqual(SIGN_IN_FIRST);
+  it('one mail for one thing: the reminder and the staff nudge, a new and an existing trainee', async () => {
+    await notifyEntryNudge({ email: 'a@example.com', token: 't', name: 'Dana' });
+    const nudge = last();
+    await notifyJoinReminder({ email: 'a@example.com', token: 't', name: 'Dana' });
+    expect(last()).toEqual(nudge);
+    expect(academyMoveInEmail({ name: 'Dana', token: 't' })).toEqual(academyAcceptedEmail({ name: 'Dana', token: 't' }));
+    expect(academyExistingFormEmail({ name: 'Dana', url: 'https://x' })).toEqual(academyInviteEmail({ name: 'Dana', url: 'https://x' }));
   });
   it('somebody already signed in only installs, then comes in, and no personal link is promised', async () => {
     await notifyUserApproved({ name: 'Dana', email: 'a@example.com', via: 'strava' });
@@ -103,18 +107,7 @@ describe('staff mails', () => {
     await notifyAdminNewUser({ name: 'Dana', email: 'a@example.com', onboardingStatus: 'garmin_authed' });
     expect(last().text).toContain('Garmin מחובר');
   });
-  it('"approved" says a mail went only when it did', async () => {
-    const user = { name: 'Dana', email: 'strava_1@strava.madregot.local' };
-    await notifyAdminUserApproved({ email: 'c@example.com' }, user, true);
-    expect(last().text).toContain('נשלח מייל עם הצעד הבא');
-    await notifyAdminUserApproved({ email: 'c@example.com' }, user, false);
-    expect(last().text).toContain('לא נשלח מייל');
-    expect(last().text).not.toContain('נשלח מייל עם הצעד הבא');
-    for (const m of h.sent) expect(m.html).not.toContain('madregot.local');
-  });
-  it('the waiting digest and a nameless joiner are neutral', async () => {
-    await notifyAdminPendingDigest({ names: [null], count: 1, oldestDays: 3, day: '2026-10-19' });
-    await notifyAdminPendingDigest({ names: ['Dana', 'Tal'], count: 2, oldestDays: 3, day: '2026-10-19' });
+  it('a nameless joiner is neutral', async () => {
     await notifyAdminNewSignupRequest({ email: 'strava_1@strava.madregot.local', name: null });
     for (const m of h.sent) expect(`${m.subject} ${text(m.html)}`).not.toMatch(/מישהו|הוותיק |מחכה ימים|חיכה|הלך/);
   });

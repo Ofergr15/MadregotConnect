@@ -388,7 +388,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     to
       // Somebody who already trains with us is not "accepted" — the academy is moving them in.
       ? (card.source === 'existing' && token
-        ? notifyAcademyMoveIn({ email: to, name: card.name || athlete.name, token, appLink, athleteId: athlete.id, candidateId: id })
+        ? notifyAcademyMoveIn({ email: to, name: card.name || athlete.name, token, appLink, gender, athleteId: athlete.id, candidateId: id })
         : notifyAcademyAccepted({ email: to, name: card.name || athlete.name, token, appLink, gender, coachName, coachCount: coaches.length, athleteId: athlete.id, candidateId: id }))
       : Promise.resolve(null),
     notifyAthlete({

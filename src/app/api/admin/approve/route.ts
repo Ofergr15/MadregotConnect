@@ -6,7 +6,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { removedBackInRefusal } from '@/lib/admin/member-status';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
-import { notifyUserApproved, notifyAdminUserApproved, notifyAcademyApproved } from '@/lib/email';
+import { notifyUserApproved, notifyAcademyApproved } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
 import { academyLeftAddress } from '@/lib/onboarding/academy-left-address';
 import { isSynthetic } from '@/lib/onboarding/join-reminder';
@@ -227,15 +227,16 @@ export async function POST(req: NextRequest) {
     await Promise.all([
       (async () => {
         try {
-          // Whether a mail to them really went: the approver's own mail says so.
+          // Whether a mail to them really went: the answer says so (`sync.emailed`).
           let mailed = !!sync?.emailed;
           if (isAcademyPending) {
             // Came in through Strava: no address of their own on the row, only the one they left.
             const standIn = isSynthetic(athlete.email);
             const left = standIn ? await academyLeftAddress(supabase, athleteId) : null;
             const to = left ? left.to : athlete.email;
+            const { gender } = await mailPerson(supabase as never, athleteId);
             // Signed in already, so no join link: the mail that opens the app.
-            mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId, appLink: await approvedAppLink(supabase as never, athleteId) }))?.ok;
+            mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId, gender, appLink: await approvedAppLink(supabase as never, athleteId) }))?.ok;
             // Told before is not a mail that did not go: no reason then.
             own = { emailed: mailed, emailReason: mailed || left?.why === 'told' ? null : left?.why === 'none' || (!left && !to) ? 'no-address' : 'failed' };
           } else if (signedIn) {
@@ -262,9 +263,6 @@ export async function POST(req: NextRequest) {
               }
             }
             own = { emailed: mailed, emailReason: mailed ? null : nowhere ? 'no-address' : 'failed' };
-          }
-          if (approverEmail) {
-            await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email }, mailed);
           }
         } catch (emailErr) {
           console.error('Email notification failed:', errorCode(emailErr));
