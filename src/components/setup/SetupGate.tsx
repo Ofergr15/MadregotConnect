@@ -23,6 +23,7 @@ import { Bell, CalendarClock, Check, ChevronLeft, MapPin, Watch } from 'lucide-r
 import { apiHeaders, useApi } from '@/lib/api';
 import { isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
 import { useIsComputer } from '@/lib/install/use-computer';
+import { useAppDownload } from '@/lib/install/app-download';
 import { CLOTHING_SIZES, SOCK_SIZES } from '@/lib/kit-sizes';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
 import { remainingSteps, SETUP_ORDER, type SetupStep } from '@/lib/setup/gate';
@@ -133,6 +134,44 @@ function Benefits({ rows }: { rows: Array<[ReactNode, string]> }) {
 // iPhone — share, add to home screen, open the icon, sign in with the emailed code) IS the
 // install step: no separate guide after it. A browser tab can't see the install happen, so
 // "הוספתי" says where to go next — the icon — and the gate picks up there.
+/**
+ * The same step on an iPhone once the real app can be downloaded (lib/install/app-download): the app, not the website on
+ * the home screen. The link opens TestFlight only once TestFlight is on the phone, so it is pressed twice, as in the approval mail.
+ */
+function IphoneAppStep({ link, onSkip }: { link: string; onSkip: () => void }) {
+  const ts = useTranslations('setupGate');
+  const name = firstName();
+  const testFlight = link.includes('testflight.apple.com');
+  const steps = testFlight ? [ts('app_step1'), ts('app_step2'), ts('app_step3')] : [ts('app_store'), ts('app_step3')];
+  return (
+    <Shell step={1} title={`${ts('install_title')}${name ? `, ${name}` : ''}`} sub={ts('app_sub')}
+      foot={(
+        <>
+          <a href={link} rel="noreferrer" data-testid="setup-iphone-app" className="flex h-14 items-center justify-center rounded-[18px] text-[17px] font-black text-white" style={{ background: BLUE }}>{ts('app_button')}</a>
+          <Quiet onClick={onSkip}>{ts('app_skip')}</Quiet>
+        </>
+      )}>
+      <ol className={`${CARD} px-4 py-1.5`}>
+        {steps.map((text, i) => (
+          <li key={text} className="flex items-center gap-3 py-3 text-[16px] font-bold" style={i ? { borderTop: `1px solid ${LINE}` } : undefined}>
+            <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF]" style={{ color: BLUE }}>{i + 1}</span>{text}
+          </li>
+        ))}
+      </ol>
+    </Shell>
+  );
+}
+
+/** Which of the two an iPhone gets. Whoever is known to be under 21 keeps the website, as in the mails (lib/onboarding/app-link). */
+export function FirstStep({ birthDate, onSkip }: { birthDate?: string | null; onSkip: () => void }) {
+  const today = israelToday();
+  const young = !!birthDate && birthDate.slice(0, 10) > `${Number(today.slice(0, 4)) - 21}${today.slice(4)}`;
+  const link = useAppDownload(isIosDevice() && !young);
+  // Not answered yet: nothing but the page, so the wrong guide never flashes.
+  if (link === undefined) return <Shell step={1} title="" />;
+  return link ? <IphoneAppStep link={link} onSkip={onSkip} /> : <InstallStep onSkip={onSkip} />;
+}
+
 function InstallStep({ onSkip }: { onSkip: () => void }) {
   const install = useInstallStep();
   const prompt = install.offer?.kind === 'prompt' ? install.offer.prompt : null;
@@ -545,7 +584,7 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
 
   const at = steps[0];
   if (at === 'install') {
-    return <InstallStep onSkip={() => {
+    return <FirstStep birthDate={data?.birthDate} onSkip={() => {
       setInstallLater(true);
       // Best effort: should it fail, this visit still moves on (the state above).
       void (async () => {
