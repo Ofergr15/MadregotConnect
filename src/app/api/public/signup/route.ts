@@ -260,11 +260,11 @@ export async function POST(request: Request) {
         groupId: resolvedGroupId,
       });
       // A removed or disconnected member is not told "you already have an account" (Ofer, question
-      // 96, sign-up task 9): the form ends as a new one and the truth goes to their inbox. Nothing
+      // 96, sign-up task 9): the form ends as a new one and the owner is mailed, nobody else. Nothing
       // is opened, and there is no `request` key, so no screen waits for an approval.
       //  - Only when the mail was accepted, so it is awaited: without it "we will update you" would
       //    be a dead end. 'member' then stays, its button leads to the email code, and asking for
-      //    one mails the same truth (api/auth/email-code, with its own limit).
+      //    one mails the owner the same (api/auth/email-code, with its own limit).
       //  - Not after Sign in with Apple: 'member' opens the app's page with that way in, while
       //    'new' leaves the form and a line that a request was sent.
       if (isClosedAccount(existingAthlete.status) && !body.appleIdentityToken

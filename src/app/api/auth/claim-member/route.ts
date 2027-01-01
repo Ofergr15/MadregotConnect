@@ -12,8 +12,8 @@ export const dynamic = 'force-dynamic';
 /**
  * POST /api/auth/claim-member  { email }
  *
- * "אני כבר חבר במדרגות" — the member's own way out of a duplicate, with nobody
- * else involved.
+ * "אני כבר חבר במדרגות" — the member's own way out of a duplicate, settled
+ * by the owner.
  *
  * The story this closes: somebody joined by email months ago, signs in with Strava
  * today, and Strava hands us a numeric id and a display name but no address. The
@@ -24,18 +24,16 @@ export const dynamic = 'force-dynamic';
  * stranger, holding a brand-new empty account, while their real one sits in the
  * roster with all their history in it.
  *
- * They can prove it themselves, though: they control the mailbox their roster row
- * is keyed on. This route takes the address they type, and if it belongs to a
- * member, mails THAT ADDRESS a single-use link (migration 098) which merges the two
- * rows. The typed address is never trusted — it only decides where the proof is
- * sent.
+ * This route takes the address they type, and if it belongs to a member, mails THE OWNER
+ * (since 2027-01-01, Ofer: rare cases are settled by the owner, and nobody is mailed about them)
+ * a single-use link (migration 098) which merges the two rows. The typed address is never
+ * trusted: the owner checks who it is.
  *
  * ── WHY THE ANSWER IS ALWAYS THE SAME ────────────────────────────────────────────
  * `{ ok: true }` whether or not the address matched anybody. Any signed-in Strava
  * account can call this, so a per-address yes/no would turn it into an oracle for
- * "is this person in the club" — a membership list, one guess at a time. The person
- * who typed their own address correctly gets an email; everybody else gets silence,
- * which is also what they should get. The work for a match runs after the answer, so
+ * "is this person in the club" — a membership list, one guess at a time. Nobody is
+ * told which it was. The work for a match runs after the answer, so
  * the time it takes says nothing either.
  *
  * A row with staff rights is never mailed: one press there would let a stranger's
@@ -47,6 +45,8 @@ export const dynamic = 'force-dynamic';
  *  enough to walk a list of addresses, and not enough to be a way of mailing
  *  club members. */
 const MAX_PER_HOUR = 5;
+/** The link is in the owner's mail, and waits for them. */
+const CLAIM_LINK_MS = 7 * 86_400_000;
 
 export async function POST(request: Request) {
   try {
@@ -136,6 +136,8 @@ async function mailClaim(c: { shellId: string; stravaName: string | null; target
       shell_athlete_id: c.shellId,
       target_athlete_id: c.target.id,
       sent_to: c.email,
+      // A week, for the owner to get to it.
+      expires_at: new Date(Date.now() + CLAIM_LINK_MS).toISOString(),
     });
     if (error) {
       console.error('claim-member: could not record the claim', errorCode(error));

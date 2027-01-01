@@ -1,7 +1,7 @@
 import { fakeLedger } from './helpers/tick-ledger';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** The academy's two reminders on the way in: the details form, and the install. Once each, 2–14 days on. */
+/** The academy's reminder on the way in: the install, once, 2–14 days on. The details form is never mailed (Ofer, 2027-01-01). */
 
 const formMail = vi.fn(async (_p: unknown) => ({ ok: true }));
 const moveInMail = vi.fn(async (_p: unknown) => ({ ok: true }));
@@ -54,14 +54,14 @@ beforeEach(() => {
 });
 
 describe('academy onboarding reminders', () => {
-  it('the form to who has not filled it after 48h; the install to who never opened the app', async () => {
-    expect(await runAcademyOnboardingReminders(db, now, ledger)).toEqual({ form: 1, install: 2 });
-    expect(formMail).toHaveBeenCalledWith(expect.objectContaining({ candidateId: 'c-form', reminder: true, url: expect.stringContaining(`i=${TOK}`) }));
+  it('the install to who never opened the app, and no mail about the form', async () => {
+    expect(await runAcademyOnboardingReminders(db, now, ledger)).toEqual({ install: 2 });
+    expect(formMail).not.toHaveBeenCalled();
     expect(moveInMail).toHaveBeenCalledWith(expect.objectContaining({ athleteId: 'g', reminder: true }));
     expect(acceptedMail).toHaveBeenCalledWith(expect.objectContaining({ athleteId: 'd', reminder: true }));
   });
   it('once per person', async () => {
     await runAcademyOnboardingReminders(db, now, ledger);
-    expect(await runAcademyOnboardingReminders(db, now, ledger)).toEqual({ form: 0, install: 0 });
+    expect(await runAcademyOnboardingReminders(db, now, ledger)).toEqual({ install: 0 });
   });
 });

@@ -8,7 +8,7 @@ let db: ReturnType<typeof createMemoryDb>;
 let failTable: string | null = null;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { recipients: ['r@example.com'], day: 0 } }) }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { on: true, recipients: ['r@example.com'], day: 0 } }) }));
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => [] }));
 vi.mock('@/lib/academy/load-server', () => ({ sweepActivityLoads: async () => ({ athletes: 0, priced: 0, pending: 0, timedOut: false }) }));
 type Answer = { ok: true } | { ok: false; status: string; code: string; reason: string };

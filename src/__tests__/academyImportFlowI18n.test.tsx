@@ -62,7 +62,7 @@ describe('AcademyImportFlow copy', () => {
     expect(text).toContain("Who's invited");
     expect(text).toContain('Roi · Level 2');
     expect(text).toContain('Not invited · 2');
-    expect(text).toContain('Remind everyone');
+    expect(text).not.toContain('Remind everyone'); // the form is not mailed, so neither is its reminder
     expect(text).not.toMatch(/[\u05d0-\u05ea]/);
   });
 

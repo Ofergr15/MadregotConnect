@@ -126,8 +126,8 @@ describe('join reminders', () => {
 });
 
 describe('academy onboarding reminders', () => {
-  it('one ledger read per list, and only the one not reminded is mailed', async () => {
-    const rows = [...ids.slice(1).map((id) => fired(`academyFormReminder:c-${id}`)), ...ids.map((id) => fired(`academyInstallReminder:${id}`))];
+  it('one ledger read, and only the one not reminded is mailed', async () => {
+    const rows = ids.slice(1).map((id) => fired(`academyInstallReminder:${id}`));
     const { db, reads } = fakeDb({
       academy_candidates: [
         ...ids.map((id) => ({ id: `c-${id}`, name: id, email: `${id}@example.com`, athlete_id: null, invite_token: 't', intake: null, source: 'existing', invited_at: daysAgo(3) })),
@@ -137,10 +137,10 @@ describe('academy onboarding reminders', () => {
       scheduled_notifications: rows,
     });
     const l = ledgerOver(rows);
-    expect(await runAcademyOnboardingReminders(db, NOW, l)).toEqual({ form: 1, install: 0 });
-    expect(reads.scheduled_notifications).toBe(2);
-    expect(l.asked).toEqual(['academyFormReminder:c-a0']);
-    expect(l.marked).toEqual(['academyFormReminder:c-a0']);
+    expect(await runAcademyOnboardingReminders(db, NOW, l)).toEqual({ install: 1 });
+    expect(reads.scheduled_notifications).toBe(1);
+    expect(l.asked).toEqual(['academyInstallReminder:a0']);
+    expect(l.marked).toEqual(['academyInstallReminder:a0']);
   });
 });
 

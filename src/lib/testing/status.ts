@@ -94,7 +94,6 @@ export async function testStatus(db: SupabaseClient): Promise<FlowStatus[]> {
       facts = [
         ...(imported ? [{ key: 'card', done: !!f.card && f.card.source === 'import', at: f.card?.created_at }] : []),
         { key: 'invited', done: !!f.card?.invited_at || (!imported && !!f.card), at: f.card?.invited_at ?? f.card?.created_at },
-        { key: 'form_mail', done: !!f.mail('academy_existing_form'), at: f.mail('academy_existing_form')?.created_at },
         ...(imported ? [] : [{ key: 'form_filled', done: !!f.card?.intake && Object.keys(f.card.intake).some((k) => !k.startsWith('_') && k !== 'imported' && k !== 'sheet_results') }]),
         { key: imported ? 'confirmed' : 'accepted', done: !!f.card?.accepted_at, at: f.card?.accepted_at },
         { key: 'install_mail', done: !!f.mail('academy_move_in'), at: f.mail('academy_move_in')?.created_at },

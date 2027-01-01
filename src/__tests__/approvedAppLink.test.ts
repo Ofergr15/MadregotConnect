@@ -42,7 +42,7 @@ const { approvedAppLink } = await import('@/lib/onboarding/app-link');
 const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
 
 const LINK = 'https://testflight.apple.com/join/EXAMPLE';
-const BLOCK = 'להורדה לאייפון';
+const BLOCK = 'להתקנה באייפון';
 const NOA = 'noa@example.test';
 const ADULT = '1990-05-05';
 const young = () => `${new Date().getFullYear() - 17}-01-02`;
@@ -95,7 +95,7 @@ describe('on, with a link', () => {
     expect(html.split(`href="${LINK}"`)).toHaveLength(2);
     // The download says iPhone; Android has its own line and button, to the home-screen app.
     expect(html.indexOf(LINK)).toBeLessThan(html.indexOf('/join/TOKEN"'));
-    expect(html).toContain('יש לכם אנדרואיד? פותחים בטלפון ומוסיפים למסך הבית.');
+    expect(html).toContain('יש לך אנדרואיד? נכנסים ומוסיפים למסך הבית.');
     expect(html).toContain('לכניסה מאנדרואיד');
     expect(html).not.toContain('Safari');
     expect({ ...on.mail, html: '' }).toEqual({ ...off.mail, html: '' });

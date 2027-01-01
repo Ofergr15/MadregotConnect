@@ -2,9 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { pendingReminderCopy } from '@/lib/notifications/copy';
 import { israelToday } from '@/lib/utils';
-import { notifyAdminPendingDigest } from '@/lib/email';
 import { readAllRows } from '@/lib/supabase/paginate';
-import { swallowAs } from '@/lib/errors/swallowed';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -18,16 +16,14 @@ type Db = ReturnType<typeof createServerClient>;
 // ping is easy to miss. So every morning, for as long as anyone has waited more
 // than a day, one push (and the inbox row) lists them, oldest first.
 //
-// 2026-10-19, escalating: past two days it also comes in the EVENING (19:00) and
-// by email to every approver, and the push opens the joining funnel already on
+// 2026-10-19, escalating: past two days it also comes in the EVENING (19:00), and
+// the push opens the joining funnel already on
 // the approval step, where each of them is one tap from approved.
 //
 // ONCE ONLY (2026-12-25, the digest came twice): the slot is claimed in the ledger BEFORE
 // anything goes out (lib/cron/tick-ledger), a ledger that cannot be read or written sends
-// nothing and is reported, and the mail carries the day as its key, so Resend drops a second
-// one. The price: once the evening is claimed, a push or a mail that fails is not sent again
-// that evening. The failure is in the cron's report or in email_log, and the next slot, up
-// to 14 hours later, reminds of everyone still waiting. A morning that reached nobody is given back.
+// nothing and is reported. A round that reached nobody is given back. No mail since
+// 2027-01-01 (Ofer: fewer kinds of mail): each request already mailed the approvers once.
 // ═════════════════════════════════════════════════════════════════════════════
 const WAIT_MS = 24 * 3600 * 1000;
 const ESCALATE_MS = 48 * 3600 * 1000;
@@ -38,7 +34,7 @@ export async function runPendingReminders(
   supabase: Db,
   now: Date,
   ledger: Pick<TickLedger, 'already' | 'markFired' | 'sendOnce'>,
-  /** 'evening': the second, escalated round — only for waits past two days, and by email too. */
+  /** 'evening': the second, escalated round — only for waits past two days. */
   slot: 'morning' | 'evening' = 'morning',
 ): Promise<number> {
   const day = israelToday(now);
@@ -67,25 +63,17 @@ export async function runPendingReminders(
   const names = rows.map((r) => r.full_name || (r.athlete_id ? nameBy.get(r.athlete_id) : null));
   const oldestDays = Math.floor((now.getTime() - new Date(rows[0].created_at).getTime()) / (24 * 3600 * 1000));
   const told = await ledger.sendOnce(tag, async (started) => {
-    // Also when the push fails the mail goes, so the evening has no second try. A morning nobody was told in does.
-    if (slot === 'evening') started();
-    try {
-      const staff = await notifyStaff({
-        kind: 'signup_request',
-        approversOnly: true,
-        url: PENDING_REMINDER_URL,
-        tag,
-        category: 'management',
-        copy: (locale) => pendingReminderCopy(locale, { names, count: rows.length, oldestDays }),
-        onStart: started,
-      });
-      if (staff.failed && !staff.recipients) throw new Error('the approvers were not told');
-      return staff.sent;
-    } finally {
-      if (slot === 'evening') {
-        await notifyAdminPendingDigest({ names: names.map((n) => n ?? null), count: rows.length, oldestDays, day }).catch(swallowAs('onboarding.pending-digest', undefined));
-      }
-    }
+    const staff = await notifyStaff({
+      kind: 'signup_request',
+      approversOnly: true,
+      url: PENDING_REMINDER_URL,
+      tag,
+      category: 'management',
+      copy: (locale) => pendingReminderCopy(locale, { names, count: rows.length, oldestDays }),
+      onStart: started,
+    });
+    if (staff.failed && !staff.recipients) throw new Error('the approvers were not told');
+    return staff.sent;
   });
   return told === null ? 0 : rows.length;
 }

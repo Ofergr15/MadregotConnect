@@ -163,7 +163,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     } finally { sending.current = false; setBusy(false); }
   };
 
-  const h1 = (words: string) => <h1 ref={title} tabIndex={-1} className="mx-6 mt-6 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900 focus:outline-none">{words}</h1>;
+  const h1 = (words: string, more?: string) => <h1 ref={title} tabIndex={-1} className={cn('mx-6 mt-6 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900 focus:outline-none', more)}>{words}</h1>;
   const under = (k: keyof Problems) => wrong(k) && <p id={`su-${k}-wrong`} className="mt-2 text-[15px] font-semibold" style={{ color: RED }}>{wrong(k)}</p>;
   const edge = (k: keyof Problems) => ({ borderColor: problems[k] ? RED : LINE });
 
@@ -234,13 +234,14 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   const draw: Record<FlowStep, () => React.ReactNode> = {
     track: () => (
       <>
-        {h1(t('title'))}
-        <div className={cn(CARD, 'mx-4 mt-4 overflow-hidden')}>
+        {/* Every track is seen without scrolling, on a small phone with the browser's bars too: nothing goes above this list. */}
+        {h1(t('title'), 'short:mt-3 short:text-[26px]')}
+        <div className={cn(CARD, 'mx-4 mt-4 overflow-hidden short:mt-2.5')}>
           {(['club', 'teams', 'online', ...(u21 ? ['u21' as const] : [])] as Track[]).map((k, i) => {
             const shut = isAcademy(k) && !academyOpen;
             return (
               <button key={k} type="button" disabled={shut} onClick={() => choose(k)}
-                className={cn('flex min-h-[84px] w-full items-center gap-4 px-[18px] py-2.5 text-start transition-colors enabled:hover:bg-[#FAF9F6] enabled:active:bg-[#F1EFE9]', FOCUS, 'focus-visible:!-outline-offset-4', i > 0 && 'border-t border-[#E9E7E1]')}>
+                className={cn('flex min-h-[84px] w-full items-center gap-4 px-[18px] py-2.5 text-start short:min-h-[66px] short:py-1.5 transition-colors enabled:hover:bg-[#FAF9F6] enabled:active:bg-[#F1EFE9]', FOCUS, 'focus-visible:!-outline-offset-4', i > 0 && 'border-t border-[#E9E7E1]')}>
                 <TrackIcon track={k} />
                 <span className="min-w-0 flex-1">
                   <bdi dir="ltr" className="block text-[17px] font-bold leading-tight text-ink-900 rtl:text-right">{TRACK_NAME[k]}</bdi>
@@ -429,8 +430,9 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
                 ))}
               </ol>
               {/* On a phone, on the screen they landed on. A computer has it beside the form, on every step. */}
-              {step === first && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
+              {step === first && step !== 'track' && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
               {draw[step]()}
+              {step === 'track' && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
             </>
           )}
           <div className="h-5 flex-1" />
