@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
  * attendance "missed" names) are only built for that staff caller; a runner gets
  * counts. Recorded exposure change, 2026-12-18. A staff caller is named only the reporters
  * whose pain they may see (staffMaySeePain); the counts stay the club's.
- * `counts=1` (2026-12-31) adds `historyAcademy` and `areasAllWeeks`: counts for that staff caller alone, for ניהול › פציעות in the app.
+ * `counts=1` (2026-12-31) adds `historyAcademy` and `areasAllWeeks`: counts for that staff caller alone, for ניהול › פציעות in the app, and `adherence.parts` (2027-01-01): each pack's planned and done workouts by week, without the academy's members.
  * `week=plan`: the km weeks are Sunday to Saturday, like the plan weeks beside them.
  *
  * `mine` (2026-12-30): the VIEWER's own pack only: its km rank among the packs, whether they ran today, how many of that pack ran today.

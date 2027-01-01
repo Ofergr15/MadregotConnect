@@ -96,7 +96,7 @@ export async function claimFormMail(supabase: SupabaseClient, candidateId: strin
       .update({ form_mail_claimed_at: new Date(now).toISOString() })
       .eq('id', candidateId)
       .or(`form_mail_claimed_at.is.null,form_mail_claimed_at.lt.${since}`)
-      .select('id');
+      .select('id, form_mail_claimed_at');
     if (!error && Array.isArray(data)) return data.length > 0;
     if (error && !isMissingColumn(error)) console.error('Academy register: mail claim failed:', errorCode(error));
   } catch (err) {
@@ -408,7 +408,7 @@ export async function POST(request: Request) {
     let athleteId: string | null = existing?.id ?? null;
     if (existing) {
       let written: unknown;
-      ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).or(NOT_APPROVED).select('id'));
+      ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).or(NOT_APPROVED).select('id, status, approved'));
       if (!error && wroteNothing(written)) return changedSince(existing);
     } else {
       let inserted;
@@ -422,7 +422,7 @@ export async function POST(request: Request) {
       const minimal = { coach_id: COACH_ID, name: fullName, email: normEmail, status: 'invited', invite_token: token };
       if (existing) {
         let written: unknown;
-        ({ data: written, error } = await supabase.from('athletes').update(minimal).eq('id', existing.id).or(NOT_REMOVED).or(NOT_APPROVED).select('id'));
+        ({ data: written, error } = await supabase.from('athletes').update(minimal).eq('id', existing.id).or(NOT_REMOVED).or(NOT_APPROVED).select('id, status, approved'));
         if (!error && wroteNothing(written)) return changedSince(existing);
       } else {
         let inserted;

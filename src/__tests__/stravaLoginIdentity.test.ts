@@ -7,7 +7,7 @@
 //  2. an existing member linking Strava for the FIRST time is not signed in by name alone —
 //     they verify their registered email once (the email-code sign-in) and connect Strava
 //     from inside the app, or a coach links them;
-//  3. somebody new gets a pending membership, as today.
+//  3. somebody new fills the one sign-up form (1.1.2027); while `web_signup_v3` is off, a pending membership as before.
 // Plus the attacks: a Strava display name that equals a member's (or an admin's) name must
 // not sign anyone in as that member, and a second login must not "reclaim" them either.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -41,6 +41,9 @@ vi.mock('@/lib/auth/merge-athletes', () => ({
 }));
 vi.mock('@/lib/signup-queue', () => ({ queuePendingStravaSignup: vi.fn(async () => undefined) }));
 vi.mock('@/lib/onboarding/events', () => ({ deviceFromUa: () => 'test', recordOnbEvent: vi.fn(async () => undefined) }));
+
+const form = { on: false, u21: false };
+vi.mock('@/lib/join/signup-flow-server', () => ({ signupFlowSwitches: async () => form }));
 
 const MEMBER = '00000000-0000-4000-8000-0000000000a1';
 const ADMIN = '00000000-0000-4000-8000-0000000000a2';
@@ -124,7 +127,21 @@ describe('Strava login — journey 2: existing member, first Strava link (name m
 });
 
 describe('Strava login — journey 3: somebody new', () => {
-  it('gets a pending membership (not approved) and a session for the waiting screen, as today', async () => {
+  it('goes to the sign-up form: no row, no session, nothing that could let them in', async () => {
+    form.on = true;
+    const before = db.tables.athletes.length;
+    const r = await login({ id: 905, firstname: 'Brand', lastname: 'Newer' }).finally(() => { form.on = false; });
+    expect(where(r)).toBe('/register?from=login');
+    expect(db.tables.athletes).toHaveLength(before);
+    expect(sessions).toHaveLength(0);
+  });
+  it('a linked member signs in the same with the form on', async () => {
+    form.on = true;
+    const r = await login({ id: 555, firstname: 'Ron', lastname: 'Linked' }).finally(() => { form.on = false; });
+    expect(where(r)).toMatch(/^\/auth\/resolve/);
+    expect(sessions).toHaveLength(1);
+  });
+  it('with the form off, gets a pending membership (not approved) and a session for the waiting screen', async () => {
     const r = await login({ id: 904, firstname: 'Brand', lastname: 'New' });
     const created = db.tables.athletes.find((a) => a.strava_athlete_id === 904)!;
     expect(created).toMatchObject({ approved: false, status: 'invited', role: 'runner' });

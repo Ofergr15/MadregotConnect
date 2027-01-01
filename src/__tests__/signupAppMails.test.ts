@@ -113,7 +113,7 @@ describe('the approval', () => {
     expect(rest).toEqual([]);
     expect(m.subject).toBe('ההצטרפות שלך אושרה: דבוקה 2');
     expect(text(m)).toContain('שובצת לדבוקה 2.');
-    expect(text(m)).toContain('נכנסים עם קוד במייל');
+    expect(text(m)).toContain('עם קוד למייל הזה');
     expect(text(m)).not.toMatch(INSTALL);
     expect(m.html).toContain(`/join/${db.tables.athletes[0].invite_token}"`);
   });

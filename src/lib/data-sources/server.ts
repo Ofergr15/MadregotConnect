@@ -104,10 +104,10 @@ export async function storeGarminTokens(
   };
   const now = new Date().toISOString();
   const before = await connectedAccountRef(db, athleteId);
-  let written = await db.from('athletes').update({ ...base, garmin_connected_at: now, garmin_connected_via: via }).eq('id', athleteId).or(NOT_REMOVED).select('id');
+  let written = await db.from('athletes').update({ ...base, garmin_connected_at: now, garmin_connected_via: via }).eq('id', athleteId).or(NOT_REMOVED).select('id, status');
   if (written.error) {
     if (!isMissingColumn(written.error)) throw written.error;
-    written = await db.from('athletes').update(base).eq('id', athleteId).or(NOT_REMOVED).select('id');
+    written = await db.from('athletes').update(base).eq('id', athleteId).or(NOT_REMOVED).select('id, status');
     if (written.error) throw written.error;
   }
   if (wroteNothing(written.data)) return 'removed';

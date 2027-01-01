@@ -257,6 +257,25 @@ export async function computeAcademyWeekAdherence(opts: {
     return read({ orThrow: false });
   };
   const notRead = (err: unknown) => { unread = true; console.error('Academy week: no scores this time:', errorCode(err)); };
+  /** What needs only whose week it is. For one trainee asked for by id that is known from the start, so it goes with the first wave. */
+  const readOf = (ids: string[]) => {
+    const reads = [
+      Promise.resolve(supabase
+        .from('weekly_plans')
+        .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
+        .eq('week_start_date', weekStart)
+        .in('athlete_id', ids)
+        .order('created_at', { ascending: false })),
+      // The pack each trainee was in when this week started, not today's (migration 145).
+      historyRead(supabase, ids),
+      youthAthleteIds(supabase),
+      forScore((o) => planOutsideFrom(supabase, ids, o)),
+    ] as const;
+    // An error is thrown where the answer is awaited; when nobody comes to it (not a trainee) it is nobody's.
+    for (const read of reads) read.catch(() => {});
+    return reads;
+  };
+  const early = opts.onlyAthleteId ? readOf([opts.onlyAthleteId]) : null;
   const [{ tolerances }, since, lateSince, rulesOn, athRes, packs, sharedRes] = await Promise.all([
     forScore(loadAcademySettings),
     forScore((o) => piecesSince(supabase, o)),
@@ -331,37 +350,27 @@ export async function computeAcademyWeekAdherence(opts: {
   // so more than one can exist for the same key. A race that staff wrote (a manual week) is a row of its own too, with
   // the club's days in it: nobody is graded by it.
   // Wave two: the individual plans and the week's activities. Both need only the
-  // roster, so neither has any reason to wait for the other. (`acts` is read
-  // further down, where the actuals are folded in.)
-  const [indiv, acts, packHistory, youth, outside] = await Promise.all([
-    supabase
-      .from('weekly_plans')
-      .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
-      .eq('week_start_date', weekStart)
-      .in('athlete_id', athleteIds)
-      .order('created_at', { ascending: false }),
-    // 3) Actual activities for the week. `laps` only when accuracy was asked for —
-    // it is by far the widest column here and nothing else needs it. Paged: one answer
-    // stops at 1,000 rows without a word, and whoever fell off reads as "did not run".
-    fetchAllRows<any>((from, to) => supabase
-      .from('athlete_activities')
-      .select(
-        'id, athlete_id, start_time, distance, duration, moving_duration, average_pace, activity_type, source'
-        + (since ? ', garmin_workout_id' : '')
-        + (opts.withExecution ? ', laps, average_hr' : '')
-        // The watch's own steps, for the pace of the main part (score-rules.ts): only for a week the rule covers.
-        + (rulesOn(addDaysStr(weekEnd, 1)).workOnly ? ', executed_workout' : ''),
-      )
-      .in('athlete_id', athleteIds)
-      .gte('start_time', `${weekStart}T00:00:00Z`)
-      .lte('start_time', `${lateSince ? addDaysStr(weekEnd, 1) : weekEnd}T23:59:59Z`)
-      .order('id')
-      .range(from, to)),
-    // The pack each trainee was in when this week started, not today's (migration 145).
-    historyRead(supabase, athleteIds),
-    youthAthleteIds(supabase),
-    forScore((o) => planOutsideFrom(supabase, athleteIds, o)),
-  ]);
+  // roster, so neither has any reason to wait for the other. `acts` is awaited
+  // further down, where the actuals are folded in: whose plan is whose goes on meanwhile.
+  // 3) Actual activities for the week. `laps` only when accuracy was asked for —
+  // it is by far the widest column here and nothing else needs it. Paged: one answer
+  // stops at 1,000 rows without a word, and whoever fell off reads as "did not run".
+  const actsRead = fetchAllRows<any>((from, to) => supabase
+    .from('athlete_activities')
+    .select(
+      'id, athlete_id, start_time, distance, duration, moving_duration, average_pace, activity_type, source'
+      + (since ? ', garmin_workout_id' : '')
+      + (opts.withExecution ? ', laps, average_hr' : '')
+      // The watch's own steps, for the pace of the main part (score-rules.ts): only for a week the rule covers.
+      + (rulesOn(addDaysStr(weekEnd, 1)).workOnly ? ', executed_workout' : ''),
+    )
+    .in('athlete_id', athleteIds)
+    .gte('start_time', `${weekStart}T00:00:00Z`)
+    .lte('start_time', `${lateSince ? addDaysStr(weekEnd, 1) : weekEnd}T23:59:59Z`)
+    .order('id')
+    .range(from, to));
+  actsRead.catch(() => {});
+  const [indiv, packHistory, youth, outside] = await Promise.all(early ?? readOf(athleteIds));
   // Whose week the club's is not: an academy trainee with no group that week, a youth, whoever's plan is outside the system.
   const known = noClubByHistory(athletes, packHistory, youth, outside);
   const noClub: NoClubWeek = (id, week) => known(id, week) || !!opts.notByClub?.(id, week);
@@ -466,6 +475,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const lapsByActivity = new Map<string, Lap[]>();
   const rowById = new Map<string, Parameters<typeof stepLaps>[0]>();
   // A run recorded twice (Garmin + its Strava copy) is one run (twins.ts).
+  const acts = await actsRead;
   const recorded = acts.filter(isRunRow);
   const copies = keptCopies(recorded);
   for (const [id, byKey] of attributionByAthlete) attributionByAthlete.set(id, matchesOfKept(byKey, copies));

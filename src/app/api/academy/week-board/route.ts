@@ -17,7 +17,7 @@ import { plannedRpeFor } from '@/lib/academy/planned-effort';
 import { planOutsideFrom } from '@/lib/watch/monitor-only';
 import { oneWorkPace, type WeekBoard, type WeekBoardWorkout } from '@/lib/academy/week-board';
 import { boardRow, offLineOf, plannedKmEnds, plannedRangeFields, restDaysOf } from '@/lib/academy/board';
-import { loadBoardMarks, rowMarks } from '@/lib/academy/board-server';
+import { loadBoardMarks, readThread, rowMarks } from '@/lib/academy/board-server';
 import { plannedLoad, restateOptions, restateSteps, shiftDate, thresholdOn } from '@/lib/academy/load';
 import { athleteLoads, BACKFILL_DAYS } from '@/lib/academy/load-server';
 import { loadStatus } from '@/lib/academy/pmc';
@@ -128,29 +128,54 @@ export async function GET(request: Request) {
     const sentOnP = isFeatureEnabled('watch_sent_date', caller.athleteId).catch(() => false);
     // When data last arrived, for whoever coaches them and never for the trainee's own read. Any doubt is "off".
     const lastSyncOnP = canPlan ? isFeatureEnabled('coach_trainee_last_sync', caller.athleteId).catch(() => false) : false;
+    // Read ahead, side by side: what hangs on one small answer is asked as soon as that answer is here, and not after the grading, which
+    // is the longest. An error is thrown where the answer is used, as before, and a read nobody came to use says nothing (`ahead`).
+    const meP = ahead(Promise.resolve(supabase.from('athletes').select('id, name, academy_coach_id, academy_joined_on, group_id').eq('id', athleteId).maybeSingle()
+      .then(res => (res.error && isMissingColumn(res.error)
+        ? supabase.from('athletes').select('id, name, academy_coach_id, group_id').eq('id', athleteId).maybeSingle()
+        : res))));
+    const deliveriesP = ahead(sentOnP.then(async (on) => supabase
+      .from('workout_deliveries')
+      .select(sentColumns(on))
+      .eq('athlete_id', athleteId)
+      .gte('workout_date', weekStart)
+      .lte('workout_date', weekEnd)));
+    // Which plan row the week is drawn from — "on the watch" counts only ITS deliveries.
+    const planRowsP = ahead(Promise.resolve(supabase
+      .from('weekly_plans')
+      .select('id, week_start_date, status, athlete_id, parsed_workouts')
+      .eq('coach_id', COACH_ID)
+      .or(planRowsFilter(athleteId))
+      .eq('week_start_date', weekStart)));
+    const thresholdsP = ahead(loadThresholds(supabase, [athleteId]));
+    const coachP = ahead(meP.then(async ({ data }) => {
+      const coachId = (data as { academy_coach_id?: string | null } | null)?.academy_coach_id;
+      return coachId ? (await supabase.from('athletes').select('name, gender').eq('id', coachId).maybeSingle()).data as { name?: string; gender?: string | null } | null : null;
+    }));
+    const ownWeekP = ahead(meP.then(({ data }) => (academyOnlyOf(data) ? hasOwnWeek(supabase, athleteId, weekStart) : true)));
+    // The same rule as the trainee's home (day-cards.ts watchDates): a delivery counts only
+    // when it is of the workout the day shows — for an academy-only trainee, their own row.
+    // A race that staff wrote is not the week this board draws, nor is a week that was taken back (report.ts).
+    const weekPlanRowsP = ahead(Promise.all([planRowsP, meP]).then(async ([plans, { data }]) => plansForRunner(supabase, await withoutClubWeeksNotTheirs(supabase, athleteId,
+      ((plans.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null; parsed_workouts?: unknown }>)
+        .filter(r => !isManualPlan(r) && (!academyOnlyOf(data) || r.athlete_id === athleteId))),
+      athleteId, (data as { group_id?: string | null } | null)?.group_id ?? null)));
+    const olderP = ahead(Promise.all([weekPlanRowsP, deliveriesP]).then(([plans, sent]) => clubOlderSent(supabase, { athleteId, planRows: plans, deliveries: (sent.data || []) as unknown as SentRow[], today })));
+    const basisP = ahead(thresholdsP.then((t) => loadPlanBasis(supabase, athleteId, weekStart, t[athleteId] ?? null)));
+    const threadP = ahead(readThread(athleteId));
+    // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
+    // From the start of the week: nothing said about its runs is older than that.
+    const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
+    const groupWeekP = canPlan ? ahead(meP.then(({ data }) => groupWeekOf(supabase, athleteId, (data as { group_id?: string | null } | null)?.group_id, weekStart))) : null;
     const [report, deliveries, me, thresholds, loads, { feeds, unread: feedUnread, lastSync }, test, planRows, ownNow, outside] = await Promise.all([
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
-      sentOnP.then((on) => supabase
-        .from('workout_deliveries')
-        .select(sentColumns(on))
-        .eq('athlete_id', athleteId)
-        .gte('workout_date', weekStart)
-        .lte('workout_date', weekEnd)),
-      supabase.from('athletes').select('id, name, academy_coach_id, academy_joined_on, group_id').eq('id', athleteId).maybeSingle()
-        .then(res => (res.error && isMissingColumn(res.error)
-          ? supabase.from('athletes').select('id, name, academy_coach_id, group_id').eq('id', athleteId).maybeSingle()
-          : res)),
-      loadThresholds(supabase, [athleteId]),
+      deliveriesP,
+      meP,
+      thresholdsP,
       loadsP,
       readAthleteFeeds(supabase, athleteId),
       loadTestState(supabase, athleteId, today),
-      // Which plan row the week is drawn from — "on the watch" counts only ITS deliveries.
-      supabase
-        .from('weekly_plans')
-        .select('id, week_start_date, status, athlete_id, parsed_workouts')
-        .eq('coach_id', COACH_ID)
-        .or(planRowsFilter(athleteId))
-        .eq('week_start_date', weekStart),
+      planRowsP,
       // For whoever may write over it. Not read is an error: '' would say that there is nothing to lose.
       canPlan ? loadTraineeWeeks(supabase, [athleteId], weekStart, { orThrow: true, skipTakenBack: true }) : null,
       // It never throws: not read = nobody, and the words are as before.
@@ -164,35 +189,21 @@ export async function GET(request: Request) {
     const feedLostOn = (await noDataP).has(athleteId) ? NEVER_CAME : feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
     const thresholdSec = thresholds[athleteId] ?? null;
 
-    let coachName: string | null = null;
-    let coachGender: string | null = null;
-    const coachId = (me.data as { academy_coach_id?: string | null } | null)?.academy_coach_id;
-    if (coachId) {
-      const { data } = await supabase.from('athletes').select('name, gender').eq('id', coachId).maybeSingle();
-      coachName = (data as { name?: string } | null)?.name ?? null;
-      coachGender = (data as { gender?: string | null } | null)?.gender ?? null;
-    }
+    const coach = await coachP;
+    const coachName = coach?.name ?? null;
+    const coachGender = coach?.gender ?? null;
 
     const graded = report.athletes[0]?.week.workouts ?? [];
     // An academy-only trainee (no club group) never gets the CLUB week as theirs: until
     // their coach writes their own, the week is empty and says so (academy-dash.html).
-    // Only a READ group_id of null says so: the fallback read (no migration columns) has no
-    // group_id at all, and an unknown group must not take a club member's week away.
-    const academyOnly = !!me.data && 'group_id' in (me.data as object) && (me.data as { group_id?: string | null }).group_id === null;
-    const ownWeek = academyOnly ? await hasOwnWeek(supabase, athleteId, weekStart) : true;
+    const ownWeek = await ownWeekP;
     const rows = ownWeek ? graded : [];
     // The other workouts of its days (same-day.ts): under the row of their date, never rows of their own.
     const others = ownWeek ? report.athletes[0]?.week.sameDay ?? [] : [];
-    // The same rule as the trainee's home (day-cards.ts watchDates): a delivery counts only
-    // when it is of the workout the day shows — for an academy-only trainee, their own row.
-    // A race that staff wrote is not the week this board draws, nor is a week that was taken back (report.ts).
-    const weekPlanRows = await plansForRunner(supabase, await withoutClubWeeksNotTheirs(supabase, athleteId,
-      ((planRows.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null; parsed_workouts?: unknown }>)
-        .filter(r => !isManualPlan(r) && (!academyOnly || r.athlete_id === athleteId))),
-      athleteId, (me.data as { group_id?: string | null } | null)?.group_id ?? null);
-    const sent = (deliveries.data || []) as SentRow[];
+    const weekPlanRows = await weekPlanRowsP;
+    const sent = (deliveries.data || []) as unknown as SentRow[];
     const sentTimes: SentTimes | undefined = (await sentOnP) ? { days: new Map(), keys: new Map() } : undefined;
-    const older = await clubOlderSent(supabase, { athleteId, planRows: weekPlanRows, deliveries: sent, today });
+    const older = await olderP;
     const onWatch = watchDates({
       dates: Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i)),
       athleteId,
@@ -213,16 +224,13 @@ export async function GET(request: Request) {
     // is resolved below rather than after it.
     const runsSaid = await runsSaidOnP;
     const marksP = loadBoardMarks(supabase, {
-      athleteId, weekStart, weekEnd,
+      athleteId, weekStart, weekEnd, thread: threadP,
       activityIds: [...[...rows, ...others].filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
         ...(runsSaid ? unmatchedRuns.map(a => String(a.id)) : [])],
     }).catch((err) => {
       console.error('week-board marks failed (the week still answers):', errorCode(err));
       return null;
     });
-    // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
-    // From the start of the week: nothing said about its runs is older than that.
-    const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
     const monitoringP = monitoringOnP.then(on => (on
       ? loadWeekMonitoring(supabase, {
         athleteId, weekStart, weekEnd,
@@ -248,7 +256,7 @@ export async function GET(request: Request) {
     // at the trainee's own threshold, they read as the session at THEIR pace, which is
     // exactly what screen 1 offers to send; drawn as stored, an academy beginner would see
     // a sub-2:30 squad's 3:05 reps as their plan.
-    const basis = rows.length > 0 ? await loadPlanBasis(supabase, athleteId, weekStart, thresholdSec) : null;
+    const basis = rows.length > 0 ? await basisP : null;
     const fromClub = !!basis?.fromClub;
     // Nobody knows whose paces the club's week is in: the sessions are drawn without them.
     const noPackPace = !!basis?.packsUnclear;
@@ -450,7 +458,7 @@ export async function GET(request: Request) {
       ...(monitoringRead === 'missing' || monitoring?.missing ? { monitoringMissing: true as const } : {}),
       ...(!marks || marks.unread ? { marksMissing: true as const } : {}),
       ...(!marks || marks.otherUnread ? { otherMarksMissing: true as const, otherMarksParts: marks?.otherUnreadParts ?? ['reviews' as const, 'records' as const] } : {}),
-      ...(canPlan ? await groupWeekOf(supabase, athleteId, (me.data as { group_id?: string | null } | null)?.group_id, weekStart) : {}),
+      ...(groupWeekP ? await groupWeekP : {}),
     };
     return NextResponse.json({ ...body, ...PAST_DAYS_STAY });
   } catch (error) {
@@ -458,6 +466,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Failed to load the week' }, { status: 500 });
   }
 }
+
+/** A read that is started before it is known to be needed: its error waits for whoever awaits it, and is nobody's when nobody does. */
+function ahead<T>(read: Promise<T>): Promise<T> {
+  read.catch(() => {});
+  return read;
+}
+
+/**
+ * Only a READ group_id of null says so: the fallback read (no migration columns) has no
+ * group_id at all, and an unknown group must not take a club member's week away.
+ */
+const academyOnlyOf = (me: unknown): boolean => !!me && 'group_id' in (me as object) && (me as { group_id?: string | null }).group_id === null;
 
 /** Did their coach plan this week for them? A race that staff wrote is not such a week. */
 async function hasOwnWeek(supabase: ReturnType<typeof createServerClient>, athleteId: string, weekStart: string): Promise<boolean> {

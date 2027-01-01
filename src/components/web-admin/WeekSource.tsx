@@ -24,6 +24,8 @@ async function marked(workouts: ParsedWorkout[], before: ParsedWorkout[]): Promi
 
 interface Props {
   week: string;
+  /** One trainee's week: the club's program file is not theirs, and is not offered. */
+  trainee?: boolean;
   disabled: boolean;
   /** Asks about what the week holds. The answer is that week, or null = nothing is read. */
   ask: () => Promise<ParsedWorkout[] | null>;
@@ -33,7 +35,7 @@ interface Props {
   onFail: (text: string) => void;
 }
 
-export function WeekSource({ week, disabled, ask, onReading, onRead, onFail }: Props) {
+export function WeekSource({ week, trainee = false, disabled, ask, onReading, onRead, onFail }: Props) {
   const t = useTranslations('webAdmin.week.source');
   const tFile = useTranslations('planner.file');
   const [reading, setReading] = useState(false);
@@ -86,7 +88,7 @@ export function WeekSource({ week, disabled, ask, onReading, onRead, onFail }: P
   }
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <Button variant="secondary" size="sm" disabled={disabled} onClick={() => void read(null)}>{t('program')}</Button>
+      {!trainee && <Button variant="secondary" size="sm" disabled={disabled} onClick={() => void read(null)}>{t('program')}</Button>}
       <Button variant="secondary" size="sm" disabled={disabled} onClick={() => picker.current?.click()}>{t('file')}</Button>
       <input ref={picker} type="file" hidden accept={PLAN_FILE_TYPES.join(',')} aria-label={t('file')}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f); }} />

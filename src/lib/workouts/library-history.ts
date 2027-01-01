@@ -31,6 +31,7 @@ import {
 } from './library';
 import { israelToday } from '@/lib/utils';
 import { replacedBy, savedBy, type Replaced } from './library-save';
+import { tidyBook } from './book-tidy';
 
 type Db = ReturnType<typeof createServerClient>;
 type Row = Record<string, unknown>;
@@ -65,6 +66,8 @@ export interface BookItem extends LibraryItem {
   byHand?: true;
   /** Only on a workout that this person may write over: what PATCH asks for. */
   version?: string;
+  /** Only from the shelf in order (book-tidy.ts): the same key as an academy entry's `tidy.key` is the same workout. */
+  mainKey?: string;
 }
 
 export interface BookRead {
@@ -278,22 +281,25 @@ async function clubWeeks(db: Db, today: string): Promise<Row[] | null> {
 /**
  * The library and the published weeks as one list. The weeks failing leaves the library, and says so; the library failing throws.
  * `mayUpdate`: may this person write over the workout that `savedBy` saved?
+ * `tidy`: in order, for showing alone (./book-tidy). Whoever looks a row up to write beside it reads the book as it is.
  */
 export async function readBook(
-  db: Db, f: BookFilters, mayUpdate: (by: string) => boolean, today = israelToday(),
+  db: Db, f: BookFilters, mayUpdate: (by: string) => boolean, today = israelToday(), { tidy = false }: { tidy?: boolean } = {},
 ): Promise<BookRead> {
-  const { items: all, more, history } = await wholeBook(db, mayUpdate, today);
+  const { items, over, more, history } = await wholeBook(db, mayUpdate, today);
+  const all = tidy ? tidyBook(items, over) : items;
   const cut = wholeWorkouts(all.filter((i) => fits(i, f)), Math.min(f.limit ?? MOST_BOOK_ROWS, MOST_BOOK_ROWS));
   return { available: true, items: cut.items, more: cut.more || more, book: { history } };
 }
 
 /**
  * Everything `readBook` may show, before the filters and the limit. `more` = the library has rows past the ones that were read.
+ * `over`: what was left out because somebody saved a new version of it.
  * `versionOf`: of a row that is a new version of a week's workout, by its id, the key it replaces. It stays on the server.
  */
 export async function wholeBook(
   db: Db, mayUpdate: (by: string) => boolean, today = israelToday(),
-): Promise<{ items: BookItem[]; more: boolean; history: 'ready' | 'failed'; versionOf: ReadonlyMap<string, string> }> {
+): Promise<{ items: BookItem[]; more: boolean; history: 'ready' | 'failed'; versionOf: ReadonlyMap<string, string>; over: BookItem[] }> {
   const [library, weeks] = await Promise.all([libraryRows(db), clubWeeks(db, today)]);
   const hand = new Set<string>();
   const gone = new Map<string, string>();
@@ -316,13 +322,14 @@ export async function wholeBook(
     }
     return { ...libraryItem(r), plannedOn: null, usedOn: [] };
   });
-  const all = withoutRepeats([...saved, ...history], hand)
-    .filter((i) => hand.has(i.id) || !isOver(i, gone))
+  const joined = withoutRepeats([...saved, ...history], hand);
+  const isOut = (i: BookItem) => !hand.has(i.id) && isOver(i, gone);
+  const all = joined.filter((i) => !isOut(i))
     .map((i): BookItem => {
       const usedOn = [...(uses.get(keyOfUse(i)) ?? [])].sort().reverse().slice(0, 10);
       const version = versions.get(i.id);
       return { ...i, usedOn, plannedOn: i.plannedOn ?? usedOn[0] ?? null, ...(hand.has(i.id) ? { byHand: true as const } : {}), ...(version ? { version } : {}) };
     });
-  return { items: all, more: library?.more ?? false, history: weeks ? 'ready' : 'failed', versionOf };
+  return { items: all, more: library?.more ?? false, history: weeks ? 'ready' : 'failed', versionOf, over: joined.filter(isOut) };
 }
 

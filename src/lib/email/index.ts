@@ -2,7 +2,7 @@ import { APP_URL, SUPER_USER_EMAIL } from '@/lib/constants';
 import { SETUP_GATE_FOR_ALL } from '@/lib/setup/flag';
 import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
-import { renderEmail, renderJourney, renderSteps, renderScanOnPhone, renderSecondWay, renderTip, renderNextUp, renderBig, renderCall, esc, FONT } from './template';
+import { renderEmail, renderJourney, renderSteps, renderScanOnPhone, renderWay, renderTip, renderNextUp, renderBig, renderCall, esc, FONT } from './template';
 import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
 import { dayKey } from './day-key';
@@ -104,26 +104,29 @@ export async function notifyAdminNewUser(user: {
 }
 
 /**
- * The way in once the iPhone app may be downloaded (lib/onboarding/app-link): one button that says it is for
- * iPhone, and apart from it the home-screen app for Android (Ofer, 2026-12-31). `web` opens that one.
+ * The way in, in every mail that brings somebody in (Ofer, 2027-01-01): one card for an iPhone, with the app, and one
+ * for Android, with the site on the home screen. Each says whose it is, in large, and has its own button.
+ * Without `appLink` (known to be under 21, or the app is closed: lib/onboarding/app-link) there is one card, for every phone.
+ * `web` is where the site's way starts, and the QR, for a mail read on a computer, opens the right one by the phone.
  */
-function iphoneWayIn(appLink: string, web: string, qr: string) {
-  const testFlight = appLink.includes('testflight.apple.com');
+function wayIn(appLink: string | undefined, web: string, qr: string, signIn = 'עם Strava או עם קוד למייל הזה') {
+  // No word of the watch: it is connected only inside (Ofer, 2027-01-01), and Garmin often refuses it from the site.
+  const homeScreen = 'מוסיפים אותו למסך הבית, והוא נפתח כמו אפליקציה.';
+  const testFlight = !!appLink?.includes('testflight.apple.com');
   return {
-    ctaOnTop: true,
-    cta: { label: testFlight ? 'להתקנה באייפון עם TestFlight' : 'להתקנה באייפון', href: appLink },
-    // The public link opens TestFlight only once TestFlight is on the phone, so the same button is pressed twice.
-    bodyHtml: renderSteps(testFlight ? [
-      { title: 'לוחצים ומורידים TestFlight', sub: 'אפליקציה חינמית של Apple' },
-      { title: 'חוזרים למייל ולוחצים שוב', sub: 'עכשיו מתקינים את מדרגות' },
-      { title: 'פותחים את מדרגות ונכנסים' },
-    ] : [
-      { title: 'לוחצים על הכפתור באייפון ומתקינים' },
-      { title: 'פותחים את מדרגות ונכנסים' },
-    ]) + renderSecondWay('יש לך אנדרואיד? נכנסים ומוסיפים למסך הבית.', { label: 'לכניסה מאנדרואיד', href: web })
+    bodyHtml: (appLink
+      ? renderWay('יש לך אייפון?', { label: 'להתקנה באייפון', href: appLink }, testFlight
+        // The public link opens TestFlight only once TestFlight is on the phone, so the same button is pressed twice.
+        ? ['מורידים את TestFlight, אפליקציה חינמית של Apple.', 'חוזרים למייל, לוחצים שוב ומתקינים את מדרגות.', 'פותחים את מדרגות ונכנסים.']
+        : ['מתקינים את מדרגות, פותחים ונכנסים.'])
+        + renderWay('יש לך אנדרואיד?', { label: 'לכניסה לאתר באנדרואיד', href: web }, [`נכנסים לאתר ${signIn}.`, homeScreen],
+          'באנדרואיד משתמשים במדרגות דרך האתר. אין אפליקציה להורדה מהחנות.')
+      : renderWay('באייפון ובאנדרואיד', { label: 'לכניסה', href: web }, [`נכנסים לאתר ${signIn}. באייפון פותחים ב-Safari.`, homeScreen]))
       + renderScanOnPhone(qr),
   };
 }
+/** The inbox line of those mails. */
+const wayInPreheader = (appLink?: string) => (appLink ? 'יש כאן קישור לאייפון וקישור לאנדרואיד.' : 'נכנסים מהטלפון ומוסיפים למסך הבית.');
 
 export async function notifyUserApproved(user: {
   name: string;
@@ -153,17 +156,8 @@ export async function notifyUserApproved(user: {
       eyebrow: 'MADREGOT CLUB',
       title: hi(user.name, 'ההצטרפות אושרה'),
       lead: `${welcome(user.gender, 'למדרגות')}${placed ? ` ${placed}` : ''}`,
-      preheader: 'נשאר להתקין את האפליקציה ולהיכנס.',
-      ...(user.appLink ? iphoneWayIn(user.appLink, `${APP_URL}/`, `${APP_URL}/api/public/qr?home=1`) : {
-        bodyHtml: renderSteps([
-          { title: 'לוחצים על הכפתור בטלפון' },
-          { title: 'מוסיפים למסך הבית' },
-          strava ? { title: 'נכנסים עם Strava', sub: 'כמו בפעם הקודמת' } : { title: 'פותחים מהאייקון ונכנסים', sub: 'קוד קצר במייל' },
-        ]),
-        cta: { label: 'לפתיחת מדרגות', href: `${APP_URL}/` },
-        afterCtaHtml: renderScanOnPhone(`${APP_URL}/api/public/qr?home=1`)
-          + renderTip('באייפון ההתקנה עובדת רק דרך <b>Safari</b>. אם המייל נפתח בתוך Gmail, המסך הראשון יסביר איך לעבור.'),
-      }),
+      preheader: wayInPreheader(user.appLink),
+      ...wayIn(user.appLink, `${APP_URL}/`, `${APP_URL}/api/public/qr?home=1`, strava ? 'עם Strava, כמו בפעם הקודמת' : 'עם קוד למייל הזה'),
       notes: [STUCK],
     }),
     replyTo: ADMIN_EMAIL,
@@ -250,11 +244,8 @@ function wayInHtml(user: { token: string; name?: string | null; appLink?: string
     eyebrow: 'MADREGOT CLUB',
     title: hi(user.name, 'האפליקציה מחכה לך'),
     lead: 'המקום שלך אצלנו מוכן. נשאר רק להיכנס.',
-    preheader: 'הכניסה לוקחת שלוש דקות.',
-    ...(user.appLink ? iphoneWayIn(user.appLink, `${APP_URL}/join/${user.token}`, qr) : {
-      cta: { label: 'לכניסה', href: joinLinkV2(APP_URL, user.token, true) },
-      afterCtaHtml: renderScanOnPhone(qr),
-    }),
+    preheader: wayInPreheader(user.appLink),
+    ...wayIn(user.appLink, `${APP_URL}/join/${user.token}`, qr),
     notes: [STUCK],
   });
 }
@@ -571,15 +562,11 @@ export async function notifyRegistrationApproved(user: {
         title: hi(user.name, 'ההצטרפות אושרה'),
         lead: `${welcome(user.gender, 'למדרגות')}${placed ? ` ${placed}` : ''}`,
         preheader: placed ? `${placed} נשאר רק לפתוח את האפליקציה.` : 'נשאר רק לפתוח את האפליקציה.',
-        bodyHtml: renderNextUp('הבא בתור', 'נכנסים לאפליקציה', 'אותה אפליקציה שממנה נשלחה הבקשה.')
-          + renderSteps([
-            { title: 'פותחים את האפליקציה', sub: 'בטלפון שממנו נשלחה הבקשה' },
-            user.app.apple
-              ? { title: 'נכנסים עם Apple', sub: 'רק אם האפליקציה מבקשת להיכנס' }
-              : { title: 'נכנסים עם קוד במייל', sub: 'לכתובת הזאת, ורק אם האפליקציה מבקשת להיכנס' },
-          ]),
         // The personal link offers a code only, so whoever comes in with Apple opens the app itself.
-        ...(user.app.apple ? {} : { cta: { label: 'לפתיחת האפליקציה', href: `${APP_URL}/join/${user.token}` } }),
+        bodyHtml: renderWay('באייפון שלך', user.app.apple ? null : { label: 'לפתיחת האפליקציה', href: `${APP_URL}/join/${user.token}` }, [
+          'פותחים את האפליקציה בטלפון שממנו נשלחה הבקשה.',
+          `אם היא מבקשת להיכנס: ${user.app.apple ? 'נכנסים עם Apple' : 'עם קוד למייל הזה'}.`,
+        ]),
         notes: [...(user.app.apple ? [] : ['הקישור אישי, לא מעבירים אותו הלאה.']), 'משהו לא עובד? פשוט להשיב למייל הזה.'],
       }),
     });
@@ -598,7 +585,7 @@ export async function notifyRegistrationApproved(user: {
         eyebrow: 'MADREGOT CLUB',
         title: hi(user.name, 'ההצטרפות אושרה'),
         lead: `${welcome(user.gender, 'למדרגות')}${placed ? ` ${placed}` : ''}`,
-        preheader: placed ? `${placed} נשארו שלוש דקות: להיכנס (Strava או קוד במייל) ולהתקין.` : 'נשארו שלוש דקות: להיכנס (Strava או קוד במייל) ולהתקין.',
+        preheader: `${placed ? `${placed} ` : ''}${wayInPreheader(user.appLink)}`,
         ...setupWayInBlocks(user.token, user.appLink),
       }),
     });
@@ -732,8 +719,8 @@ export async function notifyEntryNudge(user: {
       eyebrow: 'תזכורת קטנה',
       title: hi(user.name, 'האפליקציה מחכה לך'),
       lead: 'המקום שלך אצלנו מוכן. נשאר רק להיכנס.',
-      preheader: 'החשבון מאושר, אבל האפליקציה עוד לא נפתחה אצלך.',
-      cta: { label: 'להתחברות לאפליקציה', href: `${APP_URL}/login` },
+      preheader: wayInPreheader(user.appLink),
+      ...wayIn(user.appLink, `${APP_URL}/login`, `${APP_URL}/api/public/qr?home=1`),
       notes: [STUCK],
     }),
   });
@@ -839,25 +826,11 @@ function remindered(built: BuiltEmail, reminder?: boolean): BuiltEmail {
  * welcome video — and the icon opens signed in. One wording for the club and the academy.
  */
 function setupWayInBlocks(token: string, appLink?: string) {
-  const qr = `${APP_URL}/api/public/qr?t=${encodeURIComponent(token)}`;
-  if (appLink) return { ...iphoneWayIn(appLink, `${APP_URL}/join/${token}`, qr), notes: [`${PERSONAL} ${STUCK}`] };
   return {
-    ctaOnTop: true,
-    bodyHtml: renderSteps([
-        { title: 'לוחצים על הכפתור בטלפון', sub: 'באייפון: דרך Safari' },
-        { title: 'מאשרים את הפרטים ונכנסים', sub: 'עם Strava או עם קוד למייל הזה' },
-        { title: 'מוסיפים למסך הבית' },
-      ]),
-    cta: { label: 'לכניסה', href: `${APP_URL}/join/${token}` },
-    afterCtaHtml: renderScanOnPhone(qr),
+    ...wayIn(appLink, `${APP_URL}/join/${token}`, `${APP_URL}/api/public/qr?t=${encodeURIComponent(token)}`),
     notes: [`${PERSONAL} ${STUCK}`],
   };
 }
-
-/** The inbox line above those blocks: the same steps, in the same order and length. */
-const academyWayInPreheader = SETUP_GATE_FOR_ALL
-  ? 'נשארו שלוש דקות: להיכנס לאפליקציה ולהוסיף אותה למסך הבית.'
-  : 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.';
 
 function academyInstallBlocks(token: string, appLink?: string) {
   if (SETUP_GATE_FOR_ALL) return setupWayInBlocks(token, appLink);
@@ -886,7 +859,7 @@ export function academyAcceptedEmail(p: { appLink?: string; gender?: string | nu
         eyebrow: 'האקדמיה של מדרגות',
         title: hi(p.name, 'ההצטרפות אושרה'),
         lead: `${welcome(p.gender, 'למדרגות')} שובצת לאקדמיה.`,
-        preheader: academyWayInPreheader,
+        preheader: wayInPreheader(p.appLink),
         // No coach by name: several send these, and the mail is the academy's (Ofer, 2026-10-19).
         ...academyInstallBlocks(p.token, p.appLink),
       }),
