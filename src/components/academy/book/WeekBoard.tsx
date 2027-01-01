@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { sentDay } from '@/lib/watch/day-status';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';
@@ -8,12 +9,15 @@ import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { LoadError, PartialNote } from '@/components/ui';
-import { addDaysToDateStr, cn } from '@/lib/utils';
+import { addDaysToDateStr, cn, planWeekStartOf } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, mainStepIndex, profileBar, type BookStep } from '@/lib/academy/book-steps';
 import { paceOff, type WeekBoard as WeekBoardData, type WeekBoardUnplanned, type WeekBoardWorkout } from '@/lib/academy/week-board';
 import { N, ProfileBar, RICH, TrendMark, clockText, hoursText, kmText } from './ui';
 import { boardOfAll } from '@/lib/academy/both-workouts';
+import { plannerUrl } from '@/lib/web-admin/one-planner';
+import { PlannerClosed } from '@/components/web-admin/PlannerClosed';
+import { useOnePlanner } from '@/components/web-admin/use-one-planner';
 import { DayPlanner } from './DayPlanner';
 import { TraineeWorkout } from './TraineeWorkout';
 import { CopyWeekFlow } from '../tools/CopyWeekFlow';
@@ -90,7 +94,13 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   );
   const data = useMemo(() => read && boardOfAll(read), [read]);
   const [open, setOpen] = useState<WeekBoardWorkout | null>(null);
-  const [planning, setPlanning] = useState<string | null>(null);
+  const [planning, setPlanningDay] = useState<string | null>(null);
+  const one = useOnePlanner();
+  const router = useRouter();
+  /** Writing a day of theirs: in the one planner, on their week. */
+  const setPlanning = (day: string | null) => {
+    if (day && one.on && one.wide) router.push(plannerUrl({ athleteId }, planWeekStartOf(day))); else setPlanningDay(day);
+  };
   const [copying, setCopying] = useState(false);
   const [fromGroup, setFromGroup] = useState(false);
   const tt = useTranslations('academyTools.copy');
@@ -282,7 +292,10 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
           onChange={data.canPlan ? () => { setPlanning(open.date); setOpen(null); } : undefined}
         />
       )}
-      {planning && (
+      {planning && one.on && (
+        <div role="note" className="rounded-[18px] bg-white"><PlannerClosed inApp={one.inApp} /></div>
+      )}
+      {planning && !one.on && (
         <DayPlanner
           athleteId={athleteId}
           date={planning}
