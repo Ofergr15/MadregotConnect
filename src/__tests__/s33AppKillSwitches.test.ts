@@ -132,6 +132,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => q,
         eq: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return q; },
         in: (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; },
+        or: (cond: string) => { const me = cond.split('scope_id.eq.')[1]; tests.push((r) => r.scope_type !== 'athlete' || r.scope_id === me); return q; },
         maybeSingle: async () => answer(),
         then: (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no),
       };

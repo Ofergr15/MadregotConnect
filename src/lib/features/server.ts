@@ -87,31 +87,32 @@ function inParts(features: readonly FeatureKey[]): FeatureKey[][] {
  * The rows are the same fail-closed answer; `failed` lets a cached caller refuse to let a
  * CDN keep that fallback (features/public, QA 24.11 Q24-5).
  * In parts it is still one answer: when one part failed, all of it failed, and no row of the others is used.
+ * `onlyFor`: leaves out the personal rows of everybody but this athlete, for a caller that answers about one person. Personal
+ * rows grow with every rollout, and past 1000 rows each read took a second walk (1.1.2027, GET /api/features/me).
  */
 export async function readEnablementRows(
   features: readonly FeatureKey[],
   db: Db = createServerClient(),
+  onlyFor?: string,
 ): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
-  const parts = await Promise.all(inParts(features).map((names) => readRowsOnce(names, db)));
+  const parts = await Promise.all(inParts(features).map((names) => readRowsOnce(names, db, onlyFor)));
   if (parts.some((p) => p.failed)) return { rows: [], failed: true };
   if (parts.some((p) => !p.rows)) return { rows: null, failed: false };
   return { rows: parts.flatMap((p) => p.rows ?? []), failed: false };
 }
 
-async function readRowsOnce(features: readonly FeatureKey[], db: Db): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
+async function readRowsOnce(features: readonly FeatureKey[], db: Db, onlyFor?: string): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
+  const asked = () => {
+    const q = db.from(ENABLEMENTS_TABLE).select('feature, scope_type, scope_id, enabled, set_by, set_at').in('feature', features as FeatureKey[]);
+    return onlyFor ? q.or(`scope_type.neq.athlete,scope_id.eq.${onlyFor}`) : q;
+  };
   try {
-    const { data, error } = await db
-      .from(ENABLEMENTS_TABLE)
-      .select('feature, scope_type, scope_id, enabled, set_by, set_at')
-      .in('feature', features as FeatureKey[]);
+    const { data, error } = await asked();
     if (error) return isMissingTable(error) ? { rows: null, failed: false } : { rows: [], failed: true };
     const rows = (data || []) as EnablementRow[];
     if (rows.length < PAGE_SIZE) return { rows, failed: false };
     // A full answer is a cut one, and which rows are missing is chance: all of them again, in order, page by page.
-    return { rows: await fetchAllRows<EnablementRow>((from, to) => db
-      .from(ENABLEMENTS_TABLE)
-      .select('feature, scope_type, scope_id, enabled, set_by, set_at')
-      .in('feature', features as FeatureKey[])
+    return { rows: await fetchAllRows<EnablementRow>((from, to) => asked()
       .order('feature').order('scope_type').order('scope_id')
       .range(from, to)), failed: false };
   } catch {
@@ -202,7 +203,7 @@ export async function featureResolutions(
   features: readonly FeatureKey[], athleteId: string, db?: Db, onUnread?: (failed: boolean) => void,
 ): Promise<Record<string, Resolution>> {
   let factsFailed = false;
-  const [{ rows, failed }, facts] = await Promise.all([readEnablementRows(features, db), athleteFacts(athleteId, db, () => { factsFailed = true; })]);
+  const [{ rows, failed }, facts] = await Promise.all([readEnablementRows(features, db, athleteId), athleteFacts(athleteId, db, () => { factsFailed = true; })]);
   if (failed || !facts) onUnread?.(failed || factsFailed);
   const out: Record<string, Resolution> = {};
   for (const f of features) out[f] = rows && facts ? resolveFeature(f, rows, facts) : { enabled: false, source: null };
