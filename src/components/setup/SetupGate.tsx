@@ -45,6 +45,8 @@ interface SetupFacts {
   strava?: boolean;
   push?: boolean;
   birthDate?: string | null;
+  /** Under 21 by the date on their own request, when the account has none. */
+  young?: boolean;
   heightCm?: number | null;
   weightKg?: number | null;
   sizes?: Record<SizeKey, string | null>;
@@ -156,9 +158,9 @@ export function iphoneSteps(platform: InstallPlatform): Array<'ios_toSafari' | '
 }
 
 /** Which of the two an iPhone gets. Whoever is known to be under 21 keeps the website, as in the mails (lib/onboarding/app-link). */
-export function FirstStep({ birthDate, onSkip }: { birthDate?: string | null; onSkip: () => void }) {
+export function FirstStep({ birthDate, under21 = false, onSkip }: { birthDate?: string | null; under21?: boolean; onSkip: () => void }) {
   const today = israelToday();
-  const young = !!birthDate && birthDate.slice(0, 10) > `${Number(today.slice(0, 4)) - 21}${today.slice(4)}`;
+  const young = under21 || !!birthDate && birthDate.slice(0, 10) > `${Number(today.slice(0, 4)) - 21}${today.slice(4)}`;
   const link = useAppDownload(isIosDevice() && !young);
   // Not answered yet: nothing but the page, so the wrong guide never flashes.
   if (link === undefined) return <Shell step={0} />;
@@ -541,7 +543,7 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
 
   const at = steps[0];
   if (at === 'install') {
-    return <FirstStep birthDate={data?.birthDate} onSkip={() => {
+    return <FirstStep birthDate={data?.birthDate} under21={data?.young === true} onSkip={() => {
       putAppOfferAway();
       setInstallLater(true);
       // Best effort: should it fail, this visit still moves on (the state above).

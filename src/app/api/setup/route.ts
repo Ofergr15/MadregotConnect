@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { pushReach } from '@/lib/push';
-import { approvedAppLink } from '@/lib/onboarding/app-link';
+import { approvedAppLink, askedUnder21 } from '@/lib/onboarding/app-link';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
@@ -53,6 +53,8 @@ export async function GET(request: Request) {
     browserChosen: typeof setup.browserAt === 'string' && !!setup.browserAt,
     push: reach.has(caller.athleteId),
     birthDate: (row.birth_date as string) || null,
+    // The date on their sign-up request says under 21 (the account has none yet): the first step keeps the website, as the approval mail does.
+    young: await askedUnder21(db, caller.athleteId),
     heightCm: row.height_cm == null ? null : Number(row.height_cm),
     weightKg: row.weight_kg == null ? null : Number(row.weight_kg),
     sizes: {

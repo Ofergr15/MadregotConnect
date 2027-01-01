@@ -510,7 +510,7 @@ export default function JoinPage() {
           hero={<JourneyHero eyebrow={eyebrowText} title={t('installedTitle')} subtitle={t('installedSub')} />}
           actions={<SecondaryButton href={`/welcome?t=${encodeURIComponent(token)}`}>{t('savedBrowserCta')}</SecondaryButton>}
         >
-          <JourneyTracker done={3} />
+          <JourneyTracker done={2} />
           <NextCard label={t('nextUp')} title={t('installedNextTitle')}>{t('installedNextBody')}</NextCard>
           <SecondaryButton onClick={() => { setGuideDone(false); setGuideClosed(false); }}>{t('installedNotThere')}</SecondaryButton>
         </JourneyScreen>

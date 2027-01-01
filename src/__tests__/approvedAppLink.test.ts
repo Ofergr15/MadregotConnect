@@ -39,7 +39,7 @@ const approveAccount = (await import('@/app/api/admin/approve/route')).POST;
 const joinGroups = (await import('@/app/api/join/groups/route')).GET;
 const phoneLink = (await import('@/app/api/join/phone-link/route')).POST;
 const { resendJoinLink } = await import('@/lib/admin/join-link-resend');
-const { approvedAppLink } = await import('@/lib/onboarding/app-link');
+const { approvedAppLink, askedUnder21 } = await import('@/lib/onboarding/app-link');
 const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
 
 const LINK = 'https://testflight.apple.com/join/EXAMPLE';
@@ -197,4 +197,13 @@ describe('the other ways an approval is mailed', () => {
 it.each(['feature_enablements', 'app_settings'])('%s cannot be read: approved and mailed as today', async (table) => {
   const off = await run(() => setting(LINK));
   expect(await run(() => { setting(LINK); flag(); broken = `${table}:select`; })).toEqual(off);
+});
+
+it.each<[string, string | null, string, boolean]>([
+  ['under 21 on the request', young(), '', true], ['an adult', ADULT, '', false], ['no date on it', null, '', false],
+  ['a request that cannot be read keeps the website', ADULT, 'signup_requests:select', true],
+])('the first step inside, %s', async (_n, birth, fault, answer) => {
+  await ask(); born(birth); request().athlete_id = 'n'; broken = fault;
+  expect(await askedUnder21(db.client as never, 'n')).toBe(answer);
+  if (!fault) expect(await askedUnder21(db.client as never, 'somebody-else')).toBe(false);
 });

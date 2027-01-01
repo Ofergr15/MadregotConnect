@@ -3166,7 +3166,7 @@
     "details_allFilled": "הכל מולא",
     "details_left": "{left, plural, =1 {עוד # פרט} other {עוד # פרטים}}",
     "details_leftSave": "{left, plural, =1 {נשאר 1} other {נשארו #}} · שמירה",
-    "details_sub": "בודקים שהכל נכון. מה שמילאת בהרשמה כבר כאן — אפשר לתקן כל שורה.",
+    "details_sub": "בודקים שהכל נכון. מה שכבר ידוע לנו כתוב כאן, ואפשר לתקן כל שורה.",
     "dialogLabel": "הגדרת האפליקציה",
     "done_bothConnected": "Strava ו-Garmin מחוברים",
     "done_browser": "ממשיכים בדפדפן",

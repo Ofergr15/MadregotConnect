@@ -179,8 +179,6 @@ export default function WelcomePage() {
   // The address the code goes to: masked by the link.
   const to = who.maskedEmail;
   const tip = computer ? 'אפשר להעתיק מהמייל ולהדביק כאן' : ios ? 'באייפון הוא יופיע מעל המקלדת, לוחצים עליו' : null;
-  // A phone browser tab installed nothing: the step stays, drawn neutral, no ✓ on it.
-  const installSkipped = !computer && !standalone;
 
   const hero = (
     <JourneyHero
@@ -209,7 +207,7 @@ export default function WelcomePage() {
             </>
           }
         >
-          <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
+          <JourneyTracker done={2} computer={computer} />
           <JourneyCard className="text-center">
             <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
               שלחנו קוד אל <bdi dir="ltr" className="font-bold">{to}</bdi>
@@ -246,7 +244,7 @@ export default function WelcomePage() {
           </>
         }
       >
-        <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
+        <JourneyTracker done={2} computer={computer} />
         <JourneyCard className="text-center">
           <p className="text-[14px]" style={{ color: JOURNEY.soft }}>נשלח לכם קוד של 6 ספרות אל</p>
           <bdi dir="ltr" className="mt-0.5 block text-[16px] font-bold" style={{ color: JOURNEY.ink }}>{who.maskedEmail}</bdi>

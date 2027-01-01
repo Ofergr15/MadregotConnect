@@ -11,6 +11,17 @@ const DOWNLOAD_HOSTS = ['testflight.apple.com', 'apps.apple.com'];
 interface Person { approved: boolean | null; status: string | null; is_youth: boolean | null; role: string | null; extra_roles?: unknown; birth_date: string | null }
 
 /**
+ * Does the birth date they gave on the form say under 21? An account that was just approved has no date of its own. The date stays in the request
+ * (join-flow/joiner), only the answer leaves. A failed read answers yes: they keep the website, which works for everybody.
+ */
+export async function askedUnder21(db: SupabaseClient, athleteId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from('signup_requests').select('intake').eq('athlete_id', athleteId);
+    return !!error || ((data || []) as Array<{ intake: unknown }>).some((r) => isUnder21({ birth_date: readJoiner(r.intake)?.birthDate ?? null }));
+  } catch { return true; }
+}
+
+/**
  * The link to the iPhone app for one approved member (`approved_app_link`): the `updateUrl` of the app setting `native_min_version`,
  * the same link the app's own update button opens. undefined = say nothing: the switch is off, there is no such link, the person is
  * not approved or not in the club, they asked to join from the app and so have it, or they are known to be under 21: marked so, or by a birth date on the account or on the request. With no birth date

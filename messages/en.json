@@ -3166,7 +3166,7 @@
     "details_allFilled": "All filled in",
     "details_left": "{left, plural, =1 {# more detail} other {# more details}}",
     "details_leftSave": "{left, plural, =1 {1 left} other {# left}} · Save",
-    "details_sub": "Checking it's all correct. What you filled in at sign-up is already here; you can fix any row.",
+    "details_sub": "Checking it's all correct. What we already know is here; you can fix any row.",
     "dialogLabel": "App setup",
     "done_bothConnected": "Strava and Garmin connected",
     "done_browser": "Continuing in the browser",
