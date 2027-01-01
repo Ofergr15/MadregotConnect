@@ -19,7 +19,8 @@ import { useTranslations } from 'next-intl';
 import { INSTALL_KEY } from '@/lib/auth/install-key';
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { getSupabase } from '@/lib/supabase/client';
-import { apiFetcher } from '@/lib/api';
+import { AccountChoice } from '@/components/auth/AccountChoice';
+import { apiFetcher, apiHeaders } from '@/lib/api';
 import { postLoginPath } from '@/lib/auth/landing';
 import { ONBOARDING_V2_KEY } from '@/lib/install/v2';
 import { useIsComputer } from '@/lib/install/use-computer';
@@ -29,7 +30,14 @@ import {
   JOURNEY, JourneyCard, JourneyHero, JourneyScreen, JourneyTracker, PrimaryButton, SecondaryButton,
 } from '@/components/onboarding/journey-ui';
 
-type Who = { firstName: string | null; maskedEmail: string };
+type Who = { firstName: string | null; maskedEmail: string; mine?: boolean };
+
+/** Whose link this is; null when nobody's. Signed in, the answer also says whether it is this account's. */
+async function askWho(token: string, signedIn: boolean): Promise<Who | null> {
+  const headers = signedIn ? await apiHeaders(true) : { 'Content-Type': 'application/json' };
+  const res = await fetch('/api/auth/email-code', { method: 'POST', headers, body: JSON.stringify({ action: 'who', token }) });
+  return res.ok ? res.json() : null;
+}
 
 /** How long "שליחת קוד חדש" waits after a send. */
 const RESEND_SECONDS = 30;
@@ -43,6 +51,8 @@ export default function WelcomePage() {
   const [ios, setIos] = useState(false);
   const [token, setToken] = useState('');
   const [who, setWho] = useState<Who | null>(null);
+  // The link is somebody else's than the account signed in here: whose, and who is in.
+  const [otherIn, setOtherIn] = useState<{ name: string; linkOf: string } | null>(null);
   const [unknown, setUnknown] = useState(false);
   // The unknown-link sign-in: the address typed here.
   const [typedEmail, setTypedEmail] = useState('');
@@ -57,6 +67,12 @@ export default function WelcomePage() {
   const [cooldown, setCooldown] = useState(0);
   const codeRef = useRef<HTMLInputElement>(null);
   const help = helpWhatsAppHref('היי, אני בכניסה לאפליקציה של מדרגות והקוד במייל לא מגיע');
+
+  const goIn = useRef(async () => {
+    // Already signed in (the installed app's next opens): an academy-only trainee lands on Today.
+    const me = await apiFetcher<{ academyOnly?: boolean }>('/api/auth/me').catch(() => null);
+    router.replace(postLoginPath({ isAcademy: !!me?.academyOnly, groupId: null }));
+  });
 
   useEffect(() => {
     setStandalone(isStandalone());
@@ -75,9 +91,15 @@ export default function WelcomePage() {
       const supabase = getSupabase();
       const { data } = await supabase.auth.getSession();
       if (data.session && localStorage.getItem('athlete_id')) {
-        // Already signed in (the installed app's next opens): an academy-only trainee lands on Today.
-        const me = await apiFetcher<{ academyOnly?: boolean }>('/api/auth/me').catch(() => null);
-        router.replace(postLoginPath({ isAcademy: !!me?.academyOnly, groupId: null }));
+        // Android opens every link in the installed app, where somebody else may be signed in: then
+        // they choose. A link nobody knows, or no answer, goes in as before. So does an iPhone's icon, which
+        // may carry an old link and never receives a new one.
+        const link = t && !(isStandalone() && isIosDevice()) ? await askWho(t, true).catch(() => null) : null;
+        if (link && link.mine === false) {
+          setOtherIn({ name: localStorage.getItem('athlete_name') || '', linkOf: link.firstName || link.maskedEmail });
+          return;
+        }
+        goIn.current();
         return;
       }
       if (INSTALL_KEY.test(k)) {
@@ -90,9 +112,9 @@ export default function WelcomePage() {
         // Spent or expired: the ordinary sign-in below, nothing lost.
       }
       if (!t) { setUnknown(true); return; }
-      const res = await fetch('/api/auth/email-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'who', token: t }) });
-      if (!res.ok) { setUnknown(true); return; }
-      setWho(await res.json());
+      const link = await askWho(t, false);
+      if (!link) { setUnknown(true); return; }
+      setWho(link);
     })().catch(() => setUnknown(true));
   }, [router]);
 
@@ -153,6 +175,8 @@ export default function WelcomePage() {
       if (failed) requestAnimationFrame(() => codeRef.current?.focus());
     }
   };
+
+  if (otherIn) return <AccountChoice {...otherIn} next={`/welcome?t=${encodeURIComponent(token)}`} onStay={() => void goIn.current()} />;
 
   // The address the code goes to: masked by the link, or the one they typed.
   const to = unknown ? typedEmail.trim() : who?.maskedEmail || '';

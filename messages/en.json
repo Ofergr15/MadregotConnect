@@ -13903,6 +13903,16 @@
     "preview": "Preview — the coach space is off for everyone",
     "runnerSheet": "Runner card"
   },
+  "accountChoice": {
+    "title": "Signed in here as <bdi>{name}</bdi>",
+    "titleNoName": "Already signed in here",
+    "linkOf": "This link is for <bdi>{who}</bdi>.",
+    "note": "You can switch accounts. The current one will be signed out on this device.",
+    "enterAs": "Sign in as <bdi>{who}</bdi>",
+    "otherAccount": "Sign in with another account",
+    "stay": "Continue as <bdi>{name}</bdi>",
+    "stayNoName": "Continue to the app"
+  },
   "emailCodeSheet": {
     "missingEmail": "The email is missing",
     "missingCode": "All 6 digits are needed",

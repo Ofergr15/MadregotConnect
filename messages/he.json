@@ -13903,6 +13903,16 @@
     "preview": "תצוגה מקדימה — אזור המאמן כבוי לכולם",
     "runnerSheet": "כרטיס רץ"
   },
+  "accountChoice": {
+    "title": "מחוברים כאן בשם <bdi>{name}</bdi>",
+    "titleNoName": "כבר מחוברים כאן",
+    "linkOf": "הקישור הזה של <bdi>{who}</bdi>.",
+    "note": "אפשר להחליף חשבון, והחשבון הנוכחי יתנתק מהמכשיר הזה.",
+    "enterAs": "כניסה בשם <bdi>{who}</bdi>",
+    "otherAccount": "כניסה עם חשבון אחר",
+    "stay": "להמשיך בשם <bdi>{name}</bdi>",
+    "stayNoName": "להמשיך לאפליקציה"
+  },
   "emailCodeSheet": {
     "missingEmail": "חסר אימייל",
     "missingCode": "צריך את כל 6 הספרות",

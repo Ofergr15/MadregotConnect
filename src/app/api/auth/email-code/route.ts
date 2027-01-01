@@ -1,5 +1,6 @@
 import { errorCode, errorWord } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
+import { requireSession } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
@@ -256,13 +257,17 @@ export async function POST(request: Request) {
     if (!token) return NextResponse.json({ error: 'unknown-link' }, { status: 404 });
     const member = await memberFor(supabase, email);
     if (!member) return NextResponse.json({ error: 'unknown-link' }, { status: 404 });
+    // Asked from a browser with an open session: whether the link is that account's own, so the page
+    // can offer a choice. Left out when the session does not answer.
+    const me = request.headers.get('authorization') ? await requireSession(request).catch(() => null) : null;
+    const mine = me?.ok ? { mine: me.user.athleteId === member.id } : {};
     // Signed in before: enough to know which inbox to open, and no name.
-    if (await inviteTokenSpent(supabase, member.id).catch(() => true)) return NextResponse.json({ firstName: null, maskedEmail: maskEmail(email) });
+    if (await inviteTokenSpent(supabase, member.id).catch(() => true)) return NextResponse.json({ firstName: null, maskedEmail: maskEmail(email), ...mine });
     // The name they typed on the form (migration 131) reads better than the roster's
     // Latin placeholder, which for a /register applicant is made from the address.
     const { data: req } = await supabase.from('signup_requests').select('full_name').eq('athlete_id', member.id).not('full_name', 'is', null).limit(1).maybeSingle();
     const name = (req?.full_name as string | undefined) || member.name || '';
-    return NextResponse.json({ firstName: name.split(/\s+/)[0] || null, maskedEmail: maskEmail(email) });
+    return NextResponse.json({ firstName: name.split(/\s+/)[0] || null, maskedEmail: maskEmail(email), ...mine });
   }
 
   // With a join link the address is the club's own: whoever holds the link was sent it.

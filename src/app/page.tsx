@@ -2,7 +2,7 @@
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { postLoginPath } from '@/lib/auth/landing';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { israelToday } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { Trophy, Users, Zap, Heart, Camera, Loader2, Shield, Route, Activity, Clock } from 'lucide-react';
@@ -13,7 +13,9 @@ import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { Figure } from '@/components/Figure';
 import { Sheet, Button, LoadingBlock, BigStat } from '@/components/ui';
 import { EmailCodeSheet } from '@/components/auth/EmailCodeSheet';
+import { AccountChoice } from '@/components/auth/AccountChoice';
 import { consumeSigninFlag } from '@/lib/auth/login-link';
+import { pageOpenedByLink } from '@/lib/install/opened-by-link';
 import { InstallGuide } from '@/components/install/InstallGuide';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { detectInstallPlatform } from '@/lib/install/platform';
@@ -64,12 +66,20 @@ export default function HomePage() {
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   // "No Strava? A code by email" (lib/auth/email-code): the way in for a member without Strava.
   const [showEmailCode, setShowEmailCode] = useState(false);
+  // The installed site, opened by a sign-in link while somebody is signed in: they choose, instead
+  // of landing in that person's feed with a sign-out to look for first.
+  const askedToSignIn = useRef(false);
+  const [signedInAs, setSignedInAs] = useState<string | null>(null);
+  // The installed site, opened by a link to the site's address: the club's page, signed in or not.
+  // `club` until they tap the sign-in, which is also a signed-in member's one tap to the feed.
+  const [byLink, setByLink] = useState<'club' | 'entered' | 'no' | null>(null);
   // Sign-in is email + code only (2026-11-25): every "כניסה" opens EmailCodeSheet.
   // Strava/Google are no longer sign-in buttons; their routes still serve deep links.
   // /login forwards here with ?signin=1 (lib/auth/login-link) so direct sign-in links open the sheet.
   useEffect(() => {
     const { open, rest } = consumeSigninFlag(window.location.search);
     if (!open) return;
+    askedToSignIn.current = detectInstallPlatform() === 'standalone';
     setShowEmailCode(true);
     window.history.replaceState({}, '', rest);
   }, []);
@@ -108,7 +118,10 @@ export default function HomePage() {
   };
   // The installed app is for members: it opens on the sign-in itself.
   useEffect(() => {
-    if (detectInstallPlatform() === 'standalone') setShowEmailCode(true);
+    const standalone = detectInstallPlatform() === 'standalone';
+    const link = pageOpenedByLink(standalone);
+    setByLink(link ? 'club' : 'no');
+    if (standalone && !link) setShowEmailCode(true);
   }, []);
 
   // A member who is already in the app must never be shown the login screen.
@@ -125,6 +138,8 @@ export default function HomePage() {
   // null when this browser genuinely never logged in, which is the only case
   // that should see the marketing page.
   useEffect(() => {
+    if (byLink === null) return;
+    if (byLink === 'club') { setChecking(false); return; }
     let cancelled = false;
     let running = false;
     // Once the device cookie has come back empty, it will stay empty until a
@@ -171,6 +186,12 @@ export default function HomePage() {
       }
     };
 
+    const goIn = () => {
+      if (!askedToSignIn.current) return router.replace('/auth/resolve');
+      setSignedInAs(localStorage.getItem('athlete_name') || '');
+      setChecking(false);
+    };
+
     const settle = async () => {
       if (running || cancelled) return;
       running = true;
@@ -180,7 +201,7 @@ export default function HomePage() {
         } = await supabase.auth.getSession();
         if (cancelled) return;
         if (session) {
-          router.replace('/auth/resolve');
+          goIn();
           return;
         }
         if (await claimPendingLogin()) {
@@ -195,8 +216,10 @@ export default function HomePage() {
         const token = await trySilentReauth();
         if (cancelled) return;
         if (token) {
-          router.replace('/auth/resolve');
+          goIn();
         } else {
+          // Nobody is signed in: whoever signs in from here on is the one who asked.
+          askedToSignIn.current = false;
           reauthFailed = true;
           setChecking(false);
         }
@@ -222,7 +245,7 @@ export default function HomePage() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
-  }, [router]);
+  }, [router, byLink]);
 
   useEffect(() => {
     fetch('/api/public/stats')
@@ -298,13 +321,16 @@ export default function HomePage() {
     );
   }
 
+  if (signedInAs !== null) return <AccountChoice name={signedInAs} next="/?signin=1" onStay={() => router.replace('/auth/resolve')} />;
+
   // The sign-in takes the whole page. A failed one opens it with its reason.
   if (showEmailCode || resolveError) return <EmailCodeSheet open onOpenChange={onSheet} notice={resolveError} />;
 
-  // A visitor on the website gets the club's landing page. The installed app keeps the page below.
-  if (detectInstallPlatform() !== 'standalone') {
+  // A visitor on the website gets the club's landing page, and so does a link opened in the installed
+  // site (byLink). Otherwise the installed app keeps the page below.
+  if (byLink === 'club' || byLink === 'entered' || detectInstallPlatform() !== 'standalone') {
     return (
-      <NewHome onSignIn={() => setShowEmailCode(true)} />
+      <NewHome onSignIn={() => { if (byLink === 'club') { setChecking(true); setByLink('entered'); } setShowEmailCode(true); }} />
     );
   }
 
