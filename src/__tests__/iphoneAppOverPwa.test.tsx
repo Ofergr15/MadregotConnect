@@ -24,16 +24,16 @@ describe('the first step after the approval', () => {
     expect(html).toContain(`href="${LINK}"`);
     expect(html).toContain(he.setupGate.app_step2);
     expect(html).toContain(he.setupGate.app_skip);
-    expect(html).not.toContain('install-video');
+    expect(html).not.toContain('install-iphone-steps');
   });
   it('no download link: the home screen guide, as before', () => {
     now.link = null;
-    expect(draw()).toContain('install-video');
+    expect(draw()).toContain('install-iphone-steps');
     expect(draw()).not.toContain('setup-iphone-app');
   });
   it('not known yet: neither, so the wrong one never flashes', () => {
     now.link = undefined;
-    expect(draw()).not.toMatch(/install-video|setup-iphone-app/);
+    expect(draw()).not.toMatch(/install-iphone-steps|setup-iphone-app/);
   });
   it('known to be under 21, or not an iPhone: the website', () => {
     expect(draw(`${new Date().getFullYear() - 18}-01-01`)).not.toContain('setup-iphone-app');

@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ShieldOff, Clock } from 'lucide-react';
-import { Card, Button } from '@/components/ui';
+import { JourneyHero, JourneyScreen, PrimaryButton } from '@/components/onboarding/journey-ui';
 import { getSupabase } from '@/lib/supabase/client';
 import { signOutEverywhere } from '@/lib/auth/sign-out';
 import type { BlockedMembership } from '@/lib/auth/membership';
@@ -71,45 +70,18 @@ export function AccessBlocked({ membership }: { membership: BlockedMembership })
   // One key prefix per state, so the three messages can't be mixed up by an
   // inverted boolean the way `pending ? … : …` was starting to.
   const state = membership === 'pending' ? 'pending' : membership === 'inactive' ? 'revoked' : 'none';
-  // A clock means "this is in progress"; the crossed shield means "this is not".
-  const Icon = state === 'pending' ? Clock : ShieldOff;
 
   return (
-    <div className="min-h-[100dvh] bg-page flex items-center justify-center p-4">
-      <Card className="w-full max-w-md text-center">
-        <div className="flex items-center justify-center">
-          <img src="/images/logo.png" alt="Madregot" className="h-9 w-9 object-contain" />
-        </div>
-
-        <div className="flex flex-col items-center px-2 pt-8 pb-2">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-card bg-page">
-            <Icon className="h-6 w-6 text-ink-400" />
-          </div>
-
-          <h1 className="text-lg font-bold text-ink-700">{t(`${state}Title`)}</h1>
-          <p className="mt-2 max-w-[300px] text-sm leading-relaxed text-ink-400">
-            {t(`${state}Body`)}
-          </p>
-
-          {email && (
-            // ltr + a tile, because an email address inside RTL Hebrew text
-            // otherwise renders with its punctuation flipped to the wrong end.
-            <p
-              dir="ltr"
-              className="mt-4 max-w-full truncate rounded-tile bg-page px-3 py-1.5 text-xs text-ink-500"
-            >
-              {email}
-            </p>
-          )}
-
-          <div className="mt-6 flex w-full flex-col items-center gap-2">
-            <Button onClick={signOut} disabled={signingOut} className="w-full max-w-[260px]">
-              {signingOut ? t('signingOut') : t('switchAccount')}
-            </Button>
-            <p className="mt-1 text-xs leading-relaxed text-ink-400">{t(`${state}Hint`)}</p>
-          </div>
-        </div>
-      </Card>
-    </div>
+    <JourneyScreen
+      hero={<JourneyHero title={t(`${state}Title`)} subtitle={t(`${state}Body`)} />}
+      actions={<PrimaryButton onClick={signOut} disabled={signingOut}>{signingOut ? t('signingOut') : t('switchAccount')}</PrimaryButton>}
+    >
+      {email && (
+        // ltr + a tile, because an email address inside RTL Hebrew text
+        // otherwise renders with its punctuation flipped to the wrong end.
+        <p dir="ltr" className="mx-auto max-w-full truncate rounded-2xl bg-white px-4 py-2 text-[15px] font-semibold text-ink-900">{email}</p>
+      )}
+      <p className="text-center text-[15px] leading-relaxed text-[#55555B]">{t(`${state}Hint`)}</p>
+    </JourneyScreen>
   );
 }

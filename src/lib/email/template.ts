@@ -215,8 +215,8 @@ ${preheader}
 <tr><td align="center" style="padding: 16px 10px 28px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" dir="rtl" style="width: 100%; max-width: 560px; background-color: #ffffff; border-radius: 20px; border-collapse: separate; overflow: hidden;">
 
-  <tr><td align="right" style="padding: 18px 20px 16px;">
-    <img src="${LOGO}" width="122" height="32" alt="MADREGOT CLUB" style="display: block; width: 122px; height: 32px; border: 0; font-family: ${FONT}; font-size: 16px; font-weight: 800; color: ${INK};" />
+  <tr><td align="center" style="padding: 18px 20px 16px; text-align: center;">
+    <img src="${LOGO}" width="122" height="32" alt="MADREGOT CLUB" style="display: inline-block; width: 122px; height: 32px; border: 0; font-family: ${FONT}; font-size: 16px; font-weight: 800; color: ${INK};" />
   </td></tr>
 
 ${blocks.photo ? `  <tr><td bgcolor="${PAGE}" style="font-size: 0; line-height: 0;"><img src="${APP_URL}/images/mail/${blocks.photo}.jpg" width="560" alt="" style="display: block; width: 100%; max-width: 560px; height: auto; border: 0;" /></td></tr>

@@ -103,34 +103,19 @@ export function CrashScreen({
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
-        background: '#DFDFDF',
-        fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+        background: '#F6F5F1',
+        fontFamily: 'Heebo, system-ui, -apple-system, "Segoe UI", sans-serif',
         color: '#1D1E26',
       }}
     >
       <div style={{ maxWidth: '380px', width: '100%', textAlign: 'center' }}>
-        <div
-          aria-hidden="true"
-          style={{
-            width: '56px',
-            height: '56px',
-            margin: '0 auto 18px',
-            borderRadius: '9999px',
-            background: '#FFFFFF',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '26px',
-            lineHeight: 1,
-          }}
-        >
-          {stale ? '↻' : '!'}
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element -- plain elements only, see above */}
+        <img src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} style={{ display: 'block', margin: '0 auto 20px', width: '168px', height: '44px' }} />
 
-        <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 10px' }}>
+        <h1 style={{ fontSize: '30px', lineHeight: 1.15, fontWeight: 700, margin: '0 0 10px' }}>
           {stale ? copy.staleTitle : copy.title}
         </h1>
-        <p style={{ fontSize: '15px', lineHeight: 1.6, color: '#2D2E38', margin: '0 0 22px' }}>
+        <p style={{ fontSize: '16px', lineHeight: 1.5, color: '#55555B', margin: '0 0 22px' }}>
           {stale ? copy.staleBody : copy.body}
         </p>
 
@@ -142,12 +127,13 @@ export function CrashScreen({
               style={{
                 appearance: 'none',
                 border: 'none',
-                borderRadius: '9999px',
+                borderRadius: '18px',
+                minHeight: '56px',
                 padding: '14px 20px',
-                fontSize: '16px',
+                fontSize: '17px',
                 fontWeight: 700,
                 color: '#FFFFFF',
-                background: '#1525FF',
+                background: '#1D1E26',
                 cursor: 'pointer',
               }}
             >
@@ -163,13 +149,14 @@ export function CrashScreen({
             }}
             style={{
               appearance: 'none',
-              borderRadius: '9999px',
+              borderRadius: '18px',
+              minHeight: '56px',
               padding: '14px 20px',
-              fontSize: '16px',
-              fontWeight: 600,
+              fontSize: '17px',
+              fontWeight: 700,
               color: '#1D1E26',
               background: '#FFFFFF',
-              border: '1px solid rgba(0,0,0,0.08)',
+              border: '1.5px solid #1D1E26',
               cursor: working ? 'default' : 'pointer',
               opacity: working ? 0.6 : 1,
             }}
@@ -184,11 +171,10 @@ export function CrashScreen({
             <a
               href="/"
               style={{
-                fontSize: '14px',
-                fontWeight: 600,
-                color: '#4F4F4F', // ink-500: #656565 measured 4.37:1 on this #DFDFDF page (axe, task 68)
-                textDecoration: 'none',
-                padding: '8px',
+                fontSize: '16px',
+                color: '#55555B',
+                textDecoration: 'underline',
+                padding: '12px',
               }}
             >
               {copy.home}

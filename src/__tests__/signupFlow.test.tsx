@@ -124,6 +124,12 @@ describe('the switch', () => {
     expect((await signupFlowSwitches(1_000)).on).toBe(true);
     expect(await signupFlowSwitches(40_000)).toEqual({ on: false, u21: false });
   });
+  it('a read that fails never brings the old form back', async () => {
+    forgetSignupSwitches();
+    const real = db.client;
+    db.client = { from: () => { throw new Error('down'); } } as never;
+    try { expect(await signupFlowSwitches(0)).toEqual({ on: true, u21: true }); } finally { db.client = real; }
+  });
 });
 
 describe('the page', () => {

@@ -87,7 +87,7 @@ export function ClubCirclePreview({ title, text }: { title: string; text: string
       <div className="mcel-sheet rounded-[22px] bg-card px-6 pb-5 pt-3 text-center">
         <span className="cring brand mx-auto block h-[72px] w-[72px] rounded-full p-[3px]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/logo.png" alt="" className="block h-full w-full rounded-full border-[3px] border-card bg-white object-contain p-1" />
+          <img src="/images/icon-192.png" alt="" className="block h-full w-full rounded-full border-[3px] border-card bg-white object-cover" />
         </span>
         <h3 className="mt-3 text-[19px] font-black leading-tight text-ink-900">{title || t('titleHint')}</h3>
         <p className="mt-1.5 whitespace-pre-line text-[14.5px] leading-relaxed text-ink-700">{text || t('textHint')}</p>
@@ -126,7 +126,7 @@ export function LockPreview({ title, body, framed }: { title: string; body: stri
       <div className="rounded-[16px] bg-white/90 px-3.5 py-2.5 backdrop-blur">
         <div className="flex items-center gap-2 text-xs font-bold text-ink-400">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/logo.png" alt="" className="h-5 w-5 rounded-[5px] bg-white object-contain" />MADREGOT<span className="ms-auto font-normal">{t('now')}</span>
+          <img src="/images/icon-192.png" alt="" className="h-5 w-5 rounded-[5px] bg-white object-cover" />MADREGOT<span className="ms-auto font-normal">{t('now')}</span>
         </div>
         <p dir="auto" className="mt-1 text-[15px] font-bold leading-snug text-ink-900">{title || t('titleShort')}</p>
         {body && <p dir="auto" className="line-clamp-2 text-[15px] leading-snug text-ink-700">{body}</p>}

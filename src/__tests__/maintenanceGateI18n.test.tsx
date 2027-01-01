@@ -39,7 +39,7 @@ describe('MaintenanceGate copy', () => {
     answer.value = { maintenance: true, allowed: false, identified: true, superUser: true };
     const { container } = show('he');
     const text = container.textContent ?? '';
-    expect(text).toContain('בונים מחדש את המדרגות 🚧');
+    expect(text).toContain('בונים מחדש את המדרגות');
     expect(text).toContain('הצוות שלנו עובד על שדרוג. נחזור בקרוב!');
     expect(text).toContain("We're rebuilding the stairs — back soon.");
     expect(text).toContain('כבה מצב תחזוקה');

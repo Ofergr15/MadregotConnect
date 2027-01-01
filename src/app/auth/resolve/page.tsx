@@ -274,7 +274,7 @@ export default function AuthResolvePage() {
   }
 
   return (
-    <div className="min-h-viewport bg-page flex items-center justify-center">
+    <div className="min-h-viewport bg-[#F6F5F1] flex items-center justify-center">
       <div className="text-center px-6" role="status" dir="rtl">
         {/* Hidden because there is nothing to show — this screen always redirects,
             and visually it is one spinner. But it had no heading at all, so a
@@ -286,8 +286,8 @@ export default function AuthResolvePage() {
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ink-900 mx-auto mb-4"></div>
         {stalled ? (
           <>
-            <p className="text-ink-700 text-sm font-bold">{t('resolveStalledTitle')}</p>
-            <p className="text-ink-400 text-13 mt-2 max-w-[280px] mx-auto leading-relaxed">
+            <p className="text-[22px] font-bold leading-tight text-ink-900">{t('resolveStalledTitle')}</p>
+            <p className="mx-auto mt-2 max-w-[300px] text-[16px] leading-relaxed text-[#55555B]">
               {t('resolveStalledBody')}
             </p>
             {/* A full document load rather than a <Link>, which is why it is a
@@ -297,13 +297,13 @@ export default function AuthResolvePage() {
             <button
               type="button"
               onClick={() => window.location.assign('/')}
-              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-pill bg-brand-600 px-6 text-[15px] font-bold text-white active:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+              className="mt-5 inline-flex min-h-[56px] w-full max-w-[300px] items-center justify-center rounded-[18px] bg-ink-900 px-6 text-[17px] font-bold text-white active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-900 focus-visible:ring-offset-2"
             >
               {t('resolveRetry')}
             </button>
           </>
         ) : (
-          <p className="text-ink-400 text-sm" aria-hidden="true">{t('resolveConnecting')}</p>
+          <p className="text-[15px] text-[#55555B]" aria-hidden="true">{t('resolveConnecting')}</p>
         )}
       </div>
     </div>

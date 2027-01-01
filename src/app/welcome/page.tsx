@@ -184,7 +184,7 @@ export default function WelcomePage() {
   const hero = (
     <JourneyHero
       eyebrow={standalone && !computer ? 'ההתקנה הצליחה 🎉' : 'מועדון הריצה של מדרגות'}
-      title={who.firstName ? `שלום, ${who.firstName} 👋` : 'ברוכים הבאים 👋'}
+      title={who.firstName ? `שלום, ${who.firstName}` : 'ברוכים הבאים'}
       subtitle="נשאר רק להיכנס, פעם אחת"
     />
   );
