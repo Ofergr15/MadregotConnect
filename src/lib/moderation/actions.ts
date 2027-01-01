@@ -8,7 +8,7 @@
 // "Hide" uses each target's own soft delete, so every existing reader already respects it:
 //   feed_item / comment         → deleted_at = now() (the feed and the comment counters skip it)
 //   *_chat_message / academy    → Stream soft delete (the bubble reads "deleted" for everyone)
-//   meetup_message, workout_share → the words are replaced for good (these rows have no soft delete)
+//   meetup_message, workout_share, member_message → the words are replaced for good (these rows have no soft delete)
 //   photo                       → not hideable here (Drive photos aren't ours to delete) → 422
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StreamChat } from 'stream-chat';
@@ -37,6 +37,7 @@ const STREAM_TARGETS = new Set(['run_chat_message', 'academy_message', 'group_ch
 const REPLACED: Record<string, { table: string; column: string } | undefined> = {
   meetup_message: { table: 'run_meetup_messages', column: 'body' },
   workout_share: { table: 'workout_shares', column: 'message' },
+  member_message: { table: 'member_messages', column: 'body' },
 };
 
 export const isHideable = (targetType: string) =>

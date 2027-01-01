@@ -10,13 +10,13 @@ import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { neutralHeldCopy, pushNeutralTextOn } from '@/lib/notifications/neutral-push';
 import { deferredCategory, deferredStillEligible, mayTryAgain } from '@/lib/notifications/quiet-deferred';
-import { pickBilingual, SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
+import { pickBilingual, surveyReminderBody } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 import { nextRecurrence } from '@/lib/notifications/scheduling';
-import { REMINDER_KIND } from '@/lib/survey-reminders';
+import { isReminderKind, reminderWho } from '@/lib/survey-reminders';
 import { notifySurveyNonResponders } from '@/lib/surveys';
 import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
 import { stopsBefore, markSent, startSending, withApproval, withGateOff } from '@/lib/notifications/send-approval';
@@ -116,7 +116,7 @@ async function run(request: Request) {
       // A poll's reminder ends 'silent', not 'sent': it went only to whoever had not answered,
       // so it must not land in everybody's inbox (which lists 'sent' rows by audience).
       // A held-over quiet-hours alert is silent too: its inbox row was written when it first fired.
-      const reminder = n.kind === REMINDER_KIND || n.kind === QUIET_DEFERRED_KIND;
+      const reminder = isReminderKind(n.kind) || n.kind === QUIET_DEFERRED_KIND;
       const claim = recurring
         ? { next_run_at: nextRecurrence(n.next_run_at, n.recur_interval, n.recur_unit, Date.now()), last_sent_at: nowIso, updated_at: nowIso }
         : { status: reminder ? 'silent' : 'sent', last_sent_at: nowIso, updated_at: nowIso };
@@ -165,8 +165,8 @@ async function run(request: Request) {
         results.push({ id: n.id, sent });
         continue;
       }
-      // A poll's reminder (lib/survey-reminders): only to the people who still haven't
-      // answered, and nothing once the poll has closed.
+      // A poll's reminder (lib/survey-reminders): only to the people its kind names (who still
+      // hasn't answered, unless the staff chose otherwise), and nothing once the poll has closed.
       if (reminder) {
         const sent = n.survey_id ? await passed(() => surveyReminder(n)) : 0;
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
@@ -240,7 +240,7 @@ async function giveBack(
   if (error) console.error('[cron/notifications] not given back, so not sent:', n.id, errorCode(error));
 }
 
-async function surveyReminder(n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
+async function surveyReminder(n: { kind: string; survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
   const { data: survey, error } = await createServerClient({ shortReads: true }).from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
   if (error) throw new PeopleNotRead('the poll', error);
   const closes = (survey as { closes_at?: string | null } | null)?.closes_at;
@@ -249,7 +249,8 @@ async function surveyReminder(n: { survey_id: string; audience_type: string; aud
     surveyId: n.survey_id,
     audienceType: n.audience_type,
     audienceId: n.audience_id,
-    copy: (locale) => ({ title: n.title_he, body: locale === 'en' ? SURVEY_REMIND_BODY.en : n.body_he }),
+    who: reminderWho(n.kind),
+    copy: (locale) => ({ title: n.title_he, body: surveyReminderBody(n.body_he, locale) }),
     tag: `survey-reminder-${n.id}`,
     shortReads: true,
   });

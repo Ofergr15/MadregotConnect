@@ -264,7 +264,7 @@ describe('poll reminders', () => {
     const { db, queries } = fakeDb();
     await cancelSurveyReminders(db, 's1');
     expect(arg(queries[0], 'update')).toMatchObject({ status: 'cancelled' });
-    expect(queries[0].calls.slice(1)).toEqual([['eq', 'survey_id', 's1'], ['eq', 'kind', 'survey_reminder'], ['eq', 'status', 'scheduled']]);
+    expect(queries[0].calls.slice(1)).toEqual([['eq', 'survey_id', 's1'], ['in', 'kind', ['survey_reminder', 'survey_reminder_all', 'survey_reminder_answered']], ['eq', 'status', 'scheduled']]);
   });
 });
 
