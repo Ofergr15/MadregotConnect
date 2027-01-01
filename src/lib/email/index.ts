@@ -279,7 +279,7 @@ export async function notifyJoinReminder(user: { appLink?: string; email: string
  * "Continue on the phone" (the /join screen on a computer, ContinueOnPhone): the
  * same personal link, to open on the phone, where the install guide takes over.
  */
-export async function notifyPhoneLink(user: { email: string; token: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
+export async function notifyPhoneLink(user: { appLink?: string; email: string; token: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
   return sendEmail({
     template: 'phone_link',
     to: user.email,

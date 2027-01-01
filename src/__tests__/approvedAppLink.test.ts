@@ -37,6 +37,7 @@ const signup = (await import('@/app/api/public/signup/route')).POST;
 const decide = (await import('@/app/api/admin/registrations/approve/route')).POST;
 const approveAccount = (await import('@/app/api/admin/approve/route')).POST;
 const joinGroups = (await import('@/app/api/join/groups/route')).GET;
+const phoneLink = (await import('@/app/api/join/phone-link/route')).POST;
 const { resendJoinLink } = await import('@/lib/admin/join-link-resend');
 const { approvedAppLink } = await import('@/lib/onboarding/app-link');
 const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
@@ -135,7 +136,7 @@ describe('who', () => {
     ['21 or more by the request', {}, ADULT, true],
     ['staff with a birth date', { birth_date: ADULT, role: 'coach' }, null, true],
     ['an academy trainee with a birth date', { birth_date: ADULT, is_academy: true }, null, true],
-    ['no birth date anywhere', {}, null, false],
+    ['no birth date anywhere', {}, null, true],
     ['under 21 by the account', { birth_date: young() }, null, false],
     ['under 21 by the request', {}, young(), false],
     ['the two dates disagree', { birth_date: ADULT }, young(), false],
@@ -164,7 +165,8 @@ describe('who', () => {
       const set = () => { on(); if (both) flag('signup_approved_mail_app'); };
       const { mail, page: json } = await run(set, { from: 'app' });
       expect(mail.html).not.toContain(LINK);
-      expect(mail.html.includes('לפתיחת האפליקציה')).toBe(both);
+      expect(mail.html).toContain('לפתיחת האפליקציה');
+      expect(mail.html).not.toContain('מוסיפים למסך הבית');
       expect(json).not.toContain('appLink');
     }
   });
@@ -176,6 +178,11 @@ describe('who', () => {
 });
 
 describe('the other ways an approval is mailed', () => {
+  it.each([true, false])('"continue on the phone", asked on a computer (switch %s)', async (is) => {
+    setting(LINK); if (is) flag(); row({ invite_token: 'tok-n-0123456789abcdef' });
+    expect((await phoneLink(post({ token: 'tok-n-0123456789abcdef' }))).status).toBe(200);
+    expect(sent.filter((m) => m.template === 'phone_link').map((m) => m.html.includes(LINK))).toEqual([is]);
+  });
   const row = (more: object) => db.tables.athletes.push({ id: 'n', email: NOA, name: 'Noa Barak', coach_id: COACH_ID, group_id: 'g1', status: 'invited', approved: true, is_youth: false, invite_token: 'tok-n', birth_date: ADULT, role: null, extra_roles: [], ...more });
   it.each([true, false])('an approval from the members\' list, with somebody not signed in yet (switch %s)', async (is) => {
     setting(LINK); if (is) flag(); row({});
