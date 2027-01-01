@@ -19,9 +19,9 @@ import { cn } from '@/lib/utils';
  * looking at a screen that says "wait for the coach" while their real account sits
  * in the roster with all their history in it.
  *
- * So the screen asks. They type the address they joined with, the link goes to THAT
- * MAILBOX, and clicking it merges the two rows: the typed address is never trusted,
- * it only decides where the proof is sent. See /api/auth/claim-member.
+ * So the screen asks. They type the address they joined with, and the owner
+ * gets a mail with the link that merges the two rows: the typed address is never trusted,
+ * so the owner checks who it is. See /api/auth/claim-member.
  *
  * Folded shut by default. Most people on this screen really are new and waiting for
  * an approval, and an email field is the wrong thing to put in front of them —
@@ -121,7 +121,7 @@ export default function ClaimExistingAccount() {
             placeholder={t('emailPlaceholder')}
             className="mt-1 w-full min-h-[44px] bg-page border border-ink-300 rounded-2xl px-4 py-3 text-base text-ink-700 placeholder-ink-400 text-left focus:outline-none focus:ring-2 focus:ring-brand-600"
           />
-          {/* To everybody, whatever they typed: staff are never mailed a link, and must not learn it from here. */}
+          {/* To everybody, whatever they typed: no link is made for staff, and they must not learn it from here. */}
           <p className="mt-2 text-13 text-ink-400 leading-relaxed">{t('codeWay')}</p>
           {error && <p className="mt-2 text-13 font-semibold text-accent-red-ink">{error}</p>}
           <div className="mt-3 flex items-center gap-2">

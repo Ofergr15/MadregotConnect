@@ -1,3 +1,4 @@
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { randomBytes } from 'crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import { APP_URL } from '@/lib/constants';
@@ -79,6 +80,7 @@ export async function resendJoinLink(
     athleteId: reqRow.athlete_id,
     signupRequestId: id,
     v2,
+    ...(await mailPerson(supabase as never, reqRow.athlete_id, id)),
     app: await appApprovalMail(supabase as never, id, reqRow.athlete_id),
     appLink: await approvedAppLink(supabase as never, reqRow.athlete_id),
   });

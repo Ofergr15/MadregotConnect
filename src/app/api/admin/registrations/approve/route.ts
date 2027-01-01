@@ -1,3 +1,4 @@
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { copySignupGender } from '@/lib/join/copy-gender';
 import { errorCode } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
@@ -423,13 +424,14 @@ export async function POST(request: Request) {
       // /api/admin/approve sends them.
       const left = (reqRow as { notify_email?: string | null }).notify_email;
       if (left) {
-        const mail = await notifyUserApproved({ name: existing?.name || reqRow.full_name || '', email: left, groupName, via: 'strava', appLink: await approvedAppLink(supabase as never, athleteId) });
+        const mail = await notifyUserApproved({ name: existing?.name || reqRow.full_name || '', email: left, groupName, via: 'strava', gender: (await mailPerson(supabase as never, athleteId, id)).gender, appLink: await approvedAppLink(supabase as never, athleteId) });
         emailed = mail.ok;
         emailReason = mail.ok ? null : mail.code;
       } else {
         emailReason = 'no-address';
       }
     } else {
+      const person = await mailPerson(supabase as never, athleteId, id);
       const mail = await notifyRegistrationApproved({
         email: reqRow.email,
         token,
@@ -437,6 +439,8 @@ export async function POST(request: Request) {
         athleteId: athleteId || null,
         signupRequestId: id,
         v2,
+        name: person.name || reqRow.full_name,
+        gender: person.gender,
         app: await appApprovalMail(supabase as never, id, athleteId),
         appLink: await approvedAppLink(supabase as never, athleteId),
       });

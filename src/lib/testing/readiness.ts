@@ -11,7 +11,7 @@ import { levelName } from '@/lib/academy/bands';
 export type Level = 'PASS' | 'WARN' | 'FAIL';
 export interface Check { level: Level; label: string; detail: string }
 
-const TEMPLATES = ['registration_received', 'registration_approved', 'login_code', 'admin_new_signup_request', 'academy_existing_form', 'academy_move_in', 'academy_accepted', 'admin_new_academy_registration'];
+const TEMPLATES = ['registration_received', 'registration_approved', 'login_code', 'admin_new_signup_request', 'academy_move_in', 'academy_accepted', 'admin_new_academy_registration'];
 const OLD_TEST_EMAILS = ['grosfeldofer+test1@gmail.com', 'grosfeldofer+test2@gmail.com', 'grosfeldofer+test3@gmail.com'];
 
 async function probe(db: SupabaseClient, table: string, column: string): Promise<boolean> {

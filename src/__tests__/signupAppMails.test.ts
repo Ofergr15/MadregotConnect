@@ -74,7 +74,7 @@ describe('"we got it"', () => {
     await ask('app');
     const [m, ...rest] = of('registration_received');
     expect(rest).toEqual([]);
-    expect([m.to, m.subject, m.idempotencyKey]).toEqual([NOA, 'קיבלנו את הבקשה שלכם להצטרף למדרגות', `registration-received-${db.tables.signup_requests[0].id}`]);
+    expect([m.to, m.subject, m.idempotencyKey]).toEqual([NOA, 'קיבלנו את הבקשה שלך להצטרף למדרגות', `registration-received-${db.tables.signup_requests[0].id}`]);
     expect(text(m)).not.toMatch(INSTALL);
     expect(text(m)).not.toContain('קישור אישי');
   });
@@ -111,8 +111,8 @@ describe('the approval', () => {
     await ask('app'); await Promise.all([approve(), approve()]); await approve();
     const [m, ...rest] = of('registration_approved');
     expect(rest).toEqual([]);
-    expect(m.subject).toBe('ההצטרפות אושרה: אתם בדבוקה 2');
-    expect(text(m)).toContain('שובצתם לדבוקה 2.');
+    expect(m.subject).toBe('ההצטרפות שלך אושרה: דבוקה 2');
+    expect(text(m)).toContain('שובצת לדבוקה 2.');
     expect(text(m)).toContain('נכנסים עם קוד במייל');
     expect(text(m)).not.toMatch(INSTALL);
     expect(m.html).toContain(`/join/${db.tables.athletes[0].invite_token}"`);
