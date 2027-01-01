@@ -176,9 +176,9 @@ export async function POST(req: NextRequest) {
       await syncClubFollows(supabase, athlete.id);
     } catch { /* best-effort — never break the group update itself */ }
 
-    if (updated) delete updated.status; // read back only for the filter
-    if (clubPack) delete updated?.email;
-    return NextResponse.json({ success: true, athlete: updated });
+    const { status: _readForTheFilter, ...saved } = updated;
+    if (clubPack) delete saved.email;
+    return NextResponse.json({ success: true, athlete: saved });
   } catch (error: any) {
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }

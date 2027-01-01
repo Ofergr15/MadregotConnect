@@ -71,7 +71,8 @@ export async function writePackMove(
   if (p.notRemoved) write = write.or(NOT_REMOVED);
   // `status` is read back only for the filter (see NOT_REMOVED), and is no part of the answer.
   const { data, error } = await write.select(p.notRemoved ? `${p.columns}, status` : p.columns).maybeSingle();
-  const row = data as unknown as Record<string, unknown> | null;
+  const read = data as unknown as Record<string, unknown> | null;
+  const row = read && p.notRemoved ? { ...read } : read;
   if (row && p.notRemoved) delete row.status;
   if (error || !row) return { row: null, error, moved: false };
 
