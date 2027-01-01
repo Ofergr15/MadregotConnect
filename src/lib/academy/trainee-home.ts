@@ -16,7 +16,7 @@ import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { stepLength } from '@/lib/plans/workout-line';
 import { GOAL_KIND_LABELS, distanceForKind, goalProgress, goalTimeText, type GoalKind } from './goal';
-import { effectiveOffsetSec, type AcademyBand } from './bands';
+import { effectiveOffsetSec, isOpenedPack, type AcademyBand } from './bands';
 import { ZONE_INTENSITY, resolveIntensity } from './library';
 import { paceVerdict, type PaceVerdict } from './pace-verdict';
 
@@ -485,7 +485,8 @@ export function resolveTraineePaces(input: {
   }
   if (threshold == null || threshold <= 0) return null;
   return {
-    bandNumber: band?.bandNumber ?? null,
+    // The number of a pack the staff opened says nothing to a trainee: the card has "רמה N" only for the six levels.
+    bandNumber: isOpenedPack(band?.bandNumber) ? null : band?.bandNumber ?? null,
     easy: zonePace(threshold, 'easy'),
     tempo: zonePace(threshold, 'tempo'),
     threshold: zonePace(threshold, 'threshold'),
