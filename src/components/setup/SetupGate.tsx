@@ -227,7 +227,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
 }
 
 // ── 2 · notifications ───────────────────────────────────────────────────────
-function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boolean; error: string | null }) {
+export function PushStep({ onEnable, onSkip, busy, error }: { onEnable: () => void; onSkip: () => void; busy: boolean; error: string | null }) {
   const ts = useTranslations('setupGate');
   // The lock screen in the reader's language (he-IL as before for Hebrew).
   const tag = useLocale() === 'en' ? 'en-GB' : 'he-IL';
@@ -243,7 +243,9 @@ function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boole
       foot={<>
         {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
         <Primary onClick={onEnable} disabled={busy} className="gap-2"><Bell className="h-[19px] w-[19px]" strokeWidth={2.4} />{busy ? ts('push_wait') : ts('push_enable')}</Primary>
-        <p className="py-2 text-center text-[13.5px] font-bold" style={{ color: SOFT }}>{ts('push_canMute')}</p>
+        {/* Only once it was tried and did not work: a refusal, or a browser that cannot, never locks somebody out. */}
+        {error ? <Quiet onClick={onSkip}>{ts('push_skip')}</Quiet>
+          : <p className="py-2 text-center text-[13.5px] font-bold" style={{ color: SOFT }}>{ts('push_canMute')}</p>}
       </>}>
       <div className="relative mb-4 overflow-hidden rounded-[26px] px-3 pb-3.5 pt-5 text-white">
         {/* eslint-disable-next-line @next/next/no-img-element -- the club's own photo as the lock-screen wallpaper */}
@@ -497,6 +499,8 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
   const [installLater, setInstallLater] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
+  // "Without notifications", offered only after they failed. For this visit: the next one asks again.
+  const [pushLater, setPushLater] = useState(false);
   // Somebody who walked at least one step sees the closing screen once it is all done.
   const [walked, setWalked] = useState(false);
   const [closed, setClosed] = useState(false);
@@ -512,11 +516,11 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
       browserChosen: installLater || !!data.browserChosen,
       // An iPhone's Safari tab cannot be asked for notifications (only the installed app
       // can): somebody who chose "continue in the browser" is not stuck on a step that fails.
-      push: !!data.push || (iosTab && !standalone),
+      push: !!data.push || pushLater || (iosTab && !standalone),
       birthDate: data.birthDate ?? null, heightCm: data.heightCm ?? null, sizes: Object.values(data.sizes || {}),
       detailsConfirmed: data.detailsConfirmed,
     });
-  }, [data, computer, standalone, installLater, iosTab, deviceKnown]);
+  }, [data, computer, standalone, installLater, pushLater, iosTab, deviceKnown]);
   useEffect(() => { if (steps.length) setWalked(true); }, [steps.length]);
 
   const done = steps.length === 0 && walked && !closed;
@@ -546,7 +550,7 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
     }} />;
   }
   if (at === 'push') {
-    return <PushStep busy={busy} error={pushError} onEnable={async () => {
+    return <PushStep busy={busy} error={pushError} onSkip={() => setPushLater(true)} onEnable={async () => {
       setBusy(true); setPushError(null);
       const r = await subscribeToPush(localStorage.getItem('athlete_id') || '');
       setBusy(false);
