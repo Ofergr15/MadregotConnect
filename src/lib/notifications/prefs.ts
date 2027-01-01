@@ -140,6 +140,7 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   like: 'teammates',
   comment: 'teammates',
   mention: 'teammates',
+  member_message: 'teammates',
   follow: 'teammates',
   // Q-012: the same ❤️ / comment on a runner's own run, when a coach did it (lib/feed/notify.ts). The coach
   // talking to you, so the `coach` switch governs it, not "other people's activity".

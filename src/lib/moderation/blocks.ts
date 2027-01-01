@@ -14,7 +14,9 @@ const TYPES_203 = ['feed_item', 'comment', 'run_chat_message', 'academy_message'
 /** The pack chat, a run-together chat message, the message on a shared workout: the table takes them from
  *  migration 462, and the route only while `chat_reports_in_list` is on. */
 export const TYPES_462 = ['group_chat_message', 'meetup_message', 'workout_share'] as const;
-export const TARGET_TYPES = [...TYPES_203, ...TYPES_462] as const;
+/** 462's, and a message of a private conversation (migration 471): the same switch, the same rules. */
+export const CHAT_TYPES = [...TYPES_462, 'member_message'] as const;
+export const TARGET_TYPES = [...TYPES_203, ...CHAT_TYPES] as const;
 export const REASONS = ['offensive', 'harassment', 'spam', 'privacy', 'other'] as const;
 export const NOTE_MAX = 500;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,11 +31,11 @@ export function moderationUnmigrated(e: { code?: string; message?: string } | nu
 export const unmigratedResponse = () =>
   NextResponse.json({ error: 'moderation not migrated yet (203)', migrated: false }, { status: 503 });
 
-/** The table refused a 462 type: its CHECK (23514) is still 203's. Same 503 as an unmigrated table, so the app falls back. */
+/** The table refused a 462 type: its CHECK (23514) is still 203's (or 462's). Same 503 as an unmigrated table, so the app falls back. */
 export const typeUnmigrated = (targetType: string, e: { code?: string } | null | undefined): boolean =>
-  e?.code === '23514' && (TYPES_462 as readonly string[]).includes(targetType);
+  e?.code === '23514' && (CHAT_TYPES as readonly string[]).includes(targetType);
 export const typeUnmigratedResponse = () =>
-  NextResponse.json({ error: 'this report type is not migrated yet (462)', migrated: false }, { status: 503 });
+  NextResponse.json({ error: 'this report type is not migrated yet (462, 471)', migrated: false }, { status: 503 });
 
 /**
  * Everyone `viewerId` has blocked. Fails OPEN: no viewer, a missing table or a
@@ -60,7 +62,7 @@ export interface ReportInput {
 
 /** Does the body ask for one of the 462 types? Only then is the switch read. */
 export const asksChatType = (body: unknown): boolean =>
-  (TYPES_462 as readonly unknown[]).includes((body as { targetType?: unknown } | null)?.targetType);
+  (CHAT_TYPES as readonly unknown[]).includes((body as { targetType?: unknown } | null)?.targetType);
 
 /** `chats`: the 462 types are taken too. Without it they are refused like every unknown type, and the app sends the report to /api/feedback. */
 export function validateReport(body: unknown, chats = false): { ok: true; value: ReportInput } | { ok: false; error: string } {

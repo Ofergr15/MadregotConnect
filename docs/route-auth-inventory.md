@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (741 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (745 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -592,6 +592,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/me/read-receipts` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/me/story-prefs` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/me/watch/resend` | POST | requireAthlete, resendOwnDay | verified |
+| `/api/member-chat/messages` | GET,POST | memberChatGate | verified |
+| `/api/member-chat/people` | GET | memberChatGate | verified |
+| `/api/member-chat/read` | POST | memberChatGate | verified |
+| `/api/member-chat` | GET | memberChatGate | verified |
 | `/api/members/search` | GET | resolveVerifiedCaller (+ approved member, 30/min) | verified |
 | `/api/moderation/actions` | GET | requireStaffCaller | verified |
 | `/api/moderation/block` | DELETE,GET,POST | resolveVerifiedCaller | verified |

@@ -36,7 +36,7 @@ const words = (raw: unknown, author: unknown, photos = 0): ReadSaid | GoneSaid =
 
 /**
  * The words and their author, from our own row or from Stream. Null = not read. A report names a message by an id that the
- * phone sent, so only a message of the kind it says is read: never one of a private academy thread, and a shared workout only for
+ * phone sent, so only a message of the kind it says is read: never one of a private academy thread, and a shared workout or a private message only for
  * whoever it was sent to ('not theirs' = somebody else: nothing about it is kept, the phone's words neither).
  */
 export async function readSaid(db: SupabaseClient, stream: () => StreamChat, type: string, id: string, reporter: string): Promise<ReadSaid | GoneSaid | 'not theirs' | null> {
@@ -53,6 +53,13 @@ export async function readSaid(db: SupabaseClient, stream: () => StreamChat, typ
       if (error) return null;
       if (row && row.to_athlete !== reporter) return 'not theirs';
       return row ? words(row.message, row.from_athlete) : goneOf(null);
+    }
+    if (type === 'member_message') {
+      const { data, error } = await db.from('member_messages').select('sender_id, recipient_id, body, held').eq('id', id).maybeSingle();
+      const row = data as { sender_id: string | null; recipient_id: string | null; body: string | null; held: boolean } | null;
+      if (error) return null;
+      if (row && (row.recipient_id !== reporter || row.held)) return 'not theirs';
+      return row ? words(row.body, row.sender_id) : goneOf(null);
     }
     if (type === 'group_chat_message') {
       const { message } = await stream().getMessage(id);
@@ -104,7 +111,7 @@ const parse = (value: string | null): Said | null => {
 
 type WithSaid<T> = T & { said?: Said | null; saidNotRead?: true; saidAdminOnly?: true };
 /** Written by one person to another, not to a group: an admin reads the words, other staff read that there is a report. */
-const ADMIN_WORDS: readonly string[] = ['workout_share'];
+const ADMIN_WORDS: readonly string[] = ['workout_share', 'member_message'];
 interface Report { id: string; target_type: string; reporter_athlete_id: string | null; author_athlete_id?: string | null }
 
 /**
