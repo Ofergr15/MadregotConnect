@@ -1164,6 +1164,15 @@ carries `ph-no-capture`. A list past 500 says how many are missing. The answer n
 
 Recorded exposure change, **2026-12-30** (native screens that needed fields the app never got; all additive, own data unless said): (1) `GET /api/load-sleep` nights carry `bedtime`/`wake` ("HH:MM", null when unknown) — new stored health data (migration 470, `athlete_wellness.sleep_start_local/sleep_end_local`, nullable, no backfill), same gate as before (flag `own_load_sleep`, 404 under 21 and in view-as). (2) `GET /api/club/summary` (any verified member) gains `km.academy` — bare aggregate numbers, **null while 2 or fewer members are academy** — and `mine`, the viewer's OWN pack only (id, name, rank, packsRanked, ranToday, packRanToday, packSize); `packRanToday` is **null for a pack of 2 or fewer**, because with the viewer's own `ranToday` it would say whether the one other member ran. No names, ids or faces of others. (3) `GET /api/wellness` days cap 31→56 and `maxHr {profileBpm, observedBpm}`, own data, no-store. (4) Academy trainee day cards carry `watchDelivery` (pending/received/failed + a retry hint enum, never the raw error), derived from `workout_deliveries` rows that already drove `onWatch`/`sentAt`. (5) `GET/PATCH /api/me/my-data` — max HR, zones, VO2 series, pace ranges; self-or-staff via `mayActFor`, 404 in view-as; the PATCH writes only `athletes.max_hr_bpm` (integer 120..230 or null) and changes only how that athlete's own %-HR plan steps are graded. Security-reviewed before merge; migration 470 is pasted by hand like all others.
 
+Recorded exposure change, **2026-12-31** (owner's choice 31.12; flag `native_member_chat`, **default off**; migration 471): `/api/member-chat*` are
+private conversations between **any two members**, the first adult-to-adult private text in the app. The server holds the switch for both people.
+- Only two people, and never through view-as (403, reading too). No route gives a conversation to staff; what staff read is one message its
+  recipient reported (`member_message`), and only an admin reads its words.
+- Both must be known to be 21 or more (`standingOf`): under 21, and a missing birth date, are refused and not listed. Staff are not an exception.
+- Block: whoever blocked cannot write (409) and does not see the conversation in the list. Whoever **was** blocked is never told: their message is
+  saved as `held` and never delivered. A failed read of blocks sends nothing. A new reader of the table must leave out `held`.
+- Contract `docs/native-contracts/member-chat.md`, pinned by `src/__tests__/memberChat.test.ts`.
+
 Recorded exposure change, **2026-12-31** (owner's ask 31.12: alerts in the app and by mail, a monitoring screen outside the app):
 (1) `POST /api/sentry/alert-hook` sends the owner a push **and a mail** (`notifyOwnerAlert`, address fixed to `SUPER_USER_EMAIL`), with
 the level, what broke, app or server and the version. The words come from fixed lists (`lib/sentry-alert/describe.ts`); nothing from the
@@ -1171,6 +1180,11 @@ payload is copied. With the database down the mail still goes. The level is read
 "P0 · …" / "P1 · …". (2) `cron/tick` leaves one Sentry log line, `club_counts` (`lib/monitor/club-counts.ts`), every 5 minutes: **counts only**
 (members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
 outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
+
+Recorded exposure change, **2027-01-01** (owner's yes 1.1, 08:48; the screen waits behind `native_club_numbers`, **default off**): `GET /api/club/numbers`
+gives any verified member the club's km of a week or a month by pack, academy track and day, and the km of the members of **their own** pack or track as a
+sorted list of bare numbers: no name, no id, which one is theirs. Whoever left the boards (`leaderboard_opt_out`) has no bar for anybody else. A test account
+and a U21 youth get an empty answer. Contract `docs/native-contracts/club-numbers.md`, pinned by `src/__tests__/clubNumbersBoard.test.ts`.
 
 Recorded change, **2026-12-31** (flag `group_weeks`, admin-only, **default off**; no migration): one week for one pack, for a level of the academy or
 for one coach's trainees, and another trainee's week as a draft (`/api/plan-builder/group-week`, `docs/contracts/group-weeks.md`). A pack's own week is
