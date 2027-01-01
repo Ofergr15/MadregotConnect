@@ -106,7 +106,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
       <ChevronRight className="h-6 w-6 ltr:rotate-180" aria-hidden="true" />{t('back')}
     </button>
   );
-  const h1 = 'mt-4 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
+  const h1 = 'mt-4 text-center text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
   const small = 'text-[15px] leading-relaxed text-[#55555B]';
 
   // Another screen takes the place of this one, and its scroll with it.
@@ -123,7 +123,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
           <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-[#FBF6EC]/95 to-[#FBF6EC]/0 px-2 pb-3 pt-[calc(6px+env(safe-area-inset-top))]">{backButton}</div>
         </div>
         <div className="relative -mt-6 flex flex-1 flex-col rounded-t-[28px] bg-[#F6F5F1] px-6 pt-[26px] lg:mt-0 lg:justify-center lg:rounded-none lg:px-10 lg:pt-4">
-          <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto self-start" />
+          <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto h-11 w-auto" />
           <div className="-ms-3 mt-3 hidden lg:block">{backButton}</div>
           {step === 'email' ? (
             <form noValidate onSubmit={send}>
@@ -155,7 +155,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
           ) : (
             <form noValidate onSubmit={verify}>
               <h1 className={h1}>{t('codeTitle')}</h1>
-              <p className="mt-2 text-base leading-normal text-[#55555B]">
+              <p className="mt-2 text-center text-base leading-normal text-[#55555B]">
                 {t.rich(neutral ? 'neutral' : 'sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-900">{chunks}</bdi> })}
               </p>
               {/* For everybody: the page never says who is known. Seen without a tap (Ofer, 2027-01-01). */}
