@@ -735,9 +735,9 @@ export async function notifyAdminNewAcademyRegistration(user: {
 }
 
 /**
- * The three mails an applicant gets on the way into the academy, in order:
+ * The two mails an applicant gets on the way into the academy, in order. The details form is never mailed
+ * (Ofer, 2027-01-01): staff copy its personal link and send it themselves.
  *
- *   academyInviteEmail        staff → a funnel candidate: "here is your form"
  *   academyFormReceivedEmail  the applicant, right after the form: "we got it"
  *   academyAcceptedEmail      staff → the chosen trainee: "you're in", to /join/{token}
  *
@@ -752,32 +752,6 @@ export interface BuiltEmail { subject: string; html: string }
 
 /** The display name the applicant's first mail arrives under; the address stays the club's. */
 export const ACADEMY_SENDER = 'האקדמיה של מדרגות';
-
-export function academyInviteEmail(p: { name?: string | null; url: string; note?: string | null; senderName?: string | null }): BuiltEmail {
-  const note = (p.note || '').trim();
-  return {
-    subject: 'הטופס שלך לאקדמיה מחכה',
-    html: renderEmail({
-      photo: 'sprint',
-      eyebrow: 'האקדמיה של מדרגות',
-      title: hi(p.name, 'הטופס שלך מחכה'),
-      lead: 'כדי שנכיר אותך, נשאר למלא טופס קצר לאקדמיה.',
-      preheader: 'טופס קצר, כמה דקות, והפרטים שלך כבר מולאו.',
-      paragraphs: [
-        ...(note ? [`${p.senderName ? `${p.senderName}: ` : ''}${note}`] : []),
-      ],
-      cta: { label: 'למילוי הטופס', href: p.url },
-      notes: ['הקישור אישי ובתוקף ל-30 יום.'],
-    }),
-  };
-}
-
-export async function notifyAcademyInvite(p: {
-  email: string; name?: string | null; url: string; note?: string | null; senderName?: string | null; candidateId: string;
-}): Promise<SendResult> {
-  const built = academyInviteEmail(p);
-  return sendEmail({ template: 'academy_invite', to: p.email, fromName: ACADEMY_SENDER, replyTo: ADMIN_EMAIL, candidateId: p.candidateId, ...built });
-}
 
 export function academyFormReceivedEmail(p: { name?: string | null; email?: string | null; phone?: string | null; focus?: unknown }): BuiltEmail {
   const track = trackName(p.focus);
@@ -912,25 +886,6 @@ export async function notifyAcademyAccepted(p: {
   return sendEmail({
     template: p.reminder ? 'academy_install_reminder' : 'academy_accepted', to: p.email, fromName: ACADEMY_SENDER, replyTo: ADMIN_EMAIL,
     athleteId: p.athleteId ?? null, candidateId: p.candidateId ?? null, ...built,
-  });
-}
-
-/**
- * Somebody who already trains with the academy and is not in the app yet, step 1 of the
- * flow (academy-onboarding/existing-trainee-flow.html): the details form. The app comes
- * after the manager approves (academyMoveInEmail). No coach by name — several send these.
- */
-export function academyExistingFormEmail(p: { name?: string | null; url: string }): BuiltEmail {
-  return academyInviteEmail(p);
-}
-
-export async function notifyAcademyExistingForm(p: {
-  email: string; name?: string | null; url: string; candidateId: string; athleteId?: string | null; reminder?: boolean;
-}): Promise<SendResult> {
-  const built = remindered(academyExistingFormEmail(p), p.reminder);
-  return sendEmail({
-    template: p.reminder ? 'academy_existing_form_reminder' : 'academy_existing_form', to: p.email, fromName: ACADEMY_SENDER, replyTo: ADMIN_EMAIL,
-    candidateId: p.candidateId, athleteId: p.athleteId ?? null, ...built,
   });
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  academyAcceptedEmail, academyExistingFormEmail, academyFormReceivedEmail, academyMoveInEmail,
+  academyAcceptedEmail, academyFormReceivedEmail, academyMoveInEmail,
 } from '@/lib/email/index';
 import { newApplicantSubject, renderAcademyNewApplicant } from '@/lib/email/academy-new-applicant';
 import {
@@ -13,12 +13,6 @@ import {
  * No coach by name in anything the trainee reads (Ofer, 2026-10-19).
  */
 describe('what the trainee reads', () => {
-  it('1 · an existing trainee gets the details form, not the app yet', () => {
-    const { subject, html } = academyExistingFormEmail({ name: 'יוסי לוי', url: 'https://www.madregot.app/academy-register?i=abc' });
-    expect(subject).toBe('הטופס שלך לאקדמיה מחכה');
-    expect(html).toContain('/academy-register?i=abc');
-    expect(html).not.toContain('onb=v2');
-  });
   it('2 · after the form: the same receipt as everybody, no intro call promised', () => {
     const { html } = academyFormReceivedEmail({ name: 'יוסי' });
     expect(html).toContain('הבקשה שלך אצלנו');

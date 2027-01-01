@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({ sent: [] as Array<{ template: string; subject: str
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: { template: string; subject: string; html: string }) => { h.sent.push(m); return { ok: true }; } }));
 
 import {
-  academyAcceptedEmail, academyExistingFormEmail, academyInviteEmail, academyMoveInEmail,
+  academyAcceptedEmail, academyMoveInEmail,
   notifyAdminNewSignupRequest, notifyAdminNewUser, notifyEntryNudge, notifyJoinReminder,
   notifyAccountClosed, notifyAthleteClaim, notifyFormAccountClosed, notifyRegistrationApproved, notifyRegistrationReceived, notifyUserApproved,
 } from '@/lib/email';
@@ -46,7 +46,6 @@ describe('sign in first, install last: the circles agree with the text', () => {
     await notifyJoinReminder({ email: 'a@example.com', token: 't', name: 'Dana' });
     expect(last()).toEqual(nudge);
     expect(academyMoveInEmail({ name: 'Dana', token: 't' })).toEqual(academyAcceptedEmail({ name: 'Dana', token: 't' }));
-    expect(academyExistingFormEmail({ name: 'Dana', url: 'https://x' })).toEqual(academyInviteEmail({ name: 'Dana', url: 'https://x' }));
   });
   it('somebody already signed in only installs, then comes in, and no personal link is promised', async () => {
     await notifyUserApproved({ name: 'Dana', email: 'a@example.com', via: 'strava' });

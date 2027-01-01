@@ -1,3 +1,4 @@
+import { FORM_MAIL_OFF } from '@/lib/academy/form-mail-off';
 import { mailPerson } from '@/lib/onboarding/mail-person';
 import { randomBytes } from 'crypto';
 import { importProfileColumns } from '@/lib/academy/import-form';
@@ -13,7 +14,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { apiError } from '@/lib/api-error';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import {
-  academyAcceptedEmail, academyInviteEmail, academyMoveInEmail, notifyAcademyAccepted, notifyAcademyInvite, notifyAcademyMoveIn,
+  academyAcceptedEmail, academyMoveInEmail, notifyAcademyAccepted, notifyAcademyMoveIn,
   type BuiltEmail, type SendResult,
 } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
@@ -47,12 +48,6 @@ const NEEDS_126 = () =>
 
 type Card = { id: string; name: string; email: string | null; source?: string | null; athlete_id: string | null; invite_token?: string | null; invited_at?: string | null };
 
-async function callerName(caller: VerifiedCaller): Promise<string | null> {
-  if (!caller.athleteId) return null;
-  const { data } = await createServerClient().from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
-  return (data?.name as string) || null;
-}
-
 async function readCard(id: string): Promise<{ card: Card | null; hasInviteColumns: boolean }> {
   const supabase = createServerClient();
   const full = await supabase
@@ -68,31 +63,21 @@ async function readCard(id: string): Promise<{ card: Card | null; hasInviteColum
 }
 
 /**
- *   { action: 'invite', note?, send?: boolean, preview?: boolean }
+ *   { action: 'invite', send: false }
  *
- * `send: false` is "copy link" (for WhatsApp): the token is minted and stamped the
- * same way, only no mail goes. A link that went stale is refreshed, not replaced,
+ * "Copy link" (for WhatsApp): the token is minted and stamped, and no mail goes. A link that went stale is refreshed, not replaced,
  * so an old WhatsApp message keeps working once it is re-sent.
  */
 export async function inviteAction(id: string, caller: VerifiedCaller, body: any): Promise<Response> {
   const { card, hasInviteColumns } = await readCard(id);
   if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const note = String(body?.note || '').trim().slice(0, 500) || null;
-  const senderName = await callerName(caller);
   const token = card.invite_token || randomBytes(16).toString('hex');
   const url = inviteUrl(token);
 
-  if (body?.preview) {
-    const built: BuiltEmail = academyInviteEmail({ name: card.name, url, note, senderName });
-    return NextResponse.json({ to: card.email, ...built });
-  }
+  // Only the link: no mail goes with the form. An installed app that still asks for one is told so, and nothing is marked.
+  if (body?.preview || body?.send !== false) return FORM_MAIL_OFF();
   if (!hasInviteColumns) return NEEDS_126();
-  const send = body?.send !== false;
-  if (send && !card.email) {
-    return NextResponse.json({ error: 'No email on this card — add one, or copy the link instead', code: 'no-email' }, { status: 400 });
-  }
-
   const now = new Date().toISOString();
   const { error } = await createServerClient()
     .from('academy_candidates')
@@ -100,11 +85,7 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
     .eq('id', id);
   if (error) return NextResponse.json({ error: 'Failed to save the invite' }, { status: 500 });
 
-  let email: SendResult | null = null;
-  if (send) {
-    email = await notifyAcademyInvite({ email: card.email!, name: card.name, url, note, senderName, candidateId: id });
-  }
-  return NextResponse.json({ ok: true, url, invitedAt: now, email, wasFresh: isInviteFresh(card.invited_at) });
+  return NextResponse.json({ ok: true, url, invitedAt: now, email: null, wasFresh: isInviteFresh(card.invited_at) });
 }
 
 /**
