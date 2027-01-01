@@ -24,6 +24,7 @@ import { SignupSwitch } from '@/components/join/SignupSwitch';
 import { SIGNED_IN_AS_KEY } from '@/lib/join/signup-flow';
 import Academy from '@/app/academy/page';
 import OnboardLayout from '@/app/join/onboard/layout';
+import AcademyJoinLayout from '@/app/join/academy/[token]/layout';
 import Welcome from '@/app/welcome/page';
 
 const TOKEN = 'a'.repeat(32);
@@ -102,6 +103,12 @@ describe('the other addresses', () => {
     await expect(OnboardLayout({ children: null })).rejects.toThrow('to /register?from=login');
     h.on = false;
     await expect(OnboardLayout({ children: 'x' })).resolves.toBe('x');
+  });
+  it('an old academy approval link leads to the personal page, and never asks for a watch on the way in', async () => {
+    const at = { children: 'x', params: Promise.resolve({ token: TOKEN }) };
+    await expect(AcademyJoinLayout(at)).rejects.toThrow(`to /join/${TOKEN}`);
+    h.on = false;
+    await expect(AcademyJoinLayout(at)).resolves.toBe('x');
   });
   it('a sign-in with no account: says so under the tracks, fills in what it knew, and is not left open', async () => {
     h.q = 'from=login'; sessionStorage.setItem(SIGNED_IN_AS_KEY, JSON.stringify({ email: 'dana@example.test', first: 'Dana', last: 'Cohen' }));
