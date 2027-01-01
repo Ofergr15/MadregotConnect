@@ -301,9 +301,13 @@ export function renderScanOnPhone(qrSrc: string): string {
     </td></tr></table>`;
 }
 
-/** A second way, quieter than the mail's one button: a line and an outlined pill. */
-export function renderSecondWay(line: string, link: { label: string; href: string }): string {
-  return `<p style="font-family: ${FONT}; font-size: 14px; color: ${SOFT}; line-height: 1.55; margin: 16px 0 8px;">${esc(line)}</p>${pillRow(pill(link.href, esc(link.label), 'line'), '0 0 4px')}`;
+/** One way in, for one kind of phone: whose it is in large, its own button, and what happens after it is pressed. */
+export function renderWay(who: string, button: { label: string; href: string } | null, steps: string[]): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${PAGE}" style="border-collapse: separate; border-radius: 16px; margin: 0 0 12px;"><tr><td style="padding: 16px 16px 12px; font-family: ${FONT}; text-align: right;">
+    <div style="font-size: 20px; font-weight: 800; color: ${INK}; line-height: 1.3;">${esc(who)}</div>
+    ${button ? pillRow(pill(button.href, esc(button.label), 'ink'), '10px 0 8px') : ''}
+    ${steps.map((t, i) => `<div style="font-size: 15px; color: ${INK}; line-height: 1.5; margin: 4px 0;">${steps.length > 1 ? `<b>${i + 1}.</b> ` : ''}${esc(t)}</div>`).join('')}
+  </td></tr></table>`;
 }
 
 /** One line worth noticing, in a quiet well. Raw HTML. */

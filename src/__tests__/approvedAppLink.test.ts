@@ -86,7 +86,7 @@ it('the switch is off, for an admin only, and not named to anybody signed out', 
 });
 
 describe('on, with a link', () => {
-  it('an approved adult: the download is the mail\'s button, the browser a quieter one; the page gets the link', async () => {
+  it('an approved adult: one card for iPhone with the download, one for Android with the site; the page gets the link', async () => {
     const off = await run(() => setting(LINK));
     const on = await run(() => { setting(LINK); flag(); });
     expect(off.mail.html).not.toContain(BLOCK);
@@ -94,10 +94,8 @@ describe('on, with a link', () => {
     const html = on.mail.html as string;
     expect(html.split(BLOCK)).toHaveLength(2);
     expect(html.split(`href="${LINK}"`)).toHaveLength(2);
-    // The download says iPhone; Android has its own line and button, to the home-screen app.
-    expect(html.indexOf(LINK)).toBeLessThan(html.indexOf('/join/TOKEN"'));
-    expect(html).toContain('יש לך אנדרואיד? נכנסים ומוסיפים למסך הבית.');
-    expect(html).toContain('לכניסה מאנדרואיד');
+    // Whose each button is stands above it: iPhone, its download, Android, the personal link to the site.
+    expect(html).toMatch(new RegExp(`יש לך אייפון\\?[\\s\\S]*href="${LINK}"[\\s\\S]*יש לך אנדרואיד\\?[\\s\\S]*/join/TOKEN"`));
     expect(html).not.toContain('Safari');
     expect({ ...on.mail, html: '' }).toEqual({ ...off.mail, html: '' });
     expect(JSON.parse(on.page)).toEqual({ ...JSON.parse(off.page), athlete: { ...JSON.parse(off.page).athlete, appLink: LINK } });
