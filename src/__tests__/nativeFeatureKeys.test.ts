@@ -437,6 +437,7 @@ const NATIVE_KEYS = [
   "native_watch_try_own",
   "native_pro_four_tabs",
   "native_mgmt_one_group",
+  "native_mgmt_two_tabs",
   "native_feed_filter_simple",
   "native_feed_levels_staff",
   "native_runner_card_week_row",

@@ -100,8 +100,19 @@ describe('club summary', () => {
       expect(json).not.toContain(`"${a.id}"`);
     }
     // The counts the runner does see are the same ones staff see.
-    const staff = await loadClubSummary(supabase, { isStaff: true, painEyes: async () => () => true }, NOW);
-    expect({ ...s.painReports, reporters: null }).toEqual({ ...staff.painReports, reporters: null });
+    const staff = await loadClubSummary(supabase, { isStaff: true, counts: true, painEyes: async () => () => true }, NOW);
+    const { historyAcademy, areasAllWeeks, ...seen } = staff.painReports;
+    expect({ ...s.painReports, reporters: null }).toEqual({ ...seen, reporters: null });
+    // Staff alone: the academy's share of each week, and the areas over all the weeks.
+    const asked = await loadClubSummary(supabase, { isStaff: false, counts: true }, NOW);
+    const notAsked = await loadClubSummary(supabase, { isStaff: true, painEyes: async () => () => true }, NOW);
+    for (const x of [s, asked, notAsked]) {
+      expect(x.painReports).not.toHaveProperty('historyAcademy');
+      expect(x.painReports).not.toHaveProperty('areasAllWeeks');
+    }
+    expect(historyAcademy).toEqual([0, 0, 0, 0, 0, 0, 1, 0, 1]);
+    expect(historyAcademy).toHaveLength(staff.painReports.history.length);
+    expect(areasAllWeeks).toEqual([{ area: 'knee', count: 2 }, { area: 'calf', count: 1 }]);
   });
 
   it('keys adherence on the Sunday plan week and km on the Monday activity week', async () => {

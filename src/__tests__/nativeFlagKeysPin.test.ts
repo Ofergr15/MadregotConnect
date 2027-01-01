@@ -397,6 +397,7 @@ const NATIVE_KEYS = [
   'native_pro_four_tabs',
   'native_white_papers',
   'native_mgmt_one_group',
+  'native_mgmt_two_tabs',
   'native_feed_filter_simple',
   'native_feed_levels_staff',
   'native_runner_card_week_row',

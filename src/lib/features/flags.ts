@@ -1719,6 +1719,9 @@ export const FEATURES = {
   /** The professional management shows one group at a time: runners, teams, online, under-21 (items 158 + 143). It opens no data that the
    *  same account cannot read today. OFF until the owner decides. */
   native_mgmt_one_group: { label: 'ניהול: ניהול מקצועי מציג קבוצה אחת בכל פעם (אפליקציה)', defaultEnabled: false },
+  /** The first page of ניהול in two tabs, מקצועי and מועדון, with a search for a person or an action. App only, no route reads it. While it is on,
+   *  `native_mgmt_one_group` has nothing to draw. Admin-only. Off = the page as before. */
+  native_mgmt_two_tabs: { label: 'ניהול: שני טאבים, מקצועי ומועדון, עם חיפוש אדם או פעולה (אפליקציה)', defaultEnabled: false },
   /** The feed's filter is one choice of three: the whole club, my pack, favorites (item 173, app c2/v317-feed-filter). Each part only narrows
    *  the feed this account reads today. OFF until the owner decides, as in the app. */
   native_feed_filter_simple: { label: 'הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה)', defaultEnabled: false },
