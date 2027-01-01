@@ -16456,5 +16456,39 @@
     "step_analysis": "ממתינים לניתוח הטסט",
     "step_first_plan": "ממתינים לתוכנית ראשונה",
     "step_whatsapp": "ממתינים לקבוצות WhatsApp"
+  },
+  "ownPain": {
+    "answers": "תשובות מהמאמנים",
+    "ask": "איך זה עכשיו?",
+    "back": "התראות",
+    "closed": "הדיווח סגור.",
+    "coach": "צוות המאמנים",
+    "facts": "{date} · כאב {severity} מתוך 10",
+    "noAnswer": "עדיין אין תשובה.",
+    "none": "הדיווח הזה לא זמין.",
+    "thanks": "נשמר. המאמנים יראו את זה.",
+    "thanksGone": "נשמר. שמחים שזה עבר, הדיווח נסגר.",
+    "title": "דיווח הכאב שלי",
+    "trend_better": "יותר טוב",
+    "trend_gone": "עבר",
+    "trend_same": "אותו דבר",
+    "trend_worse": "יותר גרוע"
+  },
+  "workoutShares": {
+    "back": "התראות",
+    "counts": "{joined} מצטרפים · {declined} לא הפעם",
+    "decline": "לא הפעם",
+    "declined": "לא הפעם ✓",
+    "emptyIncoming": "עדיין לא שיתפו איתך אימון",
+    "emptyOutgoing": "עדיין לא שיתפת אימון",
+    "incoming": "נשלחו אליי",
+    "join": "להצטרף",
+    "joined": "הצטרפתי ✓",
+    "member": "מישהו מהמועדון",
+    "off": "שיתוף אימונים לא פתוח כרגע",
+    "openRun": "לפתוח את הריצה",
+    "outgoing": "שלחתי",
+    "title": "אימונים ששותפו",
+    "unknown": "האימון כבר לא זמין"
   }
 }
