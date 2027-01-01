@@ -16,6 +16,9 @@ export interface TrendWeek {
   runs: number;
   /** Done ÷ planned for that week, null when nothing was planned. */
   completionRate: number | null;
+  /** The two numbers `completionRate` is made of; only when asked for (`counts`), absent when the week could not be read. */
+  planned?: number;
+  completed?: number;
   /** That week's plans or runs could not be read, so `completionRate` is not known. */
   completionMissing?: true;
 }
@@ -36,6 +39,7 @@ export function buildTrend({
   members,
   runs,
   adherence,
+  counts = false,
 }: {
   weeks: string[];
   members: Array<{ joinedOn: string | null }>;
@@ -43,6 +47,8 @@ export function buildTrend({
   runs: Array<{ weekStart: string; meters: number }>;
   /** Per plan week: summed planned and completed workouts; null = could not be read. */
   adherence: Map<string, { planned: number; completed: number } | null>;
+  /** Also give `planned` and `completed` themselves. */
+  counts?: boolean;
 }): TrendWeek[] {
   return weeks.map((weekStart) => {
     const end = addDays(weekStart, 6);
@@ -56,6 +62,17 @@ export function buildTrend({
       runs: inWeek.length,
       completionRate: a && a.planned > 0 ? Math.min(1, a.completed / a.planned) : null,
       ...(a === null ? { completionMissing: true as const } : {}),
+      ...(a && counts ? { planned: a.planned, completed: Math.min(a.completed, a.planned) } : {}),
     };
+  });
+}
+
+/** Today's members by the end of each of the last `count` months, the month of `today` last, counted as `trainees` above. */
+export function traineesByMonth(today: string, members: Array<{ joinedOn: string | null }>, count = 6): Array<{ month: string; trainees: number }> {
+  const [y, m] = today.split('-').map(Number);
+  return Array.from({ length: count }, (_, i) => {
+    const at = y * 12 + (m - 1) - (count - 1 - i);
+    const month = `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
+    return { month, trainees: members.filter((x) => !x.joinedOn || x.joinedOn.slice(0, 7) <= month).length };
   });
 }

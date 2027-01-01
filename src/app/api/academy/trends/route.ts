@@ -4,12 +4,12 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
-import { activityWeekOfPlanWeek, activityWeekStart, planWeekStartOf } from '@/lib/utils';
+import { activityWeekOfPlanWeek, activityWeekStart, israelToday, planWeekStartOf } from '@/lib/utils';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
-import { buildTrend, trendWeeks, type TrendWeek } from '@/lib/academy/trends';
+import { buildTrend, traineesByMonth, trendWeeks, type TrendWeek } from '@/lib/academy/trends';
 import { isRosterTrainee } from '@/lib/academy/report';
 import { errorCode } from '@/lib/errors/swallowed';
 
@@ -27,6 +27,9 @@ const MAX_WEEKS = 12;
  * bar and the number above it agree. Completion is the same adherence report the
  * overview reads, once per week, all weeks in parallel.
  *
+ * `counts=1` (ניהול › אקדמיה in the app) adds each week's `planned` and `completed`, and `months`: today's trainees by the end of
+ * each of the last 6 months. Without it the answer is as it was.
+ *
  * `week=plan`: the km are the plan week's own Sunday to Saturday.
  */
 export async function GET(request: Request) {
@@ -36,6 +39,7 @@ export async function GET(request: Request) {
     const choice = weekChoiceOf(request);
     const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const count = Math.min(MAX_WEEKS, Math.max(2, Number(new URL(request.url).searchParams.get('weeks')) || MAX_WEEKS));
+    const counts = new URL(request.url).searchParams.get('counts') === '1';
     const weeks = trendWeeks(planWeekStartOf(), count);
 
     const supabase = createServerClient();
@@ -88,13 +92,15 @@ export async function GET(request: Request) {
     }));
 
     const [runs, adherence] = await Promise.all([runsRead, adherenceRead]);
+    const joined = members.map((a: any) => ({ joinedOn: a.academy_joined_on ?? null }));
     const series: TrendWeek[] = buildTrend({
       weeks,
-      members: members.map((a: any) => ({ joinedOn: a.academy_joined_on ?? null })),
+      members: joined,
       runs,
       adherence: new Map(adherence),
+      counts,
     });
-    return NextResponse.json({ weeks: series, scope: visible ? 'coach' : 'academy', ...choice.echo });
+    return NextResponse.json({ weeks: series, ...(counts ? { months: traineesByMonth(israelToday(), joined) } : {}), scope: visible ? 'coach' : 'academy', ...choice.echo });
   } catch (error) {
     console.error('Academy trends error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the trends' }, { status: 500 });
