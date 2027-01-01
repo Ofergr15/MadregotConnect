@@ -1,8 +1,8 @@
 'use client';
 
 // The install guide, full screen: the steps one at a time, each with a picture
-// of what the member sees, in the joining journey's look (journey-ui: the sunset
-// header, the cream page, ONE primary pill in a bottom bar that never scrolls
+// of what the member sees, in the joining journey's look (journey-ui: the
+// warm-grey page, ONE primary pill in a bottom bar that never scrolls
 // away). Built for the member who has never added anything to a home screen: one
 // instruction per screen, no jargon, a way out on every screen.
 //
@@ -265,11 +265,11 @@ export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLate
   const subtitle = !desktop && steps.length > 1 ? t('stepOf', { step: step + 1, total: steps.length, device }) : device;
 
   // The header's top row: back (from step 2 on) at the start, "not now" at the end —
-  // both 44px, "not now" a white pill in the quiet ink so it reads on the sunset.
+  // both 44px, "not now" a white pill in the quiet ink.
   const top = (
     <div className="-mx-1 mb-1 flex min-h-[44px] items-center justify-between">
       {step > 0 && !desktop ? (
-        <button type="button" onClick={() => setStep(step - 1)} className="min-h-[44px] px-2 text-[14px] font-bold text-white">{t('back')}</button>
+        <button type="button" onClick={() => setStep(step - 1)} className="min-h-[44px] px-2 text-[16px] font-bold" style={{ color: JOURNEY.ink }}>{t('back')}</button>
       ) : <span />}
       {!blocking && <button type="button" onClick={onLater} className="min-h-[44px] rounded-full bg-white px-4 text-[14px] font-extrabold" style={{ color: JOURNEY.soft }}>{t('notNow')}</button>}
     </div>
