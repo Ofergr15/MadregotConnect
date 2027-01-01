@@ -324,7 +324,7 @@ export function FirstRunTour({ onActiveChange }: { onActiveChange?: (active: boo
             type="button"
             onClick={advance}
             className="inline-flex min-h-[44px] items-center rounded-full px-6 text-[15px] font-black text-white active:opacity-90"
-            style={{ background: `linear-gradient(135deg, ${JOURNEY.dusk} 0%, #5B3FC4 100%)` }}
+            style={{ background: JOURNEY.ink }}
           >
             {index + 1 < steps.length ? t('tourNext') : t('tourFinish')}
           </button>
