@@ -52,7 +52,7 @@ export async function mailWhyNoCode(db: SupabaseClient, email: string): Promise<
     // A row nobody can use as a code, only to count this mail. Not counted = not mailed.
     const hash = hashCode(email, `waiting:${randomBytes(24).toString('hex')}`);
     if (!hash) return;
-    const { error: notCounted } = await db.from('login_codes').insert({ email, code_hash: hash, expires_at: new Date().toISOString() });
+    const { error: notCounted } = await db.from('login_codes').insert({ email, code_hash: hash, expires_at: new Date(Date.now() - 1000).toISOString() });
     if (notCounted) throw notCounted;
     const mail = await notifyStillWaiting({ email, ...person });
     if (!mail.ok) console.error('[email-code] still-waiting mail not sent', mail.code);
