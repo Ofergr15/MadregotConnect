@@ -150,6 +150,11 @@ With `workout_book_history` on, `GET /api/workouts/library?history=1` answers th
 - The same main part under other days' names, or in other paces, is one workout: the newest row of each pack stays, with `usedOn` of them all.
 - Left out: a version of a published week that was replaced before it went out, and a warm-up that stands by itself.
 - A workout saved by hand (`byHand`) is as it was. `POST` and `PATCH` read the book as it is, so `replaces` and `id` work as before.
+- `mainKey` on every item: what it is, as one string. Compare it, do not read it.
+
+With the same switch, every entry of `GET /api/academy/library` also has `tidy: { key, name?, type?, hidden? }`. The entry itself is as it is stored,
+because an edit is checked against it. `name` and `type` (the library's six) come only for an entry whose kind nobody confirmed; `hidden: true` = the
+same workout is there already, or it has no main part. `key` equal to a club item's `mainKey` = the same workout stands on both shelves.
 
 # Item 159: no workout twice under two names (`workout_book_no_duplicates`, off, opened by an admin)
 

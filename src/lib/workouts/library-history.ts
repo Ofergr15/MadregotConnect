@@ -66,6 +66,8 @@ export interface BookItem extends LibraryItem {
   byHand?: true;
   /** Only on a workout that this person may write over: what PATCH asks for. */
   version?: string;
+  /** Only from the shelf in order (book-tidy.ts): the same key as an academy entry's `tidy.key` is the same workout. */
+  mainKey?: string;
 }
 
 export interface BookRead {

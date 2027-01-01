@@ -400,7 +400,45 @@ export function tidyBook(items: BookItem[], over: readonly BookItem[] = []): Boo
   apart((s) => dayOf(s.rows[0]).split('-').slice(1).reverse().map(Number).join('.'));
   const out = shown.flatMap(({ rows, is }) => {
     const name = is.name.slice(0, 200);
-    return rows.map((i): BookItem => ({ ...i, name, type: is.type, workout: { ...i.workout, name } }));
+    return rows.map((i): BookItem => ({ ...i, name, type: is.type, mainKey: is.key, workout: { ...i.workout, name } }));
   });
-  return [...items.filter(isHand), ...out].sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));
+  const byHand = items.filter(isHand).map((i): BookItem => ({ ...i, mainKey: tidied(i).key }));
+  return [...byHand, ...out].sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));
+}
+
+// ── the academy's shelf ──
+
+/** The little this needs of an entry (lib/academy/library.ts LibraryEntry). */
+export interface ShelfEntry { id: string; scope: string; ownerId: string; steps: unknown; useCount: number; lastUsedAt: string | null; kindConfirmed?: boolean }
+/** `name` and `type` only for an entry nobody has gone over: what a person chose stays. `hidden` = it says nothing, or stands there twice. */
+export interface ShelfTidy { key: string; name?: string; type?: LibraryType; hidden?: true }
+
+/** Percent of threshold as a pace, at the threshold of the club's first pack: only to tell easy from work. */
+const THRESHOLD = 203;
+type Stored = WorkoutStep & { intensity?: { fastPct?: number; slowPct?: number } | null };
+const withPace = (s: Stored): WorkoutStep => {
+  const pct = Math.min(num(s.intensity?.slowPct) ?? Infinity, num(s.intensity?.fastPct) ?? Infinity);
+  const pace = Number.isFinite(pct) ? { targetPaceMinPerKm: (THRESHOLD / pct) * 100, targetPaceMaxPerKm: (THRESHOLD / pct) * 100 } : {};
+  return { ...s, ...pace, ...(s.repeatSteps ? { repeatSteps: (s.repeatSteps as Stored[]).map(withPace) } : {}) };
+};
+
+/** What each entry of the academy's book is, by the same rules. The same `key` as a club workout's `mainKey` is the same workout. */
+export function tidyShelf(entries: readonly ShelfEntry[]): Map<string, ShelfTidy> {
+  const out = new Map<string, ShelfTidy>();
+  const there = new Set<string>();
+  const isOpen = (e: ShelfEntry): boolean => e.kindConfirmed === false;
+  const ahead = (a: ShelfEntry, b: ShelfEntry): number => Number(isOpen(a)) - Number(isOpen(b)) || b.useCount - a.useCount
+    || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || a.id.localeCompare(b.id);
+  for (const e of [...entries].sort(ahead)) {
+    const steps = Array.isArray(e.steps) ? (e.steps as Stored[]).map(withPace) : [];
+    const is = tidied({ id: e.id, name: '', type: 'easy', distanceKm: null, workout: { name: '', steps } } as unknown as BookItem);
+    const isNothing = is.key.startsWith('lost|') || is.key === 'easy||';
+    const key = isNothing ? `lost|${e.id}` : is.key;
+    const place = `${e.scope}|${e.scope === 'academy' ? '' : e.ownerId}|${key}`;
+    const isTwice = there.has(place);
+    there.add(place);
+    if (!isOpen(e)) { out.set(e.id, { key }); continue; }
+    out.set(e.id, { key, name: is.name, type: is.type, ...(isNothing || isTwice ? { hidden: true as const } : {}) });
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkoutStep } from '@/lib/ai/types';
-import { ownName, tidyBook } from '@/lib/workouts/book-tidy';
+import { ownName, tidyBook, tidyShelf, type ShelfEntry } from '@/lib/workouts/book-tidy';
 import type { BookItem } from '@/lib/workouts/library-history';
 
 /** The club shelf in order: a name and a kind by the main part, and one place for one workout. The cases are the ones the real weeks have. */
@@ -99,7 +99,7 @@ describe('one workout, one place', () => {
     const hand = item('ה-20 שלי', easy, { byHand: true });
     const out = tidyBook([hand, item('שבת', easy)]);
     expect(out).toHaveLength(2);
-    expect(out.find((i) => i.id === hand.id)).toEqual(hand);
+    expect(out.find((i) => i.id === hand.id)).toMatchObject(hand);
   });
 
   it('a workout that has a new version does not come back in an older day\'s row', () => {
@@ -112,5 +112,32 @@ describe('one workout, one place', () => {
 
   it('reads steps that cannot be read without failing', () => {
     expect(() => tidyBook([item('שבת', []), { ...item('שבת', []), workout: { steps: 'x' } }, { ...item('שבת', []), workout: {} }])).not.toThrow();
+  });
+});
+
+describe("the academy's shelf", () => {
+  const entry = (id: string, steps: S[], more: Partial<ShelfEntry> = {}): ShelfEntry =>
+    ({ id, scope: 'academy', ownerId: 'a', steps, useCount: 1, lastUsedAt: null, kindConfirmed: false, ...more });
+  const pct = (x: S, fast: number, slow = fast): S => ({ ...x, targetType: 'pace', intensity: { fastPct: fast, slowPct: slow } } as S);
+  const reps = [pct(m(2000, undefined, { type: 'warmup' }), 80, 72), set(7, pct(m(1000), 103, 101), rest(90)), pct(m(2000, undefined, { type: 'cooldown' }), 80, 72)];
+
+  it('has the name, the type and the key of the same workout on the club shelf', () => {
+    const [club] = tidyBook([item('שלישי', [...warm, set(7, m(1000, 200), rest(90)), cool])]);
+    const own = tidyShelf([entry('x', reps)]).get('x');
+    expect(own).toEqual({ key: club.mainKey, name: '7 × 1 ק״מ', type: 'intervals' });
+  });
+  it('the same workout twice is there once, the one used the most', () => {
+    const out = tidyShelf([entry('x', reps), entry('y', reps, { useCount: 4 }), entry('mine', reps, { scope: 'mine' })]);
+    expect([out.get('x')?.hidden, out.get('y')?.hidden, out.get('mine')?.hidden]).toEqual([true, undefined, undefined]);
+  });
+  it('what a person went over keeps its name and type, and stays', () => {
+    const out = tidyShelf([entry('x', reps, { kindConfirmed: true }), entry('y', reps, { kindConfirmed: undefined }), entry('z', reps, { useCount: 9 })]);
+    expect(Object.keys(out.get('x')!)).toEqual(['key']);
+    expect(Object.keys(out.get('y')!)).toEqual(['key']);
+    expect(out.get('z')?.hidden).toBe(true);
+  });
+  it('an entry with nothing to run is left out, and one that cannot be read does not fail', () => {
+    expect(tidyShelf([entry('x', [])]).get('x')?.hidden).toBe(true);
+    expect(() => tidyShelf([{ ...entry('x', []), steps: 'x' }])).not.toThrow();
   });
 });
