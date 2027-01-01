@@ -16453,5 +16453,39 @@
     "step_analysis": "Waiting for the test analysis",
     "step_first_plan": "Waiting for the first plan",
     "step_whatsapp": "Waiting for the WhatsApp groups"
+  },
+  "ownPain": {
+    "answers": "Answers from your coaches",
+    "ask": "How is it now?",
+    "back": "Notifications",
+    "closed": "This report is closed.",
+    "coach": "Coach",
+    "facts": "{date} · pain {severity} of 10",
+    "noAnswer": "No answer yet.",
+    "none": "This report is not available.",
+    "thanks": "Saved. Your coaches will see it.",
+    "thanksGone": "Saved. Glad it is gone, the report is closed.",
+    "title": "My pain report",
+    "trend_better": "Better",
+    "trend_gone": "Gone",
+    "trend_same": "The same",
+    "trend_worse": "Worse"
+  },
+  "workoutShares": {
+    "back": "Notifications",
+    "counts": "{joined} joining · {declined} not this time",
+    "decline": "Not this time",
+    "declined": "Not this time ✓",
+    "emptyIncoming": "No workout has been shared with you yet",
+    "emptyOutgoing": "You have not shared a workout yet",
+    "incoming": "Sent to me",
+    "join": "I'm in",
+    "joined": "Joined ✓",
+    "member": "Club member",
+    "off": "Sharing workouts is not open right now",
+    "openRun": "Open the run",
+    "outgoing": "Sent by me",
+    "title": "Shared workouts",
+    "unknown": "This workout is no longer available"
   }
 }
