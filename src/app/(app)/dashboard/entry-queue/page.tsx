@@ -19,6 +19,7 @@ import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refus
 import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
+import { SignupResults } from '@/components/admin/SignupResults';
 import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
 import type { RejectReason } from '@/lib/signup-decisions';
 import { teammateHref } from '@/lib/athletes/profile-link';
@@ -230,22 +231,27 @@ export default function EntryQueuePage() {
   const needle = query.trim().toLowerCase();
   const visible = members.filter((m) => {
     if (needle && !personMatches(m.name, needle, m.email)) return false;
-    return filter === 'all' || groupOf.get(m.id) === filter;
+    // A search looks at everybody, whichever group is chosen: somebody let in yesterday is no longer among the waiting.
+    return !!needle || filter === 'all' || groupOf.get(m.id) === filter;
   });
 
   const visibleOrphans = orphans.filter(
-    (r) => (filter === 'mine' || filter === 'all') && (!needle || personMatches(r.fullName, needle, r.email)),
+    (r) => (needle ? personMatches(r.fullName, needle, r.email) : filter === 'mine' || filter === 'all'),
   );
 
-  /** Only under their own filter — never mixed into a list of people getting in. */
+  /** Only under their own filter, or found by a search: never mixed into a list of people getting in. */
   const visibleRemoved =
-    filter === 'removed'
+    filter === 'removed' || needle
       ? removedMembers.filter((m) => !needle || personMatches(m.name, needle, m.email))
       : [];
+
+  /** Listed below by this screen itself, so the wider search under the box does not say them twice. */
+  const shownIds = new Set([...visible, ...visibleRemoved, ...visibleOrphans].map((x) => x.id));
 
   /** The bulk target: everybody in view the app can still be nudged about. */
   const nudgeable = visible.filter((m) => {
     const g = groupOf.get(m.id);
+    if (filter !== 'all' && g !== filter) return false;
     return g === 'login' || g === 'watch' || g === 'profile';
   });
 
@@ -814,6 +820,10 @@ export default function EntryQueuePage() {
         />
       </label>
 
+      {needle && data && (
+        <SignupResults query={query} shown={shownIds} empty={shownIds.size ? null : <EmptyState icon={UsersIcon} title={t('noMatches')} />} />
+      )}
+
       {/* One action for the whole group in view. This is the card the club needed:
           the people here are mostly existing members who never finished, and they
           were never going to be worked through 23 cards at a time. */}
@@ -947,11 +957,11 @@ export default function EntryQueuePage() {
       )}
 
       {visible.length === 0 ? (
-        visibleOrphans.length === 0 && visibleRemoved.length === 0 && (
+        !needle && visibleOrphans.length === 0 && visibleRemoved.length === 0 && (
           <EmptyState
             icon={UsersIcon}
-            title={query.trim() ? t('noMatches') : t(`empty_${filter}` as never)}
-            description={query.trim() ? undefined : t('emptyDescription')}
+            title={t(`empty_${filter}` as never)}
+            description={t('emptyDescription')}
           />
         )
       ) : (

@@ -951,6 +951,11 @@ a leader cannot appoint another), active club members only. Making someone a lea
 leader-status read and the b23 leader reads of that pack, so it stays a staff decision. `GET` on the same path
 (B9) reads the leaders back, under the same staff gate and flag, as names only. Pinned by
 `src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
+Recorded change, **2027-01-01** (Ofer, flag `academy_open_packs`, default off): every coach and academy manager may **open a pack of the academy** and
+put trainees in it (`/api/academy/packs`, `lib/academy/open-packs.ts`): a coach only their own trainees, a manager all. It is a row of `academy_bands` from number
+10 on, **never of `groups`**: a fourth club pack makes `clubPaceGroupsClear` false, and a trainee with a `group_id` is sent the club's week. Code that reads meaning
+into a band's number must leave those out (`isOpenedPack`). Pinned by `src/__tests__/academyOpenPacks.test.ts`.
+
 Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
 migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
 from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). Read and written only by
@@ -1160,6 +1165,15 @@ carries `ph-no-capture`. A list past 500 says how many are missing. The answer n
 
 Recorded exposure change, **2026-12-30** (native screens that needed fields the app never got; all additive, own data unless said): (1) `GET /api/load-sleep` nights carry `bedtime`/`wake` ("HH:MM", null when unknown) — new stored health data (migration 470, `athlete_wellness.sleep_start_local/sleep_end_local`, nullable, no backfill), same gate as before (flag `own_load_sleep`, 404 under 21 and in view-as). (2) `GET /api/club/summary` (any verified member) gains `km.academy` — bare aggregate numbers, **null while 2 or fewer members are academy** — and `mine`, the viewer's OWN pack only (id, name, rank, packsRanked, ranToday, packRanToday, packSize); `packRanToday` is **null for a pack of 2 or fewer**, because with the viewer's own `ranToday` it would say whether the one other member ran. No names, ids or faces of others. (3) `GET /api/wellness` days cap 31→56 and `maxHr {profileBpm, observedBpm}`, own data, no-store. (4) Academy trainee day cards carry `watchDelivery` (pending/received/failed + a retry hint enum, never the raw error), derived from `workout_deliveries` rows that already drove `onWatch`/`sentAt`. (5) `GET/PATCH /api/me/my-data` — max HR, zones, VO2 series, pace ranges; self-or-staff via `mayActFor`, 404 in view-as; the PATCH writes only `athletes.max_hr_bpm` (integer 120..230 or null) and changes only how that athlete's own %-HR plan steps are graded. Security-reviewed before merge; migration 470 is pasted by hand like all others.
 
+Recorded exposure change, **2026-12-31** (owner's choice 31.12; flag `native_member_chat`, **default off**; migration 471): `/api/member-chat*` are
+private conversations between **any two members**, the first adult-to-adult private text in the app. The server holds the switch for both people.
+- Only two people, and never through view-as (403, reading too). No route gives a conversation to staff; what staff read is one message its
+  recipient reported (`member_message`), and only an admin reads its words.
+- Both must be known to be 21 or more (`standingOf`): under 21, and a missing birth date, are refused and not listed. Staff are not an exception.
+- Block: whoever blocked cannot write (409) and does not see the conversation in the list. Whoever **was** blocked is never told: their message is
+  saved as `held` and never delivered. A failed read of blocks sends nothing. A new reader of the table must leave out `held`.
+- Contract `docs/native-contracts/member-chat.md`, pinned by `src/__tests__/memberChat.test.ts`.
+
 Recorded exposure change, **2026-12-31** (owner's ask 31.12: alerts in the app and by mail, a monitoring screen outside the app):
 (1) `POST /api/sentry/alert-hook` sends the owner a push **and a mail** (`notifyOwnerAlert`, address fixed to `SUPER_USER_EMAIL`), with
 the level, what broke, app or server and the version. The words come from fixed lists (`lib/sentry-alert/describe.ts`); nothing from the
@@ -1167,6 +1181,11 @@ payload is copied. With the database down the mail still goes. The level is read
 "P0 · …" / "P1 · …". (2) `cron/tick` leaves one Sentry log line, `club_counts` (`lib/monitor/club-counts.ts`), every 5 minutes: **counts only**
 (members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
 outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
+
+Recorded exposure change, **2027-01-01** (owner's yes 1.1, 08:48; the screen waits behind `native_club_numbers`, **default off**): `GET /api/club/numbers`
+gives any verified member the club's km of a week or a month by pack, academy track and day, and the km of the members of **their own** pack or track as a
+sorted list of bare numbers: no name, no id, which one is theirs. Whoever left the boards (`leaderboard_opt_out`) has no bar for anybody else. A test account
+and a U21 youth get an empty answer. Contract `docs/native-contracts/club-numbers.md`, pinned by `src/__tests__/clubNumbersBoard.test.ts`.
 
 Recorded change, **2026-12-31** (flag `group_weeks`, admin-only, **default off**; no migration): one week for one pack, for a level of the academy or
 for one coach's trainees, and another trainee's week as a draft (`/api/plan-builder/group-week`, `docs/contracts/group-weeks.md`). A pack's own week is
@@ -1177,6 +1196,14 @@ Recorded change, **2027-01-01** (Ofer's ask; no migration, no new reader): the a
 the card, and may move them to the club and back (`place`, `to_club`, `from_club` in `PATCH /api/academy/candidates`, `lib/academy/place-server.ts`).
 Written in the form's own answers, kept apart in `intake.staffPlace`; only the account the academy's form opened is written, never a member's. The
 intake has **seven** stages: read events through `lib/academy/funnel.ts`, where an old `intro_call` is the call. Pinned by `src/__tests__/academyPlace.test.ts`.
+
+Recorded exposure change, **2027-01-01** (Ofer asked for a search over everybody who signed up): `POST /api/admin/signup-search`
+`{ q }` (writes nothing; a POST so that a typed phone or mail stays out of request logs) finds one person by name, mail or phone over every form and every state (`lib/admin/signup-search-server.ts`). It is not behind the
+personal `inquiries_access` list, so its rule is its own, and no track is open to anybody who does not already handle it
+(`signupSearchScope`): club = whoever lets people in, academy = the academy manager and admins, **UNDER 21 = an admin or the super
+user, never in view-as**. Anybody else gets nobody under 21 by any mark (the form, `is_youth`, or the same mail), and a failed read of
+that is a 503. Phones: an admin, or the academy manager for an academy person. Never the answers of a form, a birth date or a parent's
+phone. `no-store`, and kept in no cache on the device. Pinned by `src/__tests__/signupSearch.test.ts`.
 
 ## The AI parser — the accuracy-critical path
 

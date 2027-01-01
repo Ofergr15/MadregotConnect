@@ -5956,7 +5956,7 @@
   "entryQueue": {
     "title": "Waiting to get in",
     "subtitle": "{waiting} waiting on you · {total} club members",
-    "searchPlaceholder": "Search by name or email",
+    "searchPlaceholder": "Search by name, email or phone",
     "flowTitle": "How far {total} club members got",
     "step_signedUp": "Signed up",
     "step_approved": "Approved",
@@ -13120,7 +13120,7 @@
     "reports_sub": "What isn't working for people",
     "searchLabel": "Search management",
     "searchPeople": "Search \"{q}\" in people",
-    "searchPlaceholder": "Search a tool, setting or runner",
+    "searchPlaceholder": "Find a sign-up, a tool or a setting",
     "signupTests_sub": "What to do at each step, and live status",
     "title": "Management",
     "versions_sub": "What shipped, and approving the next release"
@@ -16326,5 +16326,35 @@
         "line": "We'll call you."
       }
     }
+  },
+  "signupSearch": {
+    "title": "Sign-ups",
+    "titleMore": "More sign-ups found",
+    "none": "No sign-up found",
+    "noneHint": "Search by name in Hebrew or English, by email or by phone.",
+    "more": "Showing {shown} of {total}. Try a narrower search.",
+    "noU21": "UNDER 21 sign-ups are shown to club admins only.",
+    "call": "Call {name}",
+    "whatsapp": "WhatsApp {name}",
+    "track_club": "CLUB",
+    "track_academy": "ACADEMY",
+    "track_u21": "UNDER 21",
+    "state_waiting": "Waiting for approval",
+    "state_approved": "Approved, not in yet",
+    "state_in": "In the app",
+    "state_blocked": "Approved, entry is closed for now",
+    "state_joined": "Joined",
+    "state_contacted": "Already contacted",
+    "state_file": "In the academy file, not signed up yet",
+    "state_rejected": "Request declined",
+    "state_archived": "Archived",
+    "state_removed": "Removed from the club",
+    "step_form": "Waiting for the sign-up form",
+    "step_characterization": "Waiting for the first call",
+    "step_signup": "Waiting to connect to the app",
+    "step_test": "Waiting for the test",
+    "step_analysis": "Waiting for the test analysis",
+    "step_first_plan": "Waiting for the first plan",
+    "step_whatsapp": "Waiting for the WhatsApp groups"
   }
 }

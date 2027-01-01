@@ -107,8 +107,8 @@ describe('POST /api/moderation/report, the 462 types', () => {
   });
 
   it('the migration and the code name the same types', () => {
-    const sql = readFileSync('supabase/migrations/462_content_reports_chat_types.sql', 'utf8').replace(/--.*$/gm, '');
-    const inSql = [...sql.slice(sql.indexOf('CHECK')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    const sql = readFileSync('supabase/migrations/471_member_messages.sql', 'utf8').replace(/--.*$/gm, '');
+    const inSql = [...sql.slice(sql.indexOf('CHECK (target_type')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect(inSql.sort()).toEqual([...TARGET_TYPES].sort());
   });
 });
