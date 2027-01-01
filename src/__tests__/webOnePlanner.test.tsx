@@ -93,7 +93,7 @@ describe('whom the week is for', () => {
     fireEvent.change(screen.getByLabelText(w.who.label), { target: { value: 'pack:2' } });
     await settle();
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getAllByText(w.leaveText).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText(w.leaveText).length).toBeGreaterThan(0)); // the sheet's code is loaded when it first opens
   });
 });
 

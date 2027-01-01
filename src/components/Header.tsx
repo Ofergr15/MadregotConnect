@@ -25,6 +25,7 @@ import { InsetSection, InsetRow, LoadError, PartialNote, Sheet, Spinner } from '
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { AthleteLink } from '@/components/AthleteLink';
 import { SetupPill } from '@/components/onboarding/SetupPill';
+import { useOnePlanner } from '@/components/web-admin/use-one-planner';
 
 // The nav list, the role rules and the force-adds live in @/lib/nav-items — this
 // file kept its own copy of all three, and the copy was missing the academy
@@ -193,6 +194,8 @@ export function Header() {
 
   const navReady = permissionsLoaded && !!effectiveRole;
 
+  // Whoever plans in the one week table gets its door by name, beside the logo: among some twenty icons without words it was not found.
+  const planner = useOnePlanner();
   const navItems = navReady
     ? resolveNavItems({
         permissions,
@@ -207,6 +210,7 @@ export function Header() {
         fallback: true,
       })
     : [];
+  const plannerItem = planner.on && planner.wide ? navItems.find((item) => item.tab === 'plan/new') : undefined;
 
   // Moving yourself between pace groups. The write used to go straight to
   // PostgREST from the browser under the anon key; it now goes through the route
@@ -327,11 +331,21 @@ export function Header() {
                     )}
                   >
                     <Bug className="h-4 w-4" />
-                    <span className="text-xs font-bold">{t('review')}</span>
+                    {/* Two named buttons don't fit a laptop beside the icons, so this one keeps its name for a screen reader. */}
+                    <span className={plannerItem ? 'sr-only' : 'text-xs font-bold'}>{t('review')}</span>
                   </Link>
                 </>
               );
             })()}
+            {plannerItem && (
+              <Link
+                href={plannerItem.href}
+                data-tour={`tab-${plannerItem.tab}`}
+                className="flex items-center px-3.5 h-9 rounded-pill bg-ink-900 text-card font-bold text-sm whitespace-nowrap"
+              >
+                {t('planner')}
+              </Link>
+            )}
           </div>
 
           {/* Desktop: Icon-only navigation with tooltips */}
@@ -343,7 +357,7 @@ export function Header() {
                 ))}
               </>
             ) : (
-              navItems.filter(item => item.tab !== 'review').map((item) => {
+              navItems.filter(item => item.tab !== 'review' && item !== plannerItem).map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href;
                 return (
