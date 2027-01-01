@@ -461,6 +461,8 @@ async function addTracks(db: ReturnType<typeof createServerClient>, people: Arra
   } catch (err) { noteSwallowed('push.badgeTracks', err); }
 }
 
+const BADGE_COLUMNS = 'kind, url, audience_type, audience_id, last_sent_at, created_by, actor_athlete_id';
+
 type CoverMarked = { audience_id: string | null; created_by?: string | null; actor_athlete_id?: string | null; last_sent_at?: string | null };
 
 /** Of these rows, those that came by a cover which is over: the list leaves them out by the same rule (withoutOverCovers). Reads nothing when there is none. */
@@ -510,11 +512,14 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     },
     '9999-12-31',
   );
-  const { data: recentNotifs } = await supabase
+  // Everybody's rows since the one who has been away longest: more than one answer holds (1000), so page by page.
+  const { data: recentNotifs } = await readAllRows((from, to) => supabase
     .from('scheduled_notifications')
-    .select('kind, url, audience_type, audience_id, last_sent_at, created_by, actor_athlete_id')
+    .select(BADGE_COLUMNS, from === 0 ? { count: 'exact' } : undefined)
     .eq('status', 'sent')
-    .gt('last_sent_at', earliestSince);
+    .gt('last_sent_at', earliestSince)
+    .order('id')
+    .range(from, to));
 
   await addTracks(supabase, [...athleteById.values()], (recentNotifs || []) as Array<{ audience_type: string }>);
 
@@ -579,12 +584,14 @@ export async function unreadCountForAthlete(athleteId: string): Promise<number> 
   // never sees kind or url. Fetching the rows costs one small result set (only
   // this athlete's, only since their last open) and lets the same
   // countsTowardBadge rule decide here as in computeUnreadCounts.
-  const { data: rows } = await supabase
+  const { data: rows } = await readAllRows((from, to) => supabase
     .from('scheduled_notifications')
-    .select('kind, url, audience_type, audience_id, last_sent_at, created_by, actor_athlete_id')
+    .select(BADGE_COLUMNS, from === 0 ? { count: 'exact' } : undefined)
     .eq('status', 'sent')
     .gt('last_sent_at', since)
-    .or(orClause);
+    .or(orClause)
+    .order('id')
+    .range(from, to));
   const me = { ...a, id: athleteId };
   await addTracks(supabase, [me], (rows || []) as Array<{ audience_type: string }>);
   const prefs = prefsMap.get(athleteId);
