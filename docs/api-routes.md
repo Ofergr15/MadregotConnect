@@ -362,8 +362,8 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/auth/apple` | POST | resolveVerifiedCaller | dyn | Per address, for everybody behind it together (one Wi-Fi, one mobile carrier): room for 60 people who each try twice. |
 | `/api/auth/athlete-login` | POST |  |  | Retired. |
 | `/api/auth/claim-login` | POST |  | dyn | POST /api/auth/claim-login { verifier } Collects a Strava login that finished somewhere this browser cannot see — iOS's in-app browser sh… |
-| `/api/auth/claim-member/confirm` | POST |  | dyn | POST /api/auth/claim-member/confirm { token } The other end of the claim link (migration 098): the member clicked it in their own inbox, … |
-| `/api/auth/claim-member` | POST |  | dyn | POST /api/auth/claim-member { email } "אני כבר חבר במדרגות" — the member's own way out of a duplicate, with nobody else involved. |
+| `/api/auth/claim-member/confirm` | POST |  | dyn | POST /api/auth/claim-member/confirm { token } The other end of the claim link (migration 098): the owner pressed it in the mail only they… |
+| `/api/auth/claim-member` | POST |  | dyn | POST /api/auth/claim-member { email } "אני כבר חבר במדרגות" — the member's own way out of a duplicate, settled by the owner. |
 | `/api/auth/device-token` | POST |  | dyn |  |
 | `/api/auth/email-code` | POST |  | dyn | The row at exactly this address; else the only one that has it in other letters (signin_any_case, lib/auth/email-row). |
 | `/api/auth/install-key` | POST |  | dyn | POST /api/auth/install-key → { verifier } "Install the app and already be signed in." An iPhone's home-screen app does not share Safari's… |

@@ -77,6 +77,18 @@ describe('the switches are read in addresses that fit', () => {
     expect(await readEnablementRows([], none.db)).toEqual({ rows: [], failed: false });
     expect(none.addresses).toHaveLength(1);
   });
+  it('the switches of one person: the personal rows of the others are not asked for, and the address still fits page by page', async () => {
+    const w = world(Array.from({ length: 1000 }, () => club(FEATURE_KEYS[0], true)).concat(club('week_health', true))); // a full answer, so it is walked
+    await featureResolutions(FEATURE_KEYS, ME.id, w.db);
+    expect(w.addresses.length).toBeGreaterThan(2);
+    for (const a of w.addresses) {
+      expect(new URL(a).searchParams.get('or')).toBe(`(scope_type.neq.athlete,scope_id.eq.${ME.id})`);
+      expect(a.length).toBeLessThan(SAFE_ADDRESS);
+    }
+    const everybody = world([]);
+    await readEnablementRows(FEATURE_KEYS, everybody.db);
+    for (const a of everybody.addresses) expect(new URL(a).searchParams.has('or')).toBe(false);
+  });
   it('rows of both halves arrive', async () => {
     const w = world(everyRowFlipped);
     const got = await featureResolutions(FEATURE_KEYS, ME.id, w.db);

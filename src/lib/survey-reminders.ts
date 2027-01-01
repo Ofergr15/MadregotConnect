@@ -16,6 +16,25 @@ import { israelWallToUtc } from '@/lib/notifications/scheduling';
  */
 
 export const REMINDER_KIND = 'survey_reminder';
+
+/**
+ * WHO THE ADDITIONAL NOTIFICATION GOES TO (Ofer 2027-01-01: "is there another notification, and to
+ * whom"). Kept in the row's kind, so no column is needed and a row written before this is, as it was,
+ * for whoever has not answered. Who is in each group is read when it goes out, never when it is set.
+ */
+export type ReminderWho = 'unanswered' | 'all' | 'answered';
+const KIND_OF: Record<ReminderWho, string> = { unanswered: REMINDER_KIND, all: 'survey_reminder_all', answered: 'survey_reminder_answered' };
+export const REMINDER_KINDS: readonly string[] = Object.values(KIND_OF);
+export const reminderKind = (who: ReminderWho): string => KIND_OF[who];
+export const isReminderKind = (kind: string | null | undefined): boolean => !!kind && REMINDER_KINDS.includes(kind);
+export function reminderWho(kind: string | null | undefined): ReminderWho {
+  return kind === KIND_OF.all ? 'all' : kind === KIND_OF.answered ? 'answered' : 'unanswered';
+}
+/** Of the people a poll asks, the ones this notification is for. */
+export function reminderPeople(who: ReminderWho, asked: string[], answered: ReadonlySet<string>): string[] {
+  return who === 'all' ? asked : asked.filter((id) => answered.has(id) === (who === 'answered'));
+}
+export const REMINDER_TEXT_MAX = 180;
 export type ReminderKey = 'week' | 'day' | 'hour';
 export const REMINDER_KEYS: ReminderKey[] = ['week', 'day', 'hour'];
 const BEFORE_MIN: Record<ReminderKey, number> = { week: 7 * 24 * 60, day: 24 * 60, hour: 60 };
@@ -77,11 +96,11 @@ export interface PlannedReminder {
 /**
  * The reminders a poll will send. `picked` are the before-close ones that are ticked;
  * `custom` are instants the staff typed. Sorted, with two that land on the same minute kept once.
+ * A poll with no close has only the instants: there is nothing to count back from.
  */
 export function planReminders(closesAt: string | null, picked: ReminderKey[], custom: string[] = [], now: Date = new Date()): PlannedReminder[] {
-  if (!closesAt) return [];
-  const close = Date.parse(closesAt);
-  if (!Number.isFinite(close)) return [];
+  const close = closesAt ? Date.parse(closesAt) : Infinity;
+  if (Number.isNaN(close)) return [];
   const out: PlannedReminder[] = [];
   const add = (key: PlannedReminder['key'], raw: number) => {
     const { ms, moved } = outOfNight(raw);
@@ -89,11 +108,11 @@ export function planReminders(closesAt: string | null, picked: ReminderKey[], cu
   };
   // A day or a week before is the same clock time on that day, across a clock change too;
   // an hour before is an hour.
-  const c = israelParts(close);
+  const c = closesAt ? israelParts(close) : null;
   // Date.UTC rolls a day before the 1st back into the previous month.
-  const daysBefore = (n: number) => israelWallToUtc(c.y, c.m, c.d - n, c.h, c.min);
+  const daysBefore = (n: number) => israelWallToUtc(c!.y, c!.m, c!.d - n, c!.h, c!.min);
   for (const k of REMINDER_KEYS) {
-    if (!picked.includes(k)) continue;
+    if (!c || !picked.includes(k)) continue;
     add(k, k === 'hour' ? close - BEFORE_MIN.hour * 60_000 : daysBefore(k === 'week' ? 7 : 1));
   }
   for (const c of custom) { const ms = Date.parse(c); if (Number.isFinite(ms)) add('custom', ms); }
@@ -111,6 +130,17 @@ export function readReminders(raw: unknown): { picked: ReminderKey[]; custom: st
   const picked = Array.isArray(r.picked) ? REMINDER_KEYS.filter((k) => (r.picked as unknown[]).includes(k)) : [];
   const custom = Array.isArray(r.custom) ? (r.custom as unknown[]).filter((c): c is string => typeof c === 'string' && Number.isFinite(Date.parse(c))).slice(0, 5) : [];
   return { picked, custom };
+}
+
+/**
+ * Who the reminders go to and their own words. `chosen` = the request says who (the app's composer);
+ * the web's form does not, and keeps the old rule: to whoever has not answered, and none without a close.
+ */
+export function readReminderTarget(raw: unknown): { who: ReminderWho; text: string | null; chosen: boolean } {
+  const r = (raw || {}) as { who?: unknown; text?: unknown };
+  const chosen = r.who === 'unanswered' || r.who === 'all' || r.who === 'answered';
+  const text = typeof r.text === 'string' ? r.text.trim().slice(0, REMINDER_TEXT_MAX) : '';
+  return { who: chosen ? (r.who as ReminderWho) : 'unanswered', text: text || null, chosen };
 }
 
 const HE_DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];

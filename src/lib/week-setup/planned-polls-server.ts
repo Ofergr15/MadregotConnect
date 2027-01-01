@@ -1,9 +1,11 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
-import { SurveyExists, createAndSendSurvey, dayBeforePushSoon, surveyAudienceIds } from '@/lib/surveys';
+import { SurveyExists, createAndSendSurvey, dayBeforePushSoon, scheduleSurveyReminders, surveyAudienceIds } from '@/lib/surveys';
+import { planReminders } from '@/lib/survey-reminders';
+import { pinUntil } from '@/lib/publish/pin';
 import { ASK_AHEAD_MS, askTimed, asksAhead } from '@/lib/notifications/send-approval';
 import { SURVEY_PROMPT_BODY } from '@/lib/notifications/copy';
-import { publishClubPost } from '@/lib/publish/server';
+import { pinPost, publishClubPost } from '@/lib/publish/server';
 import { PLANNED_POLLS_KEY, POLL_MAY_BE_OUT, duePolls, upsertPoll, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { changeSetting } from '@/lib/app-setting';
 import { logWeek, readSetting } from './server';
@@ -23,7 +25,7 @@ export const changePlannedPolls = (supabase: Db, change: (store: PlannedPollStor
  * `id`: the poll's own, so the same request twice throws SurveyExists and sends nothing.
  */
 export async function publishPoll(supabase: Db, week: string, p: PlannedPoll, id?: string): Promise<string> {
-  const joinAt = p.audienceType === 'all' ? await dayBeforePushSoon(supabase).catch(() => null) : null;
+  const joinAt = p.push !== false && p.audienceType === 'all' ? await dayBeforePushSoon(supabase).catch(() => null) : null;
   const { survey } = await createAndSendSurvey({
     ...(id ? { id } : {}),
     questionHe: p.question.trim(),
@@ -32,12 +34,20 @@ export async function publishPoll(supabase: Db, week: string, p: PlannedPoll, id
     audienceId: p.audienceType === 'group' ? p.audienceId : null,
     createdBy: p.email || null,
     closesAt: p.closesAt,
-    push: true,
+    push: p.push !== false,
     multi: p.multi,
     anonymous: p.anonymous,
     joinAt,
   });
-  if (p.feed) await publishClubPost(supabase, { body: p.question.trim(), payload: { surveyId: survey.id } }).catch(swallowAs('week-setup.planned-poll.feed', null));
+  // The poll is out: nothing below may say that it is not.
+  if (p.reminders) {
+    const { picked, custom, who, text } = p.reminders;
+    await scheduleSurveyReminders(supabase, { id: survey.id, question_he: p.question.trim(), audience_type: p.audienceType, audience_id: p.audienceType === 'group' ? p.audienceId : null },
+      planReminders(p.closesAt, picked, custom), p.email || null, { who, text }).catch(swallowAs('week-setup.planned-poll.reminders', 0));
+  }
+  const card = p.feed ? await publishClubPost(supabase, { body: p.question.trim(), payload: { surveyId: survey.id } }).catch(swallowAs('week-setup.planned-poll.feed', null)) : null;
+  const pin = card && p.pinned ? pinUntil('close', new Date(), { closesAt: p.closesAt }) : null;
+  if (card && pin) await pinPost(supabase, card, pin).catch(swallowAs('week-setup.planned-poll.pin', undefined));
   await logWeek(supabase, week, { athleteId: p.byId, name: p.by }, 'polls', 'poll_created', p.question.slice(0, 60));
   return survey.id;
 }
