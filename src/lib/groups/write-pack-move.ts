@@ -69,8 +69,10 @@ export async function writePackMove(
   if (p.onlyFrom === null) write = write.is('group_id', null);
   else if (p.onlyFrom !== undefined) write = write.eq('group_id', p.onlyFrom);
   if (p.notRemoved) write = write.or(NOT_REMOVED);
-  const { data, error } = await write.select(p.columns).maybeSingle();
+  // `status` is read back only for the filter (see NOT_REMOVED), and is no part of the answer.
+  const { data, error } = await write.select(p.notRemoved ? `${p.columns}, status` : p.columns).maybeSingle();
   const row = data as unknown as Record<string, unknown> | null;
+  if (row && p.notRemoved) delete row.status;
   if (error || !row) return { row: null, error, moved: false };
 
   // A move lands today: runs before it keep the old pack, the watch is checked,
