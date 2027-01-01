@@ -1545,10 +1545,21 @@ export const SURVEY_PROMPT_BODY: Record<NotificationLocale, string> = {
 };
 
 /** The line under the question in a reminder to somebody who has not answered yet. */
+/** To everybody, whether they answered or not. */
+export const SURVEY_STILL_OPEN_BODY: Record<NotificationLocale, string> = {
+  he: 'הסקר עדיין פתוח, לחצו לענות',
+  en: 'The survey is still open. Tap to answer',
+};
+
 export const SURVEY_REMIND_BODY: Record<NotificationLocale, string> = {
   he: 'עוד לא ענית — לחצו לענות',
   en: "You haven't answered yet. Tap to answer",
 };
+/** A reminder row's text for one reader: our own sentence in their language, the staff's words as written. */
+export function surveyReminderBody(bodyHe: string, locale: NotificationLocale): string {
+  const ours = [SURVEY_REMIND_BODY, SURVEY_STILL_OPEN_BODY].find((b) => b.he === bodyHe);
+  return ours ? ours[locale] : bodyHe;
+}
 
 /**
  * To the approvers: tomorrow's pre-workout pushes are waiting for an OK

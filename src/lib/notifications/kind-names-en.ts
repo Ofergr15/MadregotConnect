@@ -49,6 +49,8 @@ export const PUSH_KIND_NAMES_EN: Readonly<Record<string, string>> = {
   custom: '✉️ Message from the club',
   survey: '📝 Survey',
   survey_reminder: '📝 Survey reminder',
+  survey_reminder_all: '📝 Another survey notification, to everybody',
+  survey_reminder_answered: '📝 Another survey notification, to whoever answered',
   cheer: '📣 Cheer from the club',
   club_story: '📣 Club story',
   club_update: '🟠 News flash from the club',

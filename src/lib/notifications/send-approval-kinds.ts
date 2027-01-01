@@ -18,7 +18,7 @@ export const OWNER_ASKED: Record<string, 'held' | 'exempt'> = {
 };
 
 export const GROUP_KINDS: readonly string[] = [
-  'plan_published', 'plan_changed', 'plan_ready', 'custom', 'survey', 'survey_reminder', 'training_before', 'day_session', 'day_session_late',
+  'plan_published', 'plan_changed', 'plan_ready', 'custom', 'survey', 'survey_reminder', 'survey_reminder_all', 'survey_reminder_answered', 'training_before', 'day_session', 'day_session_late',
   'event_new', 'event_tomorrow', 'event_registration_closing', 'event_cancelled', 'club_update', 'club_story', 'cheer', 'perk_new',
   'photos_import', 'session_photos', 'podium_round', 'podium_reminder',
   'academy_week_moment', 'academy_read_nudge', 'academy_move_in_nudge', 'academy_test_request',

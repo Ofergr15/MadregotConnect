@@ -1722,6 +1722,9 @@ export const FEATURES = {
   /** The first page of ניהול in two tabs, מקצועי and מועדון, with a search for a person or an action. App only, no route reads it. While it is on,
    *  `native_mgmt_one_group` has nothing to draw. Admin-only. Off = the page as before. */
   native_mgmt_two_tabs: { label: 'ניהול: שני טאבים, מקצועי ומועדון, עם חיפוש אדם או פעולה (אפליקציה)', defaultEnabled: false },
+  /** ניהול › תוכן as a page of its own with the polls on it: written on the card the members get, shown before it goes out, and with a choice of who
+   *  gets the additional notification. App only, no route reads it; who may publish is unchanged. Needs native_mgmt_two_tabs. Off = the page as before. */
+  native_polls_page: { label: 'ניהול: עמוד תוכן עם יצירת סקרים על הכרטיס עצמו (אפליקציה)', defaultEnabled: false },
   /** The card of an academy applicant in the quiet look: WhatsApp and a call, the next step, and for the academy manager and admins the track and
    *  the level. App only; the writes have their own gate (api/academy/candidates, `canPlace`). Admin-only. Off = the page as before. */
   native_mgmt_applicant_card: { label: 'ניהול: הכרטיס החדש של מי שנרשם לאקדמיה (אפליקציה)', defaultEnabled: false },
