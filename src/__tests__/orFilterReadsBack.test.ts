@@ -87,6 +87,11 @@ describe('a write with .or() reads back the columns of its filter', () => {
       return source.includes('.or(') ? orsReadBack(source).map((o) => ({ ...o, path: path.slice(ROOT.length + 1) })) : [];
     });
     expect(all.length).toBeGreaterThan(12);
+    // The row handed back is the changed one, so a filter on a column that the write changes finds nothing and the winner hears that
+    // it lost: on 1.1.2027 the academy's "we got it" mail and the staff's alert stopped. A new filter here must be on columns its write leaves as they were.
+    const leftAsWas = ['NOT_REMOVED', 'NOT_APPROVED', '`status_secret_hash.is.null,status_secret_hash.eq.${secretHash}`'];
+    expect(all.filter((o) => !leftAsWas.includes(o.filter)).map((o) => `${o.path}:${o.line} ${o.filter}`)).toEqual([]);
+    expect(all.filter((o) => o.filter === 'NOT_APPROVED').every((o) => o.path === join('app', 'api', 'academy', 'register', 'route.ts'))).toBe(true);
     expect(all.filter((o) => missing(o).length).map((o) => `${o.path}:${o.line} ${o.select} lacks ${missing(o)}`)).toEqual([]);
   });
 });

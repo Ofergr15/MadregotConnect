@@ -35,7 +35,7 @@ vi.mock('@/lib/supabase/server', () => ({
         h.updates.push(r);
         const w: any = {
           eq: () => w,
-          or: () => w,
+          not: () => w,
           select: async () => ({ data: [{ id: 'ath-1' }], error: null }),
           then: (res: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(res),
         };

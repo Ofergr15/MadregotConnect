@@ -91,12 +91,13 @@ async function receivedRecently(supabase: SupabaseClient, candidateId: string, n
 export async function claimFormMail(supabase: SupabaseClient, candidateId: string, now = Date.now()): Promise<boolean> {
   try {
     const since = new Date(now - FORM_RESEND_WINDOW_MS).toISOString();
-    const { data, error } = await supabase
+    const claim = () => supabase
       .from('academy_candidates')
       .update({ form_mail_claimed_at: new Date(now).toISOString() })
-      .eq('id', candidateId)
-      .or(`form_mail_claimed_at.is.null,form_mail_claimed_at.lt.${since}`)
-      .select('id, form_mail_claimed_at');
+      .eq('id', candidateId);
+    // Two plain conditions, one after the other, and not one `.or()`: that is run again on the row handed back, which is claimed by then, so the winner got nothing back.
+    let { data, error } = await claim().is('form_mail_claimed_at', null).select('id');
+    if (!error && !data?.length) ({ data, error } = await claim().lt('form_mail_claimed_at', since).select('id'));
     if (!error && Array.isArray(data)) return data.length > 0;
     if (error && !isMissingColumn(error)) console.error('Academy register: mail claim failed:', errorCode(error));
   } catch (err) {
