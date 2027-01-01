@@ -82,6 +82,12 @@ jobs:
             echo "Approved commit $SHA is not on main — refusing."
             exit 1
           fi
+          # Fixes are sometimes merged straight to `production`. The push below replaces the branch, so an
+          # approved commit that lacks them would silently take them off the live site (31.12.2026: 42 commits).
+          if ! git merge-base --is-ancestor origin/production "$SHA"; then
+            echo "Approved commit $SHA lacks $(git rev-list --count "$SHA..origin/production") commit(s) that are live — refusing. Merge production into main and approve again."
+            exit 1
+          fi
           git push origin "$SHA:refs/heads/production" --force
           echo "production → $SHA"
           echo "shipped=true" >> "$GITHUB_OUTPUT"

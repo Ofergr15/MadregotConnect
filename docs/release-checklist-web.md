@@ -80,6 +80,8 @@ that SHA is not already live, and it is an ancestor of `main`. Otherwise it exit
 
 - [ ] The run log says `production → <sha>`. If it says "not on main — refusing", the approval
       pinned a commit that was rebased away: approve again.
+- [ ] If it says "lacks N commit(s) that are live — refusing", something was merged straight to
+      `production`: merge `production` into `main`, then approve again.
 - [ ] Vercel shows the Production deployment for that SHA as Ready.
 
 ## 6. After deploy — verify (owner or dev)
