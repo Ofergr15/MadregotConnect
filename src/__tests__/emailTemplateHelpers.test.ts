@@ -56,8 +56,8 @@ describe('renderSetupProgress', () => {
   });
 
   it('goes green only when one step from finished', () => {
-    expect(renderSetupProgress({ doneCount: 4, total: 5, rows: [] })).toContain('#16a34a');
-    expect(renderSetupProgress({ doneCount: 2, total: 5, rows: [] })).not.toContain('color: #16a34a');
+    expect(renderSetupProgress({ doneCount: 4, total: 5, rows: [] })).toContain('#15803D');
+    expect(renderSetupProgress({ doneCount: 2, total: 5, rows: [] })).not.toContain('color: #15803D');
   });
 });
 
@@ -79,7 +79,6 @@ describe('renderSteps / renderNextUp / renderScanOnPhone', () => {
       { title: 'A <i>', sub: 's1' },
       { title: 'B', sub: 's2' },
     ]);
-    expect(html).toContain('width: 50%');
     expect(html).toContain('A &lt;i&gt;');
     expect(html).toContain('>1</div>');
     expect(html).toContain('>2</div>');

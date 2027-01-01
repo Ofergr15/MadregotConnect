@@ -5,9 +5,9 @@ const NOW = '2026-10-16T09:00:00+03:00';
 const row = { id: 'c1', name: 'Noa', createdAt: '2026-09-01T09:00:00+03:00' } as never;
 const ev = (stage: string, occurredAt: string) => ({ candidateId: 'c1', stage, occurredAt }) as never;
 
-describe('parked funnel stages (WhatsApp groups, standing order)', () => {
-  it('are WhatsApp and the standing order', () => {
-    expect([...PARKED_STAGES].sort()).toEqual(['standing_order', 'whatsapp']);
+describe('parked funnel stages (WhatsApp groups)', () => {
+  it('are WhatsApp alone', () => {
+    expect([...PARKED_STAGES].sort()).toEqual(['whatsapp']);
   });
 
   it('a candidate who finished every working stage is joined, not waiting for WhatsApp', () => {
@@ -20,7 +20,7 @@ describe('parked funnel stages (WhatsApp groups, standing order)', () => {
   });
 
   it('a candidate is never waiting for, or stuck on, a parked stage', () => {
-    const upToPlan = ['form', 'intro_call', 'characterization', 'signup', 'test', 'analysis'];
+    const upToPlan = ['form', 'characterization', 'signup', 'test', 'analysis'];
     const placed = placeCandidate(row, upToPlan.map((k, i) => ev(k, `2026-09-0${2 + i}T09:00:00+03:00`)), NOW);
     expect(placed.waitingFor).toBe('first_plan');
     expect(PARKED_STAGES.has(placed.waitingFor as string)).toBe(false);

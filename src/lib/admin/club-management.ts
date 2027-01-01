@@ -328,7 +328,7 @@ export function buildFunnel(all: Registrant[], today: string, chart: Chart): Rec
 /** The stages of 'פניות'. Whoever is settled, turned down or archived waits for nothing. */
 const WAITS: Record<string, Record<string, WaitingStep>> = {
   club: { pending: 'new', blocked: 'entry', never: 'entry', setup: 'finish' },
-  academy: { form: 'new', intro_call: 'call', characterization: 'call', signup: 'entry', test: 'finish', analysis: 'finish', first_plan: 'finish' },
+  academy: { form: 'new', characterization: 'call', signup: 'entry', test: 'finish', analysis: 'finish', first_plan: 'finish' },
 };
 
 export function buildWaiting(leads: Array<Pick<Lead, 'track' | 'stage'>>): Record<WaitingStep, number> {

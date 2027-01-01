@@ -15,7 +15,7 @@ import {
 describe('what the trainee reads', () => {
   it('1 · an existing trainee gets the details form, not the app yet', () => {
     const { subject, html } = academyExistingFormEmail({ name: 'יוסי לוי', url: 'https://www.madregot.app/academy-register?i=abc' });
-    expect(subject).toBe('🎓 יוסי, האקדמיה עוברת לאפליקציה — נשאר רק למלא פרטים');
+    expect(subject).toBe('יוסי, האקדמיה עוברת לאפליקציה — נשאר רק למלא פרטים');
     expect(html).toContain('/academy-register?i=abc');
     expect(html).toContain('כשהמאמן יפרסם אותה');
     expect(html).not.toContain('onb=v2');
@@ -27,16 +27,16 @@ describe('what the trainee reads', () => {
   });
   it('3 · approved: the install mail, for an existing trainee "הכל מוכן"', () => {
     const { subject, html } = academyMoveInEmail({ name: 'יוסי לוי', token: 'tok2', coachName: 'דנה', coachCount: 1 });
-    expect(subject).toBe('✅ יוסי, הכל מוכן — ככה נכנסים לאפליקציה');
+    expect(subject).toBe('יוסי, הכל מוכן — ככה נכנסים לאפליקציה');
     expect(html).toContain('/join/tok2"');
     expect(html).toContain('Strava');
     expect(html).toContain('/api/public/qr?t=tok2');
     expect(html).toContain('Safari');
     expect(html).not.toContain('דנה');
   });
-  it('3 · a new trainee: "התקבלת", the same install section, no coach by name', () => {
+  it('3 · a new trainee: approved, the same install section, no coach by name', () => {
     const { subject, html } = academyAcceptedEmail({ name: 'דנה כהן', token: 'tok1', coachName: 'שליו', coachCount: 1 });
-    expect(subject).toContain('ככה נכנסים לאפליקציה');
+    expect(subject).toBe('ההצטרפות לאקדמיה אושרה');
     expect(html).toContain('/join/tok1"');
     expect(html).toContain('Strava');
     expect(html).not.toContain('שליו');
@@ -54,10 +54,10 @@ describe('what the manager reads when the form comes back', () => {
     expect(academyApplicantCopy('he', { name: 'יוסי לוי', existingTrainee: true })).toEqual({
       title: '📋 יוסי לוי · הטופס מולא', body: 'כבר באקדמיה — לא הרשמה חדשה. לחיצה לאישור.',
     });
-    expect(newApplicantSubject({ name: 'יוסי לוי', existingTrainee: true })).toBe('📋 יוסי לוי · הטופס מולא · כבר באקדמיה');
+    expect(newApplicantSubject({ name: 'יוסי לוי', existingTrainee: true })).toBe('הטופס מולא: יוסי לוי · כבר באקדמיה');
     const html = renderAcademyNewApplicant({ name: 'יוסי לוי', email: 'y@x.co', existingTrainee: true, href: 'https://x' });
     expect(html).toContain('לא הרשמה חדשה');
-    expect(html).toContain('לאישור של');
+    expect(html).toContain('לאישור באפליקציה');
   });
   it('a new applicant reads as before', () => {
     expect(academyApplicantCopy('he', { name: 'דנה' }).title).toBe('🎓 מועמדות חדשה לאקדמיה');

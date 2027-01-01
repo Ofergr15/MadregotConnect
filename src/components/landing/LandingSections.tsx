@@ -1,9 +1,7 @@
 'use client';
 
-import { useState } from 'react';
 import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { FlipCard } from './FlipCard';
 import { LandingPhoto } from './LandingPhoto';
 import { LINKS } from './links';
 
@@ -23,6 +21,18 @@ function Partners() {
   );
 }
 
+/** How it started and grew. Only facts the club has given: more points go here. */
+export function Milestones() {
+  const t = useTranslations('landing');
+  return (
+    <ol className="miles">
+      <li><b>2022</b><p>{t('aboutFounded')}</p></li>
+      <li><b>{t('proofValenciaTitle')}</b><p>{t('proofValenciaText')}</p></li>
+      <li><b>2027</b><p>{t('mile2027')}</p></li>
+    </ol>
+  );
+}
+
 /** A phone gets the long sections as one closed row at the end; the wide sections are hidden there. */
 function PhoneMore() {
   const t = useTranslations('landing');
@@ -30,8 +40,9 @@ function PhoneMore() {
     <details className="fold">
       <summary>{t('aboutTitle')}<ChevronDown aria-hidden="true" /></summary>
       <div className="open">
-        <p>{t('aboutFounded')}</p>
-        <p>{t('visionText')}</p>
+        <Milestones />
+        <p><b>{t('visionTitle')}.</b> {t('visionText')}</p>
+        <p><b>{t('valuesTitle')}.</b> {VALUES.map((v) => t(`${v}Title`)).join(', ')}.</p>
         <p><b>{t('coachName')}, {t('headCoach')}.</b> {t('seniorCoach')}</p>
         <Partners />
         <a className="link" href={LINKS.business}><bdi>{t('businessName')}</bdi></a>
@@ -40,27 +51,22 @@ function PhoneMore() {
   );
 }
 
+export function Values() {
+  const t = useTranslations('landing');
+  return (
+    <section className="values">
+      <h2>{t('valuesTitle')}</h2>
+      <ul className="wall">
+        {VALUES.map((v) => <li key={v}><div><LandingPhoto name={v} /></div><b>{t(`${v}Title`)}</b></li>)}
+      </ul>
+    </section>
+  );
+}
+
 export function LandingSections() {
   const t = useTranslations('landing');
-  const [turned, setTurned] = useState<string | null>(null);
-  const turn = (id: string) => ({
-    open: turned === id,
-    onOpenChange: (open: boolean) => setTurned((now) => (open ? id : now === id ? null : now)),
-  });
   return (
     <>
-      <section className="values">
-        <div className="head"><h2>{t('valuesTitle')}</h2><span>{t('valuesHint')}</span></div>
-        <div className="wall">
-          {VALUES.map((v) => (
-            <FlipCard key={v} photo={v} title={t(`${v}Title`)} {...turn(v)}>
-              <p>{t(`${v}Text`)}</p>
-              <img className="stamp" src="/images/landing/logo.png" alt="" loading="lazy" />
-            </FlipCard>
-          ))}
-        </div>
-      </section>
-
       <PhoneMore />
 
       <section className="support">

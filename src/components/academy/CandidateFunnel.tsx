@@ -381,7 +381,7 @@ function EmptyStagesLine({ names }: { names: string[] }) {
 // ── One candidate's card ─────────────────────────────────────────────────────
 
 /**
- * All nine steps, done or not, in order.
+ * All the steps, done or not, in order.
  *
  * Every stage is listed whether or not it happened, because the card's promise is
  * that no step disappears — which is also what lets it become the trainee's own
@@ -506,19 +506,19 @@ export function CandidateTimelineView({
 
 // ── v3's card (academy-form-v3.html, "מה המנהל רואה") ────────────────────────
 //
-// Who this is and where they are, before anything else: the nine steps as one line
+// Who this is and where they are, before anything else: the seven steps as one line
 // of dots at the top (blue behind them, a bold ring on the current one, grey ahead),
 // and under it the one thing that is waiting, whose it is and since when, with the
 // button that records it. Then the answers, sorted by what the reader is deciding.
 
-/** The stages that have a word under their dot (`candidateFunnel.stageShort.*`). Nine of them share 358px, so one short word each. */
+/** The stages that have a word under their dot (`candidateFunnel.stageShort.*`). Seven of them share 358px, so one short word each. */
 const STAGE_SHORT = new Set([
-  'form', 'intro_call', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp', 'standing_order',
+  'form', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp',
 ]);
 
 /**
- * Parked stages (lib/academy/funnel.ts PARKED_STAGES: WhatsApp groups and the standing
- * order) are drawn, so the line says nine steps, but they stay grey and nothing on the card
+ * Parked stages (lib/academy/funnel.ts PARKED_STAGES: the WhatsApp groups) are drawn, so the
+ * line says seven steps, but they stay grey and nothing on the card
  * offers to tick them.
  */
 const PARKED = PARKED_STAGES;
@@ -550,11 +550,11 @@ function whenLabel(t: T, iso: string, now: string): ReactNode {
   return t.rich('whenOn', { date: shortDate(iso), num });
 }
 
-/** The nine dots. RTL, so the first step is on the right and the line fills leftwards. */
+/** The seven dots. RTL, so the first step is on the right and the line fills leftwards. */
 export function StageLine({ steps }: { steps: TimelineStep[] }) {
   const t = useTranslations('candidateFunnel');
   return (
-    <ol className="mt-3.5 grid grid-cols-9" aria-label={t('stages')}>
+    <ol className="mt-3.5 grid grid-cols-7" aria-label={t('stages')}>
       {steps.map((step, i) => {
         const parked = PARKED.has(step.spec.key);
         const state = parked ? 'todo' : step.at ? 'done' : step.current ? 'now' : 'todo';
@@ -847,7 +847,7 @@ export function CandidateSheet({
         <div className="flex gap-2.5 border-t border-[#E6E6EC] bg-[#F6F6F9] px-4 pb-3 pt-3">{foot}</div>
       ) : undefined}
     >
-      {/* Who, and where in the nine steps. */}
+      {/* Who, and where in the steps. */}
       <div className="border-b border-[#E6E6EC] bg-white px-4 pb-3.5">
         <div className="flex items-center justify-between gap-2">
           <button type="button" onClick={() => onOpenChange(false)}
@@ -969,7 +969,7 @@ export function CandidateSheet({
           )}
         </div>
 
-        {/* The characterization form. One step out of the nine has ANSWERS behind it — what he
+        {/* The characterization form. One step has ANSWERS behind it — what he
             wants, which mornings he has, what hurts — and they are the input to the first
             training plan, so they need a door that is not a tick mark. */}
         {onCharacterize && !archived && (

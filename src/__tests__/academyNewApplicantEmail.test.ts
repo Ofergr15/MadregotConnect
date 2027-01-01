@@ -27,7 +27,7 @@ describe('renderAcademyNewApplicant', () => {
   const today = new Date();
 
   it('shows who, what they want and their background', () => {
-    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
+    for (const s of ['עופר גרוספלד', 'תל אביב', 'און ליין + מפגשים', 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
     expect(html).toContain(`גיל ${ageFrom('1992-03-12', today)}`);
   });
 
@@ -42,7 +42,7 @@ describe('renderAcademyNewApplicant', () => {
 
   it('links to the applicant card', () => {
     expect(html).toContain(`href="${applicant.href}"`);
-    expect(html).toContain('לכרטיס של עופר באקדמיה');
+    expect(html).toContain('פתיחת הבקשה באפליקציה');
   });
 
   it('flags an existing member only when there is one', () => {
@@ -85,7 +85,7 @@ describe('helpers', () => {
   it('focusShort and the subject', () => {
     expect(focusShort('רק תכנית אימון און ליין ומעקב')).toBe('רק און ליין');
     expect(focusShort(intake.focus)).toBe('און ליין + מפגשים');
-    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('🎓 מועמדות חדשה: עופר גרוספלד · און ליין + מפגשים');
+    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('בקשת הרשמה חדשה לאקדמיה: עופר גרוספלד · און ליין + מפגשים');
   });
   it('whatsappNumber', () => {
     expect(whatsappNumber('050-000-0000')).toBe('972500000000');

@@ -101,19 +101,19 @@ describe('the grouped answers', () => {
   });
 });
 
-describe('the nine dots', () => {
+describe('the seven dots', () => {
   const card = { id: 'c', name: 'נועה לוי', createdAt: '2026-10-10T08:00:00Z' };
   const at = (stage: string) => ({ candidateId: 'c', stage, occurredAt: '2026-10-11T08:00:00Z' });
 
-  it('marks the current step and keeps the standing order grey even when it is next', () => {
+  it('marks the current step and keeps the WhatsApp groups grey even when they are next', () => {
     const show = (node: React.ReactNode) => renderToStaticMarkup(
       <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>,
     );
     const html = show(<StageLine steps={candidateTimeline(card, [at('form')])} />);
-    expect(html).toContain('aria-label="שיחת היכרות: השלב הנוכחי"');
-    const all = ['form', 'intro_call', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp'].map(at);
+    expect(html).toContain('aria-label="שיחת אפיון: השלב הנוכחי"');
+    const all = ['form', 'characterization', 'signup', 'test', 'analysis', 'first_plan'].map(at);
     const end = show(<StageLine steps={candidateTimeline(card, all)} />);
-    expect(end).toContain('aria-label="הוראת קבע: עוד לא"');
+    expect(end).toContain('aria-label="צורף לקבוצות WhatsApp: עוד לא"');
     expect(end).not.toContain('aria-current');
   });
 });

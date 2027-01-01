@@ -25,11 +25,10 @@ it('the code is one run of digits, no link, and the only number', async () => {
   await notifyLoginCode({ email: 'noa@example.test', code: '123456' });
   const [m] = h.sent;
   expect(m.html).toMatch(/>123456<\/span>/);
-  expect(m.html.match(/<a [^>]*>/g)?.join(' ')).not.toContain('123456');
+  expect((m.html.match(/<a [^>]*>/g) ?? []).join(' ')).not.toContain('123456');
   expect(m.html.match(/<span[^>]*>123456/)?.[0]).not.toContain('letter-spacing');
   expect(m.text?.match(/\d+/g)).toEqual(['123456']);
-  // The club's own name, at the foot of every mail, has the only other digit.
-  expect(words(m.html).replace('AFTER 2KM', '').match(/\d+/g)).toEqual(['123456', '123456']);
+  expect(words(m.html).match(/\d+/g)).toEqual(['123456', '123456']);
 });
 
 it('to save an address: the same plain code, not called a sign-in, and no name of whoever asked', async () => {

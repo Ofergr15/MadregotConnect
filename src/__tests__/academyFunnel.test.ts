@@ -28,16 +28,16 @@ function event(candidateId: string, stage: string, occurredAt: string, over: Par
 
 describe('where a candidate sits', () => {
   it('is the first step MISSING, not the last one done', () => {
-    // The board's columns are "waiting for X". A candidate who did the intro call is waiting
+    // The board's columns are "waiting for X". A candidate who filled in the form is waiting
     // for the characterization call — that is the phone call somebody has to make.
     const placed = placeCandidate(
       candidate('c1'),
-      [event('c1', 'form', '2026-09-02T08:00:00Z'), event('c1', 'intro_call', '2026-09-03T08:00:00Z')],
+      [event('c1', 'form', '2026-09-02T08:00:00Z')],
       NOW,
     );
     expect(placed.waitingFor).toBe('characterization');
-    expect(placed.owner).toBe('coach');
-    expect(placed.done).toEqual(['form', 'intro_call']);
+    expect(placed.owner).toBe('manager');
+    expect(placed.done).toEqual(['form']);
   });
 
   it('asks for the missing step even when a later one already happened', () => {
@@ -48,7 +48,7 @@ describe('where a candidate sits', () => {
       [event('c1', 'form', '2026-09-02T08:00:00Z'), event('c1', 'test', '2026-09-14T06:00:00Z')],
       NOW,
     );
-    expect(placed.waitingFor).toBe('intro_call');
+    expect(placed.waitingFor).toBe('characterization');
     expect(placed.done).toEqual(['form', 'test']);
   });
 
@@ -57,7 +57,7 @@ describe('where a candidate sits', () => {
     // this stuck, and a board where everyone old is red stops being read.
     const placed = placeCandidate(
       candidate('c1', { createdAt: '2026-09-01T08:00:00Z' }),
-      [event('c1', 'form', '2026-09-02T08:00:00Z'), event('c1', 'intro_call', '2026-09-18T20:00:00Z')],
+      [event('c1', 'form', '2026-09-02T08:00:00Z'), event('c1', 'characterization', '2026-09-18T20:00:00Z')],
       NOW,
     );
     expect(placed.daysWaiting).toBe(0);
@@ -77,10 +77,10 @@ describe('where a candidate sits', () => {
     const afterForm = placeCandidate(candidate('c1'), [event('c1', 'form', four)], NOW);
     const afterSignup = placeCandidate(
       candidate('c2'),
-      ['form', 'intro_call', 'characterization', 'signup'].map(s => event('c2', s, four)),
+      ['form', 'characterization', 'signup'].map(s => event('c2', s, four)),
       NOW,
     );
-    expect(afterForm.waitingFor).toBe('intro_call');
+    expect(afterForm.waitingFor).toBe('characterization');
     expect(afterForm.stuck).toBe(true);
     expect(afterSignup.waitingFor).toBe('test');
     expect(afterSignup.stuck).toBe(false);
@@ -88,7 +88,7 @@ describe('where a candidate sits', () => {
 
   it('tips over on the threshold day itself, not the day after', () => {
     const twoDays = '2026-09-17T09:00:00Z';
-    const spec = STAGES.find(s => s.key === 'intro_call')!;
+    const spec = STAGES.find(s => s.key === 'characterization')!;
     expect(spec.stuckAfterDays).toBe(2);
     expect(placeCandidate(candidate('c1'), [event('c1', 'form', twoDays)], NOW).stuck).toBe(true);
     expect(placeCandidate(candidate('c1'), [event('c1', 'form', '2026-09-18T09:00:00Z')], NOW).stuck).toBe(false);
@@ -127,14 +127,14 @@ describe('where a candidate sits', () => {
 });
 
 describe('leaving the funnel', () => {
-  const allNine = (id: string) => STAGES.map(s => event(id, s.key, '2026-09-10T09:00:00Z'));
+  const allSteps = (id: string) => STAGES.map(s => event(id, s.key, '2026-09-10T09:00:00Z'));
 
   it('is the LAST step, not signing up', () => {
-    // Signup is step 4: the athlete row exists while the test, the analysis, the first plan
-    // and the standing order are all still ahead. This is the half where people are lost.
+    // Signup is step 3: the athlete row exists while the test, the analysis and the first
+    // plan are all still ahead. This is the half where people are lost.
     const placed = placeCandidate(
       candidate('c1', { athleteId: 'a1' }),
-      ['form', 'intro_call', 'characterization', 'signup'].map(s => event('c1', s, '2026-09-10T09:00:00Z')),
+      ['form', 'characterization', 'signup'].map(s => event('c1', s, '2026-09-10T09:00:00Z')),
       NOW,
     );
     expect(placed.status).toBe('live');
@@ -142,7 +142,7 @@ describe('leaving the funnel', () => {
   });
 
   it('is joined once every step is recorded', () => {
-    const placed = placeCandidate(candidate('c1', { athleteId: 'a1' }), allNine('c1'), NOW);
+    const placed = placeCandidate(candidate('c1', { athleteId: 'a1' }), allSteps('c1'), NOW);
     expect(placed.status).toBe('joined');
     expect(placed.waitingFor).toBeNull();
     expect(placed.owner).toBeNull();
@@ -187,7 +187,7 @@ describe('leaving the funnel', () => {
 
 describe('the board', () => {
   const candidates = [
-    // Waiting for the intro call, 17 days. Stuck, badly.
+    // Waiting for the characterization call, 17 days. Stuck, badly.
     candidate('stuck-call', { name: 'רון', goal: 'מרתון', source: 'instagram' }),
     // Waiting for the same call, 2 days. Also stuck, less so.
     candidate('newer-call', { name: 'מיכל', createdAt: '2026-09-17T08:00:00Z' }),
@@ -201,7 +201,7 @@ describe('the board', () => {
     // form-sourced candidate enters the board at all. An Instagram DM with no form yet is the
     // one case that waits on `form`.
     event('newer-call', 'form', '2026-09-17T08:00:00Z'),
-    ...['form', 'intro_call', 'characterization', 'signup'].map(s => event('in-test', s, '2026-09-17T09:00:00Z')),
+    ...['form', 'characterization', 'signup'].map(s => event('in-test', s, '2026-09-17T09:00:00Z')),
   ];
   const board = buildFunnel({ candidates, events, now: NOW });
 
@@ -222,7 +222,7 @@ describe('the board', () => {
 
   it('files each live candidate under what they are waiting for', () => {
     const column = (key: string) => board.columns.find(c => c.spec.key === key)!.candidates.map(c => c.name);
-    expect(column('intro_call')).toEqual(['רון', 'מיכל']);
+    expect(column('characterization')).toEqual(['רון', 'מיכל']);
     expect(column('test')).toEqual(['נועה']);
   });
 
@@ -231,7 +231,7 @@ describe('the board', () => {
   });
 
   it('puts the longest wait first inside a column', () => {
-    const column = board.columns.find(c => c.spec.key === 'intro_call')!;
+    const column = board.columns.find(c => c.spec.key === 'characterization')!;
     expect(column.candidates.map(c => c.daysWaiting)).toEqual([17, 2]);
   });
 
@@ -242,9 +242,9 @@ describe('the board', () => {
       candidates: [candidate('patient', { name: 'ארוך' }), candidate('late', { name: 'תקוע' })],
       events: [
         // 'patient' is 4 days into the test wait (threshold 7) — not stuck.
-        ...['form', 'intro_call', 'characterization', 'signup'].map(s => event('patient', s, '2026-09-15T09:00:00Z')),
-        // 'late' is 3 days into the characterization wait (threshold 3) — stuck.
-        ...['form', 'intro_call'].map(s => event('late', s, '2026-09-16T09:00:00Z')),
+        ...['form', 'characterization', 'signup'].map(s => event('patient', s, '2026-09-15T09:00:00Z')),
+        // 'late' is 3 days into the characterization wait (threshold 2) — stuck.
+        event('late', 'form', '2026-09-16T09:00:00Z'),
       ],
       now: NOW,
     });
@@ -257,7 +257,7 @@ describe('the board', () => {
 describe('the candidate card', () => {
   const rows = [
     event('c1', 'form', '2026-09-08T09:00:00Z'),
-    event('c1', 'intro_call', '2026-09-09T09:00:00Z', { recordedBy: 'yossi@x.com', note: 'מאוד מתלהב' }),
+    event('c1', 'characterization', '2026-09-09T09:00:00Z', { recordedBy: 'yossi@x.com', note: 'מאוד מתלהב' }),
     event('c1', 'form', '2026-09-20T09:00:00Z'),
   ];
 
@@ -271,7 +271,7 @@ describe('the candidate card', () => {
   });
 
   it('keeps who did it and what came out of it', () => {
-    const call = candidateTimeline(candidate('c1'), rows).find(s => s.spec.key === 'intro_call')!;
+    const call = candidateTimeline(candidate('c1'), rows).find(s => s.spec.key === 'characterization')!;
     expect(call.recordedBy).toBe('yossi@x.com');
     expect(call.note).toBe('מאוד מתלהב');
   });
@@ -284,7 +284,7 @@ describe('the candidate card', () => {
 
   it('marks exactly one step as the open one', () => {
     const steps = candidateTimeline(candidate('c1'), rows);
-    expect(steps.filter(s => s.current).map(s => s.spec.key)).toEqual(['characterization']);
+    expect(steps.filter(s => s.current).map(s => s.spec.key)).toEqual(['signup']);
   });
 
   it('marks nothing open once they left, and nothing open once they finished', () => {
@@ -309,5 +309,36 @@ describe('a card for an existing trainee has joined', () => {
   it('archived still wins', () => {
     const placed = placeCandidate({ id: 'c2', name: 'x', source: 'existing', createdAt: '2026-09-30T09:00:00Z', archivedAt: '2026-10-02T09:00:00Z' }, [], '2026-10-17T18:00:00Z');
     expect(placed.status).toBe('archived');
+  });
+});
+
+describe('seven steps (2027-01-01): one call instead of two, no standing order', () => {
+  it('lists them in order', () => {
+    expect(STAGES.map(s => s.key)).toEqual(['form', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp']);
+  });
+
+  it('whoever had the old intro call did the call, and its note is kept', () => {
+    const rows = [
+      event('c1', 'form', '2026-09-02T08:00:00Z'),
+      event('c1', 'intro_call', '2026-09-03T08:00:00Z', { recordedBy: 'yossi@x.com', note: 'מתלהב' }),
+    ];
+    const placed = placeCandidate(candidate('c1'), rows, NOW);
+    expect(placed.waitingFor).toBe('signup');
+    expect(placed.done).toEqual(['form', 'characterization']);
+    expect(candidateTimeline(candidate('c1'), rows)[1]).toMatchObject({ at: '2026-09-03T08:00:00Z', recordedBy: 'yossi@x.com', note: 'מתלהב' });
+  });
+
+  it('with both calls the wait starts at the second one, and both notes are read', () => {
+    const rows = [
+      event('c1', 'form', '2026-09-02T08:00:00Z'),
+      event('c1', 'intro_call', '2026-09-03T08:00:00Z', { note: 'מתלהב' }),
+      event('c1', 'characterization', '2026-09-18T20:00:00Z', { note: 'אכילס' }),
+    ];
+    expect(placeCandidate(candidate('c1'), rows, NOW).waitingSince).toBe('2026-09-18T20:00:00Z');
+    expect(candidateTimeline(candidate('c1'), rows)[1].note).toBe('מתלהב · אכילס');
+  });
+
+  it('a standing order on record changes nothing', () => {
+    expect(placeCandidate(candidate('c1'), [event('c1', 'standing_order', '2026-09-18T20:00:00Z')], NOW)).toMatchObject({ done: [], waitingFor: 'form', waitingSince: '2026-09-01T08:00:00.000Z' });
   });
 });

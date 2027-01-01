@@ -31,6 +31,7 @@ import { getSupabase } from '@/lib/supabase/client';
 import { isStandalone, shouldReturnToPatrick } from '@/lib/patrick/return';
 import { primeFeedFirstPage } from '@/lib/feed-client';
 import { markAppReady, onAppReady } from '@/lib/app-ready';
+import { IphoneAppStrip } from '@/components/install/IphoneAppStrip';
 import { PhoneAppStrip, PhoneOpenBeacon } from '@/components/onboarding/PhoneAppStrip';
 import { REVIEW_LAST_PATH_KEY } from '@/lib/review-context';
 import {
@@ -495,6 +496,8 @@ export default function AppLayout({
               its other half: on a phone it records that the app ran there. */}
           <PhoneOpenBeacon />
           {!isRunChat && <PhoneAppStrip />}
+          {/* iPhone only, and only once the app's download link is open. */}
+          {popupsAllowed && me && me.role !== 'u21' && <IphoneAppStrip />}
           <ExecutionScoreProvider>
             {isStaffOnlyPath(pathname) && !mayOpenStaffPage(me, pathname!)
               ? <StaffOnlyNotice />
