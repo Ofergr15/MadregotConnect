@@ -31,6 +31,8 @@ const MAX_LIMIT = 200;
 //   -> { available: true, items: BookItem[], more, book: { history: 'ready' | 'failed', copy: boolean, update: boolean } }
 // The published club weeks of the last year joined with the library, each workout once (lib/workouts/library-history.ts). With the switch
 // off the parameter is not read, and there is no `book` in the answer.
+// With `workout_book_tidy` too, that list is in order (lib/workouts/book-tidy.ts): a name and a kind by the main part, and one place for the
+// same workout under several days' names. Same shape, same ids; nothing is written.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
@@ -78,6 +80,8 @@ export async function GET(request: Request) {
         db,
         { type: type && isLibraryType(type) ? type : null, minKm, maxKm, group, text, minPace, maxPace, limit: asked },
         (by) => update || (copy && by === caller.athleteId),
+        undefined,
+        { tidy: await librarySwitchOn(db, 'workout_book_tidy', caller.athleteId) },
       );
       return NextResponse.json({ ...read, book: { ...read.book, copy, update } });
     }

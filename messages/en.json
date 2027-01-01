@@ -16417,8 +16417,19 @@
       "u21": {
         "title": "The staff have your details",
         "line": "We'll call you."
+      },
+      "accepted": {
+        "title": "You're already approved",
+        "line": "Your details are updated. Sign in with"
+      },
+      "addressKept": {
+        "title": "Your details are updated",
+        "line": "The email address of your account did not change: sign in with the earlier one. Write to us to change it."
       }
-    }
+    },
+    "noAccount": "We found no account for this sign-in. Already a member? Sign in with your email.",
+    "writeUs": "Write to us on WhatsApp",
+    "addressAsk": "Hi, I would like to change the email address of my academy account"
   },
   "signupSearch": {
     "title": "Sign-ups",
