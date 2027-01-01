@@ -17,7 +17,7 @@
     { "key": "club", "members": 30, "km": 1010, "columns": [{ "key": "pack1", "km": 420 }, { "key": "pack2", "km": 360 }, { "key": "pack3", "km": 230 }] },
     { "key": "academy", "members": 9, "km": 298, "columns": [{ "key": "teams", "km": 190 }, { "key": "online", "km": 108 }] }
   ],
-  "days": [{ "date": "2027-01-01", "km": 90, "club": 70, "academy": 20 }],
+  "days": [{ "date": "2027-01-01", "km": 90, "club": 70, "academy": 20, "columns": { "pack1": 30, "pack2": 25, "pack3": 15, "teams": 12, "online": 8 } }],
   "busiestDay": "2027-01-09",
   "mine": { "group": "club", "column": "pack2", "km": 44, "rank": 5, "of": 11, "gapKm": 9, "bars": [{ "km": 71.2, "mine": false }] }
 }

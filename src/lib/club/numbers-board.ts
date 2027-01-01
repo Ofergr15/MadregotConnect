@@ -81,7 +81,7 @@ export interface Board {
   /** Km of members with no pack: in the total, in no column. */
   unplacedKm: number;
   groups: Array<{ key: GroupKey; members: number; km: number; columns: Array<{ key: ColumnKey; km: number }> }>;
-  days: Array<{ date: string; km: number; club: number; academy: number }>;
+  days: Array<{ date: string; km: number; club: number; academy: number; columns: Record<ColumnKey, number> }>;
   busiestDay: string | null;
 }
 
@@ -93,8 +93,8 @@ export function buildBoard(range: PeriodRange, members: BoardMember[], runs: Boa
   const byId = new Map(members.map((m) => [m.id, m]));
   const mine = new Map<string, number>();
   const columns = new Map<ColumnKey | null, number>();
-  const days = new Map<string, Record<GroupKey | 'none', number>>();
-  for (let d = range.from; d <= range.to; d = addDaysToDateStr(d, 1)) days.set(d, { club: 0, academy: 0, none: 0 });
+  const days = new Map<string, Map<ColumnKey | null, number>>();
+  for (let d = range.from; d <= range.to; d = addDaysToDateStr(d, 1)) days.set(d, new Map());
   let before = 0;
   const add = <K>(map: Map<K, number>, k: K, m: number) => map.set(k, (map.get(k) ?? 0) + m);
 
@@ -105,7 +105,7 @@ export function buildBoard(range: PeriodRange, members: BoardMember[], runs: Boa
     if (day) {
       add(mine, member.id, run.meters);
       add(columns, member.column, run.meters);
-      day[groupOfColumn(member.column)] += run.meters;
+      add(day, member.column, run.meters);
     } else if (range.before && run.day >= range.before.from && run.day <= range.before.to) before += run.meters;
   }
 
@@ -116,9 +116,9 @@ export function buildBoard(range: PeriodRange, members: BoardMember[], runs: Boa
   const unplacedKm = kmWhole(columns.get(null) ?? 0);
   const totalKm = groups.reduce((s, g) => s + g.km, 0) + unplacedKm;
   const shown = [...days].map(([date, d]) => {
-    const club = kmWhole(d.club);
-    const academy = kmWhole(d.academy);
-    return { date, club, academy, km: club + academy + kmWhole(d.none) };
+    const cols = Object.fromEntries(Object.values(COLUMNS).flat().map((c) => [c, kmWhole(d.get(c) ?? 0)])) as Record<ColumnKey, number>;
+    const sum = (g: GroupKey) => COLUMNS[g].reduce((s, c) => s + cols[c], 0);
+    return { date, club: sum('club'), academy: sum('academy'), columns: cols, km: sum('club') + sum('academy') + kmWhole(d.get(null) ?? 0) };
   });
   const top = shown.reduce((best, d) => (d.km > best.km ? d : best), { date: '', km: 0 });
 

@@ -60,7 +60,7 @@ describe('the board', () => {
     expect(board).toMatchObject({ totalKm: 53, unplacedKm: 3, compareKm: -7, busiestDay: '2027-01-03' });
     expect(board.totalKm).toBe(board.groups.reduce((s, g) => s + g.km, 0) + board.unplacedKm);
     expect(board.days).toHaveLength(31);
-    expect(board.days[2]).toEqual({ date: '2027-01-03', km: 29, club: 0, academy: 29 });
+    expect(board.days[2]).toEqual({ date: '2027-01-03', km: 28, club: 0, academy: 28, columns: { pack1: 0, pack2: 0, pack3: 0, teams: 8, online: 20 } });
   });
   it('an empty period has no busy day and nothing to compare with', () => {
     expect(buildBoard(weekRange(TODAY, 1), [member('a', 'pack1')], []).board).toMatchObject({ totalKm: 0, compareKm: null, busiestDay: null });
