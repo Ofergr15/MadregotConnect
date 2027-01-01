@@ -1205,6 +1205,12 @@ user, never in view-as**. Anybody else gets nobody under 21 by any mark (the for
 that is a 503. Phones: an admin, or the academy manager for an academy person. Never the answers of a form, a birth date or a parent's
 phone. `no-store`, and kept in no cache on the device. Pinned by `src/__tests__/signupSearch.test.ts`.
 
+Recorded change, **2027-01-01** (Ofer: one sign-up form; nothing new is read by anybody): while `web_signup_v3` is on, `SignupFlow` is the site's only
+sign-up. `/academy-register` keeps its address (sent links, the iPhone app's list) and draws it through `AcademySwitch`; a personal `?i=` link gets the two
+academy tracks and sends its `inviteToken`, and only a card that is `existing` or `imported` still gets the academy's own page. `/academy` and `/join/onboard`
+redirect to it. A Strava sign-in nobody in the club matches writes **no row and opens no session** any more: it goes to the form. `/welcome` without a link the
+club knows goes to `/?signin=1`. The logo has one place: centred, 44px, under the photo (`door.tsx`). Pinned by `src/__tests__/oneSignupForm.test.tsx`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
