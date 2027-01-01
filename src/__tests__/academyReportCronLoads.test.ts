@@ -25,7 +25,7 @@ const { GET } = await import('@/app/api/cron/academy-report/route');
 
 beforeEach(() => {
   delete process.env.CRON_SECRET;
-  loadAcademySettings.mockResolvedValue({ report: { recipients: [], day: 0 } });
+  loadAcademySettings.mockResolvedValue({ report: { on: true, recipients: [], day: 0 } });
   sweepActivityLoads.mockReset();
   sweepActivityLoads.mockResolvedValue({ athletes: 2, priced: 7, pending: 0, timedOut: false });
 });
@@ -52,6 +52,12 @@ describe('the nightly load sweep', () => {
     expect(res.status).toBe(500);
     expect(sweepActivityLoads).toHaveBeenCalled();
     expect((await res.json()).loads).toMatchObject({ priced: 7 });
+  });
+
+  it('turned off in the settings: no mail even on its day, and the sweep runs', async () => {
+    loadAcademySettings.mockResolvedValue({ report: { on: false, recipients: ['a@example.com'], day: new Date().getDay() } });
+    const body = await (await GET(new Request('http://x/api/cron/academy-report'))).json();
+    expect(body).toMatchObject({ sent: false, reason: 'turned off in the academy settings', loads: { priced: 7 } });
   });
 
   it('an unauthorised call does neither', async () => {

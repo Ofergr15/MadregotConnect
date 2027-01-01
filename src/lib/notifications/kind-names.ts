@@ -59,6 +59,8 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   custom: '✉️ הודעה מהמועדון',
   survey: '📝 סקר',
   survey_reminder: '📝 תזכורת לסקר',
+  survey_reminder_all: '📝 התראה נוספת על סקר, לכולם',
+  survey_reminder_answered: '📝 התראה נוספת על סקר, למי שענו',
   cheer: '📣 פרגון מהמועדון',
   club_story: '📣 סטורי של המועדון',
   club_update: '🟠 מבזק מהמועדון',

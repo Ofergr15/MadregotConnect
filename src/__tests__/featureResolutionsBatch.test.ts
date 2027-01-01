@@ -19,7 +19,15 @@ function fakeDb(rows: Row[] | 'missing', athlete: Row | null) {
       const q = {
         select: () => q,
         eq: (c: string, v: unknown) => { filter = (r) => r[c] === v; return table === 'athletes' ? q : Promise.resolve(res()); },
-        in: (c: string, v: unknown[]) => { filter = (r) => v.includes(r[c]); return Promise.resolve(res()); },
+        in: (c: string, v: unknown[]) => {
+          filter = (r) => v.includes(r[c]);
+          // The read for one person leaves out the personal rows of everybody else, in the database.
+          return Object.assign(Promise.resolve(res()), { or: (cond: string) => {
+            const names = filter, me = cond.match(/^scope_type\.neq\.athlete,scope_id\.eq\.(.+)$/)?.[1];
+            filter = (r) => names(r) && (r.scope_type !== 'athlete' || r.scope_id === me);
+            return Promise.resolve(res());
+          } });
+        },
         maybeSingle: () => Promise.resolve(res()),
       };
       return q;

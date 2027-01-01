@@ -21,8 +21,9 @@ vi.mock('@/lib/notifications/send', () => ({
 
 const { POST } = await import('@/app/api/admin/perks/route');
 const { PATCH } = await import('@/app/api/admin/perks/[id]/route');
-const create = (tier?: string) => POST(new Request('http://x/api/admin/perks', {
-  method: 'POST', body: JSON.stringify({ sponsorName: 'Sponsor', titleHe: 'x', titleEn: 'x', ...(tier ? { tier } : {}) }),
+/** With the message asked for: these tests are about who gets it. */
+const create = (tier?: string, notify = true) => POST(new Request('http://x/api/admin/perks', {
+  method: 'POST', body: JSON.stringify({ sponsorName: 'Sponsor', titleHe: 'x', titleEn: 'x', ...(tier ? { tier } : {}), notify }),
 }));
 
 const PERKS = ['id', 'sponsor_name', 'title_he', 'title_en', 'description_he', 'description_en', 'discount_code', 'redeem_url', 'image_url', 'sort_order', 'created_by', 'tier'];
@@ -52,6 +53,13 @@ describe('POST /api/admin/perks: who is told', () => {
     expect(call()[0]).toBe('perk_new');
     expect([...(call()[1] as string[])].sort()).toEqual(['coach', 'core', 'core-old', 'extra-coach', 'owner', 'super']);
     expect(call()[2]).toMatchObject({ pushOnly: true, url: '/dashboard/benefits?perk=p1' });
+  });
+
+  it.each([undefined, false, 'true', 1])('tells nobody unless the person adding it asked (notify: %s)', async (notify) => {
+    const res = await POST(new Request('http://x/api/admin/perks', { method: 'POST', body: JSON.stringify({ sponsorName: 'Sponsor', titleHe: 'x', titleEn: 'x', notify }) }));
+    expect(res.status).toBe(200);
+    expect(db.tables.club_perks).toHaveLength(1);
+    expect(sendNotification).not.toHaveBeenCalled();
   });
 
   it('writes inbox rows only when club broadcasts do', async () => {

@@ -44,54 +44,32 @@ beforeEach(() => {
 });
 
 describe('a failed send is reported as failed', () => {
-  it('createMoveInInvite: refused mail → 200 with emailed:false and the provider reason', async () => {
-    formMail.mockResolvedValue({ ok: false, status: 'refused', code: 'validation_error', reason: 'Invalid `to` field', logId: 'l1' });
-    handler = (o) => {
-      if (o.table === 'athletes' && o.op === 'select') return { data: null, error: null };
-      if (o.table === 'athletes' && o.op === 'insert') return { data: { id: 'a1' }, error: null };
-      if (o.table === 'academy_candidates') return { data: { id: 'c1' }, error: null };
-      return { data: null, error: null };
-    };
-    const { createMoveInInvite } = await import('@/lib/academy/move-in-invite');
-    const r = await createMoveInInvite(caller, { name: 'Dana', email: 'dana@example.com', coachIds: [] });
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ emailed: false, emailError: 'Invalid `to` field', candidateId: 'c1' });
-  });
-
-  it('createMoveInInvite: a thrown send is emailed:false too', async () => {
-    formMail.mockRejectedValue(new Error('network'));
-    handler = (o) => (o.table === 'athletes' && o.op === 'insert' ? { data: { id: 'a1' }, error: null } : o.table === 'academy_candidates' ? { data: { id: 'c1' }, error: null } : { data: null, error: null });
-    const { createMoveInInvite } = await import('@/lib/academy/move-in-invite');
-    const r = await createMoveInInvite(caller, { name: 'Dana', email: 'dana@example.com', coachIds: [] });
-    expect(r.body).toMatchObject({ emailed: false, emailError: 'send_failed' });
-  });
-
-  it('the board marks the card failed from email_log (latest form send), with the error', async () => {
+  it('the board marks the card failed from email_log (latest install send), with the error', async () => {
     const cards = [
-      { id: 'c1', name: 'Fail', email: 'f@x.com', source: 'existing', athlete_id: null, invited_at: '2026-11-17T10:00:00Z', accepted_at: null, archived_at: null, intake: { _import: {} } },
-      { id: 'c2', name: 'Ok', email: 'o@x.com', source: 'existing', athlete_id: null, invited_at: '2026-11-17T10:00:00Z', accepted_at: null, archived_at: null, intake: { _import: {} } },
+      { id: 'c1', name: 'Fail', email: 'f@x.com', source: 'existing', athlete_id: null, invited_at: '2026-11-17T09:00:00Z', accepted_at: '2026-11-17T09:30:00Z', archived_at: null, intake: { _import: {} } },
+      { id: 'c2', name: 'Ok', email: 'o@x.com', source: 'existing', athlete_id: null, invited_at: '2026-11-17T09:00:00Z', accepted_at: '2026-11-17T09:30:00Z', archived_at: null, intake: { _import: {} } },
     ];
     handler = (o) => {
       if (o.table === 'academy_candidates') return { data: cards, error: null };
       if (o.table === 'email_log') return { data: [
-        { candidate_id: 'c1', template: 'academy_existing_form', status: 'refused', error_code: 'validation_error', error_message: 'Invalid `to` field', created_at: '2026-11-17T10:00:01Z' },
-        { candidate_id: 'c2', template: 'academy_existing_form', status: 'sent', error_code: null, error_message: null, created_at: '2026-11-17T10:00:02Z' },
-        { candidate_id: 'c2', template: 'academy_existing_form', status: 'failed', error_code: 'exception', error_message: 'old', created_at: '2026-11-17T09:00:00Z' },
+        { candidate_id: 'c1', template: 'academy_move_in', status: 'refused', error_code: 'validation_error', error_message: 'Invalid `to` field', created_at: '2026-11-17T10:00:01Z' },
+        { candidate_id: 'c2', template: 'academy_move_in', status: 'sent', error_code: null, error_message: null, created_at: '2026-11-17T10:00:02Z' },
+        { candidate_id: 'c2', template: 'academy_move_in', status: 'failed', error_code: 'exception', error_message: 'old', created_at: '2026-11-17T09:00:00Z' },
       ], error: null };
       return { data: [], error: null };
     };
     const { loadImportBoard } = await import('@/lib/academy/sheet-import-server');
     const rows = await loadImportBoard(db as never, Date.parse('2026-11-17T12:00:00Z'));
     const by = Object.fromEntries(rows.map((r) => [r.cardId, r]));
-    expect(by.c1.mail).toMatchObject({ kind: 'form', failed: true, status: 'refused', error: 'Invalid `to` field' });
-    expect(by.c2.mail).toMatchObject({ kind: 'form', failed: false, status: 'sent' });
+    expect(by.c1.mail).toMatchObject({ kind: 'install', failed: true, status: 'refused', error: 'Invalid `to` field' });
+    expect(by.c2.mail).toMatchObject({ kind: 'install', failed: false, status: 'sent' });
   });
 
   it('the failed card renders the red "המייל לא נשלח" state with the reason and a resend button', async () => {
     const { InviteMailFailed } = await import('@/components/academy/InviteMailFailed');
     const html = renderToStaticMarkup(
       <NextIntlClientProvider locale="he" messages={he}>
-        <InviteMailFailed cardId="c1" kind="form" error="Invalid `to` field" />
+        <InviteMailFailed cardId="c1" kind="install" error="Invalid `to` field" />
       </NextIntlClientProvider>,
     );
     expect(html).toContain('המייל לא נשלח');
@@ -114,19 +92,13 @@ describe('resendInviteMail', () => {
   };
   const writes = () => ops.filter((o) => o.op !== 'select');
 
-  it('form: same template, same url (the card token), once, for that card only — nothing written', async () => {
+  it('form: never mailed again, whoever asks (an installed app\'s button included), and the answer says why', async () => {
     setup({ ...baseCard });
-    formMail.mockResolvedValue({ ok: true, status: 'sent', providerId: 'p', logId: 'l' });
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
-    const { inviteUrl } = await import('@/lib/academy/intake');
     const r = await resendInviteMail(db as never, caller, 'c1', 'form', NOW);
-    expect(r).toMatchObject({ status: 200, body: { emailed: true, alreadySent: false } });
-    expect(formMail).toHaveBeenCalledTimes(1);
-    expect(formMail.mock.calls[0][0]).toEqual({ email: 'dana@example.com', name: 'Dana', url: inviteUrl('formtok'), candidateId: 'c1', athleteId: 'a1' });
-    expect(formMail.mock.calls[0][0]).not.toHaveProperty('reminder');
-    expect(moveInMail).not.toHaveBeenCalled();
-    expect(writes()).toEqual([]); // no athlete row, no card, no token rotation
-    expect(ops.filter((o) => o.table === 'academy_candidates').every((o) => filter(o, 'id') === 'c1')).toBe(true);
+    expect(r).toMatchObject({ status: 409, body: { error: 'form_mail_off', message: expect.stringContaining('להעתיק את הקישור') } });
+    expect(formMail).not.toHaveBeenCalled();
+    expect(ops).toEqual([]);
   });
 
   it('install: the athlete\'s existing join token, once, after acceptance', async () => {
@@ -142,46 +114,44 @@ describe('resendInviteMail', () => {
   });
 
   it('a double tap (same mail sent < 60s ago) is refused with 429 and sends nothing', async () => {
-    setup({ ...baseCard }, [{ status: 'sent', created_at: new Date(NOW - 20_000).toISOString() }]);
+    setup({ ...baseCard, accepted_at: '2026-11-17T11:00:00Z' }, [{ status: 'sent', created_at: new Date(NOW - 20_000).toISOString() }]);
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
-    const r = await resendInviteMail(db as never, caller, 'c1', 'form', NOW);
+    const r = await resendInviteMail(db as never, caller, 'c1', 'install', NOW);
     expect(r.status).toBe(429);
-    expect(formMail).not.toHaveBeenCalled();
+    expect(moveInMail).not.toHaveBeenCalled();
   });
 
   it('a recent FAILED send does not block the retry', async () => {
-    setup({ ...baseCard }, [{ status: 'refused', created_at: new Date(NOW - 5_000).toISOString() }]);
-    formMail.mockResolvedValue({ ok: true, status: 'sent', providerId: 'p', logId: 'l' });
+    setup({ ...baseCard, accepted_at: '2026-11-17T11:00:00Z' }, [{ status: 'refused', created_at: new Date(NOW - 5_000).toISOString() }]);
+    moveInMail.mockResolvedValue({ ok: true, status: 'sent', providerId: 'p', logId: 'l' });
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
-    const r = await resendInviteMail(db as never, caller, 'c1', 'form', NOW);
+    const r = await resendInviteMail(db as never, caller, 'c1', 'install', NOW);
     expect(r.status).toBe(200);
-    expect(formMail).toHaveBeenCalledTimes(1);
+    expect(moveInMail).toHaveBeenCalledTimes(1);
   });
 
   it('a card whose mail already succeeded (> 60s ago) may be resent, and it is logged', async () => {
-    setup({ ...baseCard }, [{ status: 'delivered', created_at: new Date(NOW - 3_600_000).toISOString() }]);
-    formMail.mockResolvedValue({ ok: true, status: 'sent', providerId: 'p', logId: 'l' });
+    setup({ ...baseCard, accepted_at: '2026-11-17T11:00:00Z' }, [{ status: 'delivered', created_at: new Date(NOW - 3_600_000).toISOString() }]);
+    moveInMail.mockResolvedValue({ ok: true, status: 'sent', providerId: 'p', logId: 'l' });
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
-    const r = await resendInviteMail(db as never, caller, 'c1', 'form', NOW);
+    const r = await resendInviteMail(db as never, caller, 'c1', 'install', NOW);
     expect(r.body).toMatchObject({ emailed: true, alreadySent: true });
-    expect(formMail).toHaveBeenCalledTimes(1);
+    expect(moveInMail).toHaveBeenCalledTimes(1);
     expect(info).toHaveBeenCalledWith(expect.stringContaining('already went out'));
     info.mockRestore();
   });
 
   it('a resend that fails again reports emailed:false with the reason', async () => {
-    setup({ ...baseCard });
-    formMail.mockResolvedValue({ ok: false, status: 'refused', code: 'x', reason: 'bad address', logId: 'l' });
+    setup({ ...baseCard, accepted_at: '2026-11-17T11:00:00Z' });
+    moveInMail.mockResolvedValue({ ok: false, status: 'refused', code: 'x', reason: 'bad address', logId: 'l' });
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
-    const r = await resendInviteMail(db as never, caller, 'c1', 'form', NOW);
+    const r = await resendInviteMail(db as never, caller, 'c1', 'install', NOW);
     expect(r.body).toMatchObject({ emailed: false, error: 'bad address' });
   });
 
-  it('wrong phase is refused: form after acceptance, install before it', async () => {
+  it('wrong phase is refused: install before the acceptance', async () => {
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
-    setup({ ...baseCard, accepted_at: '2026-11-17T11:00:00Z' });
-    expect((await resendInviteMail(db as never, caller, 'c1', 'form', NOW)).status).toBe(409);
     setup({ ...baseCard });
     expect((await resendInviteMail(db as never, caller, 'c1', 'install', NOW)).status).toBe(409);
     expect(formMail).not.toHaveBeenCalled();

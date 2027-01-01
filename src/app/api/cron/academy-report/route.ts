@@ -115,6 +115,9 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   const override = searchParams.get('weekStart');
   const force = searchParams.get('force') === '1'; // testing: bypass the day gate
 
+  // Turned off in the academy's settings (off until somebody turns it on): nobody gets it.
+  if (!settings.report.on && !force) return { sent: false, reason: 'turned off in the academy settings' };
+
   // The Vercel cron pings this daily (see vercel.json); only actually send on the
   // coach's chosen weekday (Israel time). ?force=1 or ?weekStart= bypasses for tests.
   if (!override && !force && israelNow().weekday !== reportDay) {
