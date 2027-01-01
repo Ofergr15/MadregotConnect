@@ -1104,6 +1104,8 @@
     "noGroups": "אין עדיין דבוקות."
   },
   "landing": {
+    "getApp": "הורדת האפליקציה לאייפון",
+    "getAppWho": "לחברי מועדון שאושרו",
     "madregot": "מדרגות",
     "heroAlt": "רצי מדרגות",
     "alreadyMember": "כבר חברים? כניסה",
@@ -4420,6 +4422,8 @@
     "nutritionDay": "יום {day}"
   },
   "install": {
+    "iphoneAppTitle": "האפליקציה לאייפון מוכנה",
+    "iphoneAppGet": "להורדה",
     "stripText": "האפליקציה עוד לא על המסך הראשי.",
     "stripAction": "להתקנה",
     "stripHide": "להסתיר לשבוע",

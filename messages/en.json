@@ -1104,6 +1104,8 @@
     "noGroups": "No packs yet."
   },
   "landing": {
+    "getApp": "Get the iPhone app",
+    "getAppWho": "For approved members",
     "madregot": "Madregot",
     "heroAlt": "Madregot runners",
     "alreadyMember": "Already a member? Sign in",
@@ -4420,6 +4422,8 @@
     "nutritionDay": "Day {day}"
   },
   "install": {
+    "iphoneAppTitle": "The iPhone app is ready",
+    "iphoneAppGet": "Download",
     "stripText": "The app isn't on your home screen yet.",
     "stripAction": "Install",
     "stripHide": "Hide for a week",

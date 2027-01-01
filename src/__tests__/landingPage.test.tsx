@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import he from '../../messages/he.json';
 import { NewHome } from '@/components/landing/NewHome';
 import { LINKS } from '@/components/landing/links';
 import { PHOTOS } from '@/components/landing/photos';
+import { IphoneAppStrip } from '@/components/install/IphoneAppStrip';
 
 const page = () =>
   render(<NextIntlClientProvider locale="he" timeZone="Asia/Jerusalem" messages={he}><NewHome /></NextIntlClientProvider>);
@@ -53,5 +54,56 @@ describe('landing page', () => {
 
   it('every photo it names is in public/', () => {
     for (const { src } of Object.values(PHOTOS)) expect(existsSync(join(process.cwd(), 'public', src)), src).toBe(true);
+  });
+});
+
+describe('the iPhone app download', () => {
+  const config = (body: unknown, ok = true) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => body })));
+  afterEach(() => vi.unstubAllGlobals());
+  const LINK = 'https://testflight.apple.com/join/abc';
+
+  it('appears beside the join button once /api/config has a link, and says who it is for', async () => {
+    config({ updateUrl: LINK });
+    const { container } = page();
+    await waitFor(() => expect(container.querySelector('.app a')?.getAttribute('href')).toBe(LINK));
+    expect(container.querySelector('.app')!.textContent).toContain(he.landing.getAppWho);
+  });
+
+  it('with no link, another site, or a failure there is nothing', async () => {
+    for (const [body, ok] of [[{}, true], [{ updateUrl: 'https://example.com/x' }, true], [{ updateUrl: LINK }, false]] as const) {
+      config(body, ok);
+      const { container } = page();
+      await waitFor(() => expect(fetch).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 10));
+      expect(container.querySelector('.app')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('on Android it is not offered and not even asked for', async () => {
+    config({ updateUrl: LINK });
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 15)');
+    page();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(fetch).not.toHaveBeenCalled();
+    ua.mockRestore();
+  });
+
+  it('a signed-in member gets a strip on an iPhone only; × puts it away', async () => {
+    config({ updateUrl: LINK });
+    localStorage.clear();
+    const strip = () => render(<NextIntlClientProvider locale="he" timeZone="Asia/Jerusalem" messages={he}><IphoneAppStrip /></NextIntlClientProvider>);
+    strip();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(fetch).not.toHaveBeenCalled();
+    cleanup();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)');
+    const { container, findByText, getByLabelText } = strip();
+    expect((await findByText(he.install.iphoneAppGet)).getAttribute('href')).toBe(LINK);
+    fireEvent.click(getByLabelText(he.install.stripHide));
+    expect(container.innerHTML).toBe('');
+    cleanup();
+    expect(strip().container.innerHTML).toBe('');
+    ua.mockRestore();
   });
 });
