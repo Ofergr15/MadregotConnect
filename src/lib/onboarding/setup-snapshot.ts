@@ -18,9 +18,7 @@ import { type SetupState, type SetupTaskKey } from '@/lib/onboarding/setup-tasks
 //
 //   1. NOTHING IS SENT TO SOMEBODY WHO FINISHED. `allDone` means silence. A
 //      congratulation nobody asked for is the same interruption as a nag.
-//   2. ONE CHANNEL, NEVER TWO. Push for whoever has a subscription, email for
-//      whoever doesn't — the same rule as the entry nudge. Both channels for one
-//      prod is how a reminder starts reading as spam.
+//   2. PUSH ONLY. No mail to somebody who is already in (Ofer, 2026-12-31).
 //   3. ONCE. Ever. The caller is responsible for the ledger; this module gives
 //      it a stable key to write.
 //
@@ -61,18 +59,11 @@ export function snapshotDue(timing: SnapshotTiming, nowMs: number): boolean {
   return age >= SNAPSHOT_DELAY_MINUTES && age <= SNAPSHOT_LATEST_MINUTES;
 }
 
-export type SnapshotChannel = 'push' | 'email' | 'none';
+export type SnapshotChannel = 'push' | 'none';
 
-/**
- * Which single channel carries it.
- *
- * `email` must already be a REAL address — `realEmail()` at the call site, never
- * a `strava_<id>@strava.madregot.local` synthetic, which nothing delivers to.
- */
-export function snapshotChannel(reach: { hasPush: boolean; email: string | null }): SnapshotChannel {
-  if (reach.hasPush) return 'push';
-  if (reach.email) return 'email';
-  return 'none';
+/** A notification, or nothing: no mail goes to somebody who is already in. */
+export function snapshotChannel(reach: { hasPush: boolean }): SnapshotChannel {
+  return reach.hasPush ? 'push' : 'none';
 }
 
 /** Is there anything worth saying? Finished means silence. */

@@ -53,11 +53,9 @@ describe('who gets it', () => {
     expect(snapshotWorthSending(computeSetupState(EMPTY))).toBe(true);
   });
 
-  it('picks exactly one channel, push first', () => {
-    expect(snapshotChannel({ hasPush: true, email: 'a@b.com' })).toBe('push');
-    expect(snapshotChannel({ hasPush: false, email: 'a@b.com' })).toBe('email');
-    // A Strava-only sign-in: realEmail() strips the synthetic address to null.
-    expect(snapshotChannel({ hasPush: false, email: null })).toBe('none');
+  it('a notification or nothing, never a mail', () => {
+    expect(snapshotChannel({ hasPush: true })).toBe('push');
+    expect(snapshotChannel({ hasPush: false })).toBe('none');
   });
 
   it('keys the ledger per athlete, so it can only happen once', () => {

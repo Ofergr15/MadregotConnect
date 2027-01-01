@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * Staff mails are on the academy design (Hebrew, RTL, sunset header) like every
- * member mail. Four of them — the new-joiner alert first — stayed on the old English
- * left-to-right shell after 2026-10-10.
+ * Staff mails are on the club's one mail shell (Hebrew, RTL, the new logo) like every member mail.
  */
 
 const h = vi.hoisted(() => ({ sent: [] as Array<{ template: string; subject: string; html: string }> }));
@@ -12,7 +10,7 @@ vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: { template: string; su
 import { notifyAdminNewSignupRequest, notifyAdminNewUser, notifyAdminUserApproved, sendAcademyWeeklyReport } from '@/lib/email';
 
 describe('staff mails', () => {
-  it('are all in Hebrew on the academy shell', async () => {
+  it('are all in Hebrew on the club shell', async () => {
     h.sent = [];
     await notifyAdminNewSignupRequest({ email: 'dana@example.com', name: 'Dana Levi', groupName: 'Group B - SUB 2:35' });
     await notifyAdminNewUser({ name: 'Dana Levi', email: 'dana@example.com', onboardingStatus: 'garmin_authed' });
@@ -21,7 +19,7 @@ describe('staff mails', () => {
     expect(h.sent).toHaveLength(4);
     for (const m of h.sent) {
       expect(m.html, m.template).toMatch(/dir="rtl"/);
-      expect(m.html, m.template).toMatch(/logo-white\.png/);
+      expect(m.html, m.template).toMatch(/mail-logo\.png/);
       expect(m.subject, m.template).toMatch(/[֐-׿]/);
     }
   });
@@ -30,7 +28,17 @@ describe('staff mails', () => {
     h.sent = [];
     await notifyAdminNewSignupRequest({ email: 'dana@example.com', name: 'Dana Levi', groupName: 'Group B - SUB 2:35' });
     expect(h.sent[0].html).toContain('דבוקה 2');
-    expect(h.sent[0].subject).toBe('🏃 הצטרפות חדשה מחכה לאישור: Dana Levi');
+    expect(h.sent[0].subject).toBe('בקשת הרשמה חדשה: Dana Levi');
+  });
+
+  it('a request with a phone and a result: call, WhatsApp, the time, how they heard', async () => {
+    h.sent = [];
+    await notifyAdminNewSignupRequest({ email: 'dana@example.com', name: 'Dana Levi', groupName: null, phone: '050-000-0000', intake: { bestDistance: 'marathon', bestSeconds: 9680, heardFrom: 'saw-us' } });
+    for (const s of ['tel:0500000000', 'https://wa.me/972500000000', '2:41:20', 'ראיתי אותנו רצים']) expect(h.sent[0].html).toContain(s);
+    h.sent = [];
+    await notifyAdminNewSignupRequest({ email: 'dana@example.com', name: 'Dana Levi', groupName: null, phone: null });
+    expect(h.sent[0].html).toContain('לא נמסר');
+    expect(h.sent[0].html).not.toContain('tel:');
   });
 
   it('still never prints a synthetic Strava address as if it were one', async () => {

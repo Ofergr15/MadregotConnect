@@ -29,12 +29,12 @@ export async function notifyOwnerAlert(p: { facts: AlertFacts; issue: { key: str
       to: [SUPER_USER_EMAIL],
       subject: title,
       html: renderEmail({
-        signoff: false,
         eyebrow: 'ניטור מדרגות',
         title,
         preheader: [area, facts.version && `גרסה ${facts.version}`, time].filter(Boolean).join(' · '),
         paragraphs: facts.level ? [URGENCY[facts.level]] : [],
         rows: [['איפה', area], ['גרסה', facts.version], ['שעה', time], ['מספר התקלה', issue.shortId]],
+        ctaOnTop: true,
         cta: { label: 'לפתוח את התקלה', href: monitorLink(issue.key) },
       }),
     });
