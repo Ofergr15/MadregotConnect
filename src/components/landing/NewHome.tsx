@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useAppDownload } from '@/lib/install/app-download';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { LandingSections, Milestones, Values } from './LandingSections';
 import { LINKS } from './links';
@@ -38,6 +39,10 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
     watch.observe(button.current);
     return () => watch.disconnect();
   }, []);
+  // The iPhone app, once its download link is open. Android stays with the website.
+  const [android, setAndroid] = useState(true);
+  useEffect(() => setAndroid(/android/i.test(navigator.userAgent)), []);
+  const app = useAppDownload(!android);
   return (
     <div className={past ? 'lp past' : 'lp'}>
       <header>
@@ -57,6 +62,7 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
               <div className="go">
                 <p className="who">{t('heroLine')}</p>
                 <a className="btn" ref={button} href={LINKS.join}>{t('join')}</a>
+                {app && <p className="app"><a className="link" href={app}>{t('getApp')}</a> <span>{t('getAppWho')}</span></p>}
               </div>
             </div>
           </section>
