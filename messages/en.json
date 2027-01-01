@@ -1105,8 +1105,6 @@
     "noGroups": "No packs yet."
   },
   "landing": {
-    "getApp": "Get the iPhone app",
-    "getAppWho": "For approved members",
     "madregot": "Madregot",
     "heroAlt": "Madregot runners",
     "alreadyMember": "Already a member? Sign in",
@@ -3154,6 +3152,7 @@
     "android_way": "<b>On Android you use the icon on your home screen.</b> There is no app to download from a store.",
     "appName": "Madregot",
     "app_button": "Get the app",
+    "app_memberTitle": "The iPhone app",
     "app_skip": "Continue in the browser",
     "app_step1": "Tap and download Apple's TestFlight",
     "app_step2": "Come back here, tap again and install Madregot",
@@ -4428,7 +4427,7 @@
     "nutritionDay": "Day {day}"
   },
   "install": {
-    "iphoneAppTitle": "The iPhone app is ready",
+    "iphoneAppTitle": "The iPhone app",
     "iphoneAppGet": "Download",
     "stripText": "The app isn't on your home screen yet.",
     "stripAction": "Install",
@@ -16399,12 +16398,12 @@
     "academyClosed": "Academy sign-up is closed right now",
     "end": {
       "new": {
-        "title": "We got it",
-        "line": "You'll get an email from us"
+        "title": "We got your request",
+        "line": "Now it waits for a manager to approve it. After that you'll get an email, and you sign in from it. Your address:"
       },
       "pending": {
         "title": "We already have your request",
-        "line": "It is being reviewed"
+        "line": "It is waiting for a manager to approve it. After that you'll get an email, and you sign in from it. Your address:"
       },
       "member": {
         "title": "You already have an account",

@@ -1,5 +1,6 @@
 'use client';
 
+import { rememberReturnTo } from '@/lib/auth/return-to';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -47,7 +48,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           ) : (
             <>
               <p className="text-lg text-ink-900">{t(access)}</p>
-              {access === 'signedOut' && <Button asChild><Link href="/login">{t('signIn')}</Link></Button>}
+              {access === 'signedOut' && <Button asChild><Link href="/login" onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}>{t('signIn')}</Link></Button>}
               {access === 'error' && <Button onClick={() => void check()}>{t('retry')}</Button>}
             </>
           )}
