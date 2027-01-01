@@ -25,6 +25,7 @@ import { Spinner } from '@/components/ui';
 import { AccessBlocked } from '@/components/AccessBlocked';
 import { apiHeaders, useApi } from '@/lib/api';
 import { BLOCKED_MEMBERSHIPS } from '@/lib/auth/membership';
+import { rememberReturnTo } from '@/lib/auth/return-to';
 import { JOIN_TOKEN_KEY, isUnauthorizedError, sessionlessSignInPath } from '@/lib/auth/sessionless';
 import { shouldSyncOnOpen, stravaOpenSyncKey } from '@/lib/providers/open-sync';
 import { getSupabase } from '@/lib/supabase/client';
@@ -211,7 +212,9 @@ export default function AppLayout({
         if (coachEmail || athleteId) {
           setAuthorized(true);
         } else {
-          router.replace('/');
+          // The page they asked for waits for them behind the sign-in. The installed site opens '/' on the sign-in by itself.
+          rememberReturnTo(window.location.pathname + window.location.search);
+          router.replace(isStandalone() ? '/' : '/?signin=1');
         }
       }
     });
@@ -312,6 +315,7 @@ export default function AppLayout({
       if (cancelled || session) return;
       let token: string | null = null;
       try { token = localStorage.getItem(JOIN_TOKEN_KEY); } catch { /* private mode */ }
+      rememberReturnTo(window.location.pathname + window.location.search);
       router.replace(sessionlessSignInPath(token));
     }).catch(() => { /* leave the shell as it is */ });
     return () => { cancelled = true; };
@@ -497,8 +501,8 @@ export default function AppLayout({
               its other half: on a phone it records that the app ran there. */}
           <PhoneOpenBeacon />
           {!isRunChat && <PhoneAppStrip />}
-          {/* iPhone only, and only once the app's download link is open. */}
-          {popupsAllowed && me && me.role !== 'u21' && <IphoneAppStrip />}
+          {/* iPhone only, on the first screens, for whoever the server says may have the app and has not. */}
+          {popupsAllowed && me && !setupActive && <IphoneAppStrip />}
           <ExecutionScoreProvider>
             {isStaffOnlyPath(pathname) && !mayOpenStaffPage(me, pathname!)
               ? <StaffOnlyNotice />

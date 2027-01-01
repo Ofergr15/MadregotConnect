@@ -25,6 +25,7 @@ import { isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
 import { useIsComputer } from '@/lib/install/use-computer';
 import { detectInstallPlatform, type InstallPlatform } from '@/lib/install/platform';
 import { useAppDownload } from '@/lib/install/app-download';
+import { putAppOfferAway } from '@/lib/install/app-offer';
 import { CLOTHING_SIZES, SOCK_SIZES } from '@/lib/kit-sizes';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
 import { remainingSteps, SETUP_ORDER, type SetupStep } from '@/lib/setup/gate';
@@ -108,13 +109,14 @@ function Benefits({ rows }: { rows: Array<[ReactNode, string]> }) {
  * The same step on an iPhone once the real app can be downloaded (lib/install/app-download): the app, not the website on
  * the home screen. The link opens TestFlight only once TestFlight is on the phone, so it is pressed twice, as in the approval mail.
  */
-function IphoneAppStep({ link, onSkip }: { link: string; onSkip: () => void }) {
+/** `member`: opened from the card inside (install/IphoneAppStrip), by somebody who is long in: no welcome and no tracker. */
+export function IphoneAppStep({ link, onSkip, member = false }: { link: string; onSkip: () => void; member?: boolean }) {
   const ts = useTranslations('setupGate');
   const name = firstName();
   const testFlight = link.includes('testflight.apple.com');
   const steps = testFlight ? [ts('app_step1'), ts('app_step2'), ts('app_step3')] : [ts('app_store'), ts('app_step3')];
   return (
-    <Shell step={1} welcome title={`${ts('install_title')}${name ? `, ${name}` : ''}`} sub={ts('app_sub')}
+    <Shell step={member ? 0 : 1} welcome title={member ? ts('app_memberTitle') : `${ts('install_title')}${name ? `, ${name}` : ''}`} sub={member ? undefined : ts('app_sub')}
       foot={(
         <>
           <a href={link} rel="noreferrer" data-testid="setup-iphone-app" className="flex min-h-[56px] items-center justify-center rounded-[18px] text-[17px] font-bold text-white" style={{ background: INK }}>{ts('app_button')}</a>
@@ -540,6 +542,7 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
   const at = steps[0];
   if (at === 'install') {
     return <FirstStep birthDate={data?.birthDate} onSkip={() => {
+      putAppOfferAway();
       setInstallLater(true);
       // Best effort: should it fail, this visit still moves on (the state above).
       void (async () => {

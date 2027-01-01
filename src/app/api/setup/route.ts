@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { pushReach } from '@/lib/push';
+import { approvedAppLink } from '@/lib/onboarding/app-link';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
@@ -19,6 +20,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
+  if (new URL(request.url).searchParams.get('app') === '1') return NextResponse.json({ link: await ownAppLink(caller.athleteId) });
   if (!caller.athleteId || (hasRole(caller, 'admin') && !caller.isSuperUser)) return NextResponse.json({ applicable: false });
   const preview = caller.isSuperUser && new URL(request.url).searchParams.get('preview') === '1';
   const db = createServerClient();
@@ -58,6 +60,21 @@ export async function GET(request: Request) {
       ...Object.fromEntries(KIT_SIZE_FIELDS.map((k) => [k.field, (row[k.column] as string) || null])),
     },
   });
+}
+
+/**
+ * GET /api/setup?app=1: the iPhone app's link, for the card on the website's first screen. Self only. Who may have it is
+ * the approval mail's own rule (approvedAppLink: approved, not known to be under 21, asked on the site); null also for
+ * whoever already has an iPhone signed in to the app, and when that could not be read.
+ */
+async function ownAppLink(athleteId: string | null | undefined): Promise<string | null> {
+  if (!athleteId) return null;
+  const db = createServerClient();
+  const [link, phones] = await Promise.all([
+    approvedAppLink(db, athleteId),
+    db.from('athlete_devices').select('id').eq('athlete_id', athleteId).is('revoked_at', null).limit(1),
+  ]);
+  return link && !phones.error && !phones.data?.length ? link : null;
 }
 
 /**

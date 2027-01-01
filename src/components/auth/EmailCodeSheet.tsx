@@ -1,5 +1,6 @@
 'use client';
 import { postLoginPath } from '@/lib/auth/landing';
+import { returnToOr } from '@/lib/auth/return-to';
 
 // "No Strava? Sign in with a code by email" — the way in for a member without
 // Strava (lib/auth/email-code). Two steps in one sheet: the address, then the six
@@ -85,7 +86,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
       localStorage.setItem('athlete_email', data.email);
       if (data.groupId) localStorage.setItem('athlete_group_id', data.groupId);
       else localStorage.removeItem('athlete_group_id');
-      router.push(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId }));
+      router.push(returnToOr(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId })));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('generic'));
     } finally {

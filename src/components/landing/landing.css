@@ -268,15 +268,6 @@ html:has(.lp) {
 .lp .go .btn {
   min-width: 220px;
 }
-.lp .app {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 10px;
-  margin-top: -18px;
-  font-size: 16px;
-  color: var(--soft);
-}
 .lp .story h2 {
   margin-bottom: clamp(16px, 1.8vw, 28px);
 }
@@ -525,10 +516,6 @@ html:has(.lp) {
     margin: 22px 24px 0;
     min-height: 56px;
     width: auto;
-  }
-  .lp .app {
-    justify-content: center;
-    margin: 6px 24px 0;
   }
   .lp .story .activity {
     padding: 22px 0 0;

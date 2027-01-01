@@ -20,6 +20,7 @@ import { getSupabase } from '@/lib/supabase/client';
 import { AccountChoice } from '@/components/auth/AccountChoice';
 import { apiFetcher, apiHeaders } from '@/lib/api';
 import { postLoginPath } from '@/lib/auth/landing';
+import { returnToOr } from '@/lib/auth/return-to';
 import { ONBOARDING_V2_KEY } from '@/lib/install/v2';
 import { useIsComputer } from '@/lib/install/use-computer';
 import { isIosDevice, isStandalone } from '@/lib/pwa';
@@ -157,7 +158,7 @@ export default function WelcomePage() {
       if (who?.firstName) localStorage.setItem('mc-first-name', who.firstName);
       localStorage.setItem('athlete_email', data.email);
       if (data.groupId) localStorage.setItem('athlete_group_id', data.groupId); else localStorage.removeItem('athlete_group_id');
-      router.replace(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId }));
+      router.replace(returnToOr(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId })));
     } catch (err) {
       failed = true;
       setError(err instanceof Error ? err.message : 'משהו השתבש');
