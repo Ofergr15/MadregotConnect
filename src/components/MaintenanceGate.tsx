@@ -208,37 +208,8 @@ export function MaintenanceGate() {
         )}
       </div>
 
-      {/* climbing staircase that builds up + a runner ascending to the top, then holds */}
-      <div className="relative z-[3] mt-auto w-full flex flex-col items-center gap-3.5 pb-1.5">
-        <div className="mg-climb" aria-hidden="true">
-          {[
-            { left: 2, h: 20, d: 0 },
-            { left: 38, h: 38, d: 0.28 },
-            { left: 74, h: 56, d: 0.56 },
-            { left: 110, h: 74, d: 0.84 },
-            { left: 146, h: 92, d: 1.12 },
-            { left: 182, h: 110, d: 1.4 },
-          ].map((s, i) => (
-            <div key={i} className="mg-cstep" style={{ left: s.left, height: s.h, animationDelay: `${s.d}s` }}>
-              <i />
-            </div>
-          ))}
-          <div className="mg-runner"><span>🏃</span></div>
-        </div>
-        <div className="flex items-center gap-2.5 text-xs font-semibold text-ink-500" dir={dir}>
-          <svg className="mg-hat w-6 h-6" viewBox="0 0 48 48" aria-hidden="true">
-            <defs>
-              {/* Band 3 — the light system's one warning colour, and orange is a
-                  real hard-hat colour, so the icon still reads as a hard hat.
-                  (The old amber #fbbf24 was near-invisible on the page grey.) */}
-              <linearGradient id="mgHat" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#FF6A33" /><stop offset="1" stopColor="#FF5315" />
-              </linearGradient>
-            </defs>
-            <rect x="5" y="33" width="38" height="6" rx="3" fill="url(#mgHat)" />
-            <path d="M13 34 C13 21 18 15 24 15 C30 15 35 21 35 34 Z" fill="url(#mgHat)" />
-            <rect x="22" y="15" width="4" height="19" rx="2" fill="#C43C0B" opacity=".85" />
-          </svg>
+      <div className="relative z-[3] mt-auto w-full pb-1.5">
+        <div className="flex items-center justify-center text-[13px] font-semibold text-[#55555B]" dir={dir}>
           <span>{t('updating')}</span>
         </div>
       </div>
