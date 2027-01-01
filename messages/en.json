@@ -5155,6 +5155,7 @@
     "notRunDays": "{n, plural, =1 {No run for # day} other {No run for # days}}",
     "notRunWeek": "No run this week",
     "onlineWithPack": "Academy online, still in a pack ({count})",
+    "openPlanner": "Open the planner",
     "payments": "Payments",
     "peopleCoach": "{trainees, plural, =1 {<bdi>#</bdi> trainee} other {<bdi>#</bdi> trainees}}",
     "peopleManager": "{trainees, plural, =1 {<bdi>#</bdi> trainee} other {<bdi>#</bdi> trainees}} · {candidates, plural, =1 {<bdi>#</bdi> candidate} other {<bdi>#</bdi> candidates}} · {coaches, plural, =1 {<bdi>#</bdi> coach} other {<bdi>#</bdi> coaches}}",
@@ -5191,8 +5192,7 @@
     "weekBegunEdits": "The new week has begun. The board is still on <bdi>{range}</bdi> because it has unsaved changes. They stay on the board after the move.",
     "weekTurned": "Next week can be planned now. The screen is still on <bdi>{range}</bdi>.",
     "weekTurnedEdits": "Next week can be planned now. The board is still on <bdi>{range}</bdi> because it has unsaved changes. They stay on the board after the move.",
-    "writeTo": "Write to {name}",
-    "openPlanner": "Open the planner"
+    "writeTo": "Write to {name}"
   },
   "quietLine": {
     "daysSince": "{n, plural, other {<num>#</num> days}} without a run (since {weekday} <num>{date}</num>)",

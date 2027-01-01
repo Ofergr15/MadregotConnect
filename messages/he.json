@@ -5155,6 +5155,7 @@
     "notRunDays": "{n, plural, other {לא רץ # ימים}}",
     "notRunWeek": "אין ריצה השבוע",
     "onlineWithPack": "אקדמיה אונליין, ועדיין בדבוקה ({count})",
+    "openPlanner": "לפתוח את המתכנן",
     "payments": "תשלומים",
     "peopleCoach": "{trainees, plural, other {<bdi>#</bdi> מתאמנים}}",
     "peopleManager": "{trainees, plural, other {<bdi>#</bdi> מתאמנים}} · {candidates, plural, other {<bdi>#</bdi> מועמדים}} · {coaches, plural, other {<bdi>#</bdi> מאמנים}}",
@@ -5191,8 +5192,7 @@
     "weekBegunEdits": "השבוע החדש כבר התחיל. הלוח נשאר על <bdi>{range}</bdi> כי יש בו שינויים שלא נשמרו. הם יישארו על הלוח גם אחרי המעבר.",
     "weekTurned": "אפשר כבר לתכנן את השבוע הבא. המסך נשאר על <bdi>{range}</bdi>.",
     "weekTurnedEdits": "אפשר כבר לתכנן את השבוע הבא. הלוח נשאר על <bdi>{range}</bdi> כי יש בו שינויים שלא נשמרו. הם יישארו על הלוח גם אחרי המעבר.",
-    "writeTo": "לכתוב אל {name}",
-    "openPlanner": "לפתוח את המתכנן"
+    "writeTo": "לכתוב אל {name}"
   },
   "quietLine": {
     "daysSince": "{n, plural, =2 {יומיים} other {<num>#</num> ימים}} בלי ריצה (מאז {weekday} <num>{date}</num>)",

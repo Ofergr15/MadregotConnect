@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { sentDay } from '@/lib/watch/day-status';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';

@@ -93,7 +93,7 @@ describe('whom the week is for', () => {
     fireEvent.change(screen.getByLabelText(w.who.label), { target: { value: 'pack:2' } });
     await settle();
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByText(w.leaveTitle)).toBeTruthy();
+    expect(screen.getAllByText(w.leaveText).length).toBeGreaterThan(0);
   });
 });
 

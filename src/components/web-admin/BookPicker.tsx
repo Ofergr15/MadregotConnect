@@ -12,6 +12,7 @@ import type { PaceAdjust } from '@/lib/academy/pace-kinds';
 import { materialiseWeek } from '@/lib/academy/plan-slot';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { textMatches } from '@/lib/search/match';
 import { DAY_HE } from '@/lib/web-admin/plan-table';
 import type { WeekFor } from '@/lib/web-admin/one-planner';
 
@@ -73,10 +74,7 @@ export function BookPicker({ who, week, disabled, onPick }: { who: WeekFor; week
     return () => { alive = false; };
   }, [open, one, to, tries]);
 
-  const found = useMemo(() => {
-    const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (rows ?? []).filter((r) => words.every((x) => r.name.toLowerCase().includes(x)));
-  }, [rows, text]);
+  const found = useMemo(() => (rows ?? []).filter((r) => textMatches(text, r.name)), [rows, text]);
 
   const take = async (r: Row) => {
     setSaid(null);
