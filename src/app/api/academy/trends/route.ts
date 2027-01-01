@@ -18,6 +18,11 @@ export const dynamic = 'force-dynamic';
 
 const MAX_WEEKS = 12;
 
+interface Trainee {
+  id: string; is_academy: boolean | null; approved: boolean | null; status: string | null;
+  academy_joined_on?: string | null; academy_track?: string | null;
+}
+
 /**
  * GET /api/academy/trends?weeks=12 — the academy home's chart: trainees, plan
  * completion and km for each of the last N plan weeks (lib/academy/trends.ts).
@@ -53,10 +58,10 @@ export async function GET(request: Request) {
     const tracked = !!withTrack && !withTrack.error;
     const athRes = withTrack && !(withTrack.error && isMissingColumn(withTrack.error)) ? withTrack : await read(COLS);
     if (athRes.error && !isMissingColumn(athRes.error)) throw athRes.error;
-    const members = (athRes.error ? [] : athRes.data || [])
-      .filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
-    const ids = members.map((a: any) => a.id as string);
-    const online = new Set(tracked ? members.filter((a: any) => isOnlineTrainee(a)).map((a: any) => a.id as string) : []);
+    const members = ((athRes.error ? [] : athRes.data || []) as unknown as Trainee[])
+      .filter((a) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
+    const ids = members.map((a) => a.id);
+    const online = new Set(tracked ? members.filter((a) => isOnlineTrainee(a)).map((a) => a.id) : []);
     const trackOfId = (id: string): AcademyTrack => (online.has(id) ? 'online' : 'frontal');
 
     // The activity weeks the chart spans, and which plan week each belongs to.
@@ -104,7 +109,7 @@ export async function GET(request: Request) {
     }));
 
     const [runs, adherence] = await Promise.all([runsRead, adherenceRead]);
-    const joined = members.map((a: any) => ({ joinedOn: (a.academy_joined_on ?? null) as string | null, track: trackOfId(a.id) }));
+    const joined = members.map((a) => ({ joinedOn: a.academy_joined_on ?? null, track: trackOfId(a.id) }));
     const series: TrendWeek[] = buildTrend({
       weeks,
       members: joined,

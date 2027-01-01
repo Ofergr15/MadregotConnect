@@ -12,7 +12,6 @@
   "src/app/api/academy/registrations/route.ts": 4,
   "src/app/api/academy/stats/route.ts": 3,
   "src/app/api/academy/tests/watch/route.ts": 1,
-  "src/app/api/academy/trends/route.ts": 3,
   "src/app/api/activities/analysis/route.ts": 1,
   "src/app/api/activities/details/route.ts": 1,
   "src/app/api/activities/route.ts": 5,
