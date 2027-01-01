@@ -103,7 +103,7 @@ export async function loadClubPeople(db: Db, want: { stages: boolean }, now = ne
     blocked: !!maintenance && isBlockedByMaintenance({ id: a.id as string, email: s(a.email) }, maintenance),
     lastSeenAt: s(a.last_seen_at), hasWatch: !!a.garmin_auth || !!a.strava_auth, hasPush: !!pushed?.has(a.id as string),
   }));
-  const signups: SignupLeadInput[] = requests.filter((r) => r.source !== 'club-backfill').map((r) => ({
+  const signups: SignupLeadInput[] = requests.filter((r) => r.source !== 'club-backfill' && r.status !== 'moved').map((r) => ({
     id: r.id as string, email: s(r.email), fullName: s(r.full_name), phone: null, status: String(r.status ?? 'pending'),
     source: s(r.source), channel: null, createdAt: String(r.created_at), athleteId: s(r.athlete_id), decisionNote: null, decidedById: null,
   }));

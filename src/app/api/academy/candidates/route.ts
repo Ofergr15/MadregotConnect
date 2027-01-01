@@ -16,6 +16,8 @@ import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server
 import { canTakeTrainees } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 import { isRosterTrainee } from '@/lib/academy/report';
+import { u21ContactSwitch } from '@/lib/u21/contact-server';
+import { mayMoveToU21 } from '@/lib/u21/move-server';
 import { errorCode } from '@/lib/errors/swallowed';
 import { readAllRows } from '@/lib/supabase/paginate';
 
@@ -338,6 +340,8 @@ export async function GET(request: Request) {
         .catch((err: unknown) => { console.error('candidates: shared coaches table not read:', errorCode(err)); return undefined; });
     }
 
+    // The card may offer a move to the U21 track (POST /api/u21/move).
+    const u21Moves = mayMoveToU21(caller) && (await u21ContactSwitch(supabase)) === 'on';
     return NextResponse.json({
       candidates: (rows || []).map(r => ({
         ...toCandidate(r),
@@ -354,6 +358,7 @@ export async function GET(request: Request) {
       me: { canAdmit, isManager: isAcademyManager(caller), athleteId: caller.athleteId ?? null },
       coaches,
       multiCoach,
+      ...(u21Moves ? { u21Moves } : {}),
       ...(notRead.size ? { notRead: [...notRead] } : {}),
       // Archiving takes the applicant off the app's two waiting lists too (manage-server archivedApplicants); the app says so.
       rejectLeavesQueue: true,

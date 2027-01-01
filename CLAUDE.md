@@ -1165,6 +1165,12 @@ payload is copied. With the database down the mail still goes. The level is read
 (members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
 outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
 
+Recorded change, **2027-01-01** (owner): a U21 request (`u21_contact_requests`) is a regular request with no way into the app. Admins get a
+push and a mail that name nobody (`lib/u21/contact-notify.ts`), and the rows are in 'פניות' and on the entry queue, **for admins alone**. Staff mark
+`joined` (our trainee, no account). `/api/u21/move` takes a waiting club or academy applicant there and back, **the academy manager and admins**, person
+by person and never by age; `signup_requests.status = 'moved'` is then on no waiting list and cannot be approved. Needs
+`supabase/drafts/u21_joined_and_moves.NOT-RUN.sql`. Contract `docs/native-contracts/u21-contact.md`, pinned by `src/__tests__/u21Moves.test.ts`.
+
 Recorded change, **2026-12-31** (flag `group_weeks`, admin-only, **default off**; no migration): one week for one pack, for a level of the academy or
 for one coach's trainees, and another trainee's week as a draft (`/api/plan-builder/group-week`, `docs/contracts/group-weeks.md`). A pack's own week is
 `body.packWeeks[n]` on the club's version, and `weekly_plans` then holds three lists plus `builder`: read a club week by lane, never `workouts` alone, and

@@ -274,6 +274,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, state: 'member' });
     }
 
+    // Staff moved their request to the U21 track: it waits there, and a second one here could be let into the app.
+    const { data: moved } = await supabase.from('signup_requests').select('id').eq('email', email).eq('status', 'moved').maybeSingle();
+    if (moved) return NextResponse.json({ ok: true, state: 'pending' });
+
     // 3. New request. Only here: a member, or a request, that already has such an address got its answer above.
     if (hasStar(email)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email' }, { status: 400 });
     const row = { email, group_id: resolvedGroupId, status: 'pending', source: 'public-form' };

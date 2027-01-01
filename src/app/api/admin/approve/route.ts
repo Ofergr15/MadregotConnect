@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accountsMovedToU21 } from '@/lib/u21/move-server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -83,6 +84,11 @@ export async function POST(req: NextRequest) {
     // Approved before or not: both ways below bring a removed row back.
     const notByThem = await removedBackInRefusal(supabase, auth.user, { id: athlete.id });
     if (notByThem) return NextResponse.json(notByThem, { status: 403 });
+
+    // Staff moved this applicant to the U21 track, which has no way into the app. Moved back first, they can be approved.
+    if (!athlete.approved && athlete.is_academy && (await accountsMovedToU21(supabase, athlete.id)).size) {
+      return NextResponse.json({ error: 'u21_track', code: 'u21_track', message: 'הועברו למסלול UNDER 21, ואין שם כניסה לאפליקציה.' }, { status: 409 });
+    }
 
     // The row holds another address or name than the one on the approver's list: nobody is approved.
     if (!athlete.approved && typeof shownMark === 'string' && shownMark) {

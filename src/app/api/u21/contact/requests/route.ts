@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 const LIST_MAX = 500;
 
-/** GET /api/u21/contact/requests?status=open|contacted|not_relevant|all: the requests, oldest first. An admin or the super user, also
+/** GET /api/u21/contact/requests?status=open|contacted|joined|not_relevant|all: the requests, oldest first. An admin or the super user, also
  * after the switch is off. `canMark`: the switch is on. */
 export async function GET(request: Request) {
   try {

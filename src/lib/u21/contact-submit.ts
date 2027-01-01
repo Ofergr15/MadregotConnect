@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { HONEYPOT_FIELD, clientIp, createRateLimiter, isBotSubmit } from '@/lib/academy/intake';
 import { mayLeaveU21Contact } from '@/lib/join-flow/limits';
+import { tellStaffOfU21Request } from './contact-notify';
 import { readU21Contact } from './contact';
 import { CONTACT_NO_STORE, CONTACT_TABLE, contactErr, contactErrorCode, contactTableMissing, contactUnsure } from './contact-server';
 
@@ -48,8 +49,12 @@ export async function submitU21Contact(request: Request, db: ReturnType<typeof c
     await notKept();
     throw e;
   });
-  // The same details are waiting already (the table's unique index): the same request, sent twice.
-  if (!error || error.code === '23505') return received();
+  if (!error) {
+    await tellStaffOfU21Request(db);
+    return received();
+  }
+  // The same details are waiting already (the table's unique index): the same request, sent twice. Staff heard of it once.
+  if (error.code === '23505') return received();
   await notKept();   // through no fault of theirs
   console.error('[u21/contact] not saved:', contactErrorCode(error));
   if (contactUnsure(error)) return contactErr(504, 'no_answer');

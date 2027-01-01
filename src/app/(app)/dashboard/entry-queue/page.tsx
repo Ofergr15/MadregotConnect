@@ -19,6 +19,7 @@ import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refus
 import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
+import { U21ContactRequests } from '@/components/u21/U21ContactRequests';
 import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
 import type { RejectReason } from '@/lib/signup-decisions';
 import { teammateHref } from '@/lib/athletes/profile-link';
@@ -193,6 +194,8 @@ export default function EntryQueuePage() {
   const maintenanceOn = !!data?.maintenance;
   const canApprove = !!data?.canApprove;
   const canRemove = !!data?.canRemove;
+  // Admins, the same people who read the U21 list (the route decides on its own).
+  const decidesU21 = canRemove;
 
   const orphans = useMemo(() => data?.orphanRequests || [], [data]);
   const groups = useMemo(() => data?.groups || [], [data]);
@@ -857,6 +860,8 @@ export default function EntryQueuePage() {
         onClose={() => setDeclining(null)}
         onReject={(reason) => { if (declining) void decideOrphan(declining, 'reject', reason); }}
       />
+      {/* The U21 track's own requests: no approval there, so they are not counted among the ones to let in. Draws itself for admins alone. */}
+      {decidesU21 && (filter === 'mine' || filter === 'all') && !needle && <U21ContactRequests embedded />}
       {visibleOrphans.length > 0 && (
         <div className="space-y-3">
           {visibleOrphans.map((r) => {

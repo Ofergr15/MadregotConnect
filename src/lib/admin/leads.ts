@@ -73,6 +73,23 @@ export interface U21LeadInput {
   createdAt: string;
 }
 
+/** One request of the short U21 form, or somebody staff moved there (lib/u21/contact.ts). */
+export interface U21ContactLeadInput {
+  id: string;
+  name: string;
+  phone: string | null;
+  status: string;
+  statusAt: string | null;
+  /** The ref of the form they were moved from, and the address on it. */
+  movedFrom: string | null;
+  email: string | null;
+  createdAt: string;
+}
+
+/** 'joined': our trainee, with no account. No stage here is one that can be approved. */
+export const u21ContactStage = (status: string): string =>
+  (status === 'joined' ? 'joined' : status === 'not_relevant' ? 'archived' : 'new');
+
 export interface Lead {
   /** The primary source's ref: what POST /api/admin/leads/touch takes. */
   ref: string;
@@ -93,6 +110,8 @@ export interface Lead {
   lastEmail: string | null;
   decisionNote: string | null;
   redFlag: boolean;
+  /** U21 alone: when staff marked that they joined us. */
+  joinedAt: string | null;
   /** Every address and athlete row of every door this person used: who is under 21 is asked of all of them. Never answered. */
   emails: string[];
   athleteIds: string[];
@@ -137,6 +156,7 @@ interface Part {
   since: string;
   decisionNote: string | null;
   redFlag: boolean;
+  joinedAt?: string | null;
 }
 
 export function buildLeads(input: {
@@ -145,6 +165,7 @@ export function buildLeads(input: {
   candidates: CandidateLeadInput[];
   candidateEvents: CandidateEvent[];
   u21: U21LeadInput[];
+  u21Contacts?: U21ContactLeadInput[];
   now: string;
   /** false: somebody with no name anywhere is "—", not the first half of their mail address (for who may not see mail). */
   nameFromMail?: boolean;
@@ -154,7 +175,10 @@ export function buildLeads(input: {
   for (const a of input.athletes) { const k = norm(a.email); if (k) athByEmail.set(k, a); }
 
   const parts: Part[] = [];
+  // Moved to U21 by staff: the form they came from is not a second person who waits.
+  const moved = new Set((input.u21Contacts ?? []).map((u) => u.movedFrom));
   for (const r of input.signups) {
+    if (r.status === 'moved' || moved.has(leadRef('signup', r.id))) continue;
     const ath = (r.athleteId && athById.get(r.athleteId)) || (norm(r.email) && athByEmail.get(norm(r.email)!)) || null;
     parts.push({
       source: 'signup', id: r.id, track: 'club', stage: clubStage(r, ath), channel: r.channel ?? r.source ?? null,
@@ -164,6 +188,7 @@ export function buildLeads(input: {
     });
   }
   for (const c of input.candidates) {
+    if (moved.has(leadRef('academy', c.id))) continue;
     const { stage } = academyStage(c, input.candidateEvents, input.now);
     const ath = c.athleteId ? athById.get(c.athleteId) ?? null : null;
     parts.push({
@@ -178,6 +203,14 @@ export function buildLeads(input: {
       source: 'u21', id: u.id, track: 'u21', stage: u.status, channel: u.track, name: `${u.firstName} ${u.lastName}`.trim(),
       email: norm(u.email), phone: u.phone || null, athleteId: ath?.id ?? null, since: u.createdAt,
       decisionNote: null, redFlag: u.redFlag,
+    });
+  }
+
+  for (const u of input.u21Contacts ?? []) {
+    parts.push({
+      source: 'u21', id: u.id, track: 'u21', stage: u21ContactStage(u.status), channel: null, name: u.name, email: norm(u.email),
+      phone: u.phone, athleteId: null, since: u.createdAt, decisionNote: null, redFlag: false,
+      joinedAt: u.status === 'joined' ? u.statusAt : null,
     });
   }
 
@@ -220,6 +253,7 @@ export function buildLeads(input: {
       lastEmail: null,
       decisionNote: pick('decisionNote') as string | null,
       redFlag: sorted.some((p) => p.redFlag),
+      joinedAt: head.joinedAt ?? null,
       emails: sorted.flatMap((p) => p.email ?? []),
       athleteIds: sorted.flatMap((p) => p.athleteId ?? []),
       signupIds: sorted.filter((p) => p.source === 'signup').map((p) => p.id),

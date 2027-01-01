@@ -660,7 +660,7 @@ const READERS = [
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',
   'lib/join-flow/requests.ts', 'lib/join/copy-gender.ts', 'lib/lifecycle/sources.ts',
-  'lib/onboarding/app-link.ts', 'lib/onboarding/signup-correction.ts',
+  'lib/onboarding/app-link.ts', 'lib/onboarding/signup-correction.ts', 'lib/u21/move-server.ts',
 ];
 
 describe('what is private stays private', () => {

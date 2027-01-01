@@ -1324,6 +1324,11 @@ export function academyApplicantCopy(
   return { title: '🎓 New academy applicant', body: member ? `${line}\nMaybe ${member} from the club` : line };
 }
 
+/** No name: the one who waits may be a minor, and this is read on a lock screen. */
+export const u21RequestCopy = (locale: NotificationLocale): PushCopy => (locale === 'he'
+  ? { title: '👋 פנייה חדשה ל־UNDER 21', body: 'הפרטים מחכים ברשימת הפניות' }
+  : { title: '👋 New UNDER 21 request', body: 'The details are waiting in the requests list' });
+
 export function signupRequestCopy(
   locale: NotificationLocale,
   p: { name: string | null | undefined; pending: number },

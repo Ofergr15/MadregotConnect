@@ -16147,16 +16147,18 @@
     "close": "Close"
   },
   "u21ContactStaff": {
-    "title": "U21: details left",
-    "what": "Call, and mark it here. No mark opens an account. A request is kept until it is erased.",
+    "title": "UNDER 21: requests",
+    "what": "Call, and mark it here. Whoever is marked \"Joined us\" counts as our trainee, with no account and no way into the app. A request is kept until it is erased.",
     "status": {
       "open": "Waiting for a call",
       "contacted": "Contacted",
+      "joined": "Our trainees",
       "not_relevant": "Not relevant"
     },
     "mark": {
       "open": "Open again",
       "contacted": "Contacted",
+      "joined": "Joined us",
       "not_relevant": "Not relevant"
     },
     "phase": {
@@ -16179,7 +16181,12 @@
     "more": "The first 500 requests are shown. There are more.",
     "markFailed": "The mark was not saved. You can try again.",
     "eraseFailed": "The request was not erased. You can try again.",
-    "alreadyOpen": "The same details are already waiting in another request."
+    "alreadyOpen": "The same details are already waiting in another request.",
+    "waitingTitle": "UNDER 21 · {count}",
+    "allOfThem": "All requests",
+    "joinedNoApp": "Our trainee, not connected to the app",
+    "noBirthDate": "No birth date",
+    "noPhone": "Not given"
   },
   "signupFlow": {
     "title": "Join Madregot",

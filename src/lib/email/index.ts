@@ -276,6 +276,24 @@ export async function notifyAdminNewSignupRequest(req: {
   });
 }
 
+/** A new UNDER 21 request. It may be a minor's, so the mail says only that one waits: the details are in the admins' list. */
+export async function notifyAdminNewU21Request(): Promise<SendResult> {
+  const to = await signupMailRecipients();
+  if (!to.length) return ROUTED_TO_NOBODY;
+  return sendEmail({
+    template: 'admin_new_u21_request',
+    to,
+    subject: 'פנייה חדשה ל־UNDER 21',
+    html: renderEmail({
+      eyebrow: 'UNDER 21',
+      title: 'פנייה חדשה מחכה',
+      preheader: 'השאירו פרטים במסלול לצעירים.',
+      paragraphs: ['השאירו פרטים במסלול לצעירים. השם והטלפון נמצאים ברשימה, שפתוחה למנהלי המועדון.'],
+      cta: { label: 'לפתיחת הפנייה', href: openInAppHref(APP_URL, '/dashboard/u21-contact') },
+    }),
+  });
+}
+
 /**
  * The 48-hour reminder for an approved applicant who has not come in (onboarding
  * v2, lib/onboarding/join-reminder): back to their own link, which opens the
