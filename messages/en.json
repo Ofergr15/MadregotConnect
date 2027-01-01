@@ -16398,12 +16398,12 @@
     "academyClosed": "Academy sign-up is closed right now",
     "end": {
       "new": {
-        "title": "We got it",
-        "line": "You'll get an email from us"
+        "title": "We got your request",
+        "line": "Now it waits for a manager to approve it. After that you'll get an email, and you sign in from it. Your address:"
       },
       "pending": {
         "title": "We already have your request",
-        "line": "It is being reviewed"
+        "line": "It is waiting for a manager to approve it. After that you'll get an email, and you sign in from it. Your address:"
       },
       "member": {
         "title": "You already have an account",
