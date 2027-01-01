@@ -42,7 +42,7 @@ const { approvedAppLink } = await import('@/lib/onboarding/app-link');
 const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
 
 const LINK = 'https://testflight.apple.com/join/EXAMPLE';
-const BLOCK = 'להורדה לאייפון';
+const BLOCK = 'להתקנה באייפון';
 const NOA = 'noa@example.test';
 const ADULT = '1990-05-05';
 const young = () => `${new Date().getFullYear() - 17}-01-02`;

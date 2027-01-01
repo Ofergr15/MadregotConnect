@@ -111,12 +111,16 @@ function iphoneWayIn(appLink: string, web: string, qr: string) {
   const testFlight = appLink.includes('testflight.apple.com');
   return {
     ctaOnTop: true,
-    cta: { label: 'להורדה לאייפון', href: appLink },
-    bodyHtml: renderSteps([
-      { title: 'לוחצים על הכפתור באייפון' },
-      ...(testFlight ? [{ title: 'מורידים את TestFlight של Apple' }] : []),
-      { title: 'מתקינים את מדרגות ונכנסים' },
-    ]) + renderSecondWay('יש לך אנדרואיד? נכנסים מהטלפון ומוסיפים למסך הבית.', { label: 'לכניסה מאנדרואיד', href: web })
+    cta: { label: testFlight ? 'להתקנה באייפון עם TestFlight' : 'להתקנה באייפון', href: appLink },
+    // The public link opens TestFlight only once TestFlight is on the phone, so the same button is pressed twice.
+    bodyHtml: renderSteps(testFlight ? [
+      { title: 'לוחצים ומורידים TestFlight', sub: 'אפליקציה חינמית של Apple' },
+      { title: 'חוזרים למייל ולוחצים שוב', sub: 'עכשיו מתקינים את מדרגות' },
+      { title: 'פותחים את מדרגות ונכנסים' },
+    ] : [
+      { title: 'לוחצים על הכפתור באייפון ומתקינים' },
+      { title: 'פותחים את מדרגות ונכנסים' },
+    ]) + renderSecondWay('יש לך אנדרואיד? נכנסים ומוסיפים למסך הבית.', { label: 'לכניסה מאנדרואיד', href: web })
       + renderScanOnPhone(qr),
   };
 }
