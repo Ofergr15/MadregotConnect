@@ -28,3 +28,13 @@ Garmin also limits `exchange/user/2.0` from our address (Sentry MADREGOT-WEB-1C)
 With both, the server asks Garmin nothing (no brake either), stores `{oauth1, oauth2 + expires_at, refresh_token_expires_at}` encrypted, answers
 `200 { ok, status, watchResent: null }`. Bad oauth2 shape: 400 `invalid oauth2`. `oauth1` alone (server exchange) and `ticket` stay as fallbacks.
 After saving, the watch resend and the activity sync both run after the response and may fail without the connect noticing.
+
+## The website's door (1.1.2027)
+
+Members with Android connect on the website, which still makes every Garmin call from our server's address.
+
+- **What was seen:** 10 refusals of `preauthorized` on `POST /api/garmin/authenticate`, 19.12 to 31.12 (Sentry), in groups: 19.12 at 15:45, 15:46, 16:37 and 18:51 UTC, 28.12 at 18:01 and 18:02. No success was seen in the sampled traces, which are partial: `supabase/ops/garmin-connect-tries.sql` has the real count. Token refresh (`exchange/user/2.0`) goes through from the same address all day.
+- **A browser can't do what the iPhone app does:** the ticket lands on Garmin's own address, which a page of ours cannot read.
+- **Done:** `lib/garmin/site-hold.ts`. After Garmin's 429, new website sign-ins wait 5, then 10, then 15 minutes, for all server instances, and are told the time before a password or a code is spent. It saves the codes and the address. It does not make Garmin accept more.
+- **The real way:** Garmin's Connect Developer Program (Training API for workouts to the watch, Activity API for runs). The member approves on Garmin's page and no password passes here. The club has to apply; the existing connections would move over one by one.
+- **Not done:** the newer token door that Garmin's own app uses (`di-oauth2-service`). Not proven from a server's address, still unofficial, and it changes how every connection is refreshed.

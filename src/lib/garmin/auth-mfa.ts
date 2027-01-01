@@ -114,10 +114,15 @@ export const GARMIN_RATE_LIMITED_ERROR = 'החיבור ל-Garmin לא מצליח
  * code (Q-191). The routes say it in the member's own clock when their device sent it, else in Israel's.
  */
 export function garminFinishLaterError(until: number, timeZone?: unknown): string {
-  const at = (zone: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(until);
-  let time: string;
-  try { time = at(typeof timeZone === 'string' && timeZone ? timeZone : 'Asia/Jerusalem'); } catch { time = at('Asia/Jerusalem'); }
-  return `החיבור ל-Garmin לא מצליח כרגע. זה לא קשור לסיסמה שלך. אפשר לנסות לסיים בלי להיכנס שוב עד ${time}. ייתכן שגם זה לא יצליח.`;
+  return `החיבור ל-Garmin לא מצליח כרגע. זה לא קשור לסיסמה שלך. אפשר לנסות לסיים בלי להיכנס שוב עד ${clock(until, timeZone)}. ייתכן שגם זה לא יצליח.`;
+}
+/** The website's pause after a refusal (./site-hold): the sign-in was not started, so no code is on its way. */
+export function garminHeldError(until: number, timeZone?: unknown): string {
+  return `החיבור ל-Garmin לא מצליח כרגע, ולכן לא התחלנו אותו ולא נשלח קוד. זה לא קשור לסיסמה שלך. אפשר לנסות שוב ב-${clock(until, timeZone)}.`;
+}
+function clock(ms: number, timeZone?: unknown): string {
+  const at = (zone: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(ms);
+  try { return at(typeof timeZone === 'string' && timeZone ? timeZone : 'Asia/Jerusalem'); } catch { return at('Asia/Jerusalem'); }
 }
 /** Our own brake: Garmin was not asked. */
 export const GARMIN_BRAKE_ERROR = 'עוד רגע. אפשר לנסות שוב בעוד דקה.';

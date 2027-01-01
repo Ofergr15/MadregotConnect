@@ -9031,7 +9031,8 @@
   "garminBusy": {
     "notNow": "Connecting to Garmin isn't working right now. It has nothing to do with your password. You can try again in a few hours.",
     "finishUntil": "Connecting to Garmin isn't working right now. It has nothing to do with your password. You can try to finish without signing in again until {time}. That may not work either.",
-    "soon": "One moment. You can try again in a minute."
+    "soon": "One moment. You can try again in a minute.",
+    "held": "Connecting to Garmin isn't working right now, so we didn't start it and no code was sent. It has nothing to do with your password. You can try again at {time}."
   },
   "garminReauth": {
     "title": "Reconnect Garmin",
