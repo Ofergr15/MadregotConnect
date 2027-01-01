@@ -689,6 +689,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET,PUT | staff | verified |
 | `/api/plan-builder/deadline` | GET,PUT | staff | verified |
+| `/api/plan-builder/group-week` | DELETE,GET,POST,PUT | gate (group-week-gate: staff, switch, own trainees) | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
 | `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/begin` | POST | gate | verified |

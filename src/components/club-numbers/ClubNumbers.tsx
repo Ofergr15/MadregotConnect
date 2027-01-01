@@ -37,7 +37,7 @@ const PACK_COLOR: Record<string, string> = { [PACK_1]: BLUE, [PACK_2]: GROUP_HEX
 const PACK_LINE: Record<string, string> = { ...PACK_COLOR, [PACK_2]: GROUP_INK_HEX[1] };
 /** Who the step waits on: the trainee, except the first plan (the coach's). */
 const STEP_OWNER: Record<(typeof ENTRY_STEPS)[number], 'ownerTrainee' | 'ownerCoach'> = { inApp: 'ownerTrainee', watch: 'ownerTrainee', test: 'ownerTrainee', form: 'ownerTrainee', plan: 'ownerCoach' };
-const FUNNEL_STAGES = ['contact', 'form', 'intro_call', 'characterization', 'test', 'first_plan'];
+const FUNNEL_STAGES = ['contact', 'form', 'characterization', 'test', 'first_plan'];
 const SUN_ORDER = [0, 1, 2, 3, 4, 5, 6];
 /** Day letters in the week's own order: Mon–Sun under the activity-week flag (task 81). */
 const daysOf = (d: { weekStartsOn?: string }, t: T, kind: 'day' | 'dayShort' = 'day') =>

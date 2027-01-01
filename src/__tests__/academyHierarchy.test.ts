@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { buildTrend, trendWeeks } from '@/lib/academy/trends';
+import { buildTrend, traineesByMonth, trendWeeks } from '@/lib/academy/trends';
 
 // ── the hierarchy: admin → academy manager → academy coach → trainee ─────────
 
@@ -107,11 +107,16 @@ describe('the weekly trend', () => {
       members: [{ joinedOn: null }, { joinedOn: '2026-09-22' }, { joinedOn: '2026-10-05' }],
       runs: [{ weekStart: '2026-10-04', meters: 10_400 }, { weekStart: '2026-10-04', meters: 5_200 }, { weekStart: '2026-09-27', meters: 8_000 }],
       adherence: new Map([['2026-10-04', { planned: 4, completed: 3 }], ['2026-09-27', { planned: 0, completed: 0 }]]),
+      counts: true,
     });
     expect(t.map((w) => w.trainees)).toEqual([2, 2, 3]);
     expect(t.map((w) => w.joined)).toEqual([1, 0, 1]);
     expect(t.map((w) => w.km)).toEqual([0, 8, 16]);
     expect(t.map((w) => w.runs)).toEqual([0, 1, 2]);
     expect(t.map((w) => w.completionRate)).toEqual([null, null, 0.75]);
+    expect(traineesByMonth('2026-02-10', [{ joinedOn: null }, { joinedOn: '2025-12-31' }, { joinedOn: '2026-02-01' }], 3))
+      .toEqual([{ month: '2025-12', trainees: 2 }, { month: '2026-01', trainees: 2 }, { month: '2026-02', trainees: 3 }]);
+    // The two counts too, and nothing for a week with no answer.
+    expect(t.map((w) => [w.completed, w.planned])).toEqual([[undefined, undefined], [0, 0], [3, 4]]);
   });
 });

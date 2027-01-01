@@ -1,3 +1,4 @@
+import { shortStoredTitle } from '@/lib/run-analysis/workout';
 import type { createServerClient } from '@/lib/supabase/server';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
@@ -92,7 +93,7 @@ export async function searchRuns(supabase: Db, q: string, caller: { athleteId?: 
   const today = israelToday();
   const hits: RunHit[] = visible.filter((r) => !privateRuns.has(r.id)).map((r) => ({
     id: r.id, athleteId: r.athlete_id, name: name.get(r.athlete_id) || '',
-    title: r.workout_title || r.activity_name || '', date: String(r.start_time).slice(0, 10),
+    title: shortStoredTitle(r.workout_title) || r.activity_name || '', date: String(r.start_time).slice(0, 10),
     km: Math.round((r.distance || 0) / 100) / 10, pace: paceHidden.has(r.id) ? null : r.average_pace, mine: r.athlete_id === me,
   }));
   // Today's, by workout: one row for the session the club ran together.

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Share, Plus, PartyPopper, MoreHorizontal, Compass, Link2, Check } from 'lucide-react';
 import { useInstallStep } from '@/components/onboarding/InstallStepProvider';
+import { useAppDownload } from '@/lib/install/app-download';
 import { isIosDevice, isStandalone } from '@/lib/pwa';
 import { InstallGuide, INSTALL_GUIDE_SEEN_KEY } from '@/components/install/InstallGuide';
 import { JOURNEY } from '@/components/onboarding/journey-ui';
@@ -80,14 +81,20 @@ export function InstallPrompt() {
     window.addEventListener('appinstalled', onInstalled);
     return () => window.removeEventListener('appinstalled', onInstalled);
   }, []);
+  // Once the iPhone app can be downloaded, an iPhone is not asked to put the website on its home screen:
+  // the step is answered for this visit, so the tour goes on, and IphoneAppStrip offers the app.
+  // Until /api/config answers (undefined) nothing is drawn, so the guide never flashes.
+  const [ios, setIos] = useState(false);
+  useEffect(() => setIos(isIosDevice()), []);
+  const realApp = useAppDownload(ios);
   // Seen before and not asked for: answer the step for this visit instead of
   // opening the guide over the app again.
   // Only for an offer the lock has handed us; any other session keeps it unasked.
-  const quiet = v2 && !!offer && seen === true && !asked && surface === 'installSheet';
+  const quiet = !!offer && !asked && surface === 'installSheet' && (!!realApp || (v2 && seen === true));
   useEffect(() => { if (quiet) skipForSession(); }, [quiet, skipForSession]);
   // Tapping the strip reopens the guide inside the strip's own session.
   const mine = asked || surface === (offer ? 'installSheet' : 'installStrip');
-  const visible = mine && (offer ? !quiet && seen !== null : v2 && !computer && !stripOff && canOffer && seen !== null);
+  const visible = mine && realApp === null && (offer ? !quiet && seen !== null : v2 && !computer && !stripOff && canOffer && seen !== null);
   useEffect(() => {
     if (visible && !asked) claim(offer ? 'installSheet' : 'installStrip');
   }, [visible, asked, offer, claim]);

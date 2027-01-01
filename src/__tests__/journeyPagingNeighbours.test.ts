@@ -110,7 +110,7 @@ describe('the registrations queue', () => {
 });
 
 describe('the academy screens', () => {
-  const trainee = ath('z-trainee', { is_academy: true, academy_joined_on: '2026-12-01' });
+  const trainee = ath('z-trainee', { is_academy: true, academy_joined_on: `${new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 7)}-01` });   // this month in Israel
   const asked = { home: () => read(home(new Request('http://x/api/academy/home'))), summary: () => read(summary(new Request('http://x/api/academy/summary'))), candidates: () => read(candidates(new Request('http://x/api/academy/candidates'))) };
   const club = () => T().athletes.push(...many(1000, (i) => ath(`m${pad(i)}`)), trainee);
   // 1,000 archived cards, each with its first step, then one that is waiting.

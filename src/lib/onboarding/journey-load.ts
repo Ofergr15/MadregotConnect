@@ -9,7 +9,7 @@ import { buildMember, summarise, type MemberInput, type TimelineEvent } from '@/
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { requestMark } from '@/lib/onboarding/request-mark';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
-import { placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
+import { LEGACY_STAGES, placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import {
   ACADEMY_LANE_STAGES, CLUB_STAGES, byUrgency, isTestJoiner, laneStages, placeAcademyCandidate, placeClubMember,
   type JourneyPerson, type SentItem,
@@ -75,6 +75,7 @@ async function academyLane(reads: Awaited<ReturnType<typeof academyReads>>, sent
     const placed = placeCandidate(row, events, now.toISOString());
     const dones: Record<string, string> = {};
     for (const e of events) if (e.candidateId === c.id && (!dones[e.stage] || e.occurredAt < dones[e.stage])) dones[e.stage] = e.occurredAt;
+    for (const [old, now] of Object.entries(LEGACY_STAGES)) if (dones[old] && !dones[now]) dones[now] = dones[old];
     people.push(placeAcademyCandidate(placed, c.created_at, dones, c.athlete_id,
       sentFor({ athleteId: c.athlete_id, candidateId: c.id, emails: c.email ? [c.email] : [] }), now));
   }

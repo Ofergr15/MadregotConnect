@@ -14,6 +14,7 @@ export const PHOTOS = {
   innovation: at('bw-stride', '40% 50%'),
   inspiration: at('solo', '68% 50%'),
   tracks: at('pack-front', '50% 72%'),
+  about: at('sprint', '50% 60%'),
   vision: at('pack-wide', '50% 70%'),
   packs: at('pack-sun', '50% 82%'),
   coach: at('from-behind', '50% 62%'),

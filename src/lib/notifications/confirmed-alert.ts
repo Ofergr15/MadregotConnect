@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { IN_CHUNK } from '@/lib/cron/tick-batch';
 import { sendEmail } from '@/lib/email';
+import { renderEmail } from '@/lib/email/template';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { notifyStaff, staffRecipientIds } from '@/lib/notifications/staff';
 import type { PushCopy } from '@/lib/notifications/copy';
@@ -64,7 +65,7 @@ export async function sendConfirmedAlert(opts: {
         template: opts.kind,
         to,
         subject: title,
-        html: `<div dir="rtl" style="font-family:-apple-system,Arial,sans-serif;font-size:15px;line-height:1.5"><p><b>${escapeHtml(title)}</b></p><p>${escapeHtml(body)}</p><p><a href="https://www.madregot.app${opts.url}">לפתוח במדרגות</a></p></div>`,
+        html: renderEmail({ eyebrow: 'התראת ניהול', title, preheader: body, paragraphs: [body], cta: { label: 'לפתוח במדרגות', href: `https://www.madregot.app${opts.url}` } }),
       });
       emailed = r.ok;
     }
@@ -155,19 +156,19 @@ export async function verifyPendingAlerts(now = Date.now()): Promise<Array<{ tag
       await sendEmail({
         template: 'push_not_seen',
         to,
-        subject: '⚠️ בעיה במערכת ההתראות של מדרגות',
-        html: `<div dir="rtl" style="font-family:-apple-system,Arial,sans-serif;font-size:15px;line-height:1.5">
-<p><b>התראה לא הגיעה לאף טלפון.</b></p>
-<p>ההתראה „${escapeHtml(p.title)}" נשלחה ב־${new Date(p.sentAt).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })} אל ${p.ids.length} אנשי ניהול, ואף מכשיר לא אישר שהציג אותה.</p>
-<p>כדאי לבדוק: האפליקציה מותקנת במסך הבית, ההתראות מופעלות בהגדרות הטלפון ובאפליקציה (הגדרות ← התראות ← בדיקת התראה).</p>
-</div>`,
+        subject: 'בעיה במערכת ההתראות של מדרגות',
+        html: renderEmail({
+          eyebrow: 'בריאות ההתראות',
+          title: 'התראה לא הגיעה לאף טלפון',
+          preheader: p.title,
+          paragraphs: [
+            `ההתראה „${p.title}" נשלחה ב־${new Date(p.sentAt).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })} אל ${p.ids.length} אנשי ניהול, ואף מכשיר לא אישר שהציג אותה.`,
+            'כדאי לבדוק: האפליקציה מותקנת בטלפון, וההתראות מופעלות בהגדרות הטלפון ובאפליקציה (הגדרות ← התראות ← בדיקת התראה).',
+          ],
+        }),
       });
     }
   }
   await writePending(list.filter((p) => !due.includes(p)));
   return out;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }

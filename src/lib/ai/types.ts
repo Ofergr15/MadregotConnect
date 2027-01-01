@@ -2,6 +2,8 @@ export interface ParsedWeeklyPlan {
   workouts: ParsedWorkout[];
   /** Days (0–6) the coach wrote only "מנוחה" for: read, with nothing to run. Said by the typed plan's reader alone. */
   restDays?: number[];
+  /** The club's week only (lib/plan-builder/pack-weeks.ts): packs that have a week of their own, instead of `workouts`. {} = none has; not there = not said. */
+  packWeeks?: PackWeeks;
   /** `entry_same_result`: hard workouts with no warm-up or cool-down in what was read. There = it was looked for, also when empty. Never saved. */
   notWritten?: NotWritten[];
   /** `entry_same_result`: rests of the reading that the coach did not write, or that nobody knows if they did. There = it was looked for, also when empty. Never saved. */
@@ -173,6 +175,9 @@ export interface WorkoutStep {
   repeatCount?: number;
   repeatSteps?: WorkoutStep[];
 }
+
+/** By pack number. */
+export type PackWeeks = Partial<Record<1 | 2 | 3, { workouts: ParsedWorkout[] }>>;
 
 export interface GroupedWeeklyPlans {
   group1: ParsedWeeklyPlan;

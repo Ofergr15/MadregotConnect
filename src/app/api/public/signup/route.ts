@@ -356,7 +356,7 @@ export async function POST(request: Request) {
       // The approvers cannot act on what they do not know arrived. Isolated: a
       // Resend outage must not fail a registration that is already committed.
       try {
-        await notifyAdminNewSignupRequest({ email, name: who, groupName, signupRequestId: created?.id ?? null });
+        await notifyAdminNewSignupRequest({ email, name: who, groupName, signupRequestId: created?.id ?? null, phone: contact.phone ?? null, intake: answers });
       } catch (mailErr) {
         console.error('Failed to notify approvers of a new signup request:', errorCode(mailErr));
       }
@@ -396,13 +396,13 @@ export async function POST(request: Request) {
     // the journey and what comes next. Only the submission that created the row sends one: a resend ends above, a race has insertError.
     if (!insertError && channel === 'app_ios' && await appMailOn('signup_received_mail_app', supabase as never)) {
       try {
-        await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null, via: 'app' });
+        await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null, groupName, phone: contact.phone ?? null, via: 'app' });
       } catch (mailErr) {
         console.error('Failed to send the registration-received mail:', errorCode(mailErr));
       }
     } else if (!insertError && v2) {
       try {
-        await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null });
+        await notifyRegistrationReceived({ email, name: contact.full_name ?? null, signupRequestId: created?.id ?? null, groupName, phone: contact.phone ?? null });
       } catch (mailErr) {
         console.error('Failed to send the registration-received mail:', errorCode(mailErr));
       }

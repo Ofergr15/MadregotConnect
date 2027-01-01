@@ -163,7 +163,7 @@ describe('how far, who waits, and who they are', () => {
     const all = [...many(4, '2026-12-04'), one('2026-12-02', { approved: true, entered: true, watch: true }), one('2026-12-03', { approved: true })];
     expect(buildFunnel(all, TODAY, buildChart(all, TODAY)).month).toEqual({ registered: 6, approved: 2, entered: 1, watch: 1 });
     const at = (track: 'club' | 'academy', stage: string) => ({ track, stage });
-    expect(buildWaiting([at('club', 'pending'), at('academy', 'form'), at('academy', 'intro_call'), at('club', 'never'), at('academy', 'test'), at('club', 'ready'), at('academy', 'archived')])).toEqual({ new: 2, call: 1, entry: 1, finish: 1 });
+    expect(buildWaiting([at('club', 'pending'), at('academy', 'form'), at('academy', 'characterization'), at('club', 'never'), at('academy', 'test'), at('club', 'ready'), at('academy', 'archived')])).toEqual({ new: 2, call: 1, entry: 1, finish: 1 });
   });
 
   const NOTHING = { registered: null, approved: null, entered: null, watch: null };
