@@ -56,7 +56,7 @@ export default function AcademyJoinPage() {
     });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error || to('failedToSaveConnection'));
+      throw new Error(err.message || err.error || to('failedToSaveConnection'));
     }
     const data = await res.json();
     if (data.athlete) {

@@ -356,7 +356,7 @@ export async function PUT(request: Request) {
         .eq('coach_id', DEMO_COACH_ID);
       const { data: written, error } = saved ? { data: saved.state === 'saved' ? [{ id }] : [], error: null } : await (groupId
         ? write().or(`pending_group_id.is.null,pending_group_id.neq.${groupId},pending_group_from.is.null`)
-        : write()).select('id');
+        : write()).select('id, pending_group_id, pending_group_from'); // the filter's own columns: see NOT_REMOVED
       if (error) throw error;
       if (groupId && !written?.length) {
         const { data: now, error: nowError } = await supabase

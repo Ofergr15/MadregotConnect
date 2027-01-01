@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
     // the address read above: a form sent at the same moment may be changing it.
     const { data: flipped, error: updateError } = await writeDated(updates, (values) => {
       const write = supabase.from('athletes').update(values).eq('id', athleteId);
-      return (athlete.email ? write.eq('email', athlete.email) : write).or(NOT_APPROVED).select('id');
+      return (athlete.email ? write.eq('email', athlete.email) : write).or(NOT_APPROVED).select('id, approved');
     });
 
     if (updateError) {

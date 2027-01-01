@@ -291,7 +291,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     let write = supabase.from('athletes').update(values).eq('id', athlete.id);
     if (guarded && athlete.email) write = write.eq('email', athlete.email);
     if (opts.selfService) write = write.or(NOT_REMOVED);
-    return guarded ? write.select('id') : write;
+    return guarded ? write.select('id, status') : write;
     // One that throws hands the claim back too.
   }).catch((err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : 'threw' } }));
   if (!updateError && opts.selfService && wroteNothing(written)) {

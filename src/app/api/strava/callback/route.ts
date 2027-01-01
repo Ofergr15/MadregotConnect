@@ -411,7 +411,7 @@ export async function GET(request: Request) {
         })
         .eq('id', invited.id)
         .or(NOT_REMOVED)
-        .select('id');
+        .select('id, status');
       if (!linkErr && wroteNothing(linked)) {
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
       }
@@ -511,7 +511,7 @@ export async function GET(request: Request) {
         })
         .eq('id', linkAthleteId)
         .or(NOT_REMOVED), asked)
-        .select('id');
+        .select('id, status');
       let { data: linked, error } = await link();
       // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
       let onAnotherRow = false;   // a member's own row has it, and stays as it is
