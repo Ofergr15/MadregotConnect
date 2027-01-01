@@ -557,8 +557,11 @@ export default function AcademyRegisterPage() {
     <div className="flex min-h-screen flex-col bg-[#F6F5F1]" dir="rtl">
       {/* The club's logo, the academy's name and the step, centred. Then the step's title, a thin bar
           in four parts, and the four step names: done ones green with a tick. */}
-      <header className="safe-top border-b border-[#CFCDC6] bg-[#F6F5F1]">
-        <div className="mx-auto max-w-lg px-[18px] pb-3.5 pt-2" aria-live="polite">
+      <div className="relative mx-auto h-[calc(84px+env(safe-area-inset-top))] w-full max-w-lg shrink-0 overflow-hidden">
+        <img src="/images/signup-stairs.jpg" alt="" className="h-full w-full object-cover object-[50%_40%]" />
+      </div>
+      <header className="relative mx-auto -mt-6 w-full max-w-lg rounded-t-[28px] bg-[#F6F5F1]">
+        <div className="px-[18px] pb-1 pt-[26px]" aria-live="polite">
           <img src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto mb-3 h-11 w-auto" />
           <div className="text-center">
             <div>
@@ -570,8 +573,8 @@ export default function AcademyRegisterPage() {
               )}
             </div>
           </div>
-          <h1 className="mt-3 text-[22px] font-black leading-tight text-ink-900">{STEPS[step].title}</h1>
-          <p className="mt-0.5 text-[13.5px] text-ink-400">
+          <h1 className="mt-1 text-center text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900">{STEPS[step].title}</h1>
+          <p className="mt-1.5 text-center text-base text-[#55555B]">
             {imported || existing ? STEPS[step].sub
               : prefilled && step === 0 ? 'הפרטים שלך כבר מולאו. נשאר רק לספר לנו עליך.' : STEPS[step].sub}
           </p>
