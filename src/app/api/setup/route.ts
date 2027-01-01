@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { pushReach } from '@/lib/push';
-import { approvedAppLink, askedUnder21 } from '@/lib/onboarding/app-link';
+import { approvedAppLink, askedBirthDate } from '@/lib/onboarding/app-link';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
@@ -41,6 +41,7 @@ export async function GET(request: Request) {
   if (!fresh && !preview) return NextResponse.json({ applicable: false });
 
   const setup = ((row.notification_prefs as Record<string, unknown> | null)?.setup || {}) as { noWatch?: boolean; detailsConfirmedAt?: string; browserAt?: string };
+  const asked = await askedBirthDate(db, caller.athleteId);
   return NextResponse.json({
     applicable: true,
     preview,
@@ -53,8 +54,10 @@ export async function GET(request: Request) {
     browserChosen: typeof setup.browserAt === 'string' && !!setup.browserAt,
     push: reach.has(caller.athleteId),
     birthDate: (row.birth_date as string) || null,
-    // The date on their sign-up request says under 21 (the account has none yet): the first step keeps the website, as the approval mail does.
-    young: await askedUnder21(db, caller.athleteId),
+    // What they gave on the sign-up form: under 21 keeps the website on the first step, as the approval mail does, and the date is
+    // filled in for them on the details step while the account has none. They save it themselves.
+    young: asked.under21,
+    birthDateAsked: row.birth_date || caller.viewingAsBy ? null : asked.date,
     heightCm: row.height_cm == null ? null : Number(row.height_cm),
     weightKg: row.weight_kg == null ? null : Number(row.weight_kg),
     sizes: {

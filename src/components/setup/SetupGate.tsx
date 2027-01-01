@@ -45,8 +45,10 @@ interface SetupFacts {
   strava?: boolean;
   push?: boolean;
   birthDate?: string | null;
-  /** Under 21 by the date on their own request, when the account has none. */
+  /** Under 21 by the date on their own sign-up request. */
   young?: boolean;
+  /** The date on their own request while the account has none: filled in, and theirs to save. */
+  birthDateAsked?: string | null;
   heightCm?: number | null;
   weightKg?: number | null;
   sizes?: Record<SizeKey, string | null>;
@@ -307,7 +309,7 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
   // Every field, not only the missing ones: what was filled at sign-up is shown with its
   // value so a wrong one can be put right here (Ofer 2026-10-20). Missing ones carry the dot.
   const ask = { birthDate: true, height: true, weight: true, sizes: Object.keys(start) as SizeKey[] };
-  const [birthDate, setBirthDate] = useState(facts.birthDate || '');
+  const [birthDate, setBirthDate] = useState(facts.birthDate || facts.birthDateAsked || '');
   const [height, setHeight] = useState(facts.heightCm ? String(facts.heightCm) : '');
   const [weight, setWeight] = useState(facts.weightKg ? String(facts.weightKg) : '');
   const [sizes, setSizes] = useState(start);
@@ -319,7 +321,7 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
   const firstJan = useFirstJanAsk(useFeature('birth_date_first_jan_check'));
   // Something came in already (the academy file, the form, the registration) and the member
   // has not said it is right yet: prefilled, they only confirm or fix (Ofer 2026-11-17).
-  const known = !!facts.birthDate || !!facts.heightCm || Object.values(start).some(Boolean);
+  const known = !!facts.birthDate || !!facts.birthDateAsked || !!facts.heightCm || Object.values(start).some(Boolean);
   const confirming = known && facts.detailsConfirmed === false;
 
   const save = async () => {

@@ -1211,6 +1211,10 @@ academy tracks and sends its `inviteToken`, and only a card that is `existing` o
 redirect to it. A Strava sign-in nobody in the club matches writes **no row and opens no session** any more: it goes to the form. `/welcome` without a link the
 club knows goes to `/?signin=1`. The logo has one place: centred, 44px, under the photo (`door.tsx`). Pinned by `src/__tests__/oneSignupForm.test.tsx`.
 
+Recorded exposure change, **2027-01-02**: `GET /api/setup` gives the caller alone, from the session, what their own sign-up form said:
+`young` (yes/no, under 21) and, while the account has no birth date, `birthDateAsked` from their approved club request or their academy form (`askedBirthDate`), never while viewing as somebody. The server
+never copies the date to the account: they see it filled in on the details step and save it. Pinned by `src/__tests__/approvedAppLink.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
