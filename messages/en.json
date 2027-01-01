@@ -5795,6 +5795,8 @@
     "uploadError": "Failed to upload image",
     "visibleTo": "Visible to",
     "tierAll": "All members",
+    "notify": "Send a notification",
+    "notifyHint": "Off: the partnership is added and nobody is told.",
     "tierCoreRunner": "Core runners",
     "coreOnlyNotYet": "A perk for core runners only can't be saved yet. Nothing was saved.",
     "missingPrefix": "Missing:",
