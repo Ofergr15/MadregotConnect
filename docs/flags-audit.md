@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**582 enablement keys**: 162 server-gated, 12 read only by web UI, 0 read only on the native branch, **408 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**583 enablement keys**: 163 server-gated, 12 read only by web UI, 0 read only on the native branch, **408 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -470,6 +470,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `staff_color_contrast` | צוות: בדיקת ניגודיות (WCAG) בבחירת צבע | off |  | — | `components/share/PackShareFlow.tsx`, `components/share/WorkoutShareEditor.tsx` | — | — | web-read |
 | `editor_phone_preview` | עורכי הודעות: תצוגת טלפון חיה (צוות, אתר) | off |  | `lib/scheduled-composer/view.ts` | `app/(app)/dashboard/content/publish/page.tsx`, `app/(app)/dashboard/staff/scheduled/page.tsx`, `components/publish/PublishPreview.tsx` | `components/publish/PhonePreview.tsx` | — | server-gated |
 | `ai_personal_chat` | מאמן AI אישי (צ׳אט פרטי על האימונים שלי) | off |  | `app/api/ai-coach/route.ts`, `lib/ai-coach/limits.ts`, `lib/ai-coach/service.ts` | `app/(app)/dashboard/coach-chat/page.tsx` | — | — | server-gated |
+| `race_pace_game` | משחק הריצה Race Pace | off |  | `app/api/games/race-pace/route.ts` | `app/(app)/dashboard/race-pace/page.tsx`, `components/games/RacePaceGame.tsx`, `components/home/RacePaceCard.tsx` | `app/(app)/dashboard/page.tsx` | — | server-gated |
 | `week_km_unified` | השבוע ופרופיל: מספר ק״מ מתוכנן אחד לשבוע (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `week_hero_v2` | השבוע: כרטיס טבעות, רצועת ימים ודירוג דבוקה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `club_v2` | מועדון v2: ביצוע · בריאות · אנשים (אפליקציה) | off |  | — | — | — | — | catalog-only |

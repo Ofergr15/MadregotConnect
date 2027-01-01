@@ -117,3 +117,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 469 | `supabase/migrations/469_login_handoff_code.sql` | Strava sign-in from the installed web app | `login_handoffs.grant_hash`, `login_handoffs.grant_attempts` | **Not applied.** Paste before the release that has the code; safe with the code that is live now. Before it: a Strava sign-in from the installed web app finishes where the login ended and isn't handed back to the app. Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'login_handoffs' AND column_name LIKE 'grant_%';` returns 2 rows |
+
+## Race Pace — the club's running game (flag `race_pace_game`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 480 | `supabase/migrations/480_race_pace_game.sql` | Race Pace game | `race_pace_runs` (one row per finished run: member, course, metres, time, gels) | **Not applied; needs the owner's approval.** No order with other files; it changes no existing table. Before it: the game still plays, the route answers 503 `not_set_up` and saves nothing. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.race_pace_runs');` |

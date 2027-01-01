@@ -64,7 +64,7 @@ describe('POST /api/u21/register', () => {
   });
 
   it('400s an invalid intake and stores nothing', async () => {
-    const res = await POST(req({ track: 'basic', answers: { ...base, birthDate: '2009-01-01' } }, '2.2.2.3'));
+    const res = await POST(req({ track: 'basic', answers: { ...base, birthDate: `${new Date().getUTCFullYear() - 16}-01-01` } }, '2.2.2.3'));
     expect(res.status).toBe(400);
     expect((await res.json()).errors.guardianName).toBeDefined();
     expect(inserted).toEqual([]);

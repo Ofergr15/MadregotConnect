@@ -2032,6 +2032,18 @@
     "start_at": "399_race_official_audit.sql"
    }
   },
+  "race_pace_runs": {
+   "from": "480_race_pace_game.sql",
+   "columns": {
+    "athlete_id": "480_race_pace_game.sql",
+    "course": "480_race_pace_game.sql",
+    "created_at": "480_race_pace_game.sql",
+    "duration_ms": "480_race_pace_game.sql",
+    "gels_used": "480_race_pace_game.sql",
+    "id": "480_race_pace_game.sql",
+    "meters": "480_race_pace_game.sql"
+   }
+  },
   "race_plans": {
    "from": "217_athlete_races.sql",
    "columns": {
