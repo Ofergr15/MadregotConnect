@@ -136,48 +136,27 @@ export function MaintenanceGate() {
   return (
     <div
       className="fixed inset-0 z-[200] flex flex-col items-center text-ink-700 text-center px-6 pt-24 pb-8 safe-top safe-bottom overflow-hidden"
-      // On the light system like every other screen. This one had to move: with
-      // maintenance mode on, it's the FIRST thing most people see, right after a
-      // light splash — a dark navy field here would read as a different app. The
-      // same white-to-page-grey vignette as AppSplash, so splash -> gate is one
-      // continuous surface with no flash between them.
-      style={{ background: 'radial-gradient(130% 80% at 50% 8%, #FFFFFF 0%, #DFDFDF 46%, #D2D2D2 100%)' }}
+      // The look of the way in (components/onboarding/journey-ui): with maintenance on, this is the first thing most people see.
+      style={{ background: '#F6F5F1' }}
     >
-      {/* drifting dust */}
-      <div className="mg-dust absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-        <span /><span /><span /><span /><span /><span /><span /><span />
-      </div>
-
-      {/* logo hero: breathing glow + light-sweep polishing the stairs */}
-      <div className="relative z-[2] mt-3 flex items-center justify-center">
-        <div className="mg-glow absolute" aria-hidden="true" />
-        <div className="relative w-40 h-40 flex items-center justify-center z-[2]">
-          {/* The dark mark (logo.png is black shaped by its alpha channel), same as
-              the Header and the splash — the white one is invisible on page grey.
-              The sweep's mask uses this same file so the shimmer stays inside the
-              silhouette, and screen-blending white over a black mark is what makes
-              the highlight visible at all. */}
-          <img src="/images/logo.png" alt="Madregot — After 2KM Running Club"
-            className="w-full h-full object-contain" style={{ filter: 'drop-shadow(0 8px 18px rgba(29,30,38,.18))' }} />
-          <div className="mg-sweep absolute inset-0 pointer-events-none" aria-hidden="true"><i /></div>
-        </div>
-      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto" />
 
       {/* copy — standard for everyone, a custom private message for Asaf */}
       <div className="relative z-[3] mt-7">
         {isAsaf ? (
           <>
-            <h1 className="text-2xl font-bold leading-snug text-ink-900" dir={dir}>{t('asafTitle')}</h1>
-            <p className="mt-3 max-w-[300px] mx-auto text-[15px] leading-relaxed text-ink-500" dir={dir}>{t('asafMessage')}</p>
+            <h1 className="text-[30px] font-bold leading-[1.15] text-ink-900" dir={dir}>{t('asafTitle')}</h1>
+            <p className="mt-3 max-w-[300px] mx-auto text-[16px] leading-relaxed text-[#55555B]" dir={dir}>{t('asafMessage')}</p>
           </>
         ) : (
           <>
-            <h1 className="text-2xl font-bold leading-snug text-ink-900" dir={dir}>{t('title')}</h1>
+            <h1 className="text-[30px] font-bold leading-[1.15] text-ink-900" dir={dir}>{t('title')}</h1>
             {/* ink-500, not ink-400: ink-400 was #969696 here, only ~2.2:1 on the
                 page grey, because it was tuned to sit on the old navy. It has since
                 been darkened to #757575, but ink-500 stays — this copy is the only
                 thing on the screen and reads over the page grey, not white. */}
-            <p className="mt-3 max-w-[250px] mx-auto text-[15px] leading-relaxed text-ink-500" dir={dir}>{t('body')}</p>
+            <p className="mt-3 max-w-[250px] mx-auto text-[16px] leading-relaxed text-[#55555B]" dir={dir}>{t('body')}</p>
             {/* The English echo under the Hebrew copy. In English it would only
                 repeat the title, so it is shown in Hebrew alone. */}
             {locale === 'he' && (
@@ -191,7 +170,7 @@ export function MaintenanceGate() {
           <button
             onClick={turnOff}
             disabled={turningOff}
-            className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-pill bg-brand-600 text-white text-sm font-bold hover:bg-brand-700 disabled:opacity-60 transition-colors"
+            className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 min-h-[56px] rounded-[18px] bg-ink-900 text-white text-[17px] font-bold disabled:opacity-60 transition-colors"
             dir={dir}
           >
             <Wrench className="h-4 w-4" /> {turningOff ? t('turningOff') : t('turnOff')}
@@ -206,7 +185,7 @@ export function MaintenanceGate() {
             // ui/Button's `secondary` now, not `primary`: turning the window off
             // is the one thing you're meant to tap on this screen, and two solid
             // brand buttons stacked would say they matter equally.
-            className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 rounded-pill bg-card border border-brand-600 text-brand-600 text-sm font-bold hover:bg-brand-600/5 transition-colors"
+            className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 min-h-[56px] rounded-[18px] bg-white border-[1.5px] border-ink-900 text-ink-900 text-[17px] font-bold transition-colors"
             dir={dir}
           >
             <Eye className="h-4 w-4" /> {t('viewAs')}
@@ -221,7 +200,7 @@ export function MaintenanceGate() {
             href="/"
             // ui/Button's `secondary`: an outline pill on the page grey. (A
             // translucent page-grey fill on a page-grey background was invisible.)
-            className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-pill bg-card border border-brand-600 text-brand-600 text-sm font-bold hover:bg-brand-600/5 transition-colors"
+            className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 min-h-[56px] rounded-[18px] bg-white border-[1.5px] border-ink-900 text-ink-900 text-[17px] font-bold transition-colors"
             dir={dir}
           >
             <LogIn className="h-4 w-4" /> {t('signInAgain')}

@@ -189,7 +189,7 @@ export default function ReleaseRehearsalPage() {
               WebkitBackdropFilter: 'blur(26px) saturate(140%)',
             }}
           >
-            <img src="/images/logo.png" alt="" width={38} height={38} className="h-[38px] w-[38px] shrink-0 rounded-[10px] bg-white" />
+            <img src="/images/icon-192.png" alt="" width={38} height={38} className="h-[38px] w-[38px] shrink-0 rounded-[10px] bg-white" />
             <span className="min-w-0 flex-1 text-[14.5px] leading-[17.5px] tracking-[-.1px]">
               <span className="flex items-baseline gap-2">
                 <b dir="rtl" className="min-w-0 flex-1 truncate text-right font-semibold">{t('pushTitle')}</b>

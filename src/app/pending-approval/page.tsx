@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Watch } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { signOutEverywhere } from '@/lib/auth/sign-out';
 import { apiHeaders } from '@/lib/api';
@@ -194,7 +195,7 @@ function PendingApproval() {
             nothing; it renders nothing once this device is subscribed. */}
         <JourneyCard>
           <ApprovalPushOptIn inline />
-          <JourneyRow icon="⌚" title={t('pendingWatchTitle')} sub={t('pendingWatchSub')} />
+          <JourneyRow icon={<Watch className="h-5 w-5" />} title={t('pendingWatchTitle')} sub={t('pendingWatchSub')} />
         </JourneyCard>
 
         {footer}

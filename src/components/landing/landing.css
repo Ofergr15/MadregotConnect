@@ -16,7 +16,6 @@ body:has(.lp) .app-splash-layer {
   --ink: #1D1E26;
   --soft: #4F4F4F;
   --line: #DEDCD4;
-  --blue: #1525FF;
   --gut: max(20px, 4vw, calc((100vw - 1360px)/2));
 }
 .lp * {
@@ -66,7 +65,7 @@ html:has(.lp) {
   color: inherit;
 }
 .lp :focus-visible {
-  outline: 3px solid var(--blue);
+  outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 .lp .btn {
@@ -92,9 +91,10 @@ html:has(.lp) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: var(--blue);
+  color: var(--ink);
   font-weight: 700;
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .lp section {
   padding: clamp(64px, 9.5vw, 150px) var(--gut) 0;
@@ -143,7 +143,7 @@ html:has(.lp) {
   padding: 0 8px;
 }
 .lp header nav .join {
-  color: var(--blue);
+  color: var(--ink);
   padding: 0 20px;
   border-radius: 22px;
   transition: background .2s ease-out, color .2s ease-out;
@@ -309,7 +309,7 @@ html:has(.lp) {
 }
 .lp .tracks svg {
   width: 28px;
-  color: var(--blue);
+  color: var(--ink);
   transition: transform .2s ease-out;
 }
 .lp .big {
@@ -584,7 +584,7 @@ html:has(.lp) {
   }
   .lp summary svg {
     width: 24px;
-    color: var(--blue);
+    color: var(--ink);
     transition: transform .2s ease-out;
   }
   .lp details[open] summary svg {

@@ -56,7 +56,6 @@ interface SetupFacts {
 const PREVIEW_KEY = 'mc:setup-preview';
 const INSTALL_KEY_STORE = 'mc:install-key';
 const KEY = '/api/setup';
-const BLUE = '#1525FF';
 const INK = JOURNEY.ink;
 const SOFT = JOURNEY.soft;
 const LINE = '#EEECE6';
@@ -103,9 +102,7 @@ function Benefits({ rows }: { rows: Array<[ReactNode, string]> }) {
 }
 
 // ── 1 · welcome + install ───────────────────────────────────────────────────
-// The first thing a newly approved member sees. The real install video (recorded on an
-// iPhone — share, add to home screen, open the icon, sign in with the emailed code) IS the
-// install step: no separate guide after it. A browser tab can't see the install happen, so
+// The first thing a newly approved member sees: the steps, written out. A browser tab can't see the install happen, so
 // "הוספתי" says where to go next — the icon — and the gate picks up there.
 /**
  * The same step on an iPhone once the real app can be downloaded (lib/install/app-download): the app, not the website on
@@ -151,6 +148,11 @@ export function androidSteps(platform: InstallPlatform, ua: string): string[] | 
   return null;
 }
 
+/** An iPhone that keeps the website (known to be under 21, or no app link): the way through Safari's own menu, in words. */
+export function iphoneSteps(platform: InstallPlatform): Array<'ios_toSafari' | 'ios_more' | 'ios_share' | 'ios_add' | 'ios_open'> {
+  return [...(platform === 'ios-inapp' ? ['ios_toSafari' as const] : []), platform === 'ios-safari-26' || platform === 'ios-safari-compact' ? 'ios_more' : 'ios_share', 'ios_add', 'ios_open'];
+}
+
 /** Which of the two an iPhone gets. Whoever is known to be under 21 keeps the website, as in the mails (lib/onboarding/app-link). */
 export function FirstStep({ birthDate, onSkip }: { birthDate?: string | null; onSkip: () => void }) {
   const today = israelToday();
@@ -168,8 +170,9 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
   const ts = useTranslations('setupGate');
   const [ios, setIos] = useState(true);
   const [android, setAndroid] = useState<string[] | null>(null);
+  const [platform, setPlatform] = useState<InstallPlatform>('ios-safari');
   const [added, setAdded] = useState(false);
-  useEffect(() => { setIos(isIosDevice()); setAndroid(androidSteps(detectInstallPlatform(), navigator.userAgent)); }, []);
+  useEffect(() => { setIos(isIosDevice()); setPlatform(detectInstallPlatform()); setAndroid(androidSteps(detectInstallPlatform(), navigator.userAgent)); }, []);
   // The icon they are about to add carries this login (api/auth/install-key), so its
   // first open is already signed in. One key per tab, kept across a reload.
   useEffect(() => {
@@ -187,7 +190,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
   }, []);
   return (
     <Shell step={1} welcome title={`${ts('install_title')}${name ? `, ${name}` : ''}`}
-      sub={ts(ios ? 'install_sub' : 'install_subNoVideo')}
+      sub={ts('install_subNoVideo')}
       eyebrow={ts('install_approved')}
       foot={added ? (
         <div className={`${CARD} flex items-center gap-3 p-3.5`} role="status">
@@ -209,9 +212,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
       )}
       <div className="flex min-h-0 flex-1 justify-center">
         {ios ? (
-          <div className="relative h-[min(460px,calc(100dvh-470px))] min-h-[260px] overflow-hidden rounded-[24px] bg-[#1B23A8] shadow-[0_1px_2px_rgba(0,0,0,.06),0_18px_36px_-18px_rgba(0,0,0,.35)]" style={{ aspectRatio: '540 / 960' }} data-testid="install-video">
-            <video src="/videos/install-iphone.mp4" poster="/videos/install-iphone-poster.jpg" autoPlay muted loop playsInline className="block h-full w-full object-cover" />
-          </div>
+          <Numbered steps={iphoneSteps(platform).map((k) => ts(k))} testId="install-iphone-steps" />
         ) : android && !prompt ? (
           <Numbered steps={android.map((k) => ts(k))} testId="install-android-steps" />
         ) : (
@@ -287,8 +288,8 @@ function PickRow({ label, value, missing, optional, children }: { label: string;
     <label className="relative flex min-h-[52px] items-center gap-2.5 text-[16px] font-bold">
       {missing && <Dot />}
       {label}
-      <span className="ms-auto flex items-center gap-1 font-bold" style={{ color: value ? INK : optional ? '#6B6C76' : BLUE }}>
-        {value ? <bdi dir="ltr">{value}</bdi> : optional ? ts('optional') : ts('choose')}
+      <span className="ms-auto flex items-center gap-1 font-bold" style={{ color: optional && !value ? '#6B6C76' : INK }}>
+        {value ? <bdi dir="ltr">{value}</bdi> : optional ? ts('optional') : <span className="underline underline-offset-2">{ts('choose')}</span>}
         <ChevronLeft className="h-4 w-4" aria-hidden />
       </span>
       {children}
@@ -442,7 +443,7 @@ function DoneStep({ garmin, strava, installed, push, onClose, onGuide }: { garmi
       <Primary onClick={onClose}>{ts('done_toApp')}</Primary>
       {/* An academy trainee: the day-one guide (lib/academy/guide.ts) — the plan, the coach, the feedback. */}
       {onGuide && (
-        <button type="button" onClick={onGuide} className="flex min-h-[48px] items-center justify-center gap-0.5 text-[15.5px] font-bold" style={{ color: BLUE }} data-testid="setup-guide-link">
+        <button type="button" onClick={onGuide} className="flex min-h-[48px] items-center justify-center gap-0.5 text-[15.5px] font-bold underline underline-offset-2" style={{ color: INK }} data-testid="setup-guide-link">
           {tg('doneLink')}<ChevronLeft className="h-4 w-4" aria-hidden />
         </button>
       )}

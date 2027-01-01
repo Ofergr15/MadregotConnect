@@ -276,10 +276,8 @@ export function Header() {
                 home button on all 32 signed-in pages. */}
             {pathname === '/feed' ? <FeedScopeButton myGroupId={groupId} /> : (
             <Link href="/feed" className="flex items-center gap-2.5 -m-1 p-1">
-              {/* The mark is a dark PNG; `brightness-0` flattens it to solid
-                  black, which is what the page grey wants. */}
-              <img src="/images/logo.png" alt="Madregot" className="h-9 w-9 object-contain brightness-0" />
-              <span className="text-base font-bold tracking-tight hidden sm:inline">Madregot</span>
+              {/* The club's logo of 31.12: a wordmark, so no name beside it. */}
+              <span className="flex h-9 items-center"><img src="/images/madregot-club-logo.png" alt="Madregot" className="h-[22px] w-auto" /></span>
             </Link>
             )}
             {/* ── SPEAK UP, next to the logo, on every screen size. ──

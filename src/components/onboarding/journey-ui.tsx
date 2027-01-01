@@ -56,7 +56,7 @@ export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, 
         {top}
         {!compact && (badge ?? <Image src="/images/madregot-club-logo.png" alt={t('logoAlt')} width={168} height={44} className="mx-auto h-11 w-auto" />)}
         {eyebrow && <p className={cn('text-[15px] font-semibold', compact ? '' : 'mt-4')} style={{ color: JOURNEY.eyebrow }}>{eyebrow}</p>}
-        <h1 className={cn('font-bold leading-[1.15] tracking-tight', compact ? 'text-[24px]' : 'mt-1 text-[30px]')}>{title}</h1>
+        <h1 className={cn('font-bold leading-[1.15] tracking-tight', compact ? 'text-[24px]' : cn('text-[30px]', eyebrow ? 'mt-1' : 'mt-4'))}>{title}</h1>
         {subtitle && <p className="mt-1.5 text-[16px] leading-snug" style={{ color: JOURNEY.headerSub }}>{subtitle}</p>}
       </div>
     </header>
@@ -135,14 +135,14 @@ export function JourneyRow({ icon, title, sub, end }: { icon: ReactNode; title: 
   );
 }
 
-type BtnProps = { children: ReactNode; onClick?: () => void; href?: string; disabled?: boolean; type?: 'button' | 'submit'; className?: string };
+type BtnProps = { children: ReactNode; onClick?: () => void; href?: string; disabled?: boolean; type?: 'button' | 'submit'; className?: string; testId?: string };
 
 /** The ONE primary action of a screen. */
-export function PrimaryButton({ children, onClick, href, disabled, type = 'button', className }: BtnProps) {
+export function PrimaryButton({ children, onClick, href, disabled, type = 'button', className, testId }: BtnProps) {
   const cls = cn('flex min-h-[56px] w-full items-center justify-center rounded-[18px] px-5 text-[17px] font-bold text-white active:opacity-90 disabled:opacity-60', className);
   const style = { background: JOURNEY.ink };
-  if (href) return <a href={href} className={cls} style={style}>{children}</a>;
-  return <button type={type} onClick={onClick} disabled={disabled} className={cls} style={style}>{children}</button>;
+  if (href) return <a href={href} className={cls} style={style} data-testid={testId}>{children}</a>;
+  return <button type={type} onClick={onClick} disabled={disabled} className={cls} style={style} data-testid={testId}>{children}</button>;
 }
 
 /** A secondary action: full-width, 44px, quiet. `outline` for a second real choice. */
