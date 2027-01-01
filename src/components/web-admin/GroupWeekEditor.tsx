@@ -158,7 +158,7 @@ export function GroupWeekEditor({ week, to, onDirty }: { week: string; to: strin
       <div className="mt-4 overflow-x-auto rounded-card bg-card p-4">
         <p className="mb-1 text-xs text-ink-500">{tw('pasteHint')}</p>
         <p className="mb-3 text-xs text-ink-500" dir="rtl">{t(pack ? 'paceOne' : 'paceSame')}</p>
-        <WeekTable rows={rows} readOnly={readOnly || !!busy} onSet={(i, patch) => edit(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))}
+        <WeekTable rows={rows} readOnly={readOnly || !!busy} onePace onSet={(i, patch) => edit(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))}
           onAdd={(i) => edit([...rows.slice(0, i + 1), { ...emptyRow(rows[i].day, rows[i].name), src: rows[i].src }, ...rows.slice(i + 1)])}
           onDelete={(i) => edit(rows[i].locked ? rows.filter((x) => x.src !== rows[i].src) : rows.filter((_, j) => j !== i))} onFocusRow={(i) => { focused.current = i; }} />
         {!rows.length && <p className="py-8 text-center text-ink-500">{tw('empty')}</p>}

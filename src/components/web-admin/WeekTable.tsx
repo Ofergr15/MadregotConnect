@@ -6,19 +6,21 @@ import { cn } from '@/lib/utils';
 import { DAY_HE, STEP_TYPES, rowProblems, type PlanRow, type StepType } from '@/lib/web-admin/plan-table';
 
 /** The rows of a week, for whoever the week is: the one table of the website's planner. It only shows and reports; nothing is saved here. */
-export function WeekTable({ rows, readOnly, onSet, onAdd, onDelete, onFocusRow }: {
+export function WeekTable({ rows, readOnly, onePace, onSet, onAdd, onDelete, onFocusRow }: {
   rows: PlanRow[]; readOnly: boolean;
+  /** This week has one pace on a line (a pack, a trainee), not the three of the club. */
+  onePace?: boolean;
   onSet: (i: number, patch: Partial<PlanRow>) => void; onAdd: (i: number) => void; onDelete: (i: number) => void; onFocusRow: (i: number) => void;
 }) {
   const t = useTranslations('webAdmin.week');
   const cell = 'w-full rounded-tile border border-transparent bg-transparent px-2 py-1.5 text-sm text-ink-900 focus:border-brand focus:bg-card focus:outline-none disabled:text-ink-500';
   const bad = 'border-accent-red';
-  // The minimum leaves the notes a width of their own: the other columns fill a 1,280 px screen.
+  // The minimum leaves the notes a width of their own, and the row's + and × still on a laptop's screen.
   return (
-      <table className="w-full min-w-[70rem] table-fixed border-collapse text-start">
+      <table className="w-full min-w-[62rem] table-fixed border-collapse text-start">
         <colgroup>
-          <col className="w-24" /><col className="w-44" /><col className="w-28" /><col className="w-16" />
-          <col className="w-28" /><col className="w-56" /><col className="w-24" /><col /><col className="w-20" />
+          <col className="w-24" /><col className="w-40" /><col className="w-28" /><col className="w-16" />
+          <col className="w-24" /><col className={onePace ? 'w-28' : 'w-48'} /><col className="w-20" /><col /><col className="w-20" />
         </colgroup>
         <thead>
           <tr className="border-b border-ink-300 text-xs text-ink-500">

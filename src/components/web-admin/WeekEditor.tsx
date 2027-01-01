@@ -705,8 +705,8 @@ function OneWeek() {
 
           <div className="mt-4 overflow-x-auto rounded-card bg-card p-4">
             <p className="mb-1 text-xs text-ink-500">{t('pasteHint')}</p>
-            <p className="mb-3 text-xs text-ink-500" dir="rtl">{t('paceHint')}</p>
-            <WeekTable rows={rows} readOnly={readOnly} onSet={setCell} onAdd={addRowAfter} onDelete={deleteRow} onFocusRow={(i) => { focused.current = i; }} />
+            <p className="mb-3 text-xs text-ink-500" dir="rtl">{t(athleteId ? 'paceHintOne' : 'paceHint')}</p>
+            <WeekTable rows={rows} readOnly={readOnly} onePace={!!athleteId} onSet={setCell} onAdd={addRowAfter} onDelete={deleteRow} onFocusRow={(i) => { focused.current = i; }} />
             {!rows.length && <p className="py-8 text-center text-ink-500">{t('empty')}</p>}
             <div className="mt-3 flex flex-wrap items-start gap-3">
               <Button variant="secondary" size="sm" disabled={readOnly} onClick={addSession}>{t('addSession')}</Button>

@@ -14393,6 +14393,7 @@
         "cooldown": "Cool-down"
       },
       "paceHint": "A pace per pack: 3:30 (3:40) ((3:50)). One pace for all: 4:40-5:15.",
+      "paceHintOne": "One pace on a line: 3:45, or a range: 4:40-5:15.",
       "pasteHint": "Select cells in a sheet and paste here (Ctrl+V). A header row is optional; a blank day cell continues the row above.",
       "pasted": "Pasted {count} rows",
       "skipped": "Rows not read (unclear day): {lines}",
