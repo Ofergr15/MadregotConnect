@@ -1176,6 +1176,11 @@ payload is copied. With the database down the mail still goes. The level is read
 (members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
 outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
 
+Recorded exposure change, **2027-01-01** (owner's yes 1.1, 08:48; the screen waits behind `native_club_numbers`, **default off**): `GET /api/club/numbers`
+gives any verified member the club's km of a week or a month by pack, academy track and day, and the km of the members of **their own** pack or track as a
+sorted list of bare numbers: no name, no id, which one is theirs. Whoever left the boards (`leaderboard_opt_out`) has no bar for anybody else. A test account
+and a U21 youth get an empty answer. Contract `docs/native-contracts/club-numbers.md`, pinned by `src/__tests__/clubNumbersBoard.test.ts`.
+
 Recorded change, **2026-12-31** (flag `group_weeks`, admin-only, **default off**; no migration): one week for one pack, for a level of the academy or
 for one coach's trainees, and another trainee's week as a draft (`/api/plan-builder/group-week`, `docs/contracts/group-weeks.md`). A pack's own week is
 `body.packWeeks[n]` on the club's version, and `weekly_plans` then holds three lists plus `builder`: read a club week by lane, never `workouts` alone, and

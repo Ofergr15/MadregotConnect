@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**774 enablement keys**: 245 server-gated, 16 read only by web UI, 0 read only on the native branch, **513 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**775 enablement keys**: 245 server-gated, 16 read only by web UI, 0 read only on the native branch, **514 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -704,6 +704,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_plan_step_card` | תכנון: כרטיס השלב בעריכת אימון (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_plan_from_book` | תכנון: בניית השבוע מספר האימונים וביד (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_club_tabs` | לשונית המועדון: חמש לשוניות משנה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_club_numbers` | המועדון › מספרים: המקום שלי, בוגרת מול אקדמיה וימים עמוסים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_pro_four_tabs` | הלשונית המקצועית: ארבע לשוניות משנה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_white_papers` | מקצועי: סיכומים ופוסטרים לקריאה | off |  admin-only | `app/api/pro/white-papers/[id]/route.ts`, `app/api/pro/white-papers/route.ts`, `lib/pro/white-papers-server.ts` +1 | — | — | — | server-gated |
 | `pro_white_papers_pdf` | מקצועי: סיכומים גם כקובצי PDF | off |  admin-only | `lib/pro/white-papers.ts` | — | `app/api/pro/white-papers/route.ts` | — | server-gated |

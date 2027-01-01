@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (745 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (746 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -439,6 +439,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/club/champions` | GET | resolveVerifiedCaller | verified |
 | `/api/club/records/podium` | GET | resolveVerifiedCaller | verified |
 | `/api/club/records` | GET | resolveVerifiedCaller | verified |
+| `/api/club/numbers` | GET | resolveVerifiedCaller | verified |
 | `/api/club/summary` | GET | resolveVerifiedCaller | verified |
 | `/api/club/today` | GET | resolveVerifiedCaller | verified |
 | `/api/club/upcoming` | GET | requireMember | verified |
