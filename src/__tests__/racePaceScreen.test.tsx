@@ -165,7 +165,7 @@ describe('Race Pace screen', () => {
     expect(sent).toEqual(['mark-1', 'mark-2']);
   });
 
-  it('says so when scores are not saved yet (migration 470 not pasted), and still plays', async () => {
+  it('says so when scores are not saved yet (migration 480 not pasted), and still plays', async () => {
     fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
     const { findByText, getByText } = wrap(<RacePaceGame />);
     await findByText(he.racePace.notSetUp);
@@ -173,7 +173,7 @@ describe('Race Pace screen', () => {
     expect(h.calls).toContain('start');
   });
 
-  it('sends no save and shows no "couldn\'t save" line when a run ends before 470 is pasted', async () => {
+  it('sends no save and shows no "couldn\'t save" line when a run ends before 480 is pasted', async () => {
     // As the route answers then: the board read 503 with no run mark, and a save without a mark 400.
     fetchMock.mockImplementation(async (_url: unknown, init?: RequestInit) =>
       new Response('{}', { status: init?.method === 'POST' ? 400 : 503 }));

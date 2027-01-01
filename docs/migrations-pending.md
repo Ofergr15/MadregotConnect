@@ -122,4 +122,4 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
-| 470 | `supabase/migrations/470_race_pace_game.sql` | Race Pace game | `race_pace_runs` (one row per finished run: member, course, metres, time, gels) | **Not applied; needs the owner's approval.** No order with other files; it changes no existing table. Before it: the game still plays, the route answers 503 `not_set_up` and saves nothing. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.race_pace_runs');` |
+| 480 | `supabase/migrations/480_race_pace_game.sql` | Race Pace game | `race_pace_runs` (one row per finished run: member, course, metres, time, gels) | **Not applied; needs the owner's approval.** No order with other files; it changes no existing table. Before it: the game still plays, the route answers 503 `not_set_up` and saves nothing. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.race_pace_runs');` |

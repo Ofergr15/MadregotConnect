@@ -17,7 +17,7 @@ export interface RacePaceBests {
 
 type Caller = { athleteId: string | null; isStaff: boolean };
 
-/** Missing table (470 not pasted yet): Postgres 42P01, PostgREST PGRST205. */
+/** Missing table (480 not pasted yet): Postgres 42P01, PostgREST PGRST205. */
 export const tableMissing = (e: { code?: string } | null | undefined) => e?.code === '42P01' || e?.code === 'PGRST205';
 
 export async function readBests(db: SupabaseClient, course: RacePaceCourse, caller: Caller): Promise<RacePaceBests | 'missing'> {

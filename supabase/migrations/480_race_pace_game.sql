@@ -1,4 +1,4 @@
--- 470: Race Pace, the club's running game (flag `race_pace_game`, default off). One row per finished run: who, which
+-- 480: Race Pace, the club's running game (flag `race_pace_game`, default off). One row per finished run: who, which
 -- course, how far, how long, how many energy gels. A member's best and the club's best on a course are read from here
 -- (lib/games/race-pace/server.ts). No name, place or device is stored; a game score is not a training record.
 -- Until this is pasted the API answers 503 `not_set_up`: the game still plays and nothing is saved (no board).

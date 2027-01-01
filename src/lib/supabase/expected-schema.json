@@ -2033,15 +2033,15 @@
    }
   },
   "race_pace_runs": {
-   "from": "470_race_pace_game.sql",
+   "from": "480_race_pace_game.sql",
    "columns": {
-    "athlete_id": "470_race_pace_game.sql",
-    "course": "470_race_pace_game.sql",
-    "created_at": "470_race_pace_game.sql",
-    "duration_ms": "470_race_pace_game.sql",
-    "gels_used": "470_race_pace_game.sql",
-    "id": "470_race_pace_game.sql",
-    "meters": "470_race_pace_game.sql"
+    "athlete_id": "480_race_pace_game.sql",
+    "course": "480_race_pace_game.sql",
+    "created_at": "480_race_pace_game.sql",
+    "duration_ms": "480_race_pace_game.sql",
+    "gels_used": "480_race_pace_game.sql",
+    "id": "480_race_pace_game.sql",
+    "meters": "480_race_pace_game.sql"
    }
   },
   "race_plans": {

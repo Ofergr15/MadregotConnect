@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
  *      `runToken` is the one the game held when the run started (from the last GET or POST); a run may not claim more
  *      play time than has passed since it was handed out (400 `invalid_run_token`). Each answer hands out a fresh one.
  *
- * 503 `not_set_up` while migration 470 is unapplied: the game still plays, nothing is saved.
+ * 503 `not_set_up` while migration 480 is unapplied: the game still plays, nothing is saved.
  */
 
 async function gate(req: NextRequest) {
