@@ -44,6 +44,7 @@ export const PUSH_KIND_NAMES_EN: Readonly<Record<string, string>> = {
   coach_message: '💬 Coach message',
   group_chat_message: '💬 Pack chat',
   group_chat_mention: '💬 Mention in the pack chat',
+  member_message: '💬 Private message from a member',
   youth_message: '💬 Message in the youth group',
   feed_post: '📣 New post in the feed',
   custom: '✉️ Message from the club',

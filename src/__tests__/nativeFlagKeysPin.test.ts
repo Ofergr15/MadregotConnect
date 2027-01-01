@@ -504,6 +504,7 @@ const NATIVE_KEYS = [
   'native_trainee_health_rows',
   'native_messages_by_bell',
   'native_messages_new',
+  'native_member_chat',
   'native_watch_send_words',
   'native_packs_both',
   'native_watch_fix_send',
