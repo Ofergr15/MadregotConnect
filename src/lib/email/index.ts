@@ -110,8 +110,8 @@ export async function notifyAdminNewUser(user: {
  * `web` is where the site's way starts, and the QR, for a mail read on a computer, opens the right one by the phone.
  */
 function wayIn(appLink: string | undefined, web: string, qr: string, signIn = 'עם Strava או עם קוד למייל הזה') {
-  // The site connects a Garmin watch itself (/api/garmin/authenticate), so Android misses only an app from the store.
-  const onTheSite = ['מוסיפים אותו למסך הבית, והוא נפתח כמו אפליקציה.', 'מחברים שם את שעון ה-Garmin.'];
+  // No word of the watch: it is connected only inside (Ofer, 2027-01-01), and Garmin often refuses it from the site.
+  const homeScreen = 'מוסיפים אותו למסך הבית, והוא נפתח כמו אפליקציה.';
   const testFlight = !!appLink?.includes('testflight.apple.com');
   return {
     bodyHtml: (appLink
@@ -119,9 +119,9 @@ function wayIn(appLink: string | undefined, web: string, qr: string, signIn = '�
         // The public link opens TestFlight only once TestFlight is on the phone, so the same button is pressed twice.
         ? ['מורידים את TestFlight, אפליקציה חינמית של Apple.', 'חוזרים למייל, לוחצים שוב ומתקינים את מדרגות.', 'פותחים את מדרגות ונכנסים.']
         : ['מתקינים את מדרגות, פותחים ונכנסים.'])
-        + renderWay('יש לך אנדרואיד?', { label: 'לכניסה לאתר באנדרואיד', href: web }, [`נכנסים לאתר ${signIn}.`, ...onTheSite],
+        + renderWay('יש לך אנדרואיד?', { label: 'לכניסה לאתר באנדרואיד', href: web }, [`נכנסים לאתר ${signIn}.`, homeScreen],
           'באנדרואיד משתמשים במדרגות דרך האתר. אין אפליקציה להורדה מהחנות.')
-      : renderWay('באייפון ובאנדרואיד', { label: 'לכניסה', href: web }, [`נכנסים לאתר ${signIn}. באייפון פותחים ב-Safari.`, ...onTheSite]))
+      : renderWay('באייפון ובאנדרואיד', { label: 'לכניסה', href: web }, [`נכנסים לאתר ${signIn}. באייפון פותחים ב-Safari.`, homeScreen]))
       + renderScanOnPhone(qr),
   };
 }
