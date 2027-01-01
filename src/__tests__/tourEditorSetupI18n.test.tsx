@@ -199,7 +199,7 @@ async function gate(locale: 'he' | 'en', data: object) {
 describe('SetupGate', () => {
   it('walks the Hebrew steps as before', async () => {
     const g = await gate('he', base);
-    expect(text()).toContain('שלב 1 מתוך 4');
+    expect(document.querySelector('[aria-label="שלב 1 מתוך 4"] [aria-current="step"]')?.textContent).toBe('התקנה');
     expect(text()).toContain('ברוכים הבאים');
     expect(text()).toContain('הבקשה שלך אושרה');
     expect(text()).toContain('התקנה בלחיצה אחת, בלי חנות אפליקציות');
@@ -241,7 +241,7 @@ describe('SetupGate', () => {
 
   it('speaks English with no Hebrew left on any step', async () => {
     const g = await gate('en', base);
-    expect(text()).toContain('Step 1 of 4');
+    expect(document.querySelector('[aria-label="Step 1 of 4"] [aria-current="step"]')?.textContent).toBe('Install');
     expect(text()).toContain('Welcome');
     expect(text()).not.toMatch(HEBREW);
     await g.rerenderWith({ ...base, browserChosen: true });
