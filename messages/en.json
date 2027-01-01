@@ -3146,6 +3146,11 @@
     "change": "Change it"
   },
   "setupGate": {
+    "android_add": "Choose \"Install app\" or \"Add to Home screen\"",
+    "android_menu": "Open the browser's ⋮ menu at the top",
+    "android_menuSamsung": "Open the browser's ☰ menu at the bottom",
+    "android_open": "Open Madregot from the home screen",
+    "android_toChrome": "Open this page in Chrome, from the ⋮ menu",
     "appName": "Madregot",
     "app_button": "Get the app",
     "app_skip": "Continue in the browser",
@@ -3186,6 +3191,7 @@
     "install_desktopHint": "One-tap install, no app store",
     "install_skip": "Can't install? Continue in the browser",
     "install_sub": "4 more short steps and you're in. We start with installing: it's all in the video.",
+    "install_subNoVideo": "4 more short steps and you're in. We start with installing.",
     "install_title": "Welcome",
     "missing": "Missing",
     "notNow": "Not now",
