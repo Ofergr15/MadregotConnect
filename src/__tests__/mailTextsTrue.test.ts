@@ -145,7 +145,8 @@ it('every mail that brings somebody in has both ways, each under the phone it is
   ];
   for (const build of mails) {
     const html = await build();
-    expect(text(html)).toMatch(/יש לך אייפון\?.*להתקנה באייפון.*יש לך אנדרואיד\?.*דרך האתר\. אין אפליקציה להורדה מהחנות\..*לכניסה לאתר באנדרואיד.*למסך הבית.*שעון ה-Garmin/);
+    expect(text(html)).toMatch(/יש לך אייפון\?.*להתקנה באייפון.*יש לך אנדרואיד\?.*דרך האתר\. אין אפליקציה להורדה מהחנות\..*לכניסה לאתר באנדרואיד.*למסך הבית/);
+    expect(text(html)).not.toContain('Garmin');
     expect(html.split(`href="${appLink}"`)).toHaveLength(2);
   }
 });
