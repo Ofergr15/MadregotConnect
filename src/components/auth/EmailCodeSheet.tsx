@@ -158,6 +158,11 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
               <p className="mt-2 text-base leading-normal text-[#55555B]">
                 {t.rich(neutral ? 'neutral' : 'sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-900">{chunks}</bdi> })}
               </p>
+              {/* For everybody: the page never says who is known. Seen without a tap (Ofer, 2027-01-01). */}
+              <div className="mt-3 rounded-2xl bg-white px-4 pb-1 pt-3 text-base leading-normal text-ink-900">
+                <p>{t('waitingApproval')}</p>
+                <a href="/register" className={cn('inline-flex min-h-[44px] items-center font-semibold underline', FOCUS)}>{t('toJoin')}</a>
+              </div>
               <input
                 aria-label={t('codeLabel')} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} dir="ltr" required autoFocus
                 value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))} placeholder="000000"
@@ -178,13 +183,12 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
                   {t('noCode')}<ChevronDown className="h-5 w-5" aria-hidden="true" />
                 </summary>
                 {!neutral && <p>{t('notArrived')}</p>}
-                <p className="mt-1.5">{t('waitingApproval')}</p>
                 {help && <a href={help} target="_blank" rel="noopener noreferrer" className={cn('inline-flex min-h-[44px] items-center font-semibold text-ink-900 underline', FOCUS)}>{t('whatsapp')}</a>}
               </details>
             </form>
           )}
           {/* For everybody, whatever the address: the screen never says whether it is known. */}
-          <div className="mt-3 pb-[max(14px,env(safe-area-inset-bottom))] text-center"><a href="/register" className={LINK}>{t('toJoin')}</a></div>
+          <div className="mt-3 pb-[max(14px,env(safe-area-inset-bottom))] text-center">{step === 'email' && <a href="/register" className={LINK}>{t('toJoin')}</a>}</div>
         </div>
       </div>
       <DoorSide />

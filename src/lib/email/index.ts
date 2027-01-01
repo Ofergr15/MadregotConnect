@@ -279,7 +279,7 @@ export async function notifyJoinReminder(user: { appLink?: string; email: string
  * "Continue on the phone" (the /join screen on a computer, ContinueOnPhone): the
  * same personal link, to open on the phone, where the install guide takes over.
  */
-export async function notifyPhoneLink(user: { email: string; token: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
+export async function notifyPhoneLink(user: { appLink?: string; email: string; token: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
   return sendEmail({
     template: 'phone_link',
     to: user.email,
@@ -465,6 +465,44 @@ export async function notifyRegistrationReceived(user: {
         ['אימייל', user.email],
       ],
       notes: ['זו לא הבקשה שלך? אפשר להתעלם מהמייל.'],
+    }),
+  });
+}
+
+/** They asked for a sign-in code before anybody approved them (lib/auth/why-no-code): why no code comes, and that there is nothing to do. */
+export async function notifyStillWaiting(user: { email: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
+  return sendEmail({
+    template: 'still_waiting',
+    athleteId: user.athleteId ?? null,
+    to: user.email,
+    subject: 'הבקשה שלך עוד מחכה לאישור',
+    replyTo: ADMIN_EMAIL,
+    html: renderEmail({
+      eyebrow: 'MADREGOT CLUB',
+      title: hi(user.name, 'הבקשה עוד מחכה לאישור'),
+      lead: 'הבקשה שלך אצלנו ועוד מחכה לאישור, ולכן לא שלחנו קוד כניסה.',
+      preheader: 'קוד כניסה נשלח רק אחרי האישור.',
+      bodyHtml: `<p style="font-family: ${FONT}; font-size: 16px; color: #1D1E26; line-height: 1.6; margin: 0;">אין צורך להירשם שוב. אחרי האישור יגיע מייל, וממנו נכנסים.</p>`,
+      notes: ['לא ניסית להיכנס? אפשר להתעלם מהמייל.'],
+    }),
+  });
+}
+
+/** A sign-in code was asked for an address that nobody joined with (lib/auth/why-no-code): the way to the form. The log keeps no address. */
+export async function notifyNotJoined(user: { email: string }): Promise<SendResult> {
+  return sendEmail({
+    template: 'not_joined',
+    to: user.email,
+    logNoAddress: true,
+    subject: 'עוד לא נרשמת למדרגות עם המייל הזה',
+    replyTo: ADMIN_EMAIL,
+    html: renderEmail({
+      eyebrow: 'MADREGOT CLUB',
+      title: 'היי, עוד לא נרשמת',
+      lead: 'לא מצאנו הרשמה עם המייל הזה, ולכן לא שלחנו קוד כניסה.',
+      preheader: 'נרשמים, ואחרי האישור נכנסים.',
+      cta: { label: 'להרשמה', href: `${APP_URL}/register?onb=v2` },
+      notes: ['נרשמת עם מייל אחר? נכנסים איתו.', 'לא ניסית להיכנס? אפשר להתעלם מהמייל.'],
     }),
   });
 }
