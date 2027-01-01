@@ -121,8 +121,11 @@ export async function paceViewEntry(db: Db, packId: string, caller: { athleteId:
   const callerId = caller.athleteId;
   if (!callerId) return { ok: false, code: 'not_member' };
   // Packs first: an id that is not one of them gets the answer of any other pack.
+  // The roster is read beside them, and its error is thrown only to whoever asked about a real pack.
+  const rosterRead = rosterOf(db, packId);
+  rosterRead.catch(() => {});
   if (!(await clubPacks(db)).some((p) => p.id === packId)) return { ok: false, code: 'not_member' };
-  const roster = await rosterOf(db, packId);
+  const roster = await rosterRead;
   if (!roster.some((r) => r.id === callerId)) return { ok: false, code: 'not_member' };
   const adults = new Set(await inParts(roster.map((r) => r.id), async (ids) => [...await surelyNotU21(db, ids)]));
   const inFeed = new Set(roster.filter((r) => adults.has(r.id) || caller.isStaff || r.is_youth !== true).map((r) => r.id));
@@ -172,8 +175,9 @@ function runsOn(db: Db, ids: string[], date: string): Promise<RunRow[]> {
  *    names: a part of a workout would be shown as the whole of it.
  */
 async function dayInFeed(db: Db, packId: string, date: string, callerId: string, entry: Extract<Entry, { ok: true }>) {
-  const blocked = await blockedBy(db, callerId);
-  const all = await runsOn(db, entry.roster.filter((r) => entry.inFeed.has(r.id) && !blocked.has(r.id)).map((r) => r.id), date);
+  // Side by side: a blocked person's runs are dropped here, before anything is asked about them.
+  const [blocked, found] = await Promise.all([blockedBy(db, callerId), runsOn(db, entry.roster.filter((r) => entry.inFeed.has(r.id)).map((r) => r.id), date)]);
+  const all = found.filter((r) => !blocked.has(r.athlete_id));
   const copies = keptCopies(all);
   const [marks, hid, cards] = all.length ? await Promise.all([
     readOnlyMeRuns(db, [...new Set(all.map((r) => r.athlete_id))]),
@@ -307,6 +311,9 @@ const inRangeOf = (sec: number, range: number): 'inRange' | 'faster' | 'slower' 
 
 /** `entry` = paceViewEntry said yes. Anything that was not read throws. Null: the club's week is not out and nothing is set for that day, so nobody said it is a rest day. */
 export async function loadPaceView(db: Db, packId: string, date: string, callerId: string, entry: Extract<Entry, { ok: true }>): Promise<PaceView | null> {
+  // The runs of the day wait for nothing in the week. On a rest day nobody looks at them, nor at their error.
+  const dayRead = dayInFeed(db, packId, date, callerId, entry);
+  dayRead.catch(() => {});
   const { weekStart, published, workouts, oneDay } = await weekWithDays(db, date, packId, callerId);
   const found = workoutOf(workouts, date);
   if (!found && !published) return null;
@@ -315,7 +322,7 @@ export async function loadPaceView(db: Db, packId: string, date: string, callerI
   const shape = shapeOf(workout, found.type, oneDay.has(workout));
   const { kind } = shape.card;
 
-  const day = await dayInFeed(db, packId, date, callerId, entry);
+  const day = await dayRead;
   const ran = byPerson(day.runs);
   const mine = day.own.filter((r) => r.athlete_id === callerId);
   if (!ran.size && !mine.length) return { state: 'before', date, workout: shape.card, ...await around(db, packId, date, callerId, workouts) };
