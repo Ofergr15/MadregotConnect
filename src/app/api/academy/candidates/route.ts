@@ -4,11 +4,12 @@ import { endChatSession } from '@/lib/stream/end-chat';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
-import { STAGES, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
+import { RETIRED_STAGE_KEYS, STAGES, keysOfStage, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import { COACH_ID } from '@/lib/constants';
 import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { canAdmitToAcademy, isAcademyManager } from '@/lib/academy/pairing-server';
 import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
+import { MOVED_REASON, fromClubAction, placeAction, toClubAction } from '@/lib/academy/place-server';
 import { ADDRESS_NOTICE } from '@/lib/academy/intake-server';
 import { ASKED_ADDRESS, askedAddresses } from '@/lib/academy/asked-address';
 import { removedAccountRefusal } from '@/lib/academy/removed-account';
@@ -48,7 +49,7 @@ export const dynamic = 'force-dynamic';
  * themselves are not one of them: not read, the whole answer is an error, because accepting replaces the set.
  *
  * The cost is that the client gets every event for every candidate. At academy scale that is
- * a dozen live rows and nine events each; the alternative — an endpoint per card — would be
+ * a dozen live rows and a few events each; the alternative — an endpoint per card — would be
  * more round trips than rows.
  */
 
@@ -102,7 +103,8 @@ interface StaffDbRow {
   academy_coach_id?: string | null;
 }
 
-const STAGE_KEYS = new Set<string>(STAGES.map(s => s.key));
+/** With the two keys an app already installed still sends (funnel RETIRED_STAGE_KEYS). */
+const STAGE_KEYS = new Set<string>([...STAGES.map(s => s.key), ...RETIRED_STAGE_KEYS]);
 
 /** Migration 110 is pasted in by hand, so every handler has to survive its absence. */
 const NOT_SET_UP = { candidates: [], events: [], tableMissing: true };
@@ -362,6 +364,8 @@ export async function GET(request: Request) {
       ...(notRead.size ? { notRead: [...notRead] } : {}),
       // Archiving takes the applicant off the app's two waiting lists too (manage-server archivedApplicants); the app says so.
       rejectLeavesQueue: true,
+      // The card can change the track and the level, and move an applicant to the club (place-server).
+      canPlace: isAcademyManager(caller),
     });
   } catch (error) {
     console.error('candidates GET error:', errorCode(error));
@@ -376,7 +380,7 @@ export async function GET(request: Request) {
  *
  * `formFilled` stamps the first step at creation, which is the difference between the two
  * doors: somebody who arrived through the registration form has already done step one and
- * belongs in the intro-call column, while an Instagram DM typed in by hand is genuinely
+ * belongs in the characterization column, while an Instagram DM typed in by hand is genuinely
  * waiting for the form. Getting that wrong would park every form applicant in a column
  * nobody needs to act on.
  */
@@ -433,6 +437,8 @@ export async function POST(request: Request) {
  *   { id, action: 'edit',    name?, email?, phone?, goal? }
  *   { id, action: 'archive', reason? }
  *   { id, action: 'restore' }
+ *   { id, action: 'place',   track?, level? }           → place-server.ts
+ *   { id, action: 'to_club' | 'from_club' }             → place-server.ts
  *   { id, action: 'link',    athleteId }
  *   { id, action: 'unlink' }
  *   { id, action: 'invite',  note?, send?, preview? }   → admit-server.ts
@@ -474,6 +480,10 @@ export async function PATCH(request: Request) {
         ? inviteAction(id, gate.caller!, body)
         : acceptAction(id, gate.caller!, body));
     }
+
+    if (action === 'place') return await placeAction(id, gate.caller!, body);
+    if (action === 'to_club') return await toClubAction(id, gate.caller!);
+    if (action === 'from_club') return await fromClubAction(id);
 
     if (action === 'step') {
       const stage = String(body?.stage || '');
@@ -531,7 +541,7 @@ export async function PATCH(request: Request) {
         .from('academy_candidate_events')
         .delete()
         .eq('candidate_id', id)
-        .eq('stage', stage);
+        .in('stage', keysOfStage(stage));
       if (error) return NextResponse.json({ error: 'Failed to undo the step' }, { status: 500 });
       await supabase.from('academy_candidates').update(touch).eq('id', id);
       return NextResponse.json({ ok: true });
@@ -573,13 +583,17 @@ export async function PATCH(request: Request) {
     }
 
     if (action === 'restore') {
+      // One that was moved to the club comes back with its account and without the club's request.
+      const { data: gone, error: goneError } = await supabase.from('academy_candidates').select('archived_reason').eq('id', id).maybeSingle();
+      if (goneError) return NextResponse.json({ error: 'Failed to restore the candidate', code: 'internal' }, { status: 500 });
+      if ((gone as { archived_reason?: string | null } | null)?.archived_reason === MOVED_REASON) return await fromClubAction(id);
       // Somebody who said no in March and came back in September. The steps they already did
       // are still theirs — which is the whole reason archiving is not deleting.
       const { error } = await supabase
         .from('academy_candidates')
         .update({ ...touch, archived_at: null, archived_reason: null })
         .eq('id', id);
-      if (error) return NextResponse.json({ error: 'Failed to restore the candidate' }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Failed to restore the candidate', code: 'internal' }, { status: 500 });
       return NextResponse.json({ ok: true });
     }
 
@@ -588,7 +602,7 @@ export async function PATCH(request: Request) {
      *
      * This is the seam between the two doors the same human arrives through: staff open the
      * candidate row, the person registers themselves at `/academy-register`, and nothing else
-     * in the product connects the two. Steps 5-9 of the funnel — watch, test, analysis, band,
+     * in the product connects the two. The later steps of the funnel — watch, test, analysis, band,
      * first plan — are all facts about an ATHLETE, so without this field none of them can ever
      * be derived from data; they can only be hand-stamped by somebody remembering to.
      *
@@ -699,13 +713,15 @@ export async function PATCH(request: Request) {
     }
 
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
-  } catch {
+  } catch (error) {
+    console.error('candidates PATCH error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to update the candidate' }, { status: 500 });
   }
 }
 
 /** The stages an accepted trainee does: 'signup' and every one after it. */
 function stageNeedsAccept(stage: string): boolean {
+  if (stage === 'standing_order') return true;
   const order = STAGES.map((st) => st.key as string);
   const at = order.indexOf(stage);
   return at >= 0 && at >= order.indexOf('signup');

@@ -156,10 +156,10 @@ export async function GET(request: Request) {
       const board = buildFunnel({ candidates: funnelRows.candidates, events: funnelRows.events, now: new Date().toISOString() });
       funnel = {
         live: board.live,
-        forms: (board.columns.find((c) => c.spec.key === 'intro_call')?.candidates ?? [])
+        forms: (board.columns.find((c) => c.spec.key === 'characterization')?.candidates ?? [])
           .map((c) => ({ id: c.id, name: c.name, since: c.waitingSince })),
         stuck: board.columns
-          .filter((c) => c.spec.key !== 'intro_call')
+          .filter((c) => c.spec.key !== 'characterization')
           .flatMap((c) => c.candidates.filter((x) => x.stuck).map((x) => ({
             id: x.id, name: x.name, since: x.waitingSince, waiting: c.spec.waiting, days: x.daysWaiting,
           })))

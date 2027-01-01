@@ -234,8 +234,10 @@ export function buildLeads(input: {
 
   const leads: Lead[] = [];
   for (const bucket of groups.values()) {
+    // An academy card in the archive does not speak for somebody whose club request is alive: they were moved, or asked again.
+    const gone = (p: Part) => Number(p.source === 'academy' && p.stage === 'archived' && bucket.some((q) => q.source === 'signup' && q.stage !== 'rejected'));
     const sorted = [...bucket].sort((a, b) =>
-      TRACK_PRIORITY.indexOf(a.track) - TRACK_PRIORITY.indexOf(b.track) || b.since.localeCompare(a.since));
+      gone(a) - gone(b) || TRACK_PRIORITY.indexOf(a.track) - TRACK_PRIORITY.indexOf(b.track) || b.since.localeCompare(a.since));
     const head = sorted[0];
     const pick = <K extends keyof Part>(k: K) => sorted.map((p) => p[k]).find((v) => v !== null && v !== '') ?? null;
     leads.push({
