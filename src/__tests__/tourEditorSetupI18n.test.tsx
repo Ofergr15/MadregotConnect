@@ -199,7 +199,7 @@ async function gate(locale: 'he' | 'en', data: object) {
 describe('SetupGate', () => {
   it('walks the Hebrew steps as before', async () => {
     const g = await gate('he', base);
-    expect(document.querySelector('[aria-label="שלב 1 מתוך 4"] [aria-current="step"]')?.textContent).toBe('התקנה');
+    expect(document.querySelector('[aria-label="שלב 1 מתוך 3"] [aria-current="step"]')?.textContent).toBe('התקנה');
     expect(text()).toContain('ברוכים הבאים');
     expect(text()).toContain('הבקשה שלך אושרה');
     expect(text()).toContain('התקנה בלחיצה אחת, בלי חנות אפליקציות');
@@ -207,11 +207,8 @@ describe('SetupGate', () => {
     expect(document.querySelector('[aria-label="הגדרת האפליקציה"]')).not.toBeNull();
 
     await g.rerenderWith({ ...base, browserChosen: true });
-    expect(text()).toContain('מחברים את Garmin');
-    expect(text()).toContain('Strava כבר מחובר מההרשמה. עכשיו Garmin — כדי שנוכל לדחוף לכם אימונים לשעון.');
-    expect(text()).toContain('הכי שווה: שניהם מחוברים');
-
-    await g.rerenderWith({ ...base, browserChosen: true, garmin: true });
+    // No Garmin yet, and it is not asked here: the watch is connected inside the app.
+    expect(text()).not.toContain('Garmin');
     expect(text()).toContain('מפעילים התראות');
     expect(text()).toContain('המאמן ענה על האימון שלך');
     expect(text()).toContain('הפעלת התראות');
@@ -241,13 +238,10 @@ describe('SetupGate', () => {
 
   it('speaks English with no Hebrew left on any step', async () => {
     const g = await gate('en', base);
-    expect(document.querySelector('[aria-label="Step 1 of 4"] [aria-current="step"]')?.textContent).toBe('Install');
+    expect(document.querySelector('[aria-label="Step 1 of 3"] [aria-current="step"]')?.textContent).toBe('Install');
     expect(text()).toContain('Welcome');
     expect(text()).not.toMatch(HEBREW);
     await g.rerenderWith({ ...base, browserChosen: true });
-    expect(text()).toContain('Connect Garmin');
-    expect(text()).not.toMatch(HEBREW);
-    await g.rerenderWith({ ...base, browserChosen: true, garmin: true });
     expect(text()).toContain('Turn on notifications');
     expect(text()).not.toMatch(HEBREW);
     await g.rerenderWith({ ...base, browserChosen: true, garmin: true, push: true });

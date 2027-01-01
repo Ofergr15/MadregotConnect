@@ -467,7 +467,8 @@ export default function AppLayout({
             before "connect something else", and a Strava-only member is eligible
             for both. */}
         {popupsAllowed && <StravaAccountConfirm />}
-        {popupsAllowed && olderAsks && <ConnectDataSourcePopup />}
+        {/* For the required setup's members too: it has no watch step, so this is where theirs is asked for. */}
+        {popupsAllowed && setupCohort !== null && <ConnectDataSourcePopup afterSetup={setupCohort} />}
         {/* A record broken since the last open: once, then the record's timeline. */}
         {popupsAllowed && <NewRecordSheet />}
         {!isRunChat && !viewingPerson && !setupActive && <FirstRunTour onActiveChange={setTourActive} />}

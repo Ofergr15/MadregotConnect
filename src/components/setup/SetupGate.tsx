@@ -1,8 +1,7 @@
 'use client';
 
 // The required setup a new member finishes before the app opens (Ofer 2026-10-20,
-// ~/.cache/madregot/join-flow-mockup.html section 5): install, a watch (or "I have
-// none"), notifications, and only the details still missing — birth date, height, the
+// ~/.cache/madregot/join-flow-mockup.html section 5): install, notifications, and only the details still missing — birth date, height, the
 // five sizes. Weight and the photo stay optional. Whoever stopped half-way is brought
 // back to the step that is left. The rule is lib/setup/gate.ts, the facts /api/setup.
 //
@@ -10,7 +9,8 @@
 // screen must look like the join page before it): warm page, white cards, ink buttons. The
 // first screen carries the photo and the logo; the steps after it only the tracker and a title.
 //
-// Steps aside on the profile screen, where the watch is connected, and comes back after.
+// No watch here (Ofer 1.1.2027: Garmin is connected only inside the app): once they are in, ConnectDataSourcePopup asks
+// and the profile connects it. Steps aside on the profile screen, and comes back after.
 
 import { useFirstJanAsk } from '@/components/FirstJanAsk';
 import { useFeature } from '@/lib/features/use-feature';
@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSWRConfig } from 'swr';
 import { useLocale, useTranslations } from 'next-intl';
-import { Bell, CalendarClock, Check, ChevronLeft, MapPin, Watch } from 'lucide-react';
+import { Bell, CalendarClock, Check, ChevronLeft, MapPin } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
 import { useIsComputer } from '@/lib/install/use-computer';
@@ -42,7 +42,6 @@ interface SetupFacts {
   preview?: boolean;
   garmin?: boolean;
   strava?: boolean;
-  noWatch?: boolean;
   push?: boolean;
   birthDate?: string | null;
   heightCm?: number | null;
@@ -67,15 +66,6 @@ function firstName(): string {
   try {
     return localStorage.getItem('mc-first-name') || (localStorage.getItem('athlete_name') || '').split(/\s+/)[0] || '';
   } catch { return ''; }
-}
-
-/** Strava's official mark — the same paths as the landing page's (src/app/page.tsx). */
-function StravaMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
-      <path d="m15.387 17.944-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066M10.463 8.392l2.835 5.436h4.173L10.463 0l-7 13.828h4.169" />
-    </svg>
-  );
 }
 
 // Copy lives in messages/{he,en}.json under `setupGate` (`setup` holds the shared setup
@@ -213,7 +203,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
           <Quiet onClick={onSkip}>{ts('install_skip')}</Quiet>
         </>
       )}>
-      {/* No app in a store for Android: the installed site is the way, and the watch is connected in it (Ofer, 1.1.2027). */}
+      {/* No app in a store for Android: the installed site is the way (Ofer, 1.1.2027). */}
       {android && (
         <p className="rounded-[20px] bg-[#ECEAE3] px-4 py-3.5 text-[15px] leading-snug" style={{ color: INK }} data-testid="install-android-way">{ts.rich('android_way', { b: (c) => <b>{c}</b> })}</p>
       )}
@@ -236,51 +226,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
   );
 }
 
-// ── 2 · Garmin ──────────────────────────────────────────────────────────────
-// Members sign in with Strava, so by now it is connected; the step is Garmin, the one
-// that can push the coach's workouts to the watch. Strava is shown as done (or as a
-// connect row for the few who came in by email code).
-function WatchStep({ strava, onNoWatch, busy, error }: { strava: boolean; onNoWatch: () => void; busy: boolean; error: string | null }) {
-  const router = useRouter();
-  const connectGarmin = () => router.push('/dashboard/profile?connectGarmin=1');
-  const ts = useTranslations('setupGate');
-  return (
-    <Shell step={2} title={ts('watch_title')}
-      sub={strava ? ts('watch_subStrava') : ts('watch_sub')}
-      foot={<>
-        {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
-        <Primary onClick={connectGarmin}>{ts('watch_connectGarmin')}</Primary>
-        <Quiet onClick={onNoWatch} disabled={busy}>{ts('watch_noGarmin')}</Quiet>
-      </>}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- the club's own photo */}
-      <img src="/images/runners-group.jpg" alt="" className="mb-3 h-[120px] w-full rounded-[22px] object-cover" style={{ objectPosition: '50% 84%' }} />
-      <div className={`${CARD} px-4 [&>*+*]:border-t [&>*+*]:border-[#EEECE6]`}>
-        <div className="flex min-h-[64px] items-center gap-3">
-          <span className="flex-1"><span className="flex items-center gap-1.5 text-[19px] font-bold tracking-[-0.3px]" style={{ color: '#FC4C02' }}><StravaMark className="h-[22px] w-[22px]" />STRAVA</span></span>
-          {strava ? (
-            <span className="flex items-center gap-1 rounded-full bg-[#E3F4EA] px-2.5 py-1 text-[13px] font-bold text-[#0E7A3C]"><Check className="h-[15px] w-[15px]" strokeWidth={3} aria-hidden />{ts('connected')}</span>
-          ) : (
-            <button type="button" onClick={() => router.push('/dashboard/profile?tab=datasource')} className="flex min-h-[44px] items-center gap-0.5 text-[14px] font-bold" style={{ color: BLUE }}>{ts('connect')}<ChevronLeft className="h-4 w-4" aria-hidden /></button>
-          )}
-        </div>
-        <button type="button" onClick={connectGarmin} className="flex min-h-[74px] w-full items-center gap-3 text-start">
-          <span className="flex-1">
-            {/* eslint-disable-next-line @next/next/no-img-element -- the official Garmin logo (public/images/brands) */}
-            <img src="/images/brands/garmin.svg" alt="Garmin" className="h-[22px] w-auto" />
-            <span className="mt-1.5 block text-[13.5px] font-semibold" style={{ color: '#6B6C76' }}>{ts('watch_garminHint')}</span>
-          </span>
-          <span className="flex items-center gap-0.5 text-[14px] font-bold" style={{ color: BLUE }}>{ts('connect')}<ChevronLeft className="h-4 w-4" aria-hidden /></span>
-        </button>
-      </div>
-      <div className="mt-3 flex items-start gap-3 rounded-[18px] bg-[#ECEAE3] p-3.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white" style={{ color: INK }}><Watch className="h-[18px] w-[18px]" aria-hidden /></span>
-        <p className="text-[14.5px] leading-snug" style={{ color: INK }}><b className="block text-[15.5px] font-bold" style={{ color: INK }}>{ts('watch_bothTitle')}</b>{ts('watch_bothBody')}</p>
-      </div>
-    </Shell>
-  );
-}
-
-// ── 3 · notifications ───────────────────────────────────────────────────────
+// ── 2 · notifications ───────────────────────────────────────────────────────
 function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boolean; error: string | null }) {
   const ts = useTranslations('setupGate');
   // The lock screen in the reader's language (he-IL as before for Hebrew).
@@ -293,7 +239,7 @@ function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boole
     { when: ts('push_yesterday'), text: ts('push_note2') },
   ];
   return (
-    <Shell step={3} title={ts('push_title')} sub={ts('push_sub')}
+    <Shell step={2} title={ts('push_title')} sub={ts('push_sub')}
       foot={<>
         {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
         <Primary onClick={onEnable} disabled={busy} className="gap-2"><Bell className="h-[19px] w-[19px]" strokeWidth={2.4} />{busy ? ts('push_wait') : ts('push_enable')}</Primary>
@@ -326,7 +272,7 @@ function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boole
   );
 }
 
-// ── 4 · details ─────────────────────────────────────────────────────────────
+// ── 3 · details ─────────────────────────────────────────────────────────────
 const HEIGHTS = Array.from({ length: 81 }, (_, i) => 140 + i);
 const WEIGHTS = Array.from({ length: 91 }, (_, i) => 40 + i);
 
@@ -413,7 +359,7 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
   );
 
   return (
-    <Shell step={4} title={left > 0 ? ts('details_left', { left }) : ts('details_allFilled')} sub={confirming ? t('confirmPrefilled') : ts('details_sub')}
+    <Shell step={3} title={left > 0 ? ts('details_left', { left }) : ts('details_allFilled')} sub={confirming ? t('confirmPrefilled') : ts('details_sub')}
       foot={<>
         {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
         {/* Something was emptied while the question is up: no "yes" to press until it is filled. */}
@@ -551,7 +497,6 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
   const [installLater, setInstallLater] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
-  const [watchError, setWatchError] = useState<string | null>(null);
   // Somebody who walked at least one step sees the closing screen once it is all done.
   const [walked, setWalked] = useState(false);
   const [closed, setClosed] = useState(false);
@@ -565,7 +510,6 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
       // "Continue in the browser" passes the step without claiming an install.
       installed: standalone,
       browserChosen: installLater || !!data.browserChosen,
-      garmin: !!data.garmin, strava: !!data.strava, noWatch: !!data.noWatch,
       // An iPhone's Safari tab cannot be asked for notifications (only the installed app
       // can): somebody who chose "continue in the browser" is not stuck on a step that fails.
       push: !!data.push || (iosTab && !standalone),
@@ -599,18 +543,6 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
           await refresh();
         } catch { /* holds for this visit; asked again next time */ }
       })();
-    }} />;
-  }
-  if (at === 'watch') {
-    return <WatchStep strava={!!data?.strava} busy={busy} error={watchError} onNoWatch={async () => {
-      setBusy(true); setWatchError(null);
-      try {
-        const res = await fetch(KEY, { method: 'PATCH', headers: await apiHeaders(true), body: JSON.stringify({ noWatch: true }) });
-        if (!res.ok) throw new Error(String(res.status));
-        await refresh();
-      } catch {
-        setWatchError(ts('saveFailed')); // this step blocks the app: silence here looked like a dead button
-      } finally { setBusy(false); }
     }} />;
   }
   if (at === 'push') {
