@@ -493,6 +493,7 @@ const NATIVE_KEYS = [
   "native_trainee_week_ways",
   "native_one_share_sheet",
   "native_share_simple",
+  "native_club_numbers",
   "native_new_look",
   "native_outside_switches",
   "native_release_tester",
