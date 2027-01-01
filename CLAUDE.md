@@ -1170,6 +1170,11 @@ for one coach's trainees, and another trainee's week as a draft (`/api/plan-buil
 `body.packWeeks[n]` on the club's version, and `weekly_plans` then holds three lists plus `builder`: read a club week by lane, never `workouts` alone, and
 write the row only through `rowOf` (`lib/plan-builder/pack-weeks.ts`). A coach reads and writes only their own trainees; no new personal data is read.
 
+Recorded change, **2027-01-01** (Ofer's ask; no migration, no new reader): the academy manager and admins choose an applicant's track and level on
+the card, and may move them to the club and back (`place`, `to_club`, `from_club` in `PATCH /api/academy/candidates`, `lib/academy/place-server.ts`).
+Written in the form's own answers, kept apart in `intake.staffPlace`; only the account the academy's form opened is written, never a member's. The
+intake has **seven** stages: read events through `lib/academy/funnel.ts`, where an old `intro_call` is the call. Pinned by `src/__tests__/academyPlace.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
