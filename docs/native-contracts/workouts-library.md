@@ -139,6 +139,18 @@ A row that is there is never changed or replaced.
   admin or a club coach. `200 { saved: true, item }`, `200 { already: true }`, `409 same_name`, `409 changed` (another version is there by
   now, nothing written), `403 not_yours`, `404 gone`. No week, delivery or watch changes.
 
+# The shelf in order (`workout_book_tidy`, off, opened by an admin, 1.1.2027)
+
+With `workout_book_history` on, `GET /api/workouts/library?history=1` answers the same shape, and its list is in order
+(`src/lib/workouts/book-tidy.ts`). Nothing is written and every id is the id of a row that was there before.
+
+- `name` and `workout.name` say the main part: `7 × 1 ק״מ`, `14 + 7 + 7 ק״מ`, `קל 45–65 דק׳`. The coach's own name stands in front:
+  `ITALIAN MEDIO, 20 ק״מ`. A day of the week is never a name.
+- `type` is by the main part, out of the same six. Blocks without a rest that make a long run are `long_run`; fast and slow in turns are `fartlek`.
+- The same main part under other days' names, or in other paces, is one workout: the newest row of each pack stays, with `usedOn` of them all.
+- Left out: a version of a published week that was replaced before it went out, and a warm-up that stands by itself.
+- A workout saved by hand (`byHand`) is as it was. `POST` and `PATCH` read the book as it is, so `replaces` and `id` work as before.
+
 # Item 159: no workout twice under two names (`workout_book_no_duplicates`, off, opened by an admin)
 
 **מה המשתמש רואה:** אימון חדש חייב שם. אם יש כבר אימון עם אותם צעדים ואותם קצבים, רואים "כבר יש אימון כזה: <שם>" ובוחרים: להשתמש בקיים, או לשמור בכל זאת בשם אחר.
