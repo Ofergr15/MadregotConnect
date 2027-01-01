@@ -11,8 +11,9 @@ vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: { template: string; su
 import {
   academyAcceptedEmail, academyExistingFormEmail, academyInviteEmail, academyMoveInEmail,
   notifyAdminNewSignupRequest, notifyAdminNewUser, notifyEntryNudge, notifyJoinReminder,
-  notifyRegistrationApproved, notifyRegistrationReceived, notifyUserApproved,
+  notifyAccountClosed, notifyAthleteClaim, notifyFormAccountClosed, notifyRegistrationApproved, notifyRegistrationReceived, notifyUserApproved,
 } from '@/lib/email';
+import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { newApplicantSubject, renderAcademyNewApplicant } from '@/lib/email/academy-new-applicant';
 
 const text = (html: string) => html.replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
@@ -95,6 +96,18 @@ describe('a pack is "דבוקה", and only for somebody who has one', () => {
       expect(last().text).toContain(words);
       expect(last().text).not.toContain('ברוכים');
     }
+  });
+});
+
+describe('rare cases go to the owner alone', () => {
+  it('a closed account and a Strava claim: never to the person', async () => {
+    await notifyAccountClosed({ email: 'a@example.com', name: 'Dana' });
+    await notifyFormAccountClosed({ email: 'a@example.com', name: 'Dana' });
+    await notifyAthleteClaim({ email: 'a@example.com', token: 'tok', stravaName: 'D', targetName: 'Dana', athleteId: 'x' });
+    expect(h.sent).toHaveLength(3);
+    for (const m of h.sent) expect(m).toMatchObject({ to: [SUPER_USER_EMAIL] });
+    for (const m of h.sent) expect(m).not.toHaveProperty('athleteId');
+    expect(last().html).toContain('/claim/tok');
   });
 });
 

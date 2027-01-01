@@ -1,9 +1,10 @@
 // POST /api/public/signup from a removed or disconnected member: never "you already have an
-// account" when the truth reached their inbox. Everybody else is answered as before. The real
+// account" when the owner was told. Everybody else is answered as before. The real
 // route on an in-memory DB; synthetic people only, no mail leaves.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID as uuid } from 'node:crypto';
 import { createMemoryDb } from './helpers/memory-db';
+import { SUPER_USER_EMAIL } from '@/lib/constants';
 
 let broken: 'select' | 'insert' | null = null;
 const make = () => createMemoryDb({
@@ -22,7 +23,7 @@ const make = () => createMemoryDb({
 let db = make();
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => db.client.from(t) }) }));
 
-const sent = vi.hoisted(() => [] as Array<{ template: string; to: string; replyTo?: string; html: string }>);
+const sent = vi.hoisted(() => [] as Array<{ template: string; to: string | string[]; replyTo?: string; html: string }>);
 let mail: { ok: boolean; code?: string } | 'throws' = { ok: true };
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: (typeof sent)[number]) => { if (mail === 'throws') throw new Error('down'); sent.push(m); return mail; } }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async () => {} }));
@@ -62,11 +63,11 @@ describe('as before', () => {
 });
 
 describe.each(['removed', 'disconnected'])('%s', (who) => {
-  it('"new" with no key, and the truth by mail with a way to write to staff', async () => {
+  it('"new" with no key, and only the owner is mailed', async () => {
     expect(await send(who)).toEqual(NEW);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ template: 'signup_account_closed', to: `${who}@example.test`, replyTo: expect.stringContaining('@') });
-    for (const w of ['היי Dana', 'הוא לא פעיל', 'לא נפתחה בקשה חדשה', 'משיבים למייל הזה', 'אפשר להתעלם מהמייל']) expect(sent[0].html).toContain(w);
+    expect(sent[0]).toMatchObject({ template: 'signup_account_closed', to: [SUPER_USER_EMAIL] });
+    for (const w of ['Dana Levi', `${who}@example.test`, 'לא נפתחה בקשה חדשה', 'לא נשלח שום מייל לאדם הזה']) expect(sent[0].html).toContain(w);
   });
 
   it('opens no request: only the note that a member sent the form, as before', async () => {

@@ -82,10 +82,10 @@ function maskEmail(email: string): string {
 async function sendCode(supabase: Db, email: string, request: Request): Promise<Response> {
   const member = await memberFor(supabase, email);
   if (!member) {
-    // Gap 6: a removed member is told why — in their inbox, never on this screen,
-    // which answers the same { ok } as for a stranger. The send window still
-    // applies (a placeholder row with an unusable hash counts it), so the form
-    // cannot be used to flood that inbox either.
+    // Gap 6: a removed member asked. The owner is told, and nobody else (Ofer, 2027-01-01);
+    // this screen answers the same { ok } as for a stranger, and says to write to the staff
+    // when no code comes. The send window still applies (a placeholder row with an unusable
+    // hash counts it), so the form cannot be used to flood the owner either.
     const closed = await closedMemberFor(supabase, email);
     if (closed) {
       const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();

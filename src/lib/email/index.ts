@@ -1,4 +1,4 @@
-import { APP_URL } from '@/lib/constants';
+import { APP_URL, SUPER_USER_EMAIL } from '@/lib/constants';
 import { SETUP_GATE_FOR_ALL } from '@/lib/setup/flag';
 import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
@@ -388,52 +388,44 @@ export async function notifyAdminJoinCodeLoad(): Promise<SendResult> {
   });
 }
 
-/**
- * BUILD-BRIEF gap 6. A removed/disconnected member who asks for a sign-in code used
- * to get nothing — "send" always answers ok (so the form can't test addresses), and
- * the app said "code sent" forever. The answer now goes where only they can read it:
- * their own inbox, in place of the code. The screen stays generic for everybody.
- */
-export async function notifyAccountClosed(user: { email: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
+// ── Rare cases ───────────────────────────────────────────────────────────────
+//
+// Ofer, 2027-01-01: nobody but the owner is ever mailed about these, and the owner settles them.
+// The address is fixed here; what the person wrote is only in the body.
+
+/** One rare case, to the owner alone. No `athleteId` on it, so no screen reads it as a mail to that person. */
+function ownerCase(template: string, subject: string, p: { title: string; line: string; rows: Array<[string, string | null | undefined]>; cta?: { label: string; href: string }; note?: string }): Promise<SendResult> {
   return sendEmail({
-    template: 'account_closed_login',
-    to: user.email,
-    subject: 'החשבון שלך במדרגות לא פעיל',
-    athleteId: user.athleteId ?? null,
+    template,
+    to: [SUPER_USER_EMAIL],
+    subject,
     html: renderEmail({
-      eyebrow: 'כניסה לאפליקציה',
-      title: hi(user.name, 'החשבון שלך לא פעיל'),
-      preheader: 'ביקשת קוד כניסה, אבל החשבון הזה סגור',
-      paragraphs: [
-        'ביקשת קוד כניסה, אבל החשבון שלך במדרגות לא פעיל, ולכן לא נשלח קוד.',
-        'בא לך לחזור לרוץ איתנו, או שזו טעות? כותבים לצוות המועדון בוואטסאפ.',
-      ],
-      notes: ['לא ביקשת קוד? אפשר להתעלם מהמייל.'],
+      eyebrow: 'רק אליך',
+      title: p.title,
+      preheader: p.line,
+      paragraphs: [p.line],
+      rows: p.rows,
+      ...(p.cta ? { cta: p.cta } : {}),
+      notes: [p.note ?? 'לא נשלח שום מייל לאדם הזה.'],
     }),
   });
 }
 
-/**
- * The public form was sent with a removed or disconnected member's address
- * (lib/onboarding/known-address-mail). What is true goes to that inbox only.
- */
+/** A removed or disconnected member asked for a sign-in code. The screen stays the same as for anybody. */
+export async function notifyAccountClosed(user: { email: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
+  return ownerCase('account_closed_login', 'חשבון לא פעיל מנסה להיכנס', {
+    title: user.name || user.email,
+    line: 'התבקש קוד כניסה לחשבון שלא פעיל. לא נשלח קוד.',
+    rows: [['שם', user.name], ['אימייל', user.email]],
+  });
+}
+
+/** The public form was sent with a removed or disconnected member's address (lib/onboarding/known-address-mail). */
 export async function notifyFormAccountClosed(user: { email: string; name?: string | null; athleteId?: string | null }): Promise<SendResult> {
-  return sendEmail({
-    template: 'signup_account_closed',
-    to: user.email,
-    subject: 'לגבי הבקשה להצטרף למדרגות',
-    replyTo: ADMIN_EMAIL,
-    athleteId: user.athleteId ?? null,
-    html: renderEmail({
-      eyebrow: 'מועדון הריצה של מדרגות',
-      title: hi(user.name, 'החשבון שלך לא פעיל'),
-      preheader: 'כדי לחזור, כותבים לצוות המועדון',
-      paragraphs: [
-        'קיבלנו טופס הצטרפות מהכתובת הזו. כבר יש לך חשבון במדרגות, והוא לא פעיל, ולכן לא נפתחה בקשה חדשה.',
-        'בא לך לחזור לרוץ איתנו, או שזו טעות? פשוט משיבים למייל הזה.',
-      ],
-      notes: ['לא שלחת טופס הצטרפות? אפשר להתעלם מהמייל, שום דבר לא השתנה.'],
-    }),
+  return ownerCase('signup_account_closed', 'חשבון לא פעיל ביקש להצטרף שוב', {
+    title: user.name || user.email,
+    line: 'נשלח טופס הצטרפות מכתובת של חשבון שלא פעיל. לא נפתחה בקשה חדשה.',
+    rows: [['שם', user.name], ['אימייל', user.email]],
   });
 }
 
@@ -623,48 +615,24 @@ export async function notifyRegistrationApproved(user: {
 }
 
 /**
- * "מישהו התחבר עם Strava ואומר שזה אתה" — the claim link (migration 098).
- *
- * The only mail in this file whose click MERGES two accounts, so it is written to
- * be read carefully rather than tapped reflexively: it names the account being
- * claimed, says what happens, and says what to do if it wasn't them. The recipient
- * is the one person who can tell, because it goes only to the address their own
- * roster row is keyed on — which is exactly what makes it proof.
- *
- * ⚠️ Never include the shell's Strava name in the SUBJECT. If this arrives at the
- * wrong mailbox (a mistyped address that happens to belong to another member), the
- * subject line is the part that leaks, and "someone called X is trying to reach
- * your account" is a name we were not asked to hand out.
+ * "I already have an account" from a Strava sign-in (api/auth/claim-member): the owner decides whether it is the
+ * same person, and the link joins the two accounts. The link is the authorisation, so it goes to nobody else.
  */
 export async function notifyAthleteClaim(claim: {
+  /** The address they typed, which is the one on the account. */
   email: string;
   token: string;
-  /** The Strava display name doing the asking — shown in the body, not the subject. */
   stravaName?: string | null;
-  /** The name on the account being claimed, so the reader knows which one this is. */
+  /** The name on the account being claimed. */
   targetName?: string | null;
   athleteId?: string | null;
 }): Promise<SendResult> {
-  const who = (claim.stravaName || '').trim();
-  return sendEmail({
-    template: 'athlete_claim',
-    to: claim.email,
-    subject: 'חיבור חשבון Strava למדרגות',
-    athleteId: claim.athleteId ?? null,
-    html: renderEmail({
-      eyebrow: 'אישור חיבור חשבון',
-      title: hi(claim.targetName, 'החיבור הזה שלך?'),
-      // No name here either, for the same reason it stays out of the subject: the
-      // preview line is shown on a locked screen.
-      preheader: 'התחברות דרך Strava מבקשת להתחבר לחשבון שלך. לא ביקשת? אין מה לעשות.',
-      paragraphs: [
-        `התחברות חדשה דרך Strava${who ? ` בשם ${who}` : ''} מבקשת להתחבר לחשבון שלך במדרגות${claim.targetName ? ` (${claim.targetName})` : ''}. זה החיבור שלך?`,
-        'אם כן, הכפתור מחבר את השניים לחשבון אחד. הכול נשאר, ומעכשיו אפשר להיכנס גם דרך Strava.',
-        'אם לא, אין צורך לעשות דבר. בלי הלחיצה שום דבר לא קורה.',
-      ],
-      cta: { label: 'כן, זה אני · לחיבור', href: `${APP_URL}/claim/${claim.token}` },
-      notes: ['הקישור אישי, חד-פעמי ותקף לחצי שעה. לא מעבירים אותו הלאה.'],
-    }),
+  return ownerCase('athlete_claim', 'בקשה לחבר חשבון Strava', {
+    title: 'אותו אדם?',
+    line: 'הגיעה בקשה לחבר כניסה דרך Strava לחשבון קיים במדרגות. הכתובת לא אומתה, אז כדאי לוודא לפני שמחברים.',
+    rows: [['השם ב-Strava', claim.stravaName], ['החשבון במדרגות', claim.targetName], ['האימייל שנכתב', claim.email]],
+    cta: { label: 'לחיבור החשבונות', href: `${APP_URL}/claim/${claim.token}` },
+    note: 'לא נשלח שום מייל לאדם הזה. הקישור לשימוש אחד ותקף לשבוע. זה לא אותו אדם? אין מה לעשות.',
   });
 }
 
