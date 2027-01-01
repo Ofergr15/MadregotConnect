@@ -35,7 +35,8 @@ export const JOURNEY = {
   red: '#B42318',
 } as const;
 
-/** The header: the stairs photo and the club logo. `compact` for in-flow screens (install steps): words only. */
+/** The header: the stairs photo, and under it the club logo and the words, all centred. `compact` for screens that ask
+ *  something (the steps): no photo or logo, the words at the start side. */
 export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, top }: {
   eyebrow?: ReactNode; title: ReactNode; subtitle?: ReactNode; compact?: boolean;
   /** Replaces the club logo, e.g. the member's initial. */
@@ -47,13 +48,13 @@ export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, 
   return (
     <header className="text-ink-900">
       {!compact && (
-        <div className="relative h-[calc(104px+env(safe-area-inset-top))] overflow-hidden md:h-[140px] md:rounded-t-[28px]">
+        <div className="relative h-[calc(84px+env(safe-area-inset-top))] overflow-hidden md:h-[140px] md:rounded-t-[28px]">
           <Image src="/images/signup-stairs.jpg" alt="" fill priority sizes="(min-width: 768px) 880px, 100vw" className="object-cover object-[50%_40%]" />
         </div>
       )}
-      <div className={cn('relative px-5', compact ? 'pb-2 pt-[max(16px,env(safe-area-inset-top))]' : '-mt-6 rounded-t-[28px] bg-[#F6F5F1] pb-1 pt-[26px] md:bg-white md:px-7')}>
+      <div className={cn('relative px-5', compact ? 'pb-2 pt-[max(16px,env(safe-area-inset-top))]' : '-mt-6 rounded-t-[28px] bg-[#F6F5F1] pb-1 text-center pt-[26px] md:bg-white md:px-7')}>
         {top}
-        {!compact && (badge ?? <Image src="/images/madregot-club-logo.png" alt={t('logoAlt')} width={168} height={44} className="h-11 w-auto" />)}
+        {!compact && (badge ?? <Image src="/images/madregot-club-logo.png" alt={t('logoAlt')} width={168} height={44} className="mx-auto h-11 w-auto" />)}
         {eyebrow && <p className={cn('text-[15px] font-semibold', compact ? '' : 'mt-4')} style={{ color: JOURNEY.eyebrow }}>{eyebrow}</p>}
         <h1 className={cn('font-bold leading-[1.15] tracking-tight', compact ? 'text-[24px]' : 'mt-1 text-[30px]')}>{title}</h1>
         {subtitle && <p className="mt-1.5 text-[16px] leading-snug" style={{ color: JOURNEY.headerSub }}>{subtitle}</p>}

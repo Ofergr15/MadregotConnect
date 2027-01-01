@@ -541,7 +541,7 @@ export default function JoinPage() {
             <JourneyHero
               eyebrow={eyebrowText}
               title={skippedGarmin ? to('registrationComplete') : t('youreConnected')}
-              subtitle={skippedGarmin ? to('canConnectLater') : t('garminLinkedCoach')}
+              subtitle={skippedGarmin ? undefined : t('garminLinkedCoach')}
             />
           }
           actions={<PrimaryButton href={doneHref}>{skippedGarmin ? t('signInToApp') : existing || academy ? t('toAcademy') : t('viewProgram')}</PrimaryButton>}
@@ -739,19 +739,6 @@ export default function JoinPage() {
             which Strava's read-only API cannot do. */}
         {onConnectStep && !showGarminForm && (
           <div className="space-y-4 animate-fade-in">
-            {garminReady && (
-              <div className="bg-accent-600/10 border border-accent-600/30 rounded-2xl p-4 flex items-start gap-3">
-                <span className="bg-accent-600/20 w-9 h-9 rounded-full flex items-center justify-center shrink-0">
-                  <Watch className="h-4 w-4 text-accent-600" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-ink-700">{t('garminAlreadyConnected')}</p>
-                  <p className="text-13 text-ink-400 mt-1 leading-relaxed">{t('garminAlreadyConnectedDesc')}</p>
-                </div>
-                <CheckCircle2 className="h-5 w-5 text-accent-600 shrink-0" />
-              </div>
-            )}
-
             <button
               type="button"
               onClick={handleStravaConnect}
@@ -768,7 +755,7 @@ export default function JoinPage() {
               )}
             </button>
             <p className="text-13 text-ink-400 leading-relaxed text-center">
-              {garminReady ? t('stravaWhyGarmin') : t('stravaWhy')}
+              {t('stravaWhy')}
             </p>
             {/* Strava's authorize page offers SIGNUP to anyone who isn't already
                 signed in on this device, and a member who takes that door gets an
