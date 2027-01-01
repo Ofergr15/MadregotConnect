@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**776 enablement keys**: 246 server-gated, 16 read only by web UI, 0 read only on the native branch, **514 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**778 enablement keys**: 247 server-gated, 16 read only by web UI, 0 read only on the native branch, **515 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -211,7 +211,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `perf_get_memo` | זיכרון בקשות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `profile_trend` | מגמה בפרופיל (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `run_chat` | צ׳אט ריצה (אפליקציה) | off |  | `app/api/run-chat/[chatId]/plan/route.ts`, `lib/youth/chat.ts` | — | — | — | server-gated |
-| `search` | חיפוש (אפליקציה) | off |  | — | — | `app/(app)/dashboard/club-updates/page.tsx`, `app/(app)/dashboard/roles/page.tsx` +16 | — | catalog-only |
+| `search` | חיפוש (אפליקציה) | off |  | — | — | `app/(app)/dashboard/club-updates/page.tsx`, `app/(app)/dashboard/roles/page.tsx` +17 | — | catalog-only |
 | `teammate_full` | פרופיל חבר מלא (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_pack_stories` | סטוריז דבוקה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_u21_admin` | הרשמות U21 (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
@@ -428,7 +428,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `workout_library_save` | ספריית אימונים: שמירת אימון לספר מתוך המתכנן | off |  | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts` | — | server-gated |
 | `workout_book_history` | ספר האימונים: כל האימונים מהתוכניות שפורסמו, ועדכון אימון שנשמר ביד | off |  | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts`, `lib/workouts/book-save-new.ts` +1 | — | server-gated |
 | `workout_book_no_duplicates` | ספר האימונים: אותו אימון לא נשמר פעמיים בשמות שונים | off |  admin-only | `lib/workouts/library.ts` | — | `app/api/academy/library/import/route.ts`, `app/api/academy/library/route.ts` +4 | — | server-gated |
-| `workout_book_tidy` | ספר האימונים: שם וסוג לפי האימון עצמו, וכל אימון פעם אחת | off |  admin-only | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts` | — | server-gated |
+| `workout_book_tidy` | ספר האימונים: שם וסוג לפי האימון עצמו, וכל אימון פעם אחת | off |  admin-only | `lib/workouts/library.ts` | — | `app/api/academy/library/route.ts`, `app/api/workouts/library/route.ts` +1 | — | server-gated |
 | `book_club_to_trainee` | ספר האימונים: אימון של המועדון נכנס לשבוע של מתאמן אחד בקצבים שלו | off |  admin-only | `lib/academy/club-fit-server.ts` | — | `app/api/academy/day-plan/club-fit/route.ts`, `app/api/academy/day-plan/route.ts` +1 | — | server-gated |
 | `pack_manage_right` | מי מנהל את הדבוקות של המועדון: הרשאה אחת בשם | off |  admin-only | `lib/groups/pack-manage-right.ts` | — | `app/api/admin/pack-people/route.ts`, `app/api/athletes/route.ts` +3 | — | server-gated |
 | `academy_manages_club_packs` | מי מנהל את הדבוקות של המועדון: גם מנהל האקדמיה, בדבוקות 1-3 | on |  admin-only | `lib/groups/pack-manage-right.ts` | — | `app/api/admin/pack-move/route.ts`, `app/api/admin/pack-people/route.ts` +1 | — | server-gated |
@@ -545,7 +545,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `staff_new_device_step` | כניסה: טלפון חדש של הצוות מחכה לאישור | off |  admin-only | `lib/auth/phone-step.ts` | — | — | — | server-gated |
 | `signin_any_case` | כניסה: אותיות גדולות או קטנות במייל לא משנות | off |  admin-only | — | — | `app/api/athletes/connect/route.ts`, `app/api/auth/email-code/route.ts` +3 | — | catalog-only |
 | `removed_reason_line` | כניסה: שורה שמסבירה למי שהוסרו למה יצאו מהחשבון | off |  admin-only | — | — | `lib/auth/ended-line.ts` | — | catalog-only |
-| `signin_neutral_answer` | כניסה עם מייל: אותה תשובה לכל כתובת (לכל המועדון) | off |  admin-only | `lib/auth/neutral-answer.ts` | — | `app/api/auth/email-code/route.ts`, `app/welcome/page.tsx` +1 | — | server-gated |
+| `signin_neutral_answer` | כניסה עם מייל: אותה תשובה לכל כתובת (לכל המועדון) | off |  admin-only | `lib/auth/neutral-answer.ts` | — | `app/api/auth/email-code/route.ts`, `components/auth/EmailCodeSheet.tsx` | — | server-gated |
 | `signin_password` | כניסה: סיסמה שבוחרים, ואחריה קוד במייל | off |  admin-only | `app/api/auth/password/forgot/route.ts`, `app/api/auth/password/route.ts`, `app/api/public/join/password/route.ts` | — | `app/api/me/password/route.ts`, `lib/auth/member-password.ts` +1 | — | server-gated |
 | `join_account_first` | הרשמה חדשה: קודם חשבון, אחר כך טופס, וחשבון אחד לכל אדם (לכל המועדון) | off |  admin-only | `lib/auth/apple-signin.ts`, `lib/auth/one-account.ts` | — | `app/api/admin/registrations/approve/route.ts`, `app/api/auth/apple/route.ts` +3 | — | server-gated |
 | `staff_password_reset` | כניסה: אדמין שולח לחבר קישור לבחירת סיסמה | off |  admin-only | — | — | `lib/auth/password-link-switch.ts`, `lib/auth/password-link.ts` | — | catalog-only |
@@ -747,6 +747,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_outside_switches` | גרסאות: Firebase יכול לסגור כל מסך ולפתוח מסכים חדשים; כבוי = שום דבר לא נשלח ל-Google (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_release_tester` | גרסאות: בודק או בודקת של גרסאות, לפי אדם; לא פותח שום מסך (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_feed_new` | פיד חדש: רשימה אחת בלי לשוניות, מפות בצבע, ריצה משותפת בכרטיס אחד והודעות המועדון (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_chat_look` | הצאט בעיצוב החדש: פנים לכל שיחה, תמונת הפרופיל לפני הצבע, ומסך "למי כותבים?" לפי דבוקה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_library_r3` | ספר האימונים: לפי סוג אימון, מיון אחד ושם מלא על כל כרטיס (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `group_weeks` | מתכנן אחד: שבוע לדבוקה אחת או לקבוצה באקדמיה, והעתקת שבוע ממתאמן אחר | off |  admin-only | `app/api/plan-builder/weeks/[week]/copy-last/route.ts`, `lib/plan-builder/group-week-gate.ts` | — | `app/api/plan-builder/group-week/route.ts`, `lib/plan-builder/group-week.ts` +2 | — | server-gated |
 | `native_one_planner` | מתכנן אחד לכולם: קודם למי השבוע, ואז אותם עמודים למועדון ולמתאמן (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
@@ -808,7 +809,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `signup_approved_mail_app` | הרשמה: מייל האישור למי ששלח מהאפליקציה, בלי הוראות התקנה (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | — | — | server-gated |
 | `approved_app_link` | הרשמה: קישור להורדת האפליקציה לאייפון במייל האישור ובדף ההצטרפות (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | `lib/onboarding/app-link.ts` | — | server-gated |
 | `signup_pending_words` | הרשמה באתר: שתי שורות הסבר במסך ההמתנה (לכל המועדון) | off | yes admin-only | — | — | `components/onboarding/SignupPendingWords.tsx` | — | catalog-only |
-| `web_signup_v3` | הרשמה באתר: העיצוב החדש, ארבעה מסלולים בדף אחד (לכל המועדון) | on |  admin-only | `lib/join/signup-flow-server.ts` | — | `app/register/layout.tsx`, `app/u21/page.tsx` +2 | — | server-gated |
+| `web_signup_v3` | הרשמה באתר: העיצוב החדש, ארבעה מסלולים בדף אחד (לכל המועדון) | on |  admin-only | `lib/join/signup-flow-server.ts` | — | `app/academy/page.tsx`, `app/join/onboard/layout.tsx` +5 | — | server-gated |
 | `signup_mail_follows_routing` | הרשמה: המייל על בקשה חדשה נשלח למי שנבחר במסך ההתראות (לכל המועדון) | off |  admin-only | `lib/notifications/signup-mail.ts` | — | `lib/email/index.ts` | — | server-gated |
 | `shared_address_room` | הרשמה: מקום להרבה אנשים מאותה רשת, לשעות של אירוע (לכל המועדון) | off |  admin-only | `lib/onboarding/shared-address.ts` | — | — | — | server-gated |
 | `club_week_club_staff_only` | השבוע של המועדון: רק צוות המועדון שומר, מפרסם, מוחק ושולח אותו (לכל המועדון) | off |  admin-only | `lib/plans/write-gate.ts` | — | `lib/plan-builder/route-helpers.ts` | — | server-gated |
