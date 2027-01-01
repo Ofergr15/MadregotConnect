@@ -10,7 +10,7 @@ import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
-// GET /api/coach/volume?weeks=8[&week=plan → Sunday to Saturday weeks]
+// GET /api/coach/volume?weeks=8[&week=plan → Sunday to Saturday weeks][&runs=1 → each athlete's runs in every week, `runsSeries`]
 // Team volume overview: every active athlete's recent weekly km, so a coach can
 // spot who's ramping up or dropping off at a glance. Staff-only
 // (coach/admin/academy_coach, or super-user), from the verified session. Returns
@@ -33,6 +33,7 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const choice = weekChoiceOf(request);
+    const withRuns = searchParams.get('runs') === '1';
     // Active roster (name/squad).
     const { data: athletes, error: rosterError } = await supabase
       .from('athletes')
@@ -78,6 +79,7 @@ export async function GET(request: Request) {
         series,
         thisWeekKm,
         thisWeekRuns,
+        ...(withRuns ? { runsSeries } : {}),
         deltaKm: round1(thisWeekKm - prevWeekKm),
         avgKm,
         peakKm: series.reduce((mx, k) => (k > mx ? k : mx), 0),

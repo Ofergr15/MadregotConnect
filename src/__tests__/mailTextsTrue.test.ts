@@ -33,11 +33,10 @@ describe('sign in first, install last: the circles agree with the text', () => {
   ];
   it.each(wayIn)('%s', async (_n, build) => {
     const html = await build();
-    // Three short steps say it all, and the reminder is one line and one button (Ofer, 2027-01-01).
+    // No app link: one card, the same in every mail, that says it is for both kinds of phone (Ofer, 2027-01-01).
     expect(circles(html)).toEqual([]);
-    if (!['48-hour reminder', 'never came in'].includes(_n)) expect(text(html)).toMatch(/לוחצים על הכפתור בטלפון.*מאשרים את הפרטים ונכנסים.*מוסיפים למסך הבית/);
-    // One length for the same three steps, wherever it is said.
-    expect(text(html)).toContain('שלוש דקות');
+    expect(text(html)).toMatch(/באייפון ובאנדרואיד.*לכניסה.*נכנסים לאתר עם Strava או עם קוד למייל הזה.*Safari.*מוסיפים אותו למסך הבית/);
+    expect(html).toContain('/join/t"');
     expect(text(html)).not.toMatch(/דקה אחת|לוקח(ת)? דקה|להתקין את האפליקציה ולהיכנס/);
   });
   it('one mail for one thing: the reminder and the staff nudge, a new and an existing trainee', async () => {
@@ -49,7 +48,7 @@ describe('sign in first, install last: the circles agree with the text', () => {
   });
   it('somebody already signed in only installs, then comes in, and no personal link is promised', async () => {
     await notifyUserApproved({ name: 'Dana', email: 'a@example.com', via: 'strava' });
-    expect(last().text).toMatch(/מוסיפים למסך הבית.*נכנסים עם Strava/);
+    expect(last().text).toMatch(/נכנסים לאתר עם Strava.*מוסיפים אותו למסך הבית/);
     expect(last().text).not.toContain('הקישור אישי');
   });
   it('"we got it" says what was sent and promises nothing', async () => {
@@ -130,4 +129,23 @@ describe('staff mails', () => {
       expect(text(renderAcademyNewApplicant({ ...p, ...extra }))).not.toMatch(/מועמד חדש|אותו|שלו|מתאמן קיים|מילא את|הגיע דרך|לרץ|שכבר רץ/);
     }
   });
+});
+
+it('every mail that brings somebody in has both ways, each under the phone it is for', async () => {
+  const appLink = 'https://testflight.apple.com/join/x';
+  const p = { email: 'a@example.com', name: 'Dana', appLink };
+  const mails = [
+    async () => { await notifyRegistrationApproved({ ...p, token: 't' }); return last().html; },
+    async () => { await notifyUserApproved(p); return last().html; },
+    async () => { await notifyEntryNudge(p); return last().html; },
+    async () => { await notifyEntryNudge({ ...p, token: 't' }); return last().html; },
+    async () => { await notifyJoinReminder({ ...p, token: 't' }); return last().html; },
+    async () => academyAcceptedEmail({ name: 'Dana', token: 't', appLink }).html,
+    async () => academyMoveInEmail({ name: 'Dana', token: 't', appLink }).html,
+  ];
+  for (const build of mails) {
+    const html = await build();
+    expect(text(html)).toMatch(/יש לך אייפון\?.*להתקנה באייפון.*יש לך אנדרואיד\?.*דרך האתר\. אין אפליקציה להורדה מהחנות\..*לכניסה לאתר באנדרואיד.*למסך הבית.*שעון ה-Garmin/);
+    expect(html.split(`href="${appLink}"`)).toHaveLength(2);
+  }
 });

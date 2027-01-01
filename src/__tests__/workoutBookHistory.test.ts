@@ -273,3 +273,20 @@ describe('the parts', () => {
     expect(hasWords(item('1', 1, 'a'), '5 ק״מ')).toBe(true);
   });
 });
+
+describe('the shelf in order (`workout_book_tidy`)', () => {
+  const two = () => { tables = { workout_library: [], weekly_plans: [week('w1', 7, packs(6, 200, 'שלישי')), week('w2', 14, packs(6, 210, 'חמישי'))] }; };
+  it('off: a row for every day\'s name, as before', async () => {
+    two();
+    expect(new Set((await get()).body.items.map((i) => i.name))).toEqual(new Set(['שלישי', 'חמישי']));
+  });
+  it('on: one workout by its main part, all its packs, and nothing is written', async () => {
+    two();
+    on = [...on, 'workout_book_tidy'];
+    const { items } = (await get()).body;
+    expect(items.map((i) => `${i.name} ${i.group}`).sort()).toEqual(['6 × 1 ק״מ 1', '6 × 1 ק״מ 2', '6 × 1 ק״מ 3']);
+    expect(items[0].usedOn).toHaveLength(2);
+    expect((await get('&type=intervals&q=6')).body.items).toHaveLength(3);
+    expect(writes).toEqual([]);
+  });
+});

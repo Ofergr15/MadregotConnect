@@ -1,7 +1,9 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { GraduationCap } from 'lucide-react';
 import { academyShareMetadata } from '@/lib/academy/share-metadata';
 import { createServerClient } from '@/lib/supabase/server';
+import { signupFlowSwitches } from '@/lib/join/signup-flow-server';
 import { isRegistrationOpen } from '@/lib/academy/registration';
 
 // Read per request: the manager's open/closed switch must show the moment it flips.
@@ -33,6 +35,8 @@ export default async function AcademyLandingPage({
   searchParams: Promise<{ src?: string }>;
 }) {
   const { src } = await searchParams;
+  // The one sign-up form (`web_signup_v3`). Below is the page as it was, for when that is off.
+  if ((await signupFlowSwitches()).on) redirect(`/register?path=academy&src=${src === 'form' ? 'form' : 'ig'}`);
   const href = `/academy-register?src=${encodeURIComponent(src === 'form' ? 'form' : 'ig')}`;
   const open = await isRegistrationOpen(createServerClient());
   return (

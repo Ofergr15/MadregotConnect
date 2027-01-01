@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { getSupabase } from '@/lib/supabase/client';
+import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
+import { splitName } from '@/lib/academy/intake';
+import { SIGNED_IN_AS_KEY } from '@/lib/join/signup-flow';
 
 // How long the spinner is allowed to be the whole screen before we admit
 // something is wrong. Every path off this page is a redirect, so under normal
@@ -175,6 +178,12 @@ export default function AuthResolvePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** No account: /join/onboard leads to the sign-up form, which fills these in. Not in the address, and never a made-up Strava one. */
+  function keepForSignup(email: string, name: string) {
+    const { firstName, lastName } = splitName(name);
+    try { sessionStorage.setItem(SIGNED_IN_AS_KEY, JSON.stringify(isSyntheticAuthEmail(email) ? {} : { email, first: firstName, last: lastName })); } catch { /* private mode: they type it */ }
+  }
+
   async function resolveRole(
     user: { email?: string | null; user_metadata?: Record<string, unknown> },
     accessToken: string,
@@ -237,6 +246,7 @@ export default function AuthResolvePage() {
       const params = new URLSearchParams({ email, name });
       if (data.missingGroup === false) params.set('skipGroup', '1');
       if (data.missingGarmin === false) params.set('skipGarmin', '1');
+      keepForSignup(email, name);
       router.replace(`/join/onboard?${params.toString()}`);
     } else if (data.athlete) {
       // Set athlete_id BEFORE the pendingApproval branch (not just the
@@ -258,6 +268,7 @@ export default function AuthResolvePage() {
       router.replace('/pending-approval');
     } else {
       const params = new URLSearchParams({ email, name });
+      keepForSignup(email, name);
       router.replace(`/join/onboard?${params.toString()}`);
     }
   }
