@@ -14340,7 +14340,7 @@
     "soon": "Next step",
     "nav": {
       "home": "Overview",
-      "workouts": "Weekly workouts",
+      "workouts": "Planner",
       "people": "Runners, packs and sign-ups",
       "academy": "Academy",
       "broadcast": "Notifications and messages",
@@ -14356,7 +14356,7 @@
       "open": "Open"
     },
     "week": {
-      "title": "Weekly workouts",
+      "title": "Planner",
       "range": "Week {range}",
       "prev": "Previous week",
       "next": "Next week",
