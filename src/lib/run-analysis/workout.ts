@@ -61,8 +61,12 @@ export interface PlanRow {
   ok: number; slow: number; fast: number;
 }
 
+export interface WorkoutSet { meters: number; count: number; continuous: boolean }
+
 export interface Workout {
   title: string;
+  /** What repeats: the length of one round, how many were run, and whether they ran into each other with no rest. */
+  set: WorkoutSet;
   /** "400 ג׳וג" — what the recoveries were, when they were a distance. */
   recoveryMeters: number | null;
   segments: Seg[];
@@ -167,6 +171,59 @@ export function repairStuckOpenStep(laps: WLap[], steps: Map<number, WStep>): WL
   return out;
 }
 
+/** At most this many parts in a name; past it the run is named by its distance. */
+const NAME_PARTS = 4;
+
+/**
+ * The name of a run whose blocks follow each other with no rest. Blocks inside one repeat of the
+ * watch's workout are rounds, not a list: 4 × (six 1 km steps) is "4 × 6 ק״מ", where joining
+ * every block printed "1 + 1 + 1 …" twenty-four times (Ofer, 31.12). Different blocks keep the
+ * club's "14 + 7 + 7 ק״מ".
+ */
+function nameContinuous(blocks: Seg[], all: Seg[], steps: Map<number, WStep>): { title: string; set: WorkoutSet } {
+  const planned = (x: Seg) => (x.step != null && steps.get(x.step)?.distanceM) || x.meters;
+  // The innermost repeat around a step: its first step and the marker that closes it.
+  const markers = [...steps.values()].filter((s) => s.repeatFrom != null && s.stepIndex != null && s.repeatFrom < s.stepIndex);
+  const markerOf = (step: number | null) => step == null ? undefined
+    : markers.filter((m) => m.repeatFrom! <= step && step < m.stepIndex!).sort((x, y) => y.repeatFrom! - x.repeatFrom!)[0];
+  const parts: Array<{ meters: number; count: number }> = [];
+  const named = new Set<WStep>();
+  for (const x of blocks) {
+    const m = markerOf(x.step);
+    if (m && named.has(m)) continue;
+    const kids = !m ? [] : [...new Set(all.filter((s) => s.step != null && s.step >= m.repeatFrom! && s.step < m.stepIndex!).map((s) => s.step!))];
+    // A round counts once its first step was really run, not for the seconds a late press left.
+    const of = (k: number) => all.filter((s) => s.step === k);
+    const rounds = m ? of(kids[0]).filter((s) => s.meters >= planned(s) * 0.6).length : 0;
+    // One round is not a repeat: its blocks are named one by one, like blocks outside any repeat.
+    if (!m || rounds < 2) { parts.push({ meters: planned(x), count: 1 }); continue; }
+    named.add(m);
+    parts.push({ meters: kids.reduce((sum, k) => sum + planned(of(k)[0]), 0), count: rounds });
+  }
+  const km = (m: number) => Math.round(m / 100) / 10;
+  // Equal blocks written one by one, with no repeat around them, are rounds too.
+  if (parts.length > 1 && parts.every((p) => p.count === 1 && km(p.meters) === km(parts[0].meters))) {
+    parts.splice(0, parts.length, { meters: parts[0].meters, count: parts.length });
+  }
+  const main = parts.reduce((x, y) => (y.meters * y.count > x.meters * x.count ? y : x));
+  const title = parts.length === 1 && parts[0].count > 1 && parts[0].meters < 950 ? `${parts[0].count} × ${Math.round(parts[0].meters / 100) * 100}`
+    : parts.length > NAME_PARTS
+    ? `${km(blocks.reduce((sum, x) => sum + x.meters, 0))} ק״מ`
+    : `${parts.map((p) => (p.count > 1 ? `${p.count} × ${km(p.meters)}` : `${km(p.meters)}`)).join(' + ')} ק״מ`;
+  return { title, set: { ...main, continuous: true } };
+}
+
+/**
+ * A name stored before `nameContinuous` (athlete_activities.workout_title): the long chain becomes
+ * its distance, and the empty " ק״מ" becomes nothing, so the reader falls back to the run's name.
+ */
+export function shortStoredTitle(title: string | null | undefined): string | null {
+  const t = (title || '').trim();
+  if (!t || t === 'ק״מ') return null;
+  const chain = /^([\d.]+(?: \+ [\d.]+)+) ק״מ$/.exec(t)?.[1].split(' + ').map(Number);
+  return chain && chain.length > NAME_PARTS ? `${Math.round(chain.reduce((a, b) => a + b, 0) * 10) / 10} ק״מ` : t;
+}
+
 /** The workout's laps merged into its steps, or null when the watch did not run a workout. */
 export function readWorkout(laps: WLap[] | null | undefined, executed: { steps?: WStep[] } | null | undefined, packIndex: number): Workout | null {
   const stepMap = new Map<number, WStep>();
@@ -230,7 +287,8 @@ export function readWorkout(laps: WLap[] | null | undefined, executed: { steps?:
   // The reps are the distance reps of the length that repeats most (10 × 1600, not the 2 km out).
   const cand = segs.filter((s) => s.kind === 'rep');
   const byLen = new Map<number, Seg[]>();
-  for (const s of cand) { const k = Math.round(s.meters / 100) * 100; byLen.set(k, [...(byLen.get(k) || []), s]); }
+  // Pieces of a few metres (buttons pressed in a row) are not what the session is named by.
+  for (const s of cand.filter((x) => x.meters >= 100)) { const k = Math.round(s.meters / 100) * 100; byLen.set(k, [...(byLen.get(k) || []), s]); }
   const [len, full] = [...byLen].sort((a, b) => b[1].length - a[1].length || b[0] - a[0])[0] ?? [0, []];
   if (full.length < 2) return null;
   // A last rep the watch was stopped inside (2026-10-20: 10 × 1600 ending at 1,143 m) is
@@ -241,15 +299,20 @@ export function readWorkout(laps: WLap[] | null | undefined, executed: { steps?:
   // (10-23: 14 + 7 + 7 ק״מ read as "2 × 7K", and the 14 then drawn as easy running). All
   // of them are the session's work — named, coloured and scored together, in order.
   let title = `${reps.length} × ${len >= 3000 && len % 1000 === 0 ? `${len / 1000}K` : len}`;
+  let set: WorkoutSet = { meters: len, count: reps.length, continuous: false };
   const i0 = segs.indexOf(reps[0]), i1 = segs.indexOf(reps[reps.length - 1]);
-  const isBlock = (x: Seg) => (x.kind === 'run' || x.kind === 'rep') && x.meters >= 1000;
+  const isBlock = (x: Seg) => (x.kind === 'run' || x.kind === 'rep') && x.meters >= 950; // a 1 km lap can close at 998 m
   if (segs.slice(i0, i1 + 1).every((x) => x.kind === 'rep' || x.kind === 'run')) {
     let a = i0, b = i1;
+    // Pieces under a kilometre (17 × 500 fast, 500 easy) are the work themselves, and the easy
+    // kilometre after them is not: filtered by `isBlock` it was all that was left of the session.
     while (a > 0 && isBlock(segs[a - 1])) a--;
     while (b < segs.length - 1 && isBlock(segs[b + 1])) b++;
-    const blocks = segs.slice(a, b + 1).filter(isBlock);
-    // The planned length names a block (its slow lead-in km was cut off as a walk).
-    title = `${blocks.map((x) => Math.round(((x.step != null && steps.get(x.step)?.distanceM) || x.meters) / 100) / 10).join(' + ')} ק״מ`;
+    let blocks = segs.slice(a, b + 1).filter(isBlock);
+    const metres = (xs: Seg[]) => xs.reduce((sum, x) => sum + x.meters, 0);
+    if (len < 1000 && metres(reps) > metres(blocks)) { a = i0; b = i1; blocks = segs.slice(a, b + 1).filter((x) => x.meters >= 50); }
+    if (!blocks.length) return null;
+    ({ title, set } = nameContinuous(blocks, segs.slice(a, b + 1), steps));
     for (const x of blocks) {
       if (x.kind !== 'rep') {
         x.kind = 'rep';
@@ -271,7 +334,7 @@ export function readWorkout(laps: WLap[] | null | undefined, executed: { steps?:
   const rows = planRows(segs, reps, steps, packIndex);
   return {
     // The share card's spelling (lib/share/plan-segments workoutHeadline): 7 × 5K, 10 × 1600.
-    title,
+    title, set,
     recoveryMeters: recLen && recLen >= 100 ? recLen : null,
     segments: segs, reps, strides: segs.filter((s) => s.kind === 'stride'),
     hit: reps.filter((r) => r.onTarget).length,

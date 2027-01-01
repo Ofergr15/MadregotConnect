@@ -1,5 +1,6 @@
 import type { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { CHANGE_NOTICE_SCOPE } from './constants';
+import { ownPacks, weekOfPack, withOwnPacks } from './pack-weeks';
 
 /** Group number 1–3 (resolveGroup index + 1). */
 export type GroupNo = 1 | 2 | 3;
@@ -32,7 +33,23 @@ function g3(s: WorkoutStep): unknown { return [s.group3Pace ?? null, s.group3Hea
 function notes(s: WorkoutStep): unknown { return [s.notes ?? '', (s.repeatSteps || []).map(notes)]; }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function diffPlans(from: ParsedWeeklyPlan, to: ParsedWeeklyPlan): PlanChange[] {
+/**
+ * What changed, and for which packs. A pack with a week of its own (./pack-weeks) is compared by what it gets, and a change of the
+ * club's week is none of theirs. A week that says nothing of the packs' own leaves them as they are.
+ */
+export function diffPlans(from: ParsedWeeklyPlan, stored: ParsedWeeklyPlan): PlanChange[] {
+  const to = withOwnPacks(stored, from);
+  const own = ALL_GROUPS.filter((n) => ownPacks(from).includes(n) || ownPacks(to).includes(n));
+  const club = diffLists(from, to);
+  if (!own.length) return club;
+  return [
+    ...club.map((c) => ({ ...c, groups: c.groups.filter((n) => !own.includes(n)) })).filter((c) => c.groups.length),
+    ...own.flatMap((n) => diffLists({ workouts: weekOfPack(from, n) }, { workouts: weekOfPack(to, n) })
+      .map((c) => ({ ...c, groups: [n], what: [...new Set(c.what.map((w) => (w.startsWith('קצב') ? `קצב דבוקה ${n}` : w)))] }))),
+  ].sort((p, q) => p.dayOfWeek - q.dayOfWeek || p.partIndex - q.partIndex || p.groups[0] - q.groups[0]);
+}
+
+function diffLists(from: ParsedWeeklyPlan, to: ParsedWeeklyPlan): PlanChange[] {
   const a = new Map(from.workouts.map((w) => [key(w), w]));
   const b = new Map(to.workouts.map((w) => [key(w), w]));
   const out: PlanChange[] = [];

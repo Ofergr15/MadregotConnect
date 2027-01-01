@@ -14,6 +14,7 @@
 // three are the same (a warm-up), `A (B) ((C))` when they differ.
 
 import type { GroupPace, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
+import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { samePace as same } from '@/lib/plans/group-pace-text';
 
@@ -47,12 +48,14 @@ function enrichStep(step: WorkoutStep, copies: (WorkoutStep | undefined)[]): Wor
  */
 export function withGroupPaces(workouts: ParsedWorkout[], stored: unknown): ParsedWorkout[] {
   if (!stored || typeof stored !== 'object' || !('group1' in stored)) return workouts;
-  const grouped = normalizeParsedWorkouts(stored as Grouped);
+  // A pack with a week of its own is in no other pack's text: theirs are the club's three paces.
+  const club = (stored as { builder?: { list?: ParsedWorkout[] } }).builder?.list;
+  const grouped = normalizeParsedWorkouts(club ? splitIntoGroups({ workouts: club }) as Grouped : stored as Grouped);
   const byKey = (n: 1 | 2 | 3, key: string | undefined) =>
     key ? grouped[`group${n}`]?.workouts?.find((w) => w.workoutKey === key) : undefined;
   return workouts.map((w) => {
     const copies = ([1, 2, 3] as const).map((n) => byKey(n, w.workoutKey));
-    if (copies.some((c) => !c || c.steps.length !== w.steps.length)) return w;
+    if (copies.some((c) => !c || c.steps.length !== w.steps.length) || (club && copies.some((c) => c!.name !== w.name))) return w;
     return { ...w, steps: w.steps.map((s, i) => enrichStep(s, copies.map((c) => c!.steps[i]))) };
   });
 }

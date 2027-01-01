@@ -6,7 +6,7 @@ import { canGrantAdmin } from '@/lib/constants';
 import { anotherAdmin, keepLastAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { adminRoleElsewhere } from '@/lib/admin/super-roles';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
-import { GRANTABLE_ROLES, grantedRoles, hasRole, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
+import { COACHING_ROLES, GRANTABLE_ROLES, grantedRoles, hasRole, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
 import { academyJoinedCopy, roleGrantedCopy, storyEditorCopy } from '@/lib/notifications/copy';
 import { releaseTrainees } from '@/lib/academy/release-trainees';
@@ -113,9 +113,6 @@ async function sendAcademyJoined(
     return false;
   }
 }
-
-/** Roles that may hold academy trainees: the coach, and the managers above them. */
-const COACHING_ROLES: readonly string[] = ['academy_coach', 'academy_manager', 'admin'];
 
 const ACADEMY_JOINED_KIND = 'academy_joined';
 
