@@ -1120,15 +1120,10 @@
     "activityTitle": "What we do",
     "valuesTitle": "Our values",
     "excellenceTitle": "Excellence",
-    "excellenceText": "The largest \"sub 3\" group in the world",
     "teamTitle": "Teamwork",
-    "teamText": "The group as the engine for reaching personal potential and breaking records",
     "professionalTitle": "Professionalism",
-    "professionalText": "A full training envelope with everything needed to succeed",
     "innovationTitle": "Innovation",
-    "innovationText": "A new spark in Israeli running. Athletes are coached through an app built for Madregot",
     "inspirationTitle": "Inspiration",
-    "inspirationText": "To inspire young people, and runners in Israel and around the world",
     "detailsAndSignup": "Details and sign-up",
     "seniorName": "Senior team 2027",
     "seniorCard1": "4 packs, 2:27 to 2:49",
@@ -1164,7 +1159,6 @@
     "businessRow3": "A link to Madregot's activity and preparation for a target race",
     "contactUs": "Talk to us",
     "readyToRun": "Ready to run?",
-    "valuesHint": "Every photo turns over",
     "photosBy": "Photos:"
   },
   "home": {

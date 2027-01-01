@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,40 +11,17 @@ import { PHOTOS } from '@/components/landing/photos';
 
 const page = () =>
   render(<NextIntlClientProvider locale="he" timeZone="Asia/Jerusalem" messages={he}><NewHome /></NextIntlClientProvider>);
-const card = (name: RegExp) => screen.getByRole('button', { name });
-const isOpen = (el: HTMLElement) => el.getAttribute('aria-expanded') === 'true';
-const press = (el: HTMLElement, pointerType: string) => {
-  // The type is set by hand so the same press works in any test DOM.
-  const down = new Event('pointerdown', { bubbles: true });
-  Object.defineProperty(down, 'pointerType', { value: pointerType });
-  fireEvent(el, down);
-  fireEvent.click(el);
-};
 
 afterEach(cleanup);
 
 describe('landing page', () => {
-  it('a tap turns a card, and turning another turns the first one back', () => {
-    page();
-    const first = card(/מצוינות/);
-    const second = card(/השראה/);
-    press(first, 'touch');
-    expect(isOpen(first)).toBe(true);
-    press(second, 'touch');
-    expect([isOpen(first), isOpen(second)]).toEqual([false, true]);
-    press(second, 'touch');
-    expect(isOpen(second)).toBe(false);
-  });
-
-  it('a mouse click leaves the card to the hover; the keyboard turns it and Escape turns it back', () => {
-    page();
-    const first = card(/מצוינות/);
-    press(first, 'mouse');
-    expect(isOpen(first)).toBe(false);
-    fireEvent.click(first);
-    expect(isOpen(first)).toBe(true);
-    fireEvent.keyDown(first, { key: 'Escape' });
-    expect(isOpen(first)).toBe(false);
+  it('the values are still prints: a photo and its word, nothing to press or turn', () => {
+    const { container } = page();
+    const cards = [...container.querySelectorAll('.values li')];
+    const L = he.landing;
+    expect(cards.map((c) => c.textContent)).toEqual([L.excellenceTitle, L.teamTitle, L.professionalTitle, L.innovationTitle, L.inspirationTitle]);
+    expect(container.querySelectorAll('.values img')).toHaveLength(5);
+    expect(container.querySelector('.values button, .values a')).toBeNull();
   });
 
   it('the first screen has who we are and one button; the four tracks come next, each to its own sign-up', () => {
