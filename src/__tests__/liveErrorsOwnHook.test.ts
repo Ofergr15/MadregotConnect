@@ -90,7 +90,7 @@ describe('the alert hook cannot feed itself', () => {
     db.read = async () => { await failingDb('http://db/rest/v1/app_settings'); return { data: null, error: { code: '57014' } }; };
     const res = await call(ALERT);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, skipped: 'state-unreadable' });
+    expect(await res.json()).toEqual({ ok: true, skipped: 'state-unreadable', mailed: false });
     expect(await events()).toEqual([]);
     // ... and it did not use up the next route's report.
     await failingDb('http://db/rest/v1/app_settings');

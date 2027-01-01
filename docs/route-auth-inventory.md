@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (744 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-31 (745 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -692,6 +692,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET,PUT | staff | verified |
 | `/api/plan-builder/deadline` | GET,PUT | staff | verified |
+| `/api/plan-builder/group-week` | DELETE,GET,POST,PUT | gate (group-week-gate: staff, switch, own trainees) | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
 | `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/begin` | POST | gate | verified |

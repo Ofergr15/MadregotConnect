@@ -69,14 +69,14 @@ export function orderStatusEmail(o: OrderMailInput): { subject: string; html: st
     return [`${it.quantity} × ${it.name}${variant ? ` (${variant})` : ''}`, shekel(it.quantity * it.unitPrice)];
   });
   return {
-    subject: `🛒 ${c.subject} · ${ref}`,
+    subject: `${c.subject} · ${ref}`,
     html: renderEmail({
       eyebrow: c.eyebrow,
       title: c.title,
       preheader: `${c.pre} ${ref}`,
       paragraphs: [first ? `היי ${first},` : 'היי,', c.line],
       rows: [...items, ['סה״כ', shekel(o.total)], ['מספר הזמנה', ref]],
-      cta: { label: 'לחנות ←', href: openInAppHref(APP_URL, '/dashboard/store') },
+      cta: { label: 'לחנות', href: openInAppHref(APP_URL, '/dashboard/store') },
     }),
   };
 }

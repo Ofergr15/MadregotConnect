@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 
 /**
- * Sentry → owner push (Q-108). Sentry signs each webhook body with the integration's client
+ * Sentry → the owner, by push and mail (Q-108). Sentry signs each webhook body with the integration's client
  * secret: `Sentry-Hook-Signature` = hex HMAC-SHA256 of the raw body. Pure helpers here; the
  * route (app/api/sentry/alert-hook) does the I/O.
  */
@@ -26,7 +26,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
  * The issue a webhook is about: a stable key for the rate limit, and the short id (e.g.
  * MADREGOT-4F) for the text. Covers the issue resource (`data.issue`) and the alert-rule
  * action (`data.event`). Only these two fields are read — nothing else from the payload
- * (stack, message, user, tags) can reach the push. The short id is shape-checked so a
+ * (stack, message, user, tags) can reach the owner's text. The short id is shape-checked so a
  * crafted value cannot carry text into it.
  */
 export function issueFromPayload(body: unknown): { key: string; shortId: string } | null {
@@ -43,15 +43,16 @@ export function issueFromPayload(body: unknown): { key: string; shortId: string 
   return { key, shortId: shortId ?? `#${safeId}` };
 }
 
-/** True when this issue was pushed less than SENTRY_ALERT_WINDOW_MS ago. */
-export function withinWindow(lastIso: string | null | undefined, nowMs: number): boolean {
-  if (!lastIso) return false;
-  const t = Date.parse(lastIso);
-  return Number.isFinite(t) && nowMs - t < SENTRY_ALERT_WINDOW_MS;
-}
+/** What is kept per issue: when it was last sent, and how urgent it was then ("<iso> P1"). */
+export const stampOf = (iso: string, level: string | null): string => (level ? `${iso} ${level}` : iso);
 
-export function alertBody(shortId: string, locale: string): { title: string; body: string } {
-  return locale === 'en'
-    ? { title: 'Madregot', body: `Server error: ${shortId}` }
-    : { title: 'מדרגות', body: `תקלה בשרת: ${shortId}` };
+/**
+ * True when this issue was already sent less than SENTRY_ALERT_WINDOW_MS ago, at this urgency or a higher one.
+ * One that became more urgent is sent again at once: a P1 a minute ago must not hold back the P0.
+ */
+export function withinWindow(stamp: string | null | undefined, nowMs: number, level: string | null = null): boolean {
+  if (!stamp) return false;
+  const [iso, was = 'P2'] = stamp.split(' ');
+  const t = Date.parse(iso);
+  return Number.isFinite(t) && nowMs - t < SENTRY_ALERT_WINDOW_MS && was <= (level ?? 'P2');
 }

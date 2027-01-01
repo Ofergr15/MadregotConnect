@@ -183,7 +183,7 @@ describe('what is in it', () => {
 
 describe('what the review of 25.12 found', () => {
   const athlete = (id: string) => db.tables.athletes.find((a) => a.id === id)!;
-  const years = (n: number) => { const d = new Date(); return `${d.getUTCFullYear() - n}-01-01`; };
+  const years = (n: number) => { const d = new Date(Date.now() + 2 * 3_600_000); return `${d.getUTCFullYear() - n}-01-01`; };
   const add = (name: string, more: Record<string, unknown> = {}) => { const id = uid(); db.tables.athletes.push({ id, coach_id: COACH_ID, name, email: `${name}@example.com`, role: 'runner', extra_roles: [], status: 'active', approved: true, group_id: ids.p1, ...more }); return id; };
 
   it('S1: every staff member reads the podium orders, whether the grants were read or not', async () => {

@@ -182,11 +182,12 @@ export function lanePaceFromNotes(
 
 export function splitIntoGroups(stored: ParsedWeeklyPlan): GroupedWeeklyPlans {
   const plan = withoutEmptyPacks(stored);
-  return {
-    group1: { workouts: plan.workouts.map(w => splitWorkout(w, 1)) },
-    group2: { workouts: plan.workouts.map(w => splitWorkout(w, 2)) },
-    group3: { workouts: plan.workouts.map(w => splitWorkout(w, 3)) },
+  // A pack with a week of its own has that one, whatever is in the club's.
+  const of = (n: 1 | 2 | 3) => {
+    const own = stored.packWeeks?.[n];
+    return { workouts: (own ? withoutEmptyPacks({ workouts: own.workouts }) : plan).workouts.map(w => splitWorkout(w, n)) };
   };
+  return { group1: of(1), group2: of(2), group3: of(3) };
 }
 
 // ── mergeGroupsToUnified — the inverse of splitIntoGroups ──────────────────────

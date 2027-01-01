@@ -1,4 +1,5 @@
 import type { CellValue, Workbook } from '@/lib/xlsx/read';
+import { keepStaffPlace } from './place';
 import { BASELINE_DISTANCES, validResult, type BaselineDistance } from './coach-baseline';
 import { nameMatchConfidence } from '@/lib/auth/athlete-identity';
 import { clockParts } from '@/lib/time-entry';
@@ -449,7 +450,7 @@ export const KEPT_INTAKE_KEYS = ['_import', 'imported', 'sheet_results'] as cons
 /**
  * The form's answers as the new intake — as before, the form replaces what it answered — except
  * the keys the form never owns (KEPT_INTAKE_KEYS), which stay as they were. A card that never
- * had them gets exactly the form's answers.
+ * had them gets exactly the form's answers. A track or a level that staff chose stays too (place.ts).
  */
 export function mergeIntake(existing: unknown, form: Record<string, unknown> | null): Record<string, unknown> | null {
   const base = existing && typeof existing === 'object' ? (existing as Record<string, unknown>) : {};
@@ -458,7 +459,7 @@ export function mergeIntake(existing: unknown, form: Record<string, unknown> | n
   if (!form) return Object.keys(base).length ? { ...base } : null;
   const cleanForm = { ...form };
   for (const k of KEPT_INTAKE_KEYS) delete cleanForm[k];
-  return { ...cleanForm, ...keep };
+  return { ...keepStaffPlace(base, cleanForm), ...keep };
 }
 
 // ── Tracking ────────────────────────────────────────────────────────────────────────────

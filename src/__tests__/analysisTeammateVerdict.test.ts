@@ -145,7 +145,7 @@ describe('S1: a teammate does not', () => {
 describe('S1: withoutVerdict', () => {
   const seg = { kind: 'rep' as const, step: 2, start: 0, seconds: 210, meters: 1000, pace: 212, hr: 170, maxHr: 178, gap: null, target: 210, targetLo: 205, targetHi: 215, onTarget: true, kms: [212] };
   const w: Workout = {
-    title: '5×1000', recoveryMeters: 400, segments: [seg], reps: [seg], strides: [], hit: 1, avgPace: 212, avgTarget: 210, avgHr: 170, tolerance: 10,
+    title: '5×1000', set: { meters: 1000, count: 5, continuous: false }, recoveryMeters: 400, segments: [seg], reps: [seg], strides: [], hit: 1, avgPace: 212, avgTarget: 210, avgHr: 170, tolerance: 10,
     rows: [{ group: 'main', length: '1000', count: 1, lo: 205, hi: 215, toLo: 200, toHi: 210, note: null, paces: [212], meters: 1000, ok: 1, slow: 0, fast: 0 }],
   };
 

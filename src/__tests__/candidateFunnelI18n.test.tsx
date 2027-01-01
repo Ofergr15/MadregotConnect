@@ -43,12 +43,12 @@ describe('CandidateFunnel copy', () => {
     expect(text).toContain('אחד תקוע');
     expect(text).toContain('מועמד חדש');
     expect(text).toContain('טפסי הרשמה');
-    expect(text).toContain('ממתין לשיחת היכרות · יוסי');
+    expect(text).toContain('ממתין לשיחת אפיון · יוסי');
     expect(text).toContain('טופס · 6 ימים בשלב');
     expect(text).toContain('אינסטגרם · היום');
     expect(text).toContain('תקוע');
     expect(text).toContain('אחד יצא מהתהליך');
-    expect(text).toContain('ריקים: שיחת אפיון');
+    expect(text).toContain('ריקים: הרשמה לפלטפורמה');
   });
 
   it('the board speaks English around the stage names', () => {
@@ -85,14 +85,14 @@ describe('CandidateFunnel copy', () => {
     expect(enLine.querySelector('[aria-label="Undo מילא טופס הרשמה"]')).toBeTruthy();
   });
 
-  it('the nine dots name their state in the reader\'s language', () => {
+  it('the seven dots name their state in the reader\'s language', () => {
     const steps = candidateTimeline(candidates[0], events);
     const heDots = show('he', <StageLine steps={steps} />);
     expect(heDots.querySelector('ol')!.getAttribute('aria-label')).toBe('שלבי הקבלה');
-    expect(heDots.textContent).toContain('הו״ק');
+    expect(heDots.textContent).toContain('וואטסאפ');
     cleanup();
     const enDots = show('en', <StageLine steps={steps} />);
-    expect(enDots.querySelector('[aria-label="שיחת היכרות: current step"]')).toBeTruthy();
-    expect(enDots.textContent).toContain('Intro');
+    expect(enDots.querySelector('[aria-label="שיחת אפיון: current step"]')).toBeTruthy();
+    expect(enDots.textContent).toContain('Profile');
   });
 });

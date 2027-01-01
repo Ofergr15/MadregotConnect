@@ -1,7 +1,7 @@
 /**
  * The intake funnel: who is on the way into the academy, and what they are waiting for.
  *
- * Nine steps, four people responsible, and today the whole thing lives in one person's memory
+ * Seven steps, four people responsible, and today the whole thing lives in one person's memory
  * and in WhatsApp history. The board this feeds has one job — "who is stuck, and with whom" —
  * and the two waits where candidates are actually lost are both invisible right now: the
  * characterization call nobody scheduled, and the test nobody ran.
@@ -10,37 +10,43 @@
  * inside a component:
  *
  *  1. **A candidate sits in the stage they are WAITING FOR, not the one they last completed.**
- *     The board's columns are `ממתין לשיחת אפיון`, not `עשה שיחת היכרות`. Same rows either
+ *     The board's columns are `ממתין לשיחת אפיון`, not `מילא טופס`. Same rows either
  *     way; completely different question. "Who is waiting for me" is answerable, and the
- *     answer is the next phone call. "Who did the intro call" is a report.
+ *     answer is the next phone call. "Who filled in the form" is a report.
  *
  *  2. **The wait is measured from the last thing that happened to that person**, not from the
  *     day they arrived. Counting from `created_at` makes every old candidate look stuck and
  *     the colour stops meaning anything by week three — which is exactly how the WhatsApp
  *     history fails today.
  *
- *  3. **Joining is not leaving.** Signing up to the platform is step 4 of 9: the athlete row
- *     exists while the test, the analysis, the first plan and the standing order are all still
- *     ahead. A funnel that ends at signup hides the half where people are lost.
+ *  3. **Joining is not leaving.** Signing up to the platform is step 3 of 7: the athlete row
+ *     exists while the test, the analysis and the first plan are all still ahead. A funnel that ends at signup hides the half where people are lost.
  *
  * Pure: no clock, no database, no fetch. `today` is passed in, because a funnel that reads the
  * machine's clock cannot be tested for the one case that matters (the day somebody tips over
  * into stuck) and, at 02:00 in a +03:00 club, would disagree with the coach's own calendar.
  */
 
-/** The nine steps, in the order the academy actually performs them. */
+/**
+ * The seven steps, in the order the academy actually performs them (Ofer, 2027-01-01).
+ *
+ * There were nine. The getting-to-know call and the characterization call are one conversation, so
+ * they are one step, `characterization`; the standing order is not a step for now. Rows already
+ * recorded under the old keys stay in the table: see `LEGACY_STAGES` and `RETIRED_STAGE_KEYS`.
+ */
 export type FunnelStage =
   /**
    * The registration form arrived.
    *
    * Stamped at creation for anybody who enters THROUGH the form, so they appear on the board
-   * already waiting for the intro call. The `form` column is therefore the Instagram case
+   * already waiting for the characterization call. The `form` column is therefore the Instagram case
    * specifically: a DM came in, somebody opened a row by hand, and the form has not come back.
    */
   | 'form'
-  /** Yossi's getting-to-know call. The deliberate selling point: a human, immediately. */
-  | 'intro_call'
-  /** Ofer's professional characterization call, which is also the input to the first plan. */
+  /**
+   * The call: getting to know them and the professional characterization, in one conversation.
+   * The deliberate selling point (a human, immediately) and the input to the first plan.
+   */
   | 'characterization'
   /** They signed up on the training platform and connected a watch. */
   | 'signup'
@@ -51,17 +57,15 @@ export type FunnelStage =
   /** The first week of training exists. */
   | 'first_plan'
   /** Added to the two WhatsApp groups — their mentor's, and the academy's. */
-  | 'whatsapp'
-  /** The standing order is live, i.e. they are actually paying. */
-  | 'standing_order';
+  | 'whatsapp';
 
 /**
  * Who the board is waiting on. A ROLE and not a person: the academy has a manager who does
  * intake calls and a coach who does characterization and analysis, and staffing changes
  * without the funnel changing.
  *
- * `trainee` is the important one. Four of the nine steps are not the club's to do — the
- * candidate runs the test, connects the watch, sets up the standing order — and a board that
+ * `trainee` is the important one. Some of the steps are not the club's to do — the
+ * candidate fills in the form, connects the watch, runs the test — and a board that
  * files those under "my tasks" tells the coach to chase himself.
  */
 export type StageOwner = 'manager' | 'coach' | 'trainee';
@@ -79,7 +83,7 @@ export interface StageSpec {
    * GUESSES, every one, and they are the numbers most worth replacing with Ofer's own: a
    * threshold too low turns the board permanently red and a coach stops reading the colour,
    * which is a worse outcome than no colour at all. The shape of the guess is defensible even
-   * if the values are not — the two CALLS are short (a candidate who filled in a form and
+   * if the values are not — the CALL is short (a candidate who filled in a form and
    * heard nothing for three days is a candidate cooling off, and the whole selling point is
    * the immediate human answer), and the two steps that need the trainee to physically do
    * something on a specific morning are long (a week to fit a 30-minute test around a life is
@@ -90,17 +94,47 @@ export interface StageSpec {
 
 export const STAGES: readonly StageSpec[] = [
   { key: 'form', waiting: 'ממתין לטופס הרשמה', done: 'מילא טופס הרשמה', owner: 'trainee', stuckAfterDays: 4 },
-  { key: 'intro_call', waiting: 'ממתין לשיחת היכרות', done: 'שיחת היכרות', owner: 'manager', stuckAfterDays: 2 },
-  { key: 'characterization', waiting: 'ממתין לשיחת אפיון', done: 'שיחת אפיון', owner: 'coach', stuckAfterDays: 3 },
+  { key: 'characterization', waiting: 'ממתין לשיחת אפיון', done: 'שיחת אפיון', owner: 'manager', stuckAfterDays: 2 },
   { key: 'signup', waiting: 'ממתין להרשמה לפלטפורמה', done: 'נרשם לפלטפורמה', owner: 'trainee', stuckAfterDays: 4 },
   { key: 'test', waiting: 'ממתין לטסט 30 דקות', done: 'טסט 30 דקות', owner: 'trainee', stuckAfterDays: 7 },
   { key: 'analysis', waiting: 'ממתין לניתוח הטסט', done: 'ניתוח הטסט ושיבוץ רמה', owner: 'coach', stuckAfterDays: 2 },
   { key: 'first_plan', waiting: 'ממתין לתוכנית ראשונה', done: 'תוכנית אימונים ראשונה', owner: 'coach', stuckAfterDays: 3 },
   { key: 'whatsapp', waiting: 'ממתין לצירוף לקבוצות', done: 'צורף לקבוצות WhatsApp', owner: 'manager', stuckAfterDays: 2 },
-  { key: 'standing_order', waiting: 'ממתין להוראת קבע', done: 'הוראת קבע', owner: 'trainee', stuckAfterDays: 5 },
 ] as const;
 
 const SPEC = new Map<string, StageSpec>(STAGES.map(s => [s.key, s]));
+
+/** An old key that says a step of today was done. Read, never written by this build. */
+export const LEGACY_STAGES: Readonly<Record<string, FunnelStage>> = { intro_call: 'characterization' };
+
+/** Old keys an app already installed still sends. Recorded as sent, so its own list stays right. */
+export const RETIRED_STAGE_KEYS: readonly string[] = ['intro_call', 'standing_order'];
+
+/** Every key that says this step was done: its own, then the old ones. Undoing a step takes them all. */
+export const keysOfStage = (stage: string): string[] =>
+  [stage, ...Object.keys(LEGACY_STAGES).filter(k => LEGACY_STAGES[k] === stage)];
+
+/**
+ * One event per step: the earliest under the step's own key, and an old key's only when there is no
+ * such event. With both calls on record the step is dated by the later, professional one, because
+ * that is when the wait for the next step began; the note of the first call is kept beside it.
+ */
+function eventByStage(events: CandidateEvent[], candidateId: string): Map<FunnelStage, CandidateEvent> {
+  const first = new Map<string, CandidateEvent>();
+  for (const event of events) {
+    if (event.candidateId !== candidateId) continue;
+    const seen = first.get(event.stage);
+    if (!seen || event.occurredAt < seen.occurredAt) first.set(event.stage, event);
+  }
+  const out = new Map<FunnelStage, CandidateEvent>();
+  for (const { key } of STAGES) {
+    const found = keysOfStage(key).map(k => first.get(k)).filter((e): e is CandidateEvent => !!e);
+    if (!found.length) continue;
+    const notes = [...new Set([...found].reverse().map(e => e.note?.trim()).filter(Boolean))];
+    out.set(key, { ...found[0], stage: key, note: notes.length ? notes.join(' · ') : null });
+  }
+  return out;
+}
 
 /** A row of `academy_candidates`, as far as this cares. */
 export interface CandidateRow {
@@ -108,7 +142,7 @@ export interface CandidateRow {
   name: string;
   goal?: string | null;
   source?: string | null;
-  /** Set at signup — step 4 — so this says nothing about being finished. */
+  /** Set at signup — step 3 — so this says nothing about being finished. */
   athleteId?: string | null;
   archivedAt?: string | null;
   archivedReason?: string | null;
@@ -132,7 +166,7 @@ export interface CandidateEvent {
 export type CandidateStatus =
   /** Still on the way in. */
   | 'live'
-  /** All nine steps recorded: a trainee, not a candidate. Off the board. */
+  /** All the steps recorded: a trainee, not a candidate. Off the board. */
   | 'joined'
   /** Left without joining. Off the board, and NOT deleted. */
   | 'archived';
@@ -199,8 +233,8 @@ function daysBetween(fromISO: string, toISO: string): number {
 }
 
 /**
- * Stages drawn on the line but not worked on right now (Ofer, 2026-10-16): the standing
- * order (payments are parked) and adding to the WhatsApp groups. A candidate is never
+ * Stages drawn on the line but not worked on right now (Ofer, 2026-10-16): adding to the
+ * WhatsApp groups. A candidate is never
  * "waiting for" a parked stage and never stuck on one, so somebody who finished everything
  * else reads as joined instead of sitting in a column nobody is working.
  */
@@ -208,22 +242,22 @@ function daysBetween(fromISO: string, toISO: string): number {
  * A card for somebody who was ALREADY training in the academy before the app (the migration
  * path; Ofer's own card, set by hand on 2026-10-17). They never went through the funnel, so
  * whatever stages are on record — usually just "form" — they have joined. Not `accepted_at`:
- * a regular applicant is accepted at signup, step 4 of nine, and the board still follows them
+ * a regular applicant is accepted at signup, step 3 of seven, and the board still follows them
  * through the test and the first plan.
  */
 export const EXISTING_SOURCE = 'existing';
 
-export const PARKED_STAGES: ReadonlySet<string> = new Set(['whatsapp', 'standing_order']);
+export const PARKED_STAGES: ReadonlySet<string> = new Set(['whatsapp']);
 
 /**
  * An existing trainee on the way into the app (academy-onboarding/existing-trainee-flow.html):
  * their details form went out and the manager has not approved yet. On the board until then —
- * without the intro and characterization calls, which they had long ago.
+ * without the characterization call, which they had long ago.
  */
 export function isExistingOnTheWay(c: Pick<CandidateRow, 'source' | 'invitedAt' | 'acceptedAt'>): boolean {
   return c.source === EXISTING_SOURCE && !!c.invitedAt && !c.acceptedAt;
 }
-const EXISTING_SKIPS: ReadonlySet<string> = new Set(['intro_call', 'characterization']);
+const EXISTING_SKIPS: ReadonlySet<string> = new Set(['characterization']);
 
 /**
  * One candidate's position in the funnel.
@@ -239,14 +273,8 @@ export function placeCandidate(
   events: CandidateEvent[],
   nowISO: string,
 ): FunnelCandidate {
-  const mine = events.filter(e => e.candidateId === candidate.id && SPEC.has(e.stage));
-
-  // Earliest occurrence wins for a stage done twice: the step completed the first time.
-  const completedAt = new Map<string, string>();
-  for (const event of mine) {
-    const seen = completedAt.get(event.stage);
-    if (!seen || event.occurredAt < seen) completedAt.set(event.stage, event.occurredAt);
-  }
+  const byStage = eventByStage(events, candidate.id);
+  const completedAt = new Map<string, string>([...byStage].map(([stage, event]) => [stage, event.occurredAt]));
 
   const done = STAGES.filter(s => completedAt.has(s.key)).map(s => s.key);
   const onTheWay = isExistingOnTheWay(candidate);
@@ -288,7 +316,7 @@ export function placeCandidate(
  * information — it is the shape of the funnel — and a board whose columns appear and disappear
  * as people move cannot be read at a glance twice.
  *
- * An event whose `stage` is not one of the nine is IGNORED rather than trusted. The table has
+ * An event whose `stage` is not one of these is IGNORED rather than trusted. The table has
  * no CHECK constraint on purpose (the stage list is product and lives here), so an unknown key
  * is either a future stage this build does not know about or a typo, and treating it as
  * progress would mark a step complete that nobody performed.
@@ -344,7 +372,7 @@ export interface TimelineStep {
 }
 
 /**
- * One candidate's card: all nine steps, in order, done or not.
+ * One candidate's card: all the steps, in order, done or not.
  *
  * Every stage appears whether or not it happened, because the card's promise is that no step
  * disappears — the reason it can also serve as the trainee's history after they join. A card
@@ -355,12 +383,7 @@ export function candidateTimeline(
   candidate: CandidateRow,
   events: CandidateEvent[],
 ): TimelineStep[] {
-  const mine = events.filter(e => e.candidateId === candidate.id && SPEC.has(e.stage));
-  const byStage = new Map<string, CandidateEvent>();
-  for (const event of mine) {
-    const seen = byStage.get(event.stage);
-    if (!seen || event.occurredAt < seen.occurredAt) byStage.set(event.stage, event);
-  }
+  const byStage = eventByStage(events, candidate.id);
 
   const next = STAGES.find(s => !byStage.has(s.key))?.key ?? null;
   const open = candidate.archivedAt ? null : next;
