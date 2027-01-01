@@ -44,7 +44,7 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/teammate/:id/records/:bucket', kind: 'recordHistory', screen: "A runner's record history for one distance" },
   { pattern: '/dashboard/run-together/:id', kind: 'meetup', screen: 'One shared run (meetup)' },
   { pattern: '/dashboard/run-chat/:id', kind: 'runChat', screen: 'Run chat thread' },
-  { pattern: '/dashboard/shares', kind: 'workoutShares', screen: 'Workouts sent to me (optionally ?share=)', nativeOnly: true },
+  { pattern: '/dashboard/shares', kind: 'workoutShares', screen: 'Workouts sent to me (optionally ?share=)' },
   { pattern: '/dashboard/calendar/:id', kind: 'event', screen: 'Club calendar event' },
   { pattern: '/dashboard/surveys/:id', kind: 'survey', screen: 'Survey' },
   { pattern: '/dashboard/academy', kind: 'academy', screen: 'Academy home' },
@@ -72,8 +72,8 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/content', kind: 'content', screen: 'Staff: content' },
   { pattern: '/chat/:id', kind: 'groupChat', screen: 'Group chat (groupChatUrl — no web page yet)', nativeOnly: true },
   { pattern: '/coach/pain/:id', kind: 'coachPain', screen: 'Staff: one pain report (web: redirects to the runner profile, Q-103)' },
-  { pattern: '/me/pain/:id', kind: 'painReport', screen: 'Own pain report', nativeOnly: true },
-  { pattern: '/me/pain/:id/checkin', kind: 'painCheckin', screen: 'Pain report check-in', nativeOnly: true },
+  { pattern: '/me/pain/:id', kind: 'painReport', screen: 'Own pain report' },
+  { pattern: '/me/pain/:id/checkin', kind: 'painCheckin', screen: 'Pain report check-in' },
 ] as const;
 
 function segmentsMatch(pattern: string, path: string): boolean {
