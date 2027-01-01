@@ -175,7 +175,7 @@ beforeEach(() => {
     photo_tags: [ROY, BUDDY].map((a) => ({ photo_id: 'p1', folder_id: FOLDER, athlete_id: a, tagged_by: a, status: 'approved', athletes: emb(a) })),
     race_results: [ROY, BUDDY].map((a, i) => ({ id: `rr${i}`, athlete_id: a, distance: '10k', seconds: 2400 + i, race_name: 'Club 10K', race_date: '2026-11-01', status: 'approved', approved: true })),
     athlete_activities: [ROY, BUDDY, REVIEWER, DANA].map((a, i) => ({
-      id: `act${i}`, athlete_id: a, distance: 10000, duration: 3000, activity_type: 'running', start_time: `${new Date().toISOString().slice(0, 10)}T05:00:00`,
+      id: `act${i}`, athlete_id: a, distance: 10000, duration: 3000, activity_type: 'running', start_time: `${new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 10)}T05:00:00`,
       activity_name: `${a === ROY ? REAL : 'run'} morning`, average_pace: 300, garmin_activity_id: 1000 + i,
     })),
     // Dana's followers: Roy (real) and the demo buddy.

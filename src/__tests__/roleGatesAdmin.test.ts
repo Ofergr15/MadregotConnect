@@ -90,6 +90,8 @@ const ROWS: GateRow[] = [
   ['GET', 'admin/club-management/people', 'admin', 404],
   ['GET', 'admin/move', 'super', 200],
   ['POST', 'admin/move', 'super', 400],
+  ['POST', 'admin/hero-photo', 'admin', 'any'],
+  ['DELETE', 'admin/hero-photo', 'admin', 200],
   ['GET', 'admin/native-min-version', 'admin', 200],
   ['PUT', 'admin/native-min-version', 'admin', 200],
   ['GET', 'admin/needs-you', 'staff', 200],

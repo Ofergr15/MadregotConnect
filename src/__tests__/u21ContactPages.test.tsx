@@ -22,6 +22,8 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }));
+/** The form as it was, with `web_signup_v3` off. The new screen is in signupFlow.test.tsx. */
+vi.mock('@/lib/join/signup-flow-server', () => ({ signupFlowSwitches: async () => ({ on: false, u21: true }) }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({ Authorization: 'Bearer t' }) }));
 import U21Page from '@/app/u21/page';
 import { U21RegisterEntry } from '@/app/register/U21RegisterEntry';

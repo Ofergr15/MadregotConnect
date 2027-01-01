@@ -234,7 +234,7 @@ export async function POST(req: NextRequest) {
             const left = standIn ? await academyLeftAddress(supabase, athleteId) : null;
             const to = left ? left.to : athlete.email;
             // Signed in already, so no join link: the mail that opens the app.
-            mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId }))?.ok;
+            mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId, appLink: await approvedAppLink(supabase as never, athleteId) }))?.ok;
             // Told before is not a mail that did not go: no reason then.
             own = { emailed: mailed, emailReason: mailed || left?.why === 'told' ? null : left?.why === 'none' || (!left && !to) ? 'no-address' : 'failed' };
           } else if (signedIn) {

@@ -1,4 +1,4 @@
-import type { ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
+import type { ParsedWeeklyPlan, ParsedWorkout , PackWeeks } from '@/lib/ai/types';
 import { autoFixWorkout } from '@/lib/plans/auto-fix';
 import { planEstimateOptions, workoutDistanceEstimated } from '@/lib/workout-distance';
 import type { EstimateOptions } from '@/lib/workout-distance';
@@ -209,7 +209,11 @@ export function normalizeParsedWorkouts<T>(parsed: T): T {
 
   const flat = parsed as { workouts?: ParsedWorkout[] };
   if (Array.isArray(flat.workouts)) {
-    return { ...parsed, workouts: normalizeWorkoutParts({ workouts: flat.workouts }).workouts };
+    const own = (parsed as { packWeeks?: PackWeeks }).packWeeks;
+    return {
+      ...parsed, workouts: normalizeWorkoutParts({ workouts: flat.workouts }).workouts,
+      ...(own ? { packWeeks: Object.fromEntries(Object.entries(own).map(([n, w]) => [n, { workouts: normalizeWorkoutParts(w).workouts }])) } : {}),
+    };
   }
 
   if (!isGrouped(parsed)) return parsed;

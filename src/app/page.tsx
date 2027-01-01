@@ -18,6 +18,7 @@ import { InstallGuide } from '@/components/install/InstallGuide';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { detectInstallPlatform } from '@/lib/install/platform';
 import { PrimaryButton, SecondaryButton } from '@/components/onboarding/journey-ui';
+import { NewHome } from '@/components/landing/NewHome';
 import { normalizePublicStats, type PublicStats } from '@/lib/public-stats';
 
 function fmtMonthYear(dateStr: string | undefined, locale: string): string {
@@ -43,6 +44,15 @@ function fmtNum(n: number, locale: string): string {
 
 // /register reads `?onb=v2` (lib/install/v2) — the new joining journey.
 const JOIN_HREF = '/register?onb=v2';
+
+/** Any trace of a member on this browser: our identity keys, or Supabase's own session. */
+function hasBeenSignedIn(): boolean {
+  try {
+    return Object.keys(localStorage).some((k) => k === 'athlete_id' || k === 'coach_email' || k.startsWith('sb-'));
+  } catch {
+    return false;
+  }
+}
 
 export default function HomePage() {
   const router = useRouter();
@@ -91,8 +101,15 @@ export default function HomePage() {
     setResolveError(loginErrorText(params.get('reason'), params.get('debug')));
     window.history.replaceState({}, '', '/');
   }, []);
-  const displayError = resolveError?.text;
-  const displayDebug = resolveError ? resolveError.debug : null;
+  // Closing the sign-in is done with its reason too, or the sheet would stay open.
+  const onSheet = (o: boolean) => {
+    setShowEmailCode(o);
+    if (!o) setResolveError(null);
+  };
+  // The installed app is for members: it opens on the sign-in itself.
+  useEffect(() => {
+    if (detectInstallPlatform() === 'standalone') setShowEmailCode(true);
+  }, []);
 
   // A member who is already in the app must never be shown the login screen.
   // Supabase sessions expire routinely — and iOS evicts them from a standalone
@@ -188,6 +205,9 @@ export default function HomePage() {
       }
     };
 
+    // A first-time visitor to the website sees the club's page at once; the check for a session
+    // goes on behind it. Whoever has been signed in on this browser still waits for the answer.
+    if (detectInstallPlatform() !== 'standalone' && !hasBeenSignedIn()) setChecking(false);
     void settle();
 
     // The sheet closes → the app is visible again → the login is waiting.
@@ -278,6 +298,16 @@ export default function HomePage() {
     );
   }
 
+  // The sign-in takes the whole page. A failed one opens it with its reason.
+  if (showEmailCode || resolveError) return <EmailCodeSheet open onOpenChange={onSheet} notice={resolveError} />;
+
+  // A visitor on the website gets the club's landing page. The installed app keeps the page below.
+  if (detectInstallPlatform() !== 'standalone') {
+    return (
+      <NewHome onSignIn={() => setShowEmailCode(true)} />
+    );
+  }
+
   const hasBandData = !!stats && (stats.totalKm > 0 || stats.workouts > 0 || stats.totalHours > 0);
 
   return (
@@ -317,22 +347,7 @@ export default function HomePage() {
           </div>
         </nav>
 
-        {/* The sign-in error, right under the bar (#83). It used to sit under the
-            big button further down, which at 375 is below the fold: a member who
-            came back from Strava saw the hero and no reason. */}
-        {displayError && (
-          <div role="alert" dir="rtl" className="relative z-10 mx-4 mt-4 rounded-card border border-accent-red/20 bg-accent-red/5 px-4 py-3 sm:mx-8 lg:mx-20">
-            <p className="text-sm font-semibold text-accent-red">{displayError}</p>
-            {displayDebug && (
-              <p className="mt-1 text-2xs text-ink-400">
-                קוד לדיווח: <bdi dir="ltr">{displayDebug}</bdi>
-              </p>
-            )}
-          </div>
-        )}
-
         {/* Admin Login Sheet (triggered from footer) */}
-        <EmailCodeSheet open={showEmailCode} onOpenChange={setShowEmailCode} />
         <Sheet open={showAdminLogin} onOpenChange={setShowAdminLogin} title={th('adminLogin')}>
           <form onSubmit={handleAdminLogin} className="space-y-3 pb-2">
             <input

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const ME = '11111111-1111-1111-1111-111111111111';
 const MATE = { athleteId: '22222222-2222-2222-2222-222222222222', isStaff: false, isSuperUser: false, role: 'runner' };
 let caller = MATE;
-const year = new Date().getUTCFullYear();
+const year = new Date(Date.now() + 2 * 3_600_000).getUTCFullYear();
 // The two 5K are older than the smallest cards (`?weeks=1&runs=1`), so there only the records carry them.
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19);
 const acts = [

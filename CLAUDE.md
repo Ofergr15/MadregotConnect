@@ -901,6 +901,18 @@ the one `signup/status` already takes. Decided → 409 `already-decided`; an add
 Without `request` the route is as before. Contract `docs/native-contracts/signup-correction.md`, pinned by
 `src/__tests__/publicSignupCorrection.test.ts`.
 
+Recorded exposure change, **2026-12-31** (flag `web_signup_v3`, club scope, on by default by the owner's decision of 31.12; an off club row brings the old form back): the
+website's new sign-up (`components/join/SignupFlow.tsx`, rules in `lib/join/signup-flow.ts`) also asks a birth date, a parent's phone under
+18 and an optional gender. `POST /api/public/signup` takes them as `personal` and keeps them only in `intake.joiner` (`webJoiner`, `proven: ''`:
+never a proof of the address), so the nightly erase covers them. Whoever approves reads the age and the parent's phone (`webJoinerLines`);
+only the gender is copied, onto an account that approval opened. Under 16 is refused. Pinned by `src/__tests__/signupFlow.test.tsx`.
+
+Recorded exposure change, **2026-12-31** (the new mail pack): the approvers' mail on a new club request
+(`notifyAdminNewSignupRequest`, recipients unchanged) also carries the applicant's phone, best time and how they heard of
+the club; the applicant's own receipt repeats their name, pack and phone. Never the birth date, gender or a parent's phone.
+Owner's rule, same day: **no mail to somebody who is already in** about what is left to set up (a notification only), and none after a declined request (`signup_rejection_mail` stays off).
+Every mail renders through `renderEmail` (`lib/email/template.ts`); a new one never hand-rolls its HTML.
+
 Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):
 `POST /api/public/signup/status` — public, keyed by the applicant's own secret — now also answers
 `assignment` (`pack` + `packId` / `academy_frontal` / `academy_online`, a reason and the marathon
@@ -1149,6 +1161,24 @@ carries `ph-no-capture`. A list past 500 says how many are missing. The answer n
 (`src/lib/swr-persist.ts`). Switch off: 404. A new field here is a new exposure. Pinned by `src/__tests__/adminUsage.test.ts`.
 
 Recorded exposure change, **2026-12-30** (native screens that needed fields the app never got; all additive, own data unless said): (1) `GET /api/load-sleep` nights carry `bedtime`/`wake` ("HH:MM", null when unknown) — new stored health data (migration 470, `athlete_wellness.sleep_start_local/sleep_end_local`, nullable, no backfill), same gate as before (flag `own_load_sleep`, 404 under 21 and in view-as). (2) `GET /api/club/summary` (any verified member) gains `km.academy` — bare aggregate numbers, **null while 2 or fewer members are academy** — and `mine`, the viewer's OWN pack only (id, name, rank, packsRanked, ranToday, packRanToday, packSize); `packRanToday` is **null for a pack of 2 or fewer**, because with the viewer's own `ranToday` it would say whether the one other member ran. No names, ids or faces of others. (3) `GET /api/wellness` days cap 31→56 and `maxHr {profileBpm, observedBpm}`, own data, no-store. (4) Academy trainee day cards carry `watchDelivery` (pending/received/failed + a retry hint enum, never the raw error), derived from `workout_deliveries` rows that already drove `onWatch`/`sentAt`. (5) `GET/PATCH /api/me/my-data` — max HR, zones, VO2 series, pace ranges; self-or-staff via `mayActFor`, 404 in view-as; the PATCH writes only `athletes.max_hr_bpm` (integer 120..230 or null) and changes only how that athlete's own %-HR plan steps are graded. Security-reviewed before merge; migration 470 is pasted by hand like all others.
+
+Recorded exposure change, **2026-12-31** (owner's ask 31.12: alerts in the app and by mail, a monitoring screen outside the app):
+(1) `POST /api/sentry/alert-hook` sends the owner a push **and a mail** (`notifyOwnerAlert`, address fixed to `SUPER_USER_EMAIL`), with
+the level, what broke, app or server and the version. The words come from fixed lists (`lib/sentry-alert/describe.ts`); nothing from the
+payload is copied. With the database down the mail still goes. The level is read from the Sentry rule's name, so a rule is named
+"P0 · …" / "P1 · …". (2) `cron/tick` leaves one Sentry log line, `club_counts` (`lib/monitor/club-counts.ts`), every 5 minutes: **counts only**
+(members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
+outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
+
+Recorded change, **2026-12-31** (flag `group_weeks`, admin-only, **default off**; no migration): one week for one pack, for a level of the academy or
+for one coach's trainees, and another trainee's week as a draft (`/api/plan-builder/group-week`, `docs/contracts/group-weeks.md`). A pack's own week is
+`body.packWeeks[n]` on the club's version, and `weekly_plans` then holds three lists plus `builder`: read a club week by lane, never `workouts` alone, and
+write the row only through `rowOf` (`lib/plan-builder/pack-weeks.ts`). A coach reads and writes only their own trainees; no new personal data is read.
+
+Recorded change, **2027-01-01** (Ofer's ask; no migration, no new reader): the academy manager and admins choose an applicant's track and level on
+the card, and may move them to the club and back (`place`, `to_club`, `from_club` in `PATCH /api/academy/candidates`, `lib/academy/place-server.ts`).
+Written in the form's own answers, kept apart in `intake.staffPlace`; only the account the academy's form opened is written, never a member's. The
+intake has **seven** stages: read events through `lib/academy/funnel.ts`, where an old `intro_call` is the call. Pinned by `src/__tests__/academyPlace.test.ts`.
 
 ## The AI parser — the accuracy-critical path
 

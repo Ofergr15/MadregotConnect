@@ -21,7 +21,7 @@ All routes: JSON, staff session, `Cache-Control: no-store`. `week` is the plan w
 | `POST /api/academy/programme` | `{ week, text? , image? (base64), replace? }` | `202` State, `state: "reading"`. Ask GET every 3 s |
 | `PUT /api/academy/programme` | `{ week, rev, action, … }` | `200` State |
 | `DELETE /api/academy/programme?week=&rev=` | | `200` State, `state: "none"`. Only a draft nobody got anything from |
-| `POST /api/academy/programme/publish` | `{ week, rev, send, notify }` | `200` State with `publication`; allow 60 s |
+| `POST /api/academy/programme/publish` | `{ week, rev, send, notify, levels? }` | `200` State with `publication`; allow 60 s |
 
 ## State
 
@@ -78,10 +78,11 @@ row in the "not getting" list, with neutral words and no reason. Without it the 
   "questions": [ Question ],
   "marks": [ { "kind": "warmup", "dayOfWeek": 2, "partIndex": 1 } ],  // warmup | cooldown: not written. Said, stops nothing
   "notRead": [ "בכל שבת: מתיחות" ],   // lines for all levels that were not put in a workout. Show them
-  "gets": [ { "id", "name" } ], "ownWeek": [ { "id", "name" } ]
+  "gets": [ { "id", "name", "watch": true } ], "ownWeek": [ { "id", "name" } ]
 }
 ```
 
+`watch` of a person in `gets`: a watch is connected now, so the send reaches it. Without one the week is in the app alone.
 A level with nobody in `gets` can be kept as a draft; it needs no approval and is never published.
 
 ### Question
@@ -108,15 +109,32 @@ Answers: `rest`: `{ "seconds": 90 }` (5–1800) · `{ "metres": 200 }` (50–500
 | `answer` | `level` (or `levels: [6, 7]`, both with the same plan), `answers: { [questionId]: answer \| null }` | null takes an answer back |
 | `approve` | `levels: [6, 7]` | all of them or none |
 | `edit` | `level`, `workouts: ParsedWorkout[]` | the level's whole week from the editor ("write it now" too). A day that did not change keeps its questions; a day that did is the coach's own and has none, except a set still without a rest, which is asked |
+| `mark` | `level`, `dayOfWeek`, `partIndex`, `on: boolean` | one switch "אימון קבוצתי". The approval stays |
 | `take_from` | `level`, `from` | copies the plan **with its paces**; it has to be approved for this level too |
 | `leave_out` | `level` | "leave without a plan" / "do not keep". Its plan goes from the draft |
 | `place` | `id` (of `unknownLevels`), `level` or `null` ("do not put in"), `replace?` | |
 
-Every change of a level takes its approval off.
+Every change of a level takes its approval off, except `mark`.
+
+**`mark`, "אימון קבוצתי"** (added 31.12.2026, Ofer: the group workouts are the quality workouts, set on Saturday before the send). Every workout in `workouts`
+carries `important: true | false`, the same field as "אימון חשוב" in the plan entry. It starts true for the first workout that is not optional on each of the
+club's group days (`reminder_config.teamDays`; Tuesday and Friday when they are not set or not read) and false for the rest. It goes out with the
+week, and nothing a trainee runs changes by it. What it starts elsewhere (the question after the run, the staff's summary) waits for `important_workout_mark`.
+A workout without the field = a server that does not have this: show no switch. A level that is out can not be marked here (`409 already_published`). `edit`
+takes the marks as they are sent. Two levels with the same runs and other marks are not `sameAs`.
 
 ## Publish
 
 `send`: to the watches too. `notify`: tell the trainees (what the switch in the drawing says). Both are required booleans.
+
+**One pack at a time** (added 31.12.2026, Ofer: "the send is by pack for now, not together"). `levels: [5]` publishes level 5 alone: only it has to be
+approved, nobody on another level is written, sent to or told, and a watch that failed there is not tried again. The other levels stay open: they can still be
+answered, changed, approved and published after it. Without `levels` everything is published together, as before. An empty list, something that is not a
+number, or a level that is not active is `400 bad_level`, never "all".
+
+For it every Level carries two more fields: `out` (somebody on it got the week) and `canPublish` (a press for this level alone has something to do).
+An app that sends by level goes by these two and not by the top `state`, which is `published` as soon as the first level is out, and not by the top
+`canPublish`, which is about all of them. While the owner approves group messages, each level is a question of its own.
 
 Order: every trainee's week is saved first, then watches, then messages. No step is started after 40 s.
 **Pressing again** goes on from there: whoever has it is not written, not sent and not told again. Send the same `send` and `notify`.

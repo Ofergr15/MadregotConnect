@@ -126,7 +126,7 @@ export function placeClubMember(c: ClubInput, now: Date = new Date()): JourneyPe
   };
 }
 
-/** The academy steps the screen draws: the board's, without the two parked ones. */
+/** The academy steps the screen draws: the board's, without the parked one. */
 export const ACADEMY_LANE_STAGES = ACADEMY_STAGES.filter((s) => !PARKED_STAGES.has(s.key)).map((s) => s.key);
 
 export function placeAcademyCandidate(c: FunnelCandidate, createdAt: string, dones: Record<string, string>, athleteId: string | null, sent: SentItem[] = [], now: Date = new Date()): JourneyPerson {

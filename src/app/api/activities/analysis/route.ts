@@ -45,6 +45,7 @@ import { approvalMode } from '@/lib/result-approval/store';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { likeWorkout } from '@/lib/run-analysis/similar';
 import { bestEffort, heatCostSec, readWorkout, recoveries, technique, withoutVerdict, type Seg, type Workout, type WStep } from '@/lib/run-analysis/workout';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -236,7 +237,7 @@ async function handleGET(request: Request) {
     const others = [linked, main].flatMap((a) => a ? [{ id: a.id, athlete_id: row.athlete_id }] : []);
     const leftOutRead = others.length && !selfOrStaff ? runsToLeaveOut(supabase, caller, others) : null;
 
-    // Workouts like this one in the last nine weeks: reps within 25% of today's length.
+    // Workouts like this one in the last nine weeks: `likeWorkout`.
     let similar: Array<{ id: string; date: string; title: string; avgPace: number }> = [];
     const similarWork = (async () => {
     // A workout read without reps (an old run's steps) has no length to compare: it used to
@@ -260,8 +261,7 @@ async function handleGET(request: Request) {
           .in('id', ids.slice(i, i + SIMILAR_BATCH));
         for (const a of past || []) {
           const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packOf?.(String(a.start_time)) ?? 0);
-          const m = w?.reps[0]?.meters;
-          if (w && m && Math.abs(m - len) / len <= 0.25) found.push({ id: a.id, date: String(a.start_time).slice(0, 10), title: w.title, avgPace: w.avgPace });
+          if (w && likeWorkout(workout, w)) found.push({ id: a.id, date: String(a.start_time).slice(0, 10), title: w.title, avgPace: w.avgPace });
         }
       }
       // A batch can add more than needed: keep the most recent SIMILAR_SHOWN, oldest first.

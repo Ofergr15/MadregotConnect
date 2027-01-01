@@ -42,7 +42,7 @@ const { approvedAppLink } = await import('@/lib/onboarding/app-link');
 const { syncApprovedJoiner } = await import('@/lib/onboarding/approval-sync');
 
 const LINK = 'https://testflight.apple.com/join/EXAMPLE';
-const BLOCK = 'להורדת האפליקציה לאייפון';
+const BLOCK = 'להורדה לאייפון';
 const NOA = 'noa@example.test';
 const ADULT = '1990-05-05';
 const young = () => `${new Date().getFullYear() - 17}-01-02`;
@@ -85,7 +85,7 @@ it('the switch is off, for an admin only, and not named to anybody signed out', 
 });
 
 describe('on, with a link', () => {
-  it('an approved adult: the mail\'s own button first, then one quieter button; the page gets the link', async () => {
+  it('an approved adult: the download is the mail\'s button, the browser a quieter one; the page gets the link', async () => {
     const off = await run(() => setting(LINK));
     const on = await run(() => { setting(LINK); flag(); });
     expect(off.mail.html).not.toContain(BLOCK);
@@ -93,11 +93,12 @@ describe('on, with a link', () => {
     const html = on.mail.html as string;
     expect(html.split(BLOCK)).toHaveLength(2);
     expect(html.split(`href="${LINK}"`)).toHaveLength(2);
-    expect(html.indexOf('להתחלה ←')).toBeLessThan(html.indexOf(BLOCK));
-    // Take the one block out, and it is the mail of today to the letter.
-    const start = html.indexOf('<p', html.lastIndexOf('</table>', html.indexOf('אפשר גם באפליקציה לאייפון')));
-    const end = html.indexOf('</table>', html.indexOf(BLOCK)) + '</table>'.length;
-    expect({ ...on.mail, html: html.slice(0, start) + html.slice(end) }).toEqual(off.mail);
+    // The download says iPhone; Android has its own line and button, to the home-screen app.
+    expect(html.indexOf(LINK)).toBeLessThan(html.indexOf('/join/TOKEN"'));
+    expect(html).toContain('יש לכם אנדרואיד? פותחים בטלפון ומוסיפים למסך הבית.');
+    expect(html).toContain('לכניסה מאנדרואיד');
+    expect(html).not.toContain('Safari');
+    expect({ ...on.mail, html: '' }).toEqual({ ...off.mail, html: '' });
     expect(JSON.parse(on.page)).toEqual({ ...JSON.parse(off.page), athlete: { ...JSON.parse(off.page).athlete, appLink: LINK } });
   });
   it('the App Store works the same', async () => {
@@ -163,14 +164,14 @@ describe('who', () => {
       const set = () => { on(); if (both) flag('signup_approved_mail_app'); };
       const { mail, page: json } = await run(set, { from: 'app' });
       expect(mail.html).not.toContain(LINK);
-      expect(mail.html.includes('לפתיחת האפליקציה ←')).toBe(both);
+      expect(mail.html.includes('לפתיחת האפליקציה')).toBe(both);
       expect(json).not.toContain('appLink');
     }
   });
   it('from the website, with both mail switches on: the download, and no "open the app"', async () => {
     const { mail } = await run(() => { on(); flag('signup_approved_mail_app'); });
     expect(mail.html).toContain(LINK);
-    expect(mail.html).not.toContain('לפתיחת האפליקציה ←');
+    expect(mail.html).not.toContain('לפתיחת האפליקציה');
   });
 });
 

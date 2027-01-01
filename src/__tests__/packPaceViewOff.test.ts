@@ -103,17 +103,16 @@ it('the feed grades a tempo, repeats and an easy run as before, by the same read
       "select athletes",
       "select groups",
       "select academy_settings",
-      "select feature_enablements",
       "select athlete_activities",
       "select activity_plan_matches",
-      "select feature_enablements",
-      "select feature_enablements",
       "select feature_enablements",
       "select athletes",
       "select pack_attendance",
       "select groups",
       "select weekly_plans",
       "select weekly_plans",
+      "select feature_enablements",
+      "select feature_enablements",
     ]
   `);
 });

@@ -18,6 +18,7 @@ export const dynamic = 'force-dynamic';
  * attendance "missed" names) are only built for that staff caller; a runner gets
  * counts. Recorded exposure change, 2026-12-18. A staff caller is named only the reporters
  * whose pain they may see (staffMaySeePain); the counts stay the club's.
+ * `counts=1` (2026-12-31) adds `historyAcademy` and `areasAllWeeks`: counts for that staff caller alone, for ניהול › פציעות in the app.
  * `week=plan`: the km weeks are Sunday to Saturday, like the plan weeks beside them.
  *
  * `mine` (2026-12-30): the VIEWER's own pack only: its km rank among the packs, whether they ran today, how many of that pack ran today.
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
     const isStaff = caller.isSuperUser || caller.isStaff;
     const db = createServerClient();
     const choice = weekChoiceOf(request);
-    const summary = await loadClubSummary(db, { isStaff, athleteId: caller.viewingAsBy ? null : caller.athleteId, painEyes: (ids) => painEyes(db, caller, ids) }, new Date(), choice.startDay);
+    const summary = await loadClubSummary(db, { isStaff, counts: new URL(request.url).searchParams.get('counts') === '1', athleteId: caller.viewingAsBy ? null : caller.athleteId, painEyes: (ids) => painEyes(db, caller, ids) }, new Date(), choice.startDay);
     return NextResponse.json({ ...summary, ...choice.echo });
   } catch (err: any) {
     console.error('GET /api/club/summary error:', errorCode(err));
