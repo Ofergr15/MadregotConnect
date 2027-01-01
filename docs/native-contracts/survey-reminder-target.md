@@ -30,3 +30,4 @@ Through the route of the week's planned polls, sent by the 5-minute job. No migr
 - `DELETE /api/week-setup/polls { week, id }` takes it back.
 - `GET /api/admin/content/surveys` has `later`: what still waits, the next one first. `null` = not read. The field missing = an older server: don't offer a later time.
 - The gate of `week-setup/polls` is unchanged (the polls' owners who may also publish).
+- Every poll in `surveys` of that answer also has `closesAt` (the exact time), `audience` (`all` / `group` / `academy`) and `audienceId`.
