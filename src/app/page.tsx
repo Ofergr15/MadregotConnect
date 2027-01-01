@@ -17,6 +17,7 @@ import { consumeSigninFlag } from '@/lib/auth/login-link';
 import { InstallGuide } from '@/components/install/InstallGuide';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { detectInstallPlatform } from '@/lib/install/platform';
+import { useAppDownload } from '@/lib/install/app-download';
 import { PrimaryButton, SecondaryButton } from '@/components/onboarding/journey-ui';
 import { NewHome } from '@/components/landing/NewHome';
 import { normalizePublicStats, type PublicStats } from '@/lib/public-stats';
@@ -76,6 +77,8 @@ export default function HomePage() {
   const v2 = usePreviewOnboardingV2();
   const [installFirst, setInstallFirst] = useState(false);
   const [browserEscape, setBrowserEscape] = useState(false);
+  // Once the iPhone app can be downloaded nobody is held to put the website on the home screen first: null = there is no link.
+  const realApp = useAppDownload(installFirst);
   useEffect(() => {
     const p = detectInstallPlatform();
     setInstallFirst(v2 && (p === 'ios-safari' || p === 'ios-safari-26' || p === 'ios-safari-compact' || p === 'ios-inapp'));
@@ -283,7 +286,7 @@ export default function HomePage() {
   // newcomer arrives to register, and holding a full-screen install guide in front
   // of someone who hasn't joined yet blocks the "מצטרפים למועדון" button
   // (integration of the 2026-10-10 journey pass).
-  if (!checking && installFirst && showEmailCode && !browserEscape) {
+  if (!checking && installFirst && realApp === null && showEmailCode && !browserEscape) {
     return <InstallGuide canPrompt={false} onLater={() => {}} blocking onEscape={() => setBrowserEscape(true)} />;
   }
 
