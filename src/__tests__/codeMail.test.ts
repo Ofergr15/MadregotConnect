@@ -37,5 +37,11 @@ it('to save an address: the same plain code, not called a sign-in, and no name o
   expect(m.subject).toBe(LINE);
   expect(m.text).toContain('לשמור את הכתובת הזאת בחשבון');
   expect(m.text?.match(/\d+/g)).toEqual(['123456']);
-  expect(words(m.html)).not.toMatch(/Noa|כניסה לאפליקציה/);
+  expect(words(m.html)).not.toMatch(/Noa|כניסה ל(אפליקציה|מדרגות)/);
+});
+
+it.each([[{}], [{ toSave: true }], [{ toConfirm: 'password' as const }], [{ toConfirm: 'connect' as const }]])('never says "the app": Android and the computer get the same mail (%o)', async (kind) => {
+  await notifyLoginCode({ email: 'noa@example.test', code: '123456', ...kind });
+  const [m] = h.sent;
+  expect(`${m.text} ${words(m.html)}`).not.toContain('אפליקציה');
 });
