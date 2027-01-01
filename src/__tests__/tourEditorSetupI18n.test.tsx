@@ -31,7 +31,7 @@ vi.mock('@/lib/api', () => ({
 }));
 vi.mock('@/lib/install/use-computer', () => ({ useIsComputer: () => false }));
 vi.mock('@/lib/nav-items', () => ({ useNavIdentity: () => ({ isAcademyMember: false, isAcademyOnly: false }) }));
-vi.mock('@/lib/pwa', () => ({ isIosDevice: () => false, isStandalone: () => false, subscribeToPush: async () => ({ ok: true }) }));
+vi.mock('@/lib/pwa', () => ({ isInAppBrowser: () => false, isIosDevice: () => false, isStandalone: () => false, subscribeToPush: async () => ({ ok: true }) }));
 vi.mock('@/lib/auth/install-key', () => ({ pointManifestAt: () => {} }));
 
 const wrap = (locale: 'he' | 'en', node: React.ReactNode) => (

@@ -66,6 +66,8 @@ export interface ClubSummary {
     /** Member-weighted mean of the pack percentages per week; null = nothing planned yet. */
     club: Array<number | null>;
     byPack: Array<{ packId: string; pct: Array<number | null> }>;
+    /** STAFF ONLY and only with `counts` (2027-01-01): the workouts behind the percentages, academy members left out. null = not read. Counts, no names. */
+    parts?: Array<{ packId: string; planned: Array<number | null>; done: Array<number | null> }>;
   };
   km: {
     /** [previous, current] activity weeks (Monday, like the watch). */
@@ -205,6 +207,8 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   const tiesOf = await readWorkoutTies(db, planRows, ids, copies, late);
   const tally = new Map<string, Array<{ planned: number; done: number; unread?: true }>>();
   for (const p of packs) tally.set(p.id, weeks.map(() => ({ planned: 0, done: 0 })));
+  // The same tally without the academy's members: they are counted in /api/academy/trends, and nobody is counted twice.
+  const packOnly = new Map<string, Array<{ planned: number; done: number }>>(packs.map((p) => [p.id, weeks.map(() => ({ planned: 0, done: 0 }))]));
   for (const a of athletes) {
     const t = a.group_id ? tally.get(a.group_id) : undefined;
     if (!t) continue;
@@ -220,6 +224,10 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       if (adh.unread) t[i].unread = true;
       t[i].planned += adh.plannedCount;
       t[i].done += adh.completedCount;
+      if (a.is_academy) return;
+      const only = packOnly.get(a.group_id!)![i];
+      only.planned += adh.plannedCount;
+      only.done += adh.completedCount;
     });
   }
   const sizeOf = new Map(packs.map((p) => [p.id, athletes.filter((a) => a.group_id === p.id).length]));
@@ -360,7 +368,15 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     activityWeek,
     viewerIsStaff: viewer.isStaff,
     packs,
-    adherence: { weeks, club, byPack: adherenceByPack },
+    adherence: {
+      weeks, club, byPack: adherenceByPack,
+      ...(viewer.isStaff && viewer.counts ? {
+        parts: packs.map((p) => {
+          const read = (i: number) => !tally.get(p.id)![i].unread && !planByWeek.get(weeks[i])?.firstPackOnly;
+          return { packId: p.id, planned: packOnly.get(p.id)!.map((w, i) => (read(i) ? w.planned : null)), done: packOnly.get(p.id)!.map((w, i) => (read(i) ? w.done : null)) };
+        }),
+      } : {}),
+    },
     km: {
       weeks: [volume.weeks[0], volume.weeks[1]] as [string, string],
       club: { current: kmByPack.reduce((s, p) => s + p.current, 0), previous: kmByPack.reduce((s, p) => s + p.previous, 0) },

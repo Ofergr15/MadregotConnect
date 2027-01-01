@@ -23,6 +23,7 @@ import { Bell, CalendarClock, Check, ChevronLeft, MapPin, Watch } from 'lucide-r
 import { apiHeaders, useApi } from '@/lib/api';
 import { isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
 import { useIsComputer } from '@/lib/install/use-computer';
+import { detectInstallPlatform, type InstallPlatform } from '@/lib/install/platform';
 import { useAppDownload } from '@/lib/install/app-download';
 import { CLOTHING_SIZES, SOCK_SIZES } from '@/lib/kit-sizes';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
@@ -151,15 +152,31 @@ function IphoneAppStep({ link, onSkip }: { link: string; onSkip: () => void }) {
           <Quiet onClick={onSkip}>{ts('app_skip')}</Quiet>
         </>
       )}>
-      <ol className={`${CARD} px-4 py-1.5`}>
-        {steps.map((text, i) => (
-          <li key={text} className="flex items-center gap-3 py-3 text-[16px] font-bold" style={i ? { borderTop: `1px solid ${LINE}` } : undefined}>
-            <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF]" style={{ color: BLUE }}>{i + 1}</span>{text}
-          </li>
-        ))}
-      </ol>
+      <Numbered steps={steps} />
     </Shell>
   );
+}
+
+function Numbered({ steps, testId }: { steps: string[]; testId?: string }) {
+  return (
+    <ol className={`${CARD} w-full self-start px-4 py-1.5`} data-testid={testId}>
+      {steps.map((text, i) => (
+        <li key={text} className="flex items-center gap-3 py-3 text-[16px] font-bold" style={i ? { borderTop: `1px solid ${LINE}` } : undefined}>
+          <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF]" style={{ color: BLUE }}>{i + 1}</span>{text}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * Android with no install window to open: the browser did not offer one (it also stays quiet when the site is installed
+ * already), so the way through the browser's own menu, in words. Inside WhatsApp or Gmail nothing installs: Chrome first.
+ */
+export function androidSteps(platform: InstallPlatform, ua: string): string[] | null {
+  if (platform === 'android-inapp') return ['android_toChrome', 'android_menu', 'android_add', 'android_open'];
+  if (platform === 'android') return [/SamsungBrowser/i.test(ua) ? 'android_menuSamsung' : 'android_menu', 'android_add', 'android_open'];
+  return null;
 }
 
 /** Which of the two an iPhone gets. Whoever is known to be under 21 keeps the website, as in the mails (lib/onboarding/app-link). */
@@ -178,8 +195,9 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
   const name = firstName();
   const ts = useTranslations('setupGate');
   const [ios, setIos] = useState(true);
+  const [android, setAndroid] = useState<string[] | null>(null);
   const [added, setAdded] = useState(false);
-  useEffect(() => setIos(isIosDevice()), []);
+  useEffect(() => { setIos(isIosDevice()); setAndroid(androidSteps(detectInstallPlatform(), navigator.userAgent)); }, []);
   // The icon they are about to add carries this login (api/auth/install-key), so its
   // first open is already signed in. One key per tab, kept across a reload.
   useEffect(() => {
@@ -197,7 +215,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
   }, []);
   return (
     <Shell step={1} title={`${ts('install_title')}${name ? `, ${name}` : ''}`}
-      sub={ts('install_sub')}
+      sub={ts(ios ? 'install_sub' : 'install_subNoVideo')}
       badge={<span className="mb-3 inline-flex items-center gap-1.5 self-start rounded-full bg-[#E3F4EA] px-3 py-1.5 text-[13.5px] font-extrabold text-[#0E7A3C]"><Check className="h-4 w-4" strokeWidth={3} aria-hidden />{ts('install_approved')}</span>}
       foot={added ? (
         <div className={`${CARD} flex items-center gap-3 p-3.5`} role="status">
@@ -218,6 +236,8 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
           <div className="relative h-[min(460px,calc(100dvh-360px))] min-h-[260px] overflow-hidden rounded-[24px] bg-[#1B23A8] shadow-[0_1px_2px_rgba(0,0,0,.06),0_18px_36px_-18px_rgba(0,0,0,.35)]" style={{ aspectRatio: '540 / 960' }} data-testid="install-video">
             <video src="/videos/install-iphone.mp4" poster="/videos/install-iphone-poster.jpg" autoPlay muted loop playsInline className="block h-full w-full object-cover" />
           </div>
+        ) : android && !prompt ? (
+          <Numbered steps={android.map((k) => ts(k))} testId="install-android-steps" />
         ) : (
           <div className={`${CARD} flex w-full items-center gap-3.5 self-start p-4`}>
             {/* eslint-disable-next-line @next/next/no-img-element -- the app's own icon */}
