@@ -258,7 +258,7 @@ export async function POST(req: NextRequest) {
       // shell already renders AccessBlocked for.
       let removed = isRemoved(anyAthlete);
       if (!removed && anyAthlete.status !== 'active' && !(await keepsPause(supabase, anyAthlete.status))) {
-        const { data: flipped } = await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id).or(NOT_REMOVED).select('id');
+        const { data: flipped } = await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id).or(NOT_REMOVED).select('id, status');
         removed = wroteNothing(flipped); // removed since the read
       }
       if (removed) {

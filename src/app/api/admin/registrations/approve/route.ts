@@ -31,7 +31,7 @@ import { recordPackChange } from '@/lib/groups/pack-history';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
-import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { NOT_APPROVED, reopenForInvite } from '@/lib/auth/account-inactive';
 import { keepsPause } from '@/lib/auth/pause';
 import { isRejectReason, withoutReasonColumns } from '@/lib/signup-decisions';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -342,7 +342,7 @@ export async function POST(request: Request) {
         const row = (v: Record<string, unknown>) => supabase.from('athletes').update(v).eq('id', existing!.id);
         // First on the condition that they are not approved yet, so that it is known whether this request let them in
         // (/api/admin/approve may have, a moment ago). If not, the same write without the condition.
-        const letIn = await writeDated(values, (v) => row(v).or('approved.is.null,approved.eq.false').select('id'));
+        const letIn = await writeDated(values, (v) => row(v).or(NOT_APPROVED).select('id, approved'));
         if (letIn.error) throw letIn.error;
         const thisLetThemIn = !!letIn.data?.length;
         if (!thisLetThemIn) {

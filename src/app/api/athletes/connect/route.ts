@@ -12,6 +12,7 @@ import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
+import { errorCode } from '@/lib/errors/swallowed';
 import { keepsPause } from '@/lib/auth/pause';
 
 /**
@@ -37,6 +38,14 @@ import { keepsPause } from '@/lib/auth/pause';
  * In all three, approval (/api/admin/approve) and not this route is what admits
  * anyone to the club.
  */
+
+/** What the join screens show: they print `message` before `error`. */
+const NOT_SAVED = 'משהו אצלנו לא עבד ולא הצלחנו לשמור. אפשר לנסות שוב בעוד רגע.';
+
+/** The saved row as the client has always had it: `status` is read back only for the filter. */
+function answered(row: { id: string; name: string; email: string; group_id: string | null } | null) {
+  return row && { id: row.id, name: row.name, email: row.email, group_id: row.group_id };
+}
 
 /**
  * The token-less update path, narrowed to the state onboarding is actually in.
@@ -152,12 +161,13 @@ export async function POST(req: NextRequest) {
         .update(updateData)
         .eq('id', athlete.id)
         .or(NOT_REMOVED)
-        .select('id, name, email, group_id')
+        .select('id, name, email, group_id, status') // status: see NOT_REMOVED
         .maybeSingle();
 
       if (!updateError && !updated) return accountNotActiveResponse(); // removed since the read
       if (updateError) {
-        return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
+        console.error('connect: the account was not saved:', errorCode(updateError));
+        return NextResponse.json({ error: 'Failed to save connection', message: NOT_SAVED }, { status: 500 });
       }
 
       // Best effort inside: a row that was not written never fails the sign-in.
@@ -176,7 +186,7 @@ export async function POST(req: NextRequest) {
           if (!(await isTestAccount(supabase, athlete.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updateData.onboarding_status, hasGarmin: !!athlete.garmin_auth });
         } catch {}
       }
-      return NextResponse.json({ success: true, athlete: updated });
+      return NextResponse.json({ success: true, athlete: answered(updated) });
     }
 
     // No token — create new athlete (onboard flow from main page sign-in)
@@ -249,12 +259,13 @@ export async function POST(req: NextRequest) {
         .update(updatePayload)
         .eq('id', existing.id)
         .or(NOT_REMOVED)
-        .select('id, name, email, group_id')
+        .select('id, name, email, group_id, status') // status: see NOT_REMOVED
         .maybeSingle();
 
       if (!updateError && !updated) return accountNotActiveResponse();
       if (updateError) {
-        return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
+        console.error('connect: the account was not saved:', errorCode(updateError));
+        return NextResponse.json({ error: 'Failed to save connection', message: NOT_SAVED }, { status: 500 });
       }
 
       // Best effort inside: a row that was not written never fails the sign-in.
@@ -271,7 +282,7 @@ export async function POST(req: NextRequest) {
           if (!(await isTestAccount(supabase, existing.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updatePayload.onboarding_status, hasGarmin: !!existing.garmin_auth });
         } catch {}
       }
-      return NextResponse.json({ success: true, athlete: updated });
+      return NextResponse.json({ success: true, athlete: answered(updated) });
     }
 
     // A new row only for the caller's own address (no pre-registering someone else's).
