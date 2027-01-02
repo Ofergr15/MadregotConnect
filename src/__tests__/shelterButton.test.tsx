@@ -57,6 +57,8 @@ describe('the red shelter button', () => {
     const href = screen.getByTestId('shelter-first').getAttribute('href')!;
     expect(href).toContain('google.com/maps/search/?api=1&query=');
     expect(href).not.toContain('32.09');
+    // The minute and a half is Tel Aviv's.
+    expect(screen.getByTestId('shelter-more').textContent).not.toContain('דקה וחצי');
   });
   it('no permission: says so, and the instructions are there', async () => {
     await draw(); fireEvent.click(screen.getByTestId('shelter-button'));

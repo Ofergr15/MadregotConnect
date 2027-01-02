@@ -121,7 +121,7 @@ function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | 
     <div className="space-y-4 pb-6 text-ink-900" data-testid="shelter-more">
       <div>
         <h3 className="text-[16px] font-bold">{t('alertTitle')}</h3>
-        <p className="mt-1 text-[16px] leading-relaxed">{t('alertTime')} {t('alertTown')}</p>
+        <p className="mt-1 text-[16px] leading-relaxed">{near?.length !== 0 && `${t('alertTime')} `}{t('alertTown')}</p>
         <p className="mt-1 text-[16px] leading-relaxed">{t('alertOpen')}</p>
       </div>
       {!!near?.length && <p className="text-[14px] text-ink-700">{t('cityOnly')}</p>}
