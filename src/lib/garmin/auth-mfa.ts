@@ -317,8 +317,9 @@ export async function garminLogin(email: string, password: string): Promise<
     // No MFA — extract ticket directly
     const ticketMatch = TICKET_RE.exec(html);
     if (!ticketMatch) {
-      if (html.includes('incorrect') || html.includes('Invalid')) {
-        return { error: 'אימייל או סיסמה שגויים.', why: REFUSED };
+      // Garmin's own 401 is the same answer as the words on its page. Say what to do next: people tried 8 times in a row.
+      if (step3.status === 401 || html.includes('incorrect') || html.includes('Invalid')) {
+        return { error: 'גרמין לא קיבלה את האימייל או הסיסמה. כדאי להיכנס קודם לאתר של גרמין עם אותם פרטים. אם גם שם זה לא עובד, אפשר לאפס שם סיסמה ואז לחזור לכאן.', why: REFUSED };
       }
       console.error('Garmin login - no ticket found. Status:', step3.status);
       return { error: 'ההתחברות נכשלה. בדקו את הפרטים שהזנתם.', why: REFUSED };

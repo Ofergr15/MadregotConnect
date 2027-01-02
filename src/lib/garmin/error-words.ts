@@ -12,7 +12,7 @@ const KNOWN: Array<[string, GarminErrorKey]> = [
   ['לנסות שוב בעוד דקה', 'garminRateLimited'],
   ['נחסם', 'garminLocked'],
   ['קוד אימות שגוי', 'garminBadCode'],
-  ['שגויים', 'garminBadDetails'],
+  ['לא קיבלה את האימייל', 'garminBadDetails'],
   ['בדקו את הפרטים', 'garminBadDetails'],
   ['את ההתחברות מחדש', 'garminStartAgain'],
   ['יש להזין', 'garminMissing'],

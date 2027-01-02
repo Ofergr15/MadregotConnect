@@ -3707,7 +3707,7 @@
     "noPlanThisWeekYet": "This week's plan isn't published yet",
     "garminRateLimited": "Too many Garmin sign-in attempts. Try again in a few minutes.",
     "garminLocked": "The Garmin account is locked for now. Try again in a few minutes.",
-    "garminBadDetails": "The email or password does not match a Garmin account.",
+    "garminBadDetails": "Garmin did not accept the email or password. Try signing in on Garmin's own website with the same details first. If that does not work either, you can reset the password there and then come back here.",
     "garminBadCode": "The verification code is wrong. Try again.",
     "garminStartAgain": "The verification did not finish. Start the sign-in again.",
     "garminMissing": "Fill in the email and password.",
