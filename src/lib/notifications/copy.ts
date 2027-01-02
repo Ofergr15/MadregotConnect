@@ -1762,7 +1762,7 @@ export function askCoachLeaderCopy(locale: NotificationLocale, p: { name: string
  */
 export function packMovedCopy(
   locale: NotificationLocale,
-  p: { lane: 1 | 2 | 3; resent: boolean; /** Days of their own week are ahead: those carry their own paces only. */ personal?: boolean;
+  p: { lane: 1 | 2 | 3 | 4; resent: boolean; /** Days of their own week are ahead: those carry their own paces only. */ personal?: boolean;
     /** Days (0 = Sunday) that differ in the new pack and the watch doesn't show. */ notUpdated?: number[];
     /** Days where the earlier workout is still there beside the new one. */ both?: number[]; /** "18.10" when it starts on Saturday, not today. */ from?: string;
     /** Nothing of ours is on the watch, or that could not be read: then nothing is said to stay there (`pack_move_true_words`). */ watch?: 'none' | 'unread' },

@@ -15,7 +15,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { notifyAthlete } from '@/lib/push';
 import { packLeftCopy, packMovedCopy } from '@/lib/notifications/copy';
-import { laneOfName, recordPackChange } from './pack-history';
+import { calledPack, recordPackChange } from './pack-history';
 import { notPackSend } from '@/lib/watch/pack-row';
 import { errorCode } from '@/lib/errors/swallowed';
 import { bonesOfDelivery, bonesOfWorkout } from './watch-bones';
@@ -429,7 +429,7 @@ export async function afterPackMove(
       athleteId: p.athleteId,
       kind: 'pack_moved',
       actorAthleteId: p.byAthleteId ?? null,
-      copy: (locale) => packMovedCopy(locale, { lane: laneOfName(group?.name), resent: watch.sent.length > 0, personal, notUpdated: watch.notUpdated, both: watch.both, watch: words }),
+      copy: (locale) => packMovedCopy(locale, { lane: calledPack(group?.name), resent: watch.sent.length > 0, personal, notUpdated: watch.notUpdated, both: watch.both, watch: words }),
       url: '/dashboard/profile?tab=group', // the pack section, not the profile's top
       tag: 'pack-moved',
     });
@@ -496,7 +496,7 @@ export async function notifyPackScheduled(
       kind: 'pack_moved',
       actorAthleteId: p.byAthleteId ?? null,
       copy: (locale) => packMovedCopy(locale, {
-        lane: laneOfName(group?.name),
+        lane: calledPack(group?.name),
         resent: false,
         from: `${Number(p.from.slice(8, 10))}.${Number(p.from.slice(5, 7))}`,
         watch: words,

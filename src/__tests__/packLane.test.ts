@@ -27,9 +27,9 @@ describe('packLaneOf', () => {
     // One goal missing: the watch puts that pack last, so no name can be trusted.
     expect(lanes([pack('a', 'Group 1'), pack('b', 'Group 2', '2:35'), pack('c', 'Group 3', '2:45')])).toEqual([null, null, null]);
   });
-  it('a fourth pack is not one of the three, and the review group is no pack', () => {
+  it('a fourth pack runs the third one\'s list, and the review group is no pack', () => {
     const three = [pack('a', 'SUB 2:30', '2:30'), pack('b', 'SUB 2:35', '2:35'), pack('c', 'SUB 2:45', '2:45')];
-    expect(lanes([...three, pack('d', 'SUB 3', '3:00')])).toEqual([byName(1), byName(2), byName(3), null]);
+    expect(lanes([...three, pack('d', 'SUB 3', '3:00')])).toEqual([byGoal(1), byGoal(2), byGoal(3), byGoal(3)]);
     expect(lanes([...three, pack('r', 'App Review', '2:20')], ['r'])).toEqual([byGoal(1), byGoal(2), byGoal(3), byName(2)]);
     expect(packLaneOf(three, new Set(), 'nobody')).toBeNull();
   });

@@ -101,6 +101,9 @@ export function laneOfName(name: string | null | undefined): Lane {
   return (index >= 0 ? index + 1 : 2) as Lane;
 }
 
+/** The pack's number as its runner is told it. The fourth pack (pace-group.ts) runs pack 3's list and is still called 4. */
+export const calledPack = (name: string | null | undefined): Lane | 4 => (/(?:group|דבוקה)[ -]?4(?!\d)/i.test(name ?? '') ? 4 : laneOfName(name));
+
 const isMissingTable = (error: { code?: string; message?: string } | null) =>
   !!error && (error.code === 'PGRST205' || error.code === '42P01' || /athlete_pack_history/i.test(error.message || ''));
 

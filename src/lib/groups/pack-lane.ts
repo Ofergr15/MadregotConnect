@@ -24,7 +24,7 @@ const LANE: Record<PaceGroupKey, Lane> = { group1: 1, group2: 2, group3: 3 };
 
 /**
  * The pack's lane among the club's groups, or null = not known. In order:
- * 1. three packs, each with a goal and no two equal: by goal, whatever the names say;
+ * 1. three packs (or those and the fourth, on pack 3's list), each with a goal and no two equal: by goal, whatever the names say;
  * 2. otherwise the number in the pack's own name, but only when the watch gets that list too;
  * 3. otherwise not known. Never pack 1, never the middle one.
  * `testOnly` (the App Review group) is no pack; it reads the week its own runner reads: its name's, else the middle one.

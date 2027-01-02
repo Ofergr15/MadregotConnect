@@ -25,6 +25,7 @@ import { ENABLEMENTS_TABLE, athleteFacts, readEnablementRows } from '@/lib/featu
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { createServerClient } from '@/lib/supabase/server';
 import { resolveGroup } from '@/lib/utils';
+import { fourthPackId } from '@/lib/plans/pace-group';
 import { packLaneOf, type PackRow } from './pack-lane';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -113,7 +114,7 @@ export async function surelyAdults(db: Db, ids: string[]): Promise<Set<string>> 
 /** Let in, and still here. */
 export const isMember = (p: Pick<Person, 'approved' | 'status'>): boolean => p.approved !== false && !['removed', 'inactive', 'invited'].includes(p.status ?? '');
 
-/** The club's packs 1-3, in their order. A group that is neither, the reviewer's own included, is not one of them. */
+/** The club's packs 1-3, in their order. A group that is neither, the fourth pack and the reviewer's own included, is not one of them. */
 export async function clubPacks(db: Db): Promise<Array<PackRow & { n: 1 | 2 | 3 }>> {
   const [{ data, error }, testOnly] = await Promise.all([
     db.from('groups').select('id, name, pace_profile').eq('coach_id', COACH_ID).order('created_at', { ascending: true }),
@@ -121,7 +122,8 @@ export async function clubPacks(db: Db): Promise<Array<PackRow & { n: 1 | 2 | 3 
   ]);
   if (error) throw error;
   const groups = (data ?? []) as PackRow[];
-  return groups.filter((g) => !testOnly.has(g.id)).flatMap((g) => {
+  const fourth = fourthPackId(groups.map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) })));
+  return groups.filter((g) => !testOnly.has(g.id) && g.id !== fourth).flatMap((g) => {
     const named = resolveGroup(g.name).index;
     const n = named >= 0 ? named + 1 : packLaneOf(groups, testOnly, g.id)?.lane;
     return n ? [{ ...g, n: n as 1 | 2 | 3 }] : [];
