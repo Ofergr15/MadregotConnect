@@ -5,7 +5,7 @@ import { requireStaffCaller, type VerifiedCaller } from '@/lib/auth/self-or-staf
 import { enablementRows, isFeatureEnabled } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { COACH_ID } from '@/lib/constants';
-import { planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
+import { listOfIndex, planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { saveWeekPlanRow } from '@/lib/plans/save-week';
@@ -88,7 +88,7 @@ export async function loadBasis(db: Db, group: number, target: string): Promise<
     if (!cur || String(r.created_at ?? '') > String(cur.created_at ?? '')) newest.set(k, r);
   }
   const packIds = ((groupsRes.data || []) as Array<{ id: string; name: string | null }>)
-    .filter((g) => resolveGroup(g.name).index + 1 === group).map((g) => g.id);
+    .filter((g) => listOfIndex(resolveGroup(g.name).index) === group).map((g) => g.id);
   let members = 0;
   if (packIds.length) {
     const { data, error } = await db.from('athletes').select('id, status').eq('coach_id', COACH_ID).in('group_id', packIds);

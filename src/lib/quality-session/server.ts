@@ -185,6 +185,7 @@ export function planTargets(saved: unknown, dow: number, includeOptional = false
     const reps = day.flatMap(w => workReps(w.steps || []));
     if (reps.length) out[n] = reps;
   }
+  if (out[3]) out[4] = out[3]; // the fourth pack runs pack 3's list (lib/plans/pace-group)
   return out;
 }
 

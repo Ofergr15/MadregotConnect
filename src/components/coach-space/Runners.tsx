@@ -15,7 +15,7 @@ import { Avatar, B, Card, Loading, ScreenHeader, painIds, useFeedback, useOpenRu
 
 // A label of null is the pack letter itself (a proper name, not translated); otherwise a key.
 const CHIPS: Array<[RunnerFilter, string | null]> = [
-  ['all', 'all'], ['A', null], ['B', null], ['C', null], ['notRun', 'notRun'], ['pain', 'pain'], ['noWatch', 'noWatch'],
+  ['all', 'all'], ['A', null], ['B', null], ['C', null], ['D', null], ['notRun', 'notRun'], ['pain', 'pain'], ['noWatch', 'noWatch'],
 ];
 
 export function CoachRunners() {
@@ -48,7 +48,7 @@ export function CoachRunners() {
           className="min-h-[44px] flex-1 bg-transparent text-[16px] text-ink-900 outline-none placeholder:text-ink-400" />
       </div>
       <div className="mb-3 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {CHIPS.map(([k, label]) => (
+        {CHIPS.filter(([k]) => k !== 'D' || counts.D > 0).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
             className={cn('flex min-h-[44px] flex-none items-center gap-1 rounded-full px-3.5 text-[13px] font-bold', filter === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-600')}>
             {label ? t(label) : k}{!(k === 'pain' && painUnread) && <span className={filter === k ? 'text-white/70' : 'text-ink-400'}><B>{counts[k]}</B></span>}

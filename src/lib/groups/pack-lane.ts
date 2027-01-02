@@ -13,7 +13,7 @@ import { COACH_ID } from '@/lib/constants';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { clubPaceGroupOf, clubPaceGroupsClear, paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { PacksNotRead } from '@/lib/plans/pack-key';
-import { resolveGroup } from '@/lib/utils';
+import { listOfIndex, resolveGroup } from '@/lib/utils';
 
 export interface PackRow { id: string; name: string | null; pace_profile?: { marathonGoal?: string | number | null } | null }
 
@@ -33,7 +33,7 @@ export function packLaneOf(groups: PackRow[], testOnly: Set<string>, packId: str
   const pack = groups.find((g) => g.id === packId);
   if (!pack) return null;
   const index = resolveGroup(pack.name).index;
-  const named = index >= 0 ? ((index + 1) as Lane) : null;
+  const named = listOfIndex(index);
   if (testOnly.has(packId)) return { lane: named ?? 2, byGoal: false };
   const packs = groups.filter((g) => !testOnly.has(g.id)).map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
   if (clubPaceGroupsClear(packs)) {

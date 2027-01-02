@@ -31,12 +31,12 @@ describe('call sites routed through resolveGroup', () => {
   });
 
   it('attendance lane colours are the group hexes (pack 2 is yellow, ticket 164)', () => {
-    expect(LANE_HEX).toEqual({ 1: '#16a34a', 2: '#EAB308', 3: '#FF5315', academy: '#8E7CFF', online: '#B9AEFF' });
+    expect(LANE_HEX).toEqual({ 1: '#16a34a', 2: '#EAB308', 3: '#FF5315', 4: '#0E7490', academy: '#8E7CFF', online: '#B9AEFF' });
     expect(LANE_HEX[1]).toBe(resolveGroup('Group 1').hex);
   });
 
   it('coach insights packs A/B/C share group 1/2/3 colours, as lines', () => {
-    expect(PACK_COLORS).toEqual({ A: GROUP_INK_HEX[0], B: GROUP_INK_HEX[1], C: GROUP_INK_HEX[2] });
+    expect(PACK_COLORS).toEqual({ A: GROUP_INK_HEX[0], B: GROUP_INK_HEX[1], C: GROUP_INK_HEX[2], D: GROUP_INK_HEX[3] });
     expect(PACK_COLORS.A).toBe(resolveGroup('Group A').hex);
   });
 });
@@ -128,7 +128,8 @@ describe('resolveGroup: name → group identity', () => {
       expect(at(memberPackName(n))).toBe(at(n));
     }
     // Not a group: other numbers, or the word on its own.
-    expect(['דבוקה 4', 'דבוקה 12', 'קבוצה', 'קבוצת ריצה'].map(at)).toEqual([-1, -1, -1, -1]);
+    expect(at('דבוקה 4')).toBe(3); // the club's fourth pack (2.1.2027)
+    expect(['דבוקה 5', 'דבוקה 12', 'קבוצה', 'קבוצת ריצה'].map(at)).toEqual([-1, -1, -1, -1]);
   });
 
   it('normalises spacing, separators and case', () => {
@@ -137,7 +138,7 @@ describe('resolveGroup: name → group identity', () => {
   });
 
   it('matches whole tokens only (no substring false positives)', () => {
-    expect(['Group 10', 'Group 12', 'Group 4', 'Group Academy', 'Subgroup B', 'Group Cats', 'Group D', 'SUB 2:300', 'sub 2:351'].map(at))
+    expect(['Group 10', 'Group 12', 'Group 5', 'Group Academy', 'Subgroup B', 'Group Cats', 'Group E', 'SUB 2:300', 'sub 2:351'].map(at))
       .toEqual([-1, -1, -1, -1, -1, -1, -1, -1, -1]);
     expect(resolveGroup('Group 10').hex).toBe(GROUP_NEUTRAL_HEX);
     expect(at('Group 1 (Sunday)')).toBe(0);

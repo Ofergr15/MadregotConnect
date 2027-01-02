@@ -35,10 +35,10 @@ export function QualitySessionRow() {
   const { data } = useApi<QsSession>(on ? `/api/quality-session?date=${clock!.date}` : null, { refreshInterval: 60_000 });
   const packs = useMemo(() => {
     if (!data || !clock) return [];
-    return ([1, 2, 3] as const).map(p => {
+    return ([1, 2, 3, 4] as const).map(p => {
       const rs = runnersOf(packRuns(data, p, clock.minutes)).sort(suggestOrder);
       return { p, done: rs.length, top: rs[0]?.run ?? null };
-    });
+    }).filter((x) => x.p < 4 || x.done);
   }, [data, clock]);
   if (!on || !data?.workout || !(data.workout.special || inRowWindow(clock!.minutes))) return null;
 

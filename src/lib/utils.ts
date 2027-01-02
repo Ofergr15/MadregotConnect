@@ -474,6 +474,18 @@ const groupColorMap = {
   },
 } as const;
 
+/** The fourth pack's (lib/plans/pace-group). By the pack and not by a level: it is a slow pack too, and not pack 3. */
+const fourthGroupColor = {
+  bg: 'bg-pack-4/20',
+  text: 'text-pack-4-ink',
+  border: 'border-pack-4/30',
+  dot: 'bg-pack-4',
+  badge: 'bg-pack-4/20 text-pack-4-ink border-pack-4/30',
+  card: 'border-pack-4/40 bg-pack-4/10 hover:bg-pack-4/20',
+  chip: { bg: 'bg-pack-4/15', text: 'text-pack-4-ink', border: 'border-pack-4/20' },
+  panel: { bg: 'bg-pack-4/10', border: 'border-pack-4/30', text: 'text-pack-4-ink', badge: 'bg-pack-4/20', dot: 'bg-pack-4' },
+};
+
 const defaultGroupColor = {
   bg: 'bg-ink-300/20',
   text: 'text-ink-500',
@@ -493,21 +505,21 @@ export function getGroupColors(level?: GroupLevel | null) {
 }
 
 // ── Single source of truth for group identity, name → color/label ────────────
-// Group 1 = green (fast), 2 = yellow (medium), 3 = orange (slow). Any place
+// Group 1 = green (fast), 2 = yellow (medium), 3 = orange (slow), and the one fourth pack teal. Any place
 // that needs a group's display name or color MUST use this — do not re-derive
 // inline (that's how two color schemes drifted apart).
 
-// The hex twins of groupColorMap above (accent-600 / pack-2 / band-3), for dots
+// The hex twins of the class sets above (accent-600 / pack-2 / band-3 / pack-4), for dots
 // and chart series that take an inline color rather than a class. These two lists
 // have to move together.
-export const GROUP_HEX = ['#16a34a', '#EAB308', '#FF5315'] as const; // 1,2,3
+export const GROUP_HEX = ['#16a34a', '#EAB308', '#FF5315', '#0E7490'] as const; // 1,2,3,4
 // Yellow is 1.9:1 on white and white is 1.9:1 on it, so group 2 is never drawn as letters or as a thin line, and never carries
 // white. The app's own answers (ios ThemePalette club2Ink, inkOnColor); groups 1 and 3 stay as they were.
 /** A group's colour as text or as a thin line on a light surface. */
-export const GROUP_INK_HEX = [GROUP_HEX[0], '#854D0E', GROUP_HEX[2]] as const;
+export const GROUP_INK_HEX = [GROUP_HEX[0], '#854D0E', GROUP_HEX[2], GROUP_HEX[3]] as const;
 /** What is written on a fill of a group's colour. */
-export const GROUP_ON_HEX = ['#ffffff', '#1D1E26', '#ffffff'] as const;
-const GROUP_LEVELS: GroupLevel[] = ['fast', 'medium', 'slow'];
+export const GROUP_ON_HEX = ['#ffffff', '#1D1E26', '#ffffff', '#ffffff'] as const;
+const GROUP_LEVELS: GroupLevel[] = ['fast', 'medium', 'slow', 'slow'];
 
 export interface ResolvedGroup {
   index: number;        // 0-based (0=Group 1); -1 if unknown
@@ -540,16 +552,25 @@ function normaliseGroupName(name: string): string {
 // on either side, so "Group 10", "Group Academy" and "Subgroup B" don't match.
 const NOT_WORD_BEFORE = '(?<![a-z0-9\u05d0-\u05ea])';
 const NOT_WORD_AFTER = '(?![a-z0-9\u05d0-\u05ea])';
-// group|דבוקה|קבוצה + 1-3 / a-c / א-ג, optional space between ("Group1" too).
-const GROUP_TOKEN = new RegExp(`${NOT_WORD_BEFORE}(?:group|\u05d3\u05d1\u05d5\u05e7\u05d4|\u05e7\u05d1\u05d5\u05e6\u05d4) ?([1-3a-c\u05d0-\u05d2])${NOT_WORD_AFTER}`, 'g');
-// SUB 2:30 / 2:35 / 2:45, with ':' or '.' or nothing, optional space after SUB.
-const SUB_TOKEN = new RegExp(`${NOT_WORD_BEFORE}sub ?2[:.]?(30|35|45)${NOT_WORD_AFTER}`, 'g');
+// group|דבוקה|קבוצה + 1-4 / a-c / א-ג, optional space between ("Group1" too).
+const GROUP_TOKEN = new RegExp(`${NOT_WORD_BEFORE}(?:group|\u05d3\u05d1\u05d5\u05e7\u05d4|\u05e7\u05d1\u05d5\u05e6\u05d4) ?([1-4a-c\u05d0-\u05d2])${NOT_WORD_AFTER}`, 'g');
+// SUB 2:30 / 2:35 / 2:45 / 2:50, with ':' or '.' or nothing, optional space after SUB.
+const SUB_TOKEN = new RegExp(`${NOT_WORD_BEFORE}sub ?2[:.]?(30|35|45|50)${NOT_WORD_AFTER}`, 'g');
 const GROUP_KEY: Record<string, number> = {
   '1': 0, a: 0, '\u05d0': 0,
   '2': 1, b: 1, '\u05d1': 1,
   '3': 2, c: 2, '\u05d2': 2,
-  '30': 0, '35': 1, '45': 2,
+  '4': 3,
+  '30': 0, '35': 1, '45': 2, '50': 3,
 };
+
+const colorsOfIndex = (index: number) => (index === 3 ? fourthGroupColor : index >= 0 && GROUP_LEVELS[index] ? getGroupColors(GROUP_LEVELS[index]) : defaultGroupColor);
+
+/**
+ * Which of a plan's three lists goes with a pack's index (`resolveGroup().index`), 1-3; null = no pack. The fourth pack reads pack 3's.
+ * For a list or a pace only: a label, a colour or a count is by `index + 1`, which is 4 there.
+ */
+export const listOfIndex = (index: number): 1 | 2 | 3 | null => (index < 0 ? null : (Math.min(index + 1, 3) as 1 | 2 | 3));
 
 /**
  * Map a raw group name (e.g. "Group A - SUB 2:30", "דבוקה 2", "קבוצה ג") to
@@ -575,7 +596,7 @@ export function resolveGroup(name?: string | null): ResolvedGroup {
     hex: index >= 0 ? GROUP_HEX[index] : GROUP_NEUTRAL_HEX,
     inkHex: index >= 0 ? GROUP_INK_HEX[index] : GROUP_NEUTRAL_HEX,
     onHex: index >= 0 ? GROUP_ON_HEX[index] : '#ffffff',
-    colors: index >= 0 ? getGroupColors(level) : defaultGroupColor,
+    colors: colorsOfIndex(index),
   };
 }
 
@@ -603,11 +624,10 @@ export function getGroupChip(name?: string | null) {
 
 /**
  * A squad's panel colours by 0-based index, for the callers that already know
- * which of the three squads they're drawing and have no name to hand.
+ * which of the squads they're drawing and have no name to hand.
  */
 export function getGroupPanel(index: number) {
-  const level = GROUP_LEVELS[index];
-  return (level ? getGroupColors(level) : defaultGroupColor).panel;
+  return colorsOfIndex(index).panel;
 }
 
 /**
@@ -645,7 +665,7 @@ export function memberPackName(name?: string | null): string {
 }
 
 /**
- * The pack chip on a profile: "דבוקה 1"–"דבוקה 3" for the club's three groups, the same
+ * The pack chip on a profile: "דבוקה 1"–"דבוקה 4" for the club's groups, the same
  * numbering the feed's standings use and the academy's bands continue ("דבוקה 4"–"דבוקה 9").
  * It used to print the roster's "Group 2" in English. An academy trainee shows their
  * band instead: "דבוקה 1 · דבוקה 6" side by side would contradict itself.

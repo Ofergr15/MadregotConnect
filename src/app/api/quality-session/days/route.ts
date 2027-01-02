@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 export interface ShareDays {
   today: null | {
     date: string; name: string; long: boolean; runs: number;
-    packs: Array<{ pack: 1 | 2 | 3; done: number; top: { name: string; avatarUrl: string | null } | null }>;
+    packs: Array<{ pack: 1 | 2 | 3 | 4; done: number; top: { name: string; avatarUrl: string | null } | null }>;
   };
   past: Array<{ date: string; name: string; long: boolean; runs: number }>;
 }
@@ -44,10 +44,10 @@ export async function GET(request: Request) {
     const workout = await loadQualityWorkout(db, date);
     if (workout) {
       const sess = await loadQualitySession(db, date);
-      const packs = ([1, 2, 3] as const).map((pack) => {
+      const packs = ([1, 2, 3, 4] as const).map((pack) => {
         const rs = runnersOf(packRuns(sess, pack, 24 * 60)).sort(suggestOrder);
         return { pack, done: rs.length, top: rs[0]?.run ?? null };
-      });
+      }).filter((x) => x.pack < 4 || x.done > 0);
       const ids = packs.flatMap((x) => (x.top ? [x.top.athleteId] : []));
       const { data: av } = ids.length ? await db.from('athletes').select('id, avatar_url').in('id', ids) : { data: [] };
       const avatar = new Map(((av || []) as { id: string; avatar_url: string | null }[]).map((a) => [a.id, a.avatar_url]));

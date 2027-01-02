@@ -13,7 +13,7 @@ import { setFeedScope } from '@/lib/feed/scope-store';
 import { boardWindow, packWeek, type BoardEntry } from '@/lib/packs/pack-week';
 
 // ═════════════════════════════════════════════════════════════════════════════
-// A PACK'S HOME — /dashboard/packs/1..3 (feed redesign 2026-10-12, step 3). The
+// A PACK'S HOME — /dashboard/packs/1..4 (feed redesign 2026-10-12, step 3). The
 // way Strava gives every club a page: a cover in the pack's colour, its week in
 // numbers, a board that always shows your own row, who is in it, and the way into
 // the pack's own feed. Reached from the feed's pack strip.
@@ -23,7 +23,7 @@ interface Roster { id: string; name: string; athletes?: Array<{ id: string; name
 
 export default function PackPage({ params }: { params: Promise<{ n: string }> }) {
   const { n } = use(params);
-  const index = Math.max(0, Math.min(2, (parseInt(n, 10) || 1) - 1));
+  const index = Math.max(0, Math.min(3, (parseInt(n, 10) || 1) - 1));
   const t = useTranslations('pack');
   const tf = useTranslations('feed');
   const router = useRouter();
