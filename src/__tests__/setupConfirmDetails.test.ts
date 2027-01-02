@@ -3,7 +3,7 @@ import { detailsMode, remainingSteps, type SetupFacts } from '@/lib/setup/gate';
 import { importProfileColumns } from '@/lib/academy/import-form';
 import { SETUP_GATE_SINCE } from '@/lib/setup/flag';
 
-const full: SetupFacts = { installed: true, phone: true, strava: true, garmin: true, noWatch: false, push: true, birthDate: '1990-03-14', heightCm: 178, sizes: ['44', 'M', 'M', 'S', '43-46'] };
+const full: SetupFacts = { installed: true, phone: true, push: true, birthDate: '1990-03-14', heightCm: 178, sizes: ['44', 'M', 'M', 'S', '43-46'] };
 
 describe('details step: required / confirm / skip', () => {
   it('missing → required', () => {

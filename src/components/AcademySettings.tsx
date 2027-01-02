@@ -136,6 +136,10 @@ export function AcademySettingsPanel() {
 
       {/* Weekly report */}
       <Section title={t('reportTitle')} desc={t('reportDesc')}>
+        <label className="mb-3 flex min-h-[44px] items-center justify-between gap-3 text-sm text-ink-700">
+          <span>{t('reportOn')}</span>
+          <input type="checkbox" role="switch" checked={s.report.on === true} onChange={e => setS({ ...s, report: { ...s.report, on: e.target.checked } })} className="h-6 w-6 accent-ink-900" />
+        </label>
         <label className="block text-xs text-ink-400 mb-1.5" htmlFor="report-day">{t('reportDay')}</label>
         {/* Safari zooms for a <select> under 16px exactly as it does for an input. */}
         <select id="report-day" value={s.report.day} onChange={e => setS({ ...s, report: { ...s.report, day: Number(e.target.value) } })}

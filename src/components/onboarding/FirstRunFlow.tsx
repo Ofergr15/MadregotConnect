@@ -222,7 +222,7 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
     // Spans, not divs: JourneyHero puts the eyebrow inside a <p>.
     <span className="mb-1 flex justify-center gap-1.5" role="img" aria-label={t('stepOf', { step: at + 1, total: pushSteps })}>
       {Array.from({ length: pushSteps }, (_, i) => (
-        <i key={i} className={`block h-1.5 rounded-full transition-all ${i === at ? 'w-6' : 'w-1.5'}`} style={{ background: i === at ? '#fff' : i < at ? JOURNEY.eyebrow : 'rgba(255,255,255,0.4)' }} />
+        <i key={i} className={`block h-1.5 rounded-full transition-all ${i === at ? 'w-6' : 'w-1.5'}`} style={{ background: i === at ? JOURNEY.ink : i < at ? JOURNEY.eyebrow : JOURNEY.line }} />
       ))}
     </span>
   );
@@ -236,7 +236,7 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
           <div className="relative overflow-hidden rounded-b-[28px] md:rounded-b-none md:rounded-t-[28px]">
             <JourneyHero
               badge={(
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white text-2xl font-black shadow-[0_0_0_6px_rgba(255,255,255,0.25)]" style={{ color: JOURNEY.dusk }}>
+                <div className="flex h-16 w-16 items-center justify-center rounded-full text-2xl font-bold text-white" style={{ background: JOURNEY.ink }}>
                   {(name || t('initialFallback')).slice(0, 1)}
                 </div>
               )}
@@ -251,7 +251,7 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
         )}
         actions={<PrimaryButton onClick={fromWelcome}>{t('start')}</PrimaryButton>}
       >
-        <JourneyCard className="md:border md:border-[#EDE3DC]">
+        <JourneyCard className="md:border md:border-[#DAD8D1]">
           <p className="text-[15px] font-black" style={{ color: JOURNEY.ink }}>{countLine}</p>
           <div className="mt-1">
             {stepsLeft.map(([icon, title, sub, time]) => (

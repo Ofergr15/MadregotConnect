@@ -232,6 +232,17 @@ it('tells the app that turning somebody down takes them off the waiting lists', 
   expect((await (await get()).json()).rejectLeavesQueue).toBe(true);
 });
 
+describe('a card the academy file opened', () => {
+  it('stays off the funnel until the person sends the form, and is then an applicant who waits', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ caller: { email: 'c@x', isStaff: true, athleteId: 'coach', role: 'admin', roles: ['admin'] } });
+    const card = { email: null, phone: null, goal: null, athlete_id: null, archived_at: null, archived_reason: null, created_at: '2026-10-20T00:00:00.000Z', source: 'import' };
+    db.academy_candidates.push({ ...card, id: 'quiet', name: 'Quiet' }, { ...card, id: 'sent', name: 'Sent' });
+    db.academy_candidate_events.push({ candidate_id: 'sent', stage: 'form', occurred_at: '2027-01-01T10:30:00.000Z', recorded_by: 'academy-form' });
+    const { candidates } = await (await GET(new Request('http://t/api/academy/candidates'))).json();
+    expect(candidates.map((c: { id: string; source: string }) => [c.id, c.source])).toEqual([['sent', 'form']]);
+  });
+});
+
 describe('opening a row', () => {
   it('needs a name', async () => {
     const res = await post({ email: 'x@y.com' });

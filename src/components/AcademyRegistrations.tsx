@@ -237,7 +237,7 @@ export function IntakeAnswers({
   );
 }
 
-const FORM_PATH = '/academy-register';
+const FORM_PATH = '/register?path=academy&src=form';
 
 export function AcademyRegistrations() {
   const t = useTranslations('academyRegistrations');

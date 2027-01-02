@@ -110,11 +110,11 @@ export function FeedScopeButton({ myGroupId }: { myGroupId: string | null }) {
         data-testid="feed-scope"
       >
         <span
-          className="relative flex h-10 w-10 items-center justify-center rounded-full bg-card shadow-[0_0_0_0.5px_rgba(60,60,67,0.22),0_2px_6px_rgba(0,0,0,0.06)]"
+          className="relative flex h-10 items-center justify-center rounded-[13px] bg-card px-2.5 shadow-[0_0_0_0.5px_rgba(60,60,67,0.22),0_2px_6px_rgba(0,0,0,0.06)]"
           style={ring ? { boxShadow: `0 0 0 2.5px ${ring}` } : undefined}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/logo.png" alt="Madregot" className="h-8 w-8 object-contain" />
+          <img src="/images/madregot-club-logo.png" alt="Madregot" className="h-[17px] w-auto" />
         </span>
         <span className="min-w-0 text-start leading-tight">
           <span className="flex items-center gap-1 text-[17px] font-extrabold tracking-tight text-ink-900" style={current ? { color: current.ink } : undefined}>
@@ -145,7 +145,7 @@ export function FeedScopeButton({ myGroupId }: { myGroupId: string | null }) {
             </div>
             {row('club', !scope.squad, () => pick(null),
               // eslint-disable-next-line @next/next/no-img-element
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-card shadow-[inset_0_0_0_1px_rgba(60,60,67,0.15)]"><img src="/images/logo.png" alt="" className="h-7 w-7 object-contain" /></span>,
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-card shadow-[inset_0_0_0_1px_rgba(60,60,67,0.15)]"><img src="/images/madregot-club-logo.png" alt="" className="h-auto w-7" /></span>,
               t('scopeClub'))}
             {packs.length > 0 && <p className="px-3 pb-1 pt-2.5 text-xs font-bold text-ink-400">{t('scopePacks')}</p>}
             {packs.map((p) => row(p.id, scope.squad === p.id, () => pick(p.id),

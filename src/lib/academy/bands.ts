@@ -67,6 +67,9 @@ export function bandMeaning(band: { goal?: string | null; paceProfile?: BandPace
   return band?.goal?.trim() || null;
 }
 
+/** The six goal levels of the registration form are 4-9; from 10 on, a pack that the staff opened (lib/academy/open-packs.ts). */
+export const isOpenedPack = (bandNumber: number | null | undefined): boolean => typeof bandNumber === 'number' && bandNumber > 9;
+
 /** A goal band as the API returns it. */
 export interface AcademyBand {
   id: string;

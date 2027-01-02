@@ -45,8 +45,9 @@ describe('sign in with a code by email', () => {
     const page = read('app/page.tsx');
     expect(page).toMatch(/if \(showEmailCode \|\| resolveError\) return <EmailCodeSheet open /);
     expect(page).not.toMatch(/useStravaLogin|signInWithStrava|strava\?mode=login|showSignIn/);
-    // Header "כניסה", both "כבר חברים? כניסה" and ?signin=1 open the code sheet.
-    expect(page.match(/onClick=\{\(\) => setShowEmailCode\(true\)\}/g)?.length).toBeGreaterThanOrEqual(3);
+    // The landing page's "כניסה" and ?signin=1 open the code sheet, and there is one landing page for every device.
+    expect(page).toMatch(/<NewHome onSignIn=\{\(\) => \{[^\n]*setShowEmailCode\(true\); \}\}/);
+    expect(page).not.toMatch(/hero-running|<section/);
     expect(page).toMatch(/if \(!open\) return;\s+setShowEmailCode\(true\);/);
     expect(read('components/auth/EmailCodeSheet.tsx')).not.toMatch(/להיכנס עם Strava/);
     expect(read('components/auth/EmailCodeSheet.tsx')).toMatch(/autoComplete="one-time-code"/);

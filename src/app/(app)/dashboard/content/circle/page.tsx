@@ -24,7 +24,7 @@ export default function ContentCirclePage() {
   const row = (r: (typeof club)[number], when: string) => (
     <Link key={r.id} href="/dashboard/content/celebrations" className="flex min-h-[56px] items-center gap-3 px-3.5 py-2.5 active:bg-page">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/images/logo.png" alt="" className="h-10 w-10 shrink-0 rounded-full bg-white object-contain p-0.5 ring-[2.5px] ring-ink-900" />
+      <img src="/images/icon-192.png" alt="" className="h-10 w-10 shrink-0 rounded-full bg-white object-cover ring-[2.5px] ring-ink-900" />
       <span className="min-w-0 flex-1">
         <b dir="auto" className="block truncate text-[15px] font-semibold text-ink-900">{r.title}</b>
         <small className="block text-13 text-ink-400">{when}</small>

@@ -445,7 +445,12 @@ export async function weekState(db: Db, week: string, me: string, who: Who = nul
   // The seed is not a stored version (id null, version 0) — the first PUT stores it.
   let fromClub = false;
   const noClub = !!who && await startsEmpty(db, who);
-  if (who && !vs.length && !noClub) {
+  // Their own week, stored by a page that leaves no version (the website's old composer: a draft, or a send that stopped). It is the
+  // start, as it is: with the club's week in its place the coach would write over a week nobody showed them.
+  const kept = who && !vs.length ? asWritten(row) : [];
+  if (who && kept.length) {
+    draft = { id: null as any, week_start: week, plan_id: null, version: 0, body: { workouts: kept } as ParsedWeeklyPlan, state: 'draft', publish_at: null, publish_opts: null, published_at: null, athlete_id: who };
+  } else if (who && !vs.length && !noClub) {
     const seed = await groupSeed(db, week, who);
     if (seed) {
       fromClub = true;
@@ -453,7 +458,7 @@ export async function weekState(db: Db, week: string, me: string, who: Who = nul
     }
   }
   const changes = published && draft ? diffPlans(published.body, draft.body) : [];
-  const weekVersion = who ? begunOn(vs) : undefined;
+  const weekVersion = kept.length ? weekVersionOf(kept) : who ? begunOn(vs) : undefined;
   const now = who ? nowBeside(row, published, draft) : {};
   const [prepWeek, push, lastParts] = await Promise.all([prepWeekFor(db, week), published ? pushSummary(db, published.id).then((s) => withSentBefore(db, published, s, vs)) : null, lastPartsOf(db, week, vs, who, row?.id ?? null)]);
   // The page names every pack then, not only the ones that changed.

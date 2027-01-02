@@ -7,7 +7,7 @@ import { notifyStaff } from '@/lib/notifications/staff';
 import { filedContentReportCopy } from '@/lib/notifications/copy';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { chatReportsGoToList } from '@/lib/moderation/list-switch';
-import { asksChatType, moderationUnmigrated, typeUnmigrated, typeUnmigratedResponse, TYPES_462, unmigratedResponse, validateReport, UUID_RE } from '@/lib/moderation/blocks';
+import { asksChatType, moderationUnmigrated, typeUnmigrated, typeUnmigratedResponse, CHAT_TYPES, unmigratedResponse, validateReport, UUID_RE } from '@/lib/moderation/blocks';
 import { mayCloseReports, ownReport, withoutMyReporters } from '@/lib/moderation/reporter';
 import { mailChatReport } from '@/lib/moderation/tech-mail';
 import { nobodyKnown, tellStaff } from '@/lib/moderation/tell-staff';
@@ -55,6 +55,7 @@ const AUTHOR_OF: Record<string, { t: string; c: string } | undefined> = {
   comment: { t: 'feed_comments', c: 'athlete_id' },
   meetup_message: { t: 'run_meetup_messages', c: 'athlete_id' },
   workout_share: { t: 'workout_shares', c: 'from_athlete' },
+  member_message: { t: 'member_messages', c: 'sender_id' },
 };
 
 async function resolveAuthor(db: Db, type: string, id: string, hint: string | null): Promise<{ authorId: string | null; verified: boolean }> {
@@ -233,7 +234,7 @@ export async function GET(request: Request) {
   if (moderationUnmigrated(error)) return unmigratedResponse();
   if (error) return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
   const reports = (data || []) as unknown as Array<{ id: string; target_type: string; target_id: string; reporter_athlete_id: string | null; author_athlete_id: string | null }>;
-  return NextResponse.json({ reports: await withoutMyReporters(db, caller, await withSaid(db, reports, TYPES_462, isAdminCaller(caller))) });
+  return NextResponse.json({ reports: await withoutMyReporters(db, caller, await withSaid(db, reports, CHAT_TYPES, isAdminCaller(caller))) });
 }
 
 export async function PATCH(request: Request) {

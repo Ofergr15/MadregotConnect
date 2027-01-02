@@ -62,7 +62,7 @@ export async function workoutLibraryOn(db: Db, athleteId: string | null): Promis
 
 /** The same question for one of the library's switches. */
 export async function librarySwitchOn(
-  db: Db, feature: typeof WORKOUT_LIBRARY_FEATURE | 'workout_library_save' | 'workout_book_history' | 'workout_book_no_duplicates', athleteId: string | null,
+  db: Db, feature: typeof WORKOUT_LIBRARY_FEATURE | 'workout_library_save' | 'workout_book_history' | 'workout_book_no_duplicates' | 'workout_book_tidy', athleteId: string | null,
 ): Promise<boolean> {
   try {
     const { rows, failed } = await readEnablementRows([feature], db as never);

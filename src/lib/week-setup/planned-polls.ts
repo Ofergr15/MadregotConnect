@@ -1,4 +1,5 @@
 import { addDays } from './model';
+import { readReminders, readReminderTarget, type ReminderKey, type ReminderWho } from '@/lib/survey-reminders';
 
 /**
  * THE WEEK'S POLLS, WRITTEN ON SATURDAY AND SENT WHEN THEIR DAY COMES (Ofer, 10-24: editing
@@ -20,7 +21,7 @@ export interface PlannedPoll {
   closesAt: string | null;
   multi: boolean;
   anonymous: boolean;
-  audienceType: 'all' | 'group';
+  audienceType: 'all' | 'group' | 'academy';
   audienceId: string | null;
   /** When it goes out (ISO). */
   sendAt: string;
@@ -28,6 +29,12 @@ export interface PlannedPoll {
   rides?: string;
   /** Also a card on the feed, to answer in place. */
   feed: boolean;
+  /** false = no notification when it goes up. Absent = with one, as every poll from before this. */
+  push?: false;
+  /** First on the feed until it closes (migration 161). */
+  pinned?: true;
+  /** The additional notification, set in the app's composer. Absent = none, as before. */
+  reminders?: PollReminders;
   by: string;
   byId: string | null;
   /** The publisher's address — createAndSendSurvey's createdBy. */
@@ -38,6 +45,7 @@ export interface PlannedPoll {
   publishedAt?: string;
   error?: string;
 }
+export interface PollReminders { picked: ReminderKey[]; custom: string[]; who: ReminderWho; text: string | null }
 export type PlannedPollStore = Record<string, PlannedPoll[]>;
 export const PLANNED_POLLS_KEY = 'week_planned_polls';
 /** A poll's `error` when it may be out: shown as it is, without "didn't go out" before it. */
@@ -63,6 +71,22 @@ export function duePolls(store: PlannedPollStore | null | undefined, nowIso: str
   const out: Array<{ week: string; poll: PlannedPoll }> = [];
   for (const [week, list] of Object.entries(store || {})) for (const p of list) if (!p.publishedAt && p.sendAt <= nowIso) out.push({ week, poll: p });
   return out;
+}
+
+/** The additional notification as a request names it. Undefined = there is none. 'text' = it is for whoever answered, and says nothing to them. */
+export function readPollReminders(raw: unknown): PollReminders | undefined | 'text' {
+  const { picked, custom } = readReminders(raw);
+  if (!picked.length && !custom.length) return undefined;
+  const { who, text } = readReminderTarget(raw);
+  return who === 'answered' && !text ? 'text' : { picked, custom, who, text };
+}
+
+/** Every poll that still waits, the next one first, as the staff's list shows it: nobody's address in it. */
+export function laterPolls(store: PlannedPollStore | null | undefined) {
+  return Object.entries(store || {}).flatMap(([week, list]) => pendingOf(list).map((p) => ({
+    week, id: p.id, question: p.question, options: p.options, sendAt: p.sendAt, closesAt: p.closesAt, multi: p.multi, anonymous: p.anonymous,
+    audienceType: p.audienceType, audienceId: p.audienceId, push: p.push !== false, pinned: p.pinned === true, reminders: p.reminders ?? null,
+  }))).sort((a, b) => a.sendAt.localeCompare(b.sendAt));
 }
 
 /** Waiting to go out (the screen's "מתוזמן"). */

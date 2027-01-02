@@ -11,7 +11,7 @@ import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { publishGate } from '@/lib/access/publish-gate';
 import { cancelSurveyReminders, createAndSendSurvey, dayBeforePushSoon, hasMigration164, MIGRATION_164, scheduleSurveyReminders } from '@/lib/surveys';
-import { planReminders, readReminders } from '@/lib/survey-reminders';
+import { planReminders, readReminders, readReminderTarget } from '@/lib/survey-reminders';
 import { closesAt } from '@/lib/publish/model';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
 import { reachAnswer, SURVEY_OUT } from '@/lib/publish/reach';
@@ -120,6 +120,13 @@ export async function POST(request: Request) {
     if (anonymous && !(await hasMigration164(createServerClient()))) {
       return NextResponse.json({ error: MIGRATION_164 }, { status: 409 });
     }
+    // The additional notification: to whom and in which words. Whoever answered gets no sentence of ours, so it needs one.
+    const target = readReminderTarget(body.reminders);
+    const { picked: keys, custom } = readReminders(body.reminders);
+    const planned = closes || target.chosen ? planReminders(closes, keys, custom) : [];
+    if (target.who === 'answered' && !target.text && planned.some((r) => !r.skip)) {
+      return NextResponse.json({ error: 'reminder_text_required', code: 'reminder_text_required' }, { status: 400 });
+    }
     const audienceType = audience_type === 'group' || audience_type === 'academy' || isTrackAudience(audience_type) ? audience_type : 'all';
     const push = body.push !== false;
     // One push a day: a club poll published shortly before "מגיעים מחר?" rides inside it.
@@ -139,13 +146,12 @@ export async function POST(request: Request) {
       anonymous,
       joinAt,
     });
-    // The reminders ticked on the publish screen, to whoever has not answered by then.
-    const { picked: keys, custom } = readReminders(body.reminders);
+    // The reminders set on the publish screen, to the people chosen there (whoever has not answered, unless it says).
     let reminders = 0;
     try {
       reminders = await scheduleSurveyReminders(createServerClient(), {
         id: survey.id, question_he: question_he.trim(), audience_type: audienceType, audience_id: audienceType === 'group' ? audience_id : null,
-      }, planReminders(closes, keys, custom), actorEmail ?? null);
+      }, planned, actorEmail ?? null, target);
     } catch (e) {
       // The poll is out; a reminder that failed to be scheduled must not report it as failed.
       console.error('[admin/surveys] reminders not scheduled:', errorCode(e));

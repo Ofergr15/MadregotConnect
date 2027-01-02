@@ -7,6 +7,9 @@ import {
   CalendarDays, ChevronLeft, ChevronRight, Home, MessageSquare, Plus, Search, TrendingUp, UserPlus, Users, X,
 } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
+import { plannerUrl } from '@/lib/web-admin/one-planner';
+import { PlannerClosed } from '@/components/web-admin/PlannerClosed';
+import { useOnePlanner } from '@/components/web-admin/use-one-planner';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useHideShellHeader } from '@/lib/shell-chrome';
 import { useApi } from '@/lib/api';
@@ -324,7 +327,12 @@ export function AcademyShell({
   }, []);
   const openThread = useCallback((id: string) => { setSelectedId(null); setThreadAthlete(id); setSection('threads'); }, []);
   /** `week`: the one the button stands under. Without it, the week that is planned now. */
-  const openPlan = useCallback((id: string, week?: string) => { setSelectedId(null); setPlanAthlete(id); setPlansWeek(week); setSection('plans'); }, [setPlansWeek]);
+  const one = useOnePlanner();
+  const openPlan = useCallback((id: string, week?: string) => {
+    // One planner for everybody: a trainee's week opens in it, on a screen that has room for it. On a narrow one the page says where.
+    if (one.on && one.wide) { router.push(plannerUrl({ athleteId: id }, week ?? planWeek)); return; }
+    setSelectedId(null); setPlanAthlete(id); setPlansWeek(week); setSection('plans');
+  }, [setPlansWeek, one.on, one.wide, router, planWeek]);
   const openCoach = useCallback((id: string | null) => { setFocusCoach(id); setCoachesOpen(true); }, []);
 
   const removeFromAcademy = async (athleteId: string) => {
@@ -715,14 +723,16 @@ export function AcademyShell({
               <PlansWeekStatus key={plans.week} weekStart={plans.week} members={roster} onBuild={(id) => openPlan(id, plans.week)} onSending={plans.onSending} />
             </div>
           )}
-          <AcademyPlanComposer
+          {one.on ? (one.wide
+            ? <button type="button" onClick={() => router.push(plannerUrl({}, plans.week))} className="min-h-12 w-full rounded-card bg-brand px-4 text-[15px] font-bold text-white">{t('openPlanner')}</button>
+            : <PlannerClosed inApp={one.inApp} />) : <AcademyPlanComposer
             key={planAthlete ?? 'plans'}
             athletes={roster.map((m) => ({ id: m.athleteId, name: m.name, hasGarmin: m.hasGarmin, band: m.band, paceOffsetSec: m.paceOffsetSec }))}
             initialAthleteId={planAthlete}
             week={plans.week}
             onWeek={setPlansWeek}
             onHold={plans.onBoard}
-          />
+          />}
           </>
         ) : section === 'book' ? (
           <WorkoutBook />

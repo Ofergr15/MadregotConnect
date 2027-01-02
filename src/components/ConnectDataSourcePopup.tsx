@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Activity, Watch, X } from 'lucide-react';
-import { apiFetcher } from '@/lib/api';
+import { apiFetcher, useApi } from '@/lib/api';
 import { connectPromptVariant, type ConnectPromptVariant } from '@/lib/connect-prompt';
 import { useOnboarding } from '@/lib/onboarding/use-onboarding';
 import { useOnboardingV2 } from '@/lib/install/v2';
@@ -47,11 +47,13 @@ const MAX_LATERS = 3;
  * manual-logging link and "don't show again" are gone. "Don't show again" is
  * kept by count: the third "later" retires it, like the install offer's three.
  */
-export function ConnectDataSourcePopup() {
+export function ConnectDataSourcePopup({ afterSetup = false }: { /** A member of the required setup: no checklist on their feed and no first-run tour to wait for. */ afterSetup?: boolean }) {
   const router = useRouter();
   const t = useTranslations('connectPrompt');
   const [variant, setVariant] = useState<ConnectPromptVariant>('none');
   const { data: onboarding } = useOnboarding();
+  // "I have no Garmin", said in the setup while it still asked.
+  const { data: setup } = useApi<{ noWatch?: boolean }>(afterSetup ? '/api/setup' : null);
   const v2 = useOnboardingV2();
   // The feed's setup-checklist ledger (SetupNudgeCard), read once. null = not yet.
   const [ledger, setLedger] = useState<NudgeLedger | null>(null);
@@ -108,6 +110,7 @@ export function ConnectDataSourcePopup() {
     ? nudgeAllowedV2(ledger, today) || ledger.skippedOn === today
     : nudgeAllowed(ledger, today);
   const checklistUp =
+    !afterSetup &&
     onboarding.applicable &&
     !onboarding.completed &&
     !onboarding.allDone &&
@@ -117,7 +120,8 @@ export function ConnectDataSourcePopup() {
   if (checklistUp) return null;
   // The first run is still ahead, or just ending (the "seen" stamp is on its way):
   // the tour hands over to the checklist, not to this.
-  if (onboarding.applicable && onboarding.migrated && !onboarding.tourSeen) return null;
+  if (!afterSetup && onboarding.applicable && onboarding.migrated && !onboarding.tourSeen) return null;
+  if (afterSetup && (!setup || setup.noWatch)) return null;
 
   // Both asks share one "stop asking me" switch. Someone who said never when they
   // had nothing connected is not asked again for having connected only half of it.

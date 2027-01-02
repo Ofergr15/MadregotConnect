@@ -140,51 +140,31 @@ export function InviteSheet({
   onDone: () => void;
 }) {
   const t = useTranslations('admitSheets');
-  const [note, setNote] = useState('');
-  const [previewNote, setPreviewNote] = useState('');
-  const [preview, setPreview] = useState<{ html: string; to: string | null } | null>(null);
-  const [busy, setBusy] = useState<'send' | 'copy' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [link, setLink] = useState<string | null>(null);
 
-  useEffect(() => { if (open) { setNote(''); setPreviewNote(''); setMessage(null); setLink(null); } }, [open, candidateId]);
+  useEffect(() => { if (open) { setMessage(null); setLink(null); } }, [open, candidateId]);
 
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    setPreview(null);
-    void patchCandidate({ id: candidateId, action: 'invite', preview: true, note: previewNote }).then(({ ok, json }) => {
-      if (live && ok) setPreview({ html: json.html, to: json.to ?? null });
-    });
-    return () => { live = false; };
-  }, [open, candidateId, previewNote]);
-
-  async function run(send: boolean) {
-    setBusy(send ? 'send' : 'copy');
+  // The link only: the form is never mailed (Ofer, 2027-01-01).
+  async function copy() {
+    setBusy(true);
     setMessage(null);
     try {
-      const { ok, json } = await patchCandidate({ id: candidateId, action: 'invite', send, note });
-      if (!ok || (send && json.email?.ok === false)) {
-        setMessage({ ok: false, text: sendError(t, json, t('sendFailed')) });
-        if (ok) onDone();
-        return;
-      }
-      if (!send) {
-        setLink(json.url);
-        try {
-          await navigator.clipboard.writeText(json.url);
-          setMessage({ ok: true, text: t('linkCopied') });
-        } catch {
-          setMessage({ ok: true, text: t('copyLinkFromHere') });
-        }
-      } else {
-        setMessage({ ok: true, text: t('inviteSent') });
+      const { ok, json } = await patchCandidate({ id: candidateId, action: 'invite', send: false });
+      if (!ok) { setMessage({ ok: false, text: sendError(t, json, t('linkFailed')) }); return; }
+      setLink(json.url);
+      try {
+        await navigator.clipboard.writeText(json.url);
+        setMessage({ ok: true, text: t('linkCopied') });
+      } catch {
+        setMessage({ ok: true, text: t('copyLinkFromHere') });
       }
       onDone();
     } catch {
-      setMessage({ ok: false, text: t('sendFailed') });
+      setMessage({ ok: false, text: t('linkFailed') });
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
@@ -194,22 +174,6 @@ export function InviteSheet({
         <p className="text-xs text-ink-500" dir="auto">
           {t('inviteHint')}
         </p>
-        <label className="mt-3 block">
-          <span className="mb-1 block text-xs font-semibold text-ink-500">{t('personalNote')}</span>
-          <textarea
-            value={note}
-            onChange={e => setNote(e.target.value)}
-            onBlur={() => setPreviewNote(note)}
-            rows={2}
-            maxLength={500}
-            placeholder={t('notePlaceholder')}
-            className="w-full rounded-card bg-page px-3 py-2.5 text-[16px] text-ink-900 placeholder:text-ink-400"
-            dir="auto"
-          />
-        </label>
-
-        <MailPreview html={preview?.html ?? null} to={preview?.to ?? null} />
-
         {message && (
           <p className={cn('mt-3 text-sm', message.ok ? 'text-accent-600' : 'text-accent-red-ink')} dir="auto">
             {message.text}
@@ -221,26 +185,15 @@ export function InviteSheet({
           </p>
         )}
 
-        <div className="mt-4 flex gap-2">
-          <button
-            type="button"
-            onClick={() => void run(true)}
-            disabled={!!busy || !preview?.to}
-            className="flex flex-[2] min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
-            {busy === 'send' ? t('sending') : t('sendByEmail')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void run(false)}
-            disabled={!!busy}
-            className="flex flex-1 min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-page text-sm font-bold text-ink-700 disabled:opacity-50"
-          >
-            <Copy className="h-4 w-4" />
-            {busy === 'copy' ? '…' : t('copyLink')}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          disabled={busy}
+          className="mt-4 flex w-full min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
+        >
+          <Copy className="h-4 w-4" />
+          {busy ? '…' : t('copyLink')}
+        </button>
       </div>
     </Sheet>
   );

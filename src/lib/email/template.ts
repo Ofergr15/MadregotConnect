@@ -2,9 +2,8 @@ import { APP_URL } from '@/lib/constants';
 
 /**
  * The one shell every mail in this app renders into: the mail pack of the new sign-up
- * design (Ofer, 2026-12-31). The club's new logo on white, a pale band with what the
- * mail is about, and the content under it in black on white. No gradient, no emoji, one
- * black button. It replaced the round badge on the blue-to-orange band everywhere.
+ * design (Ofer, 2026-12-31), second round 2027-01-01: the club's new logo, a photo on the mails
+ * of somebody's way in, and a large title, all on white. No gradient, no emoji, one black button. It replaced the round badge on the blue-to-orange band everywhere.
  *
  * Tables and inline styles on purpose: Outlook renders on Word's engine and Gmail drops
  * most of a `<style>` block, so nested tables with `bgcolor` are the one thing every
@@ -14,8 +13,6 @@ const INK = '#1D1E26';
 const SOFT = '#55555B';
 const PAGE = '#F6F5F1';
 const LINE = '#E2E1DC';
-const BAND = '#FCF5E1';
-const BAND_TEXT = '#7A5200';
 const DONE = '#15803D';
 
 /** The club's logo as it is, black, on its own white ground so an inbox in dark mode still shows it.
@@ -35,14 +32,19 @@ export function esc(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+/** public/images/mail/*.jpg, 1120x560. */
+export type MailPhoto = 'stairs' | 'pack' | 'sprint';
+
 export interface EmailBlocks {
-  /** The <h1>, in the band at the top. */
+  /** The <h1>. */
   title: string;
   /** The line the inbox list shows beside the subject. Hidden in the message itself; left out, Gmail scrapes the body. */
   preheader?: string;
   /** Small line above the title: which mail this is, in two or three words. */
   eyebrow?: string;
-  /** One line under the title, inside the band. */
+  /** A club photo under the logo, edge to edge, with nothing written on it. Only on the mails of the way in. */
+  photo?: MailPhoto;
+  /** One line under the title. */
   lead?: string;
   /** Body paragraphs, in order. Plain text, escaped for you. */
   paragraphs?: string[];
@@ -50,9 +52,9 @@ export interface EmailBlocks {
   rows?: Array<[label: string, value: string | null | undefined]>;
   /** The single action. One per mail. */
   cta?: { label: string; href: string };
-  /** The button stands in the band, under the title, when acting is the whole point of the mail. */
+  /** The button stands under the title, when acting is the whole point of the mail. */
   ctaOnTop?: boolean;
-  /** Raw HTML inside the band, under its lines (the call and WhatsApp buttons of a staff mail). */
+  /** Raw HTML under the title and its lines (the call and WhatsApp buttons of a staff mail). */
   bandHtml?: string;
   /** Small grey lines at the end. */
   notes?: string[];
@@ -158,8 +160,8 @@ export function renderCall(phone: string, wa: string | null): string {
 
 /** The one fact a staff mail is read for, large: a race result, say. */
 export function renderBig(label: string, value: string, sub: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${BAND}" style="border-radius: 16px; margin: 0 0 12px;"><tr><td style="padding: 14px 16px; font-family: ${FONT}; color: ${INK};">
-    <div style="font-size: 14px; font-weight: 700; color: ${BAND_TEXT};">${esc(label)}</div>
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${PAGE}" style="border-radius: 16px; margin: 0 0 12px;"><tr><td style="padding: 14px 16px; font-family: ${FONT}; color: ${INK};">
+    <div style="font-size: 14px; font-weight: 700; color: ${SOFT};">${esc(label)}</div>
     <div style="font-size: 26px; font-weight: 800; line-height: 1.25; margin-top: 2px;"><bdi>${esc(value)}</bdi></div>
     ${sub ? `<div style="font-size: 15px;">${esc(sub)}</div>` : ''}
   </td></tr></table>`;
@@ -213,19 +215,21 @@ ${preheader}
 <tr><td align="center" style="padding: 16px 10px 28px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" dir="rtl" style="width: 100%; max-width: 560px; background-color: #ffffff; border-radius: 20px; border-collapse: separate; overflow: hidden;">
 
-  <tr><td align="right" style="padding: 18px 20px 16px;">
-    <img src="${LOGO}" width="122" height="32" alt="MADREGOT CLUB" style="display: block; width: 122px; height: 32px; border: 0; font-family: ${FONT}; font-size: 16px; font-weight: 800; color: ${INK};" />
+  <tr><td align="center" style="padding: 18px 20px 16px; text-align: center;">
+    <img src="${LOGO}" width="122" height="32" alt="MADREGOT CLUB" style="display: inline-block; width: 122px; height: 32px; border: 0; font-family: ${FONT}; font-size: 16px; font-weight: 800; color: ${INK};" />
   </td></tr>
 
-  <tr><td bgcolor="${BAND}" align="right" style="background-color: ${BAND}; padding: 18px 20px 20px; text-align: right; font-family: ${FONT}; color: ${INK};">
-    ${blocks.eyebrow ? `<div style="font-size: 14px; font-weight: 700; color: ${BAND_TEXT}; margin: 0 0 4px;">${esc(blocks.eyebrow)}</div>` : ''}
-    <h1 style="font-family: ${FONT}; font-size: 26px; font-weight: 700; color: ${INK}; line-height: 1.25; margin: 0;">${esc(blocks.title)}</h1>
-    ${blocks.lead ? `<p style="font-size: 16px; line-height: 1.5; margin: 6px 0 0;">${esc(blocks.lead)}</p>` : ''}
+${blocks.photo ? `  <tr><td bgcolor="${PAGE}" style="font-size: 0; line-height: 0;"><img src="${APP_URL}/images/mail/${blocks.photo}.jpg" width="560" alt="" style="display: block; width: 100%; max-width: 560px; height: auto; border: 0;" /></td></tr>
+` : ''}
+  <tr><td align="right" style="padding: ${blocks.photo ? 22 : 8}px 20px ${body ? 4 : 20}px; text-align: right; font-family: ${FONT}; color: ${INK};">
+    ${blocks.eyebrow ? `<div style="font-size: 14px; font-weight: 700; color: ${SOFT}; margin: 0 0 4px;">${esc(blocks.eyebrow)}</div>` : ''}
+    <h1 style="font-family: ${FONT}; font-size: 30px; font-weight: 800; color: ${INK}; line-height: 1.2; margin: 0;">${esc(blocks.title)}</h1>
+    ${blocks.lead ? `<p style="font-size: 17px; line-height: 1.5; margin: 6px 0 0;">${esc(blocks.lead)}</p>` : ''}
     ${blocks.bandHtml || ''}
     ${blocks.ctaOnTop ? button('14px 0 0') : ''}
   </td></tr>
 ${body ? `
-  <tr><td align="right" style="padding: 20px 20px 22px; text-align: right; font-family: ${FONT}; color: ${INK};">
+  <tr><td align="right" style="padding: 14px 20px 22px; text-align: right; font-family: ${FONT}; color: ${INK};">
     ${body}
   </td></tr>
 ` : ''}
@@ -292,14 +296,19 @@ export function renderScanOnPhone(qrSrc: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${PAGE}" style="border-radius: 16px; margin: 14px 0 0; text-align: right;"><tr>
     <td width="112" style="width: 112px; padding: 14px 14px 14px 0;"><img src="${esc(qrSrc)}" width="88" height="88" alt="קוד QR" style="display: block; width: 88px; height: 88px; border: 0; background: #ffffff; border-radius: 10px;" /></td>
     <td style="padding: 14px 0 14px 14px; font-family: ${FONT};">
-      <div style="font-size: 16px; font-weight: 700; color: ${INK};">פתחתם את המייל במחשב?</div>
+      <div style="font-size: 16px; font-weight: 700; color: ${INK};">המייל פתוח במחשב?</div>
       <div style="font-size: 14px; color: ${SOFT}; line-height: 1.5; margin-top: 2px;">סורקים את הקוד במצלמה של הטלפון, וזה נפתח שם.</div>
     </td></tr></table>`;
 }
 
-/** A second way, quieter than the mail's one button: a line and an outlined pill. */
-export function renderSecondWay(line: string, link: { label: string; href: string }): string {
-  return `<p style="font-family: ${FONT}; font-size: 14px; color: ${SOFT}; line-height: 1.55; margin: 16px 0 8px;">${esc(line)}</p>${pillRow(pill(link.href, esc(link.label), 'line'), '0 0 4px')}`;
+/** One way in, for one kind of phone: whose it is in large, its own button, and what happens after it is pressed. `note` is one line above the button. */
+export function renderWay(who: string, button: { label: string; href: string } | null, steps: string[], note?: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${PAGE}" style="border-collapse: separate; border-radius: 16px; margin: 0 0 12px;"><tr><td style="padding: 16px 16px 12px; font-family: ${FONT}; text-align: right;">
+    <div style="font-size: 20px; font-weight: 800; color: ${INK}; line-height: 1.3;">${esc(who)}</div>
+    ${note ? `<div style="font-size: 16px; font-weight: 600; color: ${INK}; line-height: 1.45; margin: 4px 0 0;">${esc(note)}</div>` : ''}
+    ${button ? pillRow(pill(button.href, esc(button.label), 'ink'), '10px 0 8px') : ''}
+    ${steps.map((t, i) => `<div style="font-size: 15px; color: ${INK}; line-height: 1.5; margin: 4px 0;">${steps.length > 1 ? `<b>${i + 1}.</b> ` : ''}${esc(t)}</div>`).join('')}
+  </td></tr></table>`;
 }
 
 /** One line worth noticing, in a quiet well. Raw HTML. */

@@ -12,7 +12,7 @@ import { isMissingChatUser } from '@/lib/stream/unread';
 //
 // The words go and "הודעה נמחקה" stays in their place, so other people's conversations still
 // read. It covers every chat: Stream (pack chat, run chat, academy threads), the run-together
-// chat, the message on a shared workout, the personal AI chat, and the staff-only log of
+// chat, the message on a shared workout, the private messages between members, the personal AI chat, and the staff-only log of
 // edited / deleted pack messages, which keeps the old words.
 //
 // Only the person's own rows: ours are read and written by their athlete id, and a Stream
@@ -71,6 +71,7 @@ export const CHAT_ROWS: readonly Source[] = [
   // `kind = system` is "the hour changed: 18:00 ← 19:00", written by the app.
   { table: 'run_meetup_messages', author: 'athlete_id', columns: ['body'], to: ERASED_MESSAGE, skip: { column: 'kind', value: 'system' } },
   { table: 'workout_shares', author: 'from_athlete', columns: ['message'], to: ERASED_MESSAGE },
+  { table: 'member_messages', author: 'sender_id', columns: ['body'], to: ERASED_MESSAGE },
   { table: 'ai_coach_messages', author: 'athlete_id', columns: ['content'], to: ERASED_MESSAGE },
   { table: 'group_chat_message_audit', author: 'author_athlete_id', columns: ['old_text', 'new_text'], to: null },
 ];
