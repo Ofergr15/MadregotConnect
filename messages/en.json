@@ -7424,9 +7424,7 @@
     "videoSeconds": "How to install · {n, plural, =1 {# second} other {# seconds}}"
   },
   "shelter": {
-    "label": "Nearest shelter",
-    "find": "To the nearest shelter",
-    "findSub": "Tel Aviv-Yafo. One tap shows the way.",
+    "button": "Shelter",
     "locating": "Finding your location…",
     "denied": "No access to your location",
     "deniedSub": "Allow location for this site in the phone's settings.",
@@ -7443,7 +7441,6 @@
     "openMap": "Map",
     "go": "Navigate",
     "goTo": "Navigate to {name} in Google Maps",
-    "more": "More",
     "sheetTitle": "Nearby shelters",
     "alertTitle": "During an alert",
     "alertTown": "In town: enter a shelter, or the stairwell of a nearby building. Do not stay in the entrance hall.",

@@ -27,7 +27,9 @@ export function useSpot(on: boolean) {
   const start = useCallback(() => {
     if (!navigator.geolocation) { setState('failed'); return; }
     stop();
-    setState((s) => (s === 'ok' ? s : 'locating'));
+    const fresh = Date.now() - seenAt.current <= STALE_MS;
+    if (!fresh) setSpot(null);
+    setState((s) => (s === 'ok' && fresh ? s : 'locating'));
     watch.current = navigator.geolocation.watchPosition(
       ({ coords }) => {
         seenAt.current = Date.now();

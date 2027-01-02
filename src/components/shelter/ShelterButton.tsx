@@ -8,7 +8,7 @@ import { useFeatureKnown } from '@/lib/features/use-feature';
 import type { ShelterList } from '@/lib/shelters/city';
 import { googleMapsUrl, nearest, VAGUE_M, type Near, type River } from '@/lib/shelters/nearest';
 import { cn } from '@/lib/utils';
-import { useSpot } from './use-spot';
+import { useSpot, type SpotState } from './use-spot';
 
 /** The emergency map of every town. Ours is Tel Aviv's list only. */
 const NATIONAL_MAP = 'https://www.govmap.gov.il/sites/emergency-services/index.html';
@@ -16,7 +16,7 @@ const WAZE_SEARCH = 'https://waze.com/ul?q=%D7%9E%D7%A7%D7%9C%D7%98';
 const LAST_ANSWER = 'shelter_button_on';
 
 /** The switch. When it cannot be read (no network is likely just then), the last answer this device had. */
-function useShelterSwitch(): boolean {
+export function useShelterSwitch(): boolean {
   const known = useFeatureKnown('shelter_button');
   const [before, setBefore] = useState(false);
   useEffect(() => {
@@ -30,25 +30,24 @@ function useShelterSwitch(): boolean {
 }
 
 /**
- * The red button at the top of every screen, for a time of emergency (switch `shelter_button`): the nearest public shelter
- * in Tel Aviv-Yafo with its distance and direction, and one tap to walk there in Google Maps.
+ * The small red button in the header, for a time of emergency (switch `shelter_button`): a tap opens the nearest public
+ * shelters in Tel Aviv-Yafo, the first one on top with its distance, direction and the way there in Google Maps.
  *
- * It does not know about alerts and does not wait for one: a button that failed to appear would be worse than one that is
- * always there. Where no shelter can be reached in time it says what to do instead, first.
- * `bare` = no app header above it, so it keeps clear of the clock itself and gives that space back to the screen below.
+ * It is always there and waits for no alert: the website cannot know about one (the alerts file answers only inside Israel).
+ * It asks for the location on the tap, never before. Where no shelter can be reached in time it says first what to do instead.
  */
-export function ShelterBar({ bare = false }: { bare?: boolean }) {
-  return useShelterSwitch() ? <Bar bare={bare} /> : null;
+export function ShelterButton({ className }: { className?: string }) {
+  return useShelterSwitch() ? <Pill className={className} /> : null;
 }
 
-function Bar({ bare }: { bare: boolean }) {
+function Pill({ className }: { className?: string }) {
   const t = useTranslations('shelter');
   const [open, setOpen] = useState(false);
-  const { state, spot, start } = useSpot(true);
-  const { data } = useApi<ShelterList>('/api/shelters', { revalidateOnFocus: false });
+  const { state, spot, start } = useSpot(open);
+  const { data } = useApi<ShelterList>(open ? '/api/shelters' : null, { revalidateOnFocus: false });
   const [carried, setCarried] = useState<{ list: ShelterList; river: River } | null>(null);
   useEffect(() => {
-    // The river, and a copy of the list that needs no answer from anybody.
+    // The river, and a copy of the list that needs no answer from anybody. Before the tap: there may be no network by then.
     void Promise.all([import('@/lib/shelters/snapshot.json'), import('@/lib/shelters/yarkon.json')])
       .then(([s, r]) => setCarried({ list: { ...(s.default as Omit<ShelterList, 'source'>), source: 'saved' }, river: r.default as River }))
       .catch(() => { /* The answer of the server is enough; the way may then ignore the river. */ });
@@ -58,55 +57,56 @@ function Bar({ bare }: { bare: boolean }) {
     () => (spot && list ? nearest(spot, list.shelters, carried?.river ?? { banks: [], bridges: [] }) : null),
     [spot, list, carried],
   );
-  const first = near?.[0];
-  const outside = near?.length === 0;
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={t('sheetTitle')}
+        data-testid="shelter-button"
+        onClick={() => { setOpen(true); start(); }}
+        className={cn('flex h-11 shrink-0 items-center rounded-full bg-accent-red px-3 text-[14px] font-bold text-white transition-transform active:scale-95', className)}
+      >
+        {t('button')}
+      </button>
+      <Sheet open={open} onOpenChange={setOpen} title={t('sheetTitle')}>
+        <First near={near} state={state} start={start} />
+        <More near={near} list={list} vague={!!spot && spot.accuracy > VAGUE_M} />
+      </Sheet>
+    </>
+  );
+}
 
+/** The nearest one, or why there is none, on red: one tap to go there. */
+function First({ near, state, start }: { near: Near[] | null; state: SpotState; start: () => void }) {
+  const t = useTranslations('shelter');
+  const first = near?.[0];
   const words = first
     ? first.inTime
       ? { title: first.shelter.name, sub: [t('way', { m: first.walkM }), t(first.heading), t(first.shelter.opens)].join(' · ') }
       : { title: t('farTitle', { m: first.walkM, to: t(first.heading) }), sub: t('farSub') }
-    : outside ? { title: t('outside'), sub: t('outsideSub') }
+    : near ? { title: t('outside'), sub: t('outsideSub') }
     : state === 'denied' ? { title: t('denied'), sub: t('deniedSub') }
     : state === 'failed' ? { title: t('failed'), sub: t('failedSub') }
-    : state === 'idle' ? { title: t('find'), sub: t('findSub') }
     : { title: t('locating'), sub: '' };
+  const box = 'mb-5 flex min-h-[72px] w-full items-center gap-3 rounded-[20px] bg-accent-red p-4 text-start text-white';
   const text = (
-    <span className="min-w-0 flex-1 text-start">
-      <span className="block truncate text-[17px] font-bold leading-snug">{words.title}</span>
-      {words.sub && <span className="block text-[13px] leading-snug">{words.sub}</span>}
+    <span className="min-w-0 flex-1" aria-live="polite">
+      <span className="block text-[19px] font-bold leading-snug">{words.title}</span>
+      {words.sub && <span className="mt-0.5 block text-[14px] leading-snug">{words.sub}</span>}
     </span>
   );
-  const row = 'flex min-h-[60px] min-w-0 flex-1 items-center gap-3 py-2 ps-4';
-  const pill = 'flex min-h-[44px] shrink-0 items-center rounded-[14px] bg-white px-4 text-[16px] font-bold text-accent-red';
-
+  if (!near) {
+    return <button type="button" className={box} onClick={start} disabled={state !== 'failed' && state !== 'denied'} data-testid="shelter-first">{text}</button>;
+  }
   return (
-    <section
-      aria-label={t('label')}
-      data-testid="shelter-bar"
-      className={cn('relative z-30 shrink-0 bg-accent-red text-white', bare && 'safe-top mb-[calc(-1*env(safe-area-inset-top))] md:mb-0 md:pt-0')}
+    <a
+      className={box} data-testid="shelter-first"
+      href={first ? googleMapsUrl(first.shelter) : NATIONAL_MAP} target="_blank" rel="noopener noreferrer"
+      aria-label={first ? `${t('goTo', { name: first.shelter.name })}. ${words.sub}` : undefined}
     >
-      <div className="mx-auto flex max-w-7xl items-center sm:px-2 lg:px-4">
-        {first || outside ? (
-          <a
-            className={row}
-            href={first ? googleMapsUrl(first.shelter) : NATIONAL_MAP}
-            target="_blank" rel="noopener noreferrer"
-            aria-label={first ? `${t('goTo', { name: first.shelter.name })}. ${words.sub}` : undefined}
-          >
-            {text}
-            <span className={pill}>{first ? t('go') : t('openMap')}</span>
-          </a>
-        ) : (
-          <button type="button" className={row} onClick={start} disabled={state === 'locating' || state === 'ok'}>{text}</button>
-        )}
-        <button type="button" onClick={() => setOpen(true)} className="min-h-[60px] shrink-0 px-4 text-[15px] font-bold underline underline-offset-4">
-          {t('more')}
-        </button>
-      </div>
-      <Sheet open={open} onOpenChange={setOpen} title={t('sheetTitle')}>
-        <More near={near} list={list} vague={!!spot && spot.accuracy > VAGUE_M} />
-      </Sheet>
-    </section>
+      {text}
+      <span className="flex min-h-[44px] shrink-0 items-center rounded-[14px] bg-white px-4 text-[16px] font-bold text-accent-red">{first ? t('go') : t('openMap')}</span>
+    </a>
   );
 }
 
@@ -122,9 +122,9 @@ function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | 
         <p className="mt-1 text-[16px] leading-relaxed">{t('alertOpen')}</p>
       </div>
       {vague && <p className="text-[14px] font-bold text-accent-red">{t('vague')}</p>}
-      {!!near?.length && (
+      {near && near.length > 1 && (
         <ul className="divide-y divide-ink-200 border-y border-ink-200">
-          {near.map(({ shelter, walkM, heading }) => (
+          {near.slice(1).map(({ shelter, walkM, heading }) => (
             <li key={shelter.id} className="flex items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
                 <p className="text-[16px] font-bold">{shelter.name}</p>

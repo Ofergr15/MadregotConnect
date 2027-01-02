@@ -7,13 +7,13 @@ import snapshot from '@/lib/shelters/snapshot.json';
 
 const h = vi.hoisted(() => ({ on: true as boolean | null, asked: [] as string[], allowed: 'prompt' }));
 vi.mock('@/lib/features/use-feature', () => ({ useFeatureKnown: () => h.on }));
-vi.mock('@/lib/api', () => ({ useApi: (k: string) => { h.asked.push(k); return { data: { ...snapshot, source: 'city' } }; } }));
+vi.mock('@/lib/api', () => ({ useApi: (k: string | null) => { if (!k) return {}; h.asked.push(k); return { data: { ...snapshot, source: 'city' } }; } }));
 vi.mock('@/components/ui', () => ({ Sheet: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
-import { ShelterBar } from '@/components/shelter/ShelterBar';
+import { ShelterButton } from '@/components/shelter/ShelterButton';
 
 let ok: PositionCallback, no: PositionErrorCallback;
 const watchPosition = vi.fn((a: PositionCallback, b: PositionErrorCallback) => { ok = a; no = b; return 1; });
-const draw = async () => { render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><ShelterBar /></NextIntlClientProvider>); await act(async () => {}); };
+const draw = async () => { render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><ShelterButton /></NextIntlClientProvider>); await act(async () => {}); };
 const stand = (latitude: number, longitude: number) => act(async () => ok({ coords: { latitude, longitude, accuracy: 10 } } as GeolocationPosition));
 
 beforeEach(() => {
@@ -25,17 +25,18 @@ afterEach(cleanup);
 
 describe('the red shelter button', () => {
   it('switch off: nothing is drawn; switch not readable: as this device last knew it', async () => {
-    h.on = false; await draw(); expect(screen.queryByTestId('shelter-bar')).toBeNull(); cleanup();
-    h.on = null; await draw(); expect(screen.queryByTestId('shelter-bar')).toBeNull(); cleanup();
+    h.on = false; await draw(); expect(screen.queryByTestId('shelter-button')).toBeNull(); cleanup();
+    h.on = null; await draw(); expect(screen.queryByTestId('shelter-button')).toBeNull(); cleanup();
     h.on = true; await draw(); cleanup();
-    h.on = null; await draw(); expect(screen.getByTestId('shelter-bar')).toBeTruthy();
+    h.on = null; await draw(); expect(screen.getByTestId('shelter-button')).toBeTruthy();
   });
   it('asks for the location only on a tap, then one tap navigates in Google Maps', async () => {
     await draw();
     expect(watchPosition).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('למקלט הקרוב'));
+    expect(h.asked).toEqual([]);
+    fireEvent.click(screen.getByTestId('shelter-button'));
     await stand(32.083, 34.768);
-    const link = screen.getByRole('link');
+    const link = screen.getByTestId('shelter-first');
     expect(link.textContent).toContain('מקלט 421');
     expect(link.textContent).toMatch(/כ-170 מ׳ · מזרחה · נפתח בחירום/);
     expect(link.getAttribute('href')).toContain('google.com/maps/dir/?api=1&destination=32.08');
@@ -43,23 +44,22 @@ describe('the red shelter button', () => {
     expect(new Set(h.asked)).toEqual(new Set(['/api/shelters']));
     expect(JSON.stringify({ ...localStorage })).not.toContain('34.768');
   });
-  it('allowed before: looks by itself', async () => {
+  it('allowed before: still looks only once it is opened', async () => {
     h.allowed = 'granted'; await draw();
-    expect(watchPosition).toHaveBeenCalledTimes(1);
+    expect(watchPosition).not.toHaveBeenCalled();
   });
   it('too far to reach in time: what to do comes before the way', async () => {
-    await draw(); fireEvent.click(screen.getByText('למקלט הקרוב')); await stand(32.101, 34.818);
-    expect(screen.getByRole('link').textContent).toContain('בשטח פתוח שוכבים ומגינים על הראש');
+    await draw(); fireEvent.click(screen.getByTestId('shelter-button')); await stand(32.101, 34.818);
+    expect(screen.getByTestId('shelter-first').textContent).toContain('בשטח פתוח שוכבים ומגינים על הראש');
   });
   it('outside Tel Aviv: the national map', async () => {
-    await draw(); fireEvent.click(screen.getByText('למקלט הקרוב')); await stand(31.25, 34.79);
-    expect(screen.getByRole('link').getAttribute('href')).toContain('govmap.gov.il');
+    await draw(); fireEvent.click(screen.getByTestId('shelter-button')); await stand(31.25, 34.79);
+    expect(screen.getByTestId('shelter-first').getAttribute('href')).toContain('govmap.gov.il');
   });
-  it('no permission: says so, and the instructions are still one tap away', async () => {
-    await draw(); fireEvent.click(screen.getByText('למקלט הקרוב'));
+  it('no permission: says so, and the instructions are there', async () => {
+    await draw(); fireEvent.click(screen.getByTestId('shelter-button'));
     await act(async () => no({ code: 1 } as GeolocationPositionError));
     expect(screen.getByText('אין גישה למיקום')).toBeTruthy();
-    fireEvent.click(screen.getByText('עוד'));
     expect(screen.getByText('בזמן התרעה')).toBeTruthy();
   });
 });

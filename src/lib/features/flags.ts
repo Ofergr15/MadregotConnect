@@ -1953,12 +1953,12 @@ export const FEATURES = {
    *  no mail follows a "no" (components/onboarding/SignupPendingWords.tsx). Public: read signed out. Only the club-wide row counts;
    *  admin-only. Off = the pages as before. */
   signup_pending_words: { label: 'הרשמה באתר: שתי שורות הסבר במסך ההמתנה (לכל המועדון)', defaultEnabled: false },
-  /** the red button to the nearest public shelter, at the top of every screen (components/shelter/ShelterBar.tsx; in the iPhone app
+  /** the red button to the nearest public shelter, in the header (components/shelter/ShelterButton.tsx; in the iPhone app
    *  Features/Shelter). For a time of emergency: it stays there while this is on, alert or not. Admin-only. Off = nothing is drawn. */
-  shelter_button: { label: 'חירום: כפתור אדום למקלט הקרוב, בראש כל מסך (אפליקציה ואתר)', defaultEnabled: false },
-  /** the iPhone app reads Home Front Command's public alerts file while it is open, only to make the button of `shelter_button` stand out
-   *  (Features/Shelter/ShelterAlerts.swift). The file is not an official service and can stop; the button does not depend on it. Admin-only. */
-  shelter_alert_read: { label: 'חירום: האפליקציה קוראת את קובץ ההתרעות ומבליטה את כפתור המקלט (אפליקציה)', defaultEnabled: false },
+  shelter_button: { label: 'חירום: כפתור אדום קטן למעלה, למקלט הקרוב (אפליקציה ואתר)', defaultEnabled: false },
+  /** the iPhone app reads Home Front Command's public alerts file while it is open, only to open the red banner over the whole top in an alert for Tel Aviv
+   *  (Features/Shelter/ShelterModel.swift). The file is not an official service and can stop; the button does not depend on it. Admin-only. */
+  shelter_alert_read: { label: 'חירום: באזעקה בתל אביב נפתח באנר אדום עם המקלט הקרוב (אפליקציה)', defaultEnabled: false },
   /** the website's sign-up in the 31.12 design (components/join/SignupFlow.tsx): four tracks on one page, birth date, and the academy's questions
    *  in the same flow. Read by the server alone (app/register/layout.tsx, app/u21/page.tsx); `?signup=new` shows it while this is off. Only the
    *  club-wide row counts; admin-only. On since 31.12.2026 (owner); a club row that is off brings the sign-up as before. */

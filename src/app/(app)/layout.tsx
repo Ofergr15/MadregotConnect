@@ -5,7 +5,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Header } from '@/components/Header';
 import { ViewAsBanner } from '@/components/ViewAsBanner';
 import { isViewingPerson } from '@/lib/view-as-person';
-import { ShelterBar } from '@/components/shelter/ShelterBar';
 import { InstallPrompt } from '@/components/InstallPrompt';
 import { PushOptIn } from '@/components/PushOptIn';
 import { ConnectDataSourcePopup } from '@/components/ConnectDataSourcePopup';
@@ -456,7 +455,6 @@ export default function AppLayout({
           <Header />
         </div>
         <ViewAsBanner />
-        <ShelterBar bare={isRunChat || headerFolded} />
         {popupsAllowed && olderAsks && <InstallPrompt />}
         {/* Step 3 of the first run. Ordered after InstallPrompt for the same
             reason it checks `installAnswered` itself: on iOS a subscription made

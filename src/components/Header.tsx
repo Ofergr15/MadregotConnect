@@ -24,6 +24,7 @@ import { RoleWelcome } from '@/components/RoleWelcome';
 import { InsetSection, InsetRow, LoadError, PartialNote, Sheet, Spinner } from '@/components/ui';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { AthleteLink } from '@/components/AthleteLink';
+import { ShelterButton, useShelterSwitch } from '@/components/shelter/ShelterButton';
 import { SetupPill } from '@/components/onboarding/SetupPill';
 import { useOnePlanner } from '@/components/web-admin/use-one-planner';
 
@@ -254,6 +255,7 @@ export function Header() {
     window.location.href = '/';
   };
 
+  const shelterOn = useShelterSwitch();
   const roleViews = useRoleViews(meData?.roles, userRole, isSuper);
   const showViewSwitch = !viewMode && roleViews.views.length > 1;
   const initials = userName
@@ -305,6 +307,7 @@ export function Header() {
                 for staff, admins and the super user. */}
             {canReport && (() => {
               const isActive = pathname === '/dashboard/review';
+              // The shelter button takes its place on the phone; the "More" sheet still has it.
               return (
                 <>
                   {/* Phone: icon only — the right-hand cluster already owns three
@@ -313,7 +316,8 @@ export function Header() {
                     href="/dashboard/review"
                     aria-label={t('review')}
                     className={cn(
-                      'md:hidden flex items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
+                      shelterOn ? 'hidden' : 'md:hidden flex',
+                      'items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
                       isActive ? 'bg-band-3 text-ink-900' : 'bg-band-3/20 text-band-3-ink',
                     )}
                   >
@@ -425,6 +429,7 @@ export function Header() {
               </div>
             )}
 
+            <ShelterButton className="h-9" />
             {/* Search (roadmap #17). Mobile has its own entry below — the round
                 icon button next to the bell — plus a row in BottomTabBar's
                 "More" sheet. */}
@@ -593,7 +598,8 @@ export function Header() {
           {/* Mobile: bell (→ notifications inbox) + avatar (→ account menu).
               Navigation lives in the bottom tab bar; these are the only header
               actions on the phone. */}
-          <div className="md:hidden flex items-center gap-2">
+          <div className={cn('md:hidden flex items-center', shelterOn ? 'gap-1' : 'gap-2')}>
+            <ShelterButton />
             {/* Before the bell, not after: the eye lands on the start of the row.
                 A brand-colour ring now, not a red alarm. Self-hiding — see SetupPill. */}
             {isAthlete && <SetupPill />}
