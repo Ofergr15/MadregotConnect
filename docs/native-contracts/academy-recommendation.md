@@ -16,13 +16,14 @@ Absent = an older server, another caller, or something it rests on was not read:
 | `kind` | `code` | |
 |---|---|---|
 | `pack` | `fits_pack` | TEAMS. `coachId` null = the pack has no coach yet |
+| `pack` | `slowest_pack` | slower than every pack: the slowest one, always with `check: ["slower_than_packs"]` (Ofer, 2.1.2027: above 4:00 is A6, "כדאי לבדוק") |
 | `coach` | `online_coach` | ONLINE: the fixed coach, no pack |
-| `none` | `no_result`, `no_pack_goals`, `slower_than_packs`, `no_online_coach`, `no_track`, `under_21` | everything but `track`, `reason` and maybe `marathonSec` is null |
+| `none` | `no_result`, `no_pack_goals`, `no_online_coach`, `no_track`, `under_21` | everything but `track`, `reason` and maybe `marathonSec` is null |
 
-- `check`: `estimated` (from a race shorter than a marathon), `near_limit` (within 2% of a pack's time). Empty with `certainty: "clear"`.
+- `check`: `estimated` (from a race shorter than a marathon), `near_limit` (between two packs' ranges; for a pack with a limit alone, within 2% of a pack's time). Empty with `certainty: "clear"`.
 - `track`: what staff chose, else what they asked for.
-- **A pack's time** is read from its name, then its line (`purpose`), then the goal it was created with: "SUB 3:20", "סאב 3:20" or "מרתון עד 3:20". Written any other
-  way it is not a limit, and the pack is never suggested. `packs[].goalSec` says what was read. The pack of the injured is never suggested.
+- **A pack's time** is read from its name, then its line (`purpose`), then the goal it was created with: a range, "3:05-3:10" (A1 to A6 as Ofer gave them, 2.1.2027), or a limit, "SUB 3:20", "סאב 3:20" or "מרתון עד 3:20". Written any other
+  way it is not a limit, and the pack is never suggested. `packs[].goalSec` (and `fromSec`, with a range) says what was read. The slower time is the limit: 3:12 is A2, and faster than every range is the fastest pack. The pack of the injured is never suggested.
 - **The fixed coach**: `onlineCoachId` in `PUT /api/academy/settings` (the academy manager): an athlete id, or null. Somebody who no longer coaches is suggested to nobody.
 
 Pinned by `src/__tests__/recommendPlace.test.ts`, `academyCandidatesNotRead.test.ts` and `joinRequestDecision.test.ts`.

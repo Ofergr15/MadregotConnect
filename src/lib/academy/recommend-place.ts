@@ -14,24 +14,38 @@ import type { PlaceTrack } from './place';
 /** Within this part of the pack's time, one good or bad day is the difference between two packs. */
 export const NEAR_LIMIT = 0.02;
 
-/** "SUB 3:20", "סאב 3:20", "מרתון עד 3:20" → seconds. A time said any other way ("באזור 3:30") is not a limit, and is not read as one. */
-export function goalIn(text: string | null | undefined): number | null {
-  const m = /(?:sub|סאב|מרתון עד)[\s-]*(\d):([0-5]\d)(?!\d)/i.exec(text ?? '');
-  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 : null;
+/** The slowest marathon a pack is for, and with a range also the fastest. */
+export interface PackGoal { goalSec: number; fromSec?: number }
+
+const seconds = (h: string, m: string) => Number(h) * 3600 + Number(m) * 60;
+
+/**
+ * "3:05-3:10" (the owner's own way, 2.1.2027: the slower time is the limit), "SUB 3:20", "סאב 3:20", "מרתון עד 3:20". A time said any other way
+ * ("באזור 3:30") is not a limit, and a range beside the word pace or km is a pace per km.
+ */
+export function goalIn(text: string | null | undefined): PackGoal | null {
+  const said = (text ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  const range = /(?<![\d:])([2-6]):([0-5]\d)\s*[-–—־]\s*([2-6]):([0-5]\d)(?![\d:])/.exec(said);
+  if (range && !/קצב|ק["״']?מ|pace|km/i.test(said)) {
+    const [fromSec, goalSec] = [seconds(range[1], range[2]), seconds(range[3], range[4])].sort((a, b) => a - b);
+    return { goalSec, fromSec };
+  }
+  const m = /(?:sub|סאב|מרתון עד)[\s-]*(\d):([0-5]\d)(?!\d)/i.exec(said);
+  return m ? { goalSec: seconds(m[1], m[2]) } : null;
 }
 
 /** What the pack is called now, then what it is for, and only then the goal it was created with: a level that was renamed keeps the old one. */
-export const academyPackGoal = (b: { name?: string | null; purpose?: string | null; marathonGoal?: string | null }): number | null =>
+export const academyPackGoal = (b: { name?: string | null; purpose?: string | null; marathonGoal?: string | null }): PackGoal | null =>
   goalIn(b.name) ?? goalIn(b.purpose) ?? goalIn(b.marathonGoal);
 
-export interface PlacePack { id: string; name: string; coachId?: string; injured?: true; goalSec?: number }
+export interface PlacePack { id: string; name: string; coachId?: string; injured?: true; goalSec?: number; fromSec?: number }
 
 export type RecommendCode =
-  | 'fits_pack' | 'online_coach'
-  | 'no_result' | 'no_pack_goals' | 'slower_than_packs' | 'no_online_coach' | 'no_track' | 'under_21';
+  | 'fits_pack' | 'slowest_pack' | 'online_coach'
+  | 'no_result' | 'no_pack_goals' | 'no_online_coach' | 'no_track' | 'under_21';
 
 /** Why staff should look again. Empty = clear. */
-export type CheckWhy = 'estimated' | 'near_limit';
+export type CheckWhy = 'estimated' | 'near_limit' | 'slower_than_packs';
 
 export interface PlaceRecommendation {
   kind: 'pack' | 'coach' | 'none';
@@ -78,16 +92,20 @@ export function recommendPlace(input: {
   if (!timed.length) return none('no_pack_goals', 'עוד לא הוגדר זמן יעד לדבוקות באקדמיה.', marathonSec);
   const said = `${DISTANCE_LABEL[distance]} ב-${clock(answers.bestSeconds)}`;
   const as = distance === 'marathon' ? said : `${said} שווה בערך למרתון ${hm(marathonSec)}`;
-  const pack = recommend(marathonSec, timed);
-  if (!pack) return none('slower_than_packs', `${as}, ואין דבוקה עם זמן יעד כזה.`, marathonSec);
+  const fits = recommend(marathonSec, timed);
+  // Slower than every pack: the slowest one, and staff look again (Ofer, 2.1.2027).
+  const pack = fits ?? timed.reduce((a, b) => (b.goal > a.goal ? b : a));
 
-  // Near its own limit, or only just outside the faster pack's.
-  const near = timed.some((p) => Math.abs(marathonSec - p.goal) <= p.goal * NEAR_LIMIT);
-  const check: CheckWhy[] = [...(distance === 'marathon' ? [] : ['estimated' as const]), ...(near ? ['near_limit' as const] : [])];
+  // With a range: between it and the faster pack's. With a limit alone: near its own, or only just outside the faster pack's.
+  const faster = pack.fromSec !== undefined && marathonSec < pack.fromSec;
+  const between = faster && timed.some((p) => p.goal < marathonSec);
+  const near = !!fits && (pack.fromSec !== undefined ? between : timed.some((p) => Math.abs(marathonSec - p.goal) <= p.goal * NEAR_LIMIT));
+  const fit = !fits ? 'איטי מהיעד של כל הדבוקות, וזו האיטית מביניהן.' : between ? 'בין שתי דבוקות, וזו האיטית מביניהן.' : faster ? 'מהיר מהטווח של הדבוקה.' : `בתוך היעד של הדבוקה.${near ? ' קרוב לגבול בין דבוקות.' : ''}`;
+  const check: CheckWhy[] = [...(distance === 'marathon' ? [] : ['estimated' as const]), ...(near ? ['near_limit' as const] : []), ...(fits ? [] : ['slower_than_packs' as const])];
   const coach = nameOf(pack.coachId);
   return {
-    kind: 'pack', code: 'fits_pack', track, packId: pack.id, packTitle: pack.name, coachId: coach?.id ?? null, coachName: coach?.name ?? null,
+    kind: 'pack', code: fits ? 'fits_pack' : 'slowest_pack', track, packId: pack.id, packTitle: pack.name, coachId: coach?.id ?? null, coachName: coach?.name ?? null,
     certainty: check.length ? 'check' : 'clear', check, marathonSec,
-    reason: `${as}, בתוך היעד של הדבוקה.${near ? ' קרוב לגבול בין דבוקות.' : ''}`,
+    reason: `${as}, ${fit}`,
   };
 }

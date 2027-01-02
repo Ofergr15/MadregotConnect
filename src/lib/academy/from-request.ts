@@ -44,7 +44,7 @@ interface Card { id: string; athlete_id: string | null; accepted_at: string | nu
 const CARD = 'id, athlete_id, accepted_at, archived_at, archived_reason, intake';
 
 /** `coachId`: the pack's own coach (pack-coach), only while they coach in the academy. */
-export interface AcademyPlace { id: string; n: number; name: string; purpose: string | null; coachId?: string; injured?: true; /** The marathon time it is for, when its name or its line says one. */ goalSec?: number }
+export interface AcademyPlace { id: string; n: number; name: string; purpose: string | null; coachId?: string; injured?: true; /** The marathon time it is for, when its name or its line says one; `fromSec` when it is a range. */ goalSec?: number; fromSec?: number }
 
 /** What the person can be given: the academy's coaches and its packs, 5 to 9 and the ones staff opened. */
 export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; name: string }>; packs: AcademyPlace[] }> {
@@ -58,8 +58,7 @@ export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; na
   const coaches = people.filter(canTakeTrainees).map((c) => ({ id: c.id, name: c.name ?? '' }));
   const goal = (b: Band) => {
     const profile = b.pace_profile as BandPaceProfile | null;
-    const sec = academyPackGoal({ name: b.name, purpose: bandMeaning({ goal: b.goal, paceProfile: profile }), marathonGoal: profile?.marathonGoal });
-    return sec ? { goalSec: sec } : {};
+    return academyPackGoal({ name: b.name, purpose: bandMeaning({ goal: b.goal, paceProfile: profile }), marathonGoal: profile?.marathonGoal }) ?? {};
   };
   const own = (b: Band) => { const id = packCoachId(b); return id && coaches.some((c) => c.id === id) ? { coachId: id } : {}; };
   return {
