@@ -440,6 +440,7 @@ const NATIVE_KEYS = [
   "native_mgmt_two_tabs",
   "native_polls_page",
   "native_mgmt_applicant_card",
+  "native_mgmt_payment_month",
   "native_mgmt_signup_answers",
   "native_mgmt_applicant_decide",
   "native_mgmt_status_filter",

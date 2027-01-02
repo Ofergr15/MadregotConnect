@@ -54,7 +54,7 @@ export function unpaidRows(input: FinanceInput): UnpaidRow[] {
 
 const STATE_HE: Record<UnpaidRow['state'], string> = {
   unpaid: 'הוראת קבע פעילה, לא סומן תשלום', link_pending: 'קישור נשלח', link_overdue: 'קישור בלי מענה',
-  awaiting_link: 'עוד לא נשלח קישור', failed: 'הוראת קבע נכשלה', paid: 'שולם', cancelled: 'בוטל',
+  awaiting_link: 'עוד לא נשלח קישור', failed: 'הוראת קבע נכשלה', paid: 'שולם', free: 'חודש חינם', cancelled: 'בוטל',
   pending_payment: 'הזמנה ממתינה לתשלום',
 };
 const SOURCE_HE: Record<UnpaidSource, string> = { academy: 'אקדמיה', store: 'חנות' };

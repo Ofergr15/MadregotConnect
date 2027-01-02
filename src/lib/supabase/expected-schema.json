@@ -187,6 +187,7 @@
     "amount_ils": "115_academy_billing.sql",
     "athlete_id": "115_academy_billing.sql",
     "id": "115_academy_billing.sql",
+    "kind": "474_academy_free_month.sql",
     "marked_at": "115_academy_billing.sql",
     "marked_by": "115_academy_billing.sql",
     "note": "115_academy_billing.sql",

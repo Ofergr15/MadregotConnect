@@ -1,8 +1,8 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { noteSwallowed } from '@/lib/errors/swallowed';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingTable, selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { buildPaymentBoard, type PaymentRecord } from '@/lib/academy/payments';
-import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
+import { BILLING_COLUMNS, loadRoster, PAYMENT_COLUMNS, toBilling, toPayment } from '@/lib/academy/payments-server';
 import { monthKey, monthsEnding, type FinanceInput, type PodiumOrderIn, type StoreOrderIn } from '@/lib/finance/summary';
 import { budgetOf, orderTotal } from '@/lib/podium/model';
 import { loadProducts, toRound } from '@/lib/podium/server';
@@ -35,13 +35,10 @@ export async function loadFinanceInput(db: Db, month: string, now: Date, opts: {
   const billing = await db.from('academy_billing').select(BILLING_COLUMNS);
   if (!(billing.error && isMissingTable(billing.error))) {
     const billingFor = new Map(rowsOf(billing).map((r) => { const b = toBilling(r as Record<string, unknown>); return [b.athleteId, b]; }));
-    const paid = await db.from('academy_payments').select('athlete_id, period, amount_ils, source').gte('period', from).lt('period', to);
-    const rows = rowsOf(paid) as Array<{ athlete_id: string; period: string; amount_ils: number | null; source: string | null }>;
+    const paid = await selectKnownColumns((cols) => db.from('academy_payments').select(cols).gte('period', from).lt('period', to), PAYMENT_COLUMNS);
+    const rows = rowsOf(paid as { data: unknown[] | null; error: unknown }) as Array<{ athlete_id: string; period: string; amount_ils: number | null; source: string | null; kind?: string | null }>;
     const period = `${month}-01`;
-    const payments: PaymentRecord[] = rows.filter((r) => String(r.period).slice(0, 10) === period).map((r) => ({
-      athleteId: String(r.athlete_id), period: String(r.period),
-      amountIls: r.amount_ils == null ? null : Number(r.amount_ils), source: (r.source as PaymentRecord['source']) || 'manual',
-    }));
+    const payments: PaymentRecord[] = rows.filter((r) => String(r.period).slice(0, 10) === period).map(toPayment);
     const roster = await loadRoster(db, { period, paidIds: new Set(payments.map((p) => p.athleteId)) });
     board = buildPaymentBoard({ trainees: roster.map((t) => ({ ...t, billing: billingFor.get(t.athleteId) ?? null })), payments, period, today: now });
     for (const m of months) {

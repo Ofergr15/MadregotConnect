@@ -241,6 +241,10 @@ export async function readHub(opts: {
     const nextMonth = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`;   // a real date, not "-31"
     const retention = await part('retention', async () => {
       const paidRows = activeIds.length ? await read<any[]>(supabase.from('academy_payments').select('athlete_id').eq('period', `${month}-01`).in('athlete_id', activeIds), []) : [];
+      // A free month (migration 474) is a row too, and nobody paid for it.
+      const free = paidRows.length ? await supabase.from('academy_payments').select('athlete_id').eq('period', `${month}-01`).eq('kind', 'free') : null;
+      if (free?.error && !isMissingColumn(free.error)) throw free.error;
+      const freeIds = new Set((free?.data ?? []).map((r) => String(r.athlete_id)));
       const dated = await read<any[]>(supabase.from('events').select('id').gte('date', `${month}-01`).lt('date', nextMonth), []);
       // Nobody took part in one that was cancelled.
       const off = dated.length ? await cancelledForShow(() => cancelledEvents(supabase as never)) : new Map();
@@ -249,7 +253,7 @@ export async function readHub(opts: {
         ? await read<any[]>(supabase.from('event_registrations').select('athlete_id').eq('status', 'registered')
           .in('event_id', monthEvents.map((e) => e.id)).in('athlete_id', activeIds), [])
         : [];
-      return retentionCounts(activeIds, new Set(paidRows.map((r) => String(r.athlete_id))), new Set(regRows.map((r) => String(r.athlete_id))));
+      return retentionCounts(activeIds, new Set(paidRows.map((r) => String(r.athlete_id)).filter((id) => !freeIds.has(id))), new Set(regRows.map((r) => String(r.athlete_id))));
     });
     if (retention) payload.retention = retention;
   }

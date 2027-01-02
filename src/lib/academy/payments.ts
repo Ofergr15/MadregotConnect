@@ -72,6 +72,7 @@ export type BillingStatus = 'none' | 'link_sent' | 'active' | 'failed' | 'cancel
  */
 export type PaymentState =
   | 'paid'          // there is a payment row for this month. Nothing to do.
+  | 'free'          // this month was given for free. Nothing owed, nothing collected.
   | 'unpaid'        // a live standing order, but this month has not been marked.
   | 'link_pending'  // the link went out recently. Waiting is the correct action.
   | 'link_overdue'  // the link went out and nothing happened. The red box.
@@ -96,6 +97,8 @@ export interface PaymentRecord {
   period: string;
   amountIls: number | null;
   source: 'manual' | 'go_email';
+  /** 'free' = a free month (migration 474). Absent = paid. */
+  kind?: 'paid' | 'free';
 }
 
 export interface TraineeBillingInput {
@@ -163,6 +166,7 @@ export function paymentStateFor(
   const status = trainee.billing?.status ?? 'none';
   const daysSinceLink = daysSince(trainee.billing?.linkSentAt, today);
 
+  if (paid?.kind === 'free') return { state: 'free', daysSinceLink, coachedForFree: false };
   if (paid) return { state: 'paid', daysSinceLink, coachedForFree: false };
 
   const state: PaymentState =
@@ -240,8 +244,8 @@ export function buildPaymentBoard(opts: {
       state,
       status: t.billing?.status ?? 'none',
       monthlyAmountIls: t.billing?.monthlyAmountIls ?? null,
-      paidAmountIls: paid?.amountIls ?? null,
-      paidSource: paid?.source ?? null,
+      paidAmountIls: state === 'paid' ? paid?.amountIls ?? null : null,
+      paidSource: state === 'paid' ? paid?.source ?? null : null,
       daysSinceLink,
       coachedForFree,
       // A cancelled arrangement and a link sent yesterday need nothing from anybody. Everything
@@ -271,9 +275,9 @@ export function buildPaymentBoard(opts: {
       coachedForFree: rows.filter(r => r.coachedForFree).length,
       collectedIls: round2(paidRows.reduce((sum, r) => sum + (r.paidAmountIls ?? r.monthlyAmountIls ?? 0), 0)),
       // Cancelled trainees are not expected revenue; counting them would make every month look
-      // like a shortfall.
+      // like a shortfall. Neither is a free month.
       expectedIls: round2(rows
-        .filter(r => r.state !== 'cancelled')
+        .filter(r => r.state !== 'cancelled' && r.state !== 'free')
         .reduce((sum, r) => sum + (r.monthlyAmountIls ?? 0), 0)),
     },
     freeRiders: rows.filter(r => r.coachedForFree)

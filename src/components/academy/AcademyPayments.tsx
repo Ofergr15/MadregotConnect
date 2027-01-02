@@ -43,6 +43,7 @@ import {
  */
 const STATE_CHIP: Record<PaymentState, string> = {
   paid: 'bg-accent-900/10 text-accent-900',
+  free: 'bg-page text-ink-500',
   unpaid: 'bg-accent-red/10 text-accent-red-ink',
   link_pending: 'bg-page text-ink-500',
   link_overdue: 'bg-accent-red/10 text-accent-red-ink',

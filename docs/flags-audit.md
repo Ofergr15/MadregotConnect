@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**785 enablement keys**: 249 server-gated, 17 read only by web UI, 0 read only on the native branch, **519 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**786 enablement keys**: 250 server-gated, 17 read only by web UI, 0 read only on the native branch, **519 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -194,6 +194,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_core_perks` | הטבות ליבה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_access` | ניהול גישה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_birthdays` | ימי הולדת (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_mgmt_payment_month` | אקדמיה: סטטוס תשלום לחודש, שולם, חודש חינם או לא שולם (אפליקציה) | off |  admin-only | `app/api/academy/payments/route.ts` | — | — | — | server-gated |
 | `native_mgmt_finance` | כספים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_content` | ניהול תוכן (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_pack_moves` | העברות בין דבוקות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
