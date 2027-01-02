@@ -57,6 +57,13 @@ describe("the city's list", () => {
   it('no hours written is "not known", except a concrete box with no door', () => {
     expect([opensOf('', 'מקלט', ''), opensOf('', 'מיגונית', '')]).toEqual(['unknown', 'always']);
   });
+  it('inside a school, a kindergarten or a community building: only once the city writes when it opens', () => {
+    for (const kind of ['מקלט פנימי בשטח בית ספר', 'מתקן מיגון גני ילדים', 'מתקן מיגון קהילה', 'מתקן מיגון רווחה']) {
+      expect(opensOf('', kind, ''), kind).toBeNull();
+      expect(opensOf('פתיחה אוטומטית בשעת חירום', kind, ''), kind).toBe('auto');
+    }
+    expect(opensOf('', 'מקלט ציבורי במוסדות חינוך', '')).toBe('unknown');
+  });
   it('the saved copy is whole and carries no phone number', () => {
     expect(shelters.length).toBeGreaterThan(MIN_SHELTERS);
     for (const x of shelters) expect(x.hint + x.name + x.address, x.id).not.toMatch(/0\d{1,2}[-\s]?\d{3}[-\s]?\d{4}/);
