@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from '@/lib/ai/prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { onePractice, onePracticeWeek } from '@/lib/plans/one-practice';
+import { onePractice, onePracticeRow, onePracticeWeek } from '@/lib/plans/one-practice';
 import { matchActivityParts } from '@/lib/plans/activity-matcher';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 
@@ -50,6 +50,15 @@ describe('a practice cut in parts is one workout', () => {
     expect(onePracticeWeek(body, { workouts: friday() })).toBe(body);
     expect(onePracticeWeek(body, { workouts: [easy(5)] }).workouts).toHaveLength(1);
     expect(onePracticeWeek(body, null).workouts).toHaveLength(1);
+  });
+
+  it('the website\'s draft, a list for each pack', () => {
+    const row = { group1: { workouts: friday() }, group2: { workouts: friday() }, group3: { workouts: [easy(5)] }, dateRange: null };
+    const now = onePracticeRow(row);
+    expect([now.group1, now.group2, now.group3].map((g) => g.workouts.length)).toEqual([1, 1, 1]);
+    expect(now.dateRange).toBeNull();
+    expect(onePracticeRow(now)).toBe(now);
+    for (const none of [null, undefined, {}]) expect(onePracticeRow(none)).toBe(none);
   });
 
   it('each part with its own km: the day is their sum', () => {

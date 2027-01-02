@@ -84,3 +84,10 @@ export function onePracticeWeek<B>(body: B, out?: { workouts?: readonly ParsedWo
   const now = onePractice(list as ParsedWorkout[], out?.workouts);
   return now === list ? body : { ...body, workouts: now };
 }
+
+/** The website's stored draft, which holds a list for each pack. */
+export function onePracticeRow<B>(stored: B): B {
+  if (!stored || typeof stored !== 'object') return stored;
+  const packs = Object.entries(stored).map(([k, v]) => [k, /^group\d$/.test(k) ? onePracticeWeek(v) : v] as const);
+  return onePracticeWeek(packs.every(([k, v]) => v === (stored as Record<string, unknown>)[k]) ? stored : Object.fromEntries(packs) as B);
+}
