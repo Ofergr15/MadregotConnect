@@ -151,14 +151,17 @@ describe('the list', () => {
     expect((await goal({})).status).toBe(403);
   });
 
-  it('a club coach has the club alone, an academy coach their own trainees alone, a runner nothing', async () => {
+  it('a club coach has the club alone, an academy coach the whole academy with their own marked, a runner nothing', async () => {
     db.tables.athletes.push({ ...row(LOOSE), id: id(60), name: 'coach' }); as('club coach', { athleteId: id(60) });
     expect((await call('', 'GET')).body).toMatchObject({ academy: null, club: { names: true } });
     as('academy coach');
     const mine = (await call('', 'GET')).body;
     expect(mine.club).toBeNull();
-    expect(mine.academy).toMatchObject({ scope: 'coach', may: { move: true, goal: false } });
-    expect(names(mine.academy.members)).toEqual(['p2']);
+    expect(mine.academy).toMatchObject({ scope: 'academy', may: { move: true, goal: false } });
+    expect(names(mine.academy.members.filter((m: any) => m.mine))).toEqual(['p2']);
+    expect(mine.academy.members.length).toBeGreaterThan(1);
+    expect(mine.academy.may).not.toHaveProperty('coach');
+    expect(JSON.stringify(mine.academy.members)).not.toMatch(/email|phone|birth/);
     for (const role of ['runner', 'pack leader']) { as(role); expect((await call('', 'GET')).status).toBe(403); }
   });
 

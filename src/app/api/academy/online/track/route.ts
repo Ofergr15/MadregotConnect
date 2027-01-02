@@ -35,8 +35,10 @@ export async function PUT(request: Request) {
 
     const write = (values: Record<string, unknown>) =>
       g.db.from('athletes').update(values).eq('id', athleteId).eq('coach_id', COACH_ID);
-    let { error } = await write({ academy_track: track, academy_track_source: track ? 'staff' : null });
-    if (error && isMissingColumn(error, 'academy_track_source')) ({ error } = await write({ academy_track: track }));
+    // ONLINE is in no pack (lib/academy/injured-band): the pack goes, the coach stays.
+    const pack = track === 'online' ? { academy_band_id: null } : {};
+    let { error } = await write({ academy_track: track, academy_track_source: track ? 'staff' : null, ...pack });
+    if (error && isMissingColumn(error, 'academy_track_source')) ({ error } = await write({ academy_track: track, ...pack }));
     if (error) {
       if (isMissingColumn(error)) return err(503, 'unavailable', 'The online academy is not set up yet');
       throw error;

@@ -3,13 +3,14 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { isOnlineByRule, TRACK_RULE_COLS, trackFromFormOn, type TrackRow } from './track-rule';
 
 /**
- * The academy's pack of the injured, and its one rule (the owner, 2.1.2027): a trainee of ONLINE is not put in it. They move to TEAMS first.
+ * The academy's pack of the injured, and the rule of every academy pack (the owner, 2.1.2027, 18:54): a trainee of ONLINE is in no pack. They have a
+ * coach and a plan of their own, and move to TEAMS before any pack. Whoever becomes ONLINE leaves their pack (online/track, accept, place).
  * Asked on the server by every route that puts somebody in a level, so an older app and the website are held to it too.
  */
 type Db = ReturnType<typeof createServerClient>;
 
 export const INJURED_KIND = 'injured';
-export const ONLINE_NOT_INJURED = 'online_not_injured';
+export const ONLINE_NO_PACK = 'online_no_pack';
 
 const WORD = 'פצועים';
 
@@ -35,10 +36,8 @@ export async function onlineOf(db: Db, ids: string[], there?: string): Promise<S
   return out;
 }
 
-/** Who of these may not be put in this level. Throws when it was not read, and then nobody is moved. */
-export async function keptOutOf(db: Db, bandId: string | null | undefined, ids: string[]): Promise<Set<string>> {
-  if (!bandId || !ids.length) return new Set();
-  const { data, error } = await db.from('academy_bands').select('name, pace_profile').eq('id', bandId).maybeSingle();
-  if (error) throw error;
-  return isInjuredBand(data as { name: string | null; pace_profile: unknown } | null) ? onlineOf(db, ids, bandId) : new Set();
+/** Who of these may not be put in this pack or level. `track`: the one chosen for them in the same step. Throws when it was not read, and then nobody is moved. */
+export async function keptOutOf(db: Db, bandId: string | null | undefined, ids: string[], track?: 'teams' | 'online'): Promise<Set<string>> {
+  if (!bandId || !ids.length || track === 'teams') return new Set();
+  return track === 'online' ? new Set(ids) : onlineOf(db, ids, bandId);
 }

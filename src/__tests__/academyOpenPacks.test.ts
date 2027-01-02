@@ -129,18 +129,30 @@ describe('a pack that is open', () => {
     expect([(await call('PATCH', `/${B4}`, { name: 'x' })).status, (await call('DELETE', `/${B4}`)).status]).toEqual([404, 404]);
   });
 
-  it('one of the six levels gets a name and a line from whoever runs the academy, keeps its number, and never closes', async () => {
+  it('one of the six levels gets a name and a line from whoever runs the academy, keeps its number, and closes when it is empty', async () => {
     as('academy_manager');
     expect((await call('PATCH', `/${B5}`, { name: 'סאב 3:20', purpose: 'מרתון באביב' })).body.pack).toMatchObject({ bandNumber: 5, name: 'סאב 3:20', purpose: 'מרתון באביב' });
     const shown = (await page()).academy.bands.find((b: Row) => b.id === B5);
     expect(shown).toMatchObject({ name: 'סאב 3:20', meaning: 'מרתון באביב', mayRename: true });
-    expect(shown.mayEdit).toBeUndefined();
+    expect(shown.mayEdit).toBe(true);
     expect(bands().find((b) => b.id === B5)!.pace_profile).toMatchObject({ offsetSeconds: 15, thresholdPaceSec: 245 });
     for (const name of ['דבוקה 4', 'דבוקה 2', 'רמה 7']) expect((await call('PATCH', `/${B5}`, { name })).body.code).toBe('name_taken');
     expect((await call('PATCH', `/${B5}`, { name: 'דבוקה 5' })).status).toBe(200);
-    expect((await call('DELETE', `/${B5}`)).status).toBe(404);
     as('academy_coach');
-    expect((await page()).academy.bands.some((b: Row) => b.mayRename)).toBe(false);
+    expect((await page()).academy.bands.some((b: Row) => b.mayRename || b.mayEdit)).toBe(false);
+    expect((await call('DELETE', `/${B5}`)).status).toBe(404);
+    as('academy_manager');
+    for (const a of db.tables.athletes) if (a.academy_band_id === B5) a.academy_band_id = null;
+    expect((await call('DELETE', `/${B5}`)).body).toEqual({ closed: true });
+    expect((await page()).academy.bands.some((b: Row) => b.id === B5)).toBe(false);
+  });
+
+  it('the old level 4, a number of the club now: whoever runs the academy closes it once it is empty', async () => {
+    as('academy_manager');
+    expect((await page()).academy.bands.find((b: Row) => b.id === B4).mayEdit).toBe(true);
+    expect((await call('DELETE', `/${B4}`)).body).toMatchObject({ code: 'pack_not_empty' });
+    person(MINE).academy_band_id = null;
+    expect((await call('DELETE', `/${B4}`)).body).toEqual({ closed: true });
   });
 
   it('closes only when it is empty', async () => {
@@ -172,14 +184,14 @@ it('its number is not read as a level: no lane, no recommendation, no "nearer" l
   expect(bandCheck(250, 'b4', [b(10, 250), b(4, 240)])).toEqual({ kind: 'inRange', bandNumber: 4 });
 });
 
-describe('the pack of the injured takes nobody of ONLINE', () => {
+describe('no pack takes anybody of ONLINE, the injured one too', () => {
   const online = (pid: string) => { person(pid).academy_track = 'online'; };
   const codes = (b: Row) => b.people.map((p: Row) => p.code ?? 'ok');
 
   it('opened with people: TEAMS and whoever has no track go in, ONLINE stays where they were', async () => {
     as('academy_manager'); online(MINE); person(OTHERS).academy_track = 'frontal';
     const { body } = await open({ name: 'חוזרים לרוץ', injured: true, people: [{ athleteId: MINE, from: B4 }, { athleteId: OTHERS, from: null }, { athleteId: MINE_TOO, from: null }] });
-    expect(codes(body)).toEqual(['online_not_injured', 'ok', 'ok']);
+    expect(codes(body)).toEqual(['online_no_pack', 'ok', 'ok']);
     expect(person(MINE).academy_band_id).toBe(B4);
   });
 
@@ -188,14 +200,14 @@ describe('the pack of the injured takes nobody of ONLINE', () => {
     const pack = (await open({ name: 'פצועים' })).body.pack.id;
     expect((await call('PATCH', `/${pack}`, { name: 'חוזרים' })).status).toBe(200);
     const ask = () => call('POST', `/${pack}/people`, { people: [{ athleteId: MINE, from: B4 }] });
-    expect(codes((await ask()).body)).toEqual(['online_not_injured']);
+    expect(codes((await ask()).body)).toEqual(['online_no_pack']);
     person(MINE).academy_track = 'frontal';
     expect(codes((await ask()).body)).toEqual(['ok']);
   });
 
-  it('a pack that is not of the injured takes ONLINE as before, and the page says both', async () => {
+  it('no other pack takes ONLINE either, and the page says who is injured and who is ONLINE', async () => {
     as('academy_manager'); online(MINE);
-    expect(codes((await open({ people: [{ athleteId: MINE, from: B4 }] })).body)).toEqual(['ok']);
+    expect(codes((await open({ people: [{ athleteId: MINE, from: B4 }] })).body)).toEqual(['online_no_pack']);
     await open({ name: 'פצועים' });
     const { academy } = await page();
     expect(academy.bands.filter((b: Row) => b.injured).map((b: Row) => b.name)).toEqual(['פצועים']);
@@ -207,10 +219,10 @@ describe('the pack of the injured takes nobody of ONLINE', () => {
     const pack = (await open({ name: 'פצועים' })).body.pack.id;
     const send = (method: string, mod: any, body: Row) => mod[method](new Request('http://x/api', { method, headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) }));
     const one: Response = await send('PUT', await import('@/app/api/academy/trainee-setup/route'), { athleteId: MINE, bandId: pack, fromBandId: B4 });
-    expect([one.status, (await one.json()).code]).toEqual([409, 'online_not_injured']);
+    expect([one.status, (await one.json()).code]).toEqual([409, 'online_no_pack']);
     const many: Response = await send('POST', await import('@/app/api/academy/members/bulk/route'), { athleteIds: [MINE, OTHERS], action: 'band', bandId: pack });
     const mj = await many.json(); if (!mj.results) throw new Error(JSON.stringify(mj));
-    expect(mj.results.map((r: Row) => r.error ?? 'ok')).toEqual(['online_not_injured', 'ok']);
+    expect(mj.results.map((r: Row) => r.error ?? 'ok')).toEqual(['online_no_pack', 'ok']);
     expect([person(MINE).academy_band_id, person(OTHERS).academy_band_id]).toEqual([B4, pack]);
   });
 });

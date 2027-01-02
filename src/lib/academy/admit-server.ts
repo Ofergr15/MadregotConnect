@@ -1,3 +1,4 @@
+import { isClubNumber } from './bands';
 import { FORM_MAIL_OFF } from '@/lib/academy/form-mail-off';
 import { mailPerson } from '@/lib/onboarding/mail-person';
 import { randomBytes } from 'crypto';
@@ -21,7 +22,10 @@ import { notifyAthlete } from '@/lib/push';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { academyApprovalCopy, academyTraineeComingCopy, academyTraineesAssignedCopy } from '@/lib/notifications/copy';
 import { inviteUrl, isInviteFresh } from './intake';
-import { staffLevelOf } from './place';
+import { keptOutOf, ONLINE_NO_PACK, onlineOf } from './injured-band';
+import { packCoachId, setPackCoach, standingCoaches, type PackCoach } from './pack-coach';
+import { staffLevelOf, trackColumn, withPlace, type PlaceTrack } from './place';
+import { u21Among } from './u21';
 import { isAcademyManager, setPairCoaches } from './pairing-server';
 import { coachIdsOf, hasTraineeCoachesTable, joinHebrewList } from './trainee-coaches';
 import { academyThreadUrl, academySetupUrl } from './deep-links';
@@ -90,7 +94,11 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
 }
 
 /**
- *   { action: 'accept', coachIds?: string[], coachId?, preview?: boolean, confirmedEmail?: string }
+ *   { action: 'accept', coachIds?: string[], coachId?, bandId?: string | null, keepCoach?: boolean, preview?: boolean, confirmedEmail?: string }
+ *
+ * `bandId`: the academy pack they go into, 5 to 9 or one that staff opened. In TEAMS the coach is the pack's own, whoever was named (pack-coach).
+ * null = no pack for now. Absent (an older app): no pack, but for the level staff chose on the card. `keepCoach`: the coach chosen here is
+ * the pack's from now on, when it has none.
  *
  * `confirmedEmail`: which address is right, when the card's and the account's differ (accept-address). Without it: 409.
  *
@@ -162,7 +170,34 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     : await coachIdsOf(supabase, card.athlete_id, (linked as { academy_coach_id?: string | null } | null)?.academy_coach_id ?? null, { orThrow: true })
       .catch(() => null);
   if (!pairedBefore) return apiError(500, 'Could not read whose trainee this is. Nothing was changed.');
-  const picked = acceptCoachIds(body, caller, manager, {
+  // The track first (the owner, 2.1.2027): TEAMS has a pack and its coach, ONLINE has a coach. Chosen by whoever runs the academy, as in online/track.
+  const track: PlaceTrack | null = body?.track === 'teams' || body?.track === 'online' ? body.track : null;
+  if (body?.track != null && !track) return NextResponse.json({ error: "track is 'teams' or 'online'", code: 'bad_request' }, { status: 400 });
+  if (track && !manager) return NextResponse.json({ error: 'The academy manager chooses the track', code: 'academy_manager_required' }, { status: 403 });
+  if (track && (await u21Among(supabase, [card.athlete_id])).size) {
+    return NextResponse.json({ error: 'An under-21 member has no academy track', code: 'u21_member' }, { status: 400 });
+  }
+  // The pack, before anybody is let in: a wrong one is an answer, not half an acceptance.
+  const askedPack = typeof body?.bandId === 'string' && body.bandId ? body.bandId as string : null;
+  let pack: { id: string; name: string | null; pace_profile: unknown } | null = null;
+  let packCoach: PackCoach | null = null;
+  if (askedPack) {
+    const { data, error } = await supabase.from('academy_bands').select('id, name, active, pace_profile').eq('id', askedPack).maybeSingle();
+    if (error) throw error;
+    const row = data as { id: string; name: string | null; active: boolean | null; pace_profile: unknown } | null;
+    if (!row || row.active === false) return NextResponse.json({ error: 'There is no such pack in the academy', code: 'pack_invalid' }, { status: 400 });
+    pack = row;
+    if ((await keptOutOf(supabase, row.id, [card.athlete_id], track ?? undefined)).size) {
+      return NextResponse.json({ error: 'A trainee of ONLINE is in no pack: they move to TEAMS first', code: ONLINE_NO_PACK }, { status: 409 });
+    }
+    const own = packCoachId(row);
+    packCoach = (await standingCoaches(supabase, [own])).get(own ?? '') ?? null;
+    if (!manager && packCoach && packCoach.id !== caller.athleteId) {
+      return NextResponse.json({ error: 'This pack is another coach’s', code: 'pack_not_yours' }, { status: 403 });
+    }
+  }
+  // One coach takes the whole pack: in TEAMS nobody in it has another.
+  const picked = packCoach ? [packCoach.id] : acceptCoachIds(body, caller, manager, {
     pairedCoachIds: pairedBefore,
     callerIsCoach: hasRole(caller, 'academy_coach'),
   });
@@ -274,7 +309,8 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     if (error) console.error('Accept: not accepted, and the card still says it was:', id, errorCode(error));
   };
 
-  const updates: Record<string, unknown> = { is_academy: true };
+  const updates: Record<string, unknown> = { is_academy: true, ...(pack ? { academy_band_id: pack.id } : track === 'online' ? { academy_band_id: null } : {}),
+    ...(track ? { academy_track: trackColumn(track), academy_track_source: 'staff' } : {}) };
   if (needsJoin) {
     Object.assign(updates, {
       approved: true,
@@ -288,13 +324,19 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   }
   // Only while the account still holds the address read above: a form sent at the same moment may be changing it.
   const guarded = opts.selfService || needsJoin;
-  const { data: written, error: updateError } = await writeDated<{ data: unknown; error: { message?: string } | null }>(updates, (values) => {
+  const put = () => writeDated<{ data: unknown; error: { message?: string } | null }>(updates, (values) => {
     let write = supabase.from('athletes').update(values).eq('id', athlete.id);
     if (guarded && athlete.email) write = write.eq('email', athlete.email);
     if (opts.selfService) write = write.or(NOT_REMOVED);
     return guarded ? write.select('id, status') : write;
     // One that throws hands the claim back too.
   }).catch((err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : 'threw' } }));
+  let { data: written, error: updateError } = await put();
+  // Who chose it is a later column (migration 420): the track is saved without it too.
+  if (updateError && isMissingColumn(updateError, 'academy_track_source')) {
+    delete updates.academy_track_source;
+    ({ data: written, error: updateError } = await put());
+  }
   if (!updateError && opts.selfService && wroteNothing(written)) {
     await unclaim();
     return accountNotActiveResponse();
@@ -325,6 +367,16 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     if (cardError) console.error('Accept: the chosen address is not on the card:', id, errorCode(cardError));
   }
 
+  // The card says the same track, in the form's own words (place.ts). The account's column is the one that decides from here.
+  if (track) try {
+    const { data: form } = await supabase.from('academy_candidates').select('intake').eq('id', id).maybeSingle();
+    const intake = withPlace((form as { intake?: unknown } | null)?.intake ?? null, { track }, { at: now, by: caller.athleteId ?? null });
+    const { error } = await supabase.from('academy_candidates').update({ intake }).eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    console.error('Accept: the chosen track is not on the card:', errorCode(err));
+  }
+
   // What the academy form already said — birth date, height, weight, gender, the sizes —
   // onto the account, where it is still empty, so the app's setup does not ask it again
   // (sign-up E2E 2026-10-27: a new trainee was asked all of it a second time). Best effort:
@@ -342,13 +394,14 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     console.error('Accept: carrying the form details failed:', errorCode(err));
   }
 
-  // The level staff chose on the card (place.ts) is the trainee's level from now on. What the person only asked for is not.
-  try {
+  // No pack was said (an older app): the level staff chose on the card (place.ts) is the trainee's level from now on. What the person
+  // only asked for is not.
+  if (body?.bandId === undefined && track !== 'online') try {
     const { data: placed } = await supabase.from('academy_candidates').select('intake').eq('id', id).maybeSingle();
     const level = staffLevelOf((placed as { intake?: unknown } | null)?.intake);
-    if (level !== null) {
+    if (level !== null && !isClubNumber(level)) {
       const { data: band } = await supabase.from('academy_bands').select('id').eq('band_number', level).eq('active', true).maybeSingle();
-      if (band) await supabase.from('athletes').update({ academy_band_id: (band as { id: string }).id }).eq('id', athlete.id).is('academy_band_id', null);
+      if (band && !(await onlineOf(supabase, [athlete.id])).size) await supabase.from('athletes').update({ academy_band_id: (band as { id: string }).id }).eq('id', athlete.id).is('academy_band_id', null);
     }
   } catch (err) {
     console.error('Accept: the chosen level is not on the account:', errorCode(err));
@@ -373,6 +426,12 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   const paired = !!stored && before.length === coachIds.length && coachIds.every((c) => before.includes(c)) && before[0] === coachId
     ? true
     : (await setPairCoaches(athlete.id, coachIds, 'accepted from the funnel')).ok;
+
+  // The first coach chosen for a pack that has none: theirs from now on, when the manager said so.
+  if (pack && !packCoach && manager && track !== 'online' && body?.keepCoach === true) {
+    await setPackCoach(supabase, caller, pack.id, { coachId, from: packCoachId(pack) })
+      .catch((err: unknown) => console.error('Accept: the pack has no coach still:', errorCode(err)));
+  }
 
   opts.mailTo?.(to);
   // After the account was let in and its details were filled in: the link asks for both.
@@ -414,5 +473,5 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     }).catch((err: unknown) => console.error('Accept: coach push failed:', errorCode(err)))),
   ]);
 
-  return NextResponse.json({ ok: true, coachId, coachIds, coachName, paired, released, acceptedAt: now, email, ...(newEmail ? { signInEmailChanged: true } : {}) });
+  return NextResponse.json({ ok: true, coachId, coachIds, coachName, packName: pack?.name ?? null, ...(track ? { track } : {}), paired, released, acceptedAt: now, email, ...(newEmail ? { signInEmailChanged: true } : {}) });
 }

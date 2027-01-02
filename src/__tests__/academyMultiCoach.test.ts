@@ -625,17 +625,17 @@ describe('PUT /api/academy/coach', () => {
   });
 });
 
-describe('capacity and suggestions', () => {
+describe('the board and suggestions', () => {
   const m = (id: string, ids: string[]) => ({
     athleteId: id, name: id, approved: true, status: 'active', academyCoachId: ids[0] ?? null, academyCoachName: null,
     academyCoachIds: ids, academyCoachNames: ids.map((x) => x.toUpperCase()), attention: [], plannedCount: 0, completedCount: 0,
     academyJoinedOn: '2026-10-01', daysSinceActivity: 1,
   });
 
-  it('a shared trainee takes a place on each coach card; "without a coach" is zero coaches', () => {
+  it('a shared trainee is on each coach card; "without a coach" is zero coaches', () => {
     const members = [m('yoav', ['dana', 'guy']), m('michal', ['guy']), m('raz', [])] as never[];
-    const cards = buildCoachCards([{ id: 'dana', name: 'Dana', avatarUrl: null, trainees: 0 }, { id: 'guy', name: 'Guy', avatarUrl: null, trainees: 0 }], members, 8);
-    expect(cards.map((c) => [c.id, c.trainees.length, c.free])).toEqual([['dana', 1, 7], ['guy', 2, 6]]);
+    const cards = buildCoachCards([{ id: 'dana', name: 'Dana', avatarUrl: null, trainees: 0 }, { id: 'guy', name: 'Guy', avatarUrl: null, trainees: 0 }], members);
+    expect(cards.map((c) => [c.id, c.trainees.length])).toEqual([['dana', 1], ['guy', 2]]);
     expect(unpairedTrainees(members).map((x: { athleteId: string }) => x.athleteId)).toEqual(['raz']);
   });
 
@@ -643,7 +643,7 @@ describe('capacity and suggestions', () => {
     const s = buildSuggestions({
       members: [m('yoav', ['dana', 'guy']), m('raz', [])] as never[],
       coaches: [{ coachId: 'avi', coachName: 'Avi', trainees: 0 }],
-      capacity: 8, isManager: true, today: '2026-10-06',
+      isManager: true, today: '2026-10-06',
     });
     expect(s[0]).toMatchObject({ kind: 'pair', people: [{ id: 'raz', name: 'raz' }] });
   });

@@ -4,8 +4,9 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { isOpenedPack, levelName } from './bands';
-import { INJURED_KIND, isInjuredBand, keptOutOf, ONLINE_NOT_INJURED } from './injured-band';
+import { isOpenedPack, levelName, isClubNumber } from './bands';
+import { INJURED_KIND, isInjuredBand, keptOutOf, ONLINE_NO_PACK } from './injured-band';
+import { followPack, packOfAnother, type PackCoach } from './pack-coach';
 import { isAcademyManager } from './pairing-server';
 import { isRosterTrainee } from './roster-trainee';
 import { coachIdsByTrainee, coachesTrainee, type LegacyCoachRow } from './trainee-coaches';
@@ -37,9 +38,10 @@ export interface PackRow { id: string; band_number: number; name: string; goal?:
 const profileOf = (raw: unknown): Record<string, unknown> =>
   (raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {});
 
-/** Its name, what it is for, and closing it: whoever runs the academy, and the coach who opened it. Never one of the six levels. */
+/** Its name, what it is for, and closing it: whoever runs the academy, for every pack and level (the owner's packs A1 to A6 took the place of levels
+ * 5 to 9, 2.1.2027), and the coach who opened it. */
 export const mayEditPack = (c: VerifiedCaller, row: PackRow): boolean =>
-  mayOpenPack(c) && isOpenedPack(row.band_number) && (isAcademyManager(c) || profileOf(row.pace_profile).openedBy === c.athleteId);
+  mayOpenPack(c) && (isAcademyManager(c) || (isOpenedPack(row.band_number) && profileOf(row.pace_profile).openedBy === c.athleteId));
 
 /** One line with no breaks. undefined = not a line of 1 to `max` characters. */
 export function packLine(v: unknown, max: number): string | undefined {
@@ -76,7 +78,7 @@ const nameTaken = (rows: PackRow[], name: string, except?: PackRow): boolean =>
  * A new pack, empty. `likeId` = the level whose paces it starts with: a pack with no paces of its own sends nothing to a trainee who has no
  * test yet. The number is the next free one from 10 on; two that open at once meet the unique index, and the second takes the next.
  */
-export async function openPack(db: Db, by: string, input: { name: string; purpose: string | null; likeId: string | null; injured?: boolean }): Promise<PackRow | PackFailure> {
+export async function openPack(db: Db, by: string, input: { name: string; purpose: string | null; likeId: string | null; injured?: boolean; coachId?: string | null }): Promise<PackRow | PackFailure> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const { data, error } = await db.from('academy_bands').select(PACK);
     if (error) throw error;
@@ -89,7 +91,7 @@ export async function openPack(db: Db, by: string, input: { name: string; purpos
     const number = Math.max(FIRST_NUMBER - 1, ...rows.map((r) => r.band_number)) + 1;
     const made = await db.from('academy_bands').insert({
       band_number: number, name: input.name, goal: input.purpose, sort_order: number * 10, active: true,
-      pace_profile: { ...paces, openedBy: by, openedAt: new Date().toISOString(),
+      pace_profile: { ...paces, ...(input.coachId ? { coachId: input.coachId } : {}), openedBy: by, openedAt: new Date().toISOString(),
         ...(input.injured || isInjuredBand({ name: input.name }) ? { kind: INJURED_KIND } : {}) },
     }).select(PACK).single();
     if (!made.error) return made.data as unknown as PackRow;
@@ -139,8 +141,8 @@ export async function closePack(db: Db, row: PackRow): Promise<{ closed: true } 
 }
 
 export interface PackAsk { athleteId: string; from: string | null }
-type PackRefusal = 'not_yours' | 'not_in_academy' | 'changed' | 'not_saved' | typeof ONLINE_NOT_INJURED;
-export type PackAdded = { athleteId: string; ok: true } | { athleteId: string; ok: false; code: PackRefusal };
+type PackRefusal = 'not_yours' | 'pack_not_yours' | 'not_in_academy' | 'changed' | 'not_saved' | typeof ONLINE_NO_PACK;
+export type PackAdded = { athleteId: string; ok: true; /** Theirs now, with the pack (pack-coach). */ coach?: PackCoach } | { athleteId: string; ok: false; code: PackRefusal };
 
 /**
  * People into a pack. Each: only somebody this caller may coach (their own trainee, or anybody for whoever runs the academy), only while they
@@ -155,6 +157,7 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
   const manager = isAcademyManager(caller);
   const coaches = manager ? null : await coachIdsByTrainee(db, undefined, [...people.values()] as unknown as LegacyCoachRow[], { orThrow: true });
   const kept = await keptOutOf(db, packId, [...people.keys()]);
+  const another = await packOfAnother(db, caller, packId);
   const one = async ({ athleteId, from }: PackAsk): Promise<PackAdded> => {
     const no = (code: PackRefusal): PackAdded => ({ athleteId, ok: false, code });
     const p = people.get(athleteId);
@@ -162,7 +165,8 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
     if (coaches && (!p || !coachesTrainee(coaches, athleteId, caller.athleteId))) return no('not_yours');
     if (!p || !isRosterTrainee(p)) return no('not_in_academy');
     if (p.academy_band_id === packId) return { athleteId, ok: true };
-    if (kept.has(athleteId)) return no(ONLINE_NOT_INJURED);
+    if (another) return no('pack_not_yours');
+    if (kept.has(athleteId)) return no(ONLINE_NO_PACK);
     if ((p.academy_band_id ?? null) !== from) return no('changed');
     const write = db.from('athletes').update({ academy_band_id: packId }).eq('id', athleteId).eq('coach_id', COACH_ID).eq('is_academy', true);
     const saved = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');
@@ -171,7 +175,9 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
   };
   const out: PackAdded[] = [];
   for (let i = 0; i < asks.length; i += 10) out.push(...await Promise.all(asks.slice(i, i + 10).map(one)));
-  return out;
+  const went = asks.filter((a) => a.from !== packId && out.some((o) => o.ok && o.athleteId === a.athleteId)).map((a) => ({ id: a.athleteId }));
+  const coach = await followPack(db, caller, packId, went);
+  return out.map((o) => (o.ok && coach.has(o.athleteId) ? { ...o, coach: coach.get(o.athleteId) } : o));
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

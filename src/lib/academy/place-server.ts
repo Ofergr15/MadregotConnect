@@ -80,6 +80,8 @@ export async function placeAction(id: string, caller: VerifiedCaller, body: { tr
     const put = (v: Row) => db.from('athletes').update(v).eq('id', account.id).or('approved.is.null,approved.eq.false');
     const track = change.track === undefined ? {} : {
       academy_track: change.track && trackColumn(change.track), academy_track_source: change.track ? 'staff' : null,
+      // ONLINE is in no pack.
+      ...(change.track === 'online' ? { academy_band_id: null } : {}),
     };
     let { error: accountError } = await put({ ...values, ...track });
     if (accountError && isMissingColumn(accountError)) ({ error: accountError } = await put(values));

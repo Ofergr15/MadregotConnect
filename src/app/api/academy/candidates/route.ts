@@ -11,6 +11,8 @@ import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { canAdmitToAcademy, isAcademyManager } from '@/lib/academy/pairing-server';
 import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
 import { MOVED_REASON, fromClubAction, placeAction, toClubAction } from '@/lib/academy/place-server';
+import { askedLevelOf, staffLevelOf, tracksOf } from '@/lib/academy/place';
+import { academyPlaces, type AcademyPlace } from '@/lib/academy/from-request';
 import { ADDRESS_NOTICE } from '@/lib/academy/intake-server';
 import { ASKED_ADDRESS, askedAddresses } from '@/lib/academy/asked-address';
 import { removedAccountRefusal } from '@/lib/academy/removed-account';
@@ -158,7 +160,7 @@ const INVITE_COLUMNS = ', invited_at, accepted_at';
  * A part of the board that could not be read. The cards stand without it, and the answer names it (`notRead`), so a
  * form that was not read does not look like one nobody filled. A table or a column that is not there yet is not one.
  */
-type Part = 'mails' | 'forms' | 'coachNames' | 'matches' | 'coachLoad';
+type Part = 'mails' | 'forms' | 'coachNames' | 'matches' | 'coachLoad' | 'packs';
 type Unread = (part: Part, error: unknown) => void;
 
 /**
@@ -213,10 +215,10 @@ async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[], unread: U
  * that failed throws.
  */
 async function cardDetails(supabase: Db, rows: CandidateDbRow[], unread: Unread) {
-  const out: Record<string, { intake: Record<string, unknown> | null; coachName: string | null; coachIds: string[] }> = {};
+  const out: Record<string, { intake: Record<string, unknown> | null; coachName: string | null; coachIds: string[]; bandId: string | null; track: string | null }> = {};
   const ids = rows.map(r => String(r.id));
   if (!ids.length) return out;
-  for (const id of ids) out[id] = { intake: null, coachName: null, coachIds: [] };
+  for (const id of ids) out[id] = { intake: null, coachName: null, coachIds: [], bandId: null, track: null };
   try {
     const { data, error } = await supabase.from('academy_candidates').select('id, intake').in('id', ids);
     if (error && !isSchemaMissing(error)) unread('forms', error);
@@ -231,10 +233,14 @@ async function cardDetails(supabase: Db, rows: CandidateDbRow[], unread: Unread)
   // that none of them can leave it empty.
   for (const { card, athlete } of linked) out[card].coachIds = coachSets.get(athlete) ?? [];
   try {
-    const { data, error } = await supabase.from('athletes').select('id, academy_intake').in('id', athleteIds);
+    const { data, error } = await supabase.from('athletes').select('id, academy_intake, academy_band_id, academy_track').in('id', athleteIds);
     if (error && !isSchemaMissing(error)) unread('forms', error);
     const intakeOf = new Map<string, unknown>(((data || []) as Array<{ id: string; academy_intake?: unknown }>).map(a => [String(a.id), a.academy_intake]));
+    const bandOf = new Map(((data || []) as Array<{ id: string; academy_band_id?: string | null }>).map(a => [String(a.id), a.academy_band_id ?? null]));
+    const trackOf = new Map(((data || []) as Array<{ id: string; academy_track?: string | null }>).map(a => [String(a.id), a.academy_track ?? null]));
     for (const { card, athlete } of linked) {
+      out[card].track = trackOf.get(athlete) ?? null;
+      out[card].bandId = bandOf.get(athlete) ?? null;
       const fromAthlete = intakeOf.get(athlete);
       if (!out[card].intake && fromAthlete && typeof fromAthlete === 'object') out[card].intake = fromAthlete as Record<string, unknown>;
     }
@@ -323,6 +329,9 @@ export async function GET(request: Request) {
     // Each with their load, so the picker can show who has room.
     let coaches: Array<{ id: string; name: string; trainees?: number }> = [];
     let multiCoach: boolean | undefined;
+    // The packs the accept sheet offers, each with its own coach. A coach sees their own and the ones that are nobody's. Not read: left out,
+    // and the sheet says it, never an academy with no packs.
+    let packs: AcademyPlace[] | undefined;
     if (canAdmit) {
       let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await readAllRows<StaffDbRow>((from, to) => supabase.from('athletes').select('id, name, role, extra_roles, is_academy, approved, status, academy_coach_id').eq('coach_id', COACH_ID).order('id').range(from, to));
       const hasExtra = !(staffRes.error && isMissingColumn(staffRes.error));
@@ -341,6 +350,8 @@ export async function GET(request: Request) {
         .filter(a => isAcademyManager(caller) || a.id === caller.athleteId)
         .map(a => ({ id: String(a.id), name: String(a.name || ''), ...(notRead.has('coachLoad') ? {} : { trainees: load.get(String(a.id)) ?? 0 }) }))
         .sort((a, b) => a.name.localeCompare(b.name));
+      packs = await academyPlaces().then((p) => p.packs.filter((b) => isAcademyManager(caller) || !b.coachId || b.coachId === caller.athleteId))
+        .catch((err: unknown) => { unread('packs', err); return undefined; });
       // Not read: left out, which the screens take as "several". "false" would let the manager pick one coach only.
       multiCoach = await hasTraineeCoachesTable(supabase, { orThrow: true })
         .catch((err: unknown) => { console.error('candidates: shared coaches table not read:', errorCode(err)); return undefined; });
@@ -357,12 +368,17 @@ export async function GET(request: Request) {
         intake: details[String(r.id)]?.intake ?? null,
         coachName: details[String(r.id)]?.coachName ?? null,
         coachIds: details[String(r.id)]?.coachIds ?? [],
+        // Asked for, set by staff on the card, and in now: three things (place.ts).
+        level: { asked: askedLevelOf(details[String(r.id)]?.intake), staff: staffLevelOf(details[String(r.id)]?.intake) },
+        track: tracksOf(details[String(r.id)]?.intake, details[String(r.id)]?.track),
+        bandId: details[String(r.id)]?.bandId ?? null,
         linkedFromForm: matches[String(r.id)]?.linkedFromForm ?? false,
         clubMatch: matches[String(r.id)]?.clubMatch ?? null,
       })),
       events: await withRecorderNames(supabase, (eventRows || []).filter(e => e.stage !== ASKED_ADDRESS).map(toEvent)),
       me: { canAdmit, isManager: isAcademyManager(caller), athleteId: caller.athleteId ?? null },
       coaches,
+      ...(packs ? { packs } : {}),
       multiCoach,
       ...(u21Moves ? { u21Moves } : {}),
       ...(notRead.size ? { notRead: [...notRead] } : {}),
