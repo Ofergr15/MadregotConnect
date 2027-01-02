@@ -837,6 +837,11 @@ own read get none of it, and a club runner's board carries nothing. Read only: n
 free-text note is not sent. Pinned by `src/__tests__/academyMonitoringRoles.test.ts`. Sleep and resting HR stay off the
 staff alerts for every role (`HEALTH_ALERTS_ON`, `lib/coach/alerts.ts`).
 
+Recorded exposure change, **2026-12-31** (owner's yes): `GET /api/coach/roster` answers `effortToday`, how hard each runner said
+today's run was (1 to 10, `lib/coach/effort-today.ts`), to **every staff member for every pack**, also where the pain is hidden from them
+(`painHidden`). Not the free text, not the pain, and no runner reads another's: the route is staff only. Absent = not read, null = no answer.
+Pinned by `src/__tests__/coachEffortToday.test.ts`.
+
 Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40, #1385): these switches are on by
 default, for **staff only**, each still refused by its own role check on the server. Rows about people they may already open:
 `coach_compliance_grid`, `coach_workouts_table`, `coach_alerts` (no run in N days, workout not on the watch; never sleep or

@@ -92,7 +92,8 @@ const GOLDEN: Record<string, string> = {
 describe('no start day', () => {
   it('every answer is the one of before', async () => {
     from = null;
-    const made: Record<string, string> = { month: sha(await month()), week: sha(await week()), roster: sha(await roster()), story: sha(await story()) };
+    // One field more since 31.12.2026 (lib/coach/effort-today); the rest is still held to the old bytes.
+    const made: Record<string, string> = { month: sha(await month()), week: sha(await week()), roster: sha({ ...await roster(), effortToday: undefined }), story: sha(await story()) };
     answers = { '/api/academy/week-board': board(null) };
     made.board = sha((await weekBoard()).innerHTML);
     cleanup();
