@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, MapPin } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { BackNav, Sheet, SkeletonList, LoadError } from '@/components/ui';
@@ -26,6 +26,19 @@ interface CorePerk {
   highlights?: Array<{ n: string; label: string }>; how?: string[];
 }
 interface Data { preview: boolean; name: string | null; memberSinceYear?: number | null; clubCount: number; perks: CorePerk[] }
+
+interface ClubPerk {
+  id: string; sponsorName: string; titleHe: string; titleEn: string; descriptionHe: string | null; descriptionEn: string | null;
+  discountCode: string | null; redeemUrl: string | null; imageUrl: string | null; tier?: 'all' | 'core_runner';
+}
+
+/** A club perk as a row and a sheet of this page. It has no status line of its own: an active one can be used now. */
+const asRow = (p: ClubPerk, he: boolean): CorePerk => ({
+  id: p.id, sponsorName: p.sponsorName, title: (he ? p.titleHe || p.titleEn : p.titleEn || p.titleHe) || p.sponsorName,
+  description: he ? p.descriptionHe || p.descriptionEn : p.descriptionEn || p.descriptionHe,
+  imageUrl: p.imageUrl, discountCode: p.discountCode, redeemUrl: p.redeemUrl, status: null, tone: 'now', where: null,
+  locations: [], whatsapp: null, website: null,
+});
 
 const PILL = { now: 'bg-[#E8F7EE] text-[#15803d]', soon: 'bg-[#EAF1FF] text-[#1f6feb]', tbd: 'bg-page text-ink-400' };
 const waze = (q: string) => `https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes`;
@@ -61,7 +74,10 @@ function CoreScreen() {
   const [hello, setHello] = useState(false);
   const [open, setOpen] = useState<CorePerk | null>(null);
   useEffect(() => { if (welcome) setHello(true); }, [welcome]);
-  const perks = data?.perks ?? [];
+  // Ofer, 2.1: no "club's" and "mine" apart. The club's perks are this runner's too, so they stand in the same list.
+  const he = useLocale() === 'he';
+  const { data: club, error: clubFailed } = useApi<{ perks: ClubPerk[] }>(data && !data.preview ? '/api/perks' : null);
+  const perks = [...(data?.perks ?? []), ...(club?.perks ?? []).filter((p) => p.tier !== 'core_runner').map((p) => asRow(p, he))];
   const groups: Array<[string, string, CorePerk[]]> = [
     [t('groupNow'), '#15803d', perks.filter((p) => p.tone === 'now')],
     [t('groupSoon'), '#1f6feb', perks.filter((p) => p.tone === 'soon')],
@@ -109,7 +125,8 @@ function CoreScreen() {
               </div>
             </section>
           ))}
-          {data.clubCount > 0 && (
+          {/* Only when their list did not arrive (or for staff looking in): the way to it. */}
+          {data.clubCount > 0 && !club && (data.preview || clubFailed) && (
             <Link href="/dashboard/benefits" className="mt-5 flex min-h-[56px] items-center gap-3 rounded-[18px] bg-card px-4">
               <span className="text-[20px]">🎁</span>
               <span className="min-w-0 flex-1"><b className="block text-[15px] text-ink-900">{t('clubPerks')}</b><small className="text-12 text-ink-400">{t('clubPerksCount', { count: data.clubCount })}</small></span>
