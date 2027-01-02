@@ -22,6 +22,7 @@ import { toBand, type AcademyBand } from '@/lib/academy/bands';
 import { isStaffRole, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { academyCoachIds } from '@/lib/academy/coaches';
+import { runsBefore, type RunsBefore } from '@/lib/academy/runs-before';
 import { tracksFor } from '@/lib/academy/online-server';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { noPlanSaidOn } from '@/lib/academy/no-plan-said';
@@ -68,6 +69,8 @@ export const dynamic = 'force-dynamic';
 // tested there. This route is the query layer only.
 
 const round1 = (meters: number) => Math.round(meters / 100) / 10;
+/** The runs of these last weeks, and of the asked one, are read each time; what is before them comes as sums (runs-before.ts). */
+const FRESH_DAYS = 14;
 /** How far back the runs are read when all of them could not be: well past INACTIVE_DAYS, and small. */
 const RECENT_DAYS = 60;
 const toMin = (sec: number) => Math.round(sec / 60);
@@ -309,22 +312,24 @@ export async function GET(request: Request) {
     ]);
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
     // no order, so a page boundary could repeat or skip a run, and went one page at a time.
-    const readRuns = (since?: string) => fetchAllRows<any>((from, to) => {
+    const readRuns = (since: string) => fetchAllRows<any>((from, to) => {
       const q = supabase
         .from('athlete_activities')
         .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
         .in('athlete_id', memberIds);
-      return (since ? q.gte('start_time', since) : q).order('start_time').order('id').range(from, to);
+      return q.gte('start_time', since).order('start_time').order('id').range(from, to);
     }).then((rows) => rows.filter((r: { activity_type?: string | null }) => isRunActivityType(r.activity_type)));   // runs only (#82)
-    // All of them is the longest read here. When it fails, the last weeks still say who runs; only
-    // the totals are then unknown. If those fail too it is an error: with no runs everybody reads
-    // as "inactive".
-    const acts = await readRuns().catch((err: unknown) => {
+    // Counted from this week's Sunday, so that the sums are asked with the same date all week. A day before the asked week, as below.
+    const dayBefore = addDaysToDateStr(weekStart, -1);
+    const fresh = addDaysToDateStr(planWeekStartOf(), -FRESH_DAYS);
+    const since = dayBefore < fresh ? dayBefore : fresh;
+    // When they can't all be read, the last weeks still say who runs; only the totals are then unknown. If those fail too it
+    // is an error: with no runs everybody reads as "inactive".
+    const [acts, before] = await Promise.all([readRuns(since), runsBefore(memberIds, since)]).catch(async (err: unknown) => {
       console.error('academy members: runs of all time not read, reading the last weeks:', errorCode(err));
       missing.push('totals');
       const recent = addDaysToDateStr(israelToday(), -RECENT_DAYS);
-      const week = addDaysToDateStr(weekStart, -1);
-      return readRuns(week < recent ? week : recent);
+      return [await readRuns(dayBefore < recent ? dayBefore : recent), {} as Record<string, RunsBefore>] as const;
     });
     const totalsUnknown = missing.includes('totals');
 
@@ -334,6 +339,10 @@ export async function GET(request: Request) {
     const all = new Map<string, Acc>();
     const lastAt = new Map<string, string>();
 
+    for (const [id, { last, ...sums }] of Object.entries(before)) {
+      all.set(id, sums);
+      lastAt.set(id, last);
+    }
     for (const r of acts) {
       const dist = Number(r.distance) || 0;
       const dur = Number(r.duration) || 0;
