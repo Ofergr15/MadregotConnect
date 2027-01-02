@@ -23,6 +23,9 @@ import { isShownStep } from '@/lib/onboarding/shown-steps';
 import { entryStage, realEmail } from '@/lib/admin/entry-queue';
 import { placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 
+/** On the academy card that was set aside when two sign-ups of one person were joined. Staff read it in the archive as it is. */
+export const TWIN_ASIDE_REASON = 'הרשמה כפולה, אוחדה עם הרשמה אחרת';
+
 export type LeadTrack = 'club' | 'academy' | 'u21';
 export type LeadSource = 'signup' | 'academy' | 'u21';
 
@@ -188,7 +191,8 @@ export function buildLeads(input: {
     });
   }
   for (const c of input.candidates) {
-    if (moved.has(leadRef('academy', c.id))) continue;
+    // Joined with another sign-up of the same person: the other one speaks for both (lib/admin/signup-twins-server.ts).
+    if (moved.has(leadRef('academy', c.id)) || c.archivedReason === TWIN_ASIDE_REASON) continue;
     const { stage } = academyStage(c, input.candidateEvents, input.now);
     const ath = c.athleteId ? athById.get(c.athleteId) ?? null : null;
     parts.push({

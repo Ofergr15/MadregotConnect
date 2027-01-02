@@ -26,7 +26,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
-import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail, purgeSleeping } from '@/lib/admin/purge-athlete';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -83,6 +83,7 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  3a. closeChats, with the same two locks as 00b: chat tokens, name and membership at Stream once more, now that nobody can
  *     put them back. What fails is in `chatsLeft`.
  *  4a. The places once more (erasePlacesAgain): a run can arrive before the watch and Strava are cut off.
+ *  6. Their second account, if staff joined one into this one (lib/admin/sleeping-accounts): all of it, with its login.
  *  9. Last of all: PostHog is asked to remove the person by their login id and athlete id (lib/analytics/posthog-forget), only when
  *     POSTHOG_ERASE_API_KEY is set. Like Strava's answer it is only reported (`analytics`, and the log): never in `failed`.
  * Without `everything`, for somebody whose deletion had started with it and stopped: nothing is touched while their face rows are
@@ -657,6 +658,10 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   // Again: a face saved while all this ran (a selfie on its way, a photo being processed) goes too.
   const lateFaces = opts.everything && !faces.length ? (await eraseFaces(db, row.id, { until: from + SECOND_LOOK_MS })).failed.map((f) => `${AFTER_LOGIN}${f}`) : [];
   failed.push(...lateFaces);
+
+  // A second account of theirs that staff joined into this one sleeps with their name and address on it.
+  const second = await purgeSleeping(db, row.id, row.id);
+  if (second) failed.push(second);
 
   // Not `done` while something of theirs is still here: the request stays open (keepRequestOpen).
   // Which ones are open was not read: a `done` row would leave the open one waiting for ever, so that is a failed audit.

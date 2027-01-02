@@ -145,6 +145,13 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | none yet | `supabase/drafts/u21_contact_requests.NOT-RUN.sql` | post-launch/u21-contact-srv | `u21_contact_requests` (name, phone, birth date, a parent's phone under 18, status and its times) | **A draft without a number; not applied**, so not in `expected-schema.json`. Before it: a send answers 503 `unavailable` and says it was not sent, and the staff list says it is not set up. Service role only (RLS on, no policies). |
 | none yet | `supabase/drafts/u21_joined_and_moves.NOT-RUN.sql` | UNDER 21 as a regular request | `u21_contact_requests`: status `joined`, `moved_from`, phone and birth date may be empty. `signup_requests`: status `moved` | **After the one above; not applied.** Before it: "joined" and a move answer 503 `unavailable`; the rest works. No row changes. |
 
+## 2.1 — one person who signed up twice (switch `native_mgmt_signup_twins`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| none yet | `supabase/drafts/signup_twins.NOT-RUN.sql` | signup twins | `signup_twins` (two refs, what was decided, by whom and when; no personal data) | **A draft without a number; not applied**, so not in `expected-schema.json`. **After `u21_joined_and_moves`.** Before it: the marks are shown, and a decision answers 503 `unavailable` with nothing changed. No existing row changes. Service role only. |
+| none yet | `supabase/drafts/account_joins.NOT-RUN.sql` | account join | `account_joins` (ids, which details changed places, which rows moved; no personal data), functions `join_accounts` and `undo_account_join`, and a trigger on `athletes.status` that acts only on a sleeping account | **A draft without a number; not applied. After the one above.** Before it: joining answers 503 `unavailable` with nothing changed. Tried on a scratch Postgres 16 with made-up rows: after the way back every table is as it was. Service role only. |
+
 ## 31.12 — private messages between members (switch `native_member_chat`, default off)
 
 | # | File | From PR | Adds | Notes |

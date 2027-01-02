@@ -15,7 +15,7 @@ import { readMaintenance } from '@/lib/maintenance';
 import { requestMark } from '@/lib/onboarding/request-mark';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import {
-  buildLeads,
+  buildLeads, norm,
   type AthleteFacts, type CandidateLeadInput, type EmailLogRow, type Lead, type LeadSource, type OnboardingEventRow,
   type SignupLeadInput, type TouchRow, type U21ContactLeadInput, type U21LeadInput,
 } from '@/lib/admin/leads';
@@ -60,6 +60,8 @@ export interface InquiryRows {
   marks: Map<string, string>;
   /** The doors that were not read. Only with `partial`. */
   notRead: LeadSource[];
+  /** What a sign-up is compared with (./signup-twins.ts). Server only. */
+  compare: { members: AthleteFacts[]; left: Map<string, string> };
 }
 
 /**
@@ -173,6 +175,10 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
     touches: touchRows as unknown as TouchRow[],
   };
   return { leads, rows, approved: new Set(athletes.filter((a) => a.approved).map((a) => a.id)), lastStep, marks, notRead,
+    compare: {
+      members: athletes.filter((a) => a.approved),
+      left: new Map(reqRows.flatMap((r) => { const left = norm(s(r.notify_email)); return left ? [[`signup:${r.id}`, left] as const] : []; })),
+    },
     under21: new Set(leads.filter((l) => access.youth && isYouthInquiry(l, young)).map((l) => l.ref)) };
 }
 
