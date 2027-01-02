@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**784 enablement keys**: 249 server-gated, 17 read only by web UI, 0 read only on the native branch, **518 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**785 enablement keys**: 249 server-gated, 17 read only by web UI, 0 read only on the native branch, **519 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -836,6 +836,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_inquiries_card` | פניות: השלבים, שיחה ו־WhatsApp מכל שורה, והכרטיס החדש | off |  admin-only | `lib/admin/inquiries-card.ts` | — | `app/api/admin/leads/contact/route.ts`, `app/api/admin/leads/route.ts` +1 | — | server-gated |
 | `native_mgmt_signup_answers` | הרשמות: מה ביקשו ומה מילאו בטופס, בשורה, בחיפוש ובכרטיס (אפליקציה) | off |  admin-only | `lib/admin/signup-answers.ts` | — | `app/api/admin/leads/route.ts`, `app/api/admin/signup-search/route.ts` +2 | — | server-gated |
 | `native_mgmt_status_filter` | ניהול: סינון הרשמות וחברים לפי סטטוס (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_mgmt_applicant_decide` | כרטיס מועמד: החלק התחתון החדש, המלצה והישגים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `academy_left_read_only` | אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון) | off |  | `app/api/academy/threads/messages/route.ts` | — | — | — | server-gated |
 | `watch_week_needs_pack` | שליחה לשעון: בלי דבוקה אין שבוע מועדון, ומבקשים לבחור דבוקה (כל המועדון) | off |  | `lib/watch/needs-pack.ts` | — | — | — | server-gated |
 | `coach_trainee_last_sync` | אקדמיה: בעמוד המתאמן כתוב מתי הגיעו הנתונים האחרונים מהשעון | off |  | `app/api/academy/week-board/route.ts` | — | `lib/academy/week-board.ts` | — | server-gated |

@@ -441,6 +441,7 @@ const NATIVE_KEYS = [
   "native_polls_page",
   "native_mgmt_applicant_card",
   "native_mgmt_signup_answers",
+  "native_mgmt_applicant_decide",
   "native_mgmt_status_filter",
   "native_feed_filter_simple",
   "native_feed_levels_staff",

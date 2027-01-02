@@ -2046,6 +2046,9 @@ export const FEATURES = {
   /** Filtering the sign-ups and the members of ניהול by status (waiting, approved, missing something, fully connected, declined, paused). Read by
    *  the app alone, over lists the account already reads: no route looks at it. Off = both screens as before. */
   native_mgmt_status_filter: { label: 'ניהול: סינון הרשמות וחברים לפי סטטוס (אפליקציה)', defaultEnabled: false },
+  /** The lower part of an applicant's card before the decision: the recommended pack, the result and only what has to be looked at, and a coach in
+   *  place of the pack for ONLINE. Read by the app alone, over what the card already reads. Needs `native_mgmt_applicant_card`. Off = as before. */
+  native_mgmt_applicant_decide: { label: 'כרטיס מועמד: החלק התחתון החדש, המלצה והישגים (אפליקציה)', defaultEnabled: false },
   /** Row 82: somebody who left the academy reads the old conversation with their coaches, and no longer writes in it
    *  (api/academy/threads/messages). Club scope: only the club row counts. */
   academy_left_read_only: { label: 'אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון)', defaultEnabled: false },
