@@ -40,16 +40,15 @@ export interface ImportBand { id: string; name: string; n: number | null }
 export async function loadCoachesAndBands(supabase: Db): Promise<{ coaches: ImportCoach[]; bands: ImportBand[] }> {
   const [peopleRes, bandsRes] = await Promise.all([
     supabase.from('athletes').select('id, name, role, extra_roles, status, approved').eq('coach_id', COACH_ID),
-    supabase.from('academy_bands').select('id, name'),
+    supabase.from('academy_bands').select('id, name, band_number'),
   ]);
   const coaches = rowsOf<{ id: string; name: string; role: string | null; extra_roles: string[] | null }>(peopleRes)
     .filter((p) => canTakeTrainees(p as never))
     .map((p) => ({ id: p.id, name: p.name }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const bands = rowsOf<{ id: string; name: string }>(bandsRes).map((b) => {
-    const m = /(\d{1,2})/.exec(b.name);
-    return { id: b.id, name: b.name, n: m ? Number(m[1]) : null };
-  });
+  const bands = rowsOf<{ id: string; name: string; band_number: number | null }>(bandsRes)
+    // By its number: staff may rename a level ("סאב 3:20").
+    .map((b) => ({ id: b.id, name: b.name, n: b.band_number ?? null }));
   return { coaches, bands };
 }
 

@@ -22,10 +22,13 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 - `people` in: `[{ athleteId, from }]`, up to 100; `from` = the id of the level they were shown in, or null.
 - `people` out: `[{ athleteId, ok }]`, and for `ok: false` a `code`: `not_yours`, `not_in_academy`, `changed` (they moved since), `not_saved`. One refusal does not stop the
   others. `people: null` from the first route = the pack is open and nobody was added.
-- PATCH and DELETE: whoever opened it, or runs the academy. Anybody else, and the six levels: 404 `no_such_pack`.
+- PATCH and DELETE: whoever opened it, or runs the academy. Anybody else: 404 `no_such_pack`.
+- The six levels (4 to 9): PATCH for whoever runs the academy alone, so "דבוקה 5" can be "סאב 3:20". DELETE: 404 for everybody. Their number stays, and
+  "דבוקה 5" can be written back on level 5 only.
 - DELETE of a pack with people: 409 `pack_not_empty` with `people`, how many.
 
 Refusals: 400 `bad_name | bad_purpose | bad_request | no_such_level`, 403 `view_as_read_only | academy_staff_required`, 404 `not_found` (the switch) `| no_such_pack`,
 409 `name_taken | busy | pack_not_empty | no_table`. "דבוקה 2" and "רמה 5" are `name_taken` too: they are read as the club's packs and the six levels.
 
-In `GET /api/admin/packs-both`: `academy.may.open: true` = this caller may open a pack; `bands[].mayEdit: true` = may rename and close this one. Absent = no.
+In `GET /api/admin/packs-both`: `academy.may.open: true` = this caller may open a pack; `bands[].mayEdit: true` = may rename and close this one; `bands[].mayRename: true` = one of the six levels,
+and this caller may rename it (never close it). Absent = no. A level's `name` that is not "דבוקה N" is shown as written.

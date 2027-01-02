@@ -76,7 +76,7 @@ beforeEach(() => {
         'invite_token', 'academy_intake', 'height_cm', 'weight_kg', 'shirt_size', 'shoe_size', 'birth_date', 'gender', 'first_seen_at', 'last_seen_at', 'academy_band_id', 'group_id',
         'academy_training_since', 'academy_coach_id'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'athlete_id', 'invite_token', 'invited_at', 'accepted_at', 'archived_at', 'archived_reason', 'intake', 'created_at', 'updated_at'],
-      academy_bands: ['id', 'name'],
+      academy_bands: ['id', 'name', 'band_number'],
       academy_candidate_events: ['candidate_id', 'stage', 'recorded_by', 'note'],
     },
     unique: { academy_candidate_events: [['candidate_id', 'stage']], academy_candidates: [['athlete_id']] },
@@ -90,7 +90,7 @@ beforeEach(() => {
     a({ id: MEMBER, name: 'Omer Weiss' }),
     a({ id: uid(), name: 'Noa Barak', email: 'member@example.com' }),
   );
-  db.tables.academy_bands.push({ id: BAND_5, name: 'דבוקה 5' });
+  db.tables.academy_bands.push({ id: BAND_5, name: 'סאב 3:20', band_number: 5 });
   db.tables.academy_candidates.push({ id: uid(), name: 'גל', email: 'carded@example.com', source: 'form', athlete_id: null, invited_at: null, accepted_at: null, archived_at: null, intake: null });
 });
 
