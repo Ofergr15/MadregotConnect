@@ -134,7 +134,7 @@ function Prose({ label, text }: { label: string; text: string }) {
   );
 }
 
-/** "דבוקה 7 · חצי מרתון", "און ליין + מפגשים", and a soft-yellow "עבר רפואי". */
+/** "דבוקה 7 · חצי מרתון", "TEAMS", and a soft-yellow "עבר רפואי". */
 export function IntakeTags({ intake }: { intake: Record<string, any> | null | undefined }) {
   const t = useTranslations('academyRegistrations');
   if (!intake) return null;
