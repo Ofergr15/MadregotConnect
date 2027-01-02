@@ -30,6 +30,7 @@ gate `src/lib/pro/white-papers-server.ts`. Storage: `content_items` with `catego
 | `url` | https \| null | **signed, private, 10 minutes.** Null when signing failed: show "לא זמין כרגע". Re-GET the list for a fresh link; never store it. |
 | `urlExpiresAt` | ISO \| null | |
 | `createdAt` | ISO | |
+| `cover` | `{ kind, url }` \| null | the picture in the list. `kind`: `photo` (chosen by whoever published) or `page` (the first page of a PDF). `url` is signed like the item's own and lives as long. Null: show the poster itself, or draw the PDF's first page. |
 
 ## GET `/api/pro/white-papers[?limit=50]`
 
@@ -61,6 +62,14 @@ Same callers, same rules, same **201** `{ item }`. Three steps:
 3. POST `/api/pro/white-papers` with `Content-Type: application/json`: `{ uploadId, type, title, body?, audience? }`. The server reads the file from storage, checks its real size and content, and publishes it. Nothing arrived → `409 not_uploaded`.
 
 Until step 3 nobody can read the file. A file that was never published is removed after a day, when the next upload starts.
+
+## PUT `/api/pro/white-papers/{id}/cover`
+
+`multipart/form-data`: `file` (an image, ≤ 4.4 MB), `kind?` (`photo` default | `page`, a PDF only) → **200** `{ cover }`. Sets or replaces the picture in the list; nobody is notified.
+
+- Whoever may publish to the item's audience, as for DELETE. Re-encoded to WebP, longest side ≤ 1200 px, all metadata stripped.
+- `photo` wins over `page`. The server can't draw a PDF: the app draws the first page when it uploads one and sends it as `page`.
+- No column and no migration: a cover is the file `white-papers-covers/{id}.{kind}.webp` in `content-files`. Deleting the item removes it.
 
 ## DELETE `/api/pro/white-papers/{id}`
 

@@ -4,11 +4,11 @@ import sharp from 'sharp';
 import { internalErrorBody } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
-import { dropIncoming, fail, publishTo, readIncoming, whitePapersGate, writerDenied, type Db, type Who } from '@/lib/pro/white-papers-server';
+import { dropIncoming, fail, publishTo, readIncoming, signCovers, whitePapersGate, writerDenied, type Db, type Who } from '@/lib/pro/white-papers-server';
 import {
   CONTENT_FILES_BUCKET, MAX_FILE_BYTES, PDF_MIME, WHITE_PAPERS_POSITION_KEY, sectionPosition, POSTER_MAX_PX, POSTER_MIME, SIGNED_URL_TTL_SEC, WHITE_PAPER_CATEGORY,
   classifyUpload, isPaperPath, isUuid, paperOut, parseLimit, parseMeta, readableAudiences, storagePath,
-  type WhitePaperAudience, type WhitePaperRow,
+  type Cover, type WhitePaperAudience, type WhitePaperRow,
 } from '@/lib/pro/white-papers';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +26,7 @@ export const dynamic = 'force-dynamic';
 //    PDF items only with `pro_white_papers_pdf` (default off). `section.position` = app_settings
 //    `pro_white_papers_position` ('first' | 'last', default 'last'): where the app draws the section.
 //    `publishTo` = the audiences this caller may publish to ([] for a reader).
+//    `items[].cover`: the picture in the list (PUT …/:id/cover), or null.
 //  - POST: an admin; `app_settings` `pro_white_papers_publishers` = 'staff' opens it to staff and, for the academy, its
 //    manager. Images are re-encoded to WebP (EXIF stripped); a PDF must start with %PDF- and needs `pro_white_papers_pdf` (off → 400 pdf_off); 15 MB max.
 // Before migration 421: GET { available: false }, POST 503 `unavailable`.
@@ -65,14 +66,18 @@ export async function GET(request: Request) {
     }
     const rows = ((data || []) as WhitePaperRow[]).filter((r) => isPaperPath(r.file_path));
     const urls = new Map<string, string>();
+    let covers = new Map<string, Cover>();
     if (rows.length) {
-      const { data: signed, error: signErr } = await g.db.storage.from(CONTENT_FILES_BUCKET)
-        .createSignedUrls(rows.map((r) => r.file_path as string), SIGNED_URL_TTL_SEC);
+      const [{ data: signed, error: signErr }, signedCovers] = await Promise.all([
+        g.db.storage.from(CONTENT_FILES_BUCKET).createSignedUrls(rows.map((r) => r.file_path as string), SIGNED_URL_TTL_SEC),
+        signCovers(g.db, rows),
+      ]);
+      covers = signedCovers;
       // Signing failed: the list still shows, each item with url null. The reason stays in the log.
       if (signErr) console.error('[pro/white-papers] signing failed:', errorCode(signErr));
       for (const s of signed || []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
     }
-    return NextResponse.json({ available: true, section, publishTo: to, items: rows.map((r) => paperOut(r, urls.get(r.file_path as string) ?? null)) });
+    return NextResponse.json({ available: true, section, publishTo: to, items: rows.map((r) => paperOut(r, urls.get(r.file_path as string) ?? null, Date.now(), covers.get(r.id) ?? null)) });
   } catch (err) {
     console.error('[pro/white-papers] GET failed:', errorCode(err));
     return NextResponse.json(internalErrorBody('Failed to load white papers'), { status: 500 });

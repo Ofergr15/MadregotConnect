@@ -8,7 +8,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { isYouthNow } from '@/lib/youth/world';
 import {
-  CONTENT_FILES_BUCKET, INCOMING_FOLDER, INCOMING_KEEP_MS, MAX_FILE_BYTES, incomingPath, WHITE_PAPERS_FEATURE, WHITE_PAPERS_PDF_FEATURE, WHITE_PAPERS_PUBLISHERS_KEY, publishAudiences, publishersFrom, type WhitePaperAudience,
+  CONTENT_FILES_BUCKET, SIGNED_URL_TTL_SEC, coverKindsOf, coverPath, type Cover, type WhitePaperRow, INCOMING_FOLDER, INCOMING_KEEP_MS, MAX_FILE_BYTES, incomingPath, WHITE_PAPERS_FEATURE, WHITE_PAPERS_PDF_FEATURE, WHITE_PAPERS_PUBLISHERS_KEY, publishAudiences, publishersFrom, type WhitePaperAudience,
 } from '@/lib/pro/white-papers';
 
 export type Db = ReturnType<typeof createServerClient>;
@@ -79,4 +79,20 @@ export async function sweepIncoming(db: Db, now = Date.now()): Promise<void> {
   const old = (data ?? []).filter((f) => f.created_at && now - Date.parse(f.created_at) > INCOMING_KEEP_MS).map((f) => incomingPath(f.name));
   const failed = error ?? (old.length ? (await files.remove(old)).error : null);
   if (failed) console.error('[pro/white-papers] old sent files not removed:', errorCode(failed));
+}
+
+/** The list's pictures by paper id. A name with no file behind it comes back without a link: that paper has no picture of that kind. */
+export async function signCovers(db: Db, rows: Pick<WhitePaperRow, 'id' | 'file_mime'>[]): Promise<Map<string, Cover>> {
+  const out = new Map<string, Cover>();
+  const asked = rows.flatMap((r) => coverKindsOf(r.file_mime).map((kind) => ({ id: r.id, kind, path: coverPath(kind, r.id) })));
+  if (!asked.length) return out;
+  const { data, error } = await db.storage.from(CONTENT_FILES_BUCKET).createSignedUrls(asked.map((a) => a.path), SIGNED_URL_TTL_SEC);
+  // The list still shows, without the chosen pictures.
+  if (error) console.error('[pro/white-papers] signing covers failed:', errorCode(error));
+  const links = new Map((data ?? []).filter((s) => s.path && s.signedUrl && !s.error).map((s) => [s.path as string, s.signedUrl]));
+  for (const a of asked) {
+    const url = links.get(a.path);
+    if (url && !out.has(a.id)) out.set(a.id, { kind: a.kind, url });
+  }
+  return out;
 }

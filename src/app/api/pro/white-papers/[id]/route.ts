@@ -3,14 +3,14 @@ import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { fail, publishTo, whitePapersGate, writerDenied } from '@/lib/pro/white-papers-server';
-import { CONTENT_FILES_BUCKET, WHITE_PAPER_CATEGORY, isPaperPath, isUuid, type WhitePaperAudience } from '@/lib/pro/white-papers';
+import { CONTENT_FILES_BUCKET, COVER_KINDS, WHITE_PAPER_CATEGORY, coverPath, isPaperPath, isUuid, type WhitePaperAudience } from '@/lib/pro/white-papers';
 
 export const dynamic = 'force-dynamic';
 
 // DELETE /api/pro/white-papers/:id → 204
 //
 // Whoever may publish to the item's audience (the same line as the upload). Removes the row and
-// then its file (best effort: a file left behind is unreachable without a row to sign it). Only a
+// then its file and its picture in the list (best effort: a file left behind is unreachable without a row to sign it). Only a
 // white_paper row: every other content item is the same 404 as a missing one. Flag `native_white_papers`
 // (off → 404); before migration 421 → 503 `unavailable`. Contract docs/native-contracts/pro-white-papers.md.
 
@@ -35,10 +35,10 @@ export async function DELETE(request: Request, ctx: Ctx) {
     if (!to.includes(row.audience as WhitePaperAudience)) return fail(403, 'forbidden', 'The academy manager removes academy items only');
     const del = await g.db.from('content_items').delete().eq('id', id).eq('category', WHITE_PAPER_CATEGORY);
     if (del.error) throw del.error;
-    if (isPaperPath(row.file_path)) {
-      const rm = await g.db.storage.from(CONTENT_FILES_BUCKET).remove([row.file_path]);
-      if (rm.error) console.error('[pro/white-papers/:id] file left behind:', errorCode(rm.error));
-    }
+    // The covers by name, there or not: removing a file that isn't there is no error.
+    const files = [...(isPaperPath(row.file_path) ? [row.file_path] : []), ...COVER_KINDS.map((k) => coverPath(k, row.id))];
+    const rm = await g.db.storage.from(CONTENT_FILES_BUCKET).remove(files);
+    if (rm.error) console.error('[pro/white-papers/:id] file left behind:', errorCode(rm.error));
     return new NextResponse(null, { status: 204 });
   } catch (err) {
     console.error('[pro/white-papers/:id] DELETE failed:', errorCode(err));
