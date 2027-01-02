@@ -1,3 +1,4 @@
+import { appBuildOf } from '@/lib/monitor/app-build';
 import { after } from 'next/server';
 import { headers } from 'next/headers';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
@@ -124,8 +125,7 @@ export function planDifferences(o: {
   return [...worst].sort(([a], [b]) => a - b).map(([day, reason]) => ({ day, reason }));
 }
 
-/** The app says its build in the user agent it sends anyway ("Madregot/123 CFNetwork/…"); a browser says none of ours. */
-export const appBuildOf = (ua: string | null | undefined): string | null => /^Madregot\w*\/(\d[\d.]{0,15})(?:\s|$)/.exec(ua ?? '')?.[1] ?? null;
+export { appBuildOf };
 
 /** One read a minute per database client, whatever is being sent. */
 const switchRead = new WeakMap<object, { at: number; on: Promise<boolean> }>();
