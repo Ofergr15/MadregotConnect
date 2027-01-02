@@ -16,7 +16,7 @@ import { sameShape } from '@/lib/plans/carry-steps';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { planDayKey } from '@/lib/plans/workout-parsing';
-import { resolveGroup } from '@/lib/utils';
+import { listOfIndex, resolveGroup } from '@/lib/utils';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -56,7 +56,7 @@ export interface OverviewDay {
 export interface OverviewPack {
   id: string;
   name: string;
-  /** 1–3 from resolveGroup(); 0 when the name maps to no pack. */
+  /** 1–4 from resolveGroup(); 0 when the name maps to no pack. */
   index: number;
   displayName: string;
   hex: string;
@@ -77,11 +77,13 @@ export interface PacksOverview {
   splitsClubWorkouts: true;
 }
 
-/** The pack's number on the switcher, and the copy a send to it takes: one answer for both, 0 when its name maps to no pack. */
-export function packIndex(name: string | null | undefined): 0 | 1 | 2 | 3 {
-  const { index } = resolveGroup(name);
-  return index >= 0 && index <= 2 ? ((index + 1) as 1 | 2 | 3) : 0;
+/** The pack's number on the switcher, 0 when its name maps to no pack. The copy a send to it takes is `listOfPack` of it. */
+export function packIndex(name: string | null | undefined): 0 | 1 | 2 | 3 | 4 {
+  return (resolveGroup(name).index + 1) as 0 | 1 | 2 | 3 | 4;
 }
+
+/** Which of the week's three lists this pack number runs: the fourth pack runs pack 3's. */
+export const listOfPack = (number: 1 | 2 | 3 | 4) => listOfIndex(number - 1) as 1 | 2 | 3;
 
 const stepName = (s: WorkoutStep) => String((s as { name?: string }).name ?? s.type ?? '');
 
@@ -200,7 +202,8 @@ export function buildOverview(input: {
   const packs = input.groups.map((g): OverviewPack => {
     const r = resolveGroup(g.name);
     const index = packIndex(g.name);
-    const own = index ? byPack[index as 1 | 2 | 3] : [];
+    const list = index ? listOfPack(index) : null;
+    const own = list ? byPack[list] : [];
     return {
       id: g.id,
       name: g.name ?? '',
@@ -209,7 +212,8 @@ export function buildOverview(input: {
       hex: r.hex,
       memberCount: input.memberCounts.get(g.id) ?? 0,
       days: own
-        .map((w, i) => ({ w, packPaces: index ? paces[index][i].day : undefined }))
+        .map((w, i) => ({ w, // `packPaces` is packs 1 to 3; the fourth pack's day says its pace in `paceText` alone.
+          packPaces: list && index < 4 ? paces[list][i].day : undefined }))
         .filter(({ w }) => Number.isInteger(w.dayOfWeek))
         .map(({ w, packPaces }) => ({ dayOfWeek: w.dayOfWeek, date: planDayKey(input.weekStart, w.dayOfWeek), name: w.name ?? '', workoutKey: w.workoutKey ?? null, paceText: sessionPaceText(w), packPaces }))
         .sort((a, b) => a.dayOfWeek - b.dayOfWeek),

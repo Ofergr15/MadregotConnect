@@ -38,7 +38,7 @@ function props(over: object = {}): Props {
       weeks: [week('2026-11-29', 2), week('2026-12-06', 2), week('2026-12-13', 3, 1, 1)],
       month: { joined: 2, left: 1 }, funnel: { live: 4, forms: [], stuck: [] },
     },
-    waiting, suggestion: { title: 'Title', sub: 'Sub', primary: 'Do' }, isLoading: false, capacity: 8, isManager: true,
+    waiting, suggestion: { title: 'Title', sub: 'Sub', primary: 'Do' }, isLoading: false, isManager: true,
     threadsCount: 5, threadsUnread: 1, onThreads: noop, onTrainee: noop,
     onSquare: noop, onSuggestion: noop, onSuggestionMore: noop, onQuick: noop, onWaiting: noop,
     ...over,

@@ -52,7 +52,7 @@ const VIOLET = '#5B21D6';
 const m = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
 
 export function AcademyHome({
-  data, isLoading, prev, home, waiting, suggestion, suggestionBusy, suggestionFailed, capacity, isManager,
+  data, isLoading, prev, home, waiting, suggestion, suggestionBusy, suggestionFailed, isManager,
   onSquare, onSuggestion, onSuggestionMore, onQuick, onWaiting, strips, onStrip, readinessAlert, readinessHeld, onReadiness,
   actionCards, onAction, approvalCards, onApprovalDecided, onApprovalCorrect, onTrainee, threadsUnread, threadsCount, onThreads, onBandsChanged,
 }: {
@@ -66,7 +66,6 @@ export function AcademyHome({
   suggestionBusy?: boolean;
   /** The one-tap suggestion was not saved: said on its card. */
   suggestionFailed?: string | null;
-  capacity: number;
   isManager: boolean;
   onSquare: (key: SquareKey) => void;
   onSuggestion: (s: Suggestion) => void;
@@ -203,7 +202,7 @@ export function AcademyHome({
             <>
               <Mini value={<bdi dir="ltr">{data.team.activeThisWeek}/{approved.length}</bdi>} label={th('ranThisWeek')} />
               <Mini value={Math.round(data.team.weekKm)} label={th('kmThisWeek')} />
-              <Mini value={Math.max(0, capacity - approved.length)} label={th('freeSpots')} tone="violet" />
+              <Mini value={approved.length} label={th('trainees')} tone="violet" />
             </>
           )}
         </div>

@@ -26,7 +26,7 @@ const MIN_RUN_METERS = 1000;
 
 /** "דבוקה 2" / "Pack 2" → 2. */
 function rsvpPack(label: string | null | undefined): 0 | Pack {
-  const m = /([123])/.exec(label || '');
+  const m = /([1-4])/.exec(label || '');
   return m ? (Number(m[1]) as Pack) : 0;
 }
 

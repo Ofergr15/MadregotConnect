@@ -30,6 +30,7 @@ const updates: Array<Record<string, unknown>> = [];
 function q(result: unknown) {
   const o: Record<string, unknown> = {};
   for (const k of ['select', 'eq', 'order', 'limit']) o[k] = () => o;
+  o.in = async () => ({ data: [], error: null });
   o.maybeSingle = async () => result;
   o.update = (p: Record<string, unknown>) => { updates.push(p); return { eq: () => ({ eq: async () => ({ error: null }) }) }; };
   return o;

@@ -29,7 +29,7 @@ export interface BoardPerson {
   /** athletes.avatar_url — the same picture the feed already shows members (night queue #79). */
   avatarUrl?: string | null;
   groupId: string | null;
-  /** 1 | 2 | 3 from resolveGroup, null when unknown. */
+  /** 1 to 4 from resolveGroup, null when unknown. */
   groupIndex: number | null;
   optOut?: boolean;
   hidesPace?: boolean;

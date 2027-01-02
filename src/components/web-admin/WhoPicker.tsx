@@ -35,7 +35,7 @@ export function WhoPicker({ week, now, onPick }: { week: string; now: WeekFor; o
         <option value="">{t('club')}</option>
         {/* Open on somebody who is not in the lists, or the lists are not here yet. */}
         {!known && <option value={value}>{t(now.athleteId ? 'oneTrainee' : 'group')}</option>}
-        {!!groups?.packs.length && <optgroup label={t('packs')}>{groups.packs.map((p) => <option key={p.to} value={p.to}>{t('pack', { n: p.pack, count: p.runners })}</option>)}</optgroup>}
+        {!!groups?.packs.length && <optgroup label={t('packs')}>{groups.packs.map((p) => <option key={p.to} value={p.to}>{t(p.withFourth ? 'packWithFourth' : 'pack', { n: p.pack, count: p.runners })}</option>)}</optgroup>}
         {!!groups?.levels.length && <optgroup label={t('levels')}>{groups.levels.map((l) => <option key={l.to} value={l.to}>{t('some', { name: l.name, count: l.trainees })}</option>)}</optgroup>}
         {!!groups?.coaches.length && <optgroup label={t('coaches')}>{groups.coaches.map((c) => <option key={c.to} value={c.to}>{c.mine ? t('mine', { count: c.trainees }) : t('some', { name: c.name, count: c.trainees })}</option>)}</optgroup>}
         {!!people.length && <optgroup label={t('trainees')}>{people.map((m) => <option key={m.athleteId} value={`one:${m.athleteId}`}>{m.name}</option>)}</optgroup>}

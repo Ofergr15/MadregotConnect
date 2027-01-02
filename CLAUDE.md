@@ -159,7 +159,7 @@ viewer's timezone double-shifts it. **Always** use the helpers in `src/lib/utils
 
 `resolveGroup()` in `src/lib/utils.ts` maps a raw group name to index, display name,
 level, and color. Two color schemes previously drifted apart by re-deriving this
-inline — don't. Group 1 = green/fast, 2 = yellow/medium, 3 = orange/slow.
+inline — don't. Group 1 = green/fast, 2 = yellow/medium, 3 = orange/slow, 4 = teal/slowest.
 
 Coach pace notation: `3:30 (3:40) ((3:50))` — plain = Group 1, single brackets =
 Group 2, double = Group 3.
@@ -167,7 +167,10 @@ Group 2, double = Group 3.
 **The fourth pack (2027-01-02, one only).** A plan still has three lists. With four packs whose goals are all readable and different, the
 slowest runs pack 3's list (`clubPaceGroupOf`), and its own pace is the triple bracket the reader leaves in the step's text,
 `3:40 (3:50) ((4:00)) (((4:10)))`, which every watch prints. In the app its target, and its score, are pack 3's. A fifth pack, or a fourth with no
-goal, makes the packs unclear again. Screens that draw packs 1 to 3 do not draw it.
+goal, makes the packs unclear again. It is pack 4 by name and colour (teal) everywhere
+(`resolveGroup()` index 3), in a list, a board or a count only when somebody is in it. Where a pack's number chooses a list of the plan or a pace, go
+through `listOfIndex()`, never `index + 1`: a fourth list does not exist. What is sent to pack 3 alone reaches pack 4 too. The academy manager may
+move people to it like to the other packs. The plan's own editor and tables keep three columns. Pinned by `src/__tests__/fourthPackEverywhere.test.ts`.
 
 **Where a club workout waits for the lap button (owner, 2027-01-02).** The 2 km to the stairs that open a workout, and the last stride before a set, end
 when the runner presses, on Garmin and Apple. The stored plan keeps "2 ק״מ" and "3 × 20 שנ׳": `markWaits` (`lib/plans/lap-waits.ts`) says it inside
@@ -1258,8 +1261,20 @@ takes no parameter and must never take one, and nothing about where somebody sta
 only `parseLayer` (`lib/shelters/city.ts`) reads it. A place that may be shut is left out, never ranked lower. The website cannot know about an alert; our app sends none.
 Contract `docs/native-contracts/shelters.md`, pinned by `src/__tests__/shelterNearest.test.ts`.
 
-Recorded change, **2027-01-02** (Ofer): the academy's pack of the injured takes **nobody of ONLINE**; they move to TEAMS first. `keptOutOf` (`lib/academy/injured-band.ts`) is the one rule, and
-every route that moves a trainee to a level asks it (a new account that is opened with a pack has no track yet, so it is not asked there). The pack is known by a mark in `pace_profile.kind`, which a new name does not take away. Pinned by `academyOpenPacks.test.ts`.
+Recorded change, **2027-01-02** (Ofer): **a trainee of ONLINE is in no academy pack**: a coach and a plan of their own; they move to TEAMS first. `keptOutOf` (`lib/academy/injured-band.ts`) is the one rule, every route that
+puts a trainee in a level asks it, and moving to ONLINE takes the pack off. The injured pack is known by a mark in `pace_profile.kind`, which a new name does not take away. Pinned by `academyOpenPacks.test.ts` and `packCoach.test.ts`.
+
+Recorded change, **2027-01-02** (Ofer; no switch of its own, no migration): **an academy pack has a coach, and the coach follows from the pack.** Kept in `academy_bands.pace_profile.coachId`
+(`lib/academy/pack-coach.ts`), set by whoever runs the academy (`PUT /api/academy/packs/[id]/coach`, behind `academy_open_packs`). Who coaches a **person** is still the pairing alone. Accepting (`bandId` in `accept`),
+and every manager's move to a pack (`followPack`), bring the pack's coach, whoever coached them before: **one coach takes the whole pack, with no limit of trainees anywhere** (`coachCapacity` only travels for older apps). A new route that puts somebody in a pack calls `followPack`. Only in TEAMS: staff choose the track first (`track` in `accept`), and a trainee of ONLINE has a coach of their own, never the pack's. Pinned by `packCoach.test.ts`.
+
+Recorded staff read, **2027-01-02** (Ofer: coaches check everybody's pack before a week goes out; behind `packs_both`, per person, off by default): `GET /api/admin/packs-both` gives an academy coach
+**the whole academy** by pack: names, pack, track, coach, and whether there is a test. `mine` marks their own; moving and the injured stay their own alone. No address, age, pain or health. Pinned by `packsBoth.test.ts`.
+
+Recorded staff read, **2027-01-02** (Ofer: place those who wait, then accept them with the placement in front of me): **an applicant of the academy may be put in a pack, with its coach, before the acceptance**
+(`waitsForAnswer`). It lets nobody in and tells nobody; the coach hears of them at the acceptance. `packs-both` names them beside the trainees, marked as waiting: to an academy coach only once they have a pack. Nothing else of an applicant reaches a coach. Contract `docs/native-contracts/academy-accept-pack.md`.
+
+Recorded change, **2027-01-02** (Ofer): **packs 1 to 4 are the club's and the academy starts at 5** (`isClubNumber`, `lib/academy/bands.ts`). The academy's old level 4 is offered nowhere; "דבוקה 4 …" in an old form is still read.
 
 Recorded staff read, **2027-01-02**: `GET /api/admin/entry-queue` (gate unchanged) gives `phoneKind`: `iphone | android | unknown`, beside a partial connection of somebody who was let in. Only the kind: no
 device name, version or address. Contract `docs/native-contracts/garmin-standing.md`, pinned by `src/__tests__/phoneKind.test.ts`.
@@ -1303,6 +1318,10 @@ prompt, run `npm test` — that suite is the regression net for plan-parsing acc
 Known latent issue: the vision call is non-streaming at `max_tokens: 24000`. The
 Anthropic SDK guidance is to stream above ~16K to avoid HTTP timeouts. Streaming would
 also give better failure behavior against the 300s ceiling.
+
+**A warm-up, a race or a test, and a cool-down of one day are ONE workout** (Ofer, 2027-01-02). The prompt used to ask for three parts, and the
+watch got three workouts. `onePractice` (`lib/plans/one-practice.ts`) joins a reading that still comes cut, and a club draft saved before. A day
+that already went out in parts is left alone: deliveries and matched runs point at its keys. Morning and evening stay two.
 
 ## Garmin integration
 

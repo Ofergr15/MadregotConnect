@@ -10,7 +10,7 @@
  * so a client never draws a collapse that is really missing data.
  */
 import { israelToday } from '@/lib/utils';
-import { CLUB_PACKS, packOf } from './compute';
+import { CLUB_PACKS, FOURTH_PACK, packOf } from './compute';
 
 const monthOf = (iso: string) => iso.slice(0, 7);
 /** A real UTC timestamp (created_at/removed_at), bucketed by its Asia/Jerusalem month. */
@@ -143,6 +143,8 @@ export function computeMonthlyExtra(x: XInput) {
     for (const a of members) packs[packAt(a, ym)].members++;
     for (const r of rs) { const a = byId.get(r.athleteId); if (a) packs[packAt(a, ym)].km += r.km; }
     for (const p of MONTHLY_PACKS) packs[p].km = Math.round(packs[p].km);
+    // The fourth pack is in the answer only in a month when somebody was in it.
+    if (!packs[FOURTH_PACK].members) delete packs[FOURTH_PACK];
 
     const academy = members.filter((a) => academyAt(a, ym)).length;
     const tracks = { club: members.length - academy, academy, u21: x.u21.filter((u) => stampMonthOf(u.createdAt) === ym).length };
@@ -182,5 +184,5 @@ export function computeMonthlyExtra(x: XInput) {
     return { month: ym, size: joined.length, ran };
   }).filter((c) => c.size > 0);
 
-  return { packs: [...MONTHLY_PACKS], series, cohorts };
+  return { packs: MONTHLY_PACKS.filter((p) => p !== FOURTH_PACK || series.some((m) => m.packs[p])), series, cohorts };
 }

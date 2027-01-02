@@ -15,7 +15,7 @@ import { B, Card, CardHead, Loading, ScreenHeader, usePeople, useVolume } from '
 // Pack A/B/C are groups 1/2/3, so they take the club's group colours (resolveGroup's
 // GROUP_HEX). This used to be its own palette with A orange and C green, the reverse
 // of every other screen.
-export const PACK_COLORS = { A: GROUP_INK_HEX[0], B: GROUP_INK_HEX[1], C: GROUP_INK_HEX[2] };
+export const PACK_COLORS = { A: GROUP_INK_HEX[0], B: GROUP_INK_HEX[1], C: GROUP_INK_HEX[2], D: GROUP_INK_HEX[3] };
 const PRACTICES_SHOWN = 12;
 
 export function CoachInsights() {
@@ -31,6 +31,8 @@ export function CoachInsights() {
   const weeks = volume.data.weeks;
   const rows = volume.data.athletes;
   const series = packSeries(rows, weeks.length);
+  // The fourth pack only once somebody in it ran.
+  const packs = (['A', 'B', 'C', 'D'] as const).filter((k) => k !== 'D' || series.D.some((v) => v > 0));
   const total = Math.round(rows.reduce((s, r) => s + r.series.reduce((a, b) => a + b, 0), 0));
   const active = weeks.map((_, i) => rows.filter((r) => (r.series[i] ?? 0) > 0).length);
   const practices = Object.entries(cal.data?.days ?? {}).sort(([a], [b]) => a.localeCompare(b)).slice(-PRACTICES_SHOWN);
@@ -43,8 +45,8 @@ export function CoachInsights() {
 
       <Card>
         <CardHead title={t('kmByPack')} side={<>{t.rich('kmTotal', { total: total.toLocaleString('en-US'), weeks: weeks.length, b: bold })}</>} />
-        <WeekLines weeks={weeks} series={(['A', 'B', 'C'] as const).map((k) => ({ label: k, color: PACK_COLORS[k], values: series[k] }))} height={170} />
-        <Legend items={(['A', 'B', 'C'] as const).map((k) => ({ label: t('pack', { pack: k }), color: PACK_COLORS[k] }))} />
+        <WeekLines weeks={weeks} series={packs.map((k) => ({ label: k, color: PACK_COLORS[k], values: series[k] }))} height={170} />
+        <Legend items={packs.map((k) => ({ label: t('pack', { pack: k }), color: PACK_COLORS[k] }))} />
       </Card>
 
       <Card>

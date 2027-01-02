@@ -106,13 +106,13 @@ describe('1. nothing nobody wrote', () => {
     expect(plan.workouts[0].steps.map((s) => s.type)).toEqual(['warmup', 'interval']);
     expect(plan.notWritten).toEqual([{ dayOfWeek: 2, partIndex: 1, parts: ['cooldown'] }]);
   });
-  it('an easy day, a long run and a day in parts miss nothing', async () => {
+  it('an easy day and a long run miss nothing; a practice that came in parts is one, and misses what is not in it', async () => {
     says({ workouts: [
       { dayOfWeek: 0, name: 'x', steps: [open('8 ק״מ קל')] }, { dayOfWeek: 6, name: 'ריצה ארוכה', steps: [run(1, 'active', 24000)] },
       { dayOfWeek: 2, name: 'חימום', partKind: 'warmup', partIndex: 1, steps: [run(1, 'warmup', 3000)] },
       { dayOfWeek: 2, name: 'מרכזי', partKind: 'main', partIndex: 2, steps: [reps(6, 800, '3:40', 120, 1)] },
     ] });
-    expect((await read(PHOTO)).notWritten).toEqual([]);
+    expect((await read(PHOTO)).notWritten).toEqual([{ dayOfWeek: 2, partIndex: 1, parts: ['cooldown'] }]);
   });
 });
 

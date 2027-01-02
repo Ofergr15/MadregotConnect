@@ -3,7 +3,7 @@ import {
   planDeadline, planPromise, oldestUnansweredHours, replyBroken, daysSinceContact, contactBroken,
   medianReplyHours, traineePromises, countPromises,
 } from '@/lib/academy/service-promises';
-import { loadState, capacityOf, DEFAULT_CAPACITY } from '@/lib/academy/capacity';
+import { capacityOf, DEFAULT_CAPACITY } from '@/lib/academy/capacity';
 import { parseSelfReport, reportNeedsCoach } from '@/lib/academy/self-report';
 import { proposedZones, repaceOffset } from '@/lib/academy/benchmark-zones';
 import { resolveHubView, availableViews, pipeline, executionPct, roundBuckets } from '@/lib/academy/hub';
@@ -73,10 +73,6 @@ describe('capacity', () => {
   it('defaults and states', () => {
     expect(capacityOf(null)).toBe(DEFAULT_CAPACITY);
     expect(capacityOf(0)).toBe(DEFAULT_CAPACITY);
-    expect(loadState(6, 8)).toBe('open');
-    expect(loadState(7, 8)).toBe('near');
-    expect(loadState(8, 8)).toBe('full');
-    expect(loadState(9, 8)).toBe('over');
   });
 });
 

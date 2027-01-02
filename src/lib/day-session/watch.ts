@@ -9,7 +9,7 @@ import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
-import { packKeyReader } from '@/lib/plans/pack-key';
+import { packKeyReader, packReaders } from '@/lib/plans/pack-key';
 import { GarminClient } from '@/lib/garmin/client';
 import { personalDeliveryDays, pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
@@ -549,6 +549,8 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
 export interface RunnerRow extends RunnerStatus {
   name: string;
   pack: 0 | 1 | 2;
+  /** Whose `pack` is 2 and who is in the fourth pack: it runs pack 3's list, and the installed apps know three. */
+  fourth?: true;
   /**
    * For a failure they can fix: the 20:00 reminder the evening before (lib/watch/evening-reminder.ts)
    * — 'tonight' while it is still to come, the time once it went, null when there is none (the
@@ -565,7 +567,7 @@ export interface WatchStatusAnswer {
   runners: RunnerRow[];
   counts: ReturnType<typeof countsOf>;
   /** Active members with no watch to write to — "בלי שעון מחובר". */
-  noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2; fourth?: true }>;
   /**
    * Whose watch may still hold an earlier version of this session: Garmin did not confirm that it is gone.
    * Said beside their state in `runners`, not instead of it. Emptied by the next send or removal that works.
@@ -584,7 +586,7 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   if (membersError) throw membersError;
   const all = (members || []) as Athlete[];
   const appleIds = await appleCandidates(db, all as never, { orThrow: true });
-  const packKey = await packKeyReader(db);
+  const { keyOf: packKey, isFourth } = await packReaders(db);
   const byId = new Map(all.map((a) => [a.id, a]));
   // The 20:00 reminder only ever covers tomorrow's session.
   const today = israelToday();
@@ -597,11 +599,12 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
     for (const r of (rem || []) as Array<{ audience_id: string; last_sent_at: string }>) sentAt.set(r.audience_id, r.last_sent_at);
   }
   const pack = (id: string) => PACK[packKey(byId.get(id)?.group_id)] ?? 1;
+  const fourth = (id: string) => (isFourth(byId.get(id)?.group_id) ? { fourth: true as const } : {});
   return {
     sentAt: sends.length ? sends.map((r) => r.created_at).sort()[0] : null,
     runners: runners
       .map((r) => ({
-        ...r, error: r.state === 'failed' ? answerReason(r.error) : null, name: byId.get(r.athleteId)?.name || '', pack: pack(r.athleteId),
+        ...r, error: r.state === 'failed' ? answerReason(r.error) : null, name: byId.get(r.athleteId)?.name || '', pack: pack(r.athleteId), ...fourth(r.athleteId),
         reminder: remindable && fixableIds.includes(r.athleteId) ? sentAt.get(r.athleteId) ?? 'tonight' : null,
         ...(neverConfirmed(r, date, today) ? { unconfirmed: true as const } : {}),
       }))
@@ -611,7 +614,7 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
       .map((athleteId) => ({ athleteId, name: byId.get(athleteId)?.name || '' }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     noWatch: all.filter((a) => !a.garmin_auth && !appleIds.has(a.id))
-      .map((a) => ({ athleteId: a.id, name: a.name || '', pack: pack(a.id) }))
+      .map((a) => ({ athleteId: a.id, name: a.name || '', pack: pack(a.id), ...fourth(a.id) }))
       .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
   };
 }

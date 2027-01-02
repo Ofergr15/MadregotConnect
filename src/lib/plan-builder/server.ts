@@ -31,8 +31,9 @@ import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planParseFai
 import { COACH_ID } from '@/lib/constants';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
+import { listOfIndex, resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { numberWeek } from '@/lib/ai/step-order';
+import { onePracticeWeek } from '@/lib/plans/one-practice';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
@@ -263,7 +264,7 @@ export function jobView(row: any, now = Date.now(), me?: string) {
   return {
     id: row.id, status: row.status, stage: row.stage, inputKind: row.input_kind,
     elapsedSec: Math.max(0, Math.round((end - start) / 1000)),
-    ...(row.status === 'done' && row.result != null ? { result: numberWeek(row.result) } : {}),
+    ...(row.status === 'done' && row.result != null ? { result: onePracticeWeek(numberWeek(row.result)) } : {}),
     error: row.status === 'failed' ? { code: row.error_code, message: row.error } : null,
     ...(days?.length ? { daysSoFar: days } : {}),
   };
@@ -462,6 +463,8 @@ export async function weekState(db: Db, week: string, me: string, who: Who = nul
       draft = { id: null as any, week_start: week, plan_id: null, version: 0, body: seed, state: 'draft', publish_at: null, publish_opts: null, published_at: null, athlete_id: who };
     }
   }
+  // A draft saved while the reader still cut a practice in parts (lib/plans/one-practice). The save and the publish join it too.
+  if (!who && draft?.source?.rev) draft = { ...draft, body: onePracticeWeek(draft.body, published?.body) };
   const changes = published && draft ? diffPlans(published.body, draft.body) : [];
   const weekVersion = kept.length ? weekVersionOf(kept) : who ? begunOn(vs) : undefined;
   const now = who ? nowBeside(row, published, draft) : {};
@@ -543,7 +546,7 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
   const vs = await versionsFor(db, week, who);
   const replaces = who ? undefined : await unsentWeekToReplace(db, week, vs, replace);
   const sent = stripAnnotations(body as any);
-  let clean = sent;
+  let clean = who ? sent : onePracticeWeek(sent, live(vs)?.body);
   const draft = draftOf(vs);
   // Another week's workouts bring their own marks; a page that doesn't know the mark must not take it off.
   if (!copied && lacksMark(clean.workouts)) for (const was of await onTheScreen(db, week, who, vs)) clean = carryMark(was, clean);
@@ -859,7 +862,7 @@ export async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who
     .filter((a) => a.pack !== null)
     // A pack whose name says no number is the one its goal says, as for the paces it gets: with 0 its runners were left out of
     // every change that is for some of the packs (WG-16).
-    .map((a) => ({ ...a, groupNo: ((resolveGroup(a.groups?.name).index + 1) || Number(String(a.pack).slice(-1))) as GroupNo | 0 }))
+    .map((a) => ({ ...a, groupNo: (listOfIndex(resolveGroup(a.groups?.name).index) ?? Number(String(a.pack).slice(-1))) as GroupNo | 0 }))
     .filter((a) => !groups || (a.groupNo && groups.includes(a.groupNo)));
 }
 
@@ -1244,6 +1247,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
   const write = async () => {
     if (await clubRow() !== clubWas) throw new ClubWeekWritten();
+    if (!who) v = { ...v, body: onePracticeWeek(v.body, prev?.body) };
     if (!who && prev) v = { ...v, body: withOwnPacks(v.body, prev.body) };
     v = await withRowMarks(db, v, who); // first: a mark that is kept is no change of the week
     v = await withRowKeys(db, v, who);

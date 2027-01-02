@@ -3,9 +3,11 @@ import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { bandMeaning, toBand } from '@/lib/academy/bands';
 import { isInjuredBand, onlineOf } from '@/lib/academy/injured-band';
+import { archivedApplicants } from '@/lib/academy/manage-server';
 import { mayEditPack, mayOpenPack, mayRenameLevel, openPacksOn } from '@/lib/academy/open-packs';
+import { academyCoaches, packCoachId } from '@/lib/academy/pack-coach';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
-import { isRosterTrainee } from '@/lib/academy/roster-trainee';
+import { isRosterTrainee, waitsForAnswer } from '@/lib/academy/roster-trainee';
 import { surelyNotU21 } from '@/lib/academy/surely-adult';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, type LegacyCoachRow } from '@/lib/academy/trainee-coaches';
 import { settled } from '@/lib/athletes/away';
@@ -28,7 +30,7 @@ type Db = ReturnType<typeof createServerClient>;
 
 export interface BothRow {
   id: string; name: string | null; status: string | null; approved: boolean | null; is_academy: boolean | null; group_id: string | null;
-  academy_coach_id: string | null; academy_band_id: string | null;
+  academy_coach_id: string | null; academy_band_id: string | null; onboarding_status?: string | null;
 }
 type Unread = { unread: true };
 /** Names alone. Whoever is not surely 21 is not in it and not counted, and nothing says so. */
@@ -40,7 +42,7 @@ export const packsBothOn = (db: Db, callerId: string | null | undefined): Promis
   isFeatureEnabled('packs_both', callerId, db).catch(() => false);
 
 export const readBothRows = (db: Db): Promise<BothRow[]> => fetchAllRows<BothRow>((from, to) => db.from('athletes')
-  .select('id, name, status, approved, is_academy, group_id, academy_coach_id, academy_band_id').eq('coach_id', COACH_ID)
+  .select('id, name, status, approved, is_academy, group_id, academy_coach_id, academy_band_id, onboarding_status').eq('coach_id', COACH_ID)
   .order('name').order('id').range(from, to) as unknown as PromiseLike<{ data: BothRow[] | null; error: unknown }>);
 
 const goalOf = (goals: Goals, kind: 'pack' | 'level', id: string) => {
@@ -74,7 +76,7 @@ async function clubInjured(db: Db, caller: VerifiedCaller, right: PackManageRigh
   }
 }
 
-/** Packs 1-3. null = this caller has nothing to do with them. */
+/** The club's packs, 1 to 4. null = this caller has nothing to do with them. */
 export async function clubPart(db: Db, caller: VerifiedCaller, rows: BothRow[], goals: Goals) {
   const right = await packManageRight(db, caller);
   const manager = isAcademyManager(caller) && !caller.viewingAsBy;
@@ -91,7 +93,7 @@ export async function clubPart(db: Db, caller: VerifiedCaller, rows: BothRow[], 
     return { count: all.length, people, notShown: all.length - people.length };
   };
   const ids = new Set(packs.map((g) => g.id));
-  // Somebody of a group that is none of packs 1-3 is in no row here, so not in the total either.
+  // Somebody of a group that is none of the club's packs is in no row here, so not in the total either.
   const here = members.filter((p) => p.group_id === null || ids.has(p.group_id));
   const injured = await clubInjured(db, caller, right, here);
   return {
@@ -112,19 +114,32 @@ export async function clubPart(db: Db, caller: VerifiedCaller, rows: BothRow[], 
 const BAND = 'id, band_number, name, goal, pace_profile, active';
 interface BandRow { id: string; band_number: number; name: string; goal?: string | null; pace_profile?: unknown; active?: boolean | null }
 
-/** The academy's levels: everybody for whoever runs the academy, their own trainees for a coach. null = no part in the academy. */
+/**
+ * The academy's levels with everybody in them, for whoever runs the academy and for its coaches: the coaches check where each person is before a
+ * week goes out (the owner, 2.1.2027). Names, pack, track and coach alone; `mine` = a coach's own trainee, and they still move and hear of an
+ * injury only for those. null = no part in the academy.
+ */
 export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[], goals: Goals) {
   const manager = isAcademyManager(caller);
   const trainees = rows.filter(isRosterTrainee);
-  let mine = trainees;
-  const coaches = await coachIdsByTrainee(db, undefined, trainees as LegacyCoachRow[], { orThrow: true });
-  if (!manager) mine = trainees.filter((p) => coachesTrainee(coaches, p.id, caller.athleteId));
+  // Whoever still waits for an answer, beside them: staff place them ahead of the acceptance. To a coach only once they have a pack.
+  const waiting = await placedAhead(db, rows, manager);
+  const all = [...trainees, ...waiting].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'he'));
+  const waits = new Set(waiting.map((p) => p.id));
+  const coaches = await coachIdsByTrainee(db, undefined, all as LegacyCoachRow[], { orThrow: true });
+  const mine = manager ? trainees : trainees.filter((p) => coachesTrainee(coaches, p.id, caller.athleteId));
+  const own = new Set(mine.map((p) => p.id));
   if (!manager && !mine.length && !hasRole(caller, 'academy_coach')) return null;
   const { data, error } = await db.from('academy_bands').select(BAND);
   if (error) throw error;
   const bands = ((data ?? []) as unknown as BandRow[]).sort((a, b) => a.band_number - b.band_number);
   const byId = new Map(bands.map((b) => [b.id, b]));
-  const ids = mine.map((p) => p.id);
+  const ids = all.map((p) => p.id);
+  // Who coaches what. Set by whoever runs the academy alone (PUT /api/academy/packs/:id/coach): `may.coach`.
+  const tells = !caller.viewingAsBy && await openPacksOn(db, caller.athleteId);
+  const sets = tells && manager;
+  const staff = tells ? await academyCoaches(db) : null;
+  const ownOf = (b: BandRow) => { const id = packCoachId(b); return staff?.some((c) => c.id === id) ? id : null; };
   const [testRows, groupRows, injured, opens, online] = await Promise.all([
     ids.length ? db.from('academy_tests').select('athlete_id, status').in('athlete_id', ids) : { data: [], error: null },
     db.from('groups').select('id, name').eq('coach_id', COACH_ID),
@@ -138,28 +153,47 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
   const groupName = new Map(((groupRows.data ?? []) as Array<{ id: string; name: string | null }>).map((g) => [g.id, g.name ? groupDisplayName(g.name) : null]));
   const small = (b: BandRow) => ({ id: b.id, bandNumber: b.band_number, name: b.name, ...(isInjuredBand(b) ? { injured: true } : {}) });
   return {
-    scope: manager ? 'academy' as const : 'coach' as const,
+    scope: 'academy' as const,
     bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id),
       ...(opens && mayEditPack(caller, b) ? { mayEdit: true } : {}),
-      // Apart from mayEdit, which installed builds read as "may close" too.
+      // Beside mayEdit since 2.1.2027: an installed build that knows only this one still renames a level.
       ...(opens && mayRenameLevel(caller, b) ? { mayRename: true } : {}),
+      ...(staff ? { coachId: ownOf(b) } : {}),
     })),
-    members: mine.map((p) => {
+    members: all.map((p) => {
       const b = p.academy_band_id ? byId.get(p.academy_band_id) : undefined;
       const open = !!b && b.active !== false;
       return {
-        athleteId: p.id, name: p.name ?? '', status: p.status,
+        athleteId: p.id, name: waits.has(p.id) ? `${p.name ?? ''} ${WAITS_HE}` : p.name ?? '', status: p.status, ...(waits.has(p.id) ? { waiting: true } : {}), ...(manager ? {} : { mine: own.has(p.id) }),
         band: open ? small(b) : null,
         // A level that was closed while they were in it. No number and no name = its row is not there.
         ...(p.academy_band_id && !open ? { inactiveBand: b ? small(b) : { id: p.academy_band_id, bandNumber: null, name: '' } } : {}),
         groupId: p.group_id, groupName: p.group_id ? groupName.get(p.group_id) ?? null : null,
         ...(online.has(p.id) ? { academyTrack: 'online' } : {}),
+        ...(staff ? { coachIds: coachesOf(coaches, p.id) } : {}),
         ...(tested ? { hasTest: tested.has(p.id) } : {}),
       };
     }),
+    ...(staff ? { coaches: staff } : {}),
     ...(injured ? { injured } : {}),
-    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}) },
+    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}), ...(sets ? { coach: true } : {}) },
   };
+}
+
+/** Beside the name, so a build that does not know `waiting` says it too. */
+const WAITS_HE = '(מחכה לאישור)';
+
+/** Applicants nobody answered, without the ones whose card is in the archive. Not read: none, and the trainees stand. */
+async function placedAhead(db: Db, rows: BothRow[], manager: boolean): Promise<BothRow[]> {
+  const waiting = rows.filter((p) => waitsForAnswer(p) && (manager || p.academy_band_id));
+  if (!waiting.length) return [];
+  try {
+    const [archived, tests] = await Promise.all([archivedApplicants(db), testAccountIds(db, { orThrow: true })]);
+    return waiting.filter((p) => !archived.has(p.id) && !tests.has(p.id));
+  } catch (err) {
+    console.error('[packs-both] applicants not read:', errorCode(err));
+    return [];
+  }
 }
 
 /** By the rule of the academy's own list (lib/athletes/injury-list), and of those only the surely 21. */

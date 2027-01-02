@@ -222,7 +222,7 @@ export async function planBlockFor(db: Db, planId: string | null, planDay: numbe
     ? (await publishedForRunner(db, [{ ...row, status: row.status ?? null }], viewerId))[0]?.parsed_workouts
     : (await publishedClubWeek(db, row.week_start_date))?.parsed) as Record<string, unknown> | null | undefined;
   if (!parsed) return null;
-  const l = lane && lane >= 1 && lane <= 3 ? lane : 1;
+  const l = lane && lane >= 1 && lane <= 4 ? Math.min(lane, 3) : 1; // the fourth pack runs pack 3's list
   type W = { dayOfWeek: number; name?: string; workoutName?: string; description?: string };
   const grouped = (parsed as Record<string, { workouts?: W[] }>)[`group${l}`]?.workouts;
   const list: W[] = grouped ?? ((parsed as { workouts?: W[] }).workouts || []);

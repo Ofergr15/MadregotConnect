@@ -67,7 +67,6 @@ const FIELDS: Field[] = [
   { key: 'height', label: 'גובה (בס״מ)', type: 'number', inputMode: 'numeric' },
   { key: 'city', label: 'מקום מגורים', type: 'text', required: true },
   { key: 'group', label: 'איזו רמה מתאימה לך?', type: 'radio', required: true, options: [
-    'דבוקה 4 מרתון חזק עם רצון לסאב 3',
     'דבוקה 5 אימון למרתון באזור ה-3:30',
     'דבוקה 6 ביצוע מרתון מלא בכל תוצאה',
     'דבוקה 7 הכנה לחצי מרתון',

@@ -551,3 +551,24 @@ describe('folding three packs into one list', () => {
     expect(foldNotes('4:15 קל', '4:25 חזק', '4:35 קל')).toBeNull();
   });
 });
+
+// Ofer, 2.1.2027: the draft of a race day was saved as three workouts before the reader was fixed.
+describe('a practice saved in parts', () => {
+  const step = (type: string, o: object = {}) => ({ order: 1, type, durationType: 'open', ...o });
+  const PARTS = { workouts: [
+    { dayOfWeek: 5, name: 'שישי', partIndex: 1, partKind: 'warmup', steps: [step('warmup')] },
+    { dayOfWeek: 5, name: 'תחרות', partIndex: 2, partKind: 'test', steps: [step('interval', { durationType: 'distance', durationValue: 10000 })] },
+    { dayOfWeek: 5, name: 'שחרור', partIndex: 3, partKind: 'main', steps: [step('active', { notes: 'שחרור' })] },
+  ] };
+  const fridays = (body: unknown) => (body as { workouts: Array<{ dayOfWeek: number; steps: unknown[] }> }).workouts.filter((w) => w.dayOfWeek === 5).map((w) => w.steps.length);
+
+  it('a draft reads, and goes out, as one workout of three steps', async () => {
+    await S.saveDraft(db.client, W, PARTS as never, 'coach');
+    const row = db.tables.weekly_plan_versions.at(-1)!;
+    row.body = PARTS; // as it was saved before
+    const state = await S.weekState(db.client, W, 'coach');
+    expect(fridays(state.draft!.body)).toEqual([3]);
+    await S.publishVersion(db.client, row as never, S.defaultOpts({ overwriteWatch: true }), 'coach');
+    expect(fridays(club().parsed_workouts)).toEqual([3]);
+  });
+});

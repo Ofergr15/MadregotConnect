@@ -63,6 +63,7 @@ export async function GET(request: Request) {
         1: active.filter((p) => p.pack === 1 && !p.academy).length,
         2: active.filter((p) => p.pack === 2 && !p.academy).length,
         3: active.filter((p) => p.pack === 3 && !p.academy).length,
+        ...(active.some((p) => p.pack === 4 && !p.academy) ? { 4: active.filter((p) => p.pack === 4 && !p.academy).length } : {}),
         academy: active.filter((p) => p.academy).length,
         // Of the academy's: how many of them are not expected (`academy_online_apart`).
         ...(online.size ? { online: active.filter((p) => p.online).length } : {}),

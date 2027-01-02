@@ -26,6 +26,9 @@ export interface CandidateEmail {
   error: string | null;
 }
 
+/** A pack of the academy, 5 to 9 or one that staff opened (`n` from 10 on: its name says it), and its own coach. */
+export interface FunnelPack { id: string; n: number; name: string; purpose?: string | null; coachId?: string }
+
 /** An academy coach the accept can pair with; `trainees` when the caller knows the load. */
 export interface FunnelCoach { id: string; name: string; trainees?: number }
 
@@ -124,6 +127,8 @@ function sendError(t: T, json: any, fallback: string): string {
   if (json?.code === 'no_schema') return t('oneCoachUntilUpdate');
   if (json?.code === 'email_mismatch') return t('emailsDiffer');
   if (json?.code === 'email_changed') return t('emailChanged');
+  if (json?.code === 'pack_invalid') return t('packGone');
+  if (json?.code === 'online_no_pack') return t('onlineNoPack');
   if (json?.code === 'email_in_use') return t('emailInUse');
   if (json?.error === 'email-not-allowed') return t('emailNotAllowed');
   if (json?.email && json.email.ok === false) return t('emailNotSent', { reason: json.email.reason });
@@ -199,8 +204,10 @@ export function InviteSheet({
   );
 }
 
+type Track = 'teams' | 'online';
+
 export function AcceptSheet({
-  open, onOpenChange, candidateId, candidateName, coaches, isManager, myId, linked, multiCoach, presetCoachIds, onDone,
+  open, onOpenChange, candidateId, candidateName, coaches, isManager, myId, linked, multiCoach, presetCoachIds, packs, packsNotRead, level, track, bandId, onDone,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -215,12 +222,25 @@ export function AcceptSheet({
   multiCoach?: boolean;
   /** Coaches already chosen for this trainee (an existing trainee's card): the sheet starts there. */
   presetCoachIds?: string[];
+  /** The packs to choose from. Absent: the sheet asks for a coach alone, and sends no pack. */
+  packs?: FunnelPack[];
+  packsNotRead?: boolean;
+  /** The level they asked for in the form, and the one staff chose on the card. */
+  level?: { asked: number | null; staff: number | null };
+  /** The track they asked for, and the one staff chose. Absent: an older server, and the sheet does not ask. */
+  track?: { asked: Track | null; staff: Track | null };
+  /** The pack they are in now. */
+  bandId?: string | null;
   onDone: () => void;
 }) {
   const t = useTranslations('admitSheets');
   const locale = useLocale();
   // "שיבוץ מאמנים" at the door: one coach or several, all equal (migration 135).
   const [coachIds, setCoachIds] = useState<string[]>(myId ? [myId] : []);
+  // undefined = not chosen yet, null = "no pack for now".
+  const [packId, setPackId] = useState<string | null | undefined>(undefined);
+  // Asked first, by whoever runs the academy: TEAMS has a pack and its coach, ONLINE has a coach.
+  const [way, setWay] = useState<Track | null>(null);
   const [preview, setPreview] = useState<{ html: string; to: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -242,8 +262,37 @@ export function AcceptSheet({
     setConfirmed('');
     const preset = (presetCoachIds ?? []).filter(id => coaches.some(c => c.id === id));
     const mine = coaches.find(c => c.id === myId);
-    setCoachIds(preset.length ? preset : mine ? [mine.id] : [coaches[0].id]);
-  }, [open, candidateId, coaches, myId, presetCoachIds]);
+    if (!packs) { setCoachIds(preset.length ? preset : mine ? [mine.id] : [coaches[0].id]); return; }
+    // The pack first, and the coach follows. Nothing is chosen for staff but what staff chose already: what the person asked for is only marked.
+    const start = packs.find(p => p.id === bandId) ?? (level?.staff ? packs.find(p => p.n === level.staff) : undefined);
+    setPackId(start?.id);
+    setWay(track?.staff ?? null);
+    setCoachIds(!isManager ? (mine ? [mine.id] : []) : preset.length ? preset : start?.coachId && track?.staff !== 'online' ? [start.coachId] : []);
+  }, [open, candidateId, coaches, myId, presetCoachIds, packs, level, track, bandId, isManager]);
+
+  const asksWay = isManager && !!packs && !!track;
+  const online = asksWay && way === 'online';
+  // ONLINE is in no pack.
+  const pack = online ? undefined : packs?.find(p => p.id === packId);
+  function chooseWay(next: Track) {
+    setMessage(null);
+    setWay(next);
+    // The coach that came with a pack goes with it, and comes back with it.
+    if (next === 'online' && pack?.coachId && coachIds.length === 1 && coachIds[0] === pack.coachId) setCoachIds([]);
+    const back = packs?.find(p => p.id === packId);
+    if (next === 'teams' && back?.coachId && !coachIds.length) setCoachIds([back.coachId]);
+  }
+  function choosePack(next: FunnelPack | null) {
+    setMessage(null);
+    setPackId(next?.id ?? null);
+    if (!isManager) return;
+    // The coach of the pack. A coach that came with the pack chosen before goes with it.
+    if (next?.coachId) setCoachIds([next.coachId]);
+    else if (pack?.coachId && coachIds.length === 1 && coachIds[0] === pack.coachId) setCoachIds([]);
+  }
+  const keeps = isManager && !!pack && !pack.coachId && coachIds.length === 1;
+  const choice = online ? { track: way, bandId: null } : packs && packId !== undefined ? { bandId: packId, ...(keeps ? { keepCoach: true } : {}), ...(asksWay && way ? { track: way } : {}) } : {};
+  const waits = !!packs && !online && packId === undefined;
 
   useEffect(() => {
     if (!open || !linked || !previewKey) return;
@@ -261,7 +310,7 @@ export function AcceptSheet({
     setBusy(true);
     setMessage(null);
     try {
-      const { ok, json } = await patchCandidate({ id: candidateId, action: 'accept', coachIds, ...(confirmed ? { confirmedEmail: confirmed } : {}) });
+      const { ok, json } = await patchCandidate({ id: candidateId, action: 'accept', coachIds, ...choice, ...(confirmed ? { confirmedEmail: confirmed } : {}) });
       if (!ok && (json?.code === 'email_mismatch' || json?.code === 'email_changed')) {
         setConfirmed('');
         setEmails(json.code === 'email_mismatch' ? { cardEmail: json.cardEmail, accountEmail: json.accountEmail } : null);
@@ -275,7 +324,7 @@ export function AcceptSheet({
         setMessage({ ok: false, text: t('acceptedEmailFailed', { reason: json.email.reason }) + again });
         return;
       }
-      setMessage({ ok: true, text: t('acceptedWith', { coach: json.coachName }) + (again && `.${again}`) });
+      setMessage({ ok: true, text: (json.packName ? t('acceptedInPack', { pack: json.packName, coach: json.coachName }) : t('acceptedWith', { coach: json.coachName })) + (again && `.${again}`) });
     } catch {
       setMessage({ ok: false, text: t('acceptFailed') });
     } finally {
@@ -296,22 +345,74 @@ export function AcceptSheet({
           </p>
         ) : (
           <>
-            <p className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{t('assignCoaches')}</p>
-            {isManager ? (
+            {packsNotRead && <p className="mb-3 rounded-card bg-page px-3 py-3 text-sm text-ink-700" dir="auto">{t('packsNotRead')}</p>}
+            {asksWay && (
+              <fieldset className="mb-4" disabled={busy || message?.ok === true}>
+                <legend className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{t('track')}</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['teams', 'online'] as const).map(w => (
+                    <label key={w} className={cn('flex min-h-[64px] cursor-pointer items-center gap-2.5 rounded-card border-2 bg-page px-3 py-2', way === w ? 'border-ink-900' : 'border-transparent')}>
+                      <input type="radio" name="accept-track" className="h-5 w-5 shrink-0" checked={way === w} onChange={() => chooseWay(w)} />
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink-900">
+                          <bdi>{w === 'teams' ? 'TEAMS' : 'ONLINE'}</bdi>
+                          {track?.asked === w && <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink-700">{t('packAsked')}</span>}
+                        </span>
+                        <span className="block text-xs text-ink-500">{t(w === 'teams' ? 'trackTeams' : 'trackOnline')}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {(!asksWay || way) && (<>
+            {packs && !online && (
+              <fieldset className="mb-4" disabled={busy || message?.ok === true}>
+                <legend className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{t('pack')}</legend>
+                <div className="divide-y divide-white overflow-hidden rounded-card bg-page">
+                  {packs.map(p => (
+                    <label key={p.id} className="flex min-h-[52px] cursor-pointer items-center gap-3 px-3.5 py-2">
+                      <input type="radio" name="accept-pack" className="h-5 w-5 shrink-0" checked={packId === p.id} onChange={() => choosePack(p)} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink-900">
+                          <bdi>{p.name}</bdi>
+                          {level?.asked === p.n && <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink-700">{t('packAsked')}</span>}
+                        </span>
+                        {p.purpose && <span className="block text-xs text-ink-500" dir="auto">{p.purpose}</span>}
+                      </span>
+                      <span className="shrink-0 text-xs text-ink-500" dir="auto">{coaches.find(c => c.id === p.coachId)?.name ?? t('noCoach')}</span>
+                    </label>
+                  ))}
+                  <label className="flex min-h-[52px] cursor-pointer items-center gap-3 px-3.5 py-2 text-sm text-ink-700">
+                    <input type="radio" name="accept-pack" className="h-5 w-5 shrink-0" checked={packId === null} onChange={() => choosePack(null)} />
+                    {t('noPackYet')}
+                  </label>
+                </div>
+              </fieldset>
+            )}
+            <p className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{t(packs ? 'coach' : 'assignCoaches')}</p>
+            {isManager && pack?.coachId ? (
+              <div className="flex min-h-[52px] items-center rounded-card bg-page px-3.5 py-1">
+                <span className="min-w-0 text-sm font-bold text-ink-900" dir="auto">{names}</span>
+              </div>
+            ) : isManager ? (
               <CoachesPicker
                 coaches={pickerCoaches}
                 value={coachIds}
                 onChange={setCoachIds}
                 sets={[[]]}
-                multi={multiCoach !== false}
+                // A pack has one coach.
+                multi={multiCoach !== false && !pack}
                 showLoad={coaches.some(c => typeof c.trainees === 'number')}
               />
             ) : (
               <p className="rounded-card bg-page px-3 py-3 text-sm text-ink-700" dir="auto">{names || t('noCoach')}</p>
             )}
+            {keeps && <p className="mt-2 px-1 text-sm text-ink-700" dir="auto">{t('keepCoach', { coach: names, pack: pack.name })}</p>}
             <p className="mt-2 text-xs text-ink-500" dir="auto">
-              {t('acceptHint')}
+              {t(online ? 'acceptHintOnline' : packs ? 'acceptHintPack' : 'acceptHint')}
             </p>
+            </>)}
             {emails && (
               <fieldset className="mt-3 rounded-card bg-page px-3 py-3">
                 <legend className="sr-only">{t('emailsDiffer')}</legend>
@@ -328,7 +429,7 @@ export function AcceptSheet({
                 <p className="mt-2 text-xs text-ink-500" dir="auto">{t('emailChoiceHint')}</p>
               </fieldset>
             )}
-            {(!emails || confirmed) && <MailPreview html={preview?.html ?? null} to={preview?.to ?? null} />}
+            {coachIds.length > 0 && (!asksWay || way) && (!emails || confirmed) && <MailPreview html={preview?.html ?? null} to={preview?.to ?? null} />}
           </>
         )}
 
@@ -343,10 +444,10 @@ export function AcceptSheet({
           <button
             type="button"
             onClick={() => void accept()}
-            disabled={busy || !coachIds.length || (!!emails && !confirmed) || message?.ok === true}
+            disabled={busy || !coachIds.length || waits || (asksWay && !way) || (!!emails && !confirmed) || message?.ok === true}
             className="mt-4 flex w-full min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
           >
-            {busy ? t('sending') : coachIds.length > 1 ? t('acceptAndSendMany', { count: coachIds.length }) : t('acceptAndSend')}
+            {busy ? t('sending') : asksWay && !way ? t('chooseTrack') : waits ? t('choosePack') : !coachIds.length ? t('chooseCoach') : coachIds.length > 1 ? t('acceptAndSendMany', { count: coachIds.length }) : t('acceptAndSend')}
           </button>
         )}
       </div>

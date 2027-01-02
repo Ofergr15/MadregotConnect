@@ -42,7 +42,7 @@ import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { publishedByWeek, type ClubWeekRow } from '@/lib/plans/published-week';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { activityLocalDateStr, addDaysToDateStr, israelToday, planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
+import { activityLocalDateStr, addDaysToDateStr, israelToday, listOfIndex, planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -54,9 +54,9 @@ export const PACK_MIN_MEMBERS = 4;
 /** Plan weeks in the trend, the requested week last. */
 export const PACK_TREND_WEEKS = 6;
 
-/** The plan lane a pack reads (Group N → N); an unrecognised pack reads lane 2, as in the club summary. */
+/** The plan lane a pack reads (Group N → N, the fourth pack → 3); an unrecognised pack reads lane 2, as in the club summary. */
 export function laneForPackIndex(index: number | null | undefined): number {
-  return index != null && index >= 0 ? index + 1 : 2;
+  return listOfIndex(index ?? -1) ?? 2;
 }
 
 /** One runner's workouts of one week and the runs matched to them. */

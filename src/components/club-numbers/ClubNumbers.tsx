@@ -12,7 +12,7 @@ import { cn, GROUP_HEX, GROUP_INK_HEX } from '@/lib/utils';
 import { EmptyState, SkeletonList, LoadError } from '@/components/ui';
 import { MIN_IN_GROUP, type AgeCount } from '@/lib/club-numbers/ages';
 import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
-import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, teamDaysBusier, type ClubNumbers } from '@/lib/club-numbers/compute';
+import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, FOURTH_PACK, packsShown, teamDaysBusier, type ClubNumbers } from '@/lib/club-numbers/compute';
 
 type Data = ClubNumbers & { insights: { ageGroups?: AgeCount[] }; access: { admin: boolean; partners?: boolean; managers: string[] } };
 import { Columns, CountColumns, Legend, Spark, WeekColumns, WeekLines, dm } from './charts';
@@ -31,8 +31,8 @@ type Tab = (typeof TABS)[number];
 type T = ReturnType<typeof useTranslations>;
 
 const BLUE = '#1525FF', VIO = '#6D28D9', GREY = '#9A9CA6', PINK = '#C2185B', GREEN = '#15803d';
-const [PACK_1, PACK_2, PACK_3, NO_PACK] = CLUB_PACKS;
-const PACK_COLOR: Record<string, string> = { [PACK_1]: BLUE, [PACK_2]: GROUP_HEX[1], [PACK_3]: VIO, [NO_PACK]: GREY, [ACADEMY_PACK]: PINK };
+const [PACK_1, PACK_2, PACK_3, , NO_PACK] = CLUB_PACKS;
+const PACK_COLOR: Record<string, string> = { [PACK_1]: BLUE, [PACK_2]: GROUP_HEX[1], [PACK_3]: VIO, [FOURTH_PACK]: GROUP_HEX[3], [NO_PACK]: GREY, [ACADEMY_PACK]: PINK };
 /** The same as a thin line, and in the legend of one. */
 const PACK_LINE: Record<string, string> = { ...PACK_COLOR, [PACK_2]: GROUP_INK_HEX[1] };
 /** Who the step waits on: the trainee, except the first plan (the coach's). */
@@ -46,10 +46,12 @@ const daysOf = (d: { weekStartsOn?: string }, t: T, kind: 'day' | 'dayShort' = '
 const packLabel = (t: T, p: string) => {
   if (p === ACADEMY_PACK) return t('academy');
   if (p === NO_PACK) return t('noPack');
+  if (p === FOURTH_PACK) return t('pack', { n: 4 });
   const m = /(\d+)$/.exec(p);
   // 1-3 are the club's packs; from 4 up it is a trainee's academy level.
   return m ? t(Number(m[1]) > 3 ? 'level' : 'pack', { n: m[1] }) : p;
 };
+const packHref = (p: string, other: string) => { const i = (CLUB_PACKS as readonly string[]).indexOf(p); return i >= 0 && p !== NO_PACK ? `/dashboard/packs/${i + 1}` : other; };
 /** `monthShort` in the reader's language (1 = January). */
 const mon = (t: T, m: number) => t(`monShort_${((m - 1 + 12) % 12) + 1}`);
 
@@ -425,6 +427,7 @@ function Growth({ d }: { d: Data }) {
   const km = g.weeklyKm; const first4 = km.slice(0, 4).reduce((s, v) => s + v, 0) / 4; const last4 = km.slice(-4).reduce((s, v) => s + v, 0) / 4;
   const peak = Math.max(...km);
   const startAc = g.perRunnerAcademy.findIndex((v) => v != null);
+  const packs = packsShown(FOURTH_PACK in g.packsByWeek);
   return (
     <>
       <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_growth')}</h2></div>
@@ -448,12 +451,12 @@ function Growth({ d }: { d: Data }) {
       </Card>
       <Sub>{tn('packSizes')}</Sub>
       <Card>
-        <WeekLines weeks={w} series={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_LINE[p], values: g.packsByWeek[p] }))} endLabels={false} />
-        <Legend items={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_LINE[p] }))} />
-        {CLUB_PACKS.map((p) => {
+        <WeekLines weeks={w} series={packs.map((p) => ({ label: packLabel(tn, p), color: PACK_LINE[p], values: g.packsByWeek[p] }))} endLabels={false} />
+        <Legend items={packs.map((p) => ({ label: packLabel(tn, p), color: PACK_LINE[p] }))} />
+        {packs.map((p) => {
           const s = g.packsByWeek[p];
           return (
-            <Link key={p} href={/\d$/.test(p) ? `/dashboard/packs/${p.slice(-1)}` : '/dashboard/people'} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
+            <Link key={p} href={packHref(p, '/dashboard/people')} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
               <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_LINE[p] }} /><b className="flex-1">{packLabel(tn, p)}</b>
               <span className="text-xs text-ink-400"><B>{s[0]}</B> ← <B>{s.at(-1)}</B></span><span className="w-11 text-end font-extrabold text-[#15803d]"><B>+{(s.at(-1) ?? 0) - (s[0] ?? 0)}</B></span>
             </Link>
@@ -480,7 +483,7 @@ function Growth({ d }: { d: Data }) {
 
 function Packs({ d }: { d: Data }) {
   const tn = useTranslations('clubNumbers');
-  const p = d.packs; const order = [...CLUB_PACKS, ACADEMY_PACK];
+  const p = d.packs; const packs = packsShown(FOURTH_PACK in p.sizeNow); const order = [...packs, ACADEMY_PACK]; const paced = packs.filter((k) => k !== NO_PACK);
   const max = Math.max(1, ...p.months.map((m, i) => order.reduce((s, k) => s + (p.packMonthKm[k]?.[i] ?? 0), 0)));
   const totalKm = p.share.reduce((s, r) => s + r.km, 0); const totalR = p.share.reduce((s, r) => s + r.runners, 0);
   const top = [...p.share].sort((a, b) => b.km - a.km)[0];
@@ -505,7 +508,7 @@ function Packs({ d }: { d: Data }) {
       <Card>
         <div className="grid grid-cols-[78px_62px_1fr] pb-1 text-[10.5px] font-extrabold text-ink-400"><span /><span>{tn('runners')}</span><span>{tn('kmUnit')}</span></div>
         {p.share.map((r) => (
-          <Link key={r.pack} href={/\d$/.test(r.pack) ? `/dashboard/packs/${r.pack.slice(-1)}` : '/dashboard/academy'} className="grid grid-cols-[78px_62px_1fr] items-center border-b border-[#F5F6F8] py-2 last:border-0">
+          <Link key={r.pack} href={packHref(r.pack, '/dashboard/academy')} className="grid grid-cols-[78px_62px_1fr] items-center border-b border-[#F5F6F8] py-2 last:border-0">
             <span className="flex items-center gap-[5px] text-xs font-bold"><i className="h-2 w-2 rounded-[3px]" style={{ background: PACK_COLOR[r.pack] }} />{packLabel(tn, r.pack)}</span>
             <span className="flex flex-col leading-tight"><b className="text-[14px] font-black text-ink-900"><B>{r.runners}</B></b><span className="text-[10.5px] text-ink-400">{tn.rich('ofRunners', { pct: Math.round((r.runners / totalR) * 100), num })}</span></span>
             <span className="flex items-center gap-2">
@@ -519,13 +522,13 @@ function Packs({ d }: { d: Data }) {
       </Card>
       <Sub>{tn('medianPace')}</Sub>
       <Card>
-        <PaceChart months={p.months} mon={(m) => mon(tn, m)} series={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_LINE[k], values: p.pace[k] }))} />
-        <Legend items={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_LINE[k] }))} />
+        <PaceChart months={p.months} mon={(m) => mon(tn, m)} series={paced.map((k) => ({ label: packLabel(tn, k), color: PACK_LINE[k], values: p.pace[k] }))} />
+        <Legend items={paced.map((k) => ({ label: packLabel(tn, k), color: PACK_LINE[k] }))} />
         <Insight tone="y">{tn('paceNote')}</Insight>
       </Card>
       <Sub>{tn('membersPerPack')}</Sub>
       <Card>
-        {CLUB_PACKS.map((k) => (
+        {packs.map((k) => (
           <div key={k} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
             <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_COLOR[k] }} /><b className="flex-1">{packLabel(tn, k)}</b>
             <span className="font-extrabold"><B>{p.sizeAtLaunch[k]}</B> ← <B>{p.sizeNow[k]}</B></span>

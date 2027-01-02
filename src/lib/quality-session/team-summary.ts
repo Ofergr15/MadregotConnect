@@ -54,6 +54,8 @@ export const MIN_PEOPLE = 4;
 /** When a day's answers are counted: the next morning, with the push (QUALITY_SUMMARY_HOUR). */
 const ANSWERS_AT = '08:00';
 const PACKS: Pack[] = [1, 2, 3];
+/** The fourth pack runs pack 3's list. */
+const listOf = (p: Pack) => Math.min(p, 3) as 1 | 2 | 3;
 /** Days worked on side by side, and ids in one address. */
 const DAYS_AT_ONCE = 3;
 const IDS = 100;
@@ -123,7 +125,7 @@ function sessionOf(workouts: ParsedWorkout[] | undefined, weekStart: string, dat
     keys: new Set(list.flatMap((w) => w.workoutKey ?? [])),
   };
 }
-const inPack = (week: Week, pack: Pack, date: string, moved?: Moves) => sessionOf(workoutPlanForGroup(week.club, pack)?.workouts, weekOf(date), date, moved);
+const inPack = (week: Week, pack: Pack, date: string, moved?: Moves) => sessionOf(workoutPlanForGroup(week.club, listOf(pack))?.workouts, weekOf(date), date, moved);
 const inOwn = (own: unknown, date: string, moved?: Moves) =>
   PACKS.map((p) => sessionOf(workoutPlanForGroup(own, p)?.workouts, weekOf(date), date, moved)).find((x) => x) ?? null; // one list, whatever pack it is stored under
 
@@ -314,7 +316,7 @@ async function summarizeDay(db: Db, club: Club, date: string, week: Week, now: D
   for (const p of people) {
     const { pack } = packOf(p.id);
     const own = week.own.get(p.id), moved = week.moved.get(p.id);
-    const plan = own !== undefined ? inOwn(own, date, moved) : pack && !club.youth.has(p.id) ? (moved ? inPack(week, pack, date, moved) : clubs.get(pack)) : null;
+    const plan = own !== undefined ? inOwn(own, date, moved) : pack && !club.youth.has(p.id) ? (moved ? inPack(week, pack, date, moved) : clubs.get(listOf(pack))) : null;
     if (!plan) continue;
     const band = own !== undefined && p.is_academy ? club.bands.find((b) => b.id === p.academy_band_id) : undefined;
     const key = band ? `level-${band.band_number}` : pack ? `pack-${pack}` : null;

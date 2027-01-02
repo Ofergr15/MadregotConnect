@@ -2,37 +2,23 @@
 // and 6): ONE thing to do next, highest priority first, each with a ⋯ that can
 // snooze it until tomorrow or dismiss it for good.
 //
-//   pair     unpaired trainees + a coach with free seats → "לשבץ את X ו־Y אצל Z?"
+//   pair     unpaired trainees + the coach with the fewest → "לשבץ את X ו־Y אצל Z?"
 //   write    a trainee who hasn't run for a while → "לכתוב ל־X"
 //   resend   workouts that didn't reach the watch → to the watches tab
 //
 // Pure: the inputs are the payloads the home already has; the snooze/dismiss
 // store is a plain object the component keeps in localStorage.
 
-export interface CapacityCoach {
+export interface CoachLoad {
   coachId: string | null;
   coachName: string | null;
   trainees: number;
 }
 
-/** Seats left for a coach under the academy's per-coach capacity. */
-export function freeSeats(coach: CapacityCoach, capacity: number): number {
-  return Math.max(0, capacity - coach.trainees);
-}
-
-/**
- * The coach to recommend for `need` trainees: the most free seats among those
- * who can take all of them, else the most free seats of anyone with at least
- * one. Ties go to the lighter caseload, then the name, so it is stable.
- */
-export function recommendCoach<C extends CapacityCoach>(coaches: C[], capacity: number, need = 1): C | null {
-  const real = coaches.filter((c) => !!c.coachId && freeSeats(c, capacity) > 0);
-  if (!real.length) return null;
-  const order = (a: C, b: C) =>
-    freeSeats(b, capacity) - freeSeats(a, capacity) || a.trainees - b.trainees
-    || (a.coachName || '').localeCompare(b.coachName || '');
-  const all = real.filter((c) => freeSeats(c, capacity) >= need).sort(order);
-  return all[0] ?? real.sort(order)[0];
+/** The coach to recommend: whoever has the fewest trainees, then the name. Nobody is ever "full" (the owner, 2.1.2027). */
+export function recommendCoach<C extends CoachLoad>(coaches: C[]): C | null {
+  return coaches.filter((c) => !!c.coachId)
+    .sort((a, b) => a.trainees - b.trainees || (a.coachName || '').localeCompare(b.coachName || ''))[0] ?? null;
 }
 
 export type SuggestionKind = 'pair' | 'write' | 'resend';
@@ -72,11 +58,10 @@ const daysSince = (day: string, today: string) =>
   Math.max(0, Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${day.slice(0, 10)}T12:00:00Z`)) / 86_400_000));
 
 export function buildSuggestions({
-  members, coaches, capacity, isManager, dispatch = [], today,
+  members, coaches, isManager, dispatch = [], today,
 }: {
   members: SuggestionMember[];
-  coaches: CapacityCoach[];
-  capacity: number;
+  coaches: CoachLoad[];
   /** Pairing is the manager's call; a coach only gets suggestions about their own trainees. */
   isManager: boolean;
   /** Dispatch rows the coach should act on, this week. */
@@ -87,16 +72,16 @@ export function buildSuggestions({
   const out: Suggestion[] = [];
   const approved = members.filter((m) => m.approved);
 
-  // (a) Pair the unpaired with the coach who has room.
+  // (a) Pair the unpaired with the coach who has the fewest trainees.
   if (isManager) {
     const unpaired = approved
       // "Without a coach" = no coach at all; a shared trainee is paired twice over.
       .filter((m) => (m.academyCoachIds ?? (m.academyCoachId ? [m.academyCoachId] : [])).length === 0)
       .sort((a, b) => (a.academyJoinedOn || '').localeCompare(b.academyJoinedOn || '') || a.name.localeCompare(b.name));
     if (unpaired.length) {
-      const coach = recommendCoach(coaches, capacity, Math.min(2, unpaired.length));
+      const coach = recommendCoach(coaches);
       if (coach?.coachId) {
-        const take = unpaired.slice(0, Math.min(2, freeSeats(coach, capacity)));
+        const take = unpaired.slice(0, 2);
         const names = take.map((m) => first(m.name));
         const longest = take[0].academyJoinedOn ? daysSince(take[0].academyJoinedOn, today) : null;
         const c = first(coach.coachName);
@@ -104,10 +89,7 @@ export function buildSuggestions({
           key: `pair:${take.map((m) => m.athleteId).sort().join(',')}`,
           kind: 'pair',
           title: take.length === 2 ? `לשבץ את ${names[0]} ו־${names[1]} אצל ${c}?` : `לשבץ את ${names[0]} אצל ${c}?`,
-          sub: [
-            longest !== null && longest > 0 ? `בלי מאמן ${longest === 1 ? 'יום' : `${longest} ימים`}` : 'בלי מאמן',
-            `${c} פנוי`,
-          ].join(' · '),
+          sub: longest !== null && longest > 0 ? `בלי מאמן ${longest === 1 ? 'יום' : `${longest} ימים`}` : 'בלי מאמן',
           primary: take.length === 2 ? 'לשבץ שניהם' : 'לשבץ',
           people: take.map((m) => ({ id: m.athleteId, name: m.name })),
           coachId: coach.coachId,
