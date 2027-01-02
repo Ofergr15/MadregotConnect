@@ -819,6 +819,10 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded staff read, **2026-12-31** (owner decision 31.12): a member's own answer "אין לי Garmin" (`athletes.setup_progress.garmin = 'none'`)
+reaches staff as `garmin: connected | none | missing` on `GET /api/admin/entry-queue`, whose staff gate is unchanged. A full connection is Garmin,
+unless the person said they have none: `garminStanding()` is the one rule. Beside it `connection` (full, or partial and what is left). Contract `docs/native-contracts/garmin-standing.md`.
+
 Recorded staff read, **2026-12-22** (gap 7, flag `survey_by_pack`, club scope, default off; no migration):
 `GET /api/surveys/:id/by-pack` (`requireStaff`; members 403, flag off 404) gives a poll's results per pack:
 members asked, answered and the count per option — **counts only**, no name and no athlete id. Not a widening:
