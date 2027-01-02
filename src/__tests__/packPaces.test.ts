@@ -100,3 +100,38 @@ it('a whole day: a warm-up for all, a repeat with a rest in it; each pace once, 
     expect(d.steps.map((s) => s.packPaces)).toEqual([[all, all, all], ['3:30', '3:40', '3:50'], [null, null, null], [all, all, all]]);
   }
 });
+
+describe('the fourth pack\'s own pace, the triple bracket of the note', () => {
+  const four = [...GROUPS, { id: 'g4', name: 'דבוקה 4' }];
+  const answers = (stored: unknown) => [
+    buildOverview({ weekStart: WEEK, plan: { id: 'p', parsed_workouts: stored }, groups: four, memberCounts: new Map() }),
+    buildPacksNumbers({ weekStart: WEEK, today: WEEK, plan: { parsed_workouts: stored }, packs: four.map((g) => ({ name: g.name, week: null })) }),
+  ];
+  const note = (n: string) => ({ notes: `${n} (((4:00)))` });
+  const numbers = { group2Pace: at(220), group3Pace: at(230) };
+  const weeks: Array<[string, unknown]> = [
+    ['one list', oneList(day([warmUp, paced(210, { ...numbers, ...note('3:30 (3:40) ((3:50))') }), rest]))],
+    ['a list per pack', perPack([day([warmUp, paced(210, note('3:30')), rest])], [day([warmUp, paced(220, note('3:40')), rest])], [day([warmUp, paced(230, note('3:50')), rest])])],
+  ];
+  it.each(weeks)('%s: beside the three, and on the fourth pack\'s own day', (_, stored) => {
+    for (const a of answers(stored)) {
+      const d = a.days[0];
+      expect(d.packPaces).toEqual(['4:40–5:15 · 3:30', '4:40–5:15 · 3:40', '4:40–5:15 · 3:50']); // three: an installed app reads exactly three
+      expect(d.fourthPace).toBe('4:40–5:15 · 4:00');
+      expect(d.steps.map((s) => s.fourthPace)).toEqual([undefined, '4:00', undefined]);
+      expect(a.packs[3].index).toBe(4);
+      expect(a.packs[3].days[0]).toMatchObject({ paceText: '4:40–5:15 · 4:00' });
+      expect(a.packs[3].days[0].packPaces).toBeUndefined();
+    }
+    expect((answers(stored)[1].packs[3].days[0] as { steps: Array<{ paceText: string | null }> }).steps.map((s) => s.paceText)).toEqual(['4:40–5:15', '4:00', null]);
+  });
+
+  it('none is written: no field, and the fourth pack runs pack 3\'s', () => {
+    for (const n of ['3:30 (3:40) ((3:50))', '3:30 (3:40) ((3:50)) (((4:75)))']) {
+      for (const a of answers(oneList(day([paced(210, { ...numbers, notes: n })])))) {
+        expect(a.days[0]).not.toHaveProperty('fourthPace');
+        expect(a.packs[3].days[0].paceText).toBe('3:50');
+      }
+    }
+  });
+});
