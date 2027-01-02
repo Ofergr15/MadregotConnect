@@ -599,7 +599,7 @@ export function Header() {
               Navigation lives in the bottom tab bar; these are the only header
               actions on the phone. */}
           <div className={cn('md:hidden flex items-center', shelterOn ? 'gap-1' : 'gap-2')}>
-            <ShelterButton />
+            <ShelterButton className="max-[374px]:px-2" />
             {/* Before the bell, not after: the eye lands on the start of the row.
                 A brand-colour ring now, not a red alarm. Self-hiding — see SetupPill. */}
             {isAthlete && <SetupPill />}
@@ -650,7 +650,9 @@ export function Header() {
               href="/dashboard/search"
               aria-label={t('search')}
               className={cn(
-                'flex items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
+                // The feed's name is beside the logo: with the shelter button too there is no room. The "More" sheet has search.
+                shelterOn && pathname === '/feed' ? 'hidden' : 'flex',
+                'items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
                 'bg-card text-brand-600',
               )}
             >
