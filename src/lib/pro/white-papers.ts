@@ -79,6 +79,21 @@ export function classifyUpload(
   return { ok: false, error: 'file must be a PDF or an image (jpeg, png, webp, heic)' };
 }
 
+/** Where a file waits between the phone's PUT and the POST that publishes it. Never a path `isPaperPath` accepts, so it is never signed for reading. */
+export const INCOMING_FOLDER = 'white-papers-incoming';
+export const incomingPath = (uploadId: string) => `${INCOMING_FOLDER}/${uploadId}`;
+/** A sent file nobody published is removed after this. The upload address itself lives 2 hours. */
+export const INCOMING_KEEP_MS = 24 * 60 * 60 * 1000;
+
+/** What is asked before a file is sent straight to storage: its declared type and size. The bytes are checked when it is published. */
+export function checkDeclared(type: unknown, size: unknown): { ok: true; mime: string; kind: FileKind } | { ok: false; status: number; code: string; error: string } {
+  if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) return { ok: false, status: 400, code: 'bad_request', error: 'size must be the file size in bytes' };
+  if (size > MAX_FILE_BYTES) return { ok: false, status: 413, code: 'too_large', error: 'file is too large (max 15MB)' };
+  if (type === PDF_MIME) return { ok: true, mime: PDF_MIME, kind: 'pdf' };
+  if (typeof type === 'string' && (IMAGE_INPUT_MIMES as readonly string[]).includes(type)) return { ok: true, mime: type, kind: 'image' };
+  return { ok: false, status: 400, code: 'bad_request', error: 'file must be a PDF or an image (jpeg, png, webp, heic)' };
+}
+
 export interface WhitePaperMeta { title: string; body: string | null; audience: WhitePaperAudience }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');

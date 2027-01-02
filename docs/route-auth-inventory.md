@@ -731,6 +731,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/practice-videos` | GET,PUT | requireApprover, requireMember | verified |
 | `/api/pro/week` | GET | resolveVerifiedCaller | verified |
 | `/api/pro/white-papers/[id]` | DELETE | whitePapersGate | verified |
+| `/api/pro/white-papers/upload` | POST | whitePapersGate | verified |
 | `/api/pro/white-papers` | GET,POST | whitePapersGate | verified |
 | `/api/program-weeks` | GET,POST | requireSession | verified |
 | `/api/public/current-plan` | GET | - | allowlisted |
