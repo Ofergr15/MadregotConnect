@@ -39,7 +39,7 @@ beforeEach(() => { club.on = true; stream.mockReset(); });
 
 describe('what the model is told', () => {
   it('the club: its prompt, to the byte', () => {
-    expect(createHash('sha256').update(WORKOUT_PARSER_SYSTEM_PROMPT).digest('hex')).toBe('59d336d23512fd0727d366310f7a98a1606e68029e37445c858e9d7b84bcf72c');
+    expect(createHash('sha256').update(WORKOUT_PARSER_SYSTEM_PROMPT).digest('hex')).toBe('d9d14aa7838cc9e3b54bb33208e78574b89b56ddc18574c99805487318208646');
     expect(WORKOUT_PARSER_SYSTEM_PROMPT).toContain('3x[interval 45s pace 225-235, rest]');
     expect(WORKOUT_PARSER_SYSTEM_PROMPT).not.toContain('"written"');
   });

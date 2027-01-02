@@ -4,7 +4,7 @@ exports[`entry_same_result off: byte for byte > loose 1`] = `
 {
   "answer": "20a2445db01d718e",
   "asked": [
-    "c4f19b5842966522",
+    "0b69c337f0669432",
   ],
   "status": 200,
   "way": "loose",
@@ -15,7 +15,7 @@ exports[`entry_same_result off: byte for byte > pdf 1`] = `
 {
   "answer": "20a2445db01d718e",
   "asked": [
-    "6134aff6c2e80fc7",
+    "7c028e7a4eaeeb4f",
   ],
   "status": 200,
   "way": "pdf",
@@ -26,7 +26,7 @@ exports[`entry_same_result off: byte for byte > photo 1`] = `
 {
   "answer": "20a2445db01d718e",
   "asked": [
-    "d770409a73c45a7f",
+    "337d078b9184354c",
   ],
   "status": 200,
   "way": "photo",

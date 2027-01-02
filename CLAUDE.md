@@ -1307,6 +1307,10 @@ Known latent issue: the vision call is non-streaming at `max_tokens: 24000`. The
 Anthropic SDK guidance is to stream above ~16K to avoid HTTP timeouts. Streaming would
 also give better failure behavior against the 300s ceiling.
 
+**A warm-up, a race or a test, and a cool-down of one day are ONE workout** (Ofer, 2027-01-02). The prompt used to ask for three parts, and the
+watch got three workouts. `onePractice` (`lib/plans/one-practice.ts`) joins a reading that still comes cut, and a club draft saved before. A day
+that already went out in parts is left alone: deliveries and matched runs point at its keys. Morning and evening stay two.
+
 ## Garmin integration
 
 Unofficial API via the `garmin-connect` package — no official partner API, so it can
