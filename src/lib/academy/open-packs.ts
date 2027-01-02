@@ -8,7 +8,7 @@ import { isOpenedPack, levelName, isClubNumber } from './bands';
 import { INJURED_KIND, isInjuredBand, keptOutOf, ONLINE_NO_PACK } from './injured-band';
 import { followPack, packOfAnother, type PackCoach } from './pack-coach';
 import { isAcademyManager } from './pairing-server';
-import { isRosterTrainee } from './roster-trainee';
+import { isRosterTrainee, waitsForAnswer } from './roster-trainee';
 import { coachIdsByTrainee, coachesTrainee, type LegacyCoachRow } from './trainee-coaches';
 
 /**
@@ -120,9 +120,9 @@ export async function editPack(db: Db, row: PackRow, change: { name?: string; pu
 }
 
 const peopleIn = async (db: Db, id: string): Promise<number> => {
-  const { data, error } = await db.from('athletes').select('id, is_academy, approved, status').eq('coach_id', COACH_ID).eq('academy_band_id', id);
+  const { data, error } = await db.from('athletes').select('id, is_academy, approved, status, onboarding_status').eq('coach_id', COACH_ID).eq('academy_band_id', id);
   if (error) throw error;
-  return ((data ?? []) as Array<Parameters<typeof isRosterTrainee>[0]>).filter(isRosterTrainee).length;
+  return ((data ?? []) as Array<Parameters<typeof isRosterTrainee>[0]>).filter((p) => isRosterTrainee(p) || waitsForAnswer(p)).length;
 };
 
 /** Only an empty pack closes: nobody loses their pack, and their paces with it, by somebody else's press. */
@@ -150,7 +150,7 @@ export type PackAdded = { athleteId: string; ok: true; /** Theirs now, with the 
  */
 export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, asks: PackAsk[]): Promise<PackAdded[]> {
   const ids = asks.map((a) => a.athleteId);
-  const { data, error } = await db.from('athletes').select('id, is_academy, approved, status, academy_coach_id, academy_band_id').eq('coach_id', COACH_ID).in('id', ids);
+  const { data, error } = await db.from('athletes').select('id, is_academy, approved, status, onboarding_status, academy_coach_id, academy_band_id').eq('coach_id', COACH_ID).in('id', ids);
   if (error) throw error;
   type Person = Parameters<typeof isRosterTrainee>[0] & { id: string; academy_coach_id: string | null; academy_band_id: string | null };
   const people = new Map(((data ?? []) as unknown as Person[]).map((p) => [p.id, p]));
@@ -163,7 +163,8 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
     const p = people.get(athleteId);
     // To a coach, somebody who is not theirs and somebody who is not there read the same.
     if (coaches && (!p || !coachesTrainee(coaches, athleteId, caller.athleteId))) return no('not_yours');
-    if (!p || !isRosterTrainee(p)) return no('not_in_academy');
+    // Whoever still waits for an answer may be placed ahead by whoever runs the academy. It lets nobody in.
+    if (!p || !(isRosterTrainee(p) || (manager && waitsForAnswer(p)))) return no('not_in_academy');
     if (p.academy_band_id === packId) return { athleteId, ok: true };
     if (another) return no('pack_not_yours');
     if (kept.has(athleteId)) return no(ONLINE_NO_PACK);

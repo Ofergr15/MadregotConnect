@@ -57,7 +57,7 @@ export async function packOfAnother(db: Db, caller: VerifiedCaller, bandId: stri
 }
 
 /** These people to this coach alone. The coaches are told; the trainees are not. Who was moved. */
-async function handOver(db: Db, caller: VerifiedCaller, coach: PackCoach, people: Array<{ id: string; name: string | null; coaches: string[] }>): Promise<Set<string>> {
+async function handOver(db: Db, caller: VerifiedCaller, coach: PackCoach, people: Array<{ id: string; name: string | null; coaches: string[]; waits?: boolean }>): Promise<Set<string>> {
   const done = new Set<string>();
   const lost = new Map<string, string[]>();
   const gained: string[] = [];
@@ -67,6 +67,8 @@ async function handOver(db: Db, caller: VerifiedCaller, coach: PackCoach, people
     const r = await setPairCoaches(p.id, [coach.id], 'מאמן הדבוקה').catch((err: unknown) => { console.error('pack coach: not paired:', errorCode(err)); return null; });
     if (!r?.ok) continue;
     done.add(p.id);
+    // Nobody let them in yet: their coach hears of them at the acceptance (admit-server).
+    if (p.waits) continue;
     if (r.added.includes(coach.id)) gained.push(p.name ?? '');
     for (const c of r.removed) lost.set(c, [...(lost.get(c) ?? []), p.name ?? '']);
   }
@@ -100,11 +102,11 @@ export async function followPack(db: Db, caller: VerifiedCaller, bandId: string 
 }
 
 async function readPeople(db: Db, ids: string[]) {
-  const { data, error } = await db.from('athletes').select('id, name, is_academy, academy_band_id, academy_coach_id').eq('coach_id', COACH_ID).in('id', ids);
+  const { data, error } = await db.from('athletes').select('id, name, is_academy, approved, academy_band_id, academy_coach_id').eq('coach_id', COACH_ID).in('id', ids);
   if (error) throw error;
-  const rows = ((data ?? []) as Array<{ id: string; name: string | null; is_academy: boolean | null; academy_band_id: string | null; academy_coach_id: string | null }>).filter((r) => r.is_academy);
+  const rows = ((data ?? []) as Array<{ id: string; name: string | null; is_academy: boolean | null; approved: boolean | null; academy_band_id: string | null; academy_coach_id: string | null }>).filter((r) => r.is_academy);
   const sets = await coachIdsByTrainee(db, rows.map((r) => r.id), rows, { orThrow: true });
-  return rows.map((r) => ({ id: r.id, name: r.name, band: r.academy_band_id, coaches: coachesOf(sets, r.id) }));
+  return rows.map((r) => ({ id: r.id, name: r.name, band: r.academy_band_id, waits: r.approved === false, coaches: coachesOf(sets, r.id) }));
 }
 
 export type SetPackCoach =

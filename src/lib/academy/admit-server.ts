@@ -53,6 +53,20 @@ const NEEDS_126 = () =>
 
 type Card = { id: string; name: string; email: string | null; source?: string | null; athlete_id: string | null; invite_token?: string | null; invited_at?: string | null };
 
+/** The pack this account already has, when it still takes them: open, and they are not in ONLINE. */
+async function packSetAhead(db: ReturnType<typeof createServerClient>, athleteId: string): Promise<string | null> {
+  const own = await db.from('athletes').select('academy_band_id').eq('id', athleteId).maybeSingle();
+  if (own.error) {
+    if (isMissingColumn(own.error)) return null;
+    throw own.error;
+  }
+  const bandId = (own.data as { academy_band_id?: string | null } | null)?.academy_band_id;
+  if (!bandId) return null;
+  const { data, error } = await db.from('academy_bands').select('id, active').eq('id', bandId).maybeSingle();
+  if (error) throw error;
+  return data && (data as { active?: boolean | null }).active !== false && !(await onlineOf(db, [athleteId])).size ? bandId : null;
+}
+
 async function readCard(id: string): Promise<{ card: Card | null; hasInviteColumns: boolean }> {
   const supabase = createServerClient();
   const full = await supabase
@@ -178,7 +192,9 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     return NextResponse.json({ error: 'An under-21 member has no academy track', code: 'u21_member' }, { status: 400 });
   }
   // The pack, before anybody is let in: a wrong one is an answer, not half an acceptance.
-  const askedPack = typeof body?.bandId === 'string' && body.bandId ? body.bandId as string : null;
+  // An app that says nothing of a pack (up to 64) accepts into the one staff set ahead, with its coach.
+  const ahead = body?.bandId === undefined && track !== 'online' ? await packSetAhead(supabase, card.athlete_id) : null;
+  const askedPack = typeof body?.bandId === 'string' && body.bandId ? body.bandId as string : ahead;
   let pack: { id: string; name: string | null; pace_profile: unknown } | null = null;
   let packCoach: PackCoach | null = null;
   if (askedPack) {
@@ -192,7 +208,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     }
     const own = packCoachId(row);
     packCoach = (await standingCoaches(supabase, [own])).get(own ?? '') ?? null;
-    if (!manager && packCoach && packCoach.id !== caller.athleteId) {
+    if (!manager && !ahead && packCoach && packCoach.id !== caller.athleteId) {
       return NextResponse.json({ error: 'This pack is another coach’s', code: 'pack_not_yours' }, { status: 403 });
     }
   }
@@ -457,7 +473,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     // silently, so accept is where its coaches get the "טופס התאמה" heads-up, once (a card
     // accepted before is not told again).
     // A pairing that was not saved is told to the manager (`paired: false`), not to a coach who could not open the trainee.
-    ...coaches.filter((c) => c.id !== caller.athleteId && (paired || before.includes(c.id)) && (!before.includes(c.id) || moveInFirstAccept)).map((c) => notifyAthlete({
+    ...coaches.filter((c) => c.id !== caller.athleteId && (paired || before.includes(c.id)) && (!before.includes(c.id) || moveInFirstAccept || needsJoin)).map((c) => notifyAthlete({
       athleteId: c.id,
       kind: 'academy_trainee_assigned',
       actorAthleteId: caller.athleteId,
