@@ -32,6 +32,8 @@ describe('which shelter is nearest', () => {
   });
   it('far from every shelter in the list: nothing, never a shelter in another town', () => {
     expect(nearest({ lat: 31.25, lng: 34.79 }, shelters, river)).toEqual([]);
+    // Anne Frank street in Ramat Gan, Givatayim, Holon: near our shelters, but not in the city whose list this is.
+    for (const [lat, lng] of [[32.0925, 34.811], [32.072, 34.811], [32.018, 34.779]]) expect(nearest({ lat, lng }, shelters, river)).toEqual([]);
   });
   it('a shelter that cannot be reached in time says so', () => {
     expect(nearest({ lat: 32.101, lng: 34.818 }, shelters, river)[0].inTime).toBe(false);
@@ -56,6 +58,13 @@ describe("the city's list", () => {
   });
   it('no hours written is "not known", except a concrete box with no door', () => {
     expect([opensOf('', 'מקלט', ''), opensOf('', 'מיגונית', '')]).toEqual(['unknown', 'always']);
+  });
+  it('inside a school, a kindergarten or a community building: only once the city writes when it opens', () => {
+    for (const kind of ['מקלט פנימי בשטח בית ספר', 'מתקן מיגון גני ילדים', 'מתקן מיגון קהילה', 'מתקן מיגון רווחה']) {
+      expect(opensOf('', kind, ''), kind).toBeNull();
+      expect(opensOf('פתיחה אוטומטית בשעת חירום', kind, ''), kind).toBe('auto');
+    }
+    expect(opensOf('', 'מקלט ציבורי במוסדות חינוך', '')).toBe('unknown');
   });
   it('the saved copy is whole and carries no phone number', () => {
     expect(shelters.length).toBeGreaterThan(MIN_SHELTERS);

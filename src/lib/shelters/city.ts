@@ -40,9 +40,14 @@ interface Feature { attributes?: Attributes; geometry?: { x?: number; y?: number
 
 const text = (v: unknown) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
 
+/** Inside a school, a kindergarten, a welfare or a community building. The city added some 200 of these on the night of 2.1.2027 with no word on
+ *  when they open, and a gate or a door can be locked. They come in by themselves once the city writes an opening. */
+const INSIDE = /בית ספר|גני ילדים|מיגון רווחה|מיגון קהילה/;
+
 /** null = it may be shut when somebody arrives. */
 export function opensOf(opening: string, kind: string, note: string): ShelterOpens | null {
   if (/אינה להולכי רגל|השער סגור|בדר"כ סגור|ו?שבת המקום סגור|למנויים בלבד/.test(note)) return null;
+  if (!opening && INSIDE.test(kind)) return null;
   // A מיגונית is a concrete box with no door.
   if (!opening) return kind === 'מיגונית' ? 'always' : 'unknown';
   if (/ידני|סגור|מנויים|לתושבים|אין כניסה/.test(opening)) return null;

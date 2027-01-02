@@ -2,6 +2,7 @@
 // The iPhone app has the same rules in Swift (Features/Shelter/ShelterRules.swift); shelterNearest.test.ts holds the
 // cases both are checked against.
 
+import border from './border.json';
 import type { Shelter } from './city';
 
 export interface Spot { lat: number; lng: number }
@@ -16,8 +17,6 @@ export const STREET_FACTOR = 1.3;
 /** Home Front Command gives Tel Aviv a minute and a half. A quarter of a minute goes on noticing and looking at the
  *  phone; the rest is a run at a pace somebody tired can hold (2.7 m/s, about 6:10 a km). Our estimate. */
 export const SIREN_REACH_M = 200;
-/** Farther than this from every shelter in the list = not in Tel Aviv. */
-export const CITY_REACH_M = 3000;
 /** A shelter the city does not say is open has to be this much nearer to come first. */
 export const UNKNOWN_COST_M = 200;
 /** A location vaguer than this can name the wrong shelter. */
@@ -44,6 +43,17 @@ export function wayMetres(a: Spot, b: Spot, river: River): number {
   return Math.min(...river.bridges.map(([lat, lng]) => metres(a, { lat, lng }) + metres({ lat, lng }, b)));
 }
 
+/** Inside Tel Aviv-Yafo, by the city's own border (its layer 890). The list is this city's alone: across the border its nearest shelter is not the
+ *  nearest one (2.1.2027: somebody 83 m from a shelter in Ramat Gan was sent back to Tel Aviv). */
+export function inCity(at: Spot): boolean {
+  let inside = false;
+  for (let i = 0, j = border.length - 1; i < border.length; j = i++) {
+    const [aLat, aLng] = border[i], [bLat, bLng] = border[j];
+    if ((aLat > at.lat) !== (bLat > at.lat) && at.lng < ((bLng - aLng) * (at.lat - aLat)) / (bLat - aLat) + aLng) inside = !inside;
+  }
+  return inside;
+}
+
 export const HEADINGS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const;
 export type Heading = (typeof HEADINGS)[number];
 export function headingTo(a: Spot, b: Spot): Heading {
@@ -62,10 +72,10 @@ export interface Near {
 
 /** The nearest first. Empty = outside Tel Aviv. */
 export function nearest(at: Spot, shelters: Shelter[], river: River, count = 3): Near[] {
+  if (!inCity(at)) return [];
   // The straight line is never longer than the way, so only the closest few dozen need the river.
   const close = shelters
     .map((shelter) => ({ shelter, air: metres(at, shelter) }))
-    .filter((x) => x.air <= CITY_REACH_M)
     .sort((x, y) => x.air - y.air)
     .slice(0, 60);
   return close

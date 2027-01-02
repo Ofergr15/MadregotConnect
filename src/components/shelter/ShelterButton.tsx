@@ -12,6 +12,9 @@ import { useSpot, type SpotState } from './use-spot';
 
 /** The emergency map of every town. Ours is Tel Aviv's list only. */
 const NATIONAL_MAP = 'https://www.govmap.gov.il/sites/emergency-services/index.html';
+/** Google's documented search link: around wherever the phone is, so our link doesn't say where. In Ramat Gan it listed the town's numbered shelters (2.1.2027). */
+const GOOGLE_SEARCH = 'https://www.google.com/maps/search/?api=1&query=%D7%9E%D7%A7%D7%9C%D7%98%20%D7%A6%D7%99%D7%91%D7%95%D7%A8%D7%99';
+/** Good only with Waze installed: on a computer the same link opened the map of Beer Sheva (2.1.2027). */
 const WAZE_SEARCH = 'https://waze.com/ul?q=%D7%9E%D7%A7%D7%9C%D7%98';
 const LAST_ANSWER = 'shelter_button_on';
 
@@ -101,7 +104,7 @@ function First({ near, state, start }: { near: Near[] | null; state: SpotState; 
   return (
     <a
       className={box} data-testid="shelter-first"
-      href={first ? googleMapsUrl(first.shelter) : NATIONAL_MAP} target="_blank" rel="noopener noreferrer"
+      href={first ? googleMapsUrl(first.shelter) : GOOGLE_SEARCH} target="_blank" rel="noopener noreferrer"
       aria-label={first ? `${t('goTo', { name: first.shelter.name })}. ${words.sub}` : undefined}
     >
       {text}
@@ -121,6 +124,7 @@ function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | 
         <p className="mt-1 text-[16px] leading-relaxed">{t('alertTime')} {t('alertTown')}</p>
         <p className="mt-1 text-[16px] leading-relaxed">{t('alertOpen')}</p>
       </div>
+      {!!near?.length && <p className="text-[14px] text-ink-700">{t('cityOnly')}</p>}
       {vague && <p className="text-[14px] font-bold text-accent-red">{t('vague')}</p>}
       {near && near.length > 1 && (
         <ul className="divide-y divide-ink-200 border-y border-ink-200">
@@ -140,6 +144,7 @@ function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | 
       )}
       <div>
         <a className={link} href={NATIONAL_MAP} target="_blank" rel="noopener noreferrer">{t('national')}</a>
+        <a className={link} href={GOOGLE_SEARCH} target="_blank" rel="noopener noreferrer">{t('google')}</a>
         <a className={link} href={WAZE_SEARCH} target="_blank" rel="noopener noreferrer">{t('waze')}</a>
       </div>
       <p className="text-[13px] leading-relaxed text-ink-500">
