@@ -21,6 +21,9 @@ const deletes: string[] = [];
 const uploads: Array<{ path: string; type: string; bytes: number }> = [];
 const removed: string[] = [];
 let sharpFails = false;
+/** What was PUT straight to storage, by path. `size` stands in for a big file. */
+let sent: Record<string, { bytes: Uint8Array; size?: number; at?: string }> = {};
+let uploadFails = false;
 
 const missingCol = { code: '42703', message: 'column content_items.category does not exist' };
 function builder(table: string) {
@@ -49,9 +52,15 @@ function builder(table: string) {
 }
 const storage = {
   from: () => ({
-    upload: async (path: string, buf: Buffer, o: { contentType: string }) => { uploads.push({ path, type: o.contentType, bytes: buf.length }); return { error: null }; },
-    remove: async (paths: string[]) => { removed.push(...paths); return { error: null }; },
+    upload: async (path: string, buf: Buffer, o: { contentType: string }) => { if (uploadFails) return { error: { message: 'storage down' } }; uploads.push({ path, type: o.contentType, bytes: buf.length }); return { error: null }; },
+    remove: async (paths: string[]) => { removed.push(...paths); for (const p of paths) delete sent[p]; return { error: null }; },
     createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${path}` }, error: null }),
+    createSignedUploadUrl: async (path: string) => (missing ? { data: null, error: { message: 'Bucket not found' } } : { data: { signedUrl: `https://put/${path}` }, error: null }),
+    list: async (folder: string, o: { search?: string }) => ({
+      data: Object.entries(sent).filter(([p]) => p.startsWith(`${folder}/`) && p.includes(o.search ?? ''))
+        .map(([p, f]) => ({ name: p.slice(folder.length + 1), created_at: f.at ?? new Date().toISOString(), metadata: { size: f.size ?? f.bytes.length } })), error: null,
+    }),
+    download: async (path: string) => ({ data: new Blob([sent[path].bytes as BlobPart]), error: null }),
     createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })), error: null }),
   }),
 };
@@ -86,7 +95,7 @@ const ID_ACAD = '22222222-2222-4222-8222-222222222222';
 const ID_OTHER = '33333333-3333-4333-8333-333333333333';
 
 beforeEach(() => {
-  caller = runner; flagOn = true; pdfOn = true; missing = false; athletesFail = false; sharpFails = false;
+  caller = runner; flagOn = true; pdfOn = true; missing = false; athletesFail = false; sharpFails = false; sent = {}; uploadFails = false;
   inserts.length = 0; deletes.length = 0; uploads.length = 0; removed.length = 0;
   tables = {
     athletes: [
@@ -356,6 +365,92 @@ describe('POST /api/pro/white-papers', () => {
     const res = await list.POST(form({ title: 'x' }, { bytes: PDF, type: 'application/pdf' }));
     expect(res.status).toBe(503);
     expect(removed).toEqual([uploads[0].path]);
+  });
+});
+
+describe('a file sent straight to storage (over what the host lets through)', () => {
+  const json = (path: string, body: unknown) => new Request(`http://x/api/pro/white-papers${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const start = async (body: unknown) => (await import('@/app/api/pro/white-papers/upload/route')).POST(json('/upload', body));
+  const finish = async (body: unknown) => (await routes()).list.POST(json('', body));
+  const PDF_TYPE = 'application/pdf';
+  const MB = 1024 * 1024;
+  const waits = (id: string) => `white-papers-incoming/${id}`;
+
+  it('a 12 MB PDF: an address, then the paper; the sent copy is gone', async () => {
+    caller = admin;
+    const res = await start({ type: PDF_TYPE, size: 12 * MB });
+    expect(res.status).toBe(200);
+    const { uploadId, url, contentType } = await res.json();
+    expect([url, contentType]).toEqual([`https://put/${waits(uploadId)}`, PDF_TYPE]);
+    const big = new Uint8Array(12 * MB); big.set(PDF);
+    sent[waits(uploadId)] = { bytes: big };
+    const done = await finish({ uploadId, type: PDF_TYPE, title: 'סיכום', audience: 'club' });
+    expect(done.status).toBe(201);
+    expect(uploads[0]).toMatchObject({ type: PDF_TYPE, bytes: 12 * MB });
+    expect(inserts[0]).toMatchObject({ audience: 'club', title: 'סיכום', file_bytes: 12 * MB, file_path: uploads[0].path });
+    expect(isPaperPath(uploads[0].path)).toBe(true);
+    expect(isPaperPath(waits(uploadId))).toBe(false);
+    expect(sent).toEqual({});
+  });
+  it('the same callers as the plain upload, on both steps', async () => {
+    const ask = { type: PDF_TYPE, size: 5 };
+    const end = { uploadId: ID_CLUB, type: PDF_TYPE, title: 'x' };
+    sent[waits(ID_CLUB)] = { bytes: PDF };
+    caller = null;
+    expect([(await start(ask)).status, (await finish(end)).status]).toEqual([401, 401]);
+    for (const c of [runner, trainee, staff, manager, { ...admin, viewingAsBy: 'x' }]) {
+      caller = c;
+      expect([(await start(ask)).status, (await finish(end)).status]).toEqual([403, 403]);
+    }
+    caller = admin; flagOn = false;
+    expect([(await start(ask)).status, (await finish(end)).status]).toEqual([404, 404]);
+    expect(inserts).toHaveLength(0);
+    flagOn = true; openToStaff(); caller = manager;
+    expect((await finish({ ...end, audience: 'club' })).status).toBe(403);
+  });
+  it('the address is refused for a wrong type, no size, over 15 MB, a PDF while PDFs are off, and before 421', async () => {
+    caller = admin;
+    const code = async (b: unknown) => { const r = await start(b); return [r.status, (await r.json()).code]; };
+    expect(await code({ type: 'text/html', size: 5 })).toEqual([400, 'bad_request']);
+    expect(await code({ type: PDF_TYPE })).toEqual([400, 'bad_request']);
+    expect(await code(null)).toEqual([400, 'bad_request']);
+    expect(await code({ type: PDF_TYPE, size: MAX_FILE_BYTES + 1 })).toEqual([413, 'too_large']);
+    pdfOn = false;
+    expect(await code({ type: PDF_TYPE, size: 5 })).toEqual([400, 'pdf_off']);
+    expect((await start({ type: 'image/jpeg', size: 5 })).status).toBe(200);
+    missing = true;
+    expect(await code({ type: 'image/jpeg', size: 5 })).toEqual([503, 'unavailable']);
+  });
+  it('what arrived is what is checked: nothing there, bigger than it said, not a PDF', async () => {
+    caller = admin;
+    const code = async (b: Row = {}) => { const r = await finish({ uploadId: ID_CLUB, type: PDF_TYPE, title: 'x', ...b }); return [r.status, (await r.json()).code]; };
+    expect(await code()).toEqual([409, 'not_uploaded']);
+    expect(await code({ uploadId: '../x' })).toEqual([400, 'bad_request']);
+    sent[waits(ID_CLUB)] = { bytes: PDF, size: MAX_FILE_BYTES + 1 };
+    expect(await code()).toEqual([413, 'too_large']);
+    expect(sent).toEqual({});
+    sent[waits(ID_CLUB)] = { bytes: PNG };
+    expect(await code()).toEqual([400, 'bad_request']);
+    expect(sent).toEqual({});
+    expect([uploads.length, inserts.length]).toEqual([0, 0]);
+  });
+  it('an error of ours keeps the sent file for another try', async () => {
+    caller = admin; uploadFails = true;
+    sent[waits(ID_CLUB)] = { bytes: PDF };
+    expect((await finish({ uploadId: ID_CLUB, type: PDF_TYPE, title: 'x' })).status).toBe(500);
+    expect(Object.keys(sent)).toEqual([waits(ID_CLUB)]);
+    uploadFails = false;
+    expect((await finish({ uploadId: ID_CLUB, type: PDF_TYPE, title: 'x' })).status).toBe(201);
+  });
+  it('a file nobody published is removed after a day, and only from the waiting folder', async () => {
+    caller = admin;
+    sent = {
+      [waits('old')]: { bytes: PDF, at: new Date(Date.now() - 25 * 3600_000).toISOString() },
+      [waits('new')]: { bytes: PDF },
+      'white-papers/old.pdf': { bytes: PDF, at: '2026-01-01T00:00:00Z' },
+    };
+    await start({ type: PDF_TYPE, size: 5 });
+    expect(removed).toEqual([waits('old')]);
   });
 });
 

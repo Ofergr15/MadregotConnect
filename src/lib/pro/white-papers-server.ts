@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorCode } from '@/lib/errors/swallowed';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAdminCaller } from '@/lib/auth/require-admin';
@@ -7,7 +8,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { isYouthNow } from '@/lib/youth/world';
 import {
-  WHITE_PAPERS_FEATURE, WHITE_PAPERS_PDF_FEATURE, WHITE_PAPERS_PUBLISHERS_KEY, publishAudiences, publishersFrom, type WhitePaperAudience,
+  CONTENT_FILES_BUCKET, INCOMING_FOLDER, INCOMING_KEEP_MS, MAX_FILE_BYTES, incomingPath, WHITE_PAPERS_FEATURE, WHITE_PAPERS_PDF_FEATURE, WHITE_PAPERS_PUBLISHERS_KEY, publishAudiences, publishersFrom, type WhitePaperAudience,
 } from '@/lib/pro/white-papers';
 
 export type Db = ReturnType<typeof createServerClient>;
@@ -47,4 +48,35 @@ export async function publishTo(db: Db, who: Who): Promise<WhitePaperAudience[]>
 export function writerDenied(who: Who, to: WhitePaperAudience[]): Response | null {
   if (who.caller.viewingAsBy) return fail(403, 'view_as', 'Read-only while viewing as someone else');
   return to.length ? null : fail(403, 'staff_required', 'Admin access required');
+}
+
+/**
+ * A file that was PUT straight to storage (POST /api/pro/white-papers/upload). Its real size is asked before it is read:
+ * the address does not hold the sender to the size they named.
+ */
+export async function readIncoming(db: Db, uploadId: string): Promise<{ bytes: Uint8Array } | { refused: 'not_uploaded' | 'too_large' }> {
+  const files = db.storage.from(CONTENT_FILES_BUCKET);
+  const { data: found, error } = await files.list(INCOMING_FOLDER, { search: uploadId, limit: 1 });
+  if (error) throw error;
+  const size = found?.find((f) => f.name === uploadId)?.metadata?.size;
+  if (typeof size !== 'number') return { refused: 'not_uploaded' };
+  if (size > MAX_FILE_BYTES) return { refused: 'too_large' };
+  const { data, error: readErr } = await files.download(incomingPath(uploadId));
+  if (readErr) throw readErr;
+  return { bytes: new Uint8Array(await data.arrayBuffer()) };
+}
+
+/** Best effort: a file left behind is never signed, and the next upload after a day removes it. */
+export async function dropIncoming(db: Db, uploadId: string): Promise<void> {
+  const { error } = await db.storage.from(CONTENT_FILES_BUCKET).remove([incomingPath(uploadId)]);
+  if (error) console.error('[pro/white-papers] sent file left behind:', errorCode(error));
+}
+
+/** Files that were sent and never published. Only in the incoming folder; a failure never stops an upload. */
+export async function sweepIncoming(db: Db, now = Date.now()): Promise<void> {
+  const files = db.storage.from(CONTENT_FILES_BUCKET);
+  const { data, error } = await files.list(INCOMING_FOLDER, { limit: 100, sortBy: { column: 'created_at', order: 'asc' } });
+  const old = (data ?? []).filter((f) => f.created_at && now - Date.parse(f.created_at) > INCOMING_KEEP_MS).map((f) => incomingPath(f.name));
+  const failed = error ?? (old.length ? (await files.remove(old)).error : null);
+  if (failed) console.error('[pro/white-papers] old sent files not removed:', errorCode(failed));
 }

@@ -50,7 +50,17 @@ Any verified member who is not under 21. Newest first, `limit` 1–100 (else `40
 `multipart/form-data`: `file`, `title`, `body?`, `audience?` (`academy` default | `club`; changed 15.12 from `club` — send `audience=club` explicitly to reach the whole club) → **201** `{ item }`.
 
 - An **admin**: any audience. With the setting on `staff`: staff any audience, the **academy manager** who isn't staff `academy` only (`403 forbidden` for `club`). Anyone else `403 staff_required`. Viewing-as → `403 view_as`.
-- `file`: a PDF (`application/pdf`, must start with `%PDF-`; needs `pro_white_papers_pdf`, else `400 pdf_off`) or an image (jpeg / png / webp / heic / heif), ≤ 15 MB (`413 too_large`; the host itself refuses a request body over about 4.5 MB, also with 413). An image is re-encoded to WebP, longest side ≤ 2000 px, orientation applied, **all metadata (EXIF, GPS) stripped**. Anything else → `400 bad_request` (the `error` names the problem).
+- `file`: a PDF (`application/pdf`, must start with `%PDF-`; needs `pro_white_papers_pdf`, else `400 pdf_off`) or an image (jpeg / png / webp / heic / heif), ≤ 15 MB (`413 too_large`; the host itself refuses a request body over about 4.5 MB, also with 413: a bigger file goes the way below). An image is re-encoded to WebP, longest side ≤ 2000 px, orientation applied, **all metadata (EXIF, GPS) stripped**. Anything else → `400 bad_request` (the `error` names the problem).
+
+### A file over about 4.4 MB: straight to storage
+
+Same callers, same rules, same **201** `{ item }`. Three steps:
+
+1. POST `/api/pro/white-papers/upload` (JSON `{ type, size }`, size in bytes) → **200** `{ uploadId, url, contentType }`. Refused already here: `413 too_large`, `400 bad_request`, `400 pdf_off`.
+2. `PUT url` with the file as the body and `Content-Type: contentType`. No `Authorization`: the address is the permission, once, for 2 hours.
+3. POST `/api/pro/white-papers` with `Content-Type: application/json`: `{ uploadId, type, title, body?, audience? }`. The server reads the file from storage, checks its real size and content, and publishes it. Nothing arrived → `409 not_uploaded`.
+
+Until step 3 nobody can read the file. A file that was never published is removed after a day, when the next upload starts.
 
 ## DELETE `/api/pro/white-papers/{id}`
 
@@ -64,6 +74,7 @@ Any verified member who is not under 21. Newest first, `limit` 1–100 (else `40
 | 403 | `staff_required` / `forbidden` / `view_as` | see above |
 | 404 | `feature_off` / `not_found` | flag off; no such white paper |
 | 400 | `bad_request` / `pdf_off` | validation; a PDF while PDFs are off |
+| 409 | `not_uploaded` | step 3 before the file is in storage |
 | 413 | `too_large` | over 15 MB |
 | 503 | `unavailable` | before migration 421 |
 | 500 | `internal` | anything else |
