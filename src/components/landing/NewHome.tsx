@@ -5,6 +5,7 @@ import { ChevronLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { LandingSections, Milestones, Values } from './LandingSections';
+import { copyrightYears } from '@/lib/legal/copyright';
 import { LINKS } from './links';
 import { PHOTOS } from './photos';
 import { Story } from './Story';
@@ -106,7 +107,9 @@ export function NewHome({ onSignIn }: { onSignIn?: () => void }) {
       <div className="bar"><a className="btn" href={LINKS.join}>{t('join')}</a></div>
       <footer>
         <img src={LOGO} alt="" />
+        <span suppressHydrationWarning>{t('copyright', { years: copyrightYears() })}</span>
         <span>{t('photosBy')} <a href="https://www.nofar-shayman.com/" target="_blank" rel="noopener noreferrer"><bdi>Nofar Shayman</bdi></a></span>
+        <nav><a href={LINKS.terms}>{t('terms')}</a><a href={LINKS.privacy}>{t('privacy')}</a></nav>
       </footer>
     </div>
   );

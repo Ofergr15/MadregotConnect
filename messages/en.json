@@ -1155,7 +1155,10 @@
     "businessRow3": "A link to Madregot's activity and preparation for a target race",
     "contactUs": "Talk to us",
     "readyToRun": "Ready to run?",
-    "photosBy": "Photos:"
+    "photosBy": "Photos:",
+    "copyright": "© {years} Ofer Grosfeld. All rights reserved.",
+    "terms": "Terms of Use",
+    "privacy": "Privacy Policy"
   },
   "home": {
     "redefining": "Redefining",
@@ -10464,6 +10467,39 @@
         {
           "title": "Deleting your account",
           "body": "In the app, Settings → \"Delete account\", or by email below (email requests are handled within 7 days). See the Privacy Policy for what is deleted."
+        }
+      ]
+    },
+    "terms": {
+      "title": "Terms of Use and Licenses",
+      "updated": "Last updated: January 2, 2027",
+      "intro": "These terms apply to the Madregot app and website (madregot.app).",
+      "switchTo": "עברית",
+      "sections": [
+        {
+          "title": "Usage",
+          "body": "The app is for members of the Madregot running club and their families."
+        },
+        {
+          "title": "Workouts",
+          "body": "The plan is the coach's recommendation. You run at your own responsibility, and report pain before continuing."
+        },
+        {
+          "title": "What is not allowed",
+          "body": "There is no tolerance for offensive, sexual, threatening or hateful content, harassment, spam or other people's personal details. Press and hold such content to report it, and you can also block the account that posted it. The staff review every report within 24 hours, remove content that breaks the rules and can close the account. You can also write to the address at the bottom of this page."
+        },
+        {
+          "title": "Copyright",
+          "items": [
+            "The code, design and texts of the app and the website belong to Ofer Grosfeld, except for code and material of others. Do not copy them, distribute them or build another product from them without written permission.",
+            "The training plans, nutrition menus, photos, videos and the logo belong to their rights holders. They are for the personal use of club members. Do not pass them on without permission.",
+            "Photos and texts you upload stay yours. By uploading them, you agree that they are shown in the club, in the app and on the website, according to your privacy settings.",
+            "See something of yours here that was published without permission? Write to the address at the bottom of this page."
+          ]
+        },
+        {
+          "title": "Licenses",
+          "body": "Powered by Strava. Garmin and Strava are trademarks of their owners. Madregot is an independent app and not an official Garmin partner."
         }
       ]
     }
