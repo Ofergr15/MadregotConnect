@@ -12,7 +12,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { readAllRows } from '@/lib/supabase/paginate';
-import { resolveGroup } from '@/lib/utils';
+import { listOfIndex, resolveGroup } from '@/lib/utils';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { givenPlans, takenBackIds, type GivenPlanRow } from '@/lib/plans/given-plan';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
@@ -76,7 +76,7 @@ export async function loadLaneReferences(supabase: Supabase, opts: { orThrow?: b
   if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   const groups = (data || []).map((g: any) => {
     const index = resolveGroup(g.name).index;
-    return { name: g.name as string | null, lane: index >= 0 ? ((index + 1) as Lane) : null };
+    return { name: g.name as string | null, lane: index >= 0 && index < 3 ? ((index + 1) as Lane) : null };
   });
   return laneReferences(groups);
 }
@@ -307,8 +307,7 @@ export async function loadSeniorSeed(
   });
   if (packs) return seniorSeedWorkouts(club, packs.laneOf(mine?.group_id), packs.refs, thresholdSec);
   if (opts.clearPacks) throw new PaceGroupsUnclearError();
-  const byName = resolveGroup(mine?.groups?.name ?? null).index + 1;
-  return seniorSeedWorkouts(club, byName >= 1 ? (byName as Lane) : null, await loadLaneReferences(supabase, opts), thresholdSec);
+  return seniorSeedWorkouts(club, listOfIndex(resolveGroup(mine?.groups?.name ?? null).index), await loadLaneReferences(supabase, opts), thresholdSec);
 }
 
 /** Does this trainee's club week depend on a pack: on which one is theirs, or on what its paces were written for? */

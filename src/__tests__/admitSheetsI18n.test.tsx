@@ -139,6 +139,50 @@ describe('AdmitSheets copy', () => {
     expect(html()).not.toContain('email-not-allowed');
   });
 
+  const packs = [{ id: 'p5', n: 5, name: 'דבוקה 5', purpose: 'מרתון' }, { id: 'p10', n: 10, name: 'SUB 3:20', coachId: 'k2' }];
+  it('a pack is chosen and its coach follows; the one they asked for is marked and not chosen', async () => {
+    const sent: Record<string, unknown>[] = [];
+    stubFetch((b) => { sent.push(b); return b.preview ? { html: '<p>mail</p>', to: 'a@example.test' } : { coachName: 'Yoni', packName: 'SUB 3:20', email: { ok: true } }; });
+    await mount('he', accept({ isManager: true, packs, level: { asked: 5, staff: null }, bandId: null }));
+    const radio = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[name=accept-pack]'));
+    expect(radio().some((r) => r.checked)).toBe(false);
+    expect(radio()[0].closest('label')!.textContent).toContain('ביקשו');
+    expect((button('בחרו דבוקה') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fireEvent.click(radio()[0]); });
+    expect((button('בחרו מאמן') as HTMLButtonElement).disabled).toBe(true);   // pack 5 has none
+    await act(async () => { fireEvent.click(radio()[1]); });
+    expect(html()).not.toContain('להחליף');   // one coach for the whole pack
+    await act(async () => { fireEvent.click(button('קבלה ושליחה')); });
+    expect(sent.at(-1)).toEqual({ id: 'c1', action: 'accept', coachIds: ['k2'], bandId: 'p10' });
+    expect(html()).toContain('הקבלה לאקדמיה נרשמה · SUB 3:20 · בליווי Yoni');
+  });
+
+  it('the track first: TEAMS opens the packs, ONLINE asks for a coach alone and lets go of the one that came with the pack', async () => {
+    const sent: Record<string, unknown>[] = [];
+    stubFetch((b) => { sent.push(b); return b.preview ? { html: '<p>mail</p>', to: null } : { coachName: 'Yoni', email: { ok: true } }; });
+    await mount('he', accept({ isManager: true, packs, track: { asked: 'online', staff: null }, level: { asked: null, staff: null }, bandId: null }));
+    const radios = (name: string) => Array.from(document.querySelectorAll<HTMLInputElement>(`input[name=${name}]`));
+    expect(radios('accept-track').map((r) => [r.checked, r.closest('label')!.textContent!.includes('ביקשו')])).toEqual([[false, false], [false, true]]);
+    expect(radios('accept-pack')).toHaveLength(0);
+    expect((button('בחרו מסלול') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fireEvent.click(radios('accept-track')[0]); });
+    await act(async () => { fireEvent.click(radios('accept-pack')[1]); });
+    await act(async () => { fireEvent.click(radios('accept-track')[1]); });
+    expect(radios('accept-pack')).toHaveLength(0);
+    expect((button('בחרו מאמן') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fireEvent.click(radios('accept-track')[0]); });   // and back: the pack and its coach
+    await act(async () => { fireEvent.click(button('קבלה ושליחה')); });
+    expect(sent.at(-1)).toEqual({ id: 'c1', action: 'accept', coachIds: ['k2'], bandId: 'p10', track: 'teams' });
+  });
+
+  it('no pack list: the sheet is as it was, and sends no pack', async () => {
+    const sent: Record<string, unknown>[] = [];
+    stubFetch((b) => { sent.push(b); return b.preview ? { html: 'x', to: null } : { coachName: 'Dana', email: { ok: true } }; });
+    await mount('he', accept({ isManager: true }));
+    await act(async () => { fireEvent.click(button('קבלה ושליחה')); });
+    expect(sent.at(-1)).toEqual({ id: 'c1', action: 'accept', coachIds: ['k1'] });
+  });
+
   it('reads the unlinked card in Hebrew', async () => {
     await mount('he', accept({ linked: false }));
     expect(html()).toContain('לכרטיס עוד אין חשבון באפליקציה. מי שממלא את הטופס מקבל חשבון לבד; אחרת — חברו אותו בשורה ״חשבון באפליקציה״ בכרטיס.');

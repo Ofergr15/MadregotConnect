@@ -20,7 +20,7 @@ import {
 // open from it.
 
 type View = { v: 'week' } | { v: 'month' } | { v: 'numbers' } | { v: 'day'; date: string; from: 'week' | 'month' };
-const LANES: Lane[] = [1, 2, 3, 'academy', 'online'];
+const LANES: Lane[] = [1, 2, 3, 4, 'academy', 'online'];
 const heat = (n: number) => (n >= 15 ? { bg: '#0E7A3C', fg: '#fff' } : n >= 10 ? { bg: '#7BD39A', fg: '#0E3F22' } : { bg: '#FFD98A', fg: '#5A3A00' });
 const monthRange = (y: number, m: number) => {
   const from = `${y}-${String(m + 1).padStart(2, '0')}-01`;
@@ -218,7 +218,7 @@ function WeekView({ data, onDay, onMonth, onNumbers }: { data: AttendanceData; o
       <Card title={t('whoCame')}>
         {LANES.map((lane) => {
           const xs = [...w.c7.entries()].filter(([id]) => laneOf(P[id]) === lane).sort((a, b) => b[1] - a[1]);
-          if (lane === 'academy' && laneSize(data.sizes, lane) === 0) return null;
+          if ((lane === 'academy' || lane === 4) && laneSize(data.sizes, lane) === 0) return null;
           if (lane === 'online' && !xs.length) return null;   // not expected, so "nobody" is no news
           return (
             <div key={lane} className="border-t border-page py-2 first:border-t-0">

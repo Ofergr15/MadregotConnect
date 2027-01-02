@@ -27,10 +27,9 @@ import {
 } from '@/lib/academy/areas';
 import { buildWaiting, todayLine, weekSquares, type AcademyHomeResponse, type WaitingItem } from '@/lib/academy/home';
 import {
-  buildSuggestions, dismissSuggestion, freeSeats, isHidden, nextSuggestion, snoozeUntilTomorrow,
+  buildSuggestions, dismissSuggestion, isHidden, nextSuggestion, snoozeUntilTomorrow,
   SUGGESTION_STORE_KEY, type Suggestion, type SuggestionStore,
 } from '@/lib/academy/suggestions';
-import { DEFAULT_COACH_CAPACITY } from '@/lib/academy/settings';
 import type { Inbox } from '@/lib/academy/thread';
 import type { DispatchReport } from '@/lib/academy/dispatch';
 import type { AcademyPeopleResponse } from '@/lib/academy/manage';
@@ -223,7 +222,6 @@ export function AcademyShell({
 
   const roster = useMemo(() => members?.members ?? [], [members]);
   const coaches = useMemo(() => members?.coaches ?? [], [members]);
-  const capacity = home?.coachCapacity ?? DEFAULT_COACH_CAPACITY;
   const selected = useMemo(() => roster.find((m) => m.athleteId === selectedId) ?? null, [roster, selectedId]);
 
   const reload = useCallback(async () => { await Promise.all([refreshMembers(), refreshHome()]); }, [refreshMembers, refreshHome]);
@@ -425,10 +423,10 @@ export function AcademyShell({
   }), [now, awaiting, resendRows, manager, home, members, toolRows, roster, readiness]);
 
   const suggestions = useMemo(() => buildSuggestions({
-    members: roster, coaches, capacity, isManager: manager,
+    members: roster, coaches, isManager: manager,
     dispatch: resendRows.map((r) => ({ athleteId: r.athleteId, name: r.name })),
     today: israelToday(now),
-  }), [roster, coaches, capacity, manager, resendRows, now]);
+  }), [roster, coaches, manager, resendRows, now]);
   const suggestion = nextSuggestion(suggestions, store, Date.now());
   const saveStore = (next: SuggestionStore) => {
     setStore(next);
@@ -629,7 +627,6 @@ export function AcademyShell({
             suggestion={suggestion}
             suggestionBusy={assigning}
             suggestionFailed={suggestion && suggestionFailed?.title === suggestion.title ? suggestionFailed.text : null}
-            capacity={capacity}
             isManager={manager}
             onSquare={(k) => { setTraineeFilter(k); setCameFrom({ name: null }); setSection('members'); }}
             onSuggestion={(s) => void runSuggestion(s)}
@@ -845,7 +842,6 @@ export function AcademyShell({
             coachPreset={quickCoach}
             members={roster}
             coaches={coaches}
-            capacity={capacity}
             multiCoach={members?.multiCoach}
             approval={members?.messageApproval}
             onDone={reload}
@@ -858,7 +854,6 @@ export function AcademyShell({
             onOpenChange={(o) => { if (!o) setMore(null); }}
             members={roster}
             coaches={coaches}
-            capacity={capacity}
             multiCoach={members?.multiCoach}
             approval={members?.messageApproval}
             onDone={reload}
@@ -911,7 +906,6 @@ export function AcademyShell({
           onOpenChange={(o) => { if (!o) setMore(null); }}
           members={roster}
           coaches={coaches}
-          capacity={capacity}
           onDone={reload}
           onOpenMember={setSelectedId}
           onOpenThread={openThread}

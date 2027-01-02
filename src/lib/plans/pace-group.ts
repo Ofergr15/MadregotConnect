@@ -174,9 +174,10 @@ export function clubPaceGroupOf(
 export const NOT_IN_PACE_GROUP = 'not-in-pace-group' as const;
 
 /**
- * Pack 1-3 as 0-2, for a screen that draws or picks by pack: the club's packs, without the App Review group.
+ * Pack 1-4 as 0-3, for a screen that draws or picks by pack: the club's packs, without the App Review group.
  * No pack is the middle one, as in `paceGroupKeyFor`.
  */
-export function packIndexOf(groups: PaceGroupSource[], groupId: string | null | undefined): 0 | 1 | 2 {
+export function packIndexOf(groups: PaceGroupSource[], groupId: string | null | undefined): 0 | 1 | 2 | 3 {
+  if (groupId && groupId === fourthPackId(groups)) return 3;
   return ({ group1: 0, group2: 1, group3: 2 } as const)[paceGroupKeyFor(groups.filter((g) => !g.testOnly), groupId)];
 }

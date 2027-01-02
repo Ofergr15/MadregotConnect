@@ -9,6 +9,7 @@ import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { onePracticeRow } from '@/lib/plans/one-practice';
 import { saveTraineeWeeks, saveWeekPlanRow, type TraineeWeek } from '@/lib/plans/save-week';
 import { CLUB, WEEK_BUSY, changedSince, clubChangedBody, clubDaysChanged, clubWeekVersion, holdWeeks, inWeekTurn, packsOf, storedWeekVersion, weekChangedBody } from '@/lib/plans/week-guard';
 import { isManualPlan } from '@/lib/plans/scope-server';
@@ -181,6 +182,8 @@ export async function POST(req: NextRequest) {
 
 /** The club's week as an answer gives it: with the weekVersion for the next PUT. */
 const withClubVersion = <T extends object>(row: T) => ({ ...row, weekVersion: clubWeekVersion((row as { parsed_workouts?: unknown }).parsed_workouts) });
+/** A draft that was saved when the reader still cut a practice in parts: the page gets, and saves, one workout. Its version is of the row as it is. */
+const inOnePiece = <T extends { status?: unknown; parsed_workouts?: unknown }>(row: T): T => (row.status === 'draft' ? { ...row, parsed_workouts: onePracticeRow(row.parsed_workouts) } : row);
 
 /** The `trainees` of a save, or 'bad': each once, with a week, and a version that is a text when it is there. */
 function traineeWeeks(v: unknown): TraineeWeek[] | 'bad' {
@@ -283,7 +286,7 @@ export async function GET(req: NextRequest) {
     }
 
     // A week says which week it is, for the save to send back (weekVersion in POST and PUT).
-    return NextResponse.json({ plans: data?.map((p) => (athlete_id ? { ...p, weekVersion: storedWeekVersion(p.parsed_workouts) } : withClubVersion(p))) ?? data });
+    return NextResponse.json({ plans: data?.map((p) => (athlete_id ? { ...p, weekVersion: storedWeekVersion(p.parsed_workouts) } : inOnePiece(withClubVersion(p)))) ?? data });
   } catch (error: any) {
     console.error('Fetch plans error:', errorCode(error));
     return NextResponse.json(

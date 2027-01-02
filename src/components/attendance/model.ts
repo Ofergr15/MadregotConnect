@@ -8,7 +8,7 @@ export interface AttendanceData {
   today: string;
   days: SessionDay[];
   people: Record<string, Person>;
-  sizes: { 1: number; 2: number; 3: number; academy: number; /** Of the academy's, online and not expected. */ online?: number };
+  sizes: { 1: number; 2: number; 3: number; /** Only when somebody is in the fourth pack. */ 4?: number; academy: number; /** Of the academy's, online and not expected. */ online?: number };
 }
 
 export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -29,15 +29,15 @@ export function counts(days: SessionDay[]): Map<string, number> {
   return m;
 }
 
-/** A person's row in the screens: a pack 1–3, the academy, or its online trainees (only when the answer says who they are). */
-export type Lane = 1 | 2 | 3 | 'academy' | 'online';
+/** A person's row in the screens: a pack 1–4, the academy, or its online trainees (only when the answer says who they are). */
+export type Lane = 1 | 2 | 3 | 4 | 'academy' | 'online';
 export const laneOf = (p: Person | undefined): Lane | null => (!p ? null : p.academy ? (p.online ? 'online' : 'academy') : (p.pack as Lane | null));
-export const LANE_HEX: Record<string, string> = { 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2], academy: '#8E7CFF', online: '#B9AEFF' };
+export const LANE_HEX: Record<string, string> = { 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2], 4: GROUP_HEX[3], academy: '#8E7CFF', online: '#B9AEFF' };
 export const laneLabel = (l: Lane) => (l === 'academy' ? 'אקדמיה' : l === 'online' ? 'אקדמיה אונליין' : `דבוקה ${l}`);
 
 /** How many people a lane has. Whoever trains online is not expected at the club's sessions, so they are not in the academy's. */
 export const laneSize = (sizes: AttendanceData['sizes'], lane: Lane) =>
-  (lane === 'online' ? sizes.online ?? 0 : lane === 'academy' ? sizes.academy - (sizes.online ?? 0) : sizes[lane]);
+  (lane === 'online' ? sizes.online ?? 0 : lane === 'academy' ? sizes.academy - (sizes.online ?? 0) : sizes[lane] ?? 0);
 
 /** Average per session of one lane's people. */
 export const laneAvg = (days: SessionDay[], people: Record<string, Person>, lane: Lane) =>

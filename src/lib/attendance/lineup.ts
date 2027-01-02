@@ -14,7 +14,7 @@ export interface LineupRow {
   group_label: string | null;
   name: string | null;
   avatar_url: string | null;
-  /** The member's own pack index (0..2) from their group, or -1. */
+  /** The member's own pack index (0..3) from their group, or -1. */
   home: number;
 }
 export interface LineupFace { id: string; name: string; avatarUrl: string | null }
@@ -23,11 +23,12 @@ export interface Lineup { total: number; packs: LineupPack[]; mine: { attending:
 
 /** "דבוקה 2" / "2" → 1. Anything else → null. */
 export function packIndexFromLabel(label: string | null | undefined): number | null {
-  const m = (label || '').match(/([123])\s*$/);
+  const m = (label || '').match(/([1-4])\s*$/);
   return m ? Number(m[1]) - 1 : null;
 }
 
-const PACKS = 3;
+/** Packs 1 to 3 always have a row; the fourth has one when somebody in it is coming, or the viewer is in it. */
+const PACKS = 3, FOURTH = 3;
 
 export const packLabel = (index: number) => `דבוקה ${index + 1}`;
 
@@ -52,15 +53,16 @@ export function comingWithoutPack(rows: LineupRow[], me: string | null): LineupF
   const out: LineupFace[] = [];
   for (const r of rows) {
     const idx = packOf(r);
-    if (!r.attending || (idx != null && idx >= 0 && idx < PACKS)) continue;
+    if (!r.attending || (idx != null && idx >= 0 && idx <= FOURTH)) continue;
     if (r.athlete_id === me) out.unshift(faceOf(r));
     else out.push(faceOf(r));
   }
   return out;
 }
 
-export function buildLineup(rows: LineupRow[], me: string | null, maxFaces = 5): Lineup {
-  const packs: LineupPack[] = Array.from({ length: PACKS }, (_, i) => i).map((index) => ({ index, count: 0, faces: [] }));
+export function buildLineup(rows: LineupRow[], me: string | null, maxFaces = 5, home = -1): Lineup {
+  const fourth = home === FOURTH || rows.some((r) => r.attending && packOf(r) === FOURTH);
+  const packs: LineupPack[] = Array.from({ length: fourth ? PACKS + 1 : PACKS }, (_, i) => i).map((index) => ({ index, count: 0, faces: [] }));
   let mine: Lineup['mine'] = null;
   let total = 0;
   for (const r of rows) {

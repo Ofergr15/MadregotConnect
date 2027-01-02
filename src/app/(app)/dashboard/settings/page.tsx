@@ -1415,10 +1415,10 @@ export default function SettingsPage() {
                     const roleOpen = uFiltersActive || !collapsedSections.has(roleKey);
                     // Does this role have members assigned to real groups? If so, split.
                     const hasGroups = members.some(u => u.groupId && resolveGroup(groupsById[u.groupId]).index >= 0);
-                    // Buckets 0,1,2 = Group 1/2/3, 99 = No group. Ordered.
+                    // Buckets 0..3 = Group 1..4, 99 = No group. Ordered.
                     const buckets: { key: number; label: string; hex: string; list: User[] }[] = [];
                     if (hasGroups) {
-                      [0, 1, 2].forEach(idx => {
+                      [0, 1, 2, 3].forEach(idx => {
                         const list = members.filter(u => u.groupId && resolveGroup(groupsById[u.groupId]).index === idx);
                         if (list.length) buckets.push({ key: idx, label: t(`group${idx + 1}` as 'group1'), hex: resolveGroup(`group ${idx + 1}`).hex, list });
                       });

@@ -1,7 +1,7 @@
 import { COACH_ID } from '@/lib/constants';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import type { createServerClient } from '@/lib/supabase/server';
-import { clubPaceGroupOf, paceGroupKeyFor, type PaceGroupKey, type PaceGroupSource } from './pace-group';
+import { clubPaceGroupOf, fourthPackId, paceGroupKeyFor, type PaceGroupKey, type PaceGroupSource } from './pace-group';
 
 type GroupRow = { id: string; pace_profile: { marathonGoal?: string | number | null } | null };
 
@@ -40,13 +40,15 @@ export async function packKeyReader(db: ReturnType<typeof createServerClient>): 
 
 /**
  * `keyOf`: packKeyReader's answer. `clubPackOf`: the pack a send of the club's week takes this runner in, null when it
- * leaves them out (pace-group clubPaceGroupOf). One read for both.
+ * leaves them out (pace-group clubPaceGroupOf). `isFourth`: in the fourth pack, which `keyOf` answers as pack 3. One read for all.
  */
 export async function packReaders(db: ReturnType<typeof createServerClient>): Promise<{
   keyOf: (groupId: string | null | undefined) => PaceGroupKey;
   clubPackOf: (groupId: string | null | undefined) => PaceGroupKey | null;
+  isFourth: (groupId: string | null | undefined) => boolean;
 }> {
   const sources = await packSources(db);
   const packs = sources.filter((g) => !g.testOnly);
-  return { keyOf: (groupId) => paceGroupKeyFor(packs, groupId), clubPackOf: (groupId) => clubPaceGroupOf(sources, groupId) };
+  const fourth = fourthPackId(sources);
+  return { isFourth: (groupId) => !!groupId && groupId === fourth, keyOf: (groupId) => paceGroupKeyFor(packs, groupId), clubPackOf: (groupId) => clubPaceGroupOf(sources, groupId) };
 }

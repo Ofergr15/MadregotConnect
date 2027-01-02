@@ -18,7 +18,7 @@ import {
   traineePromises, countPromises, oldestUnansweredHours, daysSinceContact, medianReplyHours, planDeadline, PLAN_DEADLINE_HOUR,
   type TraineePromises, type PromiseCounts,
 } from './service-promises';
-import { capacityOf, loadState, type LoadState } from './capacity';
+import { capacityOf, type LoadState } from './capacity';
 import { pipeline, roundBuckets, type HubView, type PipelineCounts } from './hub';
 import { isRosterTrainee } from './report';
 import { readAcademySettings } from './settings-server';
@@ -219,7 +219,7 @@ export async function readHub(opts: {
       .filter((c) => active.has(c.id) || (c.academy_capacity != null && c.status !== 'removed' && c.status !== 'disconnected'))
       .map((c) => {
         const n = active.get(c.id) || 0;
-        return { id: c.id, name: c.name, active: n, capacity: cap, state: loadState(n, cap), broken: payload.counts.byCoach[c.id] || 0 };
+        return { id: c.id, name: c.name, active: n, capacity: cap, state: 'open', broken: payload.counts.byCoach[c.id] || 0 };
       });
     // "נרשמו": candidates still in the funnel — not accepted (126) and not archived (110). Archived
     // ones counted too, so the number never matched the funnel list (which hides archived by

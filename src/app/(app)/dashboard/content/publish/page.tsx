@@ -134,7 +134,7 @@ function AudiencePicker({ value, onChange, groups, people, singleGroup }: {
               <button key={g.id} type="button" aria-pressed={on}
                 onClick={() => onChange({ ...value, groupIds: singleGroup ? [g.id] : toggle(value.groupIds, g.id) })}
                 className={cn('inline-flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] px-3.5 text-sm font-bold', on ? 'border-brand-600 bg-brand-600/10 text-brand-600' : 'border-[#E5E5EB] bg-white text-ink-500')}>
-                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: g.testOnly ? GROUP_NEUTRAL_HEX : GROUP_HEX[Math.min(i, 2)] }} />{g.testOnly ? g.name : memberPackName(g.name)}
+                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: g.testOnly ? GROUP_NEUTRAL_HEX : GROUP_HEX[Math.min(i, 3)] }} />{g.testOnly ? g.name : memberPackName(g.name)}
               </button>
             );
           })}

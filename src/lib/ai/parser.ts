@@ -2,6 +2,7 @@ import { dropEmptyPacks } from './splitGroups';
 import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
 import { numberSteps } from './step-order';
+import { onePractice, onePracticeWeek } from '@/lib/plans/one-practice';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { settleDays } from '@/lib/plans/bad-day';
@@ -172,9 +173,9 @@ function validatePlan(plan: ParsedWeeklyPlan, own: AsWritten = null): ParsedWeek
       steps: numberSteps(workout.steps.map(validateAndFixStep)),
     })),
   };
-  if (!own) return normalizeWorkoutParts(validated);
+  if (!own) return normalizeWorkoutParts(onePracticeWeek(validated));
   const typed = typedFor(own.text, validated.workouts);
-  return sayNotWritten(normalizeWorkoutParts({ workouts: asWritten(validated.workouts, dayName, typed) }),
+  return sayNotWritten(normalizeWorkoutParts({ workouts: asWritten(onePractice(validated.workouts), dayName, typed) }),
     (w) => (own.reader ? { by: 'reader' } : own.text === undefined ? { by: 'page' } : { by: 'text', text: typed(w) }));
 }
 

@@ -69,6 +69,7 @@ beforeEach(async () => {
   });
   const pack = (gid: string, name: string, n: number) => db.tables.groups.push({ id: gid, coach_id: COACH_ID, name, created_at: `2026-01-0${n}`, pace_profile: { offsetSeconds: n * 10, level: 'medium', marathonGoal: `SUB 2:${n}0` } });
   pack(G1, 'Group 1', 1); pack(G2, 'Group 2', 2); pack(G3, 'Group 3', 3); pack(OTHER, 'Trail', 4);
+  packRow(OTHER).pace_profile = {}; // no goal: no pack of the club. With one it would be the fourth
   const person = (pid: string, o: Row = {}) => db.tables.athletes.push({
     id: pid, coach_id: COACH_ID, name: `p${Number(pid.slice(-3))}`, email: `${Number(pid.slice(-3))}@example.test`, phone: 'tel-1', status: 'active', approved: true, is_academy: false, group_id: G1,
     pending_group_id: null, pending_group_from: null, role: 'runner', extra_roles: [], birth_date: '1980-01-01', onboarding_status: null, is_youth: false, created_at: '2026-01-01', ...o,
@@ -246,6 +247,13 @@ describe('academy_manages_club_packs', () => {
     expect((await ask('requests', 'POST', { id: 'r1', decision: 'approve' })).body).toMatchObject({ ok: true, moved: true });
     expect(row(MEMBER).group_id).toBe(G2);
     expect((await ask('caps', 'GET')).body.packs).toEqual({ move: 'academy', manage: 'academy_and_packs' });
+  });
+
+  it('to the fourth pack too, by its goal', async () => {
+    on();
+    packRow(OTHER).pace_profile = { marathonGoal: 'SUB 2:50' };
+    expect((await put({ id: MEMBER, groupId: OTHER })).status).toBe(200);
+    expect((await people()).body.packs.map((p: Row) => [p.n, p.id])).toEqual([[1, G1], [2, G2], [3, G3], [4, OTHER]]);
   });
 
   it.each([['under 21 by the birth date', YOUNG], ['marked as youth', MARKED], ['with the role u21', U21], ['not let in yet', WAITS], ['removed', GONE], ['in a group that is not pack 1-3', ELSEWHERE]])('not somebody %s', async (_w, pid) => {

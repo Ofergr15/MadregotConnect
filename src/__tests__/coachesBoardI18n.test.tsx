@@ -51,28 +51,27 @@ function show(locale: 'he' | 'en', coaches = [
 describe('CoachesBoard copy', () => {
   afterEach(() => cleanup());
 
-  it('reads in Hebrew exactly as before the strings moved', () => {
+  it('reads in Hebrew with the number of trainees and no limit', () => {
     const text = show('he');
-    for (const s of ['2 מתוך 8 מקומות', 'פנוי לקבל 8', 'לשבץ אליו', 'להוסיף מתאמן', 'מאמן חדש']) {
+    for (const s of ['2 מתאמנים', 'עוד אין מתאמנים', 'להוסיף מתאמן', 'מאמן חדש']) {
       expect(text).toContain(s);
     }
     expect(screen.getByRole('button', { name: 'Dana, 2 מתאמנים' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'לשבץ מתאמן אחד אל Guy' })).toBeTruthy();
+    expect(text, 'a coach has no limit of trainees').not.toMatch(/מקומות|פנוי/);
   });
 
   it('keeps the numbers LTR-isolated', () => {
     show('he');
     const bdis = [...document.querySelectorAll('bdi[dir="ltr"]')].map((b) => b.textContent);
-    expect(bdis).toEqual(expect.arrayContaining(['2', '8']));
+    expect(bdis).toEqual(expect.arrayContaining(['2', '67%']));
   });
 
   it('reads in English', () => {
     const text = show('en');
-    for (const s of ['2 of 8 spots', 'Free for 8', 'Assign here', 'Add trainee', 'New coach']) {
+    for (const s of ['Add trainee', 'New coach']) {
       expect(text).toContain(s);
     }
     expect(screen.getByRole('button', { name: 'Dana, 2 trainees' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Assign one trainee to Guy' })).toBeTruthy();
   });
 
   it('shows the empty state in both locales', () => {

@@ -8,8 +8,8 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * PATCH /api/academy/packs/:id { name?, purpose? }, DELETE /api/academy/packs/:id: a pack the staff opened, by whoever opened it or runs the academy
- * (requireStaffCaller inside packGate). The name and the line of the six goal levels: whoever runs the academy. They are never closed (404). DELETE only closes it, and only when it is
- * empty: 409 `pack_not_empty` with how many are in it.
+ * (requireStaffCaller inside packGate). The goal levels: whoever runs the academy. DELETE only closes it, and only when it is empty: 409
+ * `pack_not_empty` with how many are in it.
  */
 export async function PATCH(request: Request, { params }: Params) {
   const { id } = await params;
