@@ -1240,7 +1240,7 @@ Recorded exposure change, **2027-01-02**: `GET /api/setup` gives the caller alon
 never copies the date to the account: they see it filled in on the details step and save it. Pinned by `src/__tests__/approvedAppLink.test.ts`.
 
 Recorded change, **2027-01-02** (Ofer's ask; flag `shelter_button`, admin-only, **default off**): a small red button in the header; a tap opens the
-nearest public shelters in Tel Aviv-Yafo and the way there in Google Maps (`components/shelter/`). **The location stays on the phone**: `GET /api/shelters`
+nearest public shelters in Tel Aviv-Yafo and the way there in Google Maps (`components/shelter/`). **Our server never gets the location** (outside the city the phone itself asks Google Places, `lib/shelters/google.ts`): `GET /api/shelters`
 takes no parameter and must never take one, and nothing about where somebody stands is stored or sent. The city's layer also holds staff names and phones:
 only `parseLayer` (`lib/shelters/city.ts`) reads it. A place that may be shut is left out, never ranked lower. The website cannot know about an alert; our app sends none.
 Contract `docs/native-contracts/shelters.md`, pinned by `src/__tests__/shelterNearest.test.ts`.

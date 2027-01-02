@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useFeatureKnown } from '@/lib/features/use-feature';
 import type { ShelterList } from '@/lib/shelters/city';
 import { googleMapsUrl, nearest, VAGUE_M, type Near, type River } from '@/lib/shelters/nearest';
 import { cn } from '@/lib/utils';
+import { useElsewhere } from './use-elsewhere';
 import { useSpot, type SpotState } from './use-spot';
 
 /** The emergency map of every town. Ours is Tel Aviv's list only. */
@@ -47,7 +48,7 @@ function Pill({ className }: { className?: string }) {
   const t = useTranslations('shelter');
   const [open, setOpen] = useState(false);
   const { state, spot, start } = useSpot(open);
-  const { data } = useApi<ShelterList>(open ? '/api/shelters' : null, { revalidateOnFocus: false });
+  const { data, error } = useApi<ShelterList>(open ? '/api/shelters' : null, { revalidateOnFocus: false });
   const [carried, setCarried] = useState<{ list: ShelterList; river: River } | null>(null);
   useEffect(() => {
     // The river, and a copy of the list that needs no answer from anybody. Before the tap: there may be no network by then.
@@ -56,10 +57,15 @@ function Pill({ className }: { className?: string }) {
       .catch(() => { /* The answer of the server is enough; the way may then ignore the river. */ });
   }, []);
   const list = data?.shelters?.length ? data : carried?.list;
-  const near = useMemo(
+  const ours = useMemo(
     () => (spot && list ? nearest(spot, list.shelters, carried?.river ?? { banks: [], bridges: [] }) : null),
     [spot, list, carried],
   );
+  const outside = ours?.length === 0;
+  // The key comes with the server's list: until that answer is in, the search is not given up.
+  const waiting = outside && !data && !error;
+  const elsewhere = useElsewhere(outside ? spot : null, data?.googleKey, useLocale());
+  const near = outside ? (waiting ? null : elsewhere) : ours;
   return (
     <>
       <button
@@ -72,15 +78,15 @@ function Pill({ className }: { className?: string }) {
         {t('button')}
       </button>
       <Sheet open={open} onOpenChange={setOpen} title={t('sheetTitle')}>
-        <First near={near} state={state} start={start} />
-        <More near={near} list={list} vague={!!spot && spot.accuracy > VAGUE_M} />
+        <First near={near} outside={outside} state={state} start={start} />
+        <More near={near} outside={outside} list={list} vague={!!spot && spot.accuracy > VAGUE_M} />
       </Sheet>
     </>
   );
 }
 
 /** The nearest one, or why there is none, on red: one tap to go there. */
-function First({ near, state, start }: { near: Near[] | null; state: SpotState; start: () => void }) {
+function First({ near, outside, state, start }: { near: Near[] | null; outside: boolean; state: SpotState; start: () => void }) {
   const t = useTranslations('shelter');
   const first = near?.[0];
   const words = first
@@ -90,7 +96,7 @@ function First({ near, state, start }: { near: Near[] | null; state: SpotState; 
     : near ? { title: t('outside'), sub: t('outsideSub') }
     : state === 'denied' ? { title: t('denied'), sub: t('deniedSub') }
     : state === 'failed' ? { title: t('failed'), sub: t('failedSub') }
-    : { title: t('locating'), sub: '' };
+    : { title: t(outside ? 'searching' : 'locating'), sub: '' };
   const box = 'mb-5 flex min-h-[72px] w-full items-center gap-3 rounded-[20px] bg-accent-red p-4 text-start text-white';
   const text = (
     <span className="min-w-0 flex-1" aria-live="polite">
@@ -113,7 +119,7 @@ function First({ near, state, start }: { near: Near[] | null; state: SpotState; 
   );
 }
 
-function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | undefined; vague: boolean }) {
+function More({ near, outside, list, vague }: { near: Near[] | null; outside: boolean; list: ShelterList | undefined; vague: boolean }) {
   const t = useTranslations('shelter');
   const format = useFormatter();
   const link = 'flex min-h-[48px] items-center text-[16px] font-bold text-brand-600';
@@ -121,10 +127,10 @@ function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | 
     <div className="space-y-4 pb-6 text-ink-900" data-testid="shelter-more">
       <div>
         <h3 className="text-[16px] font-bold">{t('alertTitle')}</h3>
-        <p className="mt-1 text-[16px] leading-relaxed">{t('alertTime')} {t('alertTown')}</p>
+        <p className="mt-1 text-[16px] leading-relaxed">{!outside && `${t('alertTime')} `}{t('alertTown')}</p>
         <p className="mt-1 text-[16px] leading-relaxed">{t('alertOpen')}</p>
       </div>
-      {!!near?.length && <p className="text-[14px] text-ink-700">{t('cityOnly')}</p>}
+      {!outside && !!near?.length && <p className="text-[14px] text-ink-700">{t('cityOnly')}</p>}
       {vague && <p className="text-[14px] font-bold text-accent-red">{t('vague')}</p>}
       {near && near.length > 1 && (
         <ul className="divide-y divide-ink-200 border-y border-ink-200">
@@ -148,8 +154,8 @@ function More({ near, list, vague }: { near: Near[] | null; list: ShelterList | 
         <a className={link} href={WAZE_SEARCH} target="_blank" rel="noopener noreferrer">{t('waze')}</a>
       </div>
       <p className="text-[13px] leading-relaxed text-ink-500">
-        {t('estimate')} {t('official')} {t('privacy')}{' '}
-        {list && t('credit', { when: format.dateTime(new Date(list.at), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}
+        {t('estimate')} {t('official')} {t(outside ? 'privacyGoogle' : 'privacy')}{' '}
+        {outside ? !!near?.length && t('creditGoogle') : list && t('credit', { when: format.dateTime(new Date(list.at), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}
       </p>
     </div>
   );
