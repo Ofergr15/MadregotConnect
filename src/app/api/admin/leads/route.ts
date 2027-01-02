@@ -5,6 +5,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { inquiryFor, mayReadInquiries } from '@/lib/admin/inquiries-access';
 import { INQUIRIES_CARD_FEATURE, inquiryCards } from '@/lib/admin/inquiries-card';
+import { formReads, SIGNUP_ANSWERS_FEATURE } from '@/lib/admin/signup-answers';
 import { NotRead, readInquiries } from '@/lib/admin/leads-server';
 import { filterLeads, leadTimeline } from '@/lib/admin/leads';
 import { u21ContactSwitch } from '@/lib/u21/contact-server';
@@ -23,6 +24,8 @@ export const revalidate = 0;
 // Only for a person on the personal list `inquiries_access`; what they get inside
 // follows their role (lib/admin/inquiries-access.ts). Not on it = 403, view-as
 // included. Recipients are never copied into the timeline.
+// With `native_mgmt_signup_answers` on as well, a card says what the person asked for and wrote in the form, for whoever
+// reads that form already (lib/admin/signup-answers.ts).
 // Never persisted on the device: see NEVER_PERSIST in lib/swr-persist.ts.
 //
 // `?card=1` with `native_inquiries_card` on (the 25.12 drawing): each row also says
@@ -58,7 +61,8 @@ export async function GET(request: Request) {
 
     const viewing = !!caller.viewingAsBy;
     const wanted = filterLeads(leads, query);
-    const more = card ? await inquiryCards(db, wanted, { view: access.view, viewing }, { approved, lastStep, under21 }, now) : null;
+    const answers = card && await isFeatureEnabled(SIGNUP_ANSWERS_FEATURE, caller.athleteId, db).catch(() => false);
+    const more = card ? await inquiryCards(db, wanted, { view: access.view, viewing }, { approved, lastStep, under21 }, now, answers ? formReads(caller) : undefined) : null;
     const out = wanted.map((lead) => {
       const timeline = leadTimeline(lead, rows);
       const lastEmail = timeline.find((t) => t.kind === 'email')?.at ?? null;

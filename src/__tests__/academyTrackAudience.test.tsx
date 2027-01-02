@@ -132,7 +132,7 @@ describe('how many', () => {
     cleanup();
     const pick = show('all');
     expect(document.body.textContent).not.toContain('לא יקבלו');
-    fireEvent.click(screen.getByText('אקדמיה בדבוקות'));
+    fireEvent.click(screen.getByText('אקדמיה TEAMS'));
     expect(pick).toHaveBeenCalledWith('teams');
   });
   it('not read: no track can be picked. Off: nothing is drawn or asked', () => {

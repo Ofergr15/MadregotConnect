@@ -27,7 +27,7 @@ describe('renderAcademyNewApplicant', () => {
   const today = new Date();
 
   it('shows who, what they want and their background', () => {
-    for (const s of ['עופר גרוספלד', 'תל אביב', 'און ליין + מפגשים', 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
+    for (const s of ['עופר גרוספלד', 'תל אביב', '>TEAMS<', 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
     expect(html).toContain(`גיל ${ageFrom('1992-03-12', today)}`);
   });
 
@@ -83,9 +83,9 @@ describe('helpers', () => {
     expect(ageFrom('2030-01-01', new Date(2026, 0, 1))).toBeNull();
   });
   it('focusShort and the subject', () => {
-    expect(focusShort('רק תכנית אימון און ליין ומעקב')).toBe('רק און ליין');
-    expect(focusShort(intake.focus)).toBe('און ליין + מפגשים');
-    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('בקשת הרשמה חדשה לאקדמיה: עופר גרוספלד · און ליין + מפגשים');
+    expect(focusShort('רק תכנית אימון און ליין ומעקב')).toBe('ONLINE');
+    expect(focusShort(intake.focus)).toBe('TEAMS');
+    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('בקשת הרשמה חדשה לאקדמיה: עופר גרוספלד · TEAMS');
   });
   it('whatsappNumber', () => {
     expect(whatsappNumber('050-000-0000')).toBe('972500000000');

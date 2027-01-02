@@ -182,7 +182,7 @@ describe('the academy door during maintenance', () => {
     expect(o.extraRecipientIds).toEqual(['mgr-1']);
     const he = o.copy('he');
     expect(he.title).toBe('🎓 מועמדות חדשה לאקדמיה');
-    expect(he.body).toMatch(/^Daniel Levi · גיל \d+ · רק און ליין$/);
+    expect(he.body).toMatch(/^Daniel Levi · גיל \d+ · ONLINE$/);
   });
 });
 

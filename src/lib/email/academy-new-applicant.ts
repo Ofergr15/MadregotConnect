@@ -44,12 +44,12 @@ export function ageFrom(birthDate: unknown, today = new Date()): number | null {
   return age >= 5 && age <= 100 ? age : null;
 }
 
-/** The two answers to "מה מדבר אליך יותר", short enough for a subject line. */
+/** The answer to "מה מדבר אליך יותר" as the track's name from the sign-up (`TRACK_NAME`), short enough for a push and a subject line. */
 export function focusShort(focus: unknown): string {
   const f = str(focus);
   if (!f) return '';
-  if (f.startsWith('רק')) return 'רק און ליין';
-  if (f.includes('מפגשים')) return 'און ליין + מפגשים';
+  if (f.startsWith('רק')) return 'ONLINE';
+  if (f.includes('מפגשים')) return 'TEAMS';
   return f;
 }
 

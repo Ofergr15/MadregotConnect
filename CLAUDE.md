@@ -1241,6 +1241,11 @@ user, never in view-as**. Anybody else gets nobody under 21 by any mark (the for
 that is a 503. Phones: an admin, or the academy manager for an academy person. Never the answers of a form, a birth date or a parent's
 phone. `no-store`, and kept in no cache on the device. Pinned by `src/__tests__/signupSearch.test.ts`.
 
+Recorded exposure change, **2027-01-02** (flag `native_mgmt_signup_answers`, **default off**, admin-only): `GET /api/admin/leads?card=1` and the search above also say
+what a person asked for (pack or level, best result), and the first also their answers in the club's form with the age, **after the decision too** (until now only
+while the request waited). Each form only to whoever reads it already (`formReads`, `lib/admin/signup-answers.ts`): the club's to approvers, the academy's to the
+academy manager and admins, nobody in view-as. Never the birth date or a parent's phone. Contract `docs/native-contracts/signup-answers.md`, pinned by `src/__tests__/signupAnswers.test.ts`.
+
 Recorded change, **2027-01-01** (Ofer: one sign-up form; nothing new is read by anybody): while `web_signup_v3` is on, `SignupFlow` is the site's only
 sign-up. `/academy-register` keeps its address (sent links, the iPhone app's list) and draws it through `AcademySwitch`; a personal `?i=` link gets the two
 academy tracks and sends its `inviteToken`, and only a card that is `existing` or `imported` still gets the academy's own page. `/academy` and `/join/onboard`

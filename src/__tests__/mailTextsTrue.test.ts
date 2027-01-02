@@ -124,7 +124,7 @@ describe('staff mails', () => {
   });
   it('the academy applicant mail is neutral', () => {
     const p = { name: 'Dana Levi', email: 'a@example.com', href: 'https://x', intake: { focus: 'רק און ליין', runningHistory: 'שנה', hearAbout: 'חברים' } };
-    expect(newApplicantSubject(p)).toBe('בקשת הרשמה חדשה לאקדמיה: Dana Levi · רק און ליין');
+    expect(newApplicantSubject(p)).toBe('בקשת הרשמה חדשה לאקדמיה: Dana Levi · ONLINE');
     for (const extra of [{}, { existingMember: true }, { existingTrainee: true }, { removedBefore: true }, { likelyMember: 'Tal' }]) {
       expect(text(renderAcademyNewApplicant({ ...p, ...extra }))).not.toMatch(/מועמד חדש|אותו|שלו|מתאמן קיים|מילא את|הגיע דרך|לרץ|שכבר רץ/);
     }
